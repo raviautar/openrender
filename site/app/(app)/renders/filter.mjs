@@ -152,27 +152,29 @@ const MONTHS = ["January", "February", "March", "April", "May", "June", "July", 
 // The heading a time goes under, in this computer's days, as Drive and claude.ai split a list: Today, Yesterday, Earlier
 // this week, Last week, Earlier this month, then the month ("November", with its year when it's another year's). A week
 // starts on Monday.
-export function dayHeading(iso, now = Date.now()) {
+// utc: UTC's days, for the server's page, which the browser's first look must match; then the browser's own.
+export function dayHeading(iso, now = Date.now(), utc = false) {
   const d = new Date(iso), n = new Date(now);
   if (Number.isNaN(+d)) return "Earlier";
-  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const Y = (x) => (utc ? x.getUTCFullYear() : x.getFullYear()), M = (x) => (utc ? x.getUTCMonth() : x.getMonth()), D = (x) => (utc ? x.getUTCDate() : x.getDate());
+  const day = (x) => Date.UTC(Y(x), M(x), D(x));
   const days = Math.round((day(n) - day(d)) / DAY);
   if (days <= 0) return "Today";
   if (days === 1) return "Yesterday";
-  const monday = day(n) - ((n.getDay() + 6) % 7) * DAY;
+  const weekday = utc ? n.getUTCDay() : n.getDay(), monday = day(n) - ((weekday + 6) % 7) * DAY;
   if (day(d) >= monday) return "Earlier this week";
   if (day(d) >= monday - 7 * DAY) return "Last week";
-  if (d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth()) return "Earlier this month";
-  return d.getFullYear() === n.getFullYear() ? MONTHS[d.getMonth()] : `${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+  if (Y(d) === Y(n) && M(d) === M(n)) return "Earlier this month";
+  return Y(d) === Y(n) ? MONTHS[M(d)] : `${MONTHS[M(d)]} ${Y(d)}`;
 }
 
 // The headings of a list as shown: the heading before each render where it changes, else null. Pinned ones are first
 // in every order and go under "Pinned"; none for an order by name, or while words are searched (by how well they match).
-export function headingsOf(items, sort, now = Date.now(), searching = false) {
+export function headingsOf(items, sort, now = Date.now(), searching = false, utc = false) {
   if (sort === "name" || searching) return items.map(() => null);
   let last = null;
   return items.map((r) => {
-    const t = timeOf(r, sort), h = r.pinned ? "Pinned" : t ? dayHeading(t, now) : "Never opened";
+    const t = timeOf(r, sort), h = r.pinned ? "Pinned" : t ? dayHeading(t, now, utc) : "Never opened";
     if (h === last) return null;
     last = h;
     return h;

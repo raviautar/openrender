@@ -11,7 +11,7 @@
 
 import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, say, relTime, touchOnly, keyboardUp, keyboardBar, shownTop, shownBottom } from "./ui.js";
 import { K, pressed } from "./keys.js";
-import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, parse, ownForm, refRange, shiftFormula, moveFormula, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
+import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, parse, ownForm, refRange, shiftFormula, moveFormula, bookHere, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { editText, typedDay, displayGeneral, formatValue, isDateFormat, parseInput, todayIn, nowIn, LOCALES } from "./sheet-format.js";
 import { FUNCS, FUNC_NAMES } from "./sheet-funcs.js";
 import { sheetSystem } from "./sheet-system.js";
@@ -149,6 +149,7 @@ export async function startSheet(A, ctx) {
   // sortLater: someone else changed what this person sorts by; orders: sheet id -> the segments of its order (sheet-order.js)
   let sortLater = false;
   const orders = new Map();
+  bookHere(() => G.model.book);
   G.engine = createEngine(G.model);
   Object.assign(SY, { seq: first.seq || 0, run: first.run || null, base: first.seq || 0 });
   if (back.waiting.length) { SY.also = rebase(back.waiting, first, CLIENT); Q.keep(); }

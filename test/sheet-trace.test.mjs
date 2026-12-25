@@ -52,6 +52,13 @@ test("a formula copied down is one line; a range of a whole column reads no furt
   const m = { book: { sheets: [{ id: "s", name: "S" }], names: {}, locale: "en-US" }, sheets: { s: { tables: [], charts: [], cells: { ...grid(rows), G1: { f: "=SUM(B:B)" } } } } }, e = createEngine(m);
   const factor = traceOf({ engine: e, model: m }, { sid: "s", r: 0, c: 4 }, []);
   assert.deepEqual(factor.users.map((u) => [u.name, u.n]), [["Twice", 300]]);
+  // a running total: its thousands of steps are one line, and a number every row uses has all of them
+  const long = [["Day", "Km", "So far", "Share"]], N = 5000; for (let i = 2; i <= N; i++) long.push([`Day ${i}`, i % 9, i === 2 ? "=B2" : `=C${i - 1}+B${i}`, `=B${i}/$F$1`]); long[0].push("", 100);
+  const lm = { book: { sheets: [{ id: "s", name: "S" }], names: {}, locale: "en-US" }, sheets: { s: { tables: [], charts: [], cells: grid(long) } } }, le = createEngine(lm), t = Date.now();
+  const first = traceOf({ engine: le, model: lm }, { sid: "s", r: 1, c: 2 }, []);
+  assert.deepEqual([first.users.map((u) => u.g.r1), first.later.length, first.later[0].n > 2000], [[2], 1, true]);
+  assert.deepEqual(traceOf({ engine: le, model: lm }, { sid: "s", r: 0, c: 5 }, []).users.map((u) => u.n), [N - 1]);
+  assert.ok(Date.now() - t < 4000, `${Date.now() - t} ms`);
   const all = traceOf({ engine: e, model: m }, { sid: "s", r: 0, c: 6 }, [{ sid: "s", g: { r1: 0, c1: 1, r2: 1048575, c2: 1 }, color: "#000", start: 5, end: 8 }]);
   assert.deepEqual([all.reads[0].name, all.reads[0].nums, all.reads[0].sum, all.reads[0].cells.length, all.reads[0].cells[0].name], ["Km", 300, "45150", 50, "Day 300"]);
 });

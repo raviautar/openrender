@@ -51,6 +51,11 @@ const DAY = /^(\d{1,2})([/-])(\d{1,2})\2(\d{4}|\d{2})(?=$|[T\s])/;
 // (1) and (20) are notes and (020) an area code, unless the column is one of numbers
 const SMALL = /^\(\d{1,2}\)$/;
 
+// A column named as codes, in the languages a sheet can be in: Zip, Order no., customerId, Telefoonnummer, PLZ, N° de client.
+// (Number of pieces is a count.)
+const CODED = /(?:^|[^\p{L}])(?:ids?|nos?|nrs?|num|n[°º]|t[eé]l|plz|sku|ean)(?![\p{L}])|nr(?![\p{L}])|#|code|zip|phone|telefo|téléph|mobil|fax|nummer|num[eé]ro|postleitzahl|rekening|konto|account|compte|identif|kennung|kennziffer|matricule|number(?! of)/iu;
+const saysCodes = (name) => CODED.test(name.replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2"));
+
 // All of it in one text: the first three, and how many more there are.
 export const saidOf = (said) => (said?.length ? `${said.slice(0, 3).join(". ")}.${said.length > 3 ? ` And ${said.length - 3} more columns like that.` : ""}` : "");
 
@@ -155,9 +160,10 @@ export function readColumns(rows, locale = "en-US", { order: asked = null, place
     }
     const mostly = (n) => n > 0 && n * 5 >= texts * 4;       // a list of notes with "2,5" in it proves nothing
     // whole numbers as long as each other, and one that starts with a 0: codes (a postcode, an item), all of them kept as
-    // written, or 07773 is a word and 89232 a number, and they sort and match apart (89232 may be a number here already)
+    // written, or 07773 is a word and 89232 a number, and they sort and match apart (89232 may be a number here already).
+    // One alone (10, 07, 12) is a number someone wrote so, unless the column is named as codes: the others go on counting
     const codes = digits + whole;
-    if (zeros && codes > 1 && digits === figures && plain === digits + whole && codes * 5 >= (texts + whole) * 4 && long.get(zeros.length) * 5 >= codes * 4 && (zeroed > 1 || codes < 20)) {
+    if (zeros && codes > 1 && digits === figures && plain === digits + whole && codes * 5 >= (texts + whole) * 4 && long.get(zeros.length) * 5 >= codes * 4 && (zeroed > 1 || (named && saysCodes(rows[head][c])))) {
       let others = false;
       for (let r = top; r < rows.length; r++) { const w = rows[r][c], v = typeof w === "number" ? String(w) : typeof w === "string" ? w.trim().replace(/^'(?=0\d+$)/, "") : w; if (typeof v === "string" && /^\d+$/.test(v.trim())) { if (!/^0\d/.test(v.trim())) others = true; out[r][c] = { v: v.trim() }; } }
       if (others) said.push(`${name} has codes that start with a 0 (${zeros}), so all of it stays as written`);

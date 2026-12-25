@@ -106,7 +106,7 @@ let save = null;                // edits on their way (design-save.js)
 
 // ---------- start
 
-export async function startDesign(artifact) {
+export async function startDesign(artifact, { hosted = false } = {}) {
   noPageZoom();   // first, so a pinch while it loads doesn't zoom the page (pinch.js)
   S.a = artifact;
   S.readOnly = !!artifact.readOnly;
@@ -133,6 +133,8 @@ export async function startDesign(artifact) {
     back = await save.start();
   }
   const waits = EXPORTING || SHOWN_VERSION ? null : waitsFor(S.a);
+  // What its artboards hold as it opens, asked for before any is drawn: one written later is drawn again.
+  if (hosted) boardsWritten(); else notRead = true;
   // (Said also when the design can't be read now: what was refused isn't kept any more.)
   try { await Promise.all([loadData(), loadBackgrounds()]); } catch (e) { if (back) save.say(back); throw e; }
   S.openAt = waitingSpot(await waits, S.a.openedAt);
@@ -984,21 +986,21 @@ export async function refreshIfChanged(at) {
   // Not read through (a write of this page in between): the next check reads again.
   if (await boardsWritten()) seenAt = at ?? null;
 }
-// Each artboard's file by a hash of what it holds (files?times=1), as last read: the first read only learns them.
-// What this page wrote itself is drawn already: a file that holds its own last write is never drawn again.
-// notRead: they couldn't be read as the design opened (artifact.js), so what was written since isn't known: the first
-// read that goes through draws them all again.
+// Each artboard's file by a hash of what it holds (files?times=1), as last read: the first read, as the design opens
+// (startDesign), only learns them, and draws again those that were asked for before its answer was there: they may be
+// from before what it says. What this page wrote itself is drawn already: a file that holds its own last write is never
+// drawn again. notRead: they couldn't be read as the design opened, so what was written since isn't known: the first read
+// that goes through draws them all again.
 let boardHashes = null, ownSeq = 0, notRead = false;
 export async function boardsWritten() {
   let list = null;
   const seq = ownSeq;
   try { list = await fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/files?times=1`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)); } catch {}
-  if (!Array.isArray(list)) { notRead ||= !boardHashes; return false; }
   // A write of this page on its way, or answered while this was read: what was read may be from before it. The next check reads again.
-  if (seq !== ownSeq || S.pending.length) return false;
+  if (!Array.isArray(list) || seq !== ownSeq || S.pending.length) { notRead ||= !boardHashes; return false; }
   const was = boardHashes;
   boardHashes = new Map(list.filter((f) => f?.hash).map((f) => [f.path, f.hash]));
-  for (const [p, h] of boardHashes) if (was ? was.has(p) && was.get(p) !== h : notRead) boardFileChanged(p);
+  for (const [p, h] of boardHashes) if (was ? was.has(p) && was.get(p) !== h : notRead || asks.has(p.slice(S.boardDir.length))) boardFileChanged(p);
   notRead = false;
   return true;
 }

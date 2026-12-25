@@ -83,10 +83,13 @@ export function traceOf({ engine, model }, at, refs = []) {
   };
   // What reads it, and what reads those, step by step to the end: the total and the tax behind a price.
   const been = new Set([`${sid} ${r} ${c}`]), later = [];
-  const next = (list) => { const out = []; for (const x of list) for (const u of engine.readers(x.sid, x.r, x.c)) { const k = `${u.sid} ${u.r} ${u.c}`; if (!been.has(k) && been.size < MOST_ON) { been.add(k); out.push(u); } } return out; };
+  const next = (list) => { const out = []; for (const x of list) for (const u of engine.readers(x.sid, x.r, x.c)) { const k = `${u.sid} ${u.r} ${u.c}`; if (!been.has(k)) { been.add(k); out.push(u); } } return out; };
   let step = next([at]);
-  const users = rowsFor(step);
-  while ((step = next(step)).length) later.push(...rowsFor(step));
+  const users = rowsFor(step), steps = [];
+  // (what reads thousands of cells isn't followed on: a running total down a long sheet has a step for every row)
+  for (let n = step.length; n < MOST_ON && (step = next(step)).length; n += step.length) steps.push(step);
+  // A few: in the order they follow from it. Many: a column of them as one line.
+  if (steps.reduce((n, l) => n + l.length, 0) <= 40) for (const l of steps) later.push(...rowsFor(l)); else later.push(...rowsFor(steps.flat()));
   const charts = [];
   for (const s of model.book.sheets) for (const ch of model.sheets[s.id]?.charts || []) {
     let parts = null;

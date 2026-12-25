@@ -109,7 +109,7 @@ function held(ready, { button = null, key = null } = {}) {
 
 for (const el of document.querySelectorAll("[data-icon]")) el.innerHTML = icon(el.dataset.icon, Number(el.dataset.size) || 16);
 // An export is light, whatever the computer that takes it prefers.
-if (EXPORTING) { document.body.classList.add("exporting"); document.documentElement.dataset.theme = "light"; }
+if (EXPORTING) { document.body.classList.add("exporting", ...(new URLSearchParams(location.search).has("paper") ? ["paper"] : [])); document.documentElement.dataset.theme = "light"; }
 
 start().catch((e) => showGone("Couldn't open this render", `Reload the page to try again. It said: ${e.message}`)).finally(() => { opened = true; document.body.classList.remove("opening"); });
 
@@ -198,8 +198,7 @@ async function start() {
 
   if (A.type === "design") {
     design = await import("./design.js");
-    await design.startDesign(A);
-    if (HOSTED) design.boardsWritten();      // what its boards hold as it opens: a board written later is drawn again
+    await design.startDesign(A, { hosted: HOSTED });
     const host = design.commentHost(), D = design.editorApi;
     startTalk(host);
     design.hooks.comment = (key) => talk.then((c) => c.commentOn(key));

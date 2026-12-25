@@ -12,7 +12,7 @@
 //   a table                   {id, range: "A1:C4", name?, header: true, filters?: {<column index>: {values?: [...], op?, value?, value2?}},
 //                             query?: "text"}
 //   a chart                   {id, type: bar | line | stacked | column | area | pie | scatter, range: "A1:C3", at: "E2", dx, dy,
-//                             w, h, title?, legend?: true, stacked?: true | "percent", head?, labels?, byRows?, hidden?: true (hidden rows and columns too)}; range may be several
+//                             w, h, title?, legend?: true, values?: true (each value written on it), stacked?: true | "percent", head?, labels?, byRows?, hidden?: true (hidden rows and columns too)}; range may be several
 //                             blocks and name other sheets: "Data!A1:A9,Data!C1:C9" (viewer/sheet-chart-range.js).
 //                             head and labels say whether the first row holds names and the first column labels, where
 //                             the cells alone would read wrong; byRows: each row is a series, not each column (left
@@ -82,7 +82,7 @@
 //                                                  or tables: {<table id>: ...} as a view holds them;
 //   view.update {sheet, view, ...}, view.remove {sheet, view}; view.apply {sheet, view, sort?: false}   shows it to everyone: its filters
 //                                                  become the tables' and its sort moves the rows
-//   chart.add {sheet, type, range, at?, dx?, dy?, w?, h?, title?, legend?, stacked?, head?, labels?, byRows?, hidden?, id?},
+//   chart.add {sheet, type, range, at?, dx?, dy?, w?, h?, title?, legend?, values?, stacked?, head?, labels?, byRows?, hidden?, id?},
 //   chart.update {sheet, chart, ...}   a new range reads its names, labels and direction afresh
 //   chart.remove {sheet, chart}; a chart's range may name another sheet
 //   source.add {sheet, at, kind, url | name, format?, values: [[...]], raw?, time?, over?, id?}   fills the cells from at on, and
@@ -112,7 +112,7 @@
 // changed and nothing else (sheet-undo.js); opts.undo === false leaves it out. opts.engine (sheet-engine.js, on the same
 // model) gives the values a sort or a pivot's headers go by; without it they are the cells' own.
 
-import { ownForm, tableRefs, parseAddr, parseRange, inRange, shiftIndex, moveSpan, addr, colName, colIndex, rangeText, parse, moveFormula, shiftFormula, shiftFormulaRun, runIndex, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
+import { inBook, bracketNames, ownForm, tableRefs, parseAddr, parseRange, inRange, shiftIndex, moveSpan, addr, colName, colIndex, rangeText, parse, moveFormula, shiftFormula, shiftFormulaRun, runIndex, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { parseInput, isDateFormat, isPercentFormat, dateKind, finer, editText, loc, fromSerial, dayAndMonthNames } from "./sheet-format.js";
 import { readColumns } from "./sheet-read.js";
 import { compareValues, addMonths, FUNCS } from "./sheet-funcs.js";
@@ -390,7 +390,9 @@ const hasContent = (c) => !!c && (c.v != null && c.v !== "" || !!c.f);
 const MOVES = /^((rows|cols)\.(insert|delete|move)|sort|sheet\.(add|duplicate|delete|rename|move)|pivot\.add|view\.apply|undo\.(shift|move|sort|added|deleted))$/;
 const restOf = ({ cells, ...rest }) => rest;
 
-export function applySheetOps(model, ops, opts = {}) {
+// (the names as each op finds them: one before it may have given one, or put the book back)
+export function applySheetOps(model, ops, opts = {}) { return inBook({ get names() { return model.book?.names; } }, () => applyAll(model, ops, opts)); }
+function applyAll(model, ops, opts) {
   if (!Array.isArray(ops)) fail("ops is a list of operations");
   const changed = { cells: new Map(), sheets: new Set(), structure: new Set(), layout: new Set(), book: false, shifts: [], renames: [], sorts: [], moves: [] };
   const results = [];
@@ -1151,7 +1153,17 @@ function shiftRest(model, sid, axis, at, count, to, R) {
   // named ranges
   const names = {};
   for (const [n, ref] of Object.entries(model.book.names || {})) { const r = shiftName(ref, model, name, (t) => shiftRangeText(t, axis, at, count, to), (f) => shiftFormula(f, { sheet: name, axis, at, count, to, here: "" })); if (r) names[n] = r; }
-  if (JSON.stringify(names) !== JSON.stringify(model.book.names || {})) { R.book(); model.book.names = names; }
+  if (JSON.stringify(names) !== JSON.stringify(model.book.names || {})) { R.book(); const gone = Object.keys(model.book.names).filter((n) => !Object.hasOwn(names, n)); model.book.names = names; leaveNames(model, gone, R); }
+}
+// Names that are gone: the ranges that ended in one say so (viewer/sheet-formula.js bracketNames).
+function leaveNames(model, gone, R) {
+  if (!gone.some((n) => n.length < 4)) return;
+  inBook({ names: Object.fromEntries(gone.map((n) => [n, null])) }, () => {
+    for (const s of model.book.sheets) for (const a of [...knownOf(model.sheets[s.id]?.cells || {}).formulas]) {
+      const cell = model.sheets[s.id].cells[a], f = cell?.f?.includes(":") ? bracketNames(cell.f) : null;
+      if (f && f !== cell.f) setCell(model, s.id, a, { ...cell, f }, R);
+    }
+  });
 }
 
 // A run of shifts of one kind on one sheet, taken out bottom first or put in top first (the ops a Remove duplicates makes
@@ -1454,10 +1466,10 @@ function followSorted(model, sid, at, c1, c2, order, R) {
 export function shiftSteps(model, steps, move, since = 0) {
   const names = namesIn(model);
   let moves = [move];
-  steps.slice().reverse().forEach((s, i) => {
+  inBook(model.book, () => steps.slice().reverse().forEach((s, i) => {
     const r = carry(i < since ? [] : moves, s.undo, names);
     if (i >= since) { s.undo = r.ops; moves = r.moves; }
-  });
+  }));
 }
 const namesIn = (model) => new Map(model.book.sheets.map((s) => [s.id, s.name]));
 
@@ -2246,7 +2258,9 @@ const OPS = {
       if (f !== cell.f) setCell(model, x.id, a, { ...cell, f }, R);
     }
     eachChart(model, R, (ch) => dropFromChart(ch, s.name));
-    for (const [n, ref] of Object.entries(model.book.names)) { const r = dropName(ref, s.name); if (r) model.book.names[n] = r; else delete model.book.names[n]; }
+    const gone = [];
+    for (const [n, ref] of Object.entries(model.book.names)) { const r = dropName(ref, s.name); if (r) model.book.names[n] = r; else { delete model.book.names[n]; gone.push(n); } }
+    leaveNames(model, gone, R);
   },
 
   freeze(model, op, R) {
@@ -2480,6 +2494,7 @@ const OPS = {
     const ch = { id, type, range: partsText(parts), at, dx: num(op.dx, 0), dy: num(op.dy, 0), w, h };
     if (op.title != null) ch.title = String(op.title).slice(0, 200);
     if (op.legend === false) ch.legend = false;
+    if (op.values) ch.values = true;
     if (op.stacked) ch.stacked = op.stacked === "percent" ? "percent" : true;
     chartFlags(ch, op, parts);
     S.charts.push(ch);
@@ -2501,6 +2516,7 @@ const OPS = {
     if (op.h != null) ch.h = clamp(num(op.h, 240), 120, 1600);
     if (op.title !== undefined) { if (op.title === null || op.title === "") delete ch.title; else ch.title = String(op.title).slice(0, 200); if (op.auto === undefined) delete ch.auto; }
     if (op.legend !== undefined) { if (op.legend === false) ch.legend = false; else delete ch.legend; }
+    if (op.values !== undefined) { if (op.values) ch.values = true; else delete ch.values; }
     if (op.stacked !== undefined) { if (op.stacked) ch.stacked = op.stacked === "percent" ? "percent" : true; else delete ch.stacked; }
   },
   "chart.remove"(model, op, R) {
@@ -2535,6 +2551,7 @@ const OPS = {
     if (!k) fail(`no named range ${JSON.stringify(op.name)}`);
     R.book();
     delete model.book.names[k];
+    leaveNames(model, [k], R);
   },
 
   "cf.add"(model, op, R) {

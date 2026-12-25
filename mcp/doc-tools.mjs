@@ -340,8 +340,13 @@ export function makeDocTools({ when = (t) => t, client, artifactLink, agent, Too
     async list_versions({ id: aid }) {
       const { base: b } = await versionsBase(aid);
       const list = await client.call("GET", `${b}/versions?read=0`);
+      // The person this is for, by name where the server has one (the site: their account's name; here "You"): their
+      // versions say so, or a version of theirs reads as someone else's words.
+      let you = null;
+      try { you = (await client.call("GET", `/api/artifacts/${enc(aid)}/comments`))?.user?.name || null; } catch {}
+      const who = (x) => x.name + (x.kind === "agent" ? " (agent)" : you && you !== "You" && x.name === you ? " (the user)" : "");
       const now = Date.now();
-      return pretty(list.map((v) => ({ version: v.id, ...(v.name ? { name: v.name } : {}), at: when(v.at), ago: agoOf(now - Date.parse(v.at)), by: (v.authors?.length ? v.authors : [v.author]).filter(Boolean).map((x) => x.name + (x.kind === "agent" ? " (agent)" : "")).join(", "), kind: [...new Set((v.authors?.length ? v.authors : [v.author]).filter(Boolean).map((x) => x.kind))].join(", ") || v.author?.kind, ...(v.changes ? { changes: v.changes } : {}), ...(v.current ? { current: true } : {}), ...(v.restoredFrom ? { restoredFrom: v.restoredFrom } : {}), ...(v.undoOf ? { undid: v.undid ? `${v.undid}'s change` : `the undo of ${v.putBack}'s change` } : {}) })));
+      return pretty(list.map((v) => ({ version: v.id, ...(v.name ? { name: v.name } : {}), at: when(v.at), ago: agoOf(now - Date.parse(v.at)), by: (v.authors?.length ? v.authors : [v.author]).filter(Boolean).map(who).join(", "), kind: [...new Set((v.authors?.length ? v.authors : [v.author]).filter(Boolean).map((x) => x.kind))].join(", ") || v.author?.kind, ...(v.changes ? { changes: v.changes } : {}), ...(v.current ? { current: true } : {}), ...(v.restoredFrom ? { restoredFrom: v.restoredFrom } : {}), ...(v.undoOf ? { undid: v.undid ? `${v.undid}'s change` : `the undo of ${v.putBack}'s change` } : {}) })));
     },
 
     async restore_version({ id: aid, version, base: hash }) {

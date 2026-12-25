@@ -27,12 +27,12 @@ export function tidyRows(rows) {
   return r.map((x) => Array.from({ length: n }, (_, k) => x[k] ?? ""));
 }
 
-// What data-oa-chart holds: {type, title, labels, series: [{name, values, unit}], unit, rows}. null when nothing in it is a number.
-export function chartSpec(rows, { type = "bar", title = "" } = {}) {
+// What data-oa-chart holds: {type, title, values?: true (written on the chart), labels, series: [{name, values, unit}], unit, rows}. null when nothing in it is a number.
+export function chartSpec(rows, { type = "bar", title = "", values = false } = {}) {
   const t = KINDS.has(type) ? type : "bar", r = tidyRows(rows);
   const d = chartNumbers({ type: t, rows: r });
   if (!d.ys.length) return null;
-  return { type: t, title: one(title).slice(0, 200), labels: d.labels, series: d.ys.map((s) => ({ name: s.name, values: s.values, ...(s.unit ? { unit: s.unit } : {}) })), ...(d.unit ? { unit: d.unit } : {}), rows: r };
+  return { type: t, title: one(title).slice(0, 200), ...(values ? { values: true } : {}), labels: d.labels, series: d.ys.map((s) => ({ name: s.name, values: s.values, ...(s.unit ? { unit: s.unit } : {}) })), ...(d.unit ? { unit: d.unit } : {}), rows: r };
 }
 
 // A number back as a cell: 0.58 in % is "58%", 1200 in $ is "$1200".
@@ -50,7 +50,7 @@ export function specOf(attr) {
   const fromTyped = typed && chartSpec(typed, { type: c.type });
   const rows = fromTyped && sameNumbers(fromTyped.series, series) && fromTyped.labels.join("\n") === c.labels.map(String).join("\n") ? typed
     : [["", ...series.map((s) => s.name)], ...c.labels.map((l, i) => [String(l ?? ""), ...series.map((s) => cellOf(s.values[i], s.unit))])];
-  return { type: KINDS.has(c.type) ? c.type : "bar", title: String(c.title || ""), rows, kept: c };
+  return { type: KINDS.has(c.type) ? c.type : "bar", title: String(c.title || ""), values: !!c.values, rows, kept: c };
 }
 
 const alt = (spec) => `${spec.title || "Chart"}: ${spec.series.map((s) => `${s.name} ${spec.labels.map((l, i) => `${l} ${s.values[i] ?? "none"}`).join(", ")}`).join("; ")}`.slice(0, 600);
@@ -62,7 +62,7 @@ export function chartHtml(spec, box, look = {}) {
   const k = Math.max(1, (look.slideW || 1920) / 720);
   const w = Math.round(Math.max(120, box.w)), h = Math.round(Math.max(80, box.h));
   const d = { labels: spec.labels, series: spec.series, unit: spec.unit || "" };
-  const inner = chartSvg({ type: spec.type, title: spec.title, quiet: true }, d, { w: Math.round(w / k), h: Math.round(h / k), ink: look.ink || "#152038", muted: look.muted || "#5b6886", line: look.line || "#dbe4f3", font: look.font || "Public Sans, system-ui, sans-serif", colours: seriesColours(spec, look) });
+  const inner = chartSvg({ type: spec.type, title: spec.title, values: spec.values, quiet: true }, d, { w: Math.round(w / k), h: Math.round(h / k), ink: look.ink || "#152038", muted: look.muted || "#5b6886", line: look.line || "#dbe4f3", font: look.font || "Public Sans, system-ui, sans-serif", colours: seriesColours(spec, look) });
   const style = `position: absolute; left: ${Math.round(box.x)}px; top: ${Math.round(box.y)}px; width: ${w}px; height: ${h}px`;
   return inner.replace(/^<svg ([^>]*?)width="[^"]*" height="[^"]*"/, (m, a) => `<svg ${a}role="img" aria-label="${esc(alt(spec))}" data-oa-chart="${esc(JSON.stringify(spec))}" style="${style}"`);
 }
@@ -88,7 +88,7 @@ export function lookOf(css, bg) {
 // | lost}} gives From a sheet: one of his sheets and a range, its numbers in the table and the chart linked to it, as an
 // agent's chart from a sheet is (spec.from, chart-from.js): told when the sheet changes, drawn again from it. from: the link
 // it has now. Typing a number in the table unlinks it (the numbers are his then).
-export function openChartEditor({ type = "bar", title = "", rows = START_ROWS, look = {}, keep = { deck: true }, sheets = null, from = null, done }) {
+export function openChartEditor({ type = "bar", title = "", values = false, rows = START_ROWS, look = {}, keep = { deck: true }, sheets = null, from = null, done }) {
   const dlg = document.createElement("dialog");
   dlg.className = "oa-dialog chart-edit";
   dlg.setAttribute("aria-label", "Chart");
@@ -99,6 +99,7 @@ export function openChartEditor({ type = "bar", title = "", rows = START_ROWS, l
       <h2>Chart</h2>
       <div class="ce-kinds" role="radiogroup" aria-label="Kind of chart">${SLIDE_CHART_KINDS.map(([k, l]) => `<button type="button" role="radio" data-k="${k}">${l}</button>`).join("")}</div>
       <label class="ce-title">Title <input name="title" autocomplete="off" placeholder="What the chart shows"></label>
+      <label class="ce-values"><input type="checkbox" name="values"> Values on the chart</label>
       <div class="ce-body"><div class="ce-grid" role="grid" aria-label="The chart's numbers"></div><div class="ce-look" aria-hidden="true"></div></div>
       <p class="ce-hint">First row: the names. First column: the labels. Paste a block from a sheet into a cell to fill from there.</p>
       <div class="ce-more"><button type="button" class="btn" data-a="row">Add row</button><button type="button" class="btn" data-a="col">Add column</button>${sheets ? '<button type="button" class="btn" data-a="from" aria-expanded="false">From a sheet</button>' : ""}<span class="ce-say" role="status"></span></div>
@@ -158,6 +159,9 @@ export function openChartEditor({ type = "bar", title = "", rows = START_ROWS, l
   rangeIn.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); useSheet(); } });
   if (look?.bg) look_.style.background = look.bg;   // the slide's own, so its words show as they will
   ti.value = title;
+  const vals = $('input[name="values"]');
+  vals.checked = !!values;
+  vals.addEventListener("change", () => drawLook());
   const drawKinds = () => { for (const b of dlg.querySelectorAll("[data-k]")) b.setAttribute("aria-checked", String(b.dataset.k === kind)); };
   function drawGrid(focus) {
     const n = R.reduce((m, x) => Math.max(m, x.length), 0);
@@ -166,7 +170,7 @@ export function openChartEditor({ type = "bar", title = "", rows = START_ROWS, l
     if (focus) grid.querySelector(`[data-r="${focus[0]}"][data-c="${focus[1]}"]`)?.focus();
   }
   function drawLook() {
-    const spec = chartSpec(R, { type: kind, title: ti.value });
+    const spec = chartSpec(R, { type: kind, title: ti.value, values: vals.checked });
     say.textContent = spec ? "" : "Type a number in it to see the chart.";
     look_.innerHTML = spec ? withValues(chartHtml({ ...spec, ...keep }, { x: 0, y: 0, w: 900, h: 520 }, { ...look, slideW: 1800 }), look).replace(/ style="[^"]*"/, ' style="width: 100%; height: auto"') : "";
     $('[data-a="done"]').disabled = !spec;
@@ -214,7 +218,7 @@ export function openChartEditor({ type = "bar", title = "", rows = START_ROWS, l
   ti.addEventListener("input", drawLook);
   dlg.addEventListener("submit", (e) => {
     e.preventDefault();
-    const spec = chartSpec(R, { type: kind, title: ti.value });
+    const spec = chartSpec(R, { type: kind, title: ti.value, values: vals.checked });
     if (!spec) return;
     if (document.activeElement === rangeIn) return;   // Return in the cells box is Use, not Done
     dlg.close();

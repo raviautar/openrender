@@ -89,3 +89,38 @@ test("in the cell someone stands in, and highest or newest first", () => {
   const top = ask("top 10 amount", "filter"), ten = [...rows].sort((a, b) => b.amount - a.amount)[9].amount;
   assert.deepEqual(top.filters, [[8, { op: "gte", value: ten }]]); assert.match(ask("late in red", "rule").rule.fill, /^#fde2e1$/);
 });
+
+// Five orders of 207 together, with what an export puts between them: a subtotal after each region, or an empty row.
+const five = [["North", "Paid", 100, "x"], ["North", "Late", 50, null], ["South", "Paid", 30, "y"], ["South", "Paid", 20, null], ["East", "Open", 7, null]], NAMES = ["Region", "Status", "Amount", "Note"];
+function table(list) {
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  list.forEach((row, r) => row.forEach((v, c) => { if (v != null) m.sheets.s1.cells[addr(r, c)] = typeof v === "string" && v[0] === "=" ? { f: v } : { v }; }));
+  const e = createEngine(m), t = readTable(e, m, "s1", { r1: 0, c1: 0, r2: list.length - 1, c2: 3 });
+  return { ask: (text, want) => said(text, t, { want, today }), gives: (text) => { const x = said(text, t, { want: "formula", today }); return x.f ? e.evalText(x.f, "s1", 0, 9) : x; } };
+}
+
+test("with subtotals among the rows a formula or a colour rule in words is the agent\x27s: it would count them twice (407 for 207); a chart, a filter and a total under the rows go on", () => {
+  for (const list of [
+    [NAMES, five[0], five[1], ["North total", null, 150, null], five[2], five[3], ["South total", null, 50, null], five[4]],
+    [NAMES, five[0], five[1], ["Subtotal", null, "=SUM(C2:C3)", null], five[2], five[3], ["Subtotal", null, "=SUM(C5:C6)", null], five[4], ["Total", null, "=C4+C7+C8", null]],
+  ]) {
+    const t = table(list);
+    for (const text of ["total of amount", "average amount", "highest amount", "number of rows", "how many regions", "total amount where status is paid", "count where amount under 60"]) assert.match(t.ask(text, "formula").why || JSON.stringify(t.ask(text, "formula")), /^row 4 adds up other rows/, text);
+    for (const text of ["amount above average", "highest 2 amounts", "region repeated", "amount over 40"]) assert.match(t.ask(text, "rule").why || JSON.stringify(t.ask(text, "rule")), /^row 4 adds up other rows/, text);
+    // a scale leaves subtotals out by itself, and so do a filter and a chart: by hand 207 / 5 = 41.4
+    assert.ok(t.ask("colour scale in amount", "rule").rule);
+    assert.deepEqual(t.ask("amount above average", "filter").filters, [[2, { op: "gt", value: 41.4 }]]);
+    assert.ok(t.ask("amount by region", "chart").range);
+  }
+  const under = table([NAMES, ...five, ["Total", null, "=SUM(C2:C6)", null]]);
+  assert.equal(under.gives("total of amount"), 207); assert.equal(under.gives("number of rows"), 5); assert.equal(under.gives("how many regions"), 3); assert.ok(under.ask("amount above average", "rule").rule);
+});
+
+test("an empty row between the rows is no row and no region", () => {
+  const t = table([NAMES, five[0], five[1], [], five[2], five[3], [], five[4]]);
+  for (const [text, want] of [["total of amount", 207], ["average amount", 41.4], ["number of rows", 5], ["how many regions", 3], ["count where region is not north", 3], ["count where note is empty", 3], ["count where status is paid", 3]]) { const x = t.gives(text); assert.equal(x, want, `${text}: ${JSON.stringify(x)}`); }
+  // with no column filled in on every row it counts the rows, or asks when there are empty ones between
+  const holes = [["a", null, 1, null], [null, "b", 2, null], ["c", "d", null, null]];
+  assert.equal(table([NAMES, ...holes]).gives("number of rows"), 3);
+  assert.match(table([NAMES, holes[0], [], holes[1], holes[2]]).gives("number of rows").why, /empty rows between/);
+});

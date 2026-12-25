@@ -71,3 +71,27 @@ test("she takes out a line and rewords the next; he typed in the next since: two
   await acceptAll(id);
   assert.equal(await md(id), "The shop in Leiden costs 350 euro a month, power included.\n\nEnd of plan.\n");
 });
+
+test("he and she changed the same figure: hers waits apart, and taken by hand it stands whole in place of his (never 121%)", async () => {
+  for (const [was, his, hers, from, to] of [["VAT 9% on all of it.", "VAT 19% on all of it.", "VAT 21% on all of it.", "9", "21"], ["Rent 300 a month here.", "Rent 1.300 a month here.", "Rent 350 a month here.", "300", "350"], ["Ask Jan first, then go.", "Ask Janneke first, then go.", "Ask Femke first, then go.", "Jan", "Femke"]]) {
+    const id = await doc(`First line here.\n\n${was}\n\nLast line here.\n`);
+    const f = edit(await out(id), (x) => tracked(x, was, from, to));
+    await put(id, `First line here.\n\n${his}\n\nLast line here.\n`);
+    const r = await back(f);
+    assert.equal(r.unsure, 1, `${was}: ${JSON.stringify(r)}`);
+    const items = await acceptAll(id);
+    assert.equal(await md(id), `First line here.\n\n${his}\n\nLast line here.\n`, `${was}: Accept all leaves it`);
+    await j("POST", `/api/artifacts/${id}/doc/suggestions/${items[0].id}/accept`, {});
+    assert.equal(await md(id), `First line here.\n\n${hers}\n\nLast line here.\n`, `${was}: taken by hand`);
+  }
+});
+
+test("an agent's suggestion on a figure he changed since: taken, its figure stands whole in place of his", async () => {
+  const id = await doc("The budget is 1.250 euro for the year.\n");
+  const r = await fetch(`${S.url}/api/artifacts/${id}/doc/tabs/t1/edits`, { method: "POST", headers: { "content-type": "application/json", "x-openrender-agent": "Claude", "x-openrender-session": "s-figure" }, body: JSON.stringify({ edits: [{ find: "1.250", replace: "1.500" }], suggest: true, as: "agent", name: "Claude" }) });
+  assert.equal(r.status, 200);
+  await put(id, "The budget is 11.250 euro for the year.\n");
+  const items = (await j("GET", `/api/artifacts/${id}/doc/suggestions`)).body.items;
+  await j("POST", `/api/artifacts/${id}/doc/suggestions/${items[0].id}/accept`, {});
+  assert.equal(await md(id), "The budget is 1.500 euro for the year.\n");
+});

@@ -97,6 +97,7 @@ Apr,95,18
 Settings first, an empty line, then the numbers as CSV: labels in the first column, one series per column after it.
 
 - `type` is column or bar (both stand up), bar across (for long names), stacked, line, area, pie or scatter. A pie shows the first series. In a scatter the first column is x: numbers, or dates as 2026-01-31.
+- `values: yes` writes each value on its bar, point or slice: for a chart of up to a dozen or so, and for a doc that gets printed.
 - `line: Target` draws that column as a line over the bars (bar and stacked): a target, last year. Several: `line: Target, Last year`.
 - Put the point in the title ("Signups doubled since January"), the source in the caption. `alt` is what a screen reader and Word say first: the point, in a sentence. Highest, lowest and last are always read after it from the numbers, so leave those out.
 - Write numbers plainly: `1200`, `$1200`, `12%`. A name or a number with a comma in it goes in quotes (`"1,200"`). The first row names every column, the labels' too.

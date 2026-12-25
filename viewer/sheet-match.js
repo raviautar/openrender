@@ -16,11 +16,12 @@
 //   formulaOf(text) -> {skel, refs}: its words with every reference left out, and the references; read once.
 //   spans(to) -> f(lo, hi) -> {lo, hi, n} | null: between which lines a run of lines landed, and how many of them did.
 
-import { parseAddr, tokenize, refRange } from "./sheet-formula.js";
+import { parseAddr, tokenize, refRange, inBook, shortNames, readKey } from "./sheet-formula.js";
 
 const read = new Map();
 export function formulaOf(text) {
-  let f = read.get(text);
+  const key = readKey(text);
+  let f = read.get(key);
   if (f) return f;
   const refs = [];
   let skel = "";
@@ -32,7 +33,7 @@ export function formulaOf(text) {
     skel += `\u0002${t.kind[0]}${t.parts.map((p) => `${p.ac ? "$" : ""}${p.ar ? "$" : "."}`).join("")}`;
   }
   if (read.size > 60000) read.clear();
-  read.set(text, f = { skel, refs });
+  read.set(key, f = { skel, refs });
   return f;
 }
 
@@ -403,8 +404,10 @@ const like = (x, y) => (x ?? null) === (y ?? null) || JSON.stringify(x ?? null) 
 export function comparer(a, b, tabs, ids = new Map()) {
   const names = (m, to = (x) => x) => new Map(m.book.sheets.map((s) => [s.name.toLowerCase(), to(s.id)])), na = names(a, (id) => ids.get(id) ?? id), nb = names(b);
   const sidOf = (map, name, here) => (name == null ? here : map.get(name.toLowerCase()) ?? `?${name.toLowerCase()}`);
+  // (each read with the names of its own book)
+  const inA = shortNames(a.book), inB = shortNames(b.book);
   function sameFormula(sid, ra, ca, x, rb, cb, y) {
-    const p = formulaOf(x), q = formulaOf(y);
+    const p = inBook(inA, () => formulaOf(x)), q = inBook(inB, () => formulaOf(y));
     if (p.skel !== q.skel) return false;
     const M = tabs.get(sid);
     const all = p.refs.every((u, k) => {
@@ -425,7 +428,11 @@ export function comparer(a, b, tabs, ids = new Map()) {
   };
 }
 
-export function matchBooks(a, b, { inPlace = false } = {}) {
+// The names of these books that a range may end in (A1:End), for what reads the formulas of all of them.
+export const namesOf = (...books) => ({ names: Object.assign({}, ...books.map((m) => shortNames(m?.book).names)) });
+
+export function matchBooks(a, b, opts = {}) { return inBook(namesOf(a, b), () => match(a, b, opts)); }
+function match(a, b, { inPlace = false }) {
   const tabs = new Map();
   for (const s of b.book.sheets) {
     if (!a.sheets[s.id] || !b.sheets[s.id]) continue;

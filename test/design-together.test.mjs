@@ -166,3 +166,18 @@ for (const [what, theirs] of [["the page reads it all again (its connection is b
   await until(() => win()?.shown([0]) === "fig jam" && win().shown([1]) === (theirs || "pear"));
   p.closed = true;
 });
+
+for (const [what, kept] of [["its first look at the artboards is slow", null], ["an earlier visit's edit can't be saved yet, so that look waits", [{ op: "note.update", id: "n1", set: { x: 40 } }]]]) test(`on the hosted site, an artboard somebody writes in right after it is drawn, as the design opens and ${what}: it is drawn again`, async () => {
+  const d = await design(), storage = memoryStorage(), win = () => p.all("iframe").find((f) => f.contentWindow?.src?.includes("one.dc.html"))?.contentWindow;
+  if (kept) storage.setItem(`oa-unsaved:${d.id}:tab-gone`, JSON.stringify({ at: 1, batches: [{ id: "bearlier1", ops: kept }] }));
+  let go;
+  const held = new Promise((r) => { go = () => r("up"); });
+  const p = await openDesign(srv.url, d.id, { storage, hosted: true, net: (r) => (kept && r.method === "POST" && /canvas\/ops/.test(r.url) ? "down" : !kept && /files\?times=1/.test(r.url) ? held : "up") });
+  await until(() => win() && p.D.frameReady("one.dc.html") && win().shown([0, 0]) === "fig");
+  await d.theirs({ op: "board.html", file: "one.dc.html", html: html("fig late") });
+  go();
+  if (kept) { p.net = "up"; p.fire("online"); }
+  await until(() => !p.D.S.pending.length);
+  await until(async () => { await p.in(() => p.design.refreshIfChanged(1)); return win()?.shown([0, 0]) === "fig late"; });
+  p.closed = true;
+});

@@ -15,6 +15,7 @@ import { liftAside } from "../viewer/deck-ops.js";
 export { liftAside };
 import { contentHash, sameBase } from "../lib/base.mjs";
 import { makeCopier } from "./copy.mjs";
+import { themeWith, topCss } from "./theme-css.mjs";
 import { makeSeen, baseArg, isStale, staleText, unreadText, whoChanged } from "./seen.mjs";
 import { say } from "./say.mjs";
 
@@ -136,8 +137,9 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
   // giving the theme its colours, it becomes the deck's background, or it would never show. A colour of the theme's own
   // (var(--name)) is read from the same text. Answers {background}, or {} when the theme says nothing new of it.
   async function groundOf(aid, was, now) {
-    const said = (css, name) => new RegExp(`(?:^|[\\s;{])--${name}\\s*:\\s*([^;}]+)`).exec(String(css).replace(/\/\*[\s\S]*?\*\//g, " "))?.[1].trim();
-    const read = (css) => { let v = said(css, "slide-bg"); for (let k = 0, m; k < 4 && (m = /^var\(\s*--([\w-]+)\s*\)$/.exec(v || "")); k++) v = said(css, m[1]) || (k = 4, v); return v; };
+    // (what it says for the dark or for print, in an @media, isn't the deck's)
+    const said = (css, name) => new RegExp(`(?:^|[\\s;{])--${name}\\s*:\\s*([^;}]+)`).exec(css)?.[1].trim();
+    const read = (all) => { const css = topCss(all); let v = said(css, "slide-bg"); for (let k = 0, m; k < 4 && (m = /^var\(\s*--([\w-]+)\s*\)$/.exec(v || "")); k++) v = said(css, m[1]) || (k = 4, v); return v; };
     const to = read(now);
     if (!to || to === read(was)) return {};
     const { d } = await deckOf(aid);
@@ -145,30 +147,13 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
     await ops(aid, [{ op: "deck.update", background: to }]);
     return { background: to };
   }
-  // Changes to the theme that is there: a :root's variables in their place, imports first, other rules at the end. A font
-  // file of Google's that no style names any more is left out.
-  const STYLES = /\.t-(?:display|h1|h2|h3|body)\b/, IMPORT = /@import\s+(?:url\(\s*(?:"[^"]*"|'[^']*'|[^)]*)\s*\)|"[^"]*"|'[^']*')[^;]*;/g;
-  function themeWith(cur, given) {
-    let css = given.replace(/\/\*[\s\S]*?\*\//g, ""), out = cur;
-    const imports = (css.match(IMPORT) || []).filter((x) => !cur.includes(x));
-    css = css.replace(IMPORT, "").replace(/:root\s*\{([^{}]*)\}/g, (all, vars) => {
-      for (const [, name, value] of vars.matchAll(/(--[\w-]+)\s*:\s*((?:"[^"]*"|'[^']*'|[^;"'])+)/g)) out = out.replace(/:root\s*\{([^{}]*)\}/, (root, body) => {
-        const has = new RegExp(`(^|[\\s;])${name}\\s*:\\s*(?:"[^"]*"|'[^']*'|[^;"'])+;?`);
-        return `:root {${has.test(body) ? body.replace(has, (m, before) => `${before}${name}: ${value.trim()};`) : `${body.trimEnd().replace(/([^;{}\s])$/, "$1;")}\n  ${name}: ${value.trim()};\n`}}`;
-      });
-      return "";
-    });
-    if (imports.length) out = out.replace(/(?=@import|:root)/, () => imports.join("\n") + "\n");
-    out = css.trim() ? `${out.trimEnd()}\n\n${css.trim()}\n` : out;
-    const words = out.replace(IMPORT, "").toLowerCase();
-    return out.replace(IMPORT, (x) => { const names = /fonts\.googleapis\.com/.test(x) && !imports.includes(x) ? [...x.matchAll(/family=([^:&"')]+)/g)].map((m) => decodeURIComponent(m[1].replace(/\+/g, " ")).toLowerCase()) : []; return names.length && !names.some((n) => words.includes(n)) ? "" : x; }).replace(/^\s*\n(?=@import|:root)/m, "");
-  }
+  const STYLES = /\.t-(?:display|h1|h2|h3|body)\b/;
   // css put into the deck's theme. Nothing else in it changes, so it needs no reading first; ground: --slide-bg becomes
   // the deck's background, unless one was given.
   async function addTheme(aid, css, ground = true) {
     for (let again = false; ; again = true) {
       const cur = await client.call("GET", `${base(aid)}/files/${THEME}`, null, { raw: true }).catch((e) => { if (/^no file/.test(e.message)) return null; throw e; });
-      const was = cur?.toString("utf8") ?? "", now = themeWith(/:root\s*\{[^{}]*\}/.test(was) ? was : `${was}\n:root {\n}\n`.trimStart(), css), from = contentHash(cur);
+      const was = cur?.toString("utf8") ?? "", now = themeWith(was, css), from = contentHash(cur);
       try { await client.call("PUT", `${base(aid)}/files/${THEME}?${new URLSearchParams({ as: "agent", name: agent() || "Agent", base: from })}`, now, { raw: true, type: "text/css" }); } catch (e) { if (isStale(e) && !again) continue; throw e; }
       if (was === themeCss() || seen.get(aid, THEME) === from) seen.wrote(aid, THEME, contentHash(now));
       return { theme: "written, the rest of the theme kept", ...(ground ? await groundOf(aid, was, now) : {}) };
