@@ -2906,6 +2906,12 @@ export function htmlToMarkdown(html) {
         if (tag === "U" || /text-decoration[^;]*underline/.test(st)) k.u = true;
         if (tag === "S" || tag === "DEL" || tag === "STRIKE" || /line-through/.test(st)) k.s = true;
         if (tag === "CODE") k.code = true;
+        // A colour or a highlight somebody chose (red words, a yellow marker) comes along; the page's own ink (black, grey,
+        // a link's blue) and its white or grey ground don't (inkOf, below; and the colour most of a paste has, at the end).
+        const ink = tag === "FONT" && c.getAttribute("color") ? c.getAttribute("color") : styleOf(st, "color");
+        if (ink != null) { const v = chosen(ink, false); if (v) k.color = v; else delete k.color; }
+        const ground = tag === "MARK" ? "#ffff00" : styleOf(st, "background-color") ?? styleOf(st, "background");
+        if (ground != null && !clear(ground)) { const v = chosen(ground, true); if (v) k.bg = v; else delete k.bg; }
         if (tag === "A" && c.getAttribute("href")?.trim() && !runsScript(c.getAttribute("href"))) k.link = c.getAttribute("href");
         if (tag === "BR") { out.push({ ...mk, text: "\n" }); continue; }
         if (isMath(c)) { const x = mathIn(c); if (x) out.push({ ...mk, ...x }); continue; }
@@ -2915,6 +2921,7 @@ export function htmlToMarkdown(html) {
       }
     };
     walk(node, m);
+    for (const r of out) { if (r.link) delete r.color; if (r.code) delete r.bg; }
     for (const r of out) if (!r.atom) r.text = r.text.replace(/[ \t]*\n[ \t]*/g, "\n");
     const runs = normRuns(out);
     if (runs[0] && !runs[0].atom) runs[0].text = runs[0].text.replace(/^\s+/, "");
@@ -2991,5 +2998,36 @@ export function htmlToMarkdown(html) {
     }
   };
   block(doc.body);
+  // The colour or the ground most of a longer paste has is the page's own (a site that writes in navy): it goes.
+  const all = blocks.flatMap((b) => [...(b.inl || []), ...(b.rows || []).flat(2)]).filter((r) => r && !r.atom);
+  const chars = all.reduce((n, r) => n + r.text.length, 0);
+  for (const key of ["color", "bg"]) {
+    const by = new Map();
+    for (const r of all) if (r[key]) by.set(r[key], (by.get(r[key]) || 0) + r.text.length);
+    for (const [v, n] of by) if (chars > 120 && n > chars * 0.6) for (const r of all) if (r[key] === v) delete r[key];
+  }
   return serializeDoc(blocks.filter((b) => b.type !== "p" || b.inl.length));
+}
+// A CSS property's value in a style attribute (its own name, not the end of another: background-color isn't color).
+const styleOf = (st, name) => { const m = new RegExp(`(?:^|;)\\s*${name}\\s*:\\s*([^;]+)`, "i").exec(st || ""); return m ? m[1].trim().replace(/\s*!important$/i, "") : null; };
+const NAMED = { black: "#000000", white: "#ffffff", red: "#ff0000", yellow: "#ffff00", lime: "#00ff00", green: "#008000", blue: "#0000ff", aqua: "#00ffff", cyan: "#00ffff", magenta: "#ff00ff", fuchsia: "#ff00ff", orange: "#ffa500", purple: "#800080", gray: "#808080", grey: "#808080", silver: "#c0c0c0", navy: "#000080", maroon: "#800000", teal: "#008080", olive: "#808000", pink: "#ffc0cb" };
+// A colour as #rrggbb with how much it is a colour (s) and how light (l), or null.
+function rgbOf(v) {
+  v = String(v || "").trim().toLowerCase();
+  v = NAMED[v] || v;
+  let m = /^#([0-9a-f]{3})$/.exec(v);
+  if (m) v = "#" + [...m[1]].map((c) => c + c).join("");
+  let r, g, b, a = 1;
+  if ((m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})?$/.exec(v))) { [r, g, b] = [m[1], m[2], m[3]].map((x) => parseInt(x, 16)); if (m[4]) a = parseInt(m[4], 16) / 255; }
+  else if ((m = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)(?:[\s,/]+([\d.]+%?))?\s*\)$/.exec(v))) { [r, g, b] = [m[1], m[2], m[3]].map(Number); if (m[4]) a = m[4].endsWith("%") ? parseFloat(m[4]) / 100 : Number(m[4]); }
+  else return null;
+  const mx = Math.max(r, g, b) / 255, mn = Math.min(r, g, b) / 255, l = (mx + mn) / 2, s = mx === mn ? 0 : (mx - mn) / (1 - Math.abs(2 * l - 1));
+  return { hex: "#" + [r, g, b].map((x) => Math.min(255, x).toString(16).padStart(2, "0")).join(""), s, l, a };
+}
+const clear = (v) => /^(transparent|none|initial|inherit|unset)$/i.test(String(v).trim()) || rgbOf(v)?.a === 0;
+// A colour somebody picked: one with some colour in it, ink not too pale to read, a ground not white or grey.
+function chosen(v, ground) {
+  const c = rgbOf(String(v).split(/\s+(?![^(]*\))/)[0]);
+  if (!c || c.a < 0.5 || c.s < 0.3) return null;
+  return (ground ? c.l > 0.3 && c.l < 0.97 : c.l > 0.12 && c.l < 0.8) ? c.hex : null;
 }
