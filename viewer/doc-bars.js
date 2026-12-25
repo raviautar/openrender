@@ -340,6 +340,8 @@ export function initDocBars(ctx) {
     if (a === "style") return styleCard(b);
   });
 
+  // On a phone the bar at the bottom has the headings too: there is no # to type, and the bar over the words asks for words picked.
+  const lineItems = () => { const now = E.state()?.type; return [...[["h1", "Heading 1", DI.h1], ["h2", "Heading 2", DI.h2], ["p", "Body", icon("text", 16)]].map(([t, label, iconHtml]) => ({ label, iconHtml, checked: now === t, onSelect: () => E.setType(t, { force: true }) })), "-"]; };
   const listItems = () => [
     { label: "Bulleted list", iconHtml: icon("bullets", 16), hint: K("⇧⌘8"), onSelect: () => E.setType("bullet") },
     { label: "Numbered list", iconHtml: icon("numbered", 16), hint: K("⇧⌘7"), onSelect: () => E.setType("number") },
@@ -704,7 +706,7 @@ export function initDocBars(ctx) {
       { label: "Picture…", iconHtml: DI.media, onSelect: () => run("image") },
       { label: "Video…", iconHtml: DI.video, onSelect: () => run("video") },
     ]);
-    if (d === "list") { if (page.suggesting?.()) toast("Switch to Editing to make a list"); else openMenu(b, listItems()); }
+    if (d === "list") { if (page.suggesting?.()) toast("Switch to Editing to make a list"); else openMenu(b, [...(touchOnly.matches ? lineItems() : []), ...listItems()]); }
     if (d === "plus") openMenu(b, [
       { label: "Chart", iconHtml: DI.chart, onSelect: () => run("chart") },
       { label: "Chart from a sheet…", iconHtml: DI.chart, onSelect: () => page.art?.fromSheet(b) },
