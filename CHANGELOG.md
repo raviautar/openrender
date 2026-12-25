@@ -7,6 +7,10 @@
 - A sheet stands there half a second sooner on a phone with a slow line (3.5 s where it was 4.0): the functions few sheets use come right after the first picture, and before it only in a sheet that uses one.
 - In a list of 40,000 rows, a formula on every row that asks for two things at once is there in seconds: a lookup by customer and day (MATCH or XLOOKUP by conditions, or by columns joined with &), FILTER, the sum of the last seven days, the place in an order by SUMPRODUCT, SUM of an IF, a search with * or ? in the middle of a word. Such a column took from one minute to half an hour.
 
+### Dashboards
+
+- ⌘Z pressed right after ⇧⌘Z, just as the dashboard is drawn again, counts. It sometimes did nothing.
+
 ### The hosted site
 
 - An agent that reads a design, a whiteboard or a deck no longer waits for all its old versions to come out of storage, only to say how many there are. With many versions of a big one that was several megabytes a time.
