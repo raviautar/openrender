@@ -494,7 +494,7 @@ body.is-sheet .subbar.sx-pinned { z-index: 70; box-shadow: 0 2px 6px rgba(0, 0, 
 /* what's off in a file just imported: one quiet line above the toolbar (and above a toast's place), each with its fix */
 .sx-tidy {
   position: fixed; left: 50%; bottom: calc(var(--sx-tabs-h) + 108px); z-index: 19; transform: translateX(-50%); display: flex; align-items: center; gap: 6px;
-  max-width: min(860px, calc(100vw - 32px)); padding: 6px 6px 6px 14px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-pill);
+  width: max-content; max-width: min(860px, calc(100vw - 32px)); padding: 6px 6px 6px 14px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-pill);
   font-size: 13px; color: var(--ink-2, var(--ink));
 }
 .sx-tidy[hidden] { display: none; }
@@ -505,6 +505,8 @@ body.sx-panel-open .sx-tidy, body.chat-open .sx-tidy { left: calc(50% - 180px); 
 .sx-tidy .text-btn { height: 24px; padding: 0 6px; font-size: 13px; color: var(--accent); }
 .sx-tidy-x { flex: none; width: 26px; height: 26px; }
 .sx-tidy-done { color: var(--muted); }
+/* (width: without it a phone gave it half the screen) on a phone it leaves the top half of the sheet in sight, and the rest of it scrolls */
+@media (max-width: 640px) { .sx-tidy { align-items: flex-start; } .sx-tidy-items { max-height: 34vh; overflow-y: auto; } .sx-tidy .sx-tidy-x { align-self: flex-start; width: 36px; height: 36px; } .sx-tidy .text-btn:not(.sx-tidy-at) { height: 32px; } }
 .sx-tidy .sx-tidy-at { height: auto; padding: 0; font: inherit; color: var(--accent); }
 /* the tab's charts are all out of view: a chip at the top right takes you to them */
 /* bottom right, where a tab's own words are least often: at the top it lay over the header row's cells (on a phone, the data) */

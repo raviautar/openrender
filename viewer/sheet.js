@@ -845,11 +845,15 @@ export async function startSheet(A, ctx) {
     if (G.editing) return cancelEdit();
     step(U.undo, U.redo, "undo");
   }
-  // A toast with an Undo for the step just done: it undoes that step only, and goes once the step is undone.
+  // A toast with an Undo for the step just done: it undoes that step only, and goes once the step is undone, or when the
+  // next step has one (its Undo would say it can't any more, and lie over what is there to press).
+  let undoSaid = null;
   function undoToast(text) {
     const entry = U.undo.at(-1);
+    if (undoSaid && undoSaid.entry !== entry) undoSaid.t.remove();
     const t = toast(text, { action: { label: "Undo", onClick: () => { if (entry && U.undo.at(-1) === entry) undo(); else toast(`Couldn't undo that: something changed since. ${K("⌘Z")} takes back one step at a time`); } } });
     if (entry) entry.toast = t;
+    undoSaid = { entry, t };
   }
   function redo() { step(U.redo, U.undo, "redo"); }
   function restoreSel(s) {
