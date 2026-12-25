@@ -22,7 +22,7 @@ test("an artboard's buttons take the press on a touch screen, and its background
   try {
     const d = await post("/api/artifacts", { type: "design", title: "Invite" });
     await post(`/api/artifacts/${d.id}/canvas/ops`, { ops: [{ op: "board.add", file: "a.dc.html", entry: { x: 0, y: 0, w: 390, h: 500, title: "Party" },
-      html: `<!doctype html><html><head><meta charset="utf-8"><script src="./support.js"></script></head><body style="margin:0"><x-dc><div style="background:#fff;height:500px"><h1>Party</h1></div></x-dc></body></html>` }] });
+      html: `<!doctype html><html><head><meta charset="utf-8"><script src="./support.js"></script></head><body style="margin:0"><x-dc><h1 style="font-size: 32px">Party</h1></x-dc></body></html>` }] });
     const { sessionId: S } = await b.page(390, 844);
     await b.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true }, S);
     await b.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }, S);
@@ -31,6 +31,20 @@ test("an artboard's buttons take the press on a touch screen, and its background
     const tap = async ([x, y]) => { await b.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] }, S); await wait(50); await b.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }, S); await wait(400); };
     await b.load(S, `${s.url}${d.url}`, { settle: 1200 });
     await until("!!window.openRender?.view?.page && matchMedia('(pointer: coarse)').matches", "the design on a touch screen");
+    // its words, a size at a time: the menu stays open between the presses
+    const words = await until(`(() => { const r = document.querySelector('.board[data-file="a.dc.html"]')?.getBoundingClientRect(); return r?.width > 100 && [r.left + r.width * 0.12, r.top + r.height * 0.09]; })()`, "the artboard");
+    const quick = async ([x, y]) => { for (let i = 0; i < 2; i++) { await b.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] }, S); await wait(30); await b.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }, S); await wait(80); } await wait(500); };
+    const middle = (sel) => `(() => { const r = document.querySelector(${JSON.stringify(sel)})?.getBoundingClientRect(); return r?.width && [r.left + r.width / 2, r.top + r.height / 2]; })()`;
+    await quick(words);      // typing in them
+    await until(`!!document.querySelector(".inspect-editing")`, "the typing");
+    await wait(300);
+    await run("document.activeElement.blur()");      // the keyboard's Done
+    await tap(await until(middle('#el-bar [data-b="textstyle"]'), "the bar of the words"));
+    for (let i = 0; i < 2; i++) { await tap(await until(middle('.pop .size-row [data-d="1"]'), "the press for bigger")); await wait(300); }
+    const size = async () => /<h1[^>]*font-size: ?(\d+)px/.exec(await (await fetch(`${s.url}/api/artifacts/${d.id}/files/project/a.dc.html`)).text())?.[1];
+    for (let i = 0; i < 60 && (await size()) !== "40"; i++) await wait(100);
+    assert.equal(await size(), "40", "32, 36, 40");
+    await b.load(S, `${s.url}${d.url}`, { settle: 1200 });
     const label = await until(`(() => { const r = document.querySelector(".board-label").getBoundingClientRect(); return r.width && [r.left + 12, r.top + r.height / 2]; })()`, "the artboard's name");
     await tap(label);
     // each button of the name's row is what is under its own middle
