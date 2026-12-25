@@ -2,7 +2,9 @@
 // (viewer/sheet-ops.js). The cases by hand first, then random histories where every row and column carries a name.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applySheetOps, shiftSteps, emptyBook, emptySheet, foldedLines, groupsFrom, normalizeSheet, sheetText, SheetOpError } from "../viewer/sheet-ops.js";
+import { applySheetOps, shiftSteps, emptyBook, emptySheet, foldedLines, normalizeSheet, SheetOpError } from "../viewer/sheet-ops.js";
+import { sheetText } from "../lib/sheet-text.mjs";
+import { groupsFrom } from "../lib/xlsx-groups.mjs";
 import { addr, parseAddr } from "../viewer/sheet-formula.js";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { xlsx, readXlsx } from "../lib/xlsx.mjs";

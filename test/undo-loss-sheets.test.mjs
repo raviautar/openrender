@@ -2,7 +2,8 @@
 // part is done here by hand: an agent's batches make one undo list, and what a person puts in or takes out moves it.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { applySheetOps, followAnchor, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
+import { followAnchor } from "../viewer/sheet-anchor.js";
+import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
 import { parseAddr, addr } from "../viewer/sheet-formula.js";
 import { startServer } from "./helpers.mjs";
 import { planUndo, movedBy, undoBetween } from "../lib/undo-sheet.mjs";

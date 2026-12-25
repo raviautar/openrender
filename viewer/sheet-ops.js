@@ -55,7 +55,7 @@
 //                                                  replace in what cells hold: typed values (as their editor shows them),
 //                                                  formulas, or both; whole: only cells that are all of find. What comes out
 //                                                  is read as typed. A formula that would not parse stays -> {count, cells, kept}
-//   rows.insert | rows.delete {sheet, at: 1-based row, count?, widen?: a total right under or a names row right over the new rows counts them}; cols.insert | cols.delete {sheet, at: "C" or 1-based, count?}
+//   rows.insert | rows.delete {sheet, at: 1-based row, count?, widen?: a total right under or a names row right over the new rows counts them}; cols.insert | cols.delete {sheet, at: "C" or 1-based, count?, widen?: right before each row's total, it counts them}
 //   rows.move {sheet, at, count?, to: the row they go in front of, widen?: as rows.insert's} | cols.move {sheet, at: "C", count?, to: "F"}
 //                                                  every formula, merge, chart, table, rule, size and frozen line goes along
 //   rows.resize | cols.resize {sheet, at, count?, size | null}; rows.hide | cols.hide {sheet, at, count?, hidden}
@@ -330,21 +330,6 @@ function wrongPart(kind, k, x) {
       return null;
     default: return null;
   }
-}
-
-// A sheet's file, one cell per line, so a person or an agent can read it and a diff shows what changed.
-export function sheetText(s) {
-  const lines = ["{", '  "cells": {'];
-  let keys = Object.keys(s.cells || {});
-  // Row by row. Each address is read once, and mostly they are in order: a long sheet is written out with every edit.
-  const at = keys.map((k) => { const p = parseAddr(k); return p.r * 1e5 + p.c; });
-  if (at.some((x, i) => i && x < at[i - 1])) keys = keys.map((_, i) => i).sort((a, b) => at[a] - at[b]).map((i) => keys[i]);
-  keys.forEach((k, i) => lines.push(`    ${JSON.stringify(k)}: ${JSON.stringify(s.cells[k])}${i < keys.length - 1 ? "," : ""}`));
-  lines.push("  },");
-  const rest = ["cols", "rows", "frozen", "merges", "tables", "charts", "cf", "protectedRanges", ...["groups", "views", "sources"].filter((k) => s[k]?.length)];
-  rest.forEach((k, i) => lines.push(`  ${JSON.stringify(k)}: ${JSON.stringify(k === "charts" && s.charts ? s.charts.map(chartSaved) : s[k] ?? (k === "frozen" ? { rows: 0, cols: 0 } : k === "cols" || k === "rows" ? {} : []))}${i < rest.length - 1 ? "," : ""}`));
-  lines.push("}");
-  return lines.join("\n") + "\n";
 }
 
 // ---------- finding things
@@ -1532,30 +1517,6 @@ function chartFlags(ch, op, parts = null) {
   if (op.auto !== undefined) { if (op.auto) ch.auto = true; else delete ch.auto; }
 }
 
-// Where a comment on a cell is once the sheet's rows or columns moved or were sorted (changed.moves): the anchor
-// {sheet, cell}, the same object when it stays. One whose row or column was taken out is gone: {rows?: {by, off}, cols?},
-// off lines into what the shift with the id `by` took out; the undo of that shift has its id and brings it back.
-export function followAnchor(anchor, moves) {
-  let out = anchor;
-  for (const s of moves) {
-    if (s.sheet !== out.sheet) continue;
-    const p = parseAddr(out.cell);
-    if (!p) return out;
-    if (s.order) {
-      const from = p.r - s.at, to = s.order.indexOf(from);
-      if (!out.gone && to >= 0 && p.c >= s.c1 && p.c <= s.c2 && to !== from) out = { ...out, cell: addr(s.at + to, p.c) };
-      continue;
-    }
-    if (!s.axis) continue;       // a tab copied or put back
-    const was = out.gone?.[s.axis], { gone, ...rest } = out, { [s.axis]: mine, ...other } = gone || {};
-    const put = (i, g) => { out = { ...rest, cell: s.axis === "rows" ? addr(i, p.c) : addr(p.r, i), ...(Object.keys(g).length ? { gone: g } : {}) }; };
-    const i = s.axis === "rows" ? p.r : p.c, to = shiftIndex(i, s.at, s.count, s.to);
-    if (was) { if (s.count > 0 && s.to == null && s.id && s.id === was.by && was.off < s.count) put(s.at + was.off, other); } else if (to == null) put(i, { ...other, [s.axis]: { by: s.id, off: i - s.at } });
-    else if (to !== i) put(to, other);
-  }
-  return out;
-}
-
 const lastColumn = (S) => { let c = 0; for (const a in S.cells) { let n = 0; for (let i = 0; i < a.length; i++) { const x = a.charCodeAt(i); if (x < 65 || x > 90) break; n = n * 26 + x - 64; } if (n - 1 > c) c = n - 1; } return c; };
 function fitsSort(at, c1, c2, rows) { if (c2 >= MAX_COLS || at + rows > MAX_ROWS) fail("that range is too big to sort"); }
 // Every row once: [2, 0, 1].
@@ -2282,7 +2243,11 @@ const OPS = {
     return { sheet: s.id, rows: g.rows, grew: [...total.map((a) => ({ kind: "formula", sheet: s.name, at: a })), ...g.grew], filled: g.filled };
   },
   "rows.delete"(model, op, R) { const s = sheetOf(model, op.sheet); shiftSheet(model, s.id, "rows", rowOf(op.at), -posInt(op.count), R, { id: op.id }); },
-  "cols.insert"(model, op, R) { const s = sheetOf(model, op.sheet); shiftSheet(model, s.id, "cols", colOf(op.at), posInt(op.count), R); },
+  "cols.insert"(model, op, R) {
+    const s = sheetOf(model, op.sheet), at = colOf(op.at), count = posInt(op.count);
+    shiftSheet(model, s.id, "cols", at, count, R);
+    if (op.widen && at > 1) return widenAcross(model, s, at, count, R);
+  },
   "cols.delete"(model, op, R) { const s = sheetOf(model, op.sheet); shiftSheet(model, s.id, "cols", colOf(op.at), -posInt(op.count), R, { id: op.id }); },
 
   "rows.move"(model, op, R) { return moveOp(model, op, R, "rows"); },
@@ -2473,6 +2438,8 @@ const OPS = {
         const filled = fillRows(model, s.id, rows, now.c1, now.c2, now.r1 + (t.header === false ? 0 : 1), old.r2, false, R);
         if (filled.length) return { id: t.id, filled };
       }
+      // the next month's name typed beside the last one's: the charts, the colours and the totals under it go on with it
+      if (was && old && now.c2 === old.c2 + 1 && now.r1 === old.r1 && t.header !== false && goesOn(S, now.r1, now.c2, model.book.locale)) return { id: t.id, ...widenAcross(model, s, now.c2, 1, R, [now.r1 + 1, now.r2]) };
     }
     if (op.name !== undefined) { if (op.name) t.name = String(op.name).slice(0, 80); else delete t.name; }
     if (op.name || op.header !== undefined) { if (t.auto) { delete t.auto; t.own = true; } }
@@ -2894,8 +2861,9 @@ const OPS = {
       const k = axis === "rows" ? "r" : "c";
       for (const [a, cell] of Object.entries(model.sheets[s.id].cells)) {
         if (!holds(cell)) continue;
-        const i = parseAddr(a)[k];
-        if (i >= at && i < at - count) fail(`there is something in the added ${axis === "rows" ? "rows" : "columns"} now`);
+        const p = parseAddr(a), i = p[k];
+        // (sums: the totals widenAcross put there, as the ones beside them)
+        if (i >= at && i < at - count && !(op.sums && cell.f && moveFormula(model.sheets[s.id].cells[addr(p.r, p.c - 1)]?.f || "", 0, 1) === cell.f)) fail(`there is something in the added ${axis === "rows" ? "rows" : "columns"} now`);
       }
     }
     if (op.held) checkHeld(op.held);
@@ -3047,23 +3015,6 @@ export function pivotFields(spec, names, g) {
     values: spec.values.map((f) => o(f, ["by", "sort", "heading"])),
     filters: spec.filters.map((f) => o(f, ["keep", "match"])),
   };
-}
-// The pivot tables on a sheet, for an agent and the panel: [{at, range, from, rows, cols, values, filters, formula, spec, error?}]
-export function pivotsOn(model, engine, sid) {
-  const out = [];
-  const s = model.book.sheets.find((x) => x.id === sid);
-  for (const [a, cell] of Object.entries(model.sheets[sid]?.cells || {})) {
-    const spec = readPivot(cell.f);
-    if (!spec) continue;
-    const p = parseAddr(a);
-    let src;
-    try { src = pivotSource(model, spec, s); } catch { continue; }
-    const names = pivotNames(model, { values: () => engine.value }, src.s.id, src.g);
-    const area = engine.spillArea?.(sid, p.r, p.c);
-    const v = engine.value(sid, p.r, p.c);
-    out.push({ at: a, range: area ? rangeText(area) : a, from: `${sheetRef(src.s.name)}!${rangeText(src.g)}`, ...pivotFields(spec, names, src.g), formula: cell.f, spec, source: src, names, ...(v?.error ? { error: v.error } : {}) });
-  }
-  return out;
 }
 // pivot.add and pivot.update's fields -> a spec over the source; what the op leaves out comes from before.
 function pivotSpecFromFields(op, names, src, before) {
@@ -3341,36 +3292,6 @@ export function foldedLines(sheet, axis, mine = null) {
   return out;
 }
 
-// How many groups each row or column (0-based) is in: Map(index -> level).
-export function groupLevels(sheet, axis) {
-  const out = new Map();
-  for (const g of sheet?.groups || []) {
-    if (axisOf(g.range) !== axis) continue;
-    const x = parseRange(g.range);
-    for (let i = axis === "rows" ? x.r1 : x.c1; i <= (axis === "rows" ? x.r2 : x.c2); i++) out.set(i, (out.get(i) || 0) + 1);
-  }
-  return out;
-}
-// The groups that say the same: lines is Map(index -> {level, hidden, mark: a closed group is beside it}), before: whether
-// the mark is on the line before a group, else the one behind it. Gives [{id, range, closed?}], the outer ones first.
-export function groupsFrom(lines, axis, before) {
-  // whether the group from a on ends at p with another right behind it: that one is closed (p has its mark and is no
-  // less deep), or this one is and the line behind shows
-  const ends = (a, p, d) => { const x = lines.get(p), y = lines.get(p + 1); return y.level === d && x.mark && y.hidden || lines.get(a).level === d && lines.get(a - 1)?.mark && x.hidden && !y.hidden; };
-  const at = [...lines.keys()].filter((i) => lines.get(i).level > 0).sort((a, b) => a - b), out = [], shut = [];
-  for (let d = 1; d <= 7; d++) for (let i = 0; i < at.length; i++) {
-    if (lines.get(at[i]).level < d) continue;
-    let j = i;
-    while (j + 1 < at.length && at[j + 1] === at[j] + 1 && lines.get(at[j + 1]).level >= d && !(before && ends(at[i], at[j], d))) j++;
-    const a = at[i], b = at[j], hidden = at.slice(i, j + 1).every((x) => lines.get(x).hidden);
-    const closed = hidden && (!!lines.get(before ? a - 1 : b + 1)?.mark || !shut.some((x) => a >= x[0] && b <= x[1]));
-    if (closed) shut.push([a, b]);
-    out.push({ id: `${axis[0]}${out.length + 1}`, range: axis === "rows" ? `${a + 1}:${b + 1}` : `${colName(a)}:${colName(b)}`, ...(closed ? { closed: true } : {}), ...(before ? {} : { after: true }) });
-    i = j;
-  }
-  return out;
-}
-
 function moveOp(model, op, R, axis) {
   const s = sheetOf(model, op.sheet), rows = axis === "rows", last = rows ? MAX_ROWS : MAX_COLS, count = posInt(op.count);
   const at = rows ? rowOf(op.at) : colOf(op.at), to = op.to === last + 1 ? last : rows ? rowOf(op.to, "to") : colOf(op.to, "to");
@@ -3482,6 +3403,62 @@ function widenTotals(model, s, at, count, R) {
     if (f !== cell.f) setCell(model, s.id, a, { ...cell, f }, R);
   }
   return [...new Set(counts)];
+}
+
+// Whether the name at (r, c) is the next after the ones before it: Mar after Jan and Feb, Week 3, 2027.
+function goesOn(S, r, c, locale) {
+  const at = (i) => S.cells[addr(r, i)], v = at(c)?.v, same = (x) => (typeof v === "string" ? String(x).toLowerCase() === v.trim().toLowerCase() : x === v);
+  return hasContent(at(c)) && [2, 1].some((n) => { const src = Array.from({ length: n }, (_, i) => at(c - n + i)); if (c < n || !src.every(hasContent)) return false; const [x] = seriesFrom(src, 1, locale); return !x.copy && same(x.cell?.v); });
+}
+// Columns put in with widen (a person's Insert column) right before each row's total (=SUM(B2:C2) beside them): a month
+// more. The totals take them in, and so does what reads these rows up to the column before them: an average, a chart, the
+// colours, a table, a name, a sum on another tab. The total under the last column goes on under the new ones, and
+// they have the last one's formats, and its style where the one before it has the same. rows: [first, last] of a table a
+// month was typed beside, whatever totals it has.
+function widenAcross(model, s, at, count, R, rows = null) {
+  const S = model.sheets[s.id], name = s.name.toLowerCase(), end = at - 1, next = at + count, grew = [], filled = [];
+  const here = (sheet, own) => String(sheet ?? own).toLowerCase() === name, ends = (g) => !!g && g.c2 === end && g.c1 < end;
+  let [lo, hi] = rows || [Infinity, -1];
+  if (!rows) for (const a of knownOf(S.cells).formulas) {
+    const p = parseAddr(a);
+    if (p.c >= next) rewriteRefs(S.cells[a].f, (t) => {
+      const g = t.kind === "range" && here(t.sheet, s.name) ? refRange(t) : null;
+      if (!ends(g) || g.r1 !== p.r || g.r2 !== p.r) return;
+      for (let c = next; c < p.c; c++) if (hasContent(S.cells[addr(p.r, c)])) return;
+      lo = Math.min(lo, p.r); hi = Math.max(hi, p.r);
+    });
+  }
+  if (hi < 0) return;
+  // (the names over these rows, and a line of totals under them)
+  const grows = (g) => ends(g) && g.r1 >= lo - 1 && g.r2 <= hi + 1;
+  const text = (x) => { const g = parseRange(x); return grows(g) ? rangeText({ ...g, c2: next - 1 }) : x; };
+  // (not a running sum in the columns themselves)
+  const formula = (f, own, p = null) => rewriteRefs(f, (t) => {
+    const g = t.kind === "range" && here(t.sheet, own) ? refRange(t) : null;
+    if (!grows(g) || (p && p.c <= end && p.r >= g.r1 && p.r <= g.r2)) return;
+    const parts = t.parts.map((x) => ({ ...x })); parts[parts[0].c > parts[1].c ? 0 : 1].c = next - 1;
+    return refTokenText({ ...t, parts });
+  });
+  for (const x of model.book.sheets) for (const a of [...knownOf(model.sheets[x.id]?.cells || {}).formulas]) {
+    const cell = model.sheets[x.id].cells[a], f = formula(cell.f, x.name, x === s ? parseAddr(a) : null);
+    if (f !== cell.f) { setCell(model, x.id, a, { ...cell, f }, R); grew.push({ kind: "formula", sheet: x.name, at: a }); }
+  }
+  R.meta(s.id);
+  for (const [k, kind] of [["tables", "table"], ["cf", "colours"]]) S[k] = (S[k] || []).map((x) => { const range = text(x.range); if (range === x.range) return x; grew.push({ kind, name: x.name || "", range }); return { ...x, range }; });
+  eachChart(model, R, (ch, x) => { const n = shiftChart(ch, (k) => here(k, x.name), "cols", at, count, text); if (n !== ch) grew.push({ kind: "chart", title: ch.title || "" }); return n; });
+  for (const [n, ref] of Object.entries(model.book.names)) { const now = shiftName(ref, model, s.name, text, (f) => formula(f, model.book.sheets[0].name)); if (now && now !== ref) { R.book(); model.book.names[n] = now; grew.push({ kind: "name", name: n }); } }
+  for (let r = Math.max(0, lo - 1); r <= hi + 1; r++) {
+    const x = S.cells[addr(r, end)], y = S.cells[addr(r, end - 1)];
+    if (!x) continue;
+    const under = x.f && (!y?.f || moveFormula(y.f, 0, 1) === x.f) && refsIn(x.f).some(({ range: g }) => g && g.c1 === end && g.c2 === end && g.r2 < r && g.r2 > g.r1);
+    const look = { ...(x.fmt && (x.f || typeof x.v === "number") ? { fmt: x.fmt } : {}), ...(x.s && JSON.stringify(x.s) === JSON.stringify(y?.s) ? { s: x.s } : {}) };
+    for (let c = at; c < next; c++) {
+      const z = S.cells[addr(r, c)], sum = under && !hasContent(z);
+      if (sum) { filled.push(addr(r, c)); if (!rows) R.back[0].sums = true; }
+      if (sum || look.fmt || look.s) setCell(model, s.id, addr(r, c), { ...look, ...z, ...(sum ? { f: moveFormula(x.f, 0, c - end) } : {}) }, R);
+    }
+  }
+  return { sheet: s.id, cols: Array.from({ length: count }, (_, i) => at + i), grew, filled };
 }
 
 // Rows a person put in take the number formats of the row above, as in any spreadsheet: a number typed in a row put in

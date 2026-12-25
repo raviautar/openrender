@@ -1,7 +1,8 @@
 // Sheets: a donut, bars and a line (combo), a waterfall, a histogram and a radar, drawn, said in words, and out to Excel and back as themselves.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applySheetOps, emptyBook, emptySheet, sheetText, normalizeSheet } from "../viewer/sheet-ops.js";
+import { applySheetOps, emptyBook, emptySheet, normalizeSheet } from "../viewer/sheet-ops.js";
+import { sheetText } from "../lib/sheet-text.mjs";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { chartData, chartSvg, chartWords } from "../viewer/sheet-chart.js";
 import { waterfallSteps, WATERFALL, histogramBins } from "../viewer/chart-draw.js";

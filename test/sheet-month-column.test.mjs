@@ -1,0 +1,81 @@
+// A month more as a column: one put in before each row's total (a person's Insert column) is counted by it, and by what else
+// reads the months up to there; the total under the months goes on under it; one Undo takes all of it back.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
+import { createEngine } from "../viewer/sheet-engine.js";
+
+const KINDS = ["Rent", "Food", "Fun", "Gas"];
+function budget(more = []) {
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(m, [{ op: "sheet.rename", sheet: "s1", name: "Budget" }, { op: "sheet.add", id: "s2", name: "Overview" },
+    { op: "cells.set", sheet: "s1", at: "A1", values: [["Category", "Jan", "Feb", "Total", "Average"], ...KINDS.map((k, i) => [k, 100 + i, 200 + i, `=SUM(B${i + 2}:C${i + 2})`, `=AVERAGE(B${i + 2}:C${i + 2})`]), ["Total", "=SUM(B2:B5)", "=SUM(C2:C5)", "=SUM(D2:D5)", null]] },
+    { op: "cells.format", sheet: "s1", range: "A1:E1", style: { b: true } }, { op: "cells.format", sheet: "s1", range: "B2:C6", fmt: "#,##0.00" },
+    { op: "chart.add", sheet: "s1", type: "column", range: "A1:C5", at: "H1" }, { op: "cf.add", sheet: "s1", range: "B2:C5", rule: { kind: "gt", value: 150, fill: "#fde2e2" } },
+    { op: "name.set", name: "Months", ref: "Budget!B2:C5" },
+    { op: "cells.set", sheet: "s2", at: "A1", values: [["=SUM(Budget!B2:C5)", "=SUM(Months)", "=SUM(Budget!B2:B5)", "=MAX(Budget!A1:C1)"]] }, ...more]);
+  return m;
+}
+const f = (m, ...as) => as.map((a) => m.sheets.s1.cells[a]?.f);
+const val = (m, sid, r, c) => createEngine(m).value(sid, r, c);
+
+test("a column put in before the totals is counted, in the chart, the colours, a name and another tab too", () => {
+  const m = budget(), was = structuredClone(m), { undo, results: [r] } = applySheetOps(m, [{ op: "cols.insert", sheet: "s1", at: "D", count: 1, widen: true }]);
+  assert.deepEqual(f(m, "E2", "F5", "E6", "B6", "C6", "D6"), ["=SUM(B2:D2)", "=AVERAGE(B5:D5)", "=SUM(E2:E5)", "=SUM(B2:B5)", "=SUM(C2:C5)", "=SUM(D2:D5)"]);
+  assert.equal(m.sheets.s1.charts[0].range, "A1:D5"); assert.equal(m.sheets.s1.cf[0].range, "B2:D5"); assert.equal(m.book.names.Months, "Budget!$B$2:$D$5");
+  assert.deepEqual([m.sheets.s2.cells.A1.f, m.sheets.s2.cells.C1.f], ["=SUM(Budget!B2:D5)", "=SUM(Budget!B2:B5)"]);
+  assert.deepEqual(r.cols, [3]); assert.deepEqual(r.filled, ["D6"]); assert.ok(r.grew.some((x) => x.kind === "chart") && r.grew.some((x) => x.sheet === "Overview"));
+  const typed = applySheetOps(m, [{ op: "cells.set", sheet: "s1", at: "D1", values: [["Mar"], [10], [20], [30], [40]] }]);
+  assert.equal(m.sheets.s1.cells.D2.fmt, "#,##0.00"); assert.deepEqual(m.sheets.s1.cells.D1.s, { b: true });
+  assert.equal(val(m, "s1", 5, 3), 100); assert.equal(val(m, "s1", 5, 4), 406 + 806 + 100); assert.equal(val(m, "s2", 0, 0), 1312); assert.equal(val(m, "s2", 0, 1), 1312);
+  assert.throws(() => applySheetOps(structuredClone(m), undo), /there is something in the added columns now/);
+  applySheetOps(m, typed.undo); applySheetOps(m, undo); assert.deepEqual(m, was);
+});
+
+test("two at once, and again next month", () => {
+  const m = budget();
+  applySheetOps(m, [{ op: "cols.insert", sheet: "s1", at: "D", count: 2, widen: true }]);
+  assert.deepEqual(f(m, "F2", "D6", "E6"), ["=SUM(B2:E2)", "=SUM(D2:D5)", "=SUM(E2:E5)"]);
+  applySheetOps(m, [{ op: "cols.insert", sheet: "s1", at: "F", count: 1, widen: true }]);
+  assert.deepEqual(f(m, "G2", "F6"), ["=SUM(B2:F2)", "=SUM(F2:F5)"]);
+});
+
+test("no column of the months: one before the first, after the total, in between, or beside a sum of other columns", () => {
+  for (const at of ["B", "E", "F"]) { const m = budget(), n = structuredClone(m); applySheetOps(m, [{ op: "cols.insert", sheet: "s1", at, widen: true }]); applySheetOps(n, [{ op: "cols.insert", sheet: "s1", at }]); assert.deepEqual(m, n, at); }
+  const m = budget(); applySheetOps(m, [{ op: "cols.insert", sheet: "s1", at: "C", widen: true }]); assert.deepEqual(f(m, "E2"), ["=SUM(B2:D2)"], "in between it is counted by itself");
+  const n = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(n, [{ op: "cells.set", at: "A1", values: [["Item", "Qty", "Price", "Sum", "So far"], ["Mug", 2, 5, "=B2*C2", "=SUM($D$2:D2)"], ["Bowl", 1, 9, "=B3*C3", "=SUM($D$2:D3)"]] }]);
+  const was = structuredClone(n); applySheetOps(n, [{ op: "cols.insert", at: "D", widen: true }]);
+  assert.deepEqual([n.sheets.s1.cells.E2.f, n.sheets.s1.cells.F3.f], ["=B2*C2", "=SUM($E$2:E3)"]); assert.ok(was);
+  applySheetOps(n, [{ op: "cols.insert", at: "F", widen: true }]); assert.equal(n.sheets.s1.cells.G3.f, "=SUM($E$2:E3)", "a running sum of one column");
+});
+
+test("an agent's column, or one put in by an older page, moves things as before", () => {
+  const m = budget(); applySheetOps(m, [{ op: "cols.insert", sheet: "s1", at: "D" }]);
+  assert.deepEqual(f(m, "E2", "D6"), ["=SUM(B2:C2)", undefined]);
+});
+
+// ---------- typed beside the last month, with no total to its right (the page's table.update with grow)
+function beside(names = ["Jan", "Feb"]) {
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } }, W = names.length, last = String.fromCharCode(65 + W);
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["Category", ...names], ...KINDS.map((k, i) => [k, ...names.map((_, j) => 100 * (j + 1) + i)]), ["Total", ...names.map((_, j) => `=SUM(${String.fromCharCode(66 + j)}2:${String.fromCharCode(66 + j)}5)`)]] },
+    { op: "table.add", range: `A1:${last}5` }, { op: "chart.add", type: "column", range: `A1:${last}5`, at: "H1" }, { op: "cf.add", range: `B2:${last}5`, rule: { kind: "gt", value: 150, fill: "#fde2e2" } }]);
+  return { m, next: String.fromCharCode(66 + W) };
+}
+const typed = ({ m, next }, name) => applySheetOps(m, [{ op: "cells.set", at: `${next}1`, values: [[name]] }, { op: "table.update", table: m.sheets.s1.tables[0].id, grow: true, range: `A1:${next}5` }]);
+
+test("the next month's name typed beside the last one: the chart, the colours and the totals go on with it", () => {
+  for (const [names, name] of [[["Jan", "Feb"], "Mar"], [["January", "February"], "march"], [["Week 1", "Week 2"], "Week 3"], [["Jan"], "Feb"], [[2025, 2026], 2027], [["2026-01-01", "2026-02-01"], "2026-03-01"], [["Q1", "Q2", "Q3"], "Q4"]]) {
+    const b = beside(names), was = structuredClone(b.m), { results, undo } = typed(b, name), S = b.m.sheets.s1;
+    assert.equal(S.charts[0].range, `A1:${b.next}5`, String(name)); if (names.length > 1) assert.equal(S.cf[0].range, `B2:${b.next}5`); assert.equal(S.tables[0].range, `A1:${b.next}5`);
+    assert.equal(S.cells[`${b.next}6`].f, `=SUM(${b.next}2:${b.next}5)`); assert.deepEqual(results[1].filled, [`${b.next}6`]); assert.ok(results[1].cols && results[1].grew.some((x) => x.kind === "chart"));
+    applySheetOps(b.m, undo); assert.deepEqual(b.m, was, "one Undo");
+  }
+});
+
+test("a column of remarks, or one of another kind, joins the table and no more", () => {
+  for (const [names, name] of [[["Jan", "Feb"], "Remark"], [["Jan", "Feb"], "Total"], [["Jan", "Feb"], "Feb"], [["Qty", "Price"], "Sum"], [["Jan", "Feb"], "Apr"]]) {
+    const b = beside(names); typed(b, name); const S = b.m.sheets.s1;
+    assert.equal(S.tables[0].range, "A1:D5"); assert.equal(S.charts[0].range, "A1:C5", String(name)); assert.equal(S.cells.D6, undefined);
+  }
+});

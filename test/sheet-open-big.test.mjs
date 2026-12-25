@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { normalizeSheet, emptySheet, sheetText, emptyBook } from "../viewer/sheet-ops.js";
+import { normalizeSheet, emptySheet, emptyBook } from "../viewer/sheet-ops.js";
+import { sheetText } from "../lib/sheet-text.mjs";
 import { parseAddr, addr } from "../viewer/sheet-formula.js";
 import { openSearch } from "../lib/search.mjs";
 

@@ -5,7 +5,8 @@
 
 import { icon, esc, toast } from "./ui.js";
 import { parseAddr, addr, parseRange, rangeText, sheetRef } from "./sheet-formula.js";
-import { regionAround, lastDataRow, pivotsOn } from "./sheet-ops.js";
+import { regionAround, lastDataRow } from "./sheet-ops.js";
+import { pivotsOn } from "./sheet-pivots-on.js";
 import { tableFrom } from "./sheet-table.js";
 import { isPivotFormula, PIVOT_BY } from "./sheet-pivot.js";
 import { isDateFormat } from "./sheet-format.js";

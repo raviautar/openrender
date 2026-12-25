@@ -1,7 +1,8 @@
 // What a cell may hold (viewer/sheet-check.js): Excel's Data validation, kept with the sheet's rules.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applySheetOps, emptyBook, emptySheet, normalizeSheet, sheetText } from "../viewer/sheet-ops.js";
+import { applySheetOps, emptyBook, emptySheet, normalizeSheet } from "../viewer/sheet-ops.js";
+import { sheetText } from "../lib/sheet-text.mjs";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { checkAt, checkWords, fits, listOf } from "../viewer/sheet-check.js";
 import { prepareRules, lookOf } from "../viewer/sheet-cf.js";

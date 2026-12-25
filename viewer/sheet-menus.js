@@ -568,8 +568,8 @@ export function createMenus(X) {
   function insertColItems() {
     const { at, n } = colsSel();
     return [
-      { label: `Insert ${plural(n, "column")} left`, onSelect: () => apply([{ op: "cols.insert", at: colName(at), count: n }]) },
-      { label: `Insert ${plural(n, "column")} right`, onSelect: () => apply([{ op: "cols.insert", at: colName(at + n), count: n }]) },
+      { label: `Insert ${plural(n, "column")} left`, onSelect: () => apply([{ op: "cols.insert", at: colName(at), count: n, widen: true }]) },
+      { label: `Insert ${plural(n, "column")} right`, onSelect: () => apply([{ op: "cols.insert", at: colName(at + n), count: n, widen: true }]) },
     ];
   }
   function deleteItems() {
@@ -826,8 +826,8 @@ export function createMenus(X) {
     const hiddenNear = isCol ? [g.c1 - 1, g.c2 + 1].some((c) => c >= 0 && S.cols?.[colName(c)]?.hidden) || [...Array(n).keys()].some((i) => S.cols?.[colName(g.c1 + i)]?.hidden)
       : [g.r1 - 1, g.r2 + 1].some((r) => r >= 0 && S.rows?.[r + 1]?.hidden);
     const items = isCol ? [
-      { label: `Insert ${plural(n, "column")} left`, iconHtml: si("insCol"), onSelect: () => apply([{ op: "cols.insert", at: colName(g.c1), count: n }]) },
-      { label: `Insert ${plural(n, "column")} right`, iconHtml: si("insCol"), onSelect: () => apply([{ op: "cols.insert", at: colName(g.c2 + 1), count: n }]) },
+      { label: `Insert ${plural(n, "column")} left`, iconHtml: si("insCol"), onSelect: () => apply([{ op: "cols.insert", at: colName(g.c1), count: n, widen: true }]) },
+      { label: `Insert ${plural(n, "column")} right`, iconHtml: si("insCol"), onSelect: () => apply([{ op: "cols.insert", at: colName(g.c2 + 1), count: n, widen: true }]) },
       { label: `Delete ${name}`, icon: "trash", onSelect: async () => { if (await X.guard([g])) goes([{ op: "cols.delete", at: colName(g.c1), count: n }]); } },
       { label: `Hide ${name}`, icon: "eyeOff", onSelect: () => apply([{ op: "cols.hide", at: colName(g.c1), count: n, hidden: true }]) },
       ...(hiddenNear ? [{ label: "Show hidden columns", iconHtml: si("eye"), onSelect: () => { const ops = []; for (let c = Math.max(0, g.c1 - 1); c <= g.c2 + 1; c++) if (S.cols?.[colName(c)]?.hidden) ops.push({ op: "cols.hide", at: colName(c), hidden: false }); apply(ops); } }] : []),
