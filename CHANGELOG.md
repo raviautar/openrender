@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Docs: a tab you delete right after picking another one stays when somebody wrote in it a moment ago, and the line says which tab it is; it went with their words.
 - On the site, an artboard an agent writes in while the design is still opening shows the new words within seconds; it kept the old ones until you reloaded the page.
 - Docs: a suggestion's words are found only where they still stand as whole words: when he and she changed the same figure or word (9% he made 19%, she 21%), hers waits apart and, taken by hand, stands whole in place of his (21%, never 121%; Femke, never Femkeneke); the same for an agent's suggestion on a figure he changed since. A reply in Word under a comment whose words were taken out there comes back under that comment.
 - On the site, an agent reads the signed-in person's own versions and comments as the user's ("Tom Aarts (the user)"), as it reads "You" on a computer of one's own, so it suggests changes to their own text instead of rewriting it.

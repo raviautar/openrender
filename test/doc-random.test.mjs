@@ -205,21 +205,20 @@ export const DOC = {
       if (t) for (const x of wordsOf(E.markdown())) (w.both ||= new Set()).add(x);
     }
     async function removeTab(tid) {
-      const here = sync.tab === tid ? E.markdown() : null;
+      const here = sync.tab === tid ? E.markdown() : null, s = sync.deleting(tid);
       for (const x of wordsOf(here)) w.gone.add(x);
       const go = async (again) => {
         if (here != null) { sync.deleting(tid); await sync.save(); }
         const shown = here != null && sync.tab === tid, same = () => sync.tab === tid && E.markdown() === here;
         w.removing = { tid, shown: here, p };
-        if (!shown || same()) try { return await req("DELETE", `${base}/tabs/${tid}${shown ? `?base=${sync.baseHash}` : ""}`); } catch (e) {
-          if (e.status !== 409 || !shown) throw e;
+        if (!shown || same()) try { return await req("DELETE", `${base}/tabs/${tid}${here != null ? `?base=${s.baseHash}` : ""}`); } catch (e) {
+          if (e.status !== 409 || here == null) throw e;
           sync.deleting(tid, false);
           await sync.pull(tid);
           if (!again && same()) return go(true);
         }
         throw new Error("Someone wrote in this tab a moment ago, so it's still here.");
       };
-      sync.deleting(tid);
       deletedHere.add(tid);
       try { await go(); for (const [t, x] of written) if (t === tid) w.gone.add(x); await reloadInfo(); if (sync.tab === tid) sync.deleting(tid, false); deletedHere.delete(tid); back = tid; p.toast("Tab deleted"); } catch (e) { sync.deleting(tid, false); deletedHere.delete(tid); p.toast(e.message); }
     }

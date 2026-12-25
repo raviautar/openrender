@@ -203,6 +203,24 @@ test("deleting the tab on screen: words an agent wrote in it that the page hadn'
   assert.equal(said().match(/still here/g).length, 1, said());
 });
 
+test("another tab picked, and the one still on screen deleted before that opens: words an agent wrote in it that the page hadn't yet keep it there too", async () => {
+  const D = await make("One.\n", "Two.\n"), d = await open(D), row = (tab) => document.querySelector(`.doc-outline-pinned [data-tab="${tab}"] .ol-name`);
+  const said = () => [...document.querySelectorAll(".toast")].map((t) => t.textContent).join(" "), tabs = async () => (await api("GET", D.base)).tabs.map((t) => t.id).join(" ");
+  deaf = true;
+  await api("PUT", `${D.base}/tabs/t1`, { markdown: "One.\n\nThe agent's findings.\n" });
+  fire(row("t2"), "click");
+  assert.equal(page.currentTab(), "t1");
+  fire(row("t1"), "keydown", { key: "Delete" });
+  await until(() => /still here|deleted/.test(said()));
+  assert.match(said(), /Someone wrote in “.+” a moment ago, so it's still here/);
+  assert.equal(await tabs(), "t1 t2");
+  assert.equal(page.currentTab(), "t2");
+  fire(row("t1"), "keydown", { key: "Delete" });
+  await until(async () => (await tabs()) === "t2");
+  assert.deepEqual(d.lines(), ["Two."]);
+  deaf = false;
+});
+
 test("the tab on screen deleted as the connection drops, so no other can be opened: words written in it from then on are kept, after Undo and without it", async () => {
   for (const undo of [true, false]) {
     const D = await make("One.\n", "Two.\n"), d = await open(D);

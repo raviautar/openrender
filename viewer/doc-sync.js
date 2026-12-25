@@ -254,8 +254,9 @@ export function createSync({
         }
       });
     },
-    // The person deletes a tab: its words go with it. (false: it wasn't deleted after all.)
-    deleting(tab, yes = true) { for (const s of all()) if (s.tab === tab) s.leaving = yes; },
+    // The person deletes a tab: its words go with it. (false: it wasn't deleted after all.) -> the tab, whose baseHash is
+    // the text it was seen with, also once another is on screen.
+    deleting(tab, yes = true) { const s = all().find((x) => x.tab === tab); if (s) s.leaving = yes; return s; },
     // The doc's tabs are these now. A tab gone with words in it nobody saved goes on as a new one, made by make(id).
     keepTabs(ids, make) {
       return turn(async () => {
