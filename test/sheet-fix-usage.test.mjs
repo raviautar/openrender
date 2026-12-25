@@ -77,6 +77,25 @@ test("a row typed under the data counts in =SUM(A2:A), and =A2:A stays as long a
   assert.deepEqual(["E3", "E4", "E5", "E6"].map((a) => at(e, a) ?? null), [1, 2, 7, null]);
 });
 
+test("a column filled from A2:A lower down than its source is as long after every edit as when the sheet is opened, and so is its average", () => {
+  const m = book([["Net"], [100], [200, null, null, "With tax", null, "Twice"], [300, null, null, "=A2:A*1.21", null, null], [null, null, null, null, null, "=A2:A*2"]],
+    [{ op: "cells.set", at: "H1", values: [["=AVERAGE(D4:D)", "=COUNT(D4:D)", "=MIN(D4:D)", "=COUNT(F5:F)", "=COUNTBLANK(A2:A)"]] }]);
+  const e = createEngine(m), now = () => ["H1", "I1", "J1", "K1", "L1"].map((a) => at(e, a)), opened = () => { const f = createEngine(m); return ["H1", "I1", "J1", "K1", "L1"].map((a) => at(f, a)); };
+  const first = now();
+  assert.deepEqual(first.slice(1), [4, 0, 4, 1], "three amounts and the row of the formula under them");
+  for (const v of [110, 100, 110, 100]) { e.follow(applySheetOps(m, [{ op: "cells.set", at: "A2", values: [[v]] }]).changed); assert.deepEqual(now(), opened(), `A2 is ${v}`); }
+  assert.deepEqual(now(), first);
+  // a note further down makes the tab longer, and Undo shorter again
+  const { changed, undo } = applySheetOps(m, [{ op: "cells.set", at: "B9", values: [["note"]] }]);
+  e.follow(changed); assert.deepEqual(now(), opened()); assert.equal(at(e, "I1"), 8);
+  e.follow(applySheetOps(m, undo).changed); assert.deepEqual(now(), first);
+  // the same along a row
+  const r = book([["Net", 100, 200, 300], [], [null, null, null, "=B1:1*2"]], [{ op: "cells.set", at: "A5", values: [["=COUNT(D3:3)"]] }]), g = createEngine(r);
+  const n = at(g, "A5");
+  for (const v of [110, 100]) g.follow(applySheetOps(r, [{ op: "cells.set", at: "B1", values: [[v]] }]).changed);
+  assert.deepEqual([n, at(g, "A5")], [3, 3]);
+});
+
 test("A2:A in an Excel file goes to the last row Excel has", () => {
   assert.equal(fileFormula("=SUM(A2:A)"), "SUM(A2:A$1048576)");
   assert.equal(fileFormula("=SUM($C$2:$C)"), "SUM($C$2:$C$1048576)");

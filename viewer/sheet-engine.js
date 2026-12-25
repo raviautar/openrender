@@ -118,10 +118,10 @@ export function createEngine(model, opts = {}) {
   // ---------- reading the model
 
   function newSheet(id, name) {
-    return { id, name, cells: new Map(), maxR: -1, maxC: -1, slack: false, end: "", spills: new Map(), anchors: new Map(), news: new Map(), single: new Map(), blocks: new Map(), tall: new Map(), wide: new Set(), big: new Map() };
+    return { id, name, cells: new Map(), maxR: -1, maxC: -1, ownR: -1, ownC: -1, slack: false, end: "", spills: new Map(), tails: new Map(), cut: false, anchors: new Map(), news: new Map(), single: new Map(), blocks: new Map(), tall: new Map(), wide: new Set(), big: new Map() };
   }
   let vols = new Set();              // the formulas worked out on every change
-  let blanks = new Set();            // what counted the empty cells of a whole column, which end with the tab's last row
+  let blanks = new Set();            // what counted the empty cells of a whole column, or filled cells from one: it ends with the tab's last row
   let totals = new Set();            // SUBTOTAL and AGGREGATE, which go by what is hidden
   let mix = null;                    // what RAND goes by: the content of the book, as a number
   let folds = new Map();             // sid -> the rows in closed groups, the same while
@@ -165,7 +165,7 @@ export function createEngine(model, opts = {}) {
         inTime();
         const rec = makeRec(S, p.r, p.c, raw);
         S.cells.set(rec.key, rec);
-        grow(S, p.r, p.c);
+        growOwn(S, p.r, p.c);
         if (rec.f) all.push(rec);
       }
     }
@@ -185,16 +185,16 @@ export function createEngine(model, opts = {}) {
       const S = sheets.get(sid);
       for (const rec of S.cells.values()) { if (rec.f) unregister(rec); unanchor(S, rec); }
       for (const k of S.spills.keys()) positions.push([sid, Math.floor(k / MAX_COLS), k % MAX_COLS]);
-      S.cells.clear(); S.spills.clear(); S.anchors.clear();
+      S.cells.clear(); S.spills.clear(); S.anchors.clear(); S.tails.clear(); S.cut = false;
       S.big = null;
       const was = { r: S.maxR, c: S.maxC };
-      S.maxR = -1; S.maxC = -1;
+      S.maxR = S.maxC = S.ownR = S.ownC = -1;
       for (const [a, raw] of Object.entries(model.sheets[sid].cells || {})) {
         const p = parseAddr(a);
         if (!p || !raw) continue;
         const rec = makeRec(S, p.r, p.c, raw);
         S.cells.set(rec.key, rec);
-        grow(S, p.r, p.c);
+        growOwn(S, p.r, p.c);
         if (rec.f) { register(rec); dirty.add(rec); }
       }
       // every cell of it may have moved: what reads any of it is worked out again
@@ -214,6 +214,7 @@ export function createEngine(model, opts = {}) {
   function remake(S, old, raw, dirty, positions) {
     unregister(old); unanchor(S, old); S.cells.delete(old.key); dirty.delete(old);
     if (old.big) S.big = null;
+    if (old.area) S.cut = true;
     if (old.area) for (let r = old.r; r <= old.area.r2; r++) for (let c = old.c; c <= old.area.c2; c++) if (S.spills.get(KEY(r, c)) === old) { S.spills.delete(KEY(r, c)); positions.push([S.id, r, c]); }
     if (!raw) return;
     const rec = makeRec(S, old.r, old.c, raw);
@@ -246,7 +247,7 @@ export function createEngine(model, opts = {}) {
         if (!p || !raw) continue;
         const rec = makeRec(S, p.r, p.c, raw);
         S.cells.set(rec.key, rec);
-        grow(S, p.r, p.c);
+        growOwn(S, p.r, p.c);
         if (rec.f) { register(rec); dirty.add(rec); }
       }
     }
@@ -282,11 +283,11 @@ export function createEngine(model, opts = {}) {
     const out = new Set();
     for (const S of sheets.values()) {
       if (S.slack) {
-        S.slack = false; S.maxR = -1; S.maxC = -1;
-        for (const rec of S.cells.values()) grow(S, rec.r, rec.c);
+        S.slack = false; S.maxR = S.maxC = S.ownR = S.ownC = -1;
+        for (const rec of S.cells.values()) growOwn(S, rec.r, rec.c);
         for (const k of S.spills.keys()) grow(S, Math.floor(k / MAX_COLS), k % MAX_COLS);
       }
-      const end = `${S.maxR} ${S.maxC}`;
+      const end = `${S.ownR} ${S.ownC}`;
       if (S.end === end) continue;
       S.end = end;
       for (const rec of blanks) if ((rec.dyn ? [...rec.deps, ...rec.dyn] : rec.deps).some((d) => d.sid === S.id && (tall(d) || broad(d)))) out.add(rec);
@@ -294,6 +295,7 @@ export function createEngine(model, opts = {}) {
     return out;
   }
   function grow(S, r, c) { if (r > S.maxR) S.maxR = r; if (c > S.maxC) S.maxC = c; }
+  function growOwn(S, r, c) { grow(S, r, c); if (r > S.ownR) S.ownR = r; if (c > S.ownC) S.ownC = c; }
 
   function makeRec(S, r, c, raw) {
     const rec = { sid: S.id, r, c, key: KEY(r, c), raw, f: null, ast: null, deps: [], v: null, arr: null, area: null, want: null, cyc: false, vol: false, dyn: null, costs: 0, lit: null, spans: null };
@@ -473,13 +475,33 @@ export function createEngine(model, opts = {}) {
     try { return fn(); } finally { reads = was; if (!was) { kept = 0; answers.clear(); for (const S of sheets.values()) S.news.clear(); } }
   }
 
+  // The last row a whole column has: the tab's last one with a cell of its own, or further where a formula fills cells of
+  // these columns. What formulas fill in other columns doesn't count: =A2:A*1.21 in D4 ends lower than its source, so it
+  // would go on from its own end, longer at every edit. S.tails: column -> the last row filled in it; S.cut: one may have gone.
+  function tail(S, rec) { const { r2, c2 } = rec.area; for (let c = rec.c; c <= c2; c++) if (!(S.tails.get(c) >= r2)) S.tails.set(c, r2); }
+  function lastRow(g, S) {
+    let max = S.ownR;
+    if (!S.spills.size) return max;
+    if (S.cut) {
+      S.cut = false; S.tails.clear();
+      for (const set of S.anchors.values()) for (const a of set) if (a.area) tail(S, a);
+    }
+    if (g.c2 - g.c1 < S.tails.size) { for (let c = g.c1; c <= g.c2; c++) { const r = S.tails.get(c); if (r > max) max = r; } }
+    else for (const [c, r] of S.tails) if (r > max && c >= g.c1 && c <= g.c2) max = r;
+    return max;
+  }
+  function lastCol(g, S) {
+    let max = S.ownC;
+    if (S.spills.size) for (let b = g.r1 >> 8; b <= g.r2 >> 8; b++) for (const a of S.anchors.get(b) || []) if (a.area && a.area.c2 > max && a.r <= g.r2 && a.area.r2 >= g.r1) max = a.area.c2;
+    return max;
+  }
   // A whole column or row, or most of one, goes as far as the sheet is filled; in a formula that reads those of several
   // tabs, as far as the longest of them, so (Orders!A:A="x")*Prices!B:B puts row beside row to the end of both.
   // far: how far that is in the formula at work. again: a tab longer than the ones read before it came up.
   let far = { r: -1, c: -1, again: false };
   const tall = (g) => g.r2 === MAX_ROWS - 1 || g.r2 - g.r1 > 200000, broad = (g) => g.c2 === MAX_COLS - 1 || g.c2 - g.c1 > 2000;
   function reach(g, S) {
-    for (const [is, k, max] of [[tall, "r", S.maxR], [broad, "c", S.maxC]]) if (is(g) && max > far[k]) { far.again ||= far[k] >= 0; far[k] = max; }
+    for (const [is, k, last] of [[tall, "r", lastRow], [broad, "c", lastCol]]) if (is(g)) { const max = last(g, S); if (max > far[k]) { far.again ||= far[k] >= 0; far[k] = max; } }
   }
   function filled(g, S) {
     reach(g, S);
@@ -547,7 +569,7 @@ export function createEngine(model, opts = {}) {
     // the empty cells of a range were counted
     ends(ref) { toEnd ||= tall(ref) || broad(ref); },
     // the same reference as far as its own tab is filled, for what counts empty cells
-    own(ref) { const S = sheets.get(ref.sheet); return S && (tall(ref) || broad(ref)) ? new Ref(ref.sheet, ref.r1, ref.c1, tall(ref) ? Math.min(ref.r2, Math.max(ref.r1, S.maxR)) : ref.r2, broad(ref) ? Math.min(ref.c2, Math.max(ref.c1, S.maxC)) : ref.c2) : ref; },
+    own(ref) { const S = sheets.get(ref.sheet); return S && (tall(ref) || broad(ref)) ? new Ref(ref.sheet, ref.r1, ref.c1, tall(ref) ? Math.min(ref.r2, Math.max(ref.r1, lastRow(ref, S))) : ref.r2, broad(ref) ? Math.min(ref.c2, Math.max(ref.c1, lastCol(ref, S))) : ref.c2) : ref; },
     cellOf: (ref) => valueAt(ref.sheet, ref.r1, ref.c1),
     now: () => { const t = nowIn(model.book?.timeZone, clock()); return toSerial(t.y, t.m, t.d, t.H, t.M, t.S); },
     get locale() { return model.book?.locale || "en-US"; },
@@ -898,7 +920,7 @@ export function createEngine(model, opts = {}) {
     if (rec.late === "now") out = { v: E.ERROR };
     else if ((rec.late = false), rec.cyc) out = { v: E.CYCLE };
     else if (!rec.ast) out = { v: E.ERROR };
-    else { const uses = []; out = workOut(rec.ast, rec, uses); rec.costs = STEPS - left; learn(rec, uses); if (toEnd) blanks.add(rec); else blanks.delete(rec); }
+    else { const uses = []; out = workOut(rec.ast, rec, uses); rec.costs = STEPS - left; learn(rec, uses); if (toEnd || out.arr && (far.r >= 0 || far.c >= 0)) blanks.add(rec); else blanks.delete(rec); }
     const old = rec.area;
     const oldArr = rec.arr, oldV = rec.v;
     // what stays in memory: the cells it fills, above all those that are no cells it names listed again, and their text
@@ -922,12 +944,13 @@ export function createEngine(model, opts = {}) {
       if (blocked) { rec.v = E.SPILL; rec.want = { r2, c2 }; anchor(S, rec, rec.want); }
       else {
         rec.v = out.v;
-        rec.arr = out.arr; rec.area = { r2, c2 };
+        rec.arr = out.arr; rec.area = { r2, c2 }; tail(S, rec);
         for (let r = rec.r; r <= r2; r++) for (let c = rec.c; c <= c2; c++) if (r !== rec.r || c !== rec.c) S.spills.set(KEY(r, c), rec);
         anchor(S, rec, rec.area);
         grow(S, r2, c2);
       }
     } else rec.v = out.v;
+    if (old && !(rec.area?.r2 >= old.r2 && rec.area.c2 >= old.c2)) for (let c = rec.c; c <= old.c2 && !S.cut; c++) S.cut = S.tails.get(c) === old.r2;
     if (old || rec.area) turned(S, rec.r, rec.c, Math.max(old?.c2 ?? rec.c, rec.area?.c2 ?? rec.c)); else if (rec.v !== oldV) turned(S, rec.r, rec.c);
     // cells whose spilled value changed
     if (changed && (old || rec.area)) {
@@ -1142,6 +1165,7 @@ export function createEngine(model, opts = {}) {
       if (old) {
         if (old.f) unregister(old);
         if (old.area) {
+          S.cut = true;
           // its spilled cells are emptied
           for (let r = old.r; r <= old.area.r2; r++) for (let c = old.c; c <= old.area.c2; c++) if (S.spills.get(KEY(r, c)) === old) { S.spills.delete(KEY(r, c)); positions.push([sid, r, c]); }
         }
@@ -1150,11 +1174,11 @@ export function createEngine(model, opts = {}) {
         if (old.big) S.big = null;
       }
       const raw = cells[a] || cells[addr(p.r, p.c)];
-      if (old && (old.area || !raw && (p.r === S.maxR || p.c === S.maxC))) S.slack = true;
+      if (old && (old.area || !raw && (p.r >= S.ownR || p.c >= S.ownC))) S.slack = true;
       if (raw) {
         const rec = makeRec(S, p.r, p.c, raw);
         S.cells.set(k, rec);
-        grow(S, p.r, p.c);
+        growOwn(S, p.r, p.c);
         if (rec.f) { register(rec); dirty.add(rec); }
       }
       positions.push([sid, p.r, p.c]);
