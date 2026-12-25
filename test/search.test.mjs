@@ -39,6 +39,9 @@ test("a snippet marks the words as written, accents and case aside, and keeps to
   assert.ok(short.text.startsWith("…") && short.marks[0][0] <= 45, short.text);
   const end = snippetOf("word ".repeat(100) + "needle", ["needle"], "needle");
   assert.ok(end.marks[0][0] <= 45, end.text);
+  // "day" where a word starts with it, not inside "Friday"; inside a word only when it starts none
+  assert.deepEqual(marked(snippetOf("Kite day: order paint by Friday", ["kite", "day"], "kite day")), ["Kite day"]);
+  assert.deepEqual(marked(snippetOf("Order paint by Friday", ["day"], "day")), ["day"]);
   // Two words that overlap are one mark.
   assert.deepEqual(marked(snippetOf("planning", ["plan", "lann"], "plan lann")), ["plann"]);
 });

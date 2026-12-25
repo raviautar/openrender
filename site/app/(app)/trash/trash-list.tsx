@@ -6,7 +6,7 @@ import { eachOf, postFor, said, many, afterGood } from "../renders/picks.mjs";
 import { filterTrash, kindLabel, kindsOf, kindsOn, nothingLine, toggleKind } from "./trash-filter.mjs";
 import "../renders/list.css";
 
-export type Trashed = { id: string; type: string; title: string; deletedAt: string; goesAt: string };
+export type Trashed = { id: string; type: string; title: string; editedAt?: string; deletedAt: string; goesAt: string };
 
 const KIND_LABEL: Record<string, string> = {
   design: "Design", doc: "Doc", whiteboard: "Whiteboard", slides: "Slides", sheet: "Sheet", data: "Dashboard", "design-system": "Design system",
@@ -55,7 +55,7 @@ export function TrashList({ initial }: { initial: Trashed[] }) {
     const fresh = await fetch("/api/trash").then((r) => (r.ok ? r.json() : null)).catch(() => null);
     if (!Array.isArray(fresh)) return null;
     // (those waiting their few seconds to go for good stay out of the list)
-    setItems(fresh.filter((x: { id: string }) => !leaving.current.has(x.id)).map((x: Trashed & { trashId?: string }) => ({ id: x.id, type: x.type, title: x.title, deletedAt: x.deletedAt, goesAt: x.goesAt })));
+    setItems(fresh.filter((x: { id: string }) => !leaving.current.has(x.id)).map((x: Trashed & { trashId?: string }) => ({ id: x.id, type: x.type, title: x.title, editedAt: x.editedAt, deletedAt: x.deletedAt, goesAt: x.goesAt })));
     return fresh.map((x: { id: string }) => x.id);
   }
 
@@ -211,7 +211,7 @@ export function TrashList({ initial }: { initial: Trashed[] }) {
               <span className="app-kind">{KIND_LABEL[r.type] || r.type}</span>
               <span className="app-name">
                 <span className="app-title" title={r.title}>{r.title || KIND_LABEL[r.type] || "Untitled"}</span>
-                <span className="app-summary">{local ? `Deleted ${day(r.deletedAt)} · gone for good on ${day(r.goesAt)}` : "\u00a0"}</span>
+                <span className="app-summary">{local ? `${r.editedAt ? `Edited ${day(r.editedAt)} · ` : ""}Deleted ${day(r.deletedAt)} · gone for good on ${day(r.goesAt)}` : "\u00a0"}</span>
               </span>
               <span className="app-trash-acts">
                 <button type="button" className="app-chip" disabled={busy.includes(r.id)} onClick={() => act(r, "restore")}>Restore</button>

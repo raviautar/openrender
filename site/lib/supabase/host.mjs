@@ -1319,9 +1319,10 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // The trash, last deleted first: what can still come back, and the day it goes for good.
   async function trashed(supabase, user) {
     if (user) await purgeOld(supabase, user).catch((e) => console.error("renders: purge", e.message));
-    const { data, error } = await supabase.from("renders").select("id, kind, title, deleted_at").gt("deleted_at", GOING).order("deleted_at", { ascending: false });
+    const { data, error } = await supabase.from("renders").select("id, kind, title, updated_at, deleted_at").gt("deleted_at", GOING).order("deleted_at", { ascending: false });
     if (error) throw new HostError(502, error.message);
-    return data.map((r) => ({ id: r.id, type: r.kind, title: r.title, deletedAt: r.deleted_at, goesAt: new Date(new Date(r.deleted_at).getTime() + TRASH_DAYS * 86400000).toISOString() }));
+    // editedAt: when it was last changed, so two of one name ("Kite day map") are told apart there, as their cards are
+    return data.map((r) => ({ id: r.id, type: r.kind, title: r.title, editedAt: r.updated_at, deletedAt: r.deleted_at, goesAt: new Date(new Date(r.deleted_at).getTime() + TRASH_DAYS * 86400000).toISOString() }));
   }
 
   // Cards not worked out yet (renders made before cards, or brought in by the import): one at a time, within a few
