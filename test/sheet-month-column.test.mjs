@@ -210,3 +210,30 @@ test("a list made or typed with Qty and Price gets no total under its prices", (
   // months, all written at once with a total under one of them: as written
   const k = make(); applySheetOps(k, [{ op: "cells.set", at: "A1", values: [["Post", "Jan", "Feb", "Total"], ["Rent", 1, 2, "=SUM(B2:C2)"], ["Gas", 3, 4, "=SUM(B3:C3)"], ["Total", "=SUM(B2:B3)", null, null]] }]); assert.equal(k.sheets.s1.cells.C4?.f, undefined);
 });
+
+test("a line taken out of a total written with plus signs: the total goes on without it, also one just put in; Undo gives both back", () => {
+  const sheet = (rows) => { const m = { book: emptyBook(), sheets: { s1: emptySheet() } }; applySheetOps(m, [{ op: "cells.set", at: "A1", values: rows }]); return m; };
+  const cost = () => sheet([["Cost", "Jan", "Feb", "Mar", "Total"], ["Rent", 900, 910, 920, "=B2+C2+D2"], ["Food", 300, 280, 290, "=B3+C3+D3"], ["Gas", 60, 50, 40, "=B4+C4+D4"], ["Total", "=B2+B3+B4", "=SUM(C2:C4)", null, "=E2+E3+E4"], ["Both", "=B3+C4", "=B2+B3"]]);
+  for (const ops of [
+    [{ op: "rows.insert", at: 3, widen: true }, { op: "rows.delete", at: 3 }],
+    [{ op: "rows.insert", at: 5, widen: true }, { op: "cells.set", at: "A5", values: [["Water", 40, 40, 40]] }, { op: "rows.delete", at: 5 }],
+    [{ op: "cols.insert", at: "E", widen: true }, { op: "cells.set", at: "E1", values: [["Apr"], [5]] }, { op: "cols.delete", at: "E" }],
+  ]) {
+    const m = cost(), was = structuredClone(m), undo = ops.map((o) => applySheetOps(m, [o]).undo).reverse();
+    assert.deepEqual(m, was, ops[0].op); for (const u of undo) applySheetOps(m, u); assert.deepEqual(m, was);
+  }
+  // one that was there, one of several in a go, and a month; a sum of two, or of cells here and there, says what is gone
+  const m = cost(), was = structuredClone(m), { undo } = applySheetOps(m, [{ op: "rows.delete", at: 3 }]);
+  assert.deepEqual(f(m, "B4", "C4", "E4", "B5", "C5"), ["=B2+B3", "=SUM(C2:C3)", "=E2+E3", "=#REF!+C3", "=B2+#REF!"]); applySheetOps(m, undo); assert.deepEqual(m, was);
+  const two = applySheetOps(m, [{ op: "rows.delete", at: 4 }, { op: "rows.delete", at: 2 }]); assert.deepEqual(f(m, "B3", "E3"), ["=B2", "=E2"]); applySheetOps(m, two.undo); assert.deepEqual(m, was);
+  const all = applySheetOps(m, [{ op: "rows.delete", at: 2, count: 3 }]); assert.equal(f(m, "B2")[0], "=#REF!+#REF!+#REF!"); applySheetOps(m, all.undo); assert.deepEqual(m, was);
+  const feb = applySheetOps(m, [{ op: "cols.delete", at: "C" }]); assert.deepEqual(f(m, "D2", "D3"), ["=B2+C2", "=B3+C3"]); applySheetOps(m, feb.undo); assert.deepEqual(m, was);
+});
+
+test("an Undo of the line put in, by a page that doesn't know a plus total counted it (opened before it did): no #REF!", () => {
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(m, [{ op: "cells.set", at: "A2", values: [["Rent", 900], ["Food", 300], ["Total", "=B2+B3"]] }]);
+  const was = structuredClone(m);
+  applySheetOps(m, [{ op: "rows.insert", at: 3, widen: true }]); assert.deepEqual(f(m, "B5"), ["=B2+B3+B4"]);
+  applySheetOps(m, [{ op: "undo.shift", sheet: "s1", axis: "rows", at: 2, count: -1 }]); assert.deepEqual(m, was);
+});
