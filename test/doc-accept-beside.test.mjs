@@ -173,3 +173,20 @@ test("his line taken out while another reads much as it did: an agent's change, 
     assert.equal(await md(a.id), join(want(L)));
   }
 });
+
+test("a line with an agent's suggestion taken out, words written since, an earlier version restored: the suggestion is on its line again", async () => {
+  const { body: a } = await j("POST", "/api/artifacts", { type: "doc", title: "Plan" }), at = `/api/artifacts/${a.id}/doc`, tab = `${at}/tabs/t1`, put = async (l) => assert.equal((await j("PUT", tab, { markdown: l.join("\n\n") + "\n", base: (await j("GET", tab)).body.hash })).status, 200);
+  const L = ["Costs", "Rent Gouda 300 a month", "Heating 90 a month"];
+  await put(L);
+  await j("POST", `${tab}/edits`, { edits: [{ find: "Gouda 300", replace: "Gouda 400" }], suggest: true, as: "agent", name: "Claude" }, { "x-openrender-agent": "Claude", "x-openrender-session": "s-back" });
+  const list = (await j("GET", `${at}/versions`)).body, kept = (Array.isArray(list) ? list : list.versions || list.items)[0].id;          // (newest first)
+  assert.equal((await j("PATCH", `${at}/versions/${kept}`, { name: "Before" })).status, 200);
+  await put([L[0], L[2]]);
+  await put([L[0], L[2], "On Monday."]);
+  const s = async () => (await j("GET", `${at}/suggestions`)).body.items[0];
+  assert.equal((await s()).lost, "Rent Gouda 300 a month");
+  const r = await j("POST", `${at}/versions/${kept}/restore`, {});
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal((await j("POST", `${at}/suggestions/${(await s()).id}/accept`, {})).status, 200);
+  assert.equal(await md(a.id), "Costs\n\nRent Gouda 400 a month\n\nHeating 90 a month\n");
+});
