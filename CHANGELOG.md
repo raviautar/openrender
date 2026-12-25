@@ -140,6 +140,7 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 - A render can have an icon of its own, be installed as an app, and fill the screen (⇧⌘F).
 - Send to agent is gone. Comments wait until you ask your agent to read them, and it answers in the thread and leaves it open for you to resolve.
 - What you type while the server is away or the connection is down is kept in the browser and saved when it is back.
+- A render and the home page open when Google's font server is slow or blocked: without its fonts after about two seconds, and with them when they come. They stayed closed until the fonts were there.
 - Easier to read and to use by keyboard: enough contrast, less motion for who asked for it, a list of shortcuts that is true for each kind.
 
 ### The hosted site

@@ -62,12 +62,15 @@ test("a run stopped from outside (a time limit's SIGALRM, Ctrl+C) stops its test
       fs.rmSync(report, { force: true });
       const run = spawn(process.execPath, [path.join(HERE, "run.mjs"), path.join(HERE, "fixtures", "run-tmp.mjs")], { env: { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== "NODE_TEST_CONTEXT")), RUN_TMP_REPORT: report, RUN_TMP_HANG: "1" }, stdio: "ignore" });
       const ended = new Promise((r) => run.on("exit", r));
-      for (const end = Date.now() + 20000; !fs.existsSync(report); await new Promise((r) => setTimeout(r, 50))) if (Date.now() > end) { run.kill("SIGKILL"); assert.fail("the test never started"); }
-      const was = JSON.parse(fs.readFileSync(report, "utf8"));
-      assert.ok(fs.existsSync(was.tmp));
-      run.kill(sig);
-      await ended;
-      assert.equal(fs.existsSync(was.tmp), false, `gone after ${sig}`);
+      try {
+        // (the file is there a moment before its words are)
+        const words = () => { try { return JSON.parse(fs.readFileSync(report, "utf8")); } catch { return null; } };
+        let was; for (const end = Date.now() + 20000; !(was = words()); await new Promise((r) => setTimeout(r, 50))) if (Date.now() > end) assert.fail("the test never started");
+        assert.ok(fs.existsSync(was.tmp));
+        run.kill(sig);
+        await ended;
+        assert.equal(fs.existsSync(was.tmp), false, `gone after ${sig}`);
+      } finally { if (run.exitCode === null && run.signalCode === null) run.kill("SIGTERM"); }
     }
   } finally { fs.rmSync(path.dirname(report), { recursive: true, force: true }); }
 });
