@@ -3,6 +3,8 @@
 // picture by itself, and on a phone the menu has the same. A real Chrome, a real mouse (test/journey-kit.mjs).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import zlib from "node:zlib";
 import { journey, skip } from "./journey-kit.mjs";
 
 const row = (label) => `[...document.querySelectorAll(".menu [role^=menuitem]")].find((b) => (b.querySelector(".label")?.firstChild?.textContent || b.textContent).trim() === ${JSON.stringify(label)})`;
@@ -70,6 +72,17 @@ test("a whiteboard out as SVG and PDF, and only what is picked", { skip, timeout
     const pdf = await J.download(() => J.click(row("Whole board as PDF"), "Whole board as PDF"), "the board's PDF", 90000);
     assert.equal(pdf.name, "Garden.pdf");
     assert.equal((pdf.bytes.toString("latin1").match(/\/Type\s*\/Page\b(?!s)/g) || []).length, 2, "a page for each of its two pages");
+    // words as words, to select and to search: its fonts say which letters they draw
+    const letters = new Set();
+    for (const m of pdf.bytes.toString("latin1").matchAll(/stream\r?\n/g)) {
+      let t = "";
+      try { t = zlib.inflateSync(pdf.bytes.subarray(m.index + m[0].length), { finishFlush: zlib.constants.Z_SYNC_FLUSH }).toString("latin1"); } catch {}
+      if (!t.includes("begincmap")) continue;
+      for (const [, code] of t.matchAll(/^<[\dA-F]+> <([\dA-F]{4})>$/gm)) letters.add(String.fromCharCode(parseInt(code, 16)));
+      for (const [, a, b, code] of t.matchAll(/^<([\dA-F]+)> <([\dA-F]+)> <([\dA-F]{4})>$/gm)) for (let k = 0; k <= parseInt(b, 16) - parseInt(a, 16); k++) letters.add(String.fromCharCode(parseInt(code, 16) + k));
+    }
+    assert.deepEqual([..."OrderseedsDigbdsLaterGrnhou"].filter((x) => !letters.has(x)), [], `the letters its words are made of: ${[...letters].join("")}`);
+    if (process.env.JOURNEY_SHOTS) fs.writeFileSync(`${process.env.JOURNEY_SHOTS}/board.pdf`, pdf.bytes);
   });
 });
 
