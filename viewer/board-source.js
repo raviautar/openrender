@@ -37,6 +37,7 @@ const CLOSES_P = new Set(["address", "article", "aside", "blockquote", "details"
 
 // ---------- parsing: a forgiving tokenizer that keeps where each element starts and ends in the text
 
+const DEEP = 512;      // elements in each other at most, as in a browser: one further in stands beside what is in the last one
 export function parse(s) {
   const root = { tag: "#root", attrs: [], start: 0, openEnd: 0, innerEnd: s.length, end: s.length, children: [], parent: null };
   const stack = [root];
@@ -47,7 +48,7 @@ export function parse(s) {
       if (n.innerEnd == null) { n.innerEnd = at; n.end = at; }
     }
   };
-  let i = 0;
+  let i = 0, over = 0;      // over: those further in that are open
   const len = s.length;
   while (i < len) {
     const lt = s.indexOf("<", i);
@@ -70,6 +71,7 @@ export function parse(s) {
       const name = m[1].toLowerCase();
       const e = s.indexOf(">", i);
       const after = e < 0 ? len : e + 1;
+      if (stack.length <= DEEP) over = 0; else if (over) { over--; i = after; continue; }
       let k = stack.length - 1;
       while (k > 0 && stack[k].tag !== name) k--;
       if (k > 0) {
@@ -143,6 +145,7 @@ export function parse(s) {
       i = node.end;
       continue;
     }
+    if (stack.length > DEEP) { over++; node.innerEnd = j; node.end = j; continue; }
     stack.push(node);
   }
   closeTo(1, len);

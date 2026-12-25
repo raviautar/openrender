@@ -1073,22 +1073,25 @@ export function initInspect(D, { readOnly = false } = {}) {
     else if (e.key.length === 1 || ["Backspace", "Delete", "Enter", "Escape", "ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) k = e.key;
     if (!k) return false;
     e.preventDefault();
-    D.frameWindow(opening && !I.editing ? opening.file : I.file)?.postMessage({ source: "oa-host", type: "type", keys: [k], t: performance.timeOrigin + e.timeStamp }, "*");
+    const m = { source: "oa-host", type: "type", keys: [k], t: performance.timeOrigin + e.timeStamp }, of = opening && !I.editing ? opening : null;
+    // (an artboard still loading hears nothing yet)
+    if (of && !D.frameReady(of.file)) of.held.push(m); else D.frameWindow(of ? of.file : I.file)?.postMessage(m, "*");
     return true;
   }
 
   // A double-click at a point of a board (w: world): the element there selected, and its words typed in with the
   // caret where it was clicked. A table cell the same.
   // since: when the double-click was; keys typed while the element is still being found go into it (opening).
-  let opening = null;      // {file, since} while a double-click's words are on their way to being typed in
+  let opening = null;      // {file, since, held: keys for a board that isn't in yet} while a double-click's words are on their way to being typed in
   async function editAt(file, w, since = null) {
     const b = D.canvas.boards[file];
     if (!b || readOnly || b.locked) return false;
-    const mine = since != null ? (opening = { file, since }) : null;
+    const mine = since != null ? (opening = { file, since, held: [] }) : null;
     try {
       const x = w.x - b.x, y = w.y - b.y;
       // A board still showing its picture has no frame to ask yet: wait for it, so the first double-click types.
       if (!(await frameReady(file))) return false;
+      if (mine) for (const m of mine.held.splice(0)) D.frameWindow(file)?.postMessage(m, "*");
       const run = await ask(file, "hit", { x, y });
       if (!run) return false;
       if (!(I.active && I.file === file && pathKey(run) === pathKey(I.run))) await select(file, run);
