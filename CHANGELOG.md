@@ -4,6 +4,7 @@
 
 ### In every render
 
+- In the table of a chart in a doc or on a slide, a click or a tap on a cell picks what it holds, and what you type takes its place; 7 typed on 21 made 721, and a new chart kept its sample names in yours ("BeansA"). A second one puts the caret in it. A double-click repeated while the chart's editor is still loading opens it once.
 - An export of a doc from Share, and a dashboard as HTML, say what came down once it is there, as every other export does.
 - Searching for a month or a day that only stands in the words of a render (April in a list of costs) no longer says it was made, changed or opened then.
 - On a phone the buttons of a comment (Resolve, ··· and Close) are as big as a thumb. They stood 26 pixels apart.
