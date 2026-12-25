@@ -69,6 +69,7 @@
 
 ### Docs
 
+- On a phone or a tablet a table, a picture, a divider and the like go under the line you tapped. They cut that line in two where the tap had put the caret.
 - An equation with one } too many inside a matrix, cases or aligned lines no longer stops the page, and the server when that doc is exported or checked: it shows as typed, in red, with what isn't understood.
 - An equation with a full stop or dots in it (x = 1. or 1, 2, ..., n) is drawn, and its doc exports to Word and HTML again; it failed on the first dot that isn't part of a number.
 - On a phone, the bar at the bottom makes a line a heading (with the lists). Deleting a line, a table or a picture says so, with an Undo beside it.
