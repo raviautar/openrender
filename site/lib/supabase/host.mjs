@@ -1143,7 +1143,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // many. near: when nothing has the words as typed, names a slip away ("sordough", "croisant", "loaves" for "loaf"),
   // each said as near, as on the laptop. signal: as for search.
   async function searchWords(supabase, q, { types = null, limit = 50, user = null, then = null, near = false, signal = null } = {}) {
-    const { wordsOf, fold, passagesOf, commentPassages, searchPassages, nearName } = await loadSearch();
+    const { wordsOf, fold, passagesOf, commentPassages, searchPassages, nearName, colourPassage } = await loadSearch();
     const want = wordsOf(q), wantThen = then ? wordsOf(then.q) : null;
     if (!want.length) return { q, total: 0, results: [] };
     const isThen = (r) => !!then?.ids.has(r.id);
@@ -1160,18 +1160,22 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       return heeding(types?.length ? query.in("kind", types) : query, signal);
     };
     const heads = (more) => live(`id, rev, kind, title, pinned, updated_at, opened_at${more}`).order("updated_at", { ascending: false });
-    let { data: rows, error } = await heads(cardsOff ? "" : ICON);
+    let { data: rows, error } = await heads(cardsOff ? "" : ICON + COLOURS);
     if (error && !cardsOff && noCards(error) && !signal?.aborted) { cardsOff = true; ({ data: rows, error } = await heads("")); }
     if (error) throw failed(error, signal);
 
-    // What each render must hold inside: the words that aren't in its title or type. A sheet shows its numbers as
-    // formats and formulas make them, so a number is never looked for in its raw cells.
+    // What each render must hold inside: the words that aren't in its title, its type or its colours (kept on its card at
+    // its last save). A sheet shows its numbers as formats and formulas make them, so a number is never looked for in its
+    // raw cells. One whose words are all there without its colours is read for where they are inside; one found by its
+    // colours isn't read at all.
     const as = (r) => ({ id: r.id, type: r.kind, title: r.title || "" });
+    const shown = (r) => colourPassage(r.colours);
     const groups = new Map();
     for (const r of rows) {
       const words = wantOf(r);
       if (words.every((w) => ONE_LETTER.test(w))) continue;
-      const need = words.filter((w) => pattern.get(w) && !(r.kind === "sheet" && /\p{N}/u.test(w)) && !searchPassages(as(r), [], w)).map((w) => pattern.get(w));
+      const need = words.filter((w) => pattern.get(w) && !(r.kind === "sheet" && /\p{N}/u.test(w)) && !searchPassages(as(r), shown(r), w)).map((w) => pattern.get(w));
+      if (!need.length && r.colours && words.some((w) => !searchPassages(as(r), [], w))) continue;
       const key = need.join(" ");
       if (!groups.has(key)) groups.set(key, { need, ids: [] });
       groups.get(key).ids.push(r.id);
@@ -1233,7 +1237,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
 
     const found = [];
     for (const r of rows) {
-      const hit = searchPassages(as(r), known.get(r.id) || [], qOf(r));
+      const hit = searchPassages(as(r), known.get(r.id) || shown(r), qOf(r));
       if (hit) found.push({ r, hit, then: isThen(r) });
     }
     if (!found.length && near) for (const r of rows) if (nearName(r.title || "", want)) found.push({ r, hit: { rank: 0, near: true, titleMarks: [], hits: [], more: 0 }, then: false });
@@ -1510,6 +1514,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
 
   let cardsOff = false;
   const ICON = ", icon:card->icon";      // a render's own icon, from its card (cardOf)
+  const COLOURS = ", colours:card->>colours";      // the words for its colours, from its card (cardOf)
   const noCards = (error) => /card/.test(error.message) && /does not exist|schema cache/.test(error.message);
   const drop = (p, id) => {
     as(p, () => fs.rmSync(path.join(p.dataDir, "artifacts", id), { recursive: true, force: true }));   // trim drops other people's too
@@ -1568,6 +1573,12 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     // agent's takes the name off. In the card, so no column is needed for it.
     if (typeof a.session === "string") card.job = a.session;
     card.maker = makerIn(a);
+    // the colours it shows, in words, for search ("blue"): read from its files here, where they are, at each save
+    try {
+      const { coloursIn, folderFiles } = await loadSearch();
+      const colours = coloursIn(a, folderFiles(path.join(p.dataDir, "artifacts", id)));
+      if (colours) card.colours = colours;
+    } catch (e) { console.error(`renders: colours ${id}`, e.message); }
     const by = savedBy.getStore();
     if (by) card.by = { name: by, at: new Date().toISOString() };
     let threads = null;

@@ -46,6 +46,22 @@ test("hosted search: a design's words are found, its markup isn't", async (t) =>
   for (const q of ["createdAt", "artifact.json", "<div", "fill"]) assert.equal((await ann.find(q)).total, 0, q);
 });
 
+test("hosted search: a design is found by the colour it shows, kept on its card at each save, and only the owner's", async (t) => {
+  const w = setup(t), ann = w.person("ann"), bob = w.person("bob");
+  const { id } = (await ann.call("POST", "/api/artifacts", { type: "design", title: "Tide" })).body;
+  const ops = await ann.call("PUT", `/api/artifacts/${id}/files/project/tide.html`, Buffer.from('<html><body style="background:#1d4ed8;color:#1e40af"><h1 style="color:#2563eb">Tide</h1></body></html>'));
+  assert.ok(ops.status < 300, JSON.stringify(ops.body));
+  const { id: doc } = (await ann.call("POST", "/api/artifacts", { type: "doc", title: "Notes" })).body;
+  const card = w.db.rows.find((r) => r.id === id).card;
+  assert.match(card.colours || "", /blue/i, JSON.stringify(card));
+  const r = await ann.find("blue");
+  assert.deepEqual(ids(r), [id], "the design, and not a doc");
+  assert.equal(r.results[0].hits[0].where, "Colours");
+  assert.deepEqual(ids(await ann.find("blue tide")), [id], "a colour and a word of its name");
+  assert.equal((await bob.find("blue")).total, 0, "nobody else's");
+  assert.ok(doc);
+});
+
 test("hosted search: a comment is its own kind and links to itself", async (t) => {
   const { db, person } = setup(t), ann = person("ann");
   const id = await ann.doc("Plan", "# Plan\n\nShip the pricing page.");
