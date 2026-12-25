@@ -271,11 +271,12 @@ body.chat-open .sx-pivot, body.sx-panel-open .sx-pivot { right: 374px; }
 .sx-try .ty-line input[type="text"] { width: 96px; height: 28px; padding: 0 7px; box-sizing: border-box; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; text-align: right; font-variant-numeric: tabular-nums; }
 .sx-try .ty-line input[type="text"]:focus { outline: 0; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .sx-try input[type="range"] { width: 100%; margin: 8px 0 4px; accent-color: var(--accent); }
+.sx-try .tr-body { scroll-padding-bottom: 66px; }      /* what is gone to by keys stands clear of the buttons at the foot */
 .sx-try .ty-out { cursor: default; }
 .sx-try .ty-out:hover { background: none; }
 .sx-try .ty-outs { padding-top: 6px; }
 .sx-try .ty-foot .grow { flex: 1; }
-.sx-try .ty-more { margin: 2px 0 8px -6px; }
+.sx-try .ty-more { margin: 2px 0 8px -6px; height: auto; min-height: 28px; max-width: calc(100% + 6px); white-space: normal; text-align: left; line-height: 1.35; }
 .sx-try .ty-foot { display: flex; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); position: sticky; bottom: -14px; background: var(--surface); padding-bottom: 14px; margin-bottom: -14px; }
 @media (max-width: 640px) { .sx-pivot.sx-trace { max-height: 46vh; } body:has(.sx-trace) .sx-dock { display: none; } .sx-try input[type="range"] { height: 32px; margin: 2px 0; } .sx-try .ty-line input[type="text"] { height: 36px; font-size: 16px; } .sx-trace .tr-row { min-height: 44px; } .sx-trace .linkish { min-height: 36px; } }
 

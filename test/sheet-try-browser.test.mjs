@@ -25,7 +25,10 @@ test("a result made from more numbers than there is room for names the others, a
     await tried(J, "D6");
     const more = `document.querySelector(".sx-try [data-do=rest]")`;
     assert.equal(await J.run(`${more}.textContent.trim()`), "2 more numbers: Plums, Kilos; Plums, Price");
+    const heads = `[...document.querySelectorAll(".sx-try h3")].map((x) => x.textContent)`;
+    assert.deepEqual(await J.run(heads), ["Result", "6 of the 8 numbers behind it"]);
     await J.click(more, "the others");
+    assert.deepEqual(await J.run(heads), ["Result", "8 numbers behind it"]);
     assert.equal(await J.run(`document.querySelectorAll(".sx-try input[type=range]").length`), 8);
     assert.equal(await J.run(`!!${more}`), false);
   });
