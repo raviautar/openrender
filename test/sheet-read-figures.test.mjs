@@ -116,3 +116,21 @@ test("a header with a comma in a heading, Datum;Bedrag, EUR, is cut where the ro
   assert.deepEqual(cut("Name,Notes; more\nA,fine\nB,see page 4\n"), [2, 2, 2]);
   assert.deepEqual(cut("a,b;c"), [2]);
 });
+
+test("amounts with their side of the books behind them stay text and that is said; sizes and hours are left alone", () => {
+  const datev = brought("Datum;Betrag;Konto\n03.02.2026;1.234,50 S;1200\n04.02.2026;99,00 H;1200\n05.02.2026;12,00 H;1400\n");
+  assert.deepEqual(datev.col(1), ["1.234,50 S", "99,00 H", "12,00 H"]);
+  assert.deepEqual(datev.said, ["“Betrag”: 1.234,50 S and 99,00 H stay text and a sum leaves them out, as nothing says which side counts as minus"]);
+  assert.match(brought('Date,Amount\n13/02/2026,"1,234.50 DR"\n14/02/2026,99.00 CR\n').said.join(), /1,234\.50 DR and 99\.00 CR stay text/);
+  assert.deepEqual(brought("Item,Size,Time\nA,38 D,3 H\nB,36 C,4 H\nC,40 D,5 S\n").said, []);
+});
+test("WAAR, WAHR and VRAI are TRUE in a column of nothing else, as Excel writes them in a CSV; words in a sentence's letters stay", () => {
+  const nl = brought("Naam;Actief;Bedrag\nAnna;WAAR;12,50\nBas;ONWAAR;3,00\nCor;WAAR;4,00\n");
+  assert.deepEqual(nl.col(1), [true, false, true]);
+  assert.equal(nl.sum("=SUMIF(B2:B4,TRUE,C2:C4)"), 16.5);
+  assert.match(nl.said.join(), /“Actief”: WAAR and ONWAAR came in as TRUE and FALSE/);
+  assert.deepEqual(brought("Nom;Actif\nAnna;VRAI\nBen;FAUX\nCleo;-\n").col(1), [true, false, "-"]);
+  const de = brought("Name;Aktiv;Betrag\nAnna;WAHR;12,50\nBen;WAHR;3,00\n");
+  assert.deepEqual([de.col(1), de.said.at(-1)], [[true, true], "“Aktiv”: WAHR came in as TRUE"]);
+  for (const csv of ["Zin;Woord\nA;waar\nB;Waar\nC;onwaar\n", "Name,Leather\nA,FAUX\nB,FAUX\n", "Naam;Stand\nA;WAAR\nB;ONWAAR\nC;WEET NIET\n"]) assert.ok(brought(csv).col(1).every((v) => typeof v === "string"), csv);
+});

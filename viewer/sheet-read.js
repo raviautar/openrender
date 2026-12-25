@@ -67,6 +67,12 @@ export function asWritten(t, l, spaced = false) {
   const g = `$1${loc(l).group}`, x = TICK.test(t) ? t.replace(/(\d)['\u2019](?=\d{3}(?!\d))/g, g) : t;
   return (spaced ? x.replace(/(\d)\s(?=\d{3}(?:\D|$))/g, g) : x).replace(NOCENTS, "00");
 }
+// An amount with its side of the books behind it, 1.234,50 S (Soll) and 99,00 H (Haben), 12.50 DR and CR, D and C: which of the
+// two is the minus depends on whose books they are, so it stays text and is said. 38 D and 3 H by themselves are no amounts.
+const SIDE = /^\D{0,4}\d[\d.,\s'\u2019]*?([.,]\d\d)?\s?(S|H|D|C|DR|CR|Dr|Cr)\.?$/;
+const OTHER = { S: "H", H: "S", D: "C", C: "D" };
+// TRUE and FALSE as Excel writes them in a CSV in Dutch, German and French.
+const YES = { WAAR: "ONWAAR", WAHR: "FALSCH", VRAI: "FAUX" };
 const DAY = /^(\d{1,2})([/-])(\d{1,2})\2(\d{4}|\d{2})(?=$|[T\s])/;
 // (1) and (20) are notes and (020) an area code, unless the column is one of numbers
 const SMALL = /^\(\d{1,2}\)$/;
@@ -144,6 +150,8 @@ export function readColumns(rows, locale = "en-US", { order: asked = null, place
     const coins = new Map();      // what its € 1.250 say -> the first of them
     const lengths = new Set();      // how many digits its numbers have, where one is apart with spaces
     let apart = 0, tel = false, ticks = false;      // (ticks: one that has to be written otherwise first, asWritten)
+    const sides = new Map(), words = new Set();      // S -> 1.234,50 S; the texts it has, two of them and one more at most
+    let sided = 0, cents = false;
     let texts = 0, figures = 0, dates = 0, plain = 0, digits = 0, minus = null, zeros = null, zeroed = 0, whole = 0, long = new Map();
     for (let r = 0; r < rows.length; r++) {
       const v = rows[r][c];
@@ -154,6 +162,9 @@ export function readColumns(rows, locale = "en-US", { order: asked = null, place
       if (r < top) continue;                           // a title over the table, the names
       if (NOTHING.test(t)) continue;
       texts++;
+      if (words.size < 3) words.add(t);
+      const side = SIDE.exec(t);
+      if (side) { const k = side[2].toUpperCase(); sided++; if (side[1]) cents = true; if (!sides.has(k)) sides.set(k, t); }
       if (/^\(?(?:0\d|\+\s?\d[\d\s]{8,}$)/.test(t)) tel = true;
       if (m) {
         const a = +m[1], b = +m[3];
@@ -199,6 +210,16 @@ export function readColumns(rows, locale = "en-US", { order: asked = null, place
     else if (mark === "" && dec[""]) { const p = parseInput(dec[""], locale); if (typeof p.v === "number") said.push(`${name}: the ${dec[""].includes(",") ? "comma" : "point"} in ${dec[""]} was read as the ${dec[""].includes(L.dec) ? "decimal" : "thousands"} mark. Nothing in the column says which it is`); }
 
     if (minus && mostly(figures)) said.push(`${name}: ${minus} was read as a negative number, for the minus at its end`);
+
+    if (sided > 1 && sided * 2 >= texts && [...sides.keys()].some((k) => k.length > 1 || (cents && sides.has(OTHER[k])))) said.push(`${name}: ${[...sides.values()].slice(0, 2).join(" and ")} stay text and a sum leaves them out, as nothing says which side counts as minus`);
+
+    // TRUE and FALSE in another language: a column of nothing else
+    const yes = words.size && words.size < 3 && Object.keys(YES).find((y) => [...words].every((w) => w === y || w === YES[y]));
+    if (yes && (words.size === 2 || lang || L.dec === ",")) {
+      for (let r = top; r < rows.length; r++) { const t = typeof rows[r][c] === "string" ? rows[r][c].trim() : ""; if (words.has(t)) out[r][c] = { v: t === yes }; }
+      said.push(`${name}: ${[yes, YES[yes]].filter((w) => words.has(w)).join(" and ")} came in as ${[words.has(yes) && "TRUE", words.has(YES[yes]) && "FALSE"].filter(Boolean).join(" and ")}`);
+      continue;
+    }
 
     // the dates
     let order = day.dmy && day.mdy ? "both" : day.dmy ? true : day.mdy ? false : null;
