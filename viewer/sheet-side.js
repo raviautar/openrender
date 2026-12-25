@@ -705,6 +705,9 @@ export function createSide(X) {
     panel.open = null;
     await loadHistory();
   }
+  // The sheet changed, here or elsewhere: the open list again, once it is quiet, so "current" is the current one.
+  let historyTimer = 0;
+  function historySoon() { if (panel?.kind !== "history") return; clearTimeout(historyTimer); historyTimer = setTimeout(loadHistory, 1000); }
   async function loadHistory() {
     if (!panel || panel.kind !== "history") return;
     try { panel.versions = await X.req("GET", `${X.base}/versions`); } catch (e) { toast(e.message, { error: true }); }
@@ -720,6 +723,7 @@ export function createSide(X) {
   }
   function renderHistory() {
     if (!panel || panel.kind !== "history") return;
+    const at = panel.el.querySelector(".dp-list")?.scrollTop || 0;
     panel.el.innerHTML = `<div class="dp-head"><span class="title">Version history</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>${nameNow(panel.versions, X.A.readOnly)}<div class="dp-list"></div>`;
     panel.el.querySelector(".ver-name-btn")?.addEventListener("click", async () => { if (await askName(X.A.id, panel.versions[0])) renderHistory(); });
     const box = panel.el.querySelector(".dp-list");
@@ -747,6 +751,7 @@ export function createSide(X) {
         box.append(take);
       }
     });
+    box.scrollTop = at;
     panel.el.querySelector(".dp-close").addEventListener("click", closePanel);
   }
   // A version's change taken back: each cell it changed goes back to what it held before, where it still holds what this
@@ -1088,6 +1093,6 @@ export function createSide(X) {
   return {
     place, changed, moved, sheetShown, selChanged, escape, hover, cellClicked, copySelected,
     showChart: (id) => { selectChart(id); bringChart(id); }, filterClicked, addChart, commentOn, openThread, openPanel, closePanel, threadsLoaded: () => { rebuildMarks(); renderPanel(); },
-    openHistory, loadHistory, versionClosed, cellHistory, importFile, openExport, exportItems, findIn, findOpened, findAfter, replaceIn,
+    openHistory, loadHistory, historySoon, versionClosed, cellHistory, importFile, openExport, exportItems, findIn, findOpened, findAfter, replaceIn,
   };
 }

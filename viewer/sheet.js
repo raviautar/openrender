@@ -556,6 +556,7 @@ export async function startSheet(A, ctx) {
       // Someone else's write came before ours: what ours did (a copy of a tab, say) may be other than what it did here.
       if (r.seq !== SY.seq + 1) SY.stale = { all: true };
       SY.seq = Math.max(SY.seq, r.seq);
+      side.historySoon();
     }
     if (!Q.size && !SY.stale && !SY.reading) { SY.base = SY.seq; SY.also = null; }      // nobody else wrote, and all of ours is in
     if (!Q.size) refetch();
@@ -637,6 +638,7 @@ export async function startSheet(A, ctx) {
       takeIn(d, want);
       // A read of some sheets says nothing of a write to another one: that one's own event does.
       SY.seq = Math.max(SY.seq, want.all || want.every ? d.seq || 0 : want.seq);
+      side.historySoon();
     }
   }
   // What others moved since the last read: our steps back and forward, the selection and what was copied go to where

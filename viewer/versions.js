@@ -8,7 +8,7 @@ import { face, shown } from "./threads.js";
 import { askName, nameButton, nameLine, nameNow, verLabel } from "./version-name.js";
 
 const enc = encodeURIComponent;
-const KEEP = "Every version of the last day is kept, then one an hour for a week, then one a day.";
+const KEEP = "Every version of the last day is kept, then one an hour for a week, then one a day. A named one stays.";
 const NOUN = { design: "design", whiteboard: "whiteboard", slides: "deck", code: "render", motion: "animation" };
 
 async function req(method, url, body) {

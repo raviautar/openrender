@@ -1599,7 +1599,11 @@ export async function startDs(A, ctx = {}) {
 
   // ---------- live
 
+  // The open history again after a change, ours too, so "current" is the current one.
+  let historyTimer = 0;
+  const historySoon = () => { if (S.panel?.kind !== "history") return; clearTimeout(historyTimer); historyTimer = setTimeout(loadHistory, 600); };
   function onChange(path, evt = {}) {
+    historySoon();
     if (evt.client === CLIENT) return;
     if (evt.seq != null && evt.seq <= S.seq && evt.path === "project/design-system.json") return;
     clearTimeout(S.liveTimer);
@@ -1612,7 +1616,7 @@ export async function startDs(A, ctx = {}) {
   let readFor = null;
   async function refreshIfChanged(at) {
     if (S.viewing || (at != null && at === readFor)) return;
-    if (await saves.refreshIfChanged().catch(() => false)) readFor = at ?? null;
+    if (await saves.refreshIfChanged().catch(() => false)) { readFor = at ?? null; historySoon(); }
   }
   // Leaving with something unsaved: it is sent, and the browser asks.
   addEventListener("beforeunload", (e) => {
