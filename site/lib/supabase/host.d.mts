@@ -17,9 +17,10 @@ export function isText(buf: Buffer): boolean;
 // name and avatar (a photo's https address): who the signed-in person is; null when the request doesn't know (a file
 // pass, an agent token), and what an earlier request said stays.
 export type HostUser = { id: string; email?: string | null; name?: string | null; avatar?: string | null };
-export type HostRequest = { method: string; url: string; headers?: Record<string, string>; body?: Buffer | null };
-export type HostResponse = { status: number; headers: Record<string, string | number>; body: Buffer };
-export type HostCard = { v?: number; preview: Record<string, unknown> | null; thumbnail: { board?: string; w: number; h: number; src: string } | null };
+export type HostRequest = { method: string; url: string; headers?: Record<string, string>; body?: Buffer | null; signal?: AbortSignal | null };
+// more: the end of a page that goes ahead of it (a render's page: its first answers).
+export type HostResponse = { status: number; headers: Record<string, string | number>; body: Buffer; more?: Promise<Buffer> };
+export type HostCard = { v?: number; preview: Record<string, unknown> | null; thumbnail: { board?: string; w: number; h: number; src: string; url?: string } | null };   // url: the cover's picture, once kept
 export type HostArtifact = { id: string; type: string; title: string; summary: string; pinned: boolean; createdAt: string; updatedAt: string; openedAt: string | null; url: string; card: HostCard | null };
 
 // marks: [start, end] of each match in text (titleMarks: in the title). unread: how many more renders may hold the words
@@ -36,7 +37,7 @@ export function createHost(opts: { repoRoot: string; tmpRoot?: string; browser?:
   list(supabase: SupabaseClient, user?: HostUser): Promise<HostArtifact[]>;
   stamp(supabase: SupabaseClient, user: HostUser): Promise<{ n: number | null; at: string | null }>;
   // Your renders that hold every word typed, best first, with the words around each match (GET /api/search).
-  search(supabase: SupabaseClient, q: string, opts?: { types?: string[] | null; limit?: number; user?: HostUser | null; offset?: number | null }): Promise<HostSearch>;
+  search(supabase: SupabaseClient, q: string, opts?: { types?: string[] | null; limit?: number; user?: HostUser | null; offset?: number | null; signal?: AbortSignal | null }): Promise<HostSearch>;
   trashed(supabase: SupabaseClient, user?: HostUser): Promise<{ id: string; type: string; title: string; deletedAt: string; goesAt: string }[]>;
   create(supabase: SupabaseClient, user: HostUser, opts: { kind?: string; title?: string; designSystem?: string | null }): Promise<{ id: string; type: string; title: string; url: string }>;
   remove(supabase: SupabaseClient, user: HostUser, id: string): Promise<void>;   // to the trash

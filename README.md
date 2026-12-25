@@ -127,9 +127,9 @@ claude plugin update openrender@openrender
 
 **Designs** (at the top) are pages of boards, each a real HTML page, with stickies, arrows and shapes around them, a Play mode, tweaks, and export to a single HTML file, PowerPoint, PDF or PNG.
 
-**Code** runs live in a sandbox: a web page, a React component (Tailwind, shadcn/ui, charts and more, all offline), an SVG or a Mermaid diagram. A file in any language is shown with its colours. Edit it beside the agent, compare versions, and hand an error back to it.
+**Code** runs live in a sandbox: a web page, a React component (Tailwind, shadcn/ui, charts and more, all offline), an SVG, a Mermaid diagram, or a 3D part you turn, measure and take out as STL, 3MF or STEP. A file in any language is shown with its colours. Edit it beside the agent, compare versions, and hand an error back to it.
 
-**Motion** is short animations made from a file, not filmed: scenes with moving words, shapes, pictures, counters, captions and your own sounds, drawn the same every time. An agent writes it and looks at its frames, you change it beside it, and your browser makes the MP4 or GIF.
+**Motion** is short animations made from a file, not filmed: scenes with moving words, shapes, pictures, counters, captions and sounds, drawn the same every time. An agent writes it and looks at its frames, you change it beside it, record your voice, camera or screen into it, and your browser makes the MP4, the GIF, or a MOV with a clear background; an agent makes them too. Paste what is said and it becomes captions, timed to your voice. Music and effects can be made by code, so a sound file isn't needed.
 
 ## How it works
 

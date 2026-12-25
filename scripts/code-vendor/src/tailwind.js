@@ -31,7 +31,7 @@ function engine({ preflight = true, config } = {}) {
   const resolved = config ? resolveConfig(config, baseConfig(preflight)) : resolveConfig(baseConfig(preflight));
   const context = createContext(resolved);
   const seen = new Set();
-  const text = new Map(); // rule entry -> its css, made once
+  const text = new Map(); // rule -> its css, made once (an entry is made anew when Tailwind sorts its variants)
 
   const finish = (nodes) => {
     const root = postcss.root({ nodes: nodes.map((n) => n.clone()) });
@@ -57,7 +57,7 @@ function engine({ preflight = true, config } = {}) {
       if (!c || seen.has(c)) continue;
       seen.add(c);
       // One odd class name must not cost the page the rest of its styles.
-      try { for (const e of generateRules(new Set([c]), context)) if (!text.has(e)) text.set(e, finish([e[1]])); }
+      try { for (const e of generateRules(new Set([c]), context)) if (!text.has(e[1])) text.set(e[1], finish([e[1]])); }
       catch { /* not a Tailwind class */ }
     }
     return context.ruleCache.size !== before;
@@ -68,7 +68,7 @@ function engine({ preflight = true, config } = {}) {
   const css = () => {
     const out = [base];
     for (const e of context.offsets.sort([...context.ruleCache].filter((e) => !isBase.has(e)))) {
-      const t = text.get(e);
+      const t = text.get(e[1]);
       if (t) out.push(t);
     }
     return out.join("\n") + "\n";

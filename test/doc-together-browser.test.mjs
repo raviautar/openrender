@@ -75,6 +75,10 @@ test("an agent at work beside him: seen from its first read, his view holds, a s
       const p = path.join(dir, "together-mila.docx");
       fs.writeFileSync(p, zip(files));
       const before = await md();
+      // (without the stream of changes, as on the hosted site: the page reads what came by itself)
+      await J.b.send("Network.enable", {}, J.S);
+      await J.b.send("Network.setBlockedURLs", { urls: ["*/api/events*"] }, J.S);
+      await J.open(a.url, 1200);
       const [x, yy] = await J.spot(blk(/^Under two/), { dx: 10, dy: 4 });
       for (const type of ["dragEnter", "dragOver", "drop"]) await J.b.send("Input.dispatchDragEvent", { type, x, y: yy, data: { items: [], files: [p], dragOperationsMask: 1 } }, J.S);
       await J.toast("/together-mila\\.docx came back onto this doc: 1 tracked change as suggestions by Mila Okafor/", "the drop says what came back");

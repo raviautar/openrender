@@ -42,7 +42,7 @@ You see single frames, not the movement. Say so when the user asks how it feels,
 
 **Photos.** A photo fills the frame and drifts. One that is wider than the frame gets the frame's `h` and a `w` in its own proportion (16:9 in 1080 × 1920: `"w": 3413, "h": 1920`), and moves over 60 to 120 px of what is left over: `"keys": {"x": [[0, 500], ["tail", 580, "linear"]]}`. 3 to 5 seconds each, a `fade` between them, the next one drifting the other way. A photo smaller than half the size it is shown at gets soft: show it smaller, on the ground. Words you made up yourself are stand-ins: say so to the user.
 
-**Captions.** One thought each, 1 to 4 seconds, at most two lines, as it is said. Name the scene (`scene`) and they move along when scenes change length. When the user has an SRT or VTT file, read it and send its text: `edit_motion {id, captions: "1\n00:00:00,500 --> ..."}`. It replaces the captions that are there.
+**Captions.** One thought each, 1 to 4 seconds, at most two lines, as it is said. Name the scene (`scene`) and they move along when scenes change length. When the user has an SRT or VTT file, read it and send its text: `edit_motion {id, captions: "1\n00:00:00,500 --> ..."}`. It replaces the captions that are there. For a voice the user recorded or gave you, send the words alone, `captions: "First line\nSecond line"`, a line for each caption: they are timed to the pauses in that voice, and the answer says which sound it took. That works by loudness and letters, so send exactly what is said, in its order; you can't hear it, so ask the user for the words when you don't have them. Without a voice they are timed by how long they take to read.
 
 ## The format in brief
 
@@ -57,9 +57,19 @@ You see single frames, not the movement. Say so when the user asks how it feels,
 - **in**, **out**: {type: fade, slide, pop, blur, wipe, reveal, draw (a line), type (letter by letter); length, ease, direction, by: word, letter or line, each}. `in` starts at `from`; `out` ends at `to`, or at the end of the scene. `direction` is the way it moves: `up` comes from below, a `wipe` `right` opens from the left edge (and is what you get without one).
 - **keys**: {property: [[time, value, ease], ...]}. The ease is how it arrives at that key. Keys win over the plain value. Before the first key and after the last the value stays. These can have keys: x, y, w, h, rotate, scale, scaleX, scaleY, opacity, blur, size, tracking, radius, strokeWidth, draw, drawFrom, value, volume, depth, color, fill, stroke; a camera's x, y, zoom, rotate.
 - **Times** are seconds from the start of the scene, or `"end-0.4"`. `"tail"` is later than the end: until the next scene has come in.
-- **sounds**: {id, src, at, volume, fadeIn, fadeOut, length, duck: {under: "voice", to: 0.25}}. `duck` turns music down under a voice.
+- **sounds**: {id, src, at, volume, fadeIn, fadeOut, length, loop, duck: {under: "voice", to: 0.25}}. `duck` turns music down under a voice. Without a file, `make` in place of `src` makes one: see Music and effects.
 
 Fonts: `system-ui`, `Georgia` and `Verdana` are on nearly every computer. For another, put its file in `assets/` and name it in `fonts`. In a counter use a font whose digits are equally high, such as `system-ui`; Georgia's go up and down.
+
+### Music and effects
+
+`make` instead of `src`, in the whole file or in `sound.add`; OpenRender makes the sound by code and keeps it as a file of the animation.
+
+- `make: {"mood": "calm"}`: a piece as long as the animation, with an end. Moods: calm, warm, bright, steady, playful, tense. `seed` gives another tune. Start with `volume` 0.4 to 0.6, less under a voice.
+- `make: {"effect": "whoosh"}`: whoosh, swish, pop, click, tick, chime, done, rise, hit, drop, sparkle, typing; with `pitch` in half tones and `length` in seconds. Put it where the thing moves: a whoosh is loudest 0.4 s after its start, a rise ends on the cut. Two or three in ten seconds is plenty.
+- `make: {"bpm": 96, "tracks": [{"play": "keys", "notes": "C4+E4+G4:2 A3+C4+E4:2"}, {"play": "bass", "notes": "C2:2 A1:2"}, {"play": "hat", "notes": "x:.5"}, {"play": "kick", "notes": "x -"}]}`: your own notes. A name and an octave, + for notes at once, beats after the colon, - a rest, x a stroke of a drum, ! after a note plays it harder. Instruments: keys, piano, pad, pluck, bell, bass, flute, kick, snare, clap, hat, shaker, each with `volume` and `pan`. A shorter track goes round until the longest ends. For a loop, give `round: true` here and `loop: true` on the sound.
+
+Change one with `sound.set {sound: "music", set: {make: {"mood": "warm"}}}`; what you leave out stays as it was. After the animation got longer or shorter, `make: {}` makes the same music fit again. You can't hear any of it, so say what you chose and that the user can listen, and change it when the sound is selected. Not everyone wants sound: add it when it was asked for or the piece is made to be heard, such as a teaser.
 
 Files go in with `write_file {id, path: "assets/logo.png", from: "/path/on/this/computer/logo.png"}`: pictures, SVGs, videos, sounds and fonts. Then name them as `src`.
 
@@ -226,13 +236,13 @@ The names and numbers are invented: take the timing and the layout, and put the 
 
 ## Getting it out
 
-- `export_artifact {id, format}`: `html` (one file that plays by itself, offline), `json`, `srt` and `vtt` (the captions), or `png` with `time` (one frame, up to 1568 px on its long side).
-- MP4 and GIF are made in the user's own browser: they open the animation and press Export. You can't make them, so say that and give the link.
+- `export_artifact {id, format}`: `mp4`, `gif` (480 px wide, no sound), `mov`, `html` (one file that plays by itself, offline), `srt` and `vtt` (the captions), `json`, or `png` with `time` (one frame, up to 1568 px on its long side). A video is made frame by frame in this computer's Chrome: about as long as it plays, so make it once it is right, not to look at it.
+- The user makes the same files with Export on its page, one scene alone too. MOV leaves the background out, for a title or a lower third laid over a film in Final Cut, Premiere, DaVinci Resolve or Keynote; put nothing full-size behind what should show then, since only `background` is left out. Its frames as PNGs in a .zip are there for other editors.
 
 ## What it can't do
 
-- Make a voice, music or a sound effect. Use files the user gives you, or leave it silent and let captions carry it.
+- Make a voice. The user records their own on the page (Add, Record: their voice, camera or screen, from where the time stands), or gives you a file. Write what to say as captions: they are on screen while the user speaks.
 - Make video with a model. It animates words, shapes, pictures and the user's own videos.
-- 3D, motion blur, or a video with a see-through background.
+- 3D or motion blur.
 - Run on the hosted site. Animations work in OpenRender on the user's own computer.
 - From a shell: `openrender tool edit_motion '<json>'`, `openrender look <id> --times 1,4`. The file isn't written with `write_file`, which is refused.

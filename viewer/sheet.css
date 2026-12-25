@@ -214,7 +214,7 @@ body.sx-viewing .sx-dock, body.sx-viewing .sx-strip { display: none; }
   position: fixed; top: calc(var(--bars-h) + 10px); right: 14px; bottom: 64px; z-index: 30; width: 276px; display: flex; flex-direction: column;
   border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-menu); font-size: 13px; max-height: max-content;
 }
-body.chat-open .sx-pivot { right: 374px; }
+body.chat-open .sx-pivot, body.sx-panel-open .sx-pivot { right: 374px; }
 .sx-pivot .dp-head { height: 42px; flex: none; }
 .sx-pivot .pv-body { overflow: auto; padding: 0 14px 14px; min-height: 0; }
 .sx-pivot .pv-data { display: flex; align-items: center; gap: 4px; padding: 10px 0; color: var(--muted); font-size: 12px; border-bottom: 1px solid var(--line); }
@@ -240,7 +240,46 @@ body.chat-open .sx-pivot { right: 374px; }
 .sx-pivot .pv-vals { display: flex; flex-direction: column; padding: 2px 4px; max-height: 220px; overflow: auto; }
 .sx-pivot .pv-note { margin: 8px 0 0; color: var(--muted); font-size: 12px; line-height: 1.4; }
 .sx-pivot .pv-note.err { color: var(--danger); }
-@media (max-width: 640px) { .sx-pivot { left: 12px; right: 12px; width: auto; top: auto; max-height: 60vh; } body.chat-open .sx-pivot { right: 12px; } }
+
+/* ---------- where a number comes from (sheet-trace.js) */
+
+.sx-trace { width: 316px; }
+.sx-trace .dp-head { gap: 4px; }
+.sx-trace .tr-body { outline: 0; }
+.sx-trace .tr-here { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 10px 0 8px; }
+.sx-trace .tr-here > span { min-width: 0; overflow-wrap: anywhere; }
+.sx-trace .tr-here small, .sx-trace .tr-what small { color: var(--muted); font-size: 12px; }
+.sx-trace .tr-here strong { font-size: 18px; font-variant-numeric: tabular-nums; flex: none; max-width: 60%; overflow-wrap: anywhere; text-align: right; }
+.sx-trace .tr-f { display: block; padding: 7px 9px; border-radius: 7px; background: var(--hover); font: 12px/1.5 ui-monospace, "SF Mono", Menlo, monospace; overflow-wrap: anywhere; max-height: 92px; overflow: auto; }
+.sx-trace .tr-said { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.sx-trace h3 { margin: 0 0 4px; font-size: 12px; font-weight: 600; }
+.sx-trace .tr-row { display: flex; align-items: center; gap: 8px; width: calc(100% + 12px); margin: 0 -6px; padding: 5px 6px; border: 0; border-radius: 6px; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.sx-trace .tr-row:hover { background: var(--hover); }
+.sx-trace .tr-row:focus-visible, .sx-trace .linkish:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.sx-trace .tr-row i { width: 9px; height: 9px; border-radius: 3px; flex: none; }
+.sx-trace .tr-row svg { flex: none; color: var(--muted); }
+.sx-trace .tr-what { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.sx-trace .tr-what b { font-weight: 500; overflow-wrap: anywhere; }
+.sx-trace .tr-val { flex: none; max-width: 50%; overflow-wrap: anywhere; text-align: right; font-variant-numeric: tabular-nums; }
+.sx-trace .tr-in { margin: 0 0 6px 17px; }
+.sx-trace .linkish { padding: 2px 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.sx-trace .tr-ask { margin-top: 12px; }
+.sx-try .ty-in { padding: 9px 0 4px; border-bottom: 1px solid var(--line); }
+.sx-try .ty-line { display: flex; align-items: center; gap: 6px; }
+.sx-try button.tr-what { border: 0; background: none; padding: 0; color: var(--ink); font: inherit; text-align: left; cursor: pointer; border-radius: 4px; }
+.sx-try button.tr-what:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sx-try .ty-line input[type="text"] { width: 96px; height: 28px; padding: 0 7px; box-sizing: border-box; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; text-align: right; font-variant-numeric: tabular-nums; }
+.sx-try .ty-line input[type="text"]:focus { outline: 0; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.sx-try input[type="range"] { width: 100%; margin: 8px 0 4px; accent-color: var(--accent); }
+.sx-try .ty-out { cursor: default; }
+.sx-try .ty-out:hover { background: none; }
+.sx-try .ty-outs { padding-top: 6px; }
+.sx-try .ty-foot .grow { flex: 1; }
+.sx-try .ty-more { margin: 2px 0 8px -6px; }
+.sx-try .ty-foot { display: flex; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); position: sticky; bottom: -14px; background: var(--surface); padding-bottom: 14px; margin-bottom: -14px; }
+@media (max-width: 640px) { .sx-pivot.sx-trace { max-height: 46vh; } body:has(.sx-trace) .sx-dock { display: none; } .sx-try input[type="range"] { height: 32px; margin: 2px 0; } .sx-try .ty-line input[type="text"] { height: 36px; font-size: 16px; } .sx-trace .tr-row { min-height: 44px; } .sx-trace .linkish { min-height: 36px; } }
+
+@media (max-width: 640px) { .sx-pivot { left: 12px; right: 12px; width: auto; top: auto; max-height: 60vh; } body.chat-open .sx-pivot, body.sx-panel-open .sx-pivot { right: 12px; } }
 
 /* ---------- a comment's card beside its cell */
 
@@ -263,6 +302,9 @@ body.chat-open .sx-pivot { right: 374px; }
 .menu.sx-pop { position: fixed; z-index: 62; max-width: 340px; }
 .menu.sx-sub { position: fixed; z-index: 63; max-height: 70vh; overflow: auto; }
 .sx-pop .sx-search { width: 100%; margin: 2px 0 4px; }
+/* what the sheet makes of the words in such a field */
+.sx-said { padding: 4px 8px 8px; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.sx-said b { display: block; font-weight: 500; color: var(--ink); }
 .sx-pop .sx-list { max-height: min(60vh, 520px); overflow: auto; }
 .sx-pop button .hint { white-space: nowrap; }
 .sx-cc { grid-template-columns: repeat(9, 28px); }
@@ -304,7 +346,10 @@ dialog.sx-options[open] { margin-top: 14vh; }
 .sx-dot { width: 18px; height: 18px; border-radius: 50%; border: 0; flex: none; cursor: pointer; }
 .sx-addopt, .sx-addsort { margin: 4px 0 14px; }
 .sx-filter .dp-tabs { padding: 4px 0 8px; }
-.sx-fbtns { font-size: 12.5px; color: var(--muted); margin-bottom: 6px; }
+.sx-ffind { width: 100%; margin-bottom: 8px; }
+.sx-fbtns { display: flex; gap: 6px; font-size: 12.5px; color: var(--muted); margin-bottom: 6px; }
+.sx-fsay { margin-left: auto; }
+.sx-filter .sx-fbad { margin: 0; font-size: 13px; color: var(--danger); }
 .sx-fsort { display: flex; gap: 8px; margin: 2px 0 12px; }
 .sx-fsort .btn { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .sx-fsort .btn svg { width: 15px; height: 15px; }
@@ -334,9 +379,10 @@ dialog.oa-dialog .actions .grow { flex: 1; }
 /* beside a picked cell that shows an error (sheet-fix.js): what it means, and the agent */
 .sx-fix {
   position: absolute; left: 0; top: 0; z-index: 3; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 1px solid var(--line-strong);
-  border-radius: 7px; background: var(--surface); color: var(--accent); box-shadow: 0 1px 3px rgba(14, 20, 34, 0.14); pointer-events: auto; cursor: pointer;
+  border-radius: 7px; background: var(--surface); color: var(--danger); font: 600 13px var(--sans); box-shadow: 0 1px 3px rgba(14, 20, 34, 0.14); pointer-events: auto; cursor: pointer;
 }
 .sx-fix[hidden] { display: none; }
+.sx-q { display: inline-grid; place-items: center; width: 16px; font: 600 13px/16px var(--sans); }
 .sx-fix:hover { background: var(--hover); }
 @media (pointer: coarse) { .sx-fix { width: 32px; height: 32px; } .sx-fix::before { content: ""; position: absolute; inset: -6px; } }
 .sx-suggest [data-ask] .ask-ic { color: var(--accent); display: grid; flex: none; }
@@ -352,6 +398,15 @@ dialog.oa-dialog .actions .grow { flex: 1; }
 .sx-nt { display: flex; align-items: flex-start; gap: 4px; padding-left: 6px; }
 .sx-nt .tx { flex: 1; min-width: 0; padding: 5px 0; max-height: 40vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.4; }
 .sx-nt .do { flex: none; display: flex; }
+.sx-why { padding: 4px 4px 4px 6px; max-width: 320px; }
+.sx-why .tx { line-height: 1.45; overflow-wrap: anywhere; }
+.sx-why .fx { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.sx-why .fx .btn { height: auto; min-height: 30px; padding-block: 4px; white-space: normal; text-align: left; }
+.sx-why .at { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; }
+.sx-why .more { display: flex; gap: 4px; margin: 6px 0 0 -8px; }
+.sx-why .more .text-btn { height: 28px; padding: 0 8px; font-size: 13px; }
+.sx-why .more:empty { display: none; }
+.sx-why + * { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
 .sx-ntform { width: 280px; max-width: calc(100vw - 28px); }
 .sx-ntform textarea { display: block; width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--surface); color: var(--ink); font: 13.5px/1.4 var(--sans); outline: 0; resize: vertical; }
 .sx-ntform .actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; }
@@ -426,11 +481,11 @@ body.is-sheet .subbar.sx-pinned { z-index: 70; box-shadow: 0 2px 6px rgba(0, 0, 
 }
 .sx-tidy[hidden] { display: none; }
 body.sx-panel-open .sx-tidy, body.chat-open .sx-tidy { left: calc(50% - 180px); }
-.sx-tidy-items { display: flex; flex-wrap: wrap; gap: 2px 14px; }
-.sx-tidy .it { white-space: nowrap; }
+.sx-tidy-items { display: flex; flex-wrap: wrap; gap: 2px 14px; min-width: 0; }
+.sx-tidy .text-btn { white-space: nowrap; }
+.sx-tidy [data-i]:disabled { opacity: 0.5; }
 .sx-tidy .text-btn { height: 24px; padding: 0 6px; font-size: 13px; color: var(--accent); }
 .sx-tidy-x { flex: none; width: 26px; height: 26px; }
-@media (max-width: 700px) { .sx-tidy .it { white-space: normal; } }
 .sx-tidy-done { color: var(--muted); }
 .sx-tidy .sx-tidy-at { height: auto; padding: 0; font: inherit; color: var(--accent); }
 /* the tab's charts are all out of view: a chip at the top right takes you to them */
