@@ -2088,6 +2088,24 @@ export async function startSheet(A, ctx) {
     e.preventDefault();
     sink.dispatchEvent(new KeyboardEvent("keydown", { key: e.key, code: e.code, metaKey: e.metaKey, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey, bubbles: true, cancelable: true }));
   }, true);
+  // F6 and ⇧F6 go round the parts of the page: in the sheet Tab goes from cell to cell and leads nowhere else. Each has the
+  // focus again where it was.
+  const AREAS = [".topbar, .subbar", ".sx-version", ".sx-sink", ".sx-pivot, .sx-ncard", ".sx-dock", ".sx-tabs", ".sx-panel", "#chat-panel"], been = new Map();
+  const areaOf = (el) => AREAS.findIndex((x) => el?.closest?.(x)), onShow = (el) => el.getClientRects().length > 0 && !el.disabled;
+  document.addEventListener("focusin", (e) => { const i = areaOf(e.target); if (i >= 0) been.set(i, e.target); });
+  addEventListener("keydown", (e) => {
+    const is = pressed("sheet", e), d = is.has("area") ? 1 : is.has("areaBack") ? -1 : 0;
+    if (!d || G.editing || e.defaultPrevented || document.querySelector(".menu:not([hidden]), dialog[open]")) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    const SHEET = AREAS.indexOf(".sx-sink"), at = areaOf(document.activeElement), from = at < 0 ? SHEET : at;
+    for (let n = 1; n <= AREAS.length; n++) {
+      const i = (from + d * n + AREAS.length * n) % AREAS.length;
+      if (i === SHEET) { focusSink(); return; }
+      const list = [...document.querySelectorAll(AREAS[i])].flatMap((r) => [...r.querySelectorAll("a[href], button, input, select, textarea, [tabindex]")]).filter(onShow);
+      const to = list.includes(been.get(i)) ? been.get(i) : list.find((x) => x.tabIndex >= 0) || list[0];
+      if (to) { to.focus(); return; }
+    }
+  }, true);
   // The menu key (not on a Mac) sends a right-click of its own after it.
   let menuKey = false;
   document.addEventListener("contextmenu", (e) => { if (menuKey) { menuKey = false; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
@@ -2637,7 +2655,9 @@ export async function startSheet(A, ctx) {
     G.viewing = null;
     G.engine.rebuild();
     document.body.classList.remove("sx-viewing");
-    stage.querySelector(".sx-version").hidden = true;
+    const vbar = stage.querySelector(".sx-version");
+    if (vbar.contains(document.activeElement)) focusSink();
+    vbar.hidden = true;
     if (!G.model.sheets[G.sid]) G.sid = G.model.book.sheets[0].id;
     seeRows({ sort: true });
     grid.layout(); renderTabs(); updateBars(); mine.draw();
@@ -2764,6 +2784,7 @@ export async function startSheet(A, ctx) {
     bar.querySelector(".sx-take-all").addEventListener("click", () => takeBack(true));
     bar.querySelector(".sx-back-leave").addEventListener("click", () => leaveBack(bid));
     say(said);
+    if (document.activeElement === document.body) focusSink();      // the button pressed for it has gone
     seeRows({ sort: true });
     grid.layout(); renderTabs(); updateBars(); mine.draw();
     side.changed({ cells: new Map(), sheets: new Set(), structure: new Set([G.sid]), book: true });
