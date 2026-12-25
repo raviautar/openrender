@@ -77,3 +77,43 @@ test("a deck's PowerPoint dropped back on it: her words wait on their slides, Ta
     });
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("the same figure twice on a slide: Take it changes the one she changed; one that isn't sure stays on the line, apart, until Done", { skip, timeout: 180000 }, async () => {
+  await journey(async (J) => {
+    const a = await J.call("/api/artifacts", { type: "slides", title: "Growth plan" });
+    await J.call(`/api/artifacts/${a.id}/deck/ops`, { ops: [
+      { op: "slide.add", id: "one", html: `<h2 class="t-h2">Growth</h2><p class="t-body">12%</p><p class="t-body">12%</p>` },
+    ] });
+    const places = [];
+    const body = pptx({ title: "Growth plan", slides: [{ id: "one", items: [{ ...text("Growth", 100), n: 0 }, { ...text("12%", 300), n: 1 }, { ...text("12%", 500), n: 2 }] }], source: `${a.id} k1`, places });
+    openDeckBack({ store: J.s.app.store }).sent(a.id, body, "k1", places);
+    let k = 0;
+    const back = edited(body, (name, s) => (name === "ppt/slides/slide1.xml" ? s.replace(/<a:t>12%<\/a:t>/g, (m) => (++k === 1 ? "<a:t>15%</a:t>" : m)) : s));
+    const r = await fetch(`${J.s.url}/api/artifacts/import?file=g.pptx`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: back });
+    assert.equal((await r.json()).id, a.id);
+    const file = async () => (await fetch(`${J.s.url}/api/artifacts/${a.id}/files/project/slide-one.html`, { cache: "no-store" })).text();
+    await J.open(`/a/${a.id}#slide-one`);
+    await J.until(`!!document.querySelector('.slide-box iframe.on.ready')`, "the deck drawn");
+    await J.until(`/changes this slide/.test(document.querySelector('.deck-back')?.textContent || "")`, "the line over the slide");
+    assert.match(await J.run(`document.querySelector('.deck-back').textContent`), /“12%” → “15%”/);
+    await J.run(`document.querySelector('.deck-back [data-take]').click()`);
+    await J.server(() => file(), (t) => /15%<\/p><p class="t-body">12%/.test(t), "the first 12% is 15% now, the second stays");
+    await J.until(`!document.querySelector('.deck-back') || document.querySelector('.deck-back').hidden`, "nothing of it left waiting");
+    assert.deepEqual((await J.call(`/api/artifacts/${a.id}/pptx-back`)).waiting, []);
+
+    // another file of the same export, with the second 12% changed: the slide has one 12% now, where there were two, so
+    // which one isn't sure: nothing is taken, it shows apart with what is here and what came, and Done takes it off
+    let k2 = 0;
+    const back2 = edited(body, (name, s) => (name === "ppt/slides/slide1.xml" ? s.replace(/<a:t>12%<\/a:t>/g, (m) => (++k2 === 2 ? "<a:t>18%</a:t>" : m)) : s));
+    await fetch(`${J.s.url}/api/artifacts/import?file=g2.pptx`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: back2 });
+    await J.until(`/18%/.test(document.querySelector('.deck-back')?.textContent || "")`, "the second file's line");
+    await J.run(`document.querySelector('.deck-back [data-take]').click()`);
+    await J.until(`/Not sure where, to do by hand: one of the “12%” is “18%” there \\(it stood 2 times there, once here\\)/.test(document.querySelector('.deck-back')?.textContent || "")`, "shown apart, with what is here and what came");
+    await J.until(`[...document.querySelectorAll('.toast')].some((t) => /Nothing taken: not sure where/.test(t.textContent))`, "the toast says nothing was taken");
+    assert.doesNotMatch(await file(), /18%/, "nothing taken");
+    assert.equal(await J.run(`!!document.querySelector('.deck-back [data-take]')`), false, "no Take it for it");
+    assert.equal(await J.run(`document.querySelector('.deck-back [data-leave]').textContent`), "Done");
+    await J.run(`document.querySelector('.deck-back [data-leave]').click()`);
+    await J.until(`!document.querySelector('.deck-back') || document.querySelector('.deck-back').hidden`, "Done: the line goes");
+  });
+});
