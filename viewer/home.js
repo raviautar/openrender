@@ -448,6 +448,7 @@ function thumb(a) {
   if (a.type === "doc" && p?.doc) return docThumb(p);
   if (a.type === "sheet" && p?.sheet) return sheetThumb(p);
   if (a.type === "data" && p?.dash) return dashThumb(p);
+  if (a.type === "code" && p?.page) return docThumb(p.page);
   if (a.type === "code" && p?.code) return codeThumb(p.code, a.broken === true);
   if ((a.type !== "design" && a.type !== "whiteboard") || !p || !p.boxes?.length) {
     return `<div class="sheet portrait"><span class="type-ink" data-type="${esc(a.type)}">${icon(a.type, 26)}</span></div>`;

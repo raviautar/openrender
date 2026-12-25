@@ -1852,7 +1852,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
 
   // ---------- a render's page gets going at once: its scripts preloaded (the kind's whole module graph, instead of
   // one import after another) and, at its end, the answers to its first reads (firstAnswers below). Its scripts and
-  // styles come from /v/<the viewer's version>/viewer/, kept by the browser for good (site/next.config.ts):
+  // styles come from /at/<the viewer's version>/viewer/, kept by the browser for good (site/next.config.ts):
   // the next open asks for none of them. A module imports the others by ./name, so they all come from there.
 
   const graphs = new Map();   // entry -> the /viewer/ modules it imports, itself included
@@ -1878,7 +1878,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (q.has("version") || q.has("export") || q.has("embed")) return r;
     const mods = [...new Set([...moduleGraph("artifact.js"), ...(KIND_MODULE[kind] ? moduleGraph(KIND_MODULE[kind]) : [])])];
     let kept = null;
-    try { kept = `/v/${viewerVersion(path.join(repoRoot, "viewer"))}/viewer/`; } catch (e) { console.error("viewer version:", e.message); }
+    try { kept = `/at/${viewerVersion(path.join(repoRoot, "viewer"))}/viewer/`; } catch (e) { console.error("viewer version:", e.message); }
     const fromKept = (m) => (kept ? kept + m.slice("/viewer/".length) : m);
     const links = mods.map((m) => `<link rel="modulepreload" href="${fromKept(m)}">`).join("");
     let html = r.body.toString("utf8");

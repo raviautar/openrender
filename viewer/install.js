@@ -95,8 +95,9 @@ async function newerApp(gap = 20000) {
   lookedNewer = Date.now();
   const { serverInfo } = await import("./share.js");
   const was = (await serverInfo())?.viewer;
-  const now = await fetch("/api/info", { cache: "no-store" }).then((r) => r.json(), () => null);
-  if (!was || !now?.viewer || now.viewer === was || toldNewer) return;
+  // (an older version put back may not say which files it has: that is another one too)
+  const now = await fetch("/api/info", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  if (!was || !now || now.viewer === was || toldNewer) return;
   toldNewer = true;
   toast("OpenRender was updated while this page was open. Reload to use the new version.", { ms: 60000, action: { label: "Reload", onClick: () => location.reload() } });
 }
@@ -104,6 +105,10 @@ async function newerApp(gap = 20000) {
 // The hosted site: nothing goes away there, and a page left open comes by every few seconds (viewer/artifact.js); a new
 // version put up since it was opened is offered as a reload all the same, looked for once in ten minutes, not as it opens.
 export const lookForNewer = () => { lookedNewer ||= Date.now(); return newerApp(10 * 60e3); };
+
+// A part of the page that doesn't come when it is asked for: most often the app's files are others now, and this page's own
+// are gone (an older version was put back). The reload is offered then, not at the next look.
+globalThis.addEventListener?.("unhandledrejection", (e) => { if (/dynamically imported module|importing a module script failed/i.test(e.reason?.message)) newerApp(0); });
 
 // ---------- in the app's own window
 
