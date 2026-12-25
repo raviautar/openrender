@@ -46,9 +46,11 @@ const nextConfig: NextConfig = {
   async rewrites() {
     return {
       beforeFiles: [
-        // Pages from before 25 December 2026 ask under /v/. That version answers any version's name there with its own
-        // files, to keep for a year, so pages since then ask under /at/, which it doesn't know: a page of this version
-        // that meets it, for the moments both answer or after a step back, gets a 404 and keeps nothing wrong.
+        // A render's page asks for its files under /of/<version>/ (site/lib/supabase/host.mjs). Only a version this build
+        // has the files of is answered; any other is a 404, and the page loads itself again: in the minutes two versions
+        // of the site answer, a page never gets one file of the one and the next of the other.
+        ...versions.map((v) => ({ source: `/of/${v}/viewer/:path*`, destination: `/at/${v}/viewer/:path*` })),
+        // Pages of the versions before asked under /at/, those from before 25 December 2026 under /v/. They get what there is.
         { source: "/v/:version/viewer/:path*", destination: "/at/:version/viewer/:path*" },
         { source: "/api/artifacts/:id/export", destination: "/api/browser/:id/export" },
         { source: "/api/artifacts/:id/thumbs", destination: "/api/browser/:id/thumbs" },
@@ -60,9 +62,8 @@ const nextConfig: NextConfig = {
         // (viewer/doc-send.js) and stays in the light function.
         { source: "/api/artifacts/:id/doc/export", has: [{ type: "query", key: "format", value: "(?:docx|html)" }], missing: [{ type: "query", key: "here" }], destination: "/api/browser/:id/doc/export" },
       ],
-      // A render's page asks for the viewer's files under the viewer's version (site/lib/supabase/host.mjs), to keep them
-      // for good (below). After the files: those of the version before that are others now are there under its name
-      // (public/at, scripts/copy-viewer.mjs), for the pages open while this one went up.
+      // Those files are kept for good (below). After the files: those of the version before that are others now are there
+      // under its name (public/at, scripts/copy-viewer.mjs), for the pages open while this one went up.
       afterFiles: [
         { source: "/at/:version/viewer/:path*", destination: "/viewer/:path*" },
         // (after the pages with a folder of their own, before the ones by name)
@@ -82,8 +83,8 @@ const nextConfig: NextConfig = {
       // Under its version a file never changes: any change to the viewer is another version (lib/viewer-version.mjs).
       // Only for the versions this build has the files of: a page of another one (open for days, or after a step back) gets
       // what there is, and its browser doesn't keep that under the other's name.
-      { source: "/:at(v|at)/:version/viewer/:path*", headers: [{ key: "access-control-allow-origin", value: "*" }, { key: "cache-control", value: "no-store" }] },
-      ...versions.map((v) => ({ source: `/:at(v|at)/${v}/viewer/:path*`, headers: [{ key: "cache-control", value: "public, max-age=31536000, immutable" }] })),
+      { source: "/:at(v|at|of)/:version/viewer/:path*", headers: [{ key: "access-control-allow-origin", value: "*" }, { key: "cache-control", value: "no-store" }] },
+      ...versions.map((v) => ({ source: `/:at(v|at|of)/${v}/viewer/:path*`, headers: [{ key: "cache-control", value: "public, max-age=31536000, immutable" }] })),
     ];
   },
   // Teams, Pricing, Lab and the demo are gone for good: their old addresses go home instead of a 404.

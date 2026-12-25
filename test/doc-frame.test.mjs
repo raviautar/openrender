@@ -1,7 +1,7 @@
 // The frame a doc's diagrams are drawn in holds an attacker: the one on the page (its headers, lib/doc-frame.mjs) and the
 // one of an export (a browser with no network, lib/doc-art-export.mjs). test/fixtures/hostile.html, which tries every way
 // out of a code render that we know of, runs in the place of Mermaid, as if a diagram had found a hole in it. That needs
-// Chrome: off unless OPENRENDER_TEST_BROWSER=1. The headers and flags it rests on are checked every time.
+// Chrome (skipped without it, or with OPENRENDER_TEST_BROWSER=0). The headers and flags it rests on are checked without one.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -19,7 +19,7 @@ import { diagramFrame, docPageCsp, DIAGRAM_FRAME } from "../lib/doc-frame.mjs";
 import { parseDoc } from "../viewer/doc-md.js";
 
 const chrome = findBrowser();
-const skip = process.env.OPENRENDER_TEST_BROWSER !== "1" ? "set OPENRENDER_TEST_BROWSER=1 to run" : !chrome ? "no Chrome here" : false;
+const skip = process.env.OPENRENDER_TEST_BROWSER === "0" ? "OPENRENDER_TEST_BROWSER=0" : !chrome ? "no Chrome here" : false;
 
 test("the server sends the frame held as a code render's: no origin, no connection, two scripts of ours; a doc's page frames nothing else", async () => {
   const s = await startServer({ watch: false, browser: null });

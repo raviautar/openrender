@@ -187,16 +187,32 @@ export function diffBlocks(a, b, key = blockKey) {
 
 export const norm = (s) => String(s || "").replace(/^#+\s*/, "").replace(/[\s:]+$/, "").replace(/\s+/g, " ").trim().toLowerCase();
 
+// The heading an edit names by its words: all of them, else how it starts. Where several read so it is told by its level
+// ("### Costs") or by a heading over it ("Leiden > Costs"); a name that fits more than one is refused, with the names that
+// do tell them apart, as words that stand there twice are for find.
 function findHeading(blocks, name) {
-  const want = norm(name);
-  const hs = blocks.map((b, i) => ({ b, i })).filter(({ b }) => /^h[1-6]$/.test(b.type));
-  let hit = hs.find(({ b }) => norm(readText(b.inl)) === want);
-  if (!hit) hit = hs.find(({ b }) => norm(readText(b.inl)).startsWith(want));
-  if (!hit) {
-    const names = hs.map(({ b }) => JSON.stringify(readText(b.inl).trim())), more = names.length - 30;
+  const hs = blocks.map((b, i) => ({ b, i })).filter(({ b }) => /^h[1-6]$/.test(b.type)).map(({ b, i }) => ({ i, lvl: Number(b.type[1]), depth: b.indent || 0, says: readText(b.inl).replace(/\s+/g, " ").trim(), t: norm(readText(b.inl)) }));
+  const over = (h) => { const up = []; let { lvl, depth } = h; for (let k = hs.indexOf(h) - 1; k >= 0; k--) if (hs[k].lvl < lvl && hs[k].depth <= depth) { up.unshift(hs[k]); ({ lvl, depth } = hs[k]); } return up; };
+  const fit = (want, path = []) => {
+    const under = (h) => { let k = 0; for (const u of over(h)) if (k < path.length && u.t.startsWith(path[k])) k++; return k === path.length; };
+    const all = want ? hs.filter((h) => h.t === want && under(h)) : [];
+    return all.length || !want ? all : hs.filter((h) => h.t.startsWith(want) && under(h));
+  };
+  const named = (n) => {
+    let hits = fit(norm(n));
+    if (!hits.length && /\S\s*>\s*\S/.test(n)) { const parts = n.split(">").map(norm).filter(Boolean); hits = fit(parts.at(-1), parts.slice(0, -1)); }
+    const lvl = /^\s*(#{1,6})\s/.exec(n)?.[1].length, at = hits.length > 1 && lvl ? hits.filter((h) => h.lvl === lvl) : [];
+    return at.length ? at : hits;
+  };
+  const hits = named(String(name ?? ""));
+  if (hits.length === 1) return hits[0].i;
+  if (!hits.length) {
+    const names = hs.map((h) => JSON.stringify(h.says)), more = names.length - 30;
     throw new EditError(`no heading ${JSON.stringify(String(name))}; the headings are ${names.slice(0, 30).join(", ") || "none yet"}${more > 0 ? ` and ${more} more (get_doc shows them)` : ""}`);
   }
-  return hit.i;
+  const tell = hits.slice(0, 10).map((h) => { const up = over(h).map((u) => u.says); return [...up.map((u) => `${u} > ${h.says}`).reverse(), [...up, h.says].join(" > "), `${"#".repeat(h.lvl)} ${h.says}`].find((n) => { const r = named(n); return r.length === 1 && r[0] === h; }); });
+  const some = tell.filter(Boolean).map((n) => JSON.stringify(n));
+  throw new EditError(`${hits.length} headings read ${JSON.stringify(String(name))}: ${some.length ? `name the one you mean, ${some.join(" or ")}${some.length < hits.length ? ` (${hits.length - some.length} more: use find and replace with words from that section)` : ""}` : "nothing over them tells them apart, so use find and replace with words from the section"}`);
 }
 
 // The block after a heading's section: the next heading of its level or above. A heading inside a toggle ends with the toggle,

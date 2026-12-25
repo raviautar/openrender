@@ -34,7 +34,7 @@ test("a page's files are kept for good only under a version the build has the fi
   assert.match(s, /afterFiles: \[\s*\{ source: "\/at\/:version\/viewer\/:path\*"/, "the version's name is rewritten after the files are looked up");
   // an open page of the live version asks under /v/, which is the same place
   assert.match(s, /beforeFiles: \[[^\]]*\{ source: "\/v\/:version\/viewer\/:path\*", destination: "\/at\/:version\/viewer\/:path\*" \}/);
-  const any = s.indexOf('{ source: "/:at(v|at)/:version/viewer/:path*", headers:'), ours = s.indexOf("...versions.map(");
+  const any = s.indexOf('{ source: "/:at(v|at|of)/:version/viewer/:path*", headers:'), ours = s.indexOf("...versions.map((v) => ({ source: `/:at(v|at|of)/${v}/viewer/");
   assert.ok(any > 0 && ours > any, "the rule for known versions comes after the one for any, and wins");
   assert.match(s.slice(any, ours), /"no-store"/);
 });

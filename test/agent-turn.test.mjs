@@ -1,7 +1,7 @@
 // A dashboard made into slides somebody can show (lib/turn-page.mjs, lib/turn-deck.mjs): cards stay whole and beside
 // each other, lines stay lines, headings stay with what they stand over, charts fill their slide, long tables are cut
 // and say so, and what isn't there as it was is named. The last test goes through the server's own browser, for what
-// viewer/dash-take.js reads off a page (OPENRENDER_TEST_BROWSER=1).
+// viewer/dash-take.js reads off a page (skipped without Chrome, or with OPENRENDER_TEST_BROWSER=0).
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -175,7 +175,7 @@ const PAGE = `<style>
 <section><h2>Loaves</h2><div class="bars">${[40, 90, 160].map((w, i) => `<div class="b"><span>W${i + 1}</span><i style="width:${w}px"></i></div>`).join("")}</div></section>
 <section><h2>Biggest</h2><p>The 16 biggest of 900 orders. <input type="search"> Search to reach the others.</p><table><tr><th>Order</th></tr>${Array.from({ length: 16 }, (_, i) => `<tr><td>SO-${i + 1}</td></tr>`).join("")}</table></section>`;
 
-test("through the server's own browser: the page's cards, colours, charts and headings come out as slides", { skip: process.env.OPENRENDER_TEST_BROWSER === "1" ? false : "needs OPENRENDER_TEST_BROWSER=1" }, async () => {
+test("through the server's own browser: the page's cards, colours, charts and headings come out as slides", { skip: process.env.OPENRENDER_TEST_BROWSER === "0" ? "OPENRENDER_TEST_BROWSER=0" : !findBrowser() ? "no Chrome here" : false }, async () => {
   const s = await startServer({ watch: false, browser: undefined });
   try {
     const id = s.app.store.create({ type: "data", title: "Orders" }).id;

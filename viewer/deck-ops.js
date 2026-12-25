@@ -53,6 +53,36 @@ export function emptyDeck() {
 
 const KNOWN = ["id", "file", "notes", "notesFrom", "section", "skip", "transition", "layout", "__proto__", "constructor", "prototype"];
 // The deck in its right shape: what is missing gets its default, slides without a usable file are dropped.
+// A layout of the deck's own PowerPoint file (deck.json pptxLayouts, lib/pptx-template.mjs), by its name: the slide is
+// made from the layout of ours of its kind, and goes out to PowerPoint again on the file's layout itself.
+const OURS_OF = { title: "title", secHead: "section", twoObj: "two-columns", twoTxTwoObj: "two-columns", picTx: "image-caption", objTx: "image-caption", tbl: "table", blank: "blank" };
+export function fileLayout(d, name) {
+  const n = String(name ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+  return (Array.isArray(d?.pptxLayouts) ? d.pptxLayouts : []).find((l) => l && String(l.name || "").toLowerCase() === n && l.part) || null;
+}
+// {layout of ours, own: the file's layout or null}, or null when neither has that name
+function anyLayout(d, name) {
+  const own = fileLayout(d, name);
+  if (own) return { layout: layoutOf(OURS_OF[own.type] || "title-body"), own };
+  const l = layoutOf(name);
+  return l ? { layout: l, own: null } : null;
+}
+// A slide made on one of the file's layouts: that layout's background, and the date, footer and number the deck's other
+// slides have (data-oa-ph, lib/pptx-read.mjs), from one on the same layout or else any.
+function onFileLayout(d, own, html, read) {
+  if (typeof own.bg === "string" && /^[#\w(][^;"<>{}]{0,400}$/.test(own.bg)) html = html.replace(/<body\b([^>]*?)(?: style="([^"]*)")?([^>]*)>/i, (m, a, st, b) => `<body${a} style="${st ? `${st}; ` : ""}background: ${own.bg}"${b}>`);
+  if (!own.foot) return html;
+  const others = d.slides.filter((s) => s.pptxLayout === own.part).concat(d.slides.filter((s) => s.pptxLayout !== own.part));
+  for (const s of others.slice(0, 40)) {
+    let t;
+    try { t = read(s.file); } catch { continue; }
+    const feet = String(t || "").split("\n").filter((l) => /^\s*<(p|div)\b[^>]*\sdata-oa-ph="(dt|ftr|sldNum)"[^>]*>.*<\/\1>\s*$/.test(l));
+    if (feet.length) return html.replace(/<\/body>/i, `${feet.join("\n")}\n</body>`);
+  }
+  return html;
+}
+const layoutsSaid = (d) => [...LAYOUT_IDS, ...(Array.isArray(d?.pptxLayouts) ? d.pptxLayouts.map((l) => JSON.stringify(l.name)) : [])].join(", ");
+
 export function normalizeDeck(raw) {
   const d = isObj(raw) ? clone(raw) : {};
   const out = { v: 1, size: isSize(d.size) ? d.size : "16:9", background: typeof d.background === "string" && d.background.trim() ? d.background.trim() : "#ffffff" };
@@ -137,8 +167,8 @@ function setFields(d, s, op) {
   }
   if ("layout" in op) {
     if (op.layout == null) delete s.layout;
-    else if (!layoutOf(op.layout)) throw new Error(`no layout ${JSON.stringify(op.layout)}; the layouts are ${LAYOUT_IDS.join(", ")}`);
-    else s.layout = layoutOf(op.layout).id;
+    else if (!anyLayout(d, op.layout)) throw new Error(`no layout ${JSON.stringify(op.layout)}; the layouts are ${layoutsSaid(d)}`);
+    else { const g = anyLayout(d, op.layout); s.layout = g.layout.id; if (g.own) s.pptxLayout = g.own.part; else delete s.pptxLayout; }
   }
 }
 
@@ -232,18 +262,20 @@ function applyOne(d, op, ctx, undo) {
       checkFile(file);
       if (used(file)) { if (op.file != null) throw new Error(`there is a slide file ${file} already`); file = `slide-${id}-${makeId().slice(0, 4)}.html`; }
       let html;
-      const layout = op.layout != null ? layoutOf(op.layout) : null;
-      if (op.layout != null && !layout) throw new Error(`no layout ${JSON.stringify(op.layout)}; the layouts are ${LAYOUT_IDS.join(", ")}`);
+      const got = op.layout != null ? anyLayout(d, op.layout) : null, layout = got?.layout || null;
+      if (op.layout != null && !layout) throw new Error(`no layout ${JSON.stringify(op.layout)}; the layouts are ${layoutsSaid(d)}`);
       if (op.html != null) {
         if (typeof op.html !== "string") throw new Error("html is the slide's file, or markup for its body");
         if (isObj(op.text) && Object.keys(op.text).length) throw new Error("text fills a layout's placeholders and html is the slide itself: give one of them");
         html = slideFromHtml(op.html);
-      } else html = layoutHtml(layout ? layout.id : "blank", isObj(op.text) ? op.text : null, decorOf(d, layout ? layout.id : "blank"));
+      } else html = layoutHtml(layout ? layout.id : "blank", isObj(op.text) ? op.text : null, typeof got?.own?.decor === "string" ? got.own.decor : decorOf(d, layout ? layout.id : "blank"));
+      if (got?.own && op.html == null) html = onFileLayout(d, got.own, html, text);
       const at = placeOf(d, op);
       const s = { id, file, notes: "" };
       setFields(d, s, Object.fromEntries(["notes", "notesFrom", "skip", "transition", "section"].filter((k) => k in op).map((k) => [k, op[k]])));
       if (layout) s.layout = layout.id;
       else if (op.html == null) s.layout = "blank";
+      if (got?.own) s.pptxLayout = got.own.part;
       d.slides.splice(at, 0, s);
       write.set(file, html);
       gone.delete(file);
@@ -266,8 +298,8 @@ function applyOne(d, op, ctx, undo) {
       return { id: s.id, file: s.file, ...(undo && was != null ? { undo: [{ op: "slide.html", slide: s.id, html: was, base: textHash(html), had }] } : {}) };
     }
     case "slide.layout": {
-      const s = slideOf(d, op.slide), l = layoutOf(op.layout), was = s.layout, html = text(s.file);
-      if (!l) throw new Error(`no layout ${JSON.stringify(op.layout)}; the layouts are ${LAYOUT_IDS.join(", ")}`);
+      const s = slideOf(d, op.slide), g = anyLayout(d, op.layout), l = g?.layout || null, was = s.layout, html = text(s.file);
+      if (!l) throw new Error(`no layout ${JSON.stringify(op.layout)}; the layouts are ${layoutsSaid(d)}`);
       // A slide with words in it: they go to their places in the new layout, nothing lost (relayout); Undo puts the
       // file back as it was.
       if (html != null && !(was && untouched(html, was, decorOf(d, was)))) {

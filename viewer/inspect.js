@@ -1071,6 +1071,8 @@ export function initInspect(D, { readOnly = false } = {}) {
     const mine = since != null ? (opening = { file, since }) : null;
     try {
       const x = w.x - b.x, y = w.y - b.y;
+      // A board still showing its picture has no frame to ask yet: wait for it, so the first double-click types.
+      if (!(await frameReady(file))) return false;
       const run = await ask(file, "hit", { x, y });
       if (!run) return false;
       if (!(I.active && I.file === file && pathKey(run) === pathKey(I.run))) await select(file, run);
