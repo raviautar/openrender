@@ -158,6 +158,9 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
 #stage.panning { cursor: grabbing; }
 #world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
 #labels { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; transform-origin: 0 0; will-change: transform; }
+/* A tool is picked: what is drawn or typed next can go where the bar of what was picked before lies, or its handles. */
+#stage:not(.wb)[data-tool]:not([data-tool=""], [data-tool="select"], [data-tool="hand"]) :is(#el-bar, #float-bar) { display: none; }
+#stage:not(.wb)[data-tool]:not([data-tool=""], [data-tool="select"], [data-tool="hand"]) :is(.in-handle, .handle) { pointer-events: none; }
 #stage[data-tool="text"] { cursor: text; }
 #stage[data-tool="artboard"], #stage[data-tool="sticky"], #stage[data-tool="pen"], #stage[data-tool="rect"],
 #stage[data-tool="oval"], #stage[data-tool="line"], #stage[data-tool="arrow"] { cursor: crosshair; }
@@ -274,8 +277,9 @@ body.dx-printing .broken-layer, body.presenting .broken-layer, body.play-open .b
   pointer-events: none;
 }
 .board-label.locked::before, #stage.ro .board-label::before { display: none; }
-/* A finger: the name is a bigger target than its letters, and a board held to be moved (edit.js touchLift) lifts. */
-@media (pointer: coarse) { .board-label::after { content: ""; position: absolute; left: -16px; right: -4px; top: -10px; bottom: -6px; } }
+/* A finger: the name is a bigger target than its letters (under its own buttons, which lie in it), and a board held to be
+   moved (edit.js touchLift) lifts. */
+@media (pointer: coarse) { .board-label::after { content: ""; position: absolute; z-index: -1; left: -16px; right: -4px; top: -10px; bottom: -6px; } }
 .board.lifting { translate: 0 -3px; box-shadow: 0 0 0 2px var(--accent), 0 14px 32px rgba(21, 32, 56, 0.28); transition: translate 0.12s, box-shadow 0.12s; }
 /* Why a drag inside an artboard or a section moved nothing (name-hint.js): one quiet line by the pointer, once. */
 .name-hint {

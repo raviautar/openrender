@@ -14,7 +14,8 @@ import { icon, esc, decoded, toast, placeUnder, touchOnly } from "./ui.js";
 import { TEXT_STYLES, colorPicker, toHex, linkTyped } from "./inspect.js";
 import { cssOf, valueOf, tweakSaver } from "./tweaks.js";
 import { parseStyle, styleText } from "./board-source.js";
-import { duplicateSpot, coloursOf, recolour } from "./board-edits.js";
+import { duplicateSpot, coloursOf, groundOf, recolour, withGround } from "./board-edits.js";
+import { textHash } from "./board-source.js";
 import { systemUsed, onSystem, systemColour, colourCss, styleOn, fontCss, fontOn } from "./system-use.js";
 
 const FONTS = ["system-ui", "Inter", "Public Sans", "Helvetica Neue", "Arial", "Georgia", "Times New Roman", "ui-monospace", "Menlo"];
@@ -354,6 +355,19 @@ export function initPanel(host, hooks = {}) {
       field("", pair(numIn(r(b.w), "W", (v) => resize({ w: v }), ro, { min: 40 }), numIn(r(b.h), "H", (v) => resize({ h: v }), ro, { min: 40 }))),
       field("Position", pair(numIn(r(b.x), "X", (v) => set({ x: v }, "Move"), ro), numIn(r(b.y), "Y", (v) => set({ y: v }, "Move"), ro))),
     );
+    if (!slides) {
+      const row = field("Background", colorIn("", () => {}, true));
+      s.append(row);
+      D.boardText(file).then((text) => {
+        if (!s.isConnected || typeof text !== "string") return;
+        const g = groundOf(text, b);
+        row.replaceWith(field("Background", colorIn(g.colour || "", (to) => {
+          if (g.path) return inside.commitEditsMany([[file, () => ({ edits: [{ path: g.path, tag: g.tag, style: { background: null, "background-color": to } }] })]], "Background").then(() => render());
+          // (read again: the text may have changed since)
+          return D.boardText(file).then((now) => { if (D.commit([{ op: "board.html", file, html: withGround(now, to), base: textHash(now) }], { html: { [file]: now }, label: "Background" })) render(); });
+        }, ro, { system: true })));
+      }, () => {});
+    }
     const p = document.createElement("p");
     p.className = "sp-hint";
     p.textContent = `${touchOnly() ? "Double-tap" : "Double-click"} inside the artboard to select one of its elements.`;
@@ -926,6 +940,10 @@ export function initPanel(host, hooks = {}) {
     u.className = "unit";
     u.textContent = unit;
     w.append(i, u);
+    // A press in it takes the number along, so what is typed replaces it (a thumb had 120 become 4120); a second one puts the caret.
+    let fresh = false;
+    i.addEventListener("focus", () => { fresh = true; });
+    i.addEventListener("click", () => { if (fresh && i.selectionStart === i.selectionEnd) i.select(); fresh = false; });
     onCommit(i, () => {
       let v = Number(String(i.value).replace(/px|%/g, "").trim());
       if (!Number.isFinite(v)) { i.value = String(value); return; }

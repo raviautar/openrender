@@ -26,6 +26,8 @@ const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 const K = (s) => (IS_MAC ? s : s.replace(/⇧/g, "Shift+").replace(/⌥/g, "Alt+").replace(/⌘/g, "Ctrl+"));
 export const TEXT_STYLES = [["Heading 1", 32, 700], ["Heading 2", 24, 700], ["Heading 3", 20, 600], ["Body", 16, 400], ["Small", 13, 400]];
 export const SWATCHES = ["#111827", "#1b2a4a", "#475569", "#94a3b8", "#e2e8f0", "#ffffff", "#2f6bff", "#7b61ff", "#d6409f", "#e5484d", "#f76b15", "#f5b800", "#30a46c", "#0d9488"];
+// The sizes the text bar's − and + go through: up to a poster's, where Heading 1 is small print.
+const SIZES = [8, 10, 12, 13, 14, 16, 18, 20, 24, 28, 32, 36, 40, 48, 56, 64, 72, 80, 96, 112, 128, 144, 160, 192, 224, 256, 320, 400, 480, 600];
 const TEXT_ROLES = new Set(["Heading", "Text", "Link", "Button"]);
 const pathKey = (p) => (p ? p.join(".") : "");
 
@@ -558,6 +560,7 @@ export function initInspect(D, { readOnly = false } = {}) {
       case "textstyle": if (D.textStylePop) { pop(anchor, (el) => D.textStylePop(el, { info: I.info, commit, closePop, ownStyles })); break; } pop(anchor, (el) => {
         el.classList.add("list");
         const now = textStyleNow();
+        sizeRow(el, now.size);
         ownStyles(el);
         for (const [name, size, weight] of systemUsed()?.styles.length ? [] : TEXT_STYLES) el.append(popItem(`${name}<span class="num">${size}</span>`, now.name === name, () => commit({ style: { "font-size": size + "px", "font-weight": String(weight) } }, "Text style")));
       }); break;
@@ -660,11 +663,13 @@ export function initInspect(D, { readOnly = false } = {}) {
     build(el);
     document.body.append(el);
     anchor.setAttribute("aria-expanded", "true");
-    I.pop = { el, anchor };
+    I.pop = { el, anchor, stays: !!el.querySelector(".size-row") };
     placePop();
     el.querySelector("input, button")?.focus({ preventScroll: true });
   }
   function placePop() {
+    // (the bar is drawn anew after a change: the size's window goes on at the new one's button)
+    if (I.pop.stays && !I.pop.anchor.isConnected) { const b = I.bar?.querySelector(`[data-b="${I.pop.anchor.dataset.b}"]`); if (b) { I.pop.anchor = b; b.setAttribute("aria-expanded", "true"); } }
     const { el, anchor } = I.pop;
     if (!anchor.isConnected) { closePop(); return; }
     placeUnder(el, anchor);
@@ -675,6 +680,23 @@ export function initInspect(D, { readOnly = false } = {}) {
     I.pop.el.remove();
     I.pop = null;
     return true;
+  }
+  // Smaller, the size itself, bigger: this window stays open for the next press.
+  function sizeRow(el, size) {
+    const row = document.createElement("div");
+    row.className = "size-row";
+    row.innerHTML = `<button type="button" class="icon-btn" data-d="-1" aria-label="Smaller">${icon("minus", 16)}</button><input type="text" inputmode="numeric" aria-label="Text size in pixels" value="${size}"><button type="button" class="icon-btn" data-d="1" aria-label="Bigger">${icon("plus", 16)}</button>`;
+    const input = row.querySelector("input");
+    const set = (v) => {
+      if (!(v >= 1)) { input.value = size; return; }
+      size = Math.min(2000, Math.round(v * 10) / 10); input.value = size;
+      commit({ style: { "font-size": size + "px" } }, "Text size", { merge: `size:${I.file}:${pathKey(I.run)}` });
+    };
+    for (const b of row.querySelectorAll("button")) b.addEventListener("click", () => set((Number(b.dataset.d) > 0 ? SIZES.find((s) => s > size) : SIZES.findLast((s) => s < size)) || size));
+    input.addEventListener("click", () => { if (input.selectionStart === input.selectionEnd) input.select(); });
+    input.addEventListener("change", () => set(parseFloat(input.value)));
+    input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); set(parseFloat(input.value)); } if (e.key === "Escape") closePop(); });
+    el.append(row);
   }
   function popItem(html, checked, onSelect) {
     const b = document.createElement("button");
