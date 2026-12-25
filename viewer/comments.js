@@ -361,6 +361,8 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     if (a.item) {
       const it = host.item?.(a.item);
       if (!it) return host.kind === "code" ? "A line that's gone" : "Item";
+      // Words picked in a file: those words, not the line they are in.
+      if (it.kind === "line" && a.words) { const w = (host.said?.(a.words) ?? a.words).replace(/\s+/g, " ").trim(); return `“${w.length > 48 ? `${w.slice(0, 47).trimEnd()}…` : w}”`; }
       const kind = { sticky: "Sticky note", text: "Text", shape: "Shape", section: "Section", connector: "Arrow", stroke: "Drawing", sticker: "Sticker", image: "Picture", line: "Line" }[it.kind] || "Item";
       return it.text ? `${kind} “${it.text.split("\n")[0].slice(0, 24)}”` : kind;
     }
@@ -1585,7 +1587,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
   });
 
   // A comment on an element inside a board: x, y from the board's top left, element in words.
-  // Words picked in a line of code (code.js): the pin at w, where they end.
+  // Words picked in a line of code or on a Markdown page (code.js): the pin at w, where they end or in the margin beside them.
   // Comment mode stays as it was: off, the next words can be picked straight away.
   function commentOnWords(item, words, w) {
     startDraft(w, { item, words });
