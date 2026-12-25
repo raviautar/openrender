@@ -123,7 +123,7 @@ Under the title, one sentence from the rows ("Run volume is up 12% on last month
 So that a person can put it in front of their boss:
 
 - What the sentence says is what the eye meets first. One chart leads: across the whole page, taller than the rest, and named by what it shows ("Wholesale fell from 19 orders a month to 7"), not by its axes. What tells the story in it has the strong colour (`--dash-chart-1`) and the rest `--cds-chart-muted`, with a word at the spot where it turns. A colour for each series only when the series are the point.
-- Few cards, and none that repeats another's numbers.
+- Few cards, and none that repeats another's numbers. A figure reads as a person says it: 15 h 44, not 944 min; €24k, not 24313.2.
 - Its colours are the business's own (`dash/look`): from their logo, page or goods, else two that belong to the subject. The default blue is nobody's.
 - On a phone (390 px) a table of up to four columns fits: short headings, 6 to 8 px between columns, and only the first column's words wrap. A wider one scrolls in a box of its own (`overflow-x: auto`), the names first; they stay in place while the rest moves.
 
