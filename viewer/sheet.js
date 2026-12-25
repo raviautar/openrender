@@ -11,7 +11,7 @@
 // grid, comments on cells, version history, import and export.
 
 import { api, whenUsed, use, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, say, relTime, touchOnly, keyboardUp, keyboardBar, shownTop, shownBottom } from "./ui.js";
-import { later } from "./later.js";
+import { later, soon } from "./later.js";
 import { K, pressed } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, parse, ownForm, editForm, refRange, shiftFormula, moveFormula, bookHere, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { editText as plainEdit, typedDay, displayGeneral, formatValue, isDateFormat, parseInput, todayIn, nowIn, LOCALES } from "./sheet-format.js";
@@ -85,7 +85,8 @@ export const hooks = {};
 // What comes after the first look: the toolbar, the menus and the rest. Until it is in, X has these in their places. A
 // press waits for its part (use: the last press counts), unless another cell is selected by then; a call that only tells a
 // part of a change is left out, as each draws the sheet as it is when it is made.
-const LATE = hooks.parts = later("./sheet-parts.js", { first: true });
+const BAR = later("./sheet-menus.js", { first: true });                       // the toolbar and the menus
+const LATE = hooks.parts = later("./sheet-parts.js", { first: true });        // the rest (and those, were they not in yet)
 function standIn(X) {
   const here = () => JSON.stringify([X.G.sid, X.G.sel]);
   const pressed = (part, what) => { const f = (...a) => { const at = here(); use(LATE, () => { if (here() === at && X[part][what] !== f) X[part][what](...a); }); }; return f; };
@@ -114,6 +115,7 @@ function standIn(X) {
 }
 
 export async function startSheet(A, ctx) {
+  soon();
   const base = `/api/artifacts/${enc(A.id)}/sheet`;
   document.body.classList.add("is-sheet");
   for (const s of ["#stage", "#toolbar", "#zoom", "#empty"]) { const el = $(s); if (el) el.hidden = true; }
@@ -2884,14 +2886,26 @@ export async function startSheet(A, ctx) {
   renderTabs();
   updateBars();
   mine.draw();
+  // The toolbar as soon as it is there; the menus, which have rows of every part, when all of them are.
+  let menus = null;
+  const bar = (m) => {
+    if (menus) return;
+    menus = m.createMenus(X);
+    for (const k of ["updateDock", "place", "closePop", "showStrip"]) X.menus[k] = menus[k];
+    updateBars();
+  };
+  X.whole = (fn) => (LATE.now() ? fn() : use(LATE, fn));
+  BAR.when(bar);
   LATE.when((m) => {
     for (const t of ["dragover", "drop"]) document.removeEventListener(t, drop);
+    bar(m);
     m.createParts(X, { redraw: redrawAll });
+    X.menus = menus;
     updateBars();
     grid.schedule();
     if (G.editing) suggest();
   });
-  LATE().catch(() => {});      // (it is asked for again once the page is quiet: viewer/later.js)
+  for (const part of [BAR, LATE]) part().catch(() => {});      // (asked for again once the page is quiet: viewer/later.js)
   // a cell linked from a dashboard by what it shows (#sheet=…&look=85 cash): the first one on the tab, read down the columns
   const look = h0.get("look");
   if (look != null && look !== "") {

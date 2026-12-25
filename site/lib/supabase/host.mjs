@@ -1954,6 +1954,12 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     lates.set(key, names);
     return names;
   }
+  // The styles a kind's first look takes, beside its own: those of every page. The page names the others where they stand,
+  // without an address (data-href), and gives them one once it is quiet (viewer/later.js): it ends with all of them, in
+  // the order viewer/artifact.html has.
+  const STYLES = ["theme", "artifact", "comments", "phone-bar", "tabs"];
+  const KIND_STYLES = { whiteboard: ["whiteboard"], slides: ["slides"], doc: ["doc", "doc-art"], sheet: ["sheet"], data: ["dash"], "design-system": ["ds", "doc"] };
+  const laterStyles = (html, kind) => html.replace(/<link rel="stylesheet" href="([^"]*\/viewer\/([\w-]+)\.css)"/g, (link, url, name) => (STYLES.includes(name) || KIND_STYLES[kind]?.includes(name) ? link : `<link rel="stylesheet" data-href="${url}"`));
   const KIND_MODULE = { design: "design.js", whiteboard: "whiteboard.js", slides: "slides.js", doc: "doc.js", sheet: "sheet.js", data: "dash.js", "design-system": "ds.js" };
 
   function withHeadStart(r, head, q, more) {
@@ -1966,6 +1972,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const links = mods.map((m) => `<link rel="modulepreload" href="${fromKept(m)}">`).join("") + `<meta name="oa-later" content="${laterThan(mods)}">`;
     let html = r.body.toString("utf8");
     if (kept) html = html.replace(/(<script\b[^>]*?\ssrc="|<link rel="stylesheet" href=")\/viewer\//g, `$1${kept}`);
+    if (KIND_MODULE[kind]) html = laterStyles(html, kind);
     const at = html.indexOf("</head>");
     if (at < 0) return r;
     html = firstLook(html.slice(0, at) + links + html.slice(at), head);

@@ -8,6 +8,7 @@
 //   menus.when(fn)  fn(module) once it is in, whatever asked for it
 //   press(menus, (m) => m.open(...), { say, typing })   does it now, or as soon as the part is in; the latest press counts.
 //                  typing: what it opens has a box, and words typed meanwhile are for that (⌘F, then a word at once)
+//   soon()         the page has all it needs and draws: the first of them are on their way
 //   quiet()        the page can be used: load the rest
 //
 // A part loaded only when it is used, for what few open: later(file, { rare: true }). One nearly everybody sees (a sheet's
@@ -27,10 +28,11 @@ export function later(file, { rare = false, first = false } = {}) {
   let mod = null, going = null, failed = 0;
   async function load() {
     asking++;
+    styles();
     try {
       for (let n = 0; ; n++) {
         // some browsers keep a script that failed as failed: another address asks for it anew
-        try { return await import(failed > 1 ? `${url}?again=${failed}` : url); } catch (e) { failed++; if (n >= TRIES.length) throw e; await wait(TRIES[n]); }
+        try { const m = await import(failed > 1 ? `${url}?again=${failed}` : url); await styles(); return m; } catch (e) { failed++; if (n >= TRIES.length) throw e; await wait(TRIES[n]); }
       }
     } finally { asking--; }
   }
@@ -87,25 +89,45 @@ function fill() {
     }
   })().finally(() => { filling = null; });
 }
-function ahead(names) {
-  for (const f of names) {
+let timer = 0;
+function again() { clearTimeout(timer); timer = setTimeout(() => { if (isQuiet) fill(); }, 8000); timer?.unref?.(); }
+
+// The style files its first look goes without stand in the hosted page without an address (data-href, in their places
+// among the others): they get it with the first part that is asked for, and no part is drawn before them, unless they
+// take longer than STYLED. One that fails is asked for again.
+const STYLED = 3000;
+let styled = null;
+const styles = () => (styled ||= Promise.race([wait(STYLED), Promise.all([...(globalThis.document?.querySelectorAll?.("link[data-href]") || [])].map(dress))]));
+const dress = (l, n = 0) => new Promise((ok) => {
+  l.onload = ok;
+  l.onerror = async () => { await wait(TRIES[n] || 8000); const next = l.cloneNode(); l.replaceWith(next); dress(next, n + 1).then(ok); };
+  l.href = l.dataset.href;
+});
+
+// Where the page came with the names of its later parts (the hosted site: "first ones | the rest"), they are asked for side
+// by side: each is then there when its turn comes, also what it brings itself. soon(): the first ones, as the page's own
+// scripts are all in and it draws; quiet() the rest, once those are there.
+const names = () => (globalThis.document?.querySelector?.('meta[name="oa-later"]')?.content || "").split("|").map((x) => x.split(" ").filter(Boolean));
+const gone = new Set();
+function ahead(list = []) {
+  for (const f of list) {
+    if (gone.has(f)) continue;
+    gone.add(f);
     const l = document.createElement("link");
-    l.rel = "modulepreload"; l.href = new URL(f, import.meta.url).href; l.fetchPriority = "low";
+    l.rel = "modulepreload"; l.href = new URL(f, import.meta.url).href;
     document.head.append(l);
   }
 }
-let timer = 0;
-function again() { clearTimeout(timer); timer = setTimeout(() => { if (isQuiet) fill(); }, 8000); timer?.unref?.(); }
+export const soon = () => ahead(names()[0]);
 
 export function quiet() {
   if (isQuiet) return;
   const go = async () => {
     isQuiet = true;
-    // All of them asked for side by side, where the page came with their names (the hosted site: "first ones | the rest"):
-    // each is then there when its turn comes, also what it brings itself.
-    const [first = [], rest = []] = (document.querySelector('meta[name="oa-later"]')?.content || "").split("|").map((x) => x.split(" ").filter(Boolean));
+    styles();
+    const [first, rest] = names();
     ahead(first);
-    if (first.length) await Promise.all([...parts.values()].filter((p) => p.first).map((p) => p().catch(() => {})));
+    if (first?.length) await Promise.all([...parts.values()].filter((p) => p.first).map((p) => p().catch(() => {})));
     ahead(rest);
     fill();
   };

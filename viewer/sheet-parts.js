@@ -1,10 +1,10 @@
-// OpenRender sheet page: what comes after the first look (viewer/later.js). A sheet is read, and a cell typed in, without
-// it: the toolbar and the menus, charts, comments on cells, version history, import and export, pivots, sources, notes and
-// links, what an error or a sum is made of, trying numbers, words after an =.
+// OpenRender sheet page: what comes after the first look (viewer/later.js), right after the toolbar (sheet-menus.js). A
+// sheet is read, and a cell typed in, without it: charts, comments on cells, version history, import and export, pivots,
+// sources, notes and links, what an error or a sum is made of, trying numbers, words after an =.
 //
 // Each part draws the sheet as it is when it is made. Until then sheet.js has stand-ins in their places on X.
 
-import { createMenus } from "./sheet-menus.js";
+export { createMenus } from "./sheet-menus.js";
 import { createSide } from "./sheet-side.js";
 import { createNotes } from "./sheet-notes.js";
 import { createSaid } from "./sheet-saidbox.js";
@@ -22,7 +22,6 @@ export function createParts(X, { redraw }) {
   X.trace = createTrace(X);
   X.tryout = createTryout(X);
   X.sources = createSources(X, { redraw });
-  X.menus = createMenus(X);
   X.side = createSide(X);
   X.pivot = createPivotPanel(X);
   X.notes = createNotes(X);

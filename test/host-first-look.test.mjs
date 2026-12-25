@@ -7,7 +7,7 @@ import { firstLook } from "../site/lib/supabase/first-look.mjs";
 
 const page = async (w, p, url) => { const r = await w.host().handle({ method: "GET", url, headers: {}, body: null }, p.ctx); assert.equal(r.status, 200); return r.body.toString(); };
 const lookOf = (html) => /<div id="first-look"[\s\S]*?<\/div>\n(?=<link rel="stylesheet")/.exec(html)?.[0];
-const styles = (html) => [...html.matchAll(/<link rel="stylesheet" [^>]*>/g)].map((m) => m[0].replace(/\/at\/[^/]+/, ""));
+const styles = (html) => [...html.matchAll(/<link rel="stylesheet" [^>]*>/g)].map((m) => m[0].replace(/\/at\/[^/]+/, "").replace(" data-href=", " href="));
 
 test("a sheet's page starts with its title and first rows, and its stylesheets come behind them", async (t) => {
   const w = hosted(t), a = w.person("ann"), id = await a.make("sheet", "Costs <b>&</b> more");
@@ -20,6 +20,8 @@ test("a sheet's page starts with its title and first rows, and its stylesheets c
   assert.doesNotMatch(html.slice(0, html.indexOf('<div id="first-look"')), /rel="stylesheet"/, "a stylesheet before it would hold it back");
   const plain = await page(w, a, `/a/${id}?embed=1`);
   assert.deepEqual(styles(html), styles(plain), "the same stylesheets in the same order");
+  assert.deepEqual([...html.matchAll(/<link rel="stylesheet" href="[^"]*\/viewer\/([\w-]+)\.css"/g)].map((m) => m[1]), ["theme", "artifact", "comments", "sheet", "phone-bar", "tabs"], "only what a sheet's first look takes is asked for at once; the others have their address in data-href");
+  assert.doesNotMatch(plain, /data-href/);
   for (const q of ["embed=1", "export=1", "version=v1"]) assert.doesNotMatch(await page(w, a, `/a/${id}?${q}`).catch(() => ""), /id="first-look"/, q);
 });
 

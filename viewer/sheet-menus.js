@@ -291,7 +291,8 @@ export function createMenus(X) {
       ]),
       ask: () => askAgent(),
     }[a];
-    act?.();
+    // (what opens a menu with the other parts' rows in it waits for them, right after the page's first look)
+    if (act) ["more", "table", "chart"].includes(a) ? X.whole(act) : act();
   });
   // What a narrow bar leaves out, first in its ··· menu.
   function narrowItems(b, kind) {

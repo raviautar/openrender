@@ -3,6 +3,7 @@
 // for everyone, instead of a function call per file. public/viewer is made here and never committed.
 // With --small (the build, not next dev) the scripts go without their comments and spaces, a quarter less to load on a
 // first visit: with the minifier Next brings for its own scripts, no names changed. A file it can't take goes as written.
+// The style files go without their comments and indentation.
 //
 // The version before this one stays for the pages that are open while this one goes up: they load some of their scripts
 // later (a menu, a panel), under their own version's name, and a new file doesn't fit the ones they have. So the files of
@@ -31,6 +32,12 @@ export async function small(src, minify) {
     const { code } = await minify(src, { compress: false, mangle: false, module: /^\s*(import|export)\b/m.test(src), format: { comments: false } });
     return code && code.length < src.length ? code : src;
   } catch { return src; }
+}
+
+// A style file without its comments, empty lines and indentation; its rules, strings and addresses as they are.
+export function smallCss(src) {
+  if (LICENCE.test(src)) return src;
+  return src.replace(/"(?:[^"\\]|\\[^])*"|'(?:[^'\\]|\\[^])*'|url\([^)"']*\)|\/\*[^]*?\*\//g, (x) => (x.startsWith("/*") ? " " : x)).split("\n").map((l) => l.trim()).filter(Boolean).join("\n") + "\n";
 }
 
 // The viewer of an earlier commit under its own name in v, but the files that are the same in now.
@@ -74,6 +81,7 @@ async function main() {
       }
       said = `, scripts ${was >> 10} to ${is >> 10} KB`;
     }
+    for (const f of names.filter((x) => x.endsWith(".css"))) fs.writeFileSync(path.join(to, f), smallCss(fs.readFileSync(path.join(to, f), "utf8")));
   }
   console.log(`viewer: ${names.length} files into public/viewer${said}`);
   const v = path.join(site, "public", "at"), commit = process.env.OPENRENDER_BEFORE || "origin/main";

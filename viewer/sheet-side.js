@@ -2,19 +2,18 @@
 // their cells), the table's button, comments on cells (a mark in the cell's corner, the thread beside the cell, the
 // Comments panel), version history and a cell's own history, and import and export.
 
-import { tellLeft, askDateOrder, isSheetFile, keepAside } from "./design-files.js";
-import { icon, esc, openMenu, closeMenu, toast, confirmDialog, shownBottom, touchOnly } from "./ui.js";
-import { fitsHere, tooBig } from "./import-kinds.js";
+import { later } from "./later.js";
+import { icon, esc, openMenu, closeMenu, toast, confirmDialog, shownBottom, touchOnly, whenUsed } from "./ui.js";
+import { fitsHere, tooBig, isSheetFile } from "./import-kinds.js";
 import { askName, nameLine, nameNow } from "./version-name.js";
 import { K } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText } from "./sheet-formula.js";
 import { chartData, chartSvg, autoTitle, titleOf, CHART_LABELS } from "./sheet-chart.js";
 import { chartParts, partsText } from "./sheet-chart-range.js";
-import { listDialog, sentence } from "./design-files.js";
 import { avatarColor, initial, face, shown, shortTime, statusOf } from "./threads.js";
 import { CHART_TYPES, followAnchor, replacements, shiftRangeText, quietTable } from "./sheet-ops.js";
 import { sameName } from "./sheet-table.js";
-import { serverInfo } from "./share.js";
+import { serverInfo } from "./server-info.js";
 import { createEngine } from "./sheet-engine.js";
 import { asViewed } from "./sheet-order.js";
 import { editText, dateKind } from "./sheet-format.js";
@@ -30,6 +29,10 @@ const enc = encodeURIComponent;
 const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
 const PRINT_ICON = '<svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V4.5h10V9M7 16.5H5.5a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1h13a1 1 0 0 1 1 1v5.5a1 1 0 0 1-1 1H17M7 13.5h10v6H7z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+
+// What takes a file in and says what stayed out (viewer/design-files.js): loaded with the first file, or once the page is quiet.
+const FILES = later("./design-files.js"), files = () => whenUsed(FILES());
+const ownRender = (f) => files().then((m) => m.keepAside(f)).catch((e) => toast(e.message, { error: true }));
 
 export function createSide(X) {
   const { G, grid, apply, ctx } = X;
@@ -905,7 +908,7 @@ export function createSide(X) {
       let r = await send(null);
       if (r.ask) {       // no date in a column says whether 03-04-2026 is 3 April or 4 March
         busy.remove();
-        const order = await askDateOrder(r.ask.dates);
+        const order = await (await files()).askDateOrder(r.ask.dates);
         if (!order) return;
         busy = toast("Importing…", { ms: 60000 });
         r = await send(order);
@@ -919,7 +922,7 @@ export function createSide(X) {
       if (target && G.model.sheets[target]) { X.switchSheet(target); tidy.show(r.sheets?.length ? r.sheets.map((s) => s.id ?? s) : [target]); }
       const said = `${fmt === "xlsx" ? `Imported ${r.sheets.length} tab${r.sheets.length === 1 ? "" : "s"}` : `Imported ${r.rows} rows`}${r.note ? `. ${r.note}` : ""}`;
       if (!r.left?.length) toast(said, r.note ? { ms: 15000 } : {});
-      else toast(`${said}, but not all of it`, { ms: r.note ? 15000 : 8000, action: { label: "See what", onClick: () => listDialog("What isn't in the sheet", "The rest of the file came in. These didn't come in as they are there:", r.left.map(sentence)) } });
+      else toast(`${said}, but not all of it`, { ms: r.note ? 15000 : 8000, action: { label: "See what", onClick: () => files().then((m) => m.listDialog("What isn't in the sheet", "The rest of the file came in. These didn't come in as they are there:", r.left.map(m.sentence)), (e) => toast(e.message, { error: true })) } });
     } catch (e) { busy.remove(); toast(`Couldn't import it: ${e.message}`, { error: true }); }
   }
   // An Excel or CSV file dropped on the sheet: straight in when the sheet is still empty; else asked, a new tab here or a
@@ -953,8 +956,8 @@ export function createSide(X) {
     if (files.length > 1) { toast("One file at a time", { error: true }); return; }
     const f = files[0];
     if (!f) return;
-    if (!isSheetFile(f)) { keepAside(f); return; }
-    if (G.readOnly) { keepAside(f); return; }
+    if (!isSheetFile(f)) { ownRender(f); return; }
+    if (G.readOnly) { ownRender(f); return; }
     if (emptyBook()) { importHere(f); return; }
     // this sheet's own Excel file, come back: its changes beside it, nothing to ask
     let why = "";
@@ -966,7 +969,7 @@ export function createSide(X) {
       } catch {}
     }
     const a = await confirmDialog({ title: `Import ${f.name}`, body: `${why ? `${why}.` : "This sheet has something in it already."} Put the file in a new tab here, or in a sheet of its own?`, confirm: "New tab here", other: "Sheet of its own" });
-    if (a === true) importHere(f); else if (a === "other") keepAside(f);
+    if (a === true) importHere(f); else if (a === "other") ownRender(f);
   }
   // The rows as they are on this screen: the view's own, or what the filters everyone has leave. null when every row shows
   // in the sheet's order.
@@ -1001,7 +1004,7 @@ export function createSide(X) {
       a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
       busy.remove();
-      if (!tellLeft(res, "About this file", "The numbers came along. Good to know before you send it on:")) toast(`Downloaded ${name}`);
+      if (!(await files().catch(() => null))?.tellLeft(res, "About this file", "The numbers came along. Good to know before you send it on:")) toast(`Downloaded ${name}`);
     } catch (e) { busy.remove(); toast(`Not exported: ${e.message}`, { error: true }); }
   }
   async function openExport() {
