@@ -966,9 +966,10 @@ function growUnder(model, sid, rows, R, written = new Set(), reach = null, bare 
       const g = refRange(t);
       if (!grows(g)) return undefined;
       if (own && own.r === g.r2) { const [a, b] = run(g); if (own.c >= a && own.c <= b) return undefined; }
-      for (let k = r; k <= to(g) && !read; k++) for (let c = g.c1; c <= Math.min(g.c2, g.c1 + 200) && !read; c++) read = valueIn(k, c);
+      const till = to(g);
+      for (let k = r; k <= till && !read; k++) for (let c = g.c1; c <= Math.min(g.c2, g.c1 + 200) && !read; c++) read = valueIn(k, c);
       const parts = t.parts.map((x) => ({ ...x })), low = parts[0].r <= parts[1].r ? parts[1] : parts[0];
-      low.r = to(g);
+      low.r = till;
       return refTokenText({ ...t, parts });
     });
     const mark = reach != null ? null : String(r);
@@ -997,7 +998,7 @@ function growUnder(model, sid, rows, R, written = new Set(), reach = null, bare 
     const names = {};
     for (const [n, ref] of Object.entries(model.book.names || {})) { names[n] = shiftName(ref, model, name, text, (f) => formula(f, model.book.sheets[0].name)) || ref; if (names[n] !== ref) grew.push({ kind: "name", name: n }); }
     if (JSON.stringify(names) !== JSON.stringify(model.book.names || {})) { R.book(); model.book.names = names; }
-    if (grew.length > had) for (let k = r; k <= (reach ?? endOf(0, 200)); k++) taken.add(k);
+    if (grew.length > had) { const till = reach ?? endOf(0, 200); for (let k = r; k <= till; k++) taken.add(k); }
   }
   return { grew, rows: [...taken].sort((a, b) => a - b), filled };
 }
