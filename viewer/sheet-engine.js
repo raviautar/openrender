@@ -47,6 +47,7 @@ const PLACE_FNS = new Set(["OFFSET", "ROW", "COLUMN", "ROWS", "COLUMNS", "AREAS"
 // Functions that take an array without going through it.
 const PEEK_FNS = new Set(["INDEX", "ROWS", "COLUMNS", "TYPE", "TAKE", "DROP", "CHOOSEROWS", "CHOOSECOLS"]);
 const DATE_FNS = new Set(["TODAY", "DATE", "EDATE", "EOMONTH"]);      // a date they start from lends its format
+const ASKS_OPS = new Set(["=", "<>", "<", ">", "<=", ">="]);
 const TIMES_FNS = new Set(["SUMPRODUCT", "PRODUCT"]);
 const WHERE_FNS = new Set(["MATCH", "XLOOKUP", "FILTER", "LOOKUP"]), IF_FNS = new Set(["SUM", "MAX", "MIN", "AVERAGE", "COUNT", "MEDIAN"]);      // by conditions: sheet-kept.js whereOf, ifOf
 const ROWS_OF_FNS = new Set(["SORT", "FILTER", "UNIQUE", "INT"]);
@@ -932,8 +933,10 @@ export function createEngine(model, opts = {}) {
     return E.ERROR;
   }
   function binary(o, x, y) {
-    if (o === "=" || o === "<>") for (const v of [x, y]) if (isRef(v)) X.ends(v);
+    const p = x, q = y;
     x = asOperand(x); y = asOperand(y);
+    // (the empty cells under a whole column count where they are what is asked for: B:B="", B:B>-5)
+    if (ASKS_OPS.has(o)) for (const [v, w, is] of [[p, y, (w) => op(o, null, w)], [q, x, (w) => op(o, w, null)]]) if (isRef(v) && (o === "=" || o === "<>" || Array.isArray(w) || is(w) === true)) X.ends(v);
     const ax = Array.isArray(x), ay = Array.isArray(y);
     if (!ax && !ay) return op(o, x, y);
     const R = Math.max(ax ? x.length : 1, ay ? y.length : 1), C = Math.max(ax ? x[0]?.length || 0 : 1, ay ? y[0]?.length || 0 : 1);

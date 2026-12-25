@@ -320,20 +320,20 @@ function plainOf(k, X) {
 function readPlans(plans, valueOf, X) {
   let n = null, tall = null, parts = 0, best = null;
   const sides = [];
-  const column = (at, asks = false) => {
+  const column = (at) => {
     const ref = valueOf(at), k = isRef(ref) && ref.cols === 1 && (tall ??= ref.rows) === ref.rows ? keptOf(ref, X) : null;
     parts++;
-    if (asks && k) X.ends(ref);      // (an empty cell can be what is asked for)
-    return k && (n ??= k.n) === k.n && plainOf(k, X).err >= n ? k : null;
+    return k && (n ??= k.n) === k.n && plainOf(k, X).err >= n ? { ...k, ref } : null;
   };
   const one = (at) => { const v = valueOf(at); return isRef(v) ? (v.single ? X.cellOf(v) : E.VALUE) : Array.isArray(v) ? E.VALUE : v; };
   // what a part gives in a row, or null
   const make = (p, alone) => {
     if (p.a) { const a = make(p.a), b = a && make(p.b); return b && ((r) => a(r) * b(r)); }
     if (p.op) {
-      const k = column(p.of, p.op === "=" || p.op === "<>"), v = k && one(p.is);
+      const k = column(p.of), v = k && one(p.is);
       if (!k || isErr(v)) return null;
       const { rows } = k.cells, holds = p.turned ? (x) => X.op(p.op, v, x) : (x) => X.op(p.op, x, v);
+      if (holds(null)) X.ends(k.ref);      // (an empty cell can be what is asked for)
       // (numbers this long are alike by their first 15 digits, which their places don't go by)
       if (p.op === "=" && v && !(typeof v === "number" && !(Math.abs(v) < 1e15))) {
         const at = placesOf(k, 0, "values", X), list = at && listed(at.at.get(keyOf(v))), count = list && before(list, n);
