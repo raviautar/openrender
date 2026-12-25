@@ -11,6 +11,7 @@ import { anchorSpan } from "../viewer/doc-edits.js";
 import { anchorCell, cellText } from "../viewer/doc-art-edits.js";
 import { isArt, isPicture, artName } from "../viewer/doc-art.js";
 import { parseDoc, plainOf, TEXT_TYPES } from "../viewer/doc-md.js";
+import { kindWords } from "./kinds.mjs";
 
 const enc = encodeURIComponent;
 const id = { type: "string" };
@@ -22,7 +23,7 @@ export const COMMENT_TOOLS = [
     description: "Comment on a thing for the user: a question, or something to check.",
     inputSchema: obj({
       id, text: { type: "string" },
-      on: { type: "object", description: "{board, x, y}, {note}, {page, x, y}, {item}, {slide, x, y} (w, h: an area), {quote, tab}, {chart}, {picture}, {cell: B4 or B4:D9, sheet}, {line}, {element}, {section, name}; else a chat message." },
+      on: { type: "object", description: "{board, x, y}, {note}, {page, x, y}, {item}, {slide, x, y} (w, h: an area), {quote, tab}, {chart}, {picture}, {cell: B4 or B4:D9, sheet}, {line}, {element}, {scene, time}, {section, name}; else a chat message." },
     }, ["id", "text"]),
   },
   {
@@ -38,7 +39,7 @@ export const COMMENT_TOOLS = [
 const KEYS = {
   design: ["board", "note", "page", "x", "y", "w", "h", "element"], whiteboard: ["item", "page", "x", "y", "w", "h"],
   slides: ["slide", "x", "y", "w", "h", "element"], doc: ["quote", "tab", "chart", "picture"], sheet: ["cell", "sheet"], code: ["line", "x", "y", "element"],
-  data: ["element", "source", "field"], "design-system": ["section", "name"],
+  motion: ["scene", "time", "element", "x", "y", "w", "h"], data: ["element", "source", "field"], "design-system": ["section", "name"],
 };
 const SECTIONS = ["readme", "colors", "type", "spacing", "radius", "shadow", "components", "assets"];
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
@@ -54,7 +55,7 @@ export function makeCommentTools({ client, artifactLink, agent, ToolError }) {
     const area = on.w != null || on.h != null;
     if (area && !(on.w > 0 && on.h > 0 && isNum(on.x) && isNum(on.y))) fail("an area is x, y, w and h, the last two more than 0");
     const x = on.x ?? Math.min(24, (size?.w ?? 48) / 2), y = on.y ?? Math.min(24, (size?.h ?? 48) / 2);
-    if (size && (x < 0 || y < 0 || x > size.w || y > size.h)) fail(`${x}, ${y} is outside ${what}, which is ${size.w} × ${size.h}`);
+    if (size && (x < 0 || y < 0 || x > size.w || y > size.h)) fail(`${x}, ${y} is outside ${what}, which is ${size.w} × ${size.h}: x and y count from its own top left corner`);
     return { x, y, ...(area ? { w: on.w, h: on.h } : {}) };
   }
   const pageIn = (c, page) => (page == null ? c.pages[0] : pick(page, c.pages, "page"))?.id;
@@ -134,6 +135,14 @@ export function makeCommentTools({ client, artifactLink, agent, ToolError }) {
       if (!isNum(on.x) || !isNum(on.y)) fail("on is {line} of the code, or {x, y} in its preview");
       return { anchor: { board: "preview", ...spot(on), ...(on.element ? { element: String(on.element) } : {}) }, page: "preview" };
     },
+    // A moment of a scene: time is seconds into it.
+    async motion(a, on) {
+      const { motion: m } = await client.call("GET", `${at(a.id)}/motion`), scenes = m?.scenes || [];
+      const s = on.scene != null ? scenes.find((x) => x.id === on.scene) : on.element != null ? scenes.find((x) => x.elements?.some((e) => e.id === on.element)) : scenes.length === 1 ? scenes[0] : null;
+      if (!s) fail(`on is {scene, time: seconds into it, element, x, y}; the scenes are ${list(scenes.map((x) => x.id))}`);
+      if (on.time != null && !(isNum(on.time) && on.time >= 0)) fail("on.time is seconds into the scene, like 1.5");
+      return { anchor: { board: s.id, ...spot(on, { w: m.width || 1920, h: m.height || 1080 }, "the picture"), t: on.time ?? 0, ...(on.element ? { element: String(on.element) } : {}) }, page: s.id };
+    },
     async data(a, on) {
       if (on.element == null) fail("on is {element: the id of an element on the page}");
       const html = String((await client.call("GET", `${at(a.id)}/dash`)).files?.["index.html"] ?? ""), ids = [...html.matchAll(/\sid\s*=\s*["']?([^"'\s>]+)/gi)].map((m) => m[1]);
@@ -161,7 +170,7 @@ export function makeCommentTools({ client, artifactLink, agent, ToolError }) {
           return said(aid, t, { message: t.messages[0].id, kind: "chat" });
         }
         const strange = Object.keys(on).filter((k) => !KEYS[a.type].includes(k));
-        if (strange.length) fail(`on has no ${strange.join(", ")} for a ${a.type}; it takes ${KEYS[a.type].join(", ")}`);
+        if (strange.length) fail(`on has no ${strange.join(", ")} for ${kindWords(a.type)}; it takes ${KEYS[a.type].join(", ")}`);
         const t = await client.call("POST", `${at(aid)}/comments`, { text, ...(await where[a.type](a, on)), ...as() });
         return said(aid, t, { message: t.messages[0].id });
       },

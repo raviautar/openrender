@@ -686,6 +686,10 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
     const t = Number.isFinite(at) ? at + 5000 : Infinity;
     return L.changes.find((c) => !c.undoes && Date.parse(c.startedAt || c.at) <= t && (c.places || []).some((p) => p.key === key))?.id ?? null;
   }
+  // The first change to a place after at (ms): what was there then is its before.
+  function changeSince(key, at) {
+    return L.changes.filter((c) => !c.undoes && Date.parse(c.at || c.startedAt) > at && (c.places || []).some((p) => p.key === key)).at(-1)?.id ?? null;
+  }
   // key: that place's part shown first, marked.
   async function openChanges(cid = null, { key = null } = {}) {
     if (!L.changes.length) await load();
@@ -833,5 +837,5 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
   // An earlier version was restored: the agents' changes on the card were made to what isn't there any more, so the card
   // and its Undo go (their versions stay in the history).
   function restored() { L.dismiss(); render(); }
-  return { onEvent, load, openChanges, changeFor, restored, get has() { return L.changes.length > 0; }, _live: L };
+  return { onEvent, load, openChanges, changeFor, changeSince, restored, get has() { return L.changes.length > 0; }, _live: L };
 }

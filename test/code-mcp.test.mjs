@@ -93,7 +93,7 @@ test("the code tools are listed, and create_artifact makes code of every kind", 
   assert.deepEqual([py.kind, py.language, py.title], ["code", "python", "Script"]);
   assert.equal((await C.ok("create_artifact", { type: "code", language: "sql" })).kind, "code");
   await C.no("create_artifact", { type: "code", language: "klingon" }, /unknown language "klingon"/);
-  await C.no("create_artifact", { type: "doc", kind: "html" }, /go with type code/);
+  await C.no("create_artifact", { type: "doc", kind: "html" }, /are for create_code/);
   // A new one holds its starter, so the first write goes on top of it with the hash create_artifact gave.
   const w = await C.ok("write_code", { id: py.id, code: "print(1)\n", base: py.hash });
   assert.deepEqual([w.kind, w.language, w.lines], ["code", "python", 1]);
@@ -167,7 +167,7 @@ test("get_code, write_code and a stale base", async () => {
   const said = await C.no("write_code", { id, code: "<!doctype html>lost", base: hash }, /Nothing was written.*get_code/);
   assert.doesNotMatch(said, /lost/);
   await C.no("write_code", { id, code: "<!doctype html>lost" }, /Nothing was written/);
-  await C.no("edit_code", { id, edits: [{ find: "<body>", replace: "<body class=\"x\">" }], base: hash }, /Nothing was written/);
+  await C.no("edit_code", { id, edits: [{ find: "<body>", replace: "<body class=\"x\">" }], base: hash }, /Nothing was changed: .*Send the same edits again without base/);
   assert.equal((await codeOf(id)).text, mine);
 
   const again = await C.ok("get_code", { id });
@@ -187,7 +187,7 @@ test("get_code, write_code and a stale base", async () => {
   const k = await C.ok("write_code", { id, code: "print(1)\n", base: w.hash, kind: "code", language: "python" });
   assert.deepEqual([k.kind, k.language], ["code", "python"]);
   await C.ok("read_file", { id, path: "project/code.py" });       // write_file asks for a read first; then it says which tool to use
-  await C.no("write_file", { id, path: "project/code.py", content: "x" }, /Write a code render with edit_code/);
+  await C.no("write_file", { id, path: "project/code.py", content: "x" }, /a code render is changed with edit_code/);
   const doc = await C.ok("create_artifact", { type: "doc" });
   await C.no("get_code", { id: doc.id }, /is a doc; this tool works on code renders/);
 });

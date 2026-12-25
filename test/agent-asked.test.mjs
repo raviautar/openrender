@@ -353,3 +353,34 @@ test("where: with his message the agent is handed the slide he has in view on a 
   const w = hk.find((x) => /at-work\.mjs" where/.test(x.command));
   assert.ok(w, "a where hook"); assert.notEqual(w.async, true);
 });
+
+test("asked, then it goes to a render it hadn't worked on: that one shows it at work from then until done, also between its calls", async () => {
+  const mk = async (title) => (await fetch(S.url + "/api/artifacts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "design", title }) })).json();
+  const old = await mk("Before"), fresh = await mk("New this turn");
+  const asker = askerOf("7d1e0000-0000-4000-8000-00000000beef"), head = { "x-openrender-session": "s-mcp-7", "x-openrender-agent": "Claude", "x-openrender-asker": asker };
+  await fetch(`${S.url}/api/artifacts/${old.id}/canvas`, { headers: head });
+  await wait(100);
+  heard.length = 0;
+  await fetch(`${S.url}/api/agent/at-work`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ asker, state: "asked" }) });
+  assert.ok(await until(() => heard.some((e) => e.type === "agent" && e.state === "asked" && e.id === old.id)));
+  // its first call on the new one: told asked there, once
+  await fetch(`${S.url}/api/artifacts/${fresh.id}/canvas`, { headers: head });
+  await fetch(`${S.url}/api/artifacts/${fresh.id}/canvas`, { headers: head });
+  assert.ok(await until(() => heard.some((e) => e.type === "agent" && e.state === "asked" && e.id === fresh.id)));
+  await wait(100);
+  assert.equal(heard.filter((e) => e.type === "agent" && e.state === "asked" && e.id === fresh.id).length, 1);
+  // done: both hear it
+  heard.length = 0;
+  await fetch(`${S.url}/api/agent/at-work`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ asker, state: "done" }) });
+  assert.ok(await until(() => [old.id, fresh.id].every((id) => heard.some((e) => e.type === "agent" && e.state === "done" && e.id === id))));
+  // after done, a call is no turn: nothing said
+  heard.length = 0;
+  await fetch(`${S.url}/api/artifacts/${fresh.id}/canvas`, { headers: head });
+  await wait(200);
+  assert.deepEqual(heard.filter((e) => e.type === "agent" && e.state === "asked"), []);
+  // asked before it went anywhere here: the first render it goes to is told
+  const first = askerOf("7d1e0000-0000-4000-8000-00000000f00d"), other = await mk("First of the session");
+  await fetch(`${S.url}/api/agent/at-work`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ asker: first, state: "asked" }) });
+  await fetch(`${S.url}/api/artifacts/${other.id}/canvas`, { headers: { ...head, "x-openrender-session": "s-mcp-8", "x-openrender-asker": first } });
+  assert.ok(await until(() => heard.some((e) => e.type === "agent" && e.state === "asked" && e.id === other.id && e.agent.name === "Claude")));
+});

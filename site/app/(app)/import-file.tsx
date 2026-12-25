@@ -46,7 +46,11 @@ export function DropToImport() {
     load().then((m) => { mod = m; }, () => {});
     let off: ReturnType<typeof setTimeout> | undefined;
     const holds = (e: DragEvent) => [...(e.dataTransfer?.types || [])].includes("Files");
+    // A link dragged here (a card of this list let go, an address from another tab) would open over the page: it goes
+    // nowhere, as on the laptop's home.
+    const link = (e: DragEvent) => { const t = [...(e.dataTransfer?.types || [])]; return t.includes("text/uri-list") && !t.includes("Files") && !(e.target as Element | null)?.closest?.("input, textarea, [contenteditable]"); };
     const dragover = (e: DragEvent) => {
+      if (link(e)) { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "none"; return; }
       if (!holds(e)) return;
       e.preventDefault();      // else the browser opens the file in place of the page
       const blocked = !!document.querySelector("dialog[open]");
@@ -56,6 +60,7 @@ export function DropToImport() {
       off = setTimeout(() => setOver(false), 250);
     };
     const drop = (e: DragEvent) => {
+      if (link(e)) { e.preventDefault(); return; }
       if (!holds(e)) return;
       e.preventDefault();
       setOver(false);

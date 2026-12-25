@@ -64,7 +64,7 @@ test("a file sent in the call is named plainly: an ending is needed, a folder be
   assert.equal(name("a/../b.csv"), "b.csv");
   assert.equal(name("a\u0000b.csv "), "ab.csv");
   const big = Buffer.alloc((3 << 20) + 1, 65).toString("base64");
-  assert.throws(() => sentFile({ name: "big.xlsx", base64: big }, { hosted: true, ToolError: Error }), /big\.xlsx is 3\.0 MB; in one call the hosted site takes a file of at most 3 MB\. The user imports a bigger one on the page/);
+  assert.throws(() => sentFile({ name: "big.xlsx", base64: big }, { hosted: true, ToolError: Error }), /big\.xlsx is 3\.0 MB; in one call the hosted site takes a file of at most 3 MB\. Call import_file with its name alone for an address to send it to/);
   assert.equal(sentFile({ name: "big.xlsx", base64: big }, { ToolError: Error }).buf.length, (3 << 20) + 1);
 });
 
