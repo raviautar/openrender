@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Slides, presenting: draw on the slide, as with PowerPoint's pen. D or the pen in the bar, then draw with the mouse, a pen or a finger; E wipes the slide's lines, Esc stops drawing (not the show). The lines stay with their slide until the show ends.
 - Slides, presenting: when the connection goes in the middle of a talk, the show goes on with the slides it has, and it now keeps up to twelve of them loaded (the slides it showed, and the next ones loaded meanwhile); a slide it doesn't have says so in the room and in the presenter window, and the show stays on the slide it was on, where before the room showed the browser's "can't be reached" page. Films on slides loaded ahead stay still and quiet until their slide shows.
 - Slides, presenting: a film on a slide plays and pauses with a click on it, with its sound, and the show stays on the slide; a film set to play by itself starts when its slide shows, and every film stops when its slide goes.
 - Slides: Copy link to present from here, in a slide's menu: the link opens the show at that slide.

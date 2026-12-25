@@ -272,6 +272,8 @@ body.notes-off #slide-notes { display: none; }
 .player .pl-box { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; background: #000; }
 .player .pl-blank { position: absolute; inset: 0; z-index: 3; background: #000; cursor: none; }
 .player .pl-blank.is-white { background: #fff; }
+.player .pl-ink { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 5; pointer-events: none; }
+.player.drawing .pl-ink { pointer-events: auto; cursor: crosshair; touch-action: none; }
 .pr-blank { margin: 0 0 8px; padding: 6px 10px; border-radius: 8px; background: var(--soft, #eef1f6); font-size: 13px; }
 .player .pl-frame { position: absolute; inset: 0; border: 0; display: block; visibility: hidden; pointer-events: none; background: #fff; }
 .player .pl-frame.on { visibility: visible; }

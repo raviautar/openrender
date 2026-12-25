@@ -385,6 +385,29 @@ test("the connection gone in the middle of a talk: the slides there go on; one t
   } finally { globalThis.fetch = was; }
 });
 
+test("D or the pen draws on the slide: a click there draws and doesn't go on; D again, or Esc, stops drawing", async () => {
+  const w = show();
+  const room = play();
+  await until(() => w.count() === "1 / 5");
+  const pen = w.$('[data-a="draw"]'), inkEl = w.$(".pl-ink");
+  w.key("d");
+  assert.match(w.$(".player").className, /drawing/);
+  assert.equal(pen.getAttribute("aria-pressed"), "true");
+  w.click(inkEl, { clientX: 100, clientY: 20 });
+  await sleep(20);
+  assert.equal(w.count(), "1 / 5", "drawing, a click doesn't go on");
+  w.key("Escape");
+  assert.doesNotMatch(w.$(".player").className, /drawing/);
+  assert.ok(w.$(".player"), "Esc while drawing stops drawing, not the show");
+  w.click(pen);
+  assert.equal(pen.getAttribute("aria-pressed"), "true");
+  w.key("D");
+  assert.equal(pen.getAttribute("aria-pressed"), "false");
+  w.click(inkEl, { clientX: 100, clientY: 20 });
+  await until(() => w.count() === "2 / 5");
+  room.close();
+});
+
 test("a film on the slide: a click on it plays or pauses it and stays on the slide; the slide that goes stops its films, the one that shows starts its own", async () => {
   const w = show();
   w.reply = (m) => m.type === "films" ? [{ i: 0, x: 200, y: 0, w: 400, h: 200 }] : m.type === "film" ? "playing" : m.type === "shown" ? 1 : undefined;

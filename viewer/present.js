@@ -86,13 +86,14 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
   root.setAttribute("role", "dialog");
   root.setAttribute("aria-label", "Presenting");
   root.tabIndex = -1;
-  root.innerHTML = `<div class="pl-stage"><div class="pl-box"></div></div><div class="pl-blank" hidden></div><div class="pl-notes" hidden></div>
+  root.innerHTML = `<div class="pl-stage"><div class="pl-box"><canvas class="pl-ink" width="${w}" height="${h}"></canvas></div></div><div class="pl-blank" hidden></div><div class="pl-notes" hidden></div>
     <div class="pl-pill" role="toolbar" aria-label="Presenting">
       <button type="button" class="pl-btn" data-a="prev" aria-label="Previous slide">${icon("left", 18)}</button>
       <span class="pl-count"></span>
       <button type="button" class="pl-btn" data-a="next" aria-label="Next slide">${icon("right", 18)}</button>
       <span class="pl-sep"></span>
       <button type="button" class="pl-btn" data-a="notes" aria-label="Speaker notes" aria-pressed="${notes}">${icon("notes", 17)}</button>
+      <button type="button" class="pl-btn" data-a="draw" aria-label="Draw on the slide (D)" aria-pressed="false">${icon("draw", 17)}</button>
       ${canFullScreen() ? `<button type="button" class="pl-btn" data-a="full" aria-label="Full screen">${icon("fullscreen", 17)}</button>` : ""}
       <button type="button" class="pl-btn" data-a="exit" aria-label="Stop presenting">${icon("x", 17)}</button>
     </div>`;
@@ -200,6 +201,7 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
     }
     if (shown && shown !== f) { shown.classList.remove("on"); ask(shown, "shown", { on: false }).catch(() => {}); }
     shown = f;
+    paintInk();
     links = [];
     films = [];
     ask(f, "links").then((l) => { if (shown === f && Array.isArray(l)) links = l.slice(0, 300); });
@@ -262,9 +264,10 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
   wake();
 
   let swiped = -Infinity;
-  onSwipe(stageEl, (d, e) => { swiped = e.timeStamp; step(d); });
+  onSwipe(stageEl, (d, e) => { if (drawing) return; swiped = e.timeStamp; step(d); });
   root.addEventListener("click", (e) => {
     if (e.timeStamp - swiped < 400) return;      // the click some browsers send after a swipe
+    if (drawing && e.target === inkEl) return;   // a line drawn, not a way on
     // A finger has no hover: a tap brings the pill (and its Stop) back. On the click, not the touch: iPhone Safari drops
     // a tap's click when the touch itself changes what shows.
     const asleep = root.classList.contains("idle");
@@ -291,8 +294,46 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
     else if (a === "next") step(1);
     else if (a === "notes") showNotes(!root.classList.contains("with-notes"));
     else if (a === "full") toggleFull();
+    else if (a === "draw") setDrawing(!drawing);
     else if (a === "exit") close();
   });
+
+  // Drawing on the slide, as with PowerPoint's pen: D or the pen button, E wipes this slide's lines, Esc stops drawing.
+  // The lines are in the slide's own pixels, over it, and stay with their slide until the show ends.
+  const inkEl = root.querySelector(".pl-ink"), ink = inkEl.getContext?.("2d") || null;
+  const inks = new Map();         // slide id -> lines [[x, y], ...]
+  let drawing = false, line = null;
+  function setDrawing(on) {
+    drawing = !!on;
+    root.classList.toggle("drawing", drawing);
+    root.querySelector('[data-a="draw"]').setAttribute("aria-pressed", String(drawing));
+  }
+  function paintInk() {
+    if (!ink) return;
+    ink.clearRect(0, 0, w, h);
+    ink.lineCap = ink.lineJoin = "round";
+    ink.strokeStyle = "#e5262d";
+    ink.lineWidth = Math.max(4, Math.round(w / 300));
+    for (const l of inks.get(list[at]?.id) || []) {
+      ink.beginPath();
+      l.forEach(([x, y], i) => (i ? ink.lineTo(x, y) : ink.moveTo(x, y)));
+      if (l.length === 1) ink.lineTo(l[0][0] + 0.5, l[0][1]);
+      ink.stroke();
+    }
+  }
+  const inkAt = (e) => { const b = boxEl.getBoundingClientRect(), z = b.width / w || 1; return [Math.round((e.clientX - b.left) / z), Math.round((e.clientY - b.top) / z)]; };
+  inkEl.addEventListener("pointerdown", (e) => {
+    if (!drawing) return;
+    e.preventDefault();
+    try { inkEl.setPointerCapture(e.pointerId); } catch {}
+    const sid = list[at]?.id;
+    if (!inks.has(sid)) inks.set(sid, []);
+    line = [inkAt(e)];
+    inks.get(sid).push(line);
+    paintInk();
+  });
+  inkEl.addEventListener("pointermove", (e) => { if (line) { line.push(inkAt(e)); paintInk(); } });
+  for (const t of ["pointerup", "pointercancel"]) inkEl.addEventListener(t, () => { line = null; });
 
   // A black or a white screen (B or ., W or ,, as in PowerPoint and Keynote, and from the presenter window): the room
   // sees nothing of the slide; the same key, or any way on, brings it back where it was.
@@ -310,6 +351,9 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const shade = { b: "black", B: "black", ".": "black", w: "white", W: "white", ",": "white" }[k];
     if (shade) { e.preventDefault(); setBlank(blank === shade ? null : shade); return; }
+    if ((k === "d" || k === "D") && !blank) { e.preventDefault(); setDrawing(!drawing); return; }
+    if ((k === "e" || k === "E") && !blank) { e.preventDefault(); inks.delete(list[at]?.id); line = null; paintInk(); return; }
+    if (k === "Escape" && drawing && !document.fullscreenElement) { e.preventDefault(); setDrawing(false); return; }
     if (blank && !["Shift", "Control", "Alt", "Meta"].includes(k)) { e.preventDefault(); if (k !== "Escape" || !document.fullscreenElement) setBlank(null); if (k !== "Escape") return; }
     if (["ArrowRight", "ArrowDown", "PageDown", " ", "n"].includes(k)) { e.preventDefault(); step(1); }
     else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace", "p"].includes(k)) { e.preventDefault(); step(-1); }
