@@ -7,7 +7,9 @@
 // backLine({stage, id, readOnly, slide() -> {id, file} | null, slides() -> [{id, file}], commit(file, fn, label), go(i), shown(),
 //   undo()}): undo takes the page's last step back (the toast's Undo: a phone has no ⌘Z)
 //   -> {check(), onChange(path)}
-// edited(text, edits) -> {edits: board edits, gone: [{was, now}] that can't be found here}   (exported for tests)
+// edited(text, changes) -> {edits: board edits, gone: [{was, now}] that can't be found here, done, apart: not sure where}
+//   (exported for tests). A change whose place isn't certain is never taken: it stays on the line, apart, with what is
+//   here now and what came, until it's done by hand or Done.
 
 import { esc, toast } from "./ui.js";
 import * as B from "./board-source.js";
@@ -17,24 +19,30 @@ const clean = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 const quote = (t) => `“${t.length > 60 ? t.slice(0, 59).trimEnd() + "…" : t}”`;
 
 // The slide's text with each paragraph's words as the other copy has them: the element that holds exactly those words
-// (the deepest one) gets the new ones. Words added there have no place here: they are left to be put in by hand.
+// (the deepest one) gets the new ones. When the words stand more than once on the slide, the change says which one it
+// is (k of n, in the slide's order): it goes there only when the slide still has n of them, else where isn't sure.
+// -> {edits, gone: changes whose words aren't here any more (changed here since), done: already in, apart: changes whose
+//    place isn't certain ({..., apart, here}: how many times the words stand here)}. Only edits are put in.
 export function edited(text, changes) {
   const root = B.parse(text), body = B.nodeAt(root, []), all = [];
   const walk = (n, path) => B.kids(n).forEach((k, i) => { const p = path.concat(i); all.push({ n: k, path: p, words: clean(B.textOf(k, text)) }); walk(k, p); });
   if (body) walk(body, []);
-  const deepest = (w) => all.filter((x) => x.words === w).filter((x, _, l) => !l.some((y) => y !== x && y.path.length > x.path.length && y.path.slice(0, x.path.length).join() === x.path.join())).at(-1);
-  const edits = [], gone = [], done = [];
+  const deepest = (w) => all.filter((x) => x.words === w).filter((x, _, l) => !l.some((y) => y !== x && y.path.length > x.path.length && y.path.slice(0, x.path.length).join() === x.path.join()));
+  const edits = [], gone = [], done = [], apart = [];
   for (const c of changes) {
-    if (!c.was) { gone.push(c); continue; }
-    const at = deepest(c.was);
-    if (!at) { (c.now && all.some((x) => x.words === c.now) ? done : gone).push(c); continue; }
-    if (!c.now) { edits.push({ op: "remove", path: at.path }); continue; }
-    const n = at.n, open = text.slice(n.start, n.openEnd);
-    edits.push({ op: "replace", path: at.path, html: keepingLook(text, n, c.was, c.now) ?? `${open}${esc(c.now)}</${n.tag}>` });
+    if (c.apart || !c.was) { apart.push({ ...c, apart: c.apart || "added" }); continue; }
+    const at = deepest(c.was), n = c.n ?? 1;
+    if (!at.length) { (c.now && all.some((x) => x.words === c.now) ? done : gone).push(c); continue; }
+    const k = c.k ?? (n === 1 ? 0 : null), one = at.length === n && Number.isInteger(k) && k >= 0 && k < n ? at[k] : null;
+    if (!one) { apart.push({ ...c, apart: "many", here: at.length }); continue; }
+    const el = one.n, open = text.slice(el.start, el.openEnd);
+    // a table cell emptied stays a cell
+    if (!c.now) { edits.push(/^t[dh]$/.test(el.tag) ? { op: "replace", path: one.path, html: `${open}</${el.tag}>` } : { op: "remove", path: one.path }); continue; }
+    edits.push({ op: "replace", path: one.path, html: keepingLook(text, el, c.was, c.now) ?? `${open}${esc(c.now)}</${el.tag}>` });
   }
   // a paragraph taken out moves the ones after it: those go last, the latest first
   edits.sort((a, b) => (a.op === "remove") - (b.op === "remove") || (a.op === "remove" ? b.path.join(".").localeCompare(a.path.join("."), undefined, { numeric: true }) : 0));
-  return { edits, gone, done };
+  return { edits, gone, done, apart };
 }
 
 // A paragraph with words of its own look in it (a coloured word, a bold figure): when what they changed lies in one run of
@@ -79,6 +87,17 @@ export function backLine({ stage, id, readOnly = false, slide, slides, commit, g
   const api = (method, body) => fetch(`/api/artifacts/${enc(id)}/pptx-back`, { method, ...(body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}) })
     .then(async (r) => { const j = await r.json().catch(() => null); if (!r.ok) throw new Error(j?.error || "OpenRender couldn't do that just now. Try again."); return j; });
   const say = (e) => (e.was && e.now ? `${quote(e.was)} → ${quote(e.now)}` : e.now ? `added ${quote(e.now)}` : `took out ${quote(e.was)}`);
+  // one whose place isn't sure, with what is here now and what came
+  const times = (k) => (k === 1 ? "once" : `${k} times`);
+  const stands = (e) => (e.here && e.n ? ` (it stood ${times(e.n)} there, ${times(e.here)} here)` : e.here ? ` (it stands ${times(e.here)} here)` : " (it stands more than once)");
+  const sayApart = (e) => (e.apart === "added" ? `added ${quote(e.now)}${e.after ? ` after ${quote(e.after)}` : ""}`
+    : e.apart === "many" ? (e.now ? `one of the ${quote(e.was)} is ${quote(e.now)} there${stands(e)}` : `one ${quote(e.was)} taken out${stands(e)}`)
+    : e.apart === "moved" ? `${say(e)} (the words moved round there)`
+    : e.apart === "guess" ? `${say(e)} (next to words put in or taken out: maybe another paragraph)`
+    : e.apart === "copy" ? `${say(e)} (in a copy of this slide there)`
+    : e.apart === "since" ? `${say(e)} (here it doesn't say ${quote(e.was)} any more)`
+    : say(e));
+  const sure = (w) => w.edits.filter((e) => !e.apart && e.was);
 
   function paint() {
     const was = line.hidden ? -1 : line.offsetHeight, s = slide();
@@ -87,9 +106,13 @@ export function backLine({ stage, id, readOnly = false, slide, slides, commit, g
     else {
       const who = (w) => esc(w.by || "Someone"), file = (w) => (w.file ? ` (${esc(w.file)})` : "");
       const more = others.length ? `<button type="button" class="text-btn" data-go="${esc(others[0].slide)}">${here ? `${others.length} more slide${others.length === 1 ? "" : "s"}` : `${others.length} slide${others.length === 1 ? "" : "s"} changed in ${who(others[0])}'s copy: show`}</button>` : "";
+      const ok = here ? sure(here) : [], odd = here ? here.edits.filter((e) => !ok.includes(e)) : [];
       line.innerHTML = here
-        ? `<span class="lead">${who(here)}'s copy${file(here)} changes this slide:</span><span class="it">${esc(here.edits.map(say).join("; "))}</span>`
-          + `<button type="button" class="text-btn" data-take ${busy ? "disabled" : ""}>${busy ? "Taking it…" : "Take it"}</button><button type="button" class="text-btn" data-leave ${busy ? "disabled" : ""}>Keep this</button>${more}`
+        ? `<span class="lead">${who(here)}'s copy${file(here)} changes this slide:</span>`
+          + (ok.length ? `<span class="it">${esc(ok.map(say).join("; "))}</span>` : "")
+          + (odd.length ? `<span class="it apart">${ok.length ? "And, not sure where, to do by hand: " : "Not sure where, to do by hand: "}${esc(odd.map(sayApart).join("; "))}</span>` : "")
+          + (ok.length ? `<button type="button" class="text-btn" data-take ${busy ? "disabled" : ""}>${busy ? "Taking it…" : "Take it"}</button>` : "")
+          + `<button type="button" class="text-btn" data-leave ${busy ? "disabled" : ""}>${ok.length ? "Keep this" : "Done"}</button>${more}`
         : `<span class="lead">A PowerPoint came back:</span>${more}`;
       line.hidden = false;
     }
@@ -100,19 +123,26 @@ export function backLine({ stage, id, readOnly = false, slide, slides, commit, g
     try { waiting = (await api("GET")).waiting || []; loaded = true; } catch { return; }
     paint();
   }
-  async function finish(w) { try { waiting = (await api("POST", { key: w.key })).waiting || []; } catch (e) { toast(e.message, { error: true }); } paint(); }
+  async function finish(w, left = null) { try { waiting = (await api("POST", { key: w.key, ...(left?.length ? { left } : {}) })).waiting || []; } catch (e) { toast(e.message, { error: true }); } paint(); }
   async function take() {
     const s = slide(), w = s && waiting.find((x) => x.slide === s.id);
-    if (!w || busy) return;
+    if (!w || busy || !sure(w).length) return;
     busy = true; paint();
-    let left = [];
+    // what can't be put in for sure stays on the line, apart: not sure where, or changed here since
+    let left = [], put = 0;
     try {
-      const ok = await commit(s.file, (text) => { const r = edited(text, w.edits); left = r.gone; return { edits: r.edits, select: null }; }, `Take ${w.by ? `${w.by}'s` : "their"} words`);
-      if (!ok) throw new Error("the slide couldn't be changed just now");
+      const ok = await commit(s.file, (text) => {
+        const r = edited(text, w.edits);
+        left = [...r.apart, ...r.gone.map((e) => ({ ...e, apart: "since" }))];
+        put = r.edits.length;
+        return { edits: r.edits, select: null };
+      }, `Take ${w.by ? `${w.by}'s` : "their"} words`);
+      if (!ok && put) throw new Error("the slide couldn't be changed just now");
       busy = false;
-      await finish(w);
-      const whose = w.by ? `${w.by}'s` : "their";
-      toast(left.length ? `Took ${whose} words. ${left.length === 1 ? "One change" : `${left.length} changes`} couldn't be put in: ${left.map(say).join("; ")}. Do ${left.length === 1 ? "it" : "them"} by hand.` : `Took ${whose} words.`, { ms: left.length ? 12000 : 6000, ...(undo ? { action: { label: "Undo", onClick: () => undo() } } : {}) });
+      await finish(w, left);
+      const whose = w.by ? `${w.by}'s` : "their", stay = left.length;
+      const rest = stay ? ` ${stay === 1 ? "One change stays" : `${stay} changes stay`} on the line, to do by hand: not sure where.` : "";
+      toast(put ? `Took ${whose} words.${rest}` : `Nothing taken: not sure where ${whose} words go.${rest}`, { ms: stay ? 12000 : 6000, ...(undo && put ? { action: { label: "Undo", onClick: () => undo() } } : {}) });
     } catch (e) { busy = false; paint(); toast(`Couldn't take them: ${e.message}`, { error: true }); }
   }
   line.addEventListener("click", (e) => {
