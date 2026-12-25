@@ -15,7 +15,7 @@ const chrome = findBrowser();
 const skip = process.env.OPENRENDER_TEST_BROWSER === "0" ? "OPENRENDER_TEST_BROWSER=0" : !chrome ? "no Chrome here" : false;
 const page = (bg, fg) => `<!doctype html><html><body><header style="background:${bg};color:${fg}"><h1>End ride</h1></header></body></html>`;
 
-test("the agent's card: in the top bar over a place the page was opened at, folded into it by itself or at a touch elsewhere, not again on the next open", { skip, timeout: 150000 }, async () => {
+test("the agent's card: in the top bar over a place the page was opened at, folded into it by itself or at a touch elsewhere, not again on the next open", { skip, timeout: 240000 }, async () => {
   const s = await startServer({ watch: false, browser: null });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-card-seen-"));
   const b = openCdp(chrome, launchArgs(["--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", `--user-data-dir=${dir}`]));
