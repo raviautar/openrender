@@ -94,7 +94,7 @@ export function createEditor(root, opts = {}) {
   const viewing = () => E.readOnly || !!opts.suggesting?.();
   const isOpen = (b) => here.get(b.id) ?? !!b.open;
   const UNDO = "undo (reject a suggestion to take it back)";
-  const changed = (what = "edit") => { dropUncited(what); if (what !== "type" && what !== "history" && !E.hist.typing) E.hist.settle(snapshot()); opts.onChange?.(what); };
+  const changed = (what = "edit") => { dropUncited(what); sortNotes(what); if (what !== "type" && what !== "history" && !E.hist.typing) E.hist.settle(snapshot()); opts.onChange?.(what); };
   // The footnotes cited in the text. A footnote whose last mark in the text was just deleted (here, by a person) goes with
   // it, in the same step, so Undo brings both back and a new footnote doesn't come in as a second "1". One that was
   // never cited (an agent's end note) stays.
@@ -109,6 +109,18 @@ export function createEditor(root, opts = {}) {
     if (!drop.length) return;
     E.blocks = E.blocks.filter((b) => !drop.includes(b));
     if (!E.blocks.length) E.blocks = withIds([{ type: "p", inl: [], indent: 0, attrs: {} }]);
+    reconcile();
+  }
+
+  // The notes listed in number order, as in Google Docs and Word, also after text with a note mark is moved above
+  // another (the numbers in the text follow by themselves). A note no mark cites (an agent's end note) stays where it is.
+  function sortNotes(what) {
+    if (what === "type" || what === "history" || E.readOnly || opts.suggesting?.()) return;
+    const num = noteNumbers(E.blocks), at = [], notes = [];
+    E.blocks.forEach((b, i) => { if (b.type === "footnote" && num.has(b.fid)) { at.push(i); notes.push(b); } });
+    const sorted = [...notes].sort((x, y) => num.get(x.fid) - num.get(y.fid));
+    if (sorted.every((b, i) => b === notes[i])) return;
+    at.forEach((i, k) => { E.blocks[i] = sorted[k]; });
     reconcile();
   }
 
