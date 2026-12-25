@@ -36,6 +36,7 @@
 - Zoomed out on a big design or whiteboard, comments that would lie on each other are one mark with their number; press it to zoom in on them. Hide comments, in the menu beside Comment or with ⇧⌥⌘M, puts them out of the way, on slides too.
 - An artboard or a note you drag snaps to the edges and centres of the ones near it, and an artboard to the same gap as its neighbours have, with red lines that show it. Hold ⌘ (Ctrl) to place it freely.
 - On a phone, a comment, an artboard's name or a sticky you hold and then drag moves every time. On a big design that was still drawing, the canvas could move instead, or a menu opened.
+- A copy you drag out with Option lies where you let it go and the canvas stays. It jumped to put the copy in the middle when part of it was out of sight.
 
 ## 0.18.0, 25 December 2026
 
