@@ -117,10 +117,12 @@ export function makeCodeTools({ client, artifactLink, agent, ToolError }) {
   const missing = (r) => r.files?.filter((f) => !f.id).map((f) => f.name).join(", ");
 
   // A refused write: what to do, in the tool's names.
-  function refused(e) {
+  function refused(e, edits) {
     if (e.status !== 409) return e;
-    if (/isn't in the code/.test(e.message)) return new ToolError(`Nothing was changed. ${e.message} (get_code reads it.)`);
-    return new ToolError("Nothing was written: the code changed since you read it, or base was left out. Read it again with get_code, make your change on top of that text, and send its hash as base.");
+    if (/isn't in the code/.test(e.message)) return new ToolError(`Nothing was changed. ${e.message}${/nearest there/.test(e.message) ? "" : " (get_code reads it.)"}`);
+    if (edits) return new ToolError("Nothing was changed: the code changed since the base you gave. Send the same edits again without base: they go on the text as it is now.");
+    if (/^This replaces/.test(e.message)) return new ToolError("Nothing was written: code replaces the whole text, so it needs base: the hash get_code or your last write printed. To change a part, send edits: they need no base.");
+    return new ToolError("Nothing was written: the code changed since you read it. Read it again with get_code, make your change on top of that text, and send its hash as base.");
   }
 
   const onPage = (r) => (r.by === "server" ? "in OpenRender's own browser" : "on the user's open page");
@@ -146,7 +148,7 @@ export function makeCodeTools({ client, artifactLink, agent, ToolError }) {
     },
 
     async get_code({ id: aid, version, from, to, run, wait }) {
-      if (run || wait != null) { if (version != null || from != null || to != null) throw new ToolError("run goes with the render as it is now"); return handlers.check_code({ id: aid, ...(wait != null ? { wait } : {}) }); }
+      if (run || wait != null) { if (version != null || from != null || to != null) throw new ToolError("run goes with the render as it is now: leave version, from and to out"); return handlers.check_code({ id: aid, ...(wait != null ? { wait } : {}) }); }
       if (from != null || to != null) { if (version != null) throw new ToolError("version reads one; from and to compare two"); return handlers.diff_code({ id: aid, from, to }); }
       const a = await codeOf(aid);
       // ?read=1: the agent is shown it (its title too, lib/unseen.mjs), so a rename after it is no surprise.
@@ -199,7 +201,7 @@ export function makeCodeTools({ client, artifactLink, agent, ToolError }) {
       if (code != null) throw new ToolError("give edits or code, not both");
       await codeOf(aid);
       if (!Array.isArray(edits) || !edits.length) throw new ToolError("edits is a list with at least one edit, e.g. [{\"find\": \"old text\", \"replace\": \"new text\"}]");
-      try { return written(aid, await client.call("POST", `${base(aid)}/edits`, { edits, ...(b != null && b !== "" ? { base: String(b) } : {}), ...as() })); } catch (e) { throw refused(e); }
+      try { return written(aid, await client.call("POST", `${base(aid)}/edits`, { edits, ...(b != null && b !== "" ? { base: String(b) } : {}), ...as() })); } catch (e) { throw refused(e, true); }
     },
 
     async check_code({ id: aid, wait = 3 }) {

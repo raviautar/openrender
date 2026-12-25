@@ -147,7 +147,7 @@ test("a chart left without a place sits one empty column right of its table", ()
   applySheetOps(m, [{ op: "chart.update", chart: c.id, type: "line", title: "Moons", w: 500 }]);
   const after = m.sheets.s1.charts[0];
   assert.deepEqual([after.type, after.title, after.w, after.at], ["line", "Moons", 500, "E1"]);
-  assert.throws(() => applySheetOps(m, [{ op: "chart.add", type: "gauge", range: "A1:B3" }]), /type is one of/);
+  assert.throws(() => applySheetOps(m, [{ op: "chart.add", type: "gauge", range: "A1:B3" }]), /type is column, bar across, .* not "gauge"/);
 });
 
 test("sheets: add, rename, move, duplicate, hide and delete; the last sheet stays", () => {
@@ -290,7 +290,7 @@ test("what is taken can't be taken again: the id of a table or a rule", () => {
   const before = clone(m);
   assert.throws(() => on({ op: "table.add", range: "F1:G3", id: "t" }), /there is a table t already/);
   assert.throws(() => on({ op: "cf.add", range: "F1:G3", rule: { kind: "scale" }, id: "f" }), /there is a rule f already/);
-  assert.throws(() => on({ op: "name.set", name: "__proto__", ref: "Sheet1!A1" }), /a name starts/);
+  assert.throws(() => on({ op: "name.set", name: "__proto__", ref: "Sheet1!A1" }), /can't be a name/);
   assert.deepEqual(m, before);
   assert.notEqual(on({ op: "table.add", range: "F1:G3", id: "__proto__" }).results[0].id, "__proto__");
 });

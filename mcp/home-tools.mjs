@@ -2,6 +2,7 @@
 
 import { say } from "./say.mjs";
 import { boardIn, slideIn } from "./parts.mjs";
+import { kindWords } from "./kinds.mjs";
 
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
@@ -65,7 +66,7 @@ export function makeHomeTools({ client, link, agent = () => "Agent", ToolError }
   // What a card shows, by the file it is kept as; and the one it showed before.
   async function cover(id, want) {
     const at = `/api/artifacts/${enc(id)}`, a = await client.call("GET", at), was = a.thumbnail ?? null, fail = (m) => { throw new ToolError(m); };
-    if (a.type !== "design" && a.type !== "slides") fail(`a ${a.type}'s card has no picture to choose; thumbnail is for designs and slides`);
+    if (a.type !== "design" && a.type !== "slides") fail(`${kindWords(a.type)} has no picture on its card to choose; thumbnail is for designs and slides`);
     if (want == null || want === "") return { thumbnail: null, was };
     if (a.type === "slides") return { thumbnail: slideIn((await client.call("GET", `${at}/deck`)).deck.slides, want, fail).file, was };
     return { thumbnail: boardIn((await client.call("GET", `${at}/canvas`)).canvas, want, fail), was };
@@ -130,7 +131,7 @@ export function makeHomeTools({ client, link, agent = () => "Agent", ToolError }
         if (!name) throw new ToolError("name is needed");
         return pretty(await client.call("POST", "/api/folders", { name, ...(parent != null ? { parent } : {}), ...(artifacts?.length ? { renders: artifacts } : {}) }));
       }
-      if (action !== "update" && action !== "delete") throw new ToolError("action is create, update or delete");
+      if (action !== "update" && action !== "delete") throw new ToolError("action is create, update (a new name or parent) or delete");
       if (!folder) throw new ToolError("folder is needed: its id or name, as list_folders gives it");
       if (action === "update") {
         if (name == null && parent === undefined) throw new ToolError("give a new name, or parent to move it");

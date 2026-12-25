@@ -186,7 +186,7 @@ test("an agent sees drafts in get_dashboard, writes into one with edit_dashboard
     assert.match(got.text, new RegExp(`drafts/${d.id}: Visual short by You; no page yet`));
     const w = await C.call("edit_dashboard", { id, writes: [{ op: "set", path: `drafts/${d.id}/files/index.html`, data: { text: "<div class=\"vs\"></div>" } }] });
     assert.equal(w.isError, false, w.text);
-    assert.match(w.text, /get_dashboard_report/);
+    assert.match(w.text, /get_dashboard with report: true/);
     got = await C.call("get_dashboard", { id, draft: d.id });
     assert.match(got.text, new RegExp(`--- drafts/${d.id}/files/index.html ---\\n<div class="vs"></div>`));
     await api("POST", `${base()}/report`, { check: { state: "passed", page: [] }, seq: 99999, showing: `drafts/${d.id}` });
