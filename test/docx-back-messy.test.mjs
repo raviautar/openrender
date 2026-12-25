@@ -93,3 +93,29 @@ test("a doc of several tabs: a change and a comment on the second tab's words la
   assert.equal((await j("GET", `/api/artifacts/${a.id}/doc/suggestions`)).items[0].tab, tid);
   assert.equal((await j("GET", `/api/artifacts/${a.id}/comments`)).threads[0].anchor.tab, tid);
 });
+
+// Accepted here and brought in again (by mistake, or sent again with more in it), her added word stood in the doc twice.
+test("a Word file brought back again after its changes were decided: they aren't offered again, only what is new in it", async () => {
+  const a = await j("POST", "/api/artifacts", { type: "doc", title: "Decided" }), sg = `/api/artifacts/${a.id}/doc/suggestions`;
+  await j("PUT", `/api/artifacts/${a.id}/doc/tabs/t1`, { markdown: `${MD}\nThe hall seats forty.\n` });
+  const with_ = (buf, from, to) => { const files = readZip(buf), d = files.find((f) => f.name === "word/document.xml"), was = d.data.toString("utf8"); d.data = Buffer.from(was.replace(from, to)); assert.notEqual(d.data.toString("utf8"), was); return zip(files); };
+  const bring = async (buf) => (await fetch(`${S.url}/api/artifacts/import?file=x.docx`, { method: "POST", body: buf })).json();
+  const words = async () => (await j("GET", `/api/artifacts/${a.id}/doc/tabs/t1`)).markdown, waits = async () => (await j("GET", sg)).items;
+  const back = with_(inWord(await exported(a.id)), "a discount on drills", "a big discount on drills");
+  assert.equal((await bring(back)).suggestions, 2, "June to July, tracked, and big, untracked");
+  const big = (await waits()).find((s) => s.untracked), july = (await waits()).find((s) => !s.untracked);
+  await j("POST", `${sg}/${big.id}/accept`, {});
+  assert.match(await words(), /gives a big discount/);
+  const r2 = await bring(back);
+  assert.deepEqual([r2.id, r2.suggestions, r2.decided], [a.id, 0, 1]);
+  assert.deepEqual((await waits()).map((s) => s.id), [july.id], "the one that waits is there once, the accepted one not again");
+  await j("POST", `${sg}/${july.id}/reject`, {});
+  const now = await words(), r3 = await bring(back);
+  assert.deepEqual([r3.id, r3.back, r3.suggestions, r3.decided, r3.already], [a.id, true, 0, 2, undefined]);
+  assert.match(r3.notes.join(" "), /2 changes in it were accepted or rejected here before/);
+  assert.equal((await waits()).length, 0);
+  assert.equal(await words(), now);
+  const r4 = await bring(with_(back, "seats forty", "seats fifty"));
+  assert.deepEqual([r4.suggestions, r4.decided], [1, 2]);
+  assert.match(JSON.stringify(await waits()), /fifty|fif/);
+});

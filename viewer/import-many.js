@@ -47,7 +47,7 @@ export function backSaid(r) {
     ? [r.edits ? `changed words on ${many_(r.slides, "slide")} wait there to take or leave` : notes.length ? "" : "no words changed in it", r.comments ? many_(r.comments, "new comment") : "", ...notes]
     : r.type === "sheet"
     ? [r.back ? "what they changed waits beside it to take or leave" : "", r.comments ? many_(r.comments, "new comment") : ""]
-    : [r.already ? "it came back before, and what it has waits there already" : r.suggestions ? `${many_(r.suggestions, "tracked change")} as suggestions` : "", r.comments ? many_(r.comments, "new comment") : ""];
+    : [r.already ? "it came back before, and what it has waits there already" : r.suggestions ? `${many_(r.suggestions, "tracked change")} as suggestions` : r.decided ? "its changes were accepted or rejected there before" : "", r.comments ? many_(r.comments, "new comment") : ""];
   return what.filter(Boolean).join(", ") || "nothing in it changed";
 }
 // A sheet's own file made a new one instead: what it had just put on that sheet (the changes waiting, its comments) goes
