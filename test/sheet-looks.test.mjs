@@ -2,7 +2,8 @@
 // the PDF, kept through edits, and back as they were.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applySheetOps, emptyBook, emptySheet, normalizeSheet, sheetText } from "../viewer/sheet-ops.js";
+import { applySheetOps, emptyBook, emptySheet, normalizeSheet } from "../viewer/sheet-ops.js";
+import { sheetText } from "../lib/sheet-text.mjs";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { formatValue, FORMATS } from "../viewer/sheet-format.js";
 import { runsOf, keepRuns } from "../viewer/sheet-looks.js";

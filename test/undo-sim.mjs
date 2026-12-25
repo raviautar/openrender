@@ -220,7 +220,7 @@ KINDS.sheet = {
     if (x < 13) return [{ op: "cells.copy", ...on, from: range(), to: at(), ...(R.p(0.4) ? { cut: true } : {}), ...(R.p(0.2) ? { values: true } : {}) }];
     if (x === 13) return [{ op: "cells.replace", ...(R.p(0.5) ? { all: true } : on), find: R.pick(["o", "2", "B"]), replace: R.pick(["", "9", "x"]), in: R.pick(["values", "both"]) }];
     if (x < 16) return [{ op: R.pick(["rows.insert", "rows.delete"]), ...on, at: row(), count: 1 + R.n(2), ...(R.p(0.3) ? { widen: true } : {}) }];
-    if (x < 18) return [{ op: R.pick(["cols.insert", "cols.delete"]), ...on, at: col(), count: 1 + R.n(2) }];
+    if (x < 18) return [{ op: R.pick(["cols.insert", "cols.delete"]), ...on, at: col(), count: 1 + R.n(2), ...(R.p(0.3) ? { widen: true } : {}) }];
     if (x === 18) return [{ op: "rows.move", ...on, at: row(), count: 1 + R.n(2), to: row() }];
     if (x === 19) return [{ op: "cols.move", ...on, at: col(), to: col() }];
     if (x === 20) return [{ op: R.pick(["rows.resize", "cols.resize"]), ...on, at: 1 + R.n(5), count: 1 + R.n(2), size: R.pick([40, 200, null]) }];
