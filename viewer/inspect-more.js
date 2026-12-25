@@ -5,7 +5,7 @@
 // placed element with snapping, corner and side handles, arrow keys). Every change is a list of edits written
 // into the board's file through inspect.js (commit, commitEdits), with one undo step each.
 
-import { icon, esc, toast, openMenu, store } from "./ui.js";
+import { icon, esc, toast, openMenu, store, whenUsed } from "./ui.js";
 import * as B from "./board-source.js";
 import * as T from "./board-edits.js";
 import { serverInfo } from "./share.js";
@@ -362,7 +362,7 @@ export function initInspectMore(X) {
     if (!guard()) return;
     const file = I.file, src = I.src, run0 = I.run, boards = D.canvas.boards, word = D.kind === "slides" ? "slide" : "artboard";
     let text, SP;
-    try { [text, SP] = await Promise.all([D.boardText(file), import("./same-part.js")]); } catch (e) { toast(e.message, { error: true }); return; }
+    try { [text, SP] = await Promise.all([D.boardText(file), whenUsed(import("./same-part.js"))]); } catch (e) { toast(e.message, { error: true }); return; }
     if (!I.active || I.file !== file || key(I.run) !== key(run0)) return;
     const sig = SP.describe(text, src), html = B.outerOf(text, src), place = SP.placeOf(text, src), label = X.describe();
     const order = [...new Set([...(D.canvas.order || []), ...Object.keys(boards)])].filter((f) => boards[f] && f !== file);

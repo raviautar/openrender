@@ -43,3 +43,16 @@ test("the first field for words, on a fresh page: which rows to show", { skip, t
     await J.until(`!document.querySelector(".sx-saidpop")`, "done");
   });
 });
+
+// A part that can't be loaded (offline, or the site updated since the page opened) says so, and the page goes on.
+test("the icon box can't be loaded: a line says to reload, nothing else changes", { skip, timeout: 120000 }, async () => {
+  await journey(async (J) => {
+    await sheet(J);
+    await J.b.send("Network.enable", {}, J.S); await J.b.send("Network.setBlockedURLs", { urls: ["*icon-pick.js*"] }, J.S);
+    await J.click(`document.querySelector("#type-mark")`, "the mark beside the title");
+    await J.toast(/couldn't be loaded\. Reload the page/, "a line says so");
+    await go(J, "B2");
+    await J.type("7"); await J.key("Enter");
+    await J.until(`document.querySelector(".sx-name").value === "B3"`, "the sheet goes on");
+  });
+});

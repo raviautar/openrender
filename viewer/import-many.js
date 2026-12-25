@@ -50,6 +50,9 @@ export function backSaid(r, none = "nothing in it changed") {
     : [r.already ? "it came back before, and what it has waits there already" : r.suggestions ? `${many_(r.suggestions, "tracked change")} as suggestions` : r.decided ? "its changes were accepted or rejected there before" : "", r.comments ? many_(r.comments, "new comment") : ""];
   return what.filter(Boolean).join(", ") || none;
 }
+// A render of its own for it all the same: a sheet's takes back what it put beside that sheet; a doc's suggestions and a
+// deck's changed words stay there as well, to take or leave.
+export const asNewLabel = (r) => (r.type === "sheet" ? "Open as a new one instead" : "Open as a new one too");
 // A sheet's own file made a new one instead: what it had just put on that sheet (the changes waiting, its comments) goes
 // again. (What was there from an earlier time stays.)
 export async function notOnto(r) {
@@ -209,7 +212,7 @@ export async function importMany({ files }, { folder = null, done = () => {}, as
   // there, or it can be a render of its own instead (viewer/design-files.js importFile says it the same)
   if ((one?.back || one?.backTo) && one.url) {
     done();
-    line(`${files[0].file.name} came back onto “${one.title}”: ${backSaid(one)}`, { ms: 15000, action: { label: "Open", onClick: () => { location.href = one.url; } }, also: { label: "Open as a new one instead", onClick: () => importMany({ files: [files[0]] }, { folder, done, asNew: true, instead: one }) } });
+    line(`${files[0].file.name} came back onto “${one.title}”: ${backSaid(one)}`, { ms: 15000, action: { label: "Open", onClick: () => { location.href = one.url; } }, also: { label: asNewLabel(one), onClick: () => importMany({ files: [files[0]] }, { folder, done, asNew: true, instead: one }) } });
     return;
   }
   if (one && !one.skipped?.length && one.url) {
