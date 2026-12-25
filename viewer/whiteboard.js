@@ -12,7 +12,7 @@ import { applyBoardOps, ordered, pageOfItem, randomId, duplicatePageOps, wordsOf
 import { createBoardSync } from "./wb-sync.js";
 import { bindSaveQueue, saveNotice } from "./save-queue.js";
 import { initPageList } from "./page-list.js";
-import { boxOf, route as routeOf, union, spreadSides, layConnectors } from "./board-geom.js";
+import { boxOf, route as routeOf, union, spreadSides, layConnectors, labelSize } from "./board-geom.js";
 import { drawItem, drawConnector, fillOf } from "./wb-draw.js";
 import { initBoardEdit } from "./wb-edit.js";
 import { composing } from "./wb-refs.js";
@@ -327,19 +327,21 @@ function render() {
     const key = JSON.stringify([it, ends, near]);
     let r = S.alone.get(id);
     if (r?.key !== key) { r = { key, pts: routeOf(it, boxFor, near) }; S.alone.set(id, r); fresh = true; }
-    lines.push({ id, it, pts: r.pts });
+    const size = it.label ? labelSize(it, (k) => b.items[k]) : 0;
+    if (r.size !== size) { r.size = size; fresh = true; }
+    lines.push({ id, it, pts: r.pts, size });
   }
   // Two that would lie on each other go side by side, and each label has its own line to itself.
   if (fresh) for (const [id, pts] of layConnectors(lines, obstacles)) S.routes.set(id, pts);
-  const drawn = new Map(lines.map((l) => [l.id, l.it]));
+  const drawn = new Map(lines.map((l) => [l.id, l.it])), sizes = new Map(lines.map((l) => [l.id, l.size]));
   ids.forEach((id, i) => {
     const it = drawn.get(id);
     if (!it) return;
     const pts = S.routes.get(id);
-    const key = JSON.stringify([it, pts, pts?.label]);
+    const key = JSON.stringify([it, pts, pts?.label, sizes.get(id)]);
     let d = S.els.get(id);
     if (!d || d.key !== key) {
-      const el = drawConnector(id, it, pts);
+      const el = drawConnector(id, it, pts, sizes.get(id));
       if (d) d.el.replaceWith(el); else world.append(el);
       d = { el, key };
       S.els.set(id, d);

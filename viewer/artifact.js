@@ -173,7 +173,7 @@ async function start() {
   if (BARE) { document.body.classList.add("picture"); document.documentElement.dataset.theme = "light"; } else countView(id);
   try { const c = JSON.parse(sessionStorage.getItem("oa-copied") || "null"); if (c?.id === id) { sessionStorage.removeItem("oa-copied"); toast(c.says, { ms: c.ms || 6000 }); } } catch {}
   if (!BARE) { together = initRelated(A, { home: () => !HOSTED, changed: renderUsed }); A.related = () => together.items(); A.relatedCount = () => together.count(); }
-  if (!BARE) { tabs = initTabs(A); making = initMaking(A); }
+  if (!BARE) { tabs = initTabs(A); making = initMaking(A, () => design); }
   if (A.type !== "design-system" && A.type !== "code" && A.type !== "motion") initToolbarToggle(A.type);
   threads = createThreads(id);
   if (!BARE) events = onEvents(onEvent, (says) => {

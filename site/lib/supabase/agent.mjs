@@ -137,7 +137,7 @@ export function createMcp({ host, repoRoot, siteUrl }) {
         return raw ? r.body : JSON.parse(r.body.toString("utf8") || "null");
       },
     };
-    const tools = makeTools({ client, link: (p) => siteUrl + p, agent: () => agentName || ctx.agent?.name || "Agent", platform: "hosted", opener: () => {} });
+    const tools = makeTools({ client, link: (p) => siteUrl + p, agent: () => agentName || ctx.agent?.name || "Agent", platform: "hosted", opener: () => {}, person: () => ctx.user?.id || "nobody" });
     return { tools, ToolError };
   }
 

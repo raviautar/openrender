@@ -10,7 +10,7 @@ import { errorBox, copyErrors, fixText } from "./broken.js";
 import { serverInfo, save as saveOut, fileName as nameSent } from "./share.js";
 import { handoffItem, detailsItems, sizeText } from "./details.js";
 import { openShortcuts, K, pressed } from "./keys.js";
-import { KINDS, editorLanguage, extOf } from "./code-kinds.js";
+import { KINDS, STARTER, editorLanguage, extOf } from "./code-kinds.js";
 import { LANGUAGES, languageOf } from "./code-langs.js";
 import { renderOf, followRender } from "./tabs.js";
 import { keptCount, many, runtimeInfo } from "./render-call.js";
@@ -1141,6 +1141,8 @@ export async function startCode(A, ctx = {}) {
     onChange, onOther, onRuntime: (evt) => S.frame?.rt?.onEvent?.(evt), refresh, moreMenu, exportItems, commentHost: () => host, find,
     closePanels() {}, refocus() {},
     view: () => S.view,
+    // Never written yet: what a new one starts with (viewer/tabs.js initMaking).
+    blank: () => S.c?.text === STARTER[kind()] && !S.dirty && (S.view === "preview" || plain()),
     // The words picked, for his agent (tell-selected.js)
     selectedWords() { const p = picked(); return p ? [`the words ${wordsPicked(p.words)} on ${p.last > p.line ? `lines ${p.line} to ${p.last}` : `line ${p.line}`}`] : []; },
     flush, unsaved: () => S.dirty || !!S.saving || !!S.conflict,       // agent-live.js waits for them before it undoes anything

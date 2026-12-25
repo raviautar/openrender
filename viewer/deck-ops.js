@@ -170,6 +170,12 @@ function setFields(d, s, op) {
     else if (!anyLayout(d, op.layout)) throw new Error(`no layout ${JSON.stringify(op.layout)}; the layouts are ${layoutsSaid(d)}`);
     else { const g = anyLayout(d, op.layout); s.layout = g.layout.id; if (g.own) s.pptxLayout = g.own.part; else delete s.pptxLayout; }
   }
+  // the layout of the deck's PowerPoint file it goes out on (deck.json pptxLayouts), by its part: Undo, Duplicate, paste
+  if ("pptxLayout" in op) {
+    if (op.pptxLayout == null) delete s.pptxLayout;
+    else if (!(Array.isArray(d.pptxLayouts) ? d.pptxLayouts : []).some((l) => l && l.part === op.pptxLayout)) throw new Error(`no layout ${JSON.stringify(op.pptxLayout)} in the deck's PowerPoint file`);
+    else s.pptxLayout = op.pptxLayout;
+  }
 }
 
 // A slide's speaker-notes asides (one with no class, or with the class notes, as in reveal.js; the board shim never shows
@@ -276,6 +282,7 @@ function applyOne(d, op, ctx, undo) {
       if (layout) s.layout = layout.id;
       else if (op.html == null) s.layout = "blank";
       if (got?.own) s.pptxLayout = got.own.part;
+      if ("pptxLayout" in op) setFields(d, s, { pptxLayout: op.pptxLayout });
       d.slides.splice(at, 0, s);
       write.set(file, html);
       gone.delete(file);
@@ -293,25 +300,32 @@ function applyOne(d, op, ctx, undo) {
       write.set(s.file, html);
       // A whole slide written with another layout's body is that layout now; an undo says which it had.
       const layout = "had" in op ? layoutOf(op.had)?.id : LAYOUT_IDS.find((l) => new RegExp(`<body[^>]*\\blayout-${l}(?![\\w-])`, "i").test(html));
-      const had = s.layout ?? null;
+      const had = s.layout ?? null, hadFile = s.pptxLayout ?? null;
       if (layout) s.layout = layout; else if ("had" in op) delete s.layout;
-      return { id: s.id, file: s.file, ...(undo && was != null ? { undo: [{ op: "slide.html", slide: s.id, html: was, base: textHash(html), had }] } : {}) };
+      // (another layout here: no longer the file's layout it had; an undo says which it had)
+      if ("had" in op && "pptxLayout" in op) setFields(d, s, { pptxLayout: op.pptxLayout });
+      else if ((s.layout ?? null) !== had) delete s.pptxLayout;
+      return { id: s.id, file: s.file, ...(undo && was != null ? { undo: [{ op: "slide.html", slide: s.id, html: was, base: textHash(html), had, pptxLayout: hadFile }] } : {}) };
     }
     case "slide.layout": {
-      const s = slideOf(d, op.slide), g = anyLayout(d, op.layout), l = g?.layout || null, was = s.layout, html = text(s.file);
+      const s = slideOf(d, op.slide), g = anyLayout(d, op.layout), l = g?.layout || null, was = s.layout, html = text(s.file), wasFile = s.pptxLayout ?? null;
       if (!l) throw new Error(`no layout ${JSON.stringify(op.layout)}; the layouts are ${layoutsSaid(d)}`);
+      // the file's layout it goes out on: the one named, none for one of ours (an undo says which it had)
+      const onFile = () => setFields(d, s, { pptxLayout: "pptxLayout" in op ? op.pptxLayout : g.own ? g.own.part : null });
       // A slide with words in it: they go to their places in the new layout, nothing lost (relayout); Undo puts the
       // file back as it was.
       if (html != null && !(was && untouched(html, was, decorOf(d, was)))) {
         if (op.fresh) throw new Error("the slide is not empty any more");
         const now = relayout(html, l.id, { decor: decorOf(d, l.id), was: was ? decorOf(d, was) : null });
         s.layout = l.id;
+        onFile();
         write.set(s.file, now);
-        return { id: s.id, file: s.file, ...(undo ? { undo: [{ op: "slide.html", slide: s.id, html, base: textHash(now), had: was ?? null }] } : {}) };
+        return { id: s.id, file: s.file, ...(undo ? { undo: [{ op: "slide.html", slide: s.id, html, base: textHash(now), had: was ?? null, pptxLayout: wasFile }] } : {}) };
       }
       s.layout = l.id;
-      write.set(s.file, layoutHtml(l.id, null, decorOf(d, l.id)));
-      return { id: s.id, file: s.file, ...(undo && was !== l.id ? { undo: [{ op: "slide.layout", slide: s.id, layout: was, fresh: true }] } : {}) };
+      onFile();
+      write.set(s.file, layoutHtml(l.id, null, typeof g.own?.decor === "string" ? g.own.decor : decorOf(d, l.id)));
+      return { id: s.id, file: s.file, ...(undo && (was !== l.id || wasFile !== (s.pptxLayout ?? null)) ? { undo: [{ op: "slide.layout", slide: s.id, layout: was, fresh: true, pptxLayout: wasFile }] } : {}) };
     }
     case "slide.remove": {
       const i = slideIndex(d, op.slide);

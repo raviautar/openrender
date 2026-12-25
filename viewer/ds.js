@@ -1680,6 +1680,8 @@ export async function startDs(A, ctx = {}) {
   });
 
   return {
+    // Nothing of its own yet: no colour, no type, no brand book, no component.
+    blank: () => !!S.sys && !S.model.colors.length && !S.model.type.groups.some((g) => g.styles.length) && !authorPart(S.files.get("README.md")?.text || "").trim() && !S.sys.components?.length,
     onChange, refresh, refreshIfChanged, moreMenu, exportItems, findIn, onVersions: () => loadHistory(),
     closePanels() { closePanel(); },
     renamed: () => {},
