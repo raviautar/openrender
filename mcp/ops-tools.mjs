@@ -43,7 +43,7 @@ const DESIGN = {
   "board.update": ["{file, set: {x, y, w, h, title, page, interactive, radius, group, locked}}", ["file", "set"]],
   "board.html": ["{file, html, base?}", ["file", "html"], ["base"]],
   "board.remove": ["{file, base?}", ["file"], ["base"]],
-  "board.same": ["{file: the board it is on, find: a selector such as header, nav.tabs or button.primary, text?: its words when find gives more than one; html: one element, in its place on every board where it stands (each keeps its own words where they differ; keep: false puts html as it is) or set: {style, attrs}; put?: true also puts html on boards without it, where it stands; page? or boards?: only those}", ["file"], ["find", "text", "path", "html", "set", "put", "boards", "page", "keep"]],
+  "board.same": ["{file: the board it is on, find: a selector such as header, nav.tabs or button.primary, text?: its words when find gives more than one; html: one element, in its place on every board where it stands (each keeps its own words where they differ; keep: false: its words as given, each board's own links still its own) or set: {style, attrs}; put?: true also puts html on boards without it, where it stands; page? or boards?: only those}", ["file"], ["find", "text", "path", "html", "set", "put", "boards", "page", "keep"]],
   "note.add": ["{note: {kind: sticky, title, arrow, line, rect, oval, pen or image; x, y; and by kind text, w, h, fill, color, size, maxW (where a title wraps), x2, y2, from, to (\"b:<board>\" or \"n:<note id>\"), d, src (assets/<name>), bold, italic}}", ["note"], ["id"]],
   "note.update": ["{id, set: {x, y, text, w, h, fill, color, size... as in note.add, group, locked}}", ["id", "set"]],
   "note.remove": ["{id}", ["id"]],

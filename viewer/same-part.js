@@ -143,7 +143,8 @@ function openTag(n, attrs) { return `<${n.tag}${attrs.map(([k, v]) => (v == null
 // was picked on (a screen's own title), that board's words stay, with its link and which tab is its current one.
 // was: the picked element's html before; or, when that is gone (changed by hand already), the list of the element on
 // all the boards it goes to: words most of them have are shared, and take the new ones.
-export function keepOwn(newHtml, mineHtml, was) {
+// words: false keeps none of its words (word for word the same everywhere), only its links and current tab.
+export function keepOwn(newHtml, mineHtml, was, { words = true } = {}) {
   const nw = parse(newHtml), top = kids(nw);
   if (top.length !== 1) return newHtml;
   const mine = kids(parse(mineHtml))[0];
@@ -159,7 +160,7 @@ export function keepOwn(newHtml, mineHtml, was) {
     const m = toMine.get(n);
     if (!m) continue;
     const shared = isShared(n, textOf(m, mineHtml));
-    if (!shared) cuts.push([n.openEnd, n.innerEnd ?? n.end, mineHtml.slice(m.openEnd, m.innerEnd ?? m.end)]);
+    if (words && !shared) cuts.push([n.openEnd, n.innerEnd ?? n.end, mineHtml.slice(m.openEnd, m.innerEnd ?? m.end)]);
     // which one is current, and where it leads, are this board's own
     const attrs = n.attrs.map((a) => [a.name, a.value]);
     for (const k of CARRY) {
@@ -184,7 +185,8 @@ export function sameEdits(s, path, how) {
   const n = nodeAt(parse(s), path);
   if (!n) throw new ChangeError("that element isn't there any more");
   if (how.set) return [{ path, tag: n.tag, ...how.set }];
-  const mine = s.slice(n.start, n.end), html = how.keep === false ? how.html : keepOwn(how.html, mine, how.was);
+  // keep: false: the words as given on every board, each board's own links and current tab still its own
+  const mine = s.slice(n.start, n.end), html = keepOwn(how.html, mine, how.was, { words: how.keep !== false });
   return html.trim() === mine.trim() ? [] : [{ op: "replace", path, html }];
 }
 

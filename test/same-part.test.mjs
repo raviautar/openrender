@@ -35,7 +35,7 @@ test("a new header goes on with each board's own title, and what was the same on
   const sp = findSame(swim, describe(home, p)).path;
   const out = applyEdits(swim, sameEdits(swim, sp, { html, was })).text;
   assert.match(out, /<header class="bar dark"><span class="logo">Tide<\/span><h1 class="bar-title">Swim times<\/h1><button class="icon">\?<\/button><\/header>/);
-  // keep: false puts it as given
+  // keep: false puts its words as given
   assert.match(applyEdits(swim, sameEdits(swim, sp, { html, was, keep: false })).text, /bar-title">Home</);
   // everything else on the board as it was
   assert.equal(out.replace(/<header[\s\S]*?<\/header>/, ""), swim.replace(/<header[\s\S]*?<\/header>/, ""));
@@ -49,6 +49,9 @@ test("a tab bar keeps which tab is current on each board, and where each tab lea
   assert.match(out, /href="Swim\.dc\.html" class="tab active">Swim</);
   assert.match(out, /href="Home\.dc\.html" class="tab">Home</);
   assert.match(out, />You</);
+  // word for word the same (keep: false): still each board's own current tab and links
+  const same = outerOf(applyEdits(swim, sameEdits(swim, sp, { html, was, keep: false })).text, sp);
+  assert.match(same, /href="Swim\.dc\.html" class="tab active">Swim</);
 });
 
 test("a button: the one like it, not any button; a style change in place", () => {
