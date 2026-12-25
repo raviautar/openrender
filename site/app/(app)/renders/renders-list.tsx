@@ -367,6 +367,32 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     return () => removeEventListener("keydown", key);
   }, []);
 
+  // Along the list with the keys, as on the laptop's home: arrows to the next card (in a grid, up and down a row), Home
+  // and End to the first and last. Not while renaming or in a menu.
+  function moveAlong(e: React.KeyboardEvent<HTMLUListElement>) {
+    if (e.altKey || e.metaKey || e.ctrlKey || !/^(Arrow(Up|Down|Left|Right)|Home|End)$/.test(e.key)) return;
+    const at = (e.target as HTMLElement).closest?.(".app-open") as HTMLElement | null;
+    if (!at || renaming) return;
+    const links = [...e.currentTarget.querySelectorAll<HTMLElement>(":scope > .app-row > .app-open")], i = links.indexOf(at);
+    if (i < 0) return;
+    const box = (x: HTMLElement) => x.getBoundingClientRect(), here = box(at);
+    const grid = links.length > 1 && Math.abs(box(links[0]).top - box(links[1]).top) < 4;
+    let to: HTMLElement | undefined;
+    if (e.key === "Home") to = links[0];
+    else if (e.key === "End") to = links.at(-1);
+    else if (!grid || e.key === "ArrowLeft" || e.key === "ArrowRight") to = links[i + (/Down|Right/.test(e.key) ? 1 : -1)];
+    else {
+      // the card above or below: the nearest one in the next row, by how far its middle is from this one's
+      const down = e.key === "ArrowDown", row = links.filter((x) => (down ? box(x).top > here.top + 4 : box(x).top < here.top - 4));
+      const near = down ? Math.min(...row.map((x) => box(x).top)) : Math.max(...row.map((x) => box(x).top));
+      to = row.filter((x) => Math.abs(box(x).top - near) < 4).sort((a, b) => Math.abs(box(a).left - here.left) - Math.abs(box(b).left - here.left))[0];
+    }
+    if (!to) return;
+    e.preventDefault();
+    to.focus();
+    to.scrollIntoView({ block: "nearest" });
+  }
+
   // Back to a card's ··· button, once what its menu started is done.
   const backTo = (id: string) => requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-menu="${CSS.escape(id)}"]`)?.focus({ preventScroll: true }));
 
@@ -554,7 +580,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
           {items.length > 0 && <button type="button" className="app-chip" onClick={on ? clearFilters : () => setQ("")}>{on ? "Clear filters" : "Clear search"}</button>}
         </div>
       ) : (
-        <ul className={`app-list app-renders ${choice.view === "list" ? "app-rows" : "app-cards"}${choice.view === "grid" ? " app-grid" : ""}${picks.size ? " app-picking" : ""}`}>
+        <ul className={`app-list app-renders ${choice.view === "list" ? "app-rows" : "app-cards"}${choice.view === "grid" ? " app-grid" : ""}${picks.size ? " app-picking" : ""}`} onKeyDown={moveAlong}>
           {shown.map((r, i) => {
             const prev = CardPreview({ type: r.type, card: r.card ?? null });
             const hit = found.hits.get(r.id);
