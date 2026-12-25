@@ -120,6 +120,53 @@ test("a file made to hold the server up costs no more than its size", async () =
   assert.match(r.left.at(-1).why, /more than 6 typefaces/);
 });
 
+test("a font made to hold the server up is given up on after a set amount of work, and other work goes on between two texts", async () => {
+  const u16 = (...v) => Buffer.concat(v.map((x) => { const b = Buffer.alloc(2); b.writeUInt16BE(x & 0xffff); return b; })), u32 = (...v) => Buffer.concat(v.map((x) => { const b = Buffer.alloc(4); b.writeUInt32BE(x >>> 0); return b; }));
+  const times = (n, fn) => Buffer.concat(Array.from({ length: n }, (_, i) => fn(i)));
+  // each letter is 65 letters, six deep, and the last ones have nothing in them: 65^6 of them
+  const parts = (to) => Buffer.concat([u16(-1, 0, 0, 9, 9), times(65, (i) => u16(i < 64 ? 0x23 : 0x03, to, 0, 0))]), nest = [Buffer.alloc(0), ...[2, 3, 4, 5, 6, 7].map(parts), Buffer.alloc(0), Buffer.alloc(0)];
+  let at = 0; const loca = [0]; for (const g of nest) loca.push(at += g.length);
+  // pairs: 60 lookups of 400 tables each, and the most tables that are read at all; each table names every letter
+  const gpos = (lookups, subs) => {
+    const list = 44, one = 6 + subs * 2, table = lookups * one + 2 + lookups * 2, pair = Buffer.concat([u16(1, 18, 4, 0, 4000), u16(0, 0, 0, 0), u16(2, 4000), times(4000, (i) => u16(i, i, 0))]);
+    return Buffer.concat([u16(1, 0, 10, 30, list + lookups * 2), u16(1), Buffer.from("latn"), u16(8), u16(4, 0), u16(0, 0xffff, 1, 0), u16(1), Buffer.from("kern"), u16(8), u16(0, lookups), times(lookups, (i) => u16(i)), u16(lookups), times(lookups, (i) => u16(2 + lookups * 2 + i * one)),
+      times(lookups, (i) => Buffer.concat([u16(2, 0, subs), times(subs, () => u16(table - (2 + lookups * 2 + i * one)))])), pair]);
+  };
+  // the same table of 32,767 stretches named forty times, none with the letter in it
+  const seg = 32767, cmap = Buffer.concat([u16(0, 40), times(40, () => Buffer.concat([u16(3, 1), u32(324)])), u16(4, 0, 0, seg * 2, 0, 0, 0), times(seg, () => u16(1)), u16(0), times(seg * 3, () => u16(1))]);
+  const words = `<text font-family="House" font-size="100">AVoffé</text>`.repeat(60), said = {};
+  for (const [name, swap] of Object.entries({ nested: { glyf: Buffer.concat(nest), loca: u32(...loca) }, manyPairs: { GPOS: gpos(60, 60) }, somePairs: { GPOS: gpos(2, 400) }, letters: { cmap } })) {
+    const buf = tinyFont({ kern: !swap.GPOS, swap });
+    assert.ok(buf.length < 2 << 20);
+    let last = performance.now(), most = 0;
+    const beat = setInterval(() => { most = Math.max(most, performance.now() - last); last = performance.now(); }, 5), t0 = performance.now(), job = {};
+    let r;
+    for (let i = 0; i < 20; i++) r = await drawWords(svg(words), { own: async () => ({ buf }), load: async () => { throw new Error("no"); }, job });
+    clearInterval(beat);
+    said[name] = r.left[0]?.why || "drawn";
+    assert.ok(performance.now() - t0 < 5000 && most < 1500, `${name}: ${Math.round(performance.now() - t0)} ms, ${Math.round(most)} ms at a stretch`);
+  }
+  assert.match(said.nested, /too much work/);
+  // a kit's font is held to what one from Google is, and what comes too late isn't read
+  const s = svg(`<text font-family="House">A</text>`), big = Buffer.concat([tinyFont(), Buffer.alloc(2 << 20)]);
+  assert.match((await drawWords(s, { own: async () => ({ buf: big }) })).left[0].why, /larger than 2 MB/);
+  let asked = 0;
+  assert.match((await drawWords(s, { until: Date.now() - 1, own: async () => { asked++; return { buf: tinyFont() }; } })).left[0].why, /took too long/);
+  assert.equal(asked, 0);
+});
+
+test("a family several people want at once is fetched once, and one that can't be drawn from isn't fetched again at once", async () => {
+  const s = svg(`<text font-family="Fast One">A</text>`), load = google(tinyFont(), { has: ["Fast One"] });
+  const got = await Promise.all(["ada", "bo", "cy", "di"].map((who) => drawWords(s, { who, load })));
+  assert.ok(got.every((r) => r.drawn.length === 1));
+  assert.equal(load.asked.filter((u) => u.includes("gstatic")).length, 1);
+  const bad = google(Buffer.from("OTTO and nothing that is read here"), { has: ["Post One"] }), p = svg(`<text font-family="Post One">A</text>`);
+  const why = async () => (await drawWords(p, { load: bad })).left[0].why, one = await why(), n = bad.asked.length;
+  assert.match(one, /PostScript outlines/);
+  assert.equal(await why(), one);
+  assert.equal(bad.asked.length, n);
+});
+
 test("one font at a time for one person, others not held up by it", async () => {
   let now = 0, most = 0; const free = [];
   const slow = async (url) => { if (url.includes("gstatic")) return tinyFont(); now++; most = Math.max(most, now); await new Promise((r) => free.push(r)); now--; return google(tinyFont(), { has: ["Fa", "Fb", "Fc"] })(url); };

@@ -4,7 +4,8 @@ import zlib from "node:zlib";
 
 // A font of five letters, made here: A (a triangle), V, o (a round one, no point of it on the line but by halves),
 // é (o and an accent put together) and f; A and V stand 200 closer, and f with a second f is one glyph of its own.
-export function tinyFont({ em = 1000, kern = true } = {}) {
+// swap: tables to put in place of its own, by name.
+export function tinyFont({ em = 1000, kern = true, swap = {} } = {}) {
   const u16 = (...v) => Buffer.concat(v.map((x) => { const b = Buffer.alloc(2); b.writeUInt16BE(x & 0xffff); return b; }));
   const u32 = (...v) => Buffer.concat(v.map((x) => { const b = Buffer.alloc(4); b.writeUInt32BE(x >>> 0); return b; }));
   const simple = (contours) => {
@@ -44,7 +45,7 @@ export function tinyFont({ em = 1000, kern = true } = {}) {
     hhea: Buffer.concat([u32(0x10000), u16(800, -200, 0), Buffer.alloc(24), u16(glyphs.length)]),
     hmtx: u16(...wide.flatMap((w) => [w, 0])),
     ...(kern ? { kern: Buffer.concat([u16(0, 1, 0, 20, 1, 1, 6, 0, 0), u16(1, 2, -200)]) } : {}),
-    loca: u32(...loca), maxp: Buffer.concat([u32(0x10000), u16(glyphs.length)]),
+    loca: u32(...loca), maxp: Buffer.concat([u32(0x10000), u16(glyphs.length)]), ...swap,
   };
   const names = Object.keys(tables).sort(), dir = [], parts = [];
   let p = 12 + names.length * 16;
