@@ -70,6 +70,7 @@
 - An agent whose connection breaks in the middle of a call can send the same call again: what it did is there once, and the answer says it was done already.
 - A page whose connection died without a word (another network, a hotel's router) hears again within seconds of what somebody else changed; it could take minutes.
 - A dashboard that reads from web addresses loads them side by side, three at a time, and typing or arranging in it no longer waits for a slow one. They came one after the other: five slow addresses took five times as long.
+- New design, New doc and the others on Your renders keep the page when the line is down, and say so. They led to the browser's own error page.
 
 ### Docs
 

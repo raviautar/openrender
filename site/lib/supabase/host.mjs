@@ -1539,8 +1539,10 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // designSystem: the one a design or a deck starts on, null for none; left out, the person's default.
   // madeIn: the agent conversation it is made in (x-openrender-made-in, for its Related list), when an agent makes it.
   // about: what it will show, in a line, by that agent: its page says it until something is there.
-  async function create(supabase, user, { kind, title, about, designSystem, timeZone, madeIn = null, agent = null, from = null } = {}) {
+  async function create(supabase, user, { kind, title, about, designSystem, timeZone, madeIn = null, agent = null, from = null, mid = null } = {}) {
     const p = await personOf(user);
+    const there = loadMade(supabase, user, p, mid);      // asked for again as no answer came: the one made then
+    there.catch(() => {});
     if (designSystem === undefined && (kind === "design" || kind === "slides")) {
       designSystem = await defaults.get(supabase, user).then((d) => d.designSystem?.id ?? null, (e) => { console.error("renders: default", e.message); return null; });
     }
@@ -1549,7 +1551,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     // person's, or is gone, makes it without.
     if (typeof from !== "string" || !ID_RE.test(from)) from = null;
     else await loadAlso(supabase, user, p, from).catch(() => { from = null; });
-    const r = await runApp(p.app, "POST", "/api/artifacts", { "content-type": "application/json", host: "localhost", ...(typeof madeIn === "string" ? { "x-openrender-made-in": madeIn } : {}), ...(typeof agent === "string" ? { "x-openrender-agent": agent } : {}) }, Buffer.from(JSON.stringify({ type: kind, ...(title ? { title } : {}), ...(typeof about === "string" ? { about } : {}), ...(designSystem === undefined ? {} : { designSystem }), ...(typeof timeZone === "string" && timeZone ? { timeZone } : {}), ...(from ? { from } : {}) })));
+    await there;
+    const r = await runApp(p.app, "POST", "/api/artifacts", { "content-type": "application/json", host: "localhost", ...(typeof madeIn === "string" ? { "x-openrender-made-in": madeIn } : {}), ...(typeof agent === "string" ? { "x-openrender-agent": agent } : {}) }, Buffer.from(JSON.stringify({ type: kind, ...(title ? { title } : {}), ...(typeof about === "string" ? { about } : {}), ...(designSystem === undefined ? {} : { designSystem }), ...(typeof timeZone === "string" && timeZone ? { timeZone } : {}), ...(from ? { from } : {}), ...(typeof mid === "string" ? { mid } : {}) })));
     if (r.status !== 201) throw new HostError(r.status, JSON.parse(r.body.toString() || "{}").error || "Couldn't make it just now. Try again.");
     await adoptNew(supabase, user, p, r);
     return JSON.parse(r.body.toString());
@@ -2296,7 +2299,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         if (method === "POST") {
           let b = {};
           try { b = JSON.parse(body?.toString() || "{}"); } catch {}
-          return jsonOut(201, await create(supabase, user, { kind: b.type, title: b.title, about: b.about, designSystem: b.designSystem, timeZone: b.timeZone, madeIn: h["x-openrender-made-in"], agent: h["x-openrender-agent"], from: b.from }));
+          return jsonOut(201, await create(supabase, user, { kind: b.type, title: b.title, about: b.about, designSystem: b.designSystem, timeZone: b.timeZone, madeIn: h["x-openrender-made-in"], agent: h["x-openrender-agent"], from: b.from, mid: b.mid }));
         }
         return jsonOut(405, { error: "use GET or POST" });
       }
