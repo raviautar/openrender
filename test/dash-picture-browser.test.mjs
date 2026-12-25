@@ -31,6 +31,7 @@ test("a dashboard as a picture: whole, one chart, and the same for an agent", { 
     // one chart, from a right click on it
     await J.clickAt(await onPage(chart), { button: "right" });
     const part = await J.download(() => J.click(row("Download picture"), "Download picture"), "the chart alone", 60000);
+    assert.notEqual(part.name, whole.name, "called after the chart, not the page");
     const [w, h] = size(part.bytes);
     assert.ok(w < W * 0.7 && h < H * 0.5 && h > 250, `${w} × ${h} of ${W} × ${H}`);
     assert.ok(await dots(J, part.bytes, blue) > 20000, "its columns, and");
@@ -53,5 +54,17 @@ test("on a phone: Picture in the ··· menu", { skip, timeout: 90000 }, async (
     await J.click(`document.querySelector("#more-btn")`, "the ··· menu"); await J.click(row("Export"), "Export");
     const whole = await J.download(() => J.click(row("Picture (PNG)"), "Picture (PNG)"), "the page as a phone shows it", 60000);
     assert.equal(size(whole.bytes)[0], 780);
+
+    // one chart: a tap on it, More on its small bar, which fits the screen
+    const chart = `document.querySelector("[data-draw] svg")`;
+    const onPage = async (js) => { const f = await J.run(`(() => { const r = document.querySelector(".dx-frame").getBoundingClientRect(); return [r.left, r.top]; })()`), x = await J.frameSpot(js); assert.ok(x, js); return [f[0] + x[0], f[1] + x[1]]; };
+    await J.clickAt(await onPage(chart));
+    const more = `document.querySelector('.oa-bar:not([hidden]) [data-a="menu"]')`;
+    await J.server(() => J.frameSpot(more), (x) => !!x, "the chart's bar has More");
+    assert.ok(await J.frameSpot(`(() => { const r = document.querySelector(".oa-bar").getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.height < 48 ? document.querySelector(".oa-bar") : null; })()`), "the bar is one line, inside the screen");
+    await J.shot("dash-phone-bar");
+    await J.clickAt(await onPage(more));
+    const part = await J.download(() => J.click(row("Download picture"), "Download picture"), "the chart alone", 60000);
+    assert.ok(size(part.bytes)[1] < size(whole.bytes)[1] && part.name !== whole.name, `${part.name} ${size(part.bytes)}`);
   }, { width: 390, height: 844 });
 });

@@ -16,6 +16,9 @@ test("the typed numbers behind a result, nearest first, six at most; a day is no
   const of = (a) => { const x = at(a); return inputsOf({ engine, model }, x.sid, x.r, x.c, refsIn).map(name); };
   assert.deepEqual(of("B7"), ["B6", "B2", "C2", "B3", "C3", "B4"]);
   assert.deepEqual(of("D2"), ["B2", "C2"]);
+  // all of them, for the panel to name the ones it gives no slider yet
+  const all = (a) => { const x = at(a); return inputsOf({ engine, model }, x.sid, x.r, x.c, refsIn, 40).map(name); };
+  assert.deepEqual(all("B7"), ["B6", "B2", "C2", "B3", "C3", "B4", "C4"]);
   assert.ok(engine.show("s1", 7, 1).text.startsWith("2025-12"), "B8 shows a day");
   assert.ok(!of("B9").includes("B8"), "a day has no slider");
 });

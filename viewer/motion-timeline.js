@@ -67,11 +67,15 @@ export function createTimeline({ root, get, act }) {
       const a = placed(c, L), b = placed(c, L, "to");
       return a == null ? "" : block(`cap${picked("caption", c.id) ? " on" : ""}`, `data-caption="${esc(c.id)}" role="button" aria-label="${esc(`Caption: ${c.text}`)}"`, a, b, `<b>${esc(c.text)}</b>${grips(can)}`);
     }).join("")));
-    const heard = soundsOf(m, L);
+    // A sound that is there more than once (an effect, a voice cut in pieces) has one row, as long as nothing overlaps.
+    const heard = soundsOf(m, L), lanes = [];
     for (const s of m.sounds) {
-      const p = heard.find((h) => h.id === s.id), at = placed(s, L, "at") ?? 0, len = p ? (p.open && !p.loop && g.lasts(s.src) ? Math.min(p.length, g.lasts(s.src) - p.start) : p.length) : 0.5;
-      out.push(row("mt-sound", `${icon("sound", 14)}<span>${esc(s.name || "Sound")}</span>`, block(`snd${picked("sound", s.id) ? " on" : ""}${g.bad?.[s.src] ? " bad" : ""}`, `data-sound="${esc(s.id)}" data-length="${len}" role="button" aria-label="${esc(`Sound: ${s.name || s.id}`)}"`, at, at + Math.max(0.05, len), `${wave(g.peaks(s.src, 400), p, len, g.lasts(s.src))}<b>${esc(g.bad?.[s.src] || s.name || "Sound")}</b>${grips(can)}`)));
+      const p = heard.find((h) => h.id === s.id), at = placed(s, L, "at") ?? 0, len = p ? (p.open && !p.loop && g.lasts(s.src) ? Math.min(p.length, g.lasts(s.src) - p.start) : p.length) : 0.5, end = at + Math.max(0.05, len);
+      const html = block(`snd${picked("sound", s.id) ? " on" : ""}${g.bad?.[s.src] ? " bad" : ""}`, `data-sound="${esc(s.id)}" data-length="${len}" role="button" aria-label="${esc(`Sound: ${s.name || s.id}`)}"`, at, end, `${wave(g.peaks(s.src, 400), p, len, g.lasts(s.src))}<b>${esc(g.bad?.[s.src] || s.name || "Sound")}</b>${grips(can)}`);
+      const lane = lanes.find((l) => l.name === s.name && l.src === s.src && l.spans.every(([a, b]) => at >= b - 0.01 || end <= a + 0.01));
+      if (lane) { lane.spans.push([at, end]); lane.html += html; } else lanes.push({ name: s.name, src: s.src, spans: [[at, end]], html });
     }
+    for (const l of lanes) out.push(row("mt-sound", `${icon("sound", 14)}<span>${esc(l.name || "Sound")}</span>`, l.html));
     // The rows are drawn anew: what had the focus has it again.
     const had = inner.contains(document.activeElement) && document.activeElement !== inner ? focusKey(document.activeElement) : null;
     inner.style.width = `${nameW() + x(L.total) + PAD}px`;

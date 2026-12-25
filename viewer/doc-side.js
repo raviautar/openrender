@@ -820,7 +820,7 @@ export function initDocSide(ctx) {
         <button type="button" class="icon-btn mc-reject" aria-label="${s.refused ? "Discard" : "Reject"}" data-tip="${s.refused ? "Discard" : "Reject"}">${icon("x", 15)}</button>
         <button type="button" class="icon-btn mc-more" aria-label="More" aria-haspopup="menu">${icon("more", 15)}</button></div>
       <div class="mc-what">${what}</div>
-      ${s.unsure || s.untracked ? `<div class="mc-note">${s.unsure ? `${esc(nowHere(s))}It came back from Word, and its words changed here since it went: look before you accept it. Accept all leaves it.` : "Changed in Word without tracking."}</div>` : ""}
+      ${s.unsure || s.untracked ? `<div class="mc-note">${s.unsure ? `${esc(nowHere(s))}${s.why ? `${esc(s.why)} Accept all leaves it.` : "It came back from Word, and its words changed here since it went: look before you accept it. Accept all leaves it."}` : "Changed in Word without tracking."}</div>` : ""}
       ${s.refused ? `<div class="mc-lost">Not saved: ${esc(s.refused)} <button type="button" class="dp-reopen mc-again">Try again</button></div>` : ""}
       ${(s.replies || []).map((m) => `<div class="mc-msg reply"><div class="mc-who">${who(m.author, m.at)}</div><div class="mc-text">${words(m.text)}</div></div>`).join("")}
       <div class="mc-reply"><textarea rows="1" placeholder="Reply" aria-label="Reply"></textarea><button type="button" class="c-send" aria-label="Send">${icon("send", 14)}</button></div>`;

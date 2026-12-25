@@ -48,6 +48,7 @@ test("picked, it is on the page's tab, in the lists, the manifest and a copy; nu
   const copy = (await send("POST", `${at}/duplicate`)).body;
   assert.equal(copy.icon, "🗺️");
   assert.equal((await send("GET", `${at}/related`)).body.made[0].icon, "🗺️");
+  assert.equal((await send("GET", `/api/artifacts/${copy.id}/related`)).body.from.icon, "🗺️", "and what it was made from, beside the copy");
   for (const bad of ["🗺️🗺️", "no such thing", "<img src=x>", 5, ["🚀"], {}]) {
     const r = await send("PATCH", at, { icon: bad });
     assert.equal(r.status, 400, JSON.stringify(bad));

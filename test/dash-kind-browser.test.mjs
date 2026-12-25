@@ -37,6 +37,17 @@ test("a dashboard's chart: Show as Line by hand, one Undo; right-click opens the
     await J.wait(800);
     await J.clickAt(await onPage(`document.querySelector('[data-draw="chart1"]')`), { button: "right" });
     await J.until(`!!(${menuRow("Show as")}) && !!(${menuRow("Comment")}) && !!(${menuRow("Ask agent")})`, "right-click opens Show as, Comment and Ask agent");
+    // The press was inside the dashboard's frame, whose keys the page around it never hears: Escape closes the menu all the
+    // same, and so does a press on the dashboard.
+    const menuGone = `!document.querySelector(".menu")`;
+    await J.key("Escape");
+    await J.until(menuGone, "Escape closes the menu");
+    await J.clickAt(await onPage(`document.querySelector('[data-draw="chart1"]')`), { button: "right" });
+    await J.until(`!!(${menuRow("Show as")})`, "right-click opens it again");
+    await J.clickAt(await onPage(`document.querySelector("h1")`));
+    await J.until(menuGone, "a click on the dashboard closes it");
+    await J.clickAt(await onPage(`document.querySelector('[data-draw="chart1"]')`), { button: "right" });
+    await J.until(`!!(${menuRow("Show as")})`, "and it opens a third time");
 
     // Full width, from the same menu: the chart's card across the whole row, one Undo
     const wide = async () => /<section\b[^>]*\bid="chart1"[^>]*grid-column:1\/-1/.test(await page());
