@@ -213,7 +213,7 @@ const ruled = () => book({ op: "cells.set", at: "A1", values: [["What", "How muc
 test("conditional formats go to Excel as its own, in a place a sheet takes them, and come back", () => {
   const { files, book: again } = back(ruled()), xml = files["xl/worksheets/sheet1.xml"].toString(), styles = files["xl/styles.xml"].toString();
   assert.deepEqual([...xml.matchAll(/<(mergeCells|conditionalFormatting|dataValidations|pageMargins)\b/g)].map((m) => m[1]), ["mergeCells", ...RULES.map(() => "conditionalFormatting"), "pageMargins"]);
-  assert.match(xml, /<conditionalFormatting sqref="B2:B4"><cfRule type="cellIs" dxfId="0" priority="8" stopIfTrue="1" operator="greaterThan"><formula>5<\/formula>/);
+  assert.match(xml, /<conditionalFormatting sqref="B2:B4"><cfRule type="cellIs" dxfId="0" priority="8" operator="greaterThan"><formula>5<\/formula>/);
   // an empty cell is under 3 to Excel's plain rule, and not to ours
   assert.match(xml, /sqref="B2:B9"><cfRule type="expression"[^>]*><formula>AND\(ISNUMBER\(B2\),B2&lt;3\)<\/formula>/);
   assert.match(xml, /operator="between"><formula>2<\/formula><formula>4<\/formula>/);
@@ -255,7 +255,7 @@ test("what another program wrote: a list from cells, rules ours can't say left o
   const same = { kind: "eq", value: "=$A$1", at: "B1", fill: "#ffc7ce", color: "#9c0006" };
   assert.deepEqual(m.sheets.s1.cf.map(({ range, rule }) => [range, rule]), [
     ["D1", same], ["B1:B3", same],
-    ["D1", { kind: "lt", value: 9, color: "#00ff00" }], ["B1:B3", { kind: "lt", value: 9, color: "#00ff00" }],
+    ["D1", { kind: "lt", value: 9, color: "#00ff00", b: true }], ["B1:B3", { kind: "lt", value: 9, color: "#00ff00", b: true }],
     ["D1", { kind: "gt", value: 1, fill: "#ffc7ce", color: "#9c0006" }], ["B1:B3", { kind: "gt", value: 1, fill: "#ffc7ce", color: "#9c0006" }],
   ]);
   assert.deepEqual(["C1", "C2", "E5"].map((a) => m.sheets.s1.cells[a].options.map((o) => o.label).join()), Array(3).fill("Yes,No,3"));
@@ -474,7 +474,10 @@ test("a sheet's picture comes in parts of whole rows and columns, and says what 
   const notes = first.notes.join("\n");
   assert.match(notes, /^Rows \d+ to 120 are below this picture: part 2 goes on there$/m);
   assert.match(notes, /^Columns [A-Z]+ to AD are to the right of this picture: (width \d+ takes them in, or )?part \d+ goes on there$/m);
-  assert.match(notes, /“Budget for the coffee bar.*” in A1 is cut off at the edge of the frozen columns: wrap it, or freeze rows only/);
+  assert.match(notes, /“Budget for the coffee bar.*” in A1 is cut off by the cell beside it/);
+  // the line of the frozen columns doesn't cut it
+  const alone = gridPart(gridOf(book({ op: "cells.set", at: "A1", values: [[long], ["a"]] }, { op: "freeze", rows: 1, cols: 1 }), "s1"), { ...opts, part: 1 });
+  assert.doesNotMatch(alone.notes.join("\n"), /cut off/);
   // all parts together are every cell, once
   const seen = new Set();
   for (let part = 1; part <= first.parts; part++) {
