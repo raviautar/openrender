@@ -3,8 +3,10 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { startServer } from "./helpers.mjs";
+import { hosted } from "./fake-supabase.mjs";
 import { makeTools, ToolError } from "../mcp/tools.mjs";
 
+process.env.OPENRENDER_FSYNC ??= "0";
 let S, T, id;
 const call = async (method, p, body, { raw = false, type } = {}) => {
   const res = await fetch(S.url + p, { method, headers: body == null ? {} : { "content-type": type || "application/json" }, body: body == null ? undefined : type ? body : JSON.stringify(body) });
@@ -105,4 +107,19 @@ test("an agent that reads a sheet of more than one tab is told how to walk the u
   assert.doesNotMatch(await T.call("get_sheet", { id, range: "A1:B2" }), /walk the user/);
   const small = (await call("POST", "/api/artifacts", { type: "sheet", title: "Small" })).id;
   assert.doesNotMatch(await T.call("get_sheet", { id: small }), /walk the user/);
+});
+
+test("on the hosted site: a server that never read the sheet holds a tour against it, and another's rows take its cells along", async (t) => {
+  const w = hosted(t), A = w.host(), ann = w.person("ann"), sid = await ann.make("sheet"), at = `/api/artifacts/${sid}`;
+  const put = async (list) => { const r = await ann.call("POST", `${at}/sheet/ops`, { ops: list }, A); assert.equal(r.status, 200, JSON.stringify(r.body)); };
+  await put([{ op: "cells.set", at: "A1", values: [["Item", "Euro"], ["Train", 80], ["Total", "=SUM(B2:B2)"]] }]);
+  const give = (change) => ann.call("POST", `${at}/comments`, { kind: "chat", text: "The tour", as: "agent", name: "Claude", tour: [{ title: "Costs", text: "What it costs.", cells: "A1:B3", change }] }, w.newHost());
+  const no = await give("B2:B3");
+  assert.equal(no.status, 400);
+  assert.match(JSON.stringify(no.body), /B3 in \S*!B2:B3 holds a formula/);
+  const yes = await give("B2");
+  assert.equal(yes.status, 201, JSON.stringify(yes.body));
+  await put([{ op: "rows.insert", at: 1, count: 1 }]);
+  const now = (await ann.call("GET", `${at}/comments`, null, w.newHost())).body.threads[0].messages[0].tour.steps[0];
+  assert.deepEqual([now.at.cell, now.at.to, now.change[0].cell], ["A2", "B4", "B3"]);
 });
