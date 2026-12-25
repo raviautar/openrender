@@ -182,7 +182,10 @@ function tokensOf(W, T, today, want) {
     const w = fold(W[i].t);
     // a day or a stretch of days; "may", "march" and a bare number only where a day can stand
     const days = daysAt(W, i, today, T.locale), prev = out.at(-1);
-    if ((h = seek(i, longest, (p) => { const col = colOf(p); return col && { col }; }))) { push({ k: "col", col: h.col }, h.n); continue; }
+    const col = seek(i, longest, (p) => { const col = colOf(p); return col && { col }; });
+    // "total of price", "total price" beside a column that is called Total: the first word says what to do with the other
+    if (col && want === "formula" && !out.length && (h = seek(i, 3, (p, n) => Object.hasOwn(AGG, p) && (/ of$/.test(p) || seek(i + n, longest, (q) => colOf(q) && {})) && { agg: AGG[p] })) && h.n >= col.n) { push({ k: "agg", agg: h.agg }, h.n); continue; }
+    if (col) { push({ k: "col", col: col.col }, col.n); continue; }
     if ((h = seek(i, 6, (p) => { const at = wordOf(p); return at.length && (p.length > 1 || at.length === 1) && !op.has(p) && !(FILL.has(p) && prev?.k !== "op") && { at }; }))) { push({ k: "word", at: h.at, text: h.at[0].v }, h.n); continue; }
     if (days && (!days.year || prev?.k !== "op" || !["gt", "lt", "gte", "lte"].includes(prev.op) || T.cols.every((x) => x.kind !== "number"))) { push({ k: "days", days }, days.n); continue; }
     if ((h = seek(i, longest, (p) => { const col = colBare(p); return col && { col }; }))) { push({ k: "col", col: h.col }, h.n); continue; }
