@@ -151,3 +151,17 @@ test("the number of a week, a month, a quarter or a day is never added up", asyn
   const q = await turned("Who|Days|Month|Sales week / Ann|3|40|100 / Bo|2|20|300");
   assert.deepEqual(q.tiles.map((t) => t.split(" Highest")[0]), ["Days, total 5", "Month, total 60", "Sales week, total 400"]);
 });
+
+// ---------- rates
+
+test("a rate every row works out from the same two columns is one sum over the other, also without a total row", async () => {
+  const p = await turned("Product|Revenue|Profit|Margin % / Desk|1000|100|=C2/B2 / Chair|400|40|=C3/B3 / Lamp|100|50|=C4/B4", { f: { "D2:D4": "0.0%" } });
+  assert.equal(p.tiles[2], "Margin %, overall 12.7% Highest: Lamp, 50%");
+  const q = await turned('Month|Orders|Revenue|Average order|Per click / Jan|10|1000|=C2/B2|=IF(B2=0,"",C2/B2) / Feb|100|2000|=C3/B3|=IF(B3>0,C3/B3,0) / Mar|1|500|=ROUND(C4/B4,2)|=IFERROR(C4/B4,"")');
+  assert.match(q.tiles[2], /^Average order, overall 31\.53 /);
+  assert.match(q.tiles[3], /^Per click, overall 31\.53 /);
+  // one row typed over, an average under it, or divided by what each row has of its own: as it was
+  assert.match((await turned("Product|Revenue|Profit|Margin % / Desk|1000|100|=C2/B2 / Chair|400|40|0.1 / Lamp|100|50|=C4/B4", { f: { "D2:D4": "0.0%" } })).tiles[2], /^Margin %, average 23\.3%/);
+  assert.match((await turned("Product|Revenue|Profit|Margin % / Desk|1000|100|=C2/B2 / Chair|400|40|=C3/B3 / Lamp|100|50|=C4/B4 / Total|=SUM(B2:B4)|=SUM(C2:C4)|=AVERAGE(D2:D4)", { f: { "D2:D5": "0.0%" } })).tiles[2], /^Margin %, average 23\.3%/);
+  assert.match((await turned("Product|Pieces|Pack size|Packs / Pen|100|10|=B2/C2 / Ink|60|6|=B3/C3")).tiles[2], /^Packs, total 20 /);
+});
