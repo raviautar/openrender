@@ -92,6 +92,7 @@
 - An agent's edit by a heading that is there more than once is refused, with names that tell them apart ("Leiden > Costs"). It changed the first one without a word.
 - An equation or a diagram that couldn't be drawn because the line was down is drawn when it is back, not only after a reload.
 - You can go on writing while a picture is still being added: your words stay in one piece and the picture goes where you put it. Before, the caret jumped to the picture and the rest of the sentence went under it.
+- The line that says a tab was deleted goes once ⌘Z has brought the tab back. It stayed, with an Undo that did nothing.
 
 ### Designs
 
