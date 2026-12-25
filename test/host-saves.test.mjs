@@ -96,13 +96,19 @@ test("a save whose answer got lost is not called failed, so nobody does it twice
   w.db.H.after = (i) => (i.op === "insert" && !n++ ? "TypeError: fetch failed" : null);
   good(await a.call("POST", "/api/artifacts", { type: "doc", title: "New" }), "made");
   assert.equal(w.db.rows.filter((r) => r.title === "New").length, 1);
+  // The question whether it arrived gets lost too, twice.
+  n = 0; let asked = 0;
+  w.db.H.after = (i) => (i.op === "update" && i.values.content && !n++ ? "TypeError: fetch failed" : null);
+  w.db.H.before = (i) => (n && i.op === "select" && asked++ < 2 ? "TypeError: fetch failed" : null);
+  good(await a.call("POST", at, { text: "And this" }), "said");
+  assert.equal(said(), 2);
   // One that really didn't arrive still says so, and isn't saved by a later request.
   n = 0;
   w.db.H.after = null;
   w.db.H.before = (i) => (i.op === "update" && i.values.content && !n++ ? "TypeError: fetch failed" : null);
   assert.equal((await a.call("POST", at, { text: "Never arrived" })).status, 502);
   good(await a.call("PATCH", `/api/artifacts/${id}`, { title: "Renamed" }), "renamed");
-  assert.equal(said(), 1);
+  assert.equal(said(), 2);
 });
 
 test("a sheet edited for hours: its versions leave the row, stay readable on another instance, and it goes on saving", async (t) => {

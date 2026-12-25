@@ -79,16 +79,23 @@ const DAY = /^(\d{1,2})([/-])(\d{1,2})\2(\d{4}|\d{2})(?=$|[T\s])/;
 // (1) and (20) are notes and (020) an area code, unless the column is one of numbers
 const SMALL = /^\(\d{1,2}\)$/;
 
+// A column named as codes, in the languages a sheet can be in: Zip, Order no., customerId, Telefoonnummer, PLZ, N° de client.
+// (Number of pieces is a count.)
+const CODED = /(?:^|[^\p{L}])(?:ids?|nos?|nrs?|num|n[°º]|t[eé]l|plz|sku|ean)(?![\p{L}])|nr(?![\p{L}])|#|code|zip|phone|telefo|téléph|mobil|fax|nummer|num[eé]ro|postleitzahl|rekening|konto|account|compte|identif|kennung|kennziffer|matricule|number(?! of)/iu;
+const saysCodes = (name) => CODED.test(name.replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2"));
+
 // All of it in one text: the first three, and how many more there are.
 export const saidOf = (said) => (said?.length ? `${said.slice(0, 3).join(". ")}.${said.length > 3 ? ` And ${said.length - 3} more columns like that.` : ""}` : "");
 
-// The format a date is written in in the file: 03-01-2026 with the day first is dd-mm-yyyy. null for one with a time.
+// The format a date is written in in the file: 03-01-2026 with the day first is dd-mm-yyyy, 3/4/2026 14:05 d/m/yyyy hh:mm.
 function ownFormat(t, dmy, day) {
-  const m = /^(\d{1,2})([/.-])(\d{1,2})\2(\d{4}|\d{2})$/.exec(t);
+  const m = /^(\d{1,2})([/.-])(\d{1,2})\2(\d{4}|\d{2})(?:(?:T|\s+)\d{1,2}:\d{2}(?::\d{2})?\s*([ap]m)?)?$/i.exec(t);
   if (!m) return null;
   const part = (x, k) => (x.length === 2 ? k + k : k), [a, b] = dmy ? ["d", "m"] : ["m", "d"];
-  return `${part(m[1], a)}${m[2]}${part(m[3], b)}${m[2]}${yearShown(m[4], day)}`;
+  return `${part(m[1], a)}${m[2]}${part(m[3], b)}${m[2]}${yearShown(m[4], day)}${m[5] ? " h:mm AM/PM" : /:/.test(t) ? " hh:mm" : ""}`;
 }
+// 03.04.2026: with points it is the day first everywhere, and shows as 03.04.2026, not as 4/3/2026 in an English sheet
+const POINTS = /^\d{1,2}\.\d{1,2}\.\d{4}(?=$|[T\s])/;
 
 // A column whose every number is written with as many decimals (3.20, 131.20, 12.50) shows them so, not as 3.2 and 131.2.
 const TAIL = /[.,](\d{1,6})$/, WRITTEN = /^[-+]?(?:\d+|\d{1,3}(?:[.,\s\u00a0\u202f'\u2019]\d{3})+)[.,]\d{1,6}$/;
@@ -148,6 +155,12 @@ export function readColumns(rows, locale = "en-US", { order: asked = null, place
     for (let r = top; r < rows.length; r++) for (const v of rows[r]) { if (typeof v !== "string") continue; const m = /^\d{1,2}([/.-])\d{1,2}\1(?:\d{4}|\d\d)(?=$|[T\s])/.exec(v.trim()); if (m) seps[m[1]] = (seps[m[1]] || 0) + 1; else if (/\d\s\d{3},\d/.test(v)) spaced++; }
     lang = spaced ? "fr-FR" : seps["."] > seps["/"] + seps["-"] ? "de-DE" : "nl-NL";
   }
+  for (let r = top; r < rows.length; r++) for (let c = 0; c < rows[r].length; c++) {
+    const t = typeof rows[r][c] === "string" ? rows[r][c].trim() : "";
+    if (!POINTS.test(t)) continue;
+    const p = parseDate(t, locale, true), fmt = p && ownFormat(t, true, p.v);
+    if (fmt) out[r][c] = { v: p.v, fmt };
+  }
   for (let c = 0; c < width; c++) {
     const named = head != null && typeof rows[head][c] === "string" && rows[head][c].trim();
     const name = named ? `“${rows[head][c].trim()}”` : `Column ${colName(c)}`, dec = { ",": 0, ".": 0, "": null }, day = { dmy: 0, mdy: 0, "": null };
@@ -194,9 +207,10 @@ export function readColumns(rows, locale = "en-US", { order: asked = null, place
     // more and all as long: 552 100 554)
     const spaces = enough && apart > 0 && !tel && (lengths.size > 1 || Math.max(...lengths) < 9);
     // whole numbers as long as each other, and one that starts with a 0: codes (a postcode, an item), all of them kept as
-    // written, or 07773 is a word and 89232 a number, and they sort and match apart (89232 may be a number here already)
+    // written, or 07773 is a word and 89232 a number, and they sort and match apart (89232 may be a number here already).
+    // One alone (10, 07, 12) is a number someone wrote so, unless the column is named as codes: the others go on counting
     const codes = digits + whole;
-    if (zeros && codes > 1 && digits === figures && plain === digits + whole && codes * 5 >= (texts + whole) * 4 && long.get(zeros.length) * 5 >= codes * 4 && (zeroed > 1 || codes < 20)) {
+    if (zeros && codes > 1 && digits === figures && plain === digits + whole && codes * 5 >= (texts + whole) * 4 && long.get(zeros.length) * 5 >= codes * 4 && (zeroed > 1 || (named && saysCodes(rows[head][c])))) {
       let others = false;
       for (let r = top; r < rows.length; r++) { const w = rows[r][c], v = typeof w === "number" ? String(w) : typeof w === "string" ? w.trim().replace(/^'(?=0\d+$)/, "") : w; if (typeof v === "string" && /^\d+$/.test(v.trim())) { if (!/^0\d/.test(v.trim())) others = true; out[r][c] = { v: v.trim() }; } }
       if (others) said.push(`${name} has codes that start with a 0 (${zeros}), so all of it stays as written`);

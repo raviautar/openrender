@@ -77,7 +77,8 @@ test("Big numbers: a heading and four figures, each with a rule over it and its 
   const html = L.layoutHtml("numbers", { title: "Behind the gym: far, full and dark", figure1: "6 min", label1: "walk to the train", figure2: "8:15", label2: "full by then" });
   assert.match(html, /<body class="slide layout-numbers">/);
   assert.match(html, /<div class="oa-stats" style="[^"]*display: grid; grid-template-columns: 1fr 1fr;/, "its look is on the slide, for a deck whose theme is older");
-  assert.equal((html.match(/<div class="oa-stat" style="[^"]*border-top: 3px solid var\(--ink\)"/g) || []).length, 4);
+  const stats = (h) => (h.match(/<div class="oa-stat" style="[^"]*border-top: 3px solid var\(--ink\)"/g) || []).length;
+  assert.deepEqual([stats(html), stats(L.layoutHtml("numbers"))], [2, 4], "the figures given and no example beside them; four places on an empty one");
   assert.match(html, /<p class="t-h1"[^>]*>6 min<\/p>\s*<p class="t-body"[^>]*>walk to the train<\/p>/);
   assert.match(html, /<p class="t-h1" data-oa-placeholder="8:15">8:15<\/p>|<p class="t-h1" data-oa-placeholder="3×">8:15<\/p>/);
   assert.ok(L.untouched(L.layoutHtml("numbers"), "numbers"));

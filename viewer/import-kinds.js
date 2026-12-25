@@ -10,6 +10,15 @@ export const canImport = (file) => IN.test(file?.name || "");
 export const MOST_HOSTED = 4.4 * 1024 * 1024;
 export const tooBig = (file) => `the hosted site takes files of up to 4 MB, and this one is ${Math.ceil(file.size / (1 << 20))} MB. ${isPictureFile(file) ? "Save it smaller first (a JPEG, or fewer pixels)" : /\.(xlsx|csv|tsv)$/i.test(file.name) ? "Save a smaller one first (fewer rows or tabs)" : /\.(md|markdown)$/i.test(file.name) ? "Split it in two first" : /\.docx$/i.test(file.name) ? "Make its pictures smaller first (in Word: File, Compress Pictures)" : "Make its pictures smaller first (in PowerPoint: File, Compress Pictures)"}, or import it in OpenRender on your own computer`;
 
+// What this server takes of a file that goes into an open render, in bytes: the hosted site's limit there, else the
+// server's own, which it says itself. Asked only for a file that is over it.
+export const mostFor = async (file) => (file.size > MOST_HOSTED && (await fetch("/api/info").then((r) => r.json(), () => null))?.hosted ? MOST_HOSTED : Infinity);
+// Throws, in words, for a file that is more than that. A video or a sound isn't imported, so no words about that.
+export async function fitsHere(file) {
+  if (!(file.size > await mostFor(file))) return;
+  throw new Error(canImport(file) ? tooBig(file) : `the hosted site takes files of up to 4 MB, and this one is ${Math.ceil(file.size / (1 << 20))} MB. Make it shorter or smaller first`);
+}
+
 // Why a file can't come in, in words, or null when it can (hosted: the hosted site's limit per file counts too).
 export function whyNot(file, { hosted = false } = {}) {
   const n = file?.name || "", ext = /\.([^.]+)$/.exec(n)?.[1].toLowerCase() || "";

@@ -509,3 +509,25 @@ test("Conditional formatting: Custom formula… with =$B2=\"No\" over A2:C4 colo
     assert.deepEqual([[1, 0], [1, 2], [2, 0], [2, 2], [3, 1]].map(([r, c]) => holds(r, c)), [false, false, true, true, true]);
   } finally { await p.stop(); }
 });
+
+test("7 typed where the cells are percentages is 7%, in a cell of its own format or right under three; an agent's 7 stays 7", async () => {
+  const p = await openSheet([{ op: "cells.set", at: "E1", values: [["12%"], ["5.5%"], ["3%"]] }, { op: "cells.format", range: "E1:E3", fmt: "0.0%" }]);
+  try {
+    const c = () => X().G.model.sheets.s1.cells, typeAt = (cell, text) => { go(cell); key(sink(), text[0]); $(".sx-editor textarea").value = text; key($(".sx-editor textarea"), "Enter"); };
+    typeAt("E4", "7");
+    assert.deepEqual([c().E4.v, c().E4.fmt], [0.07, "0.0%"], "under them");
+    typeAt("E2", "-12.5");
+    assert.deepEqual([c().E2.v, c().E2.fmt], [-0.125, "0.0%"], "over one");
+    typeAt("E5", "0.08");
+    assert.equal(c().E5.v, 0.08, "less than one is as it stands");
+    typeAt("E6", "12%");
+    assert.equal(c().E6.v, 0.12);
+    typeAt("F1", "7");
+    assert.deepEqual([c().F1.v, c().F1.fmt], [7, undefined], "a cell that isn't one");
+    await until(async () => (await p.cells()).E4 === 0.07);
+  } finally { await p.stop(); }
+  const { applySheetOps, emptyBook, emptySheet } = await import("../viewer/sheet-ops.js");
+  const m = { book: emptyBook("P"), sheets: { s1: emptySheet() } };
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["12%"], ["5%"], ["3%"]] }, { op: "cells.set", at: "A2", values: [[7]] }]);
+  assert.equal(m.sheets.s1.cells.A2.v, 7);
+});

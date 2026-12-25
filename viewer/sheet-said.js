@@ -42,8 +42,17 @@ export function readTable(engine, model, sid, g) {
     cols.push({ c, name, kind, empty, words: kind === "text" ? 0 : words, values: kind === "text" ? values : new Map(), unit: /[$€£¥]/.exec(engine.show(sid, rows[0] ?? g.r1 + 1, c).text || "")?.[0] || "" });
   }
   const s = model.book.sheets.find((x) => x.id === sid);
-  const read = (c) => rows.map((r) => engine.value(sid, r, c)).filter((v) => typeof v === "number");
-  return { sid, sheet: s?.name || "", read, g, r1: g.r1 + 1, r2: rows.at(-1) ?? g.r2, rows: rows.length, cols, locale };
+  const read = (c) => rows.map((r) => engine.value(sid, r, c)).filter((v) => typeof v === "number"), r2 = rows.at(-1) ?? g.r2;
+  // what stands between the rows and is none of them: total, the first row that adds up others (by its number on the sheet),
+  // and gap, whether a row is empty
+  let total = 0, gap = false;
+  for (let r = g.r1 + 1, k = 0; r <= r2; r++) {
+    if (rows[k] === r) { k++; continue; }
+    let any = false;
+    for (let c = g.c1; c <= g.c2 && !any; c++) { const v = engine.value(sid, r, c); any = v != null && v !== ""; }
+    if (!any) gap = true; else total ||= r + 1;
+  }
+  return { sid, sheet: s?.name || "", read, g, r1: g.r1 + 1, r2, rows: rows.length, total, gap, cols, locale };
 }
 
 // ---------- the words
@@ -221,6 +230,8 @@ function leading(T, not = null) {
 
 const NAMES = { gt: "over", gte: "at least", lt: "under", lte: "at most" };
 const stop = (left, why) => { throw { left, why }; };
+// A formula and a colour rule go over a range as it stands, so a subtotal among the rows would count as one of them.
+const noTotals = (T) => { if (T.total) stop("", `row ${T.total} adds up other rows and would count as one of them`); };
 
 // The conditions in the tokens from i on: [{col, test, ...}], all of them to hold, each about one column. What isn't a
 // condition stays in rest.
@@ -553,6 +564,7 @@ function rule(Q, T, at) {
     const icons = { arrows: "3Arrows", icons: "3Arrows", "traffic lights": "3TrafficLights1", flags: "3Flags", stars: "3Stars" }[scale.v];
     return { kind: "rule", range: colRange(c), rule: icons ? { kind: "icons", icons } : { kind: scale.v }, say: `${{ scale: "A colour scale", bars: "Bars" }[scale.v] || "Icons"} in ${c.name}` };
   }
+  noTotals(T);
   const look = { fill: fill?.fill || (top?.v < 0 ? COLOURS.red : COLOURS.yellow), ...(bold ? { b: true } : {}) }, first = (c) => addr(T.r1, c);
   const { groups, conds, rest } = groupsOf(Q, T, at);
   if (top) {
@@ -604,6 +616,7 @@ function filter(Q, T, at) {
 function formula(Q, T, at) {
   const agg = Q.find((q) => q.k === "agg")?.agg;
   if (!agg) stop("", "say total, average, count, highest or lowest");
+  noTotals(T);
   const { groups, conds, rest } = groupsOf(Q.filter((q) => q.k !== "agg" && q.k !== "row"), T, { ...at, col: null });
   const cols = rest.filter((q) => q.k === "col").map((q) => q.col); noMore(rest.filter((q) => q.k !== "col"));
   if (cols.length > 1) stop(cols[1].name, "of one column at a time");
@@ -615,10 +628,14 @@ function formula(Q, T, at) {
   const flat = terms[0][1], where = sayGroups(groups, T.locale), added = (f) => terms.map(([sign, crit], i) => `${sign < 0 ? "-" : i ? "+" : ""}${f(crit)}`).join(""), refs = (list) => list.map((x, i) => (i % 2 ? x : at0 + x)).join(",");
   if (agg === "count") {
     // "how many customers": each once
-    if (c && !conds.length && c.kind === "text" && c.values.size < T.rows - c.empty) return { kind: "formula", f: `=ROWS(UNIQUE(${c.empty ? `FILTER(${at0}${cells(c)},${at0}${cells(c)}<>"")` : at0 + cells(c)}))`, say: `Number of different values in ${c.name}` };
+    if (c && !conds.length && c.kind === "text" && c.values.size < T.rows - c.empty) return { kind: "formula", f: `=ROWS(UNIQUE(${c.empty || T.gap ? `FILTER(${at0}${cells(c)},${at0}${cells(c)}<>"")` : at0 + cells(c)}))`, say: `Number of different values in ${c.name}` };
     if (c && !conds.length) return { kind: "formula", f: `=COUNTA(${at0}${cells(c)})`, say: `Number of cells filled in under ${c.name}` };
-    if (!conds.length) { c = T.cols.find((x) => !x.empty) || T.cols[0]; return { kind: "formula", f: `=COUNTA(${at0}${cells(c)})`, say: "Number of rows" }; }
-    return { kind: "formula", f: `=${added((crit) => `COUNTIFS(${refs([...crit, ...(c ? [cells(c), '"<>"'] : [])])})`)}`, say: `Number of rows where ${where}` };
+    // the rows, by a column that is filled in on each of them (an empty row between them is none)
+    const full = T.cols.find((x) => !x.empty);
+    if (!full && T.gap && !c) stop("", "say of which column: there are empty rows between, and no column is filled in on every row");
+    if (!conds.length) { if (!full) return { kind: "formula", f: `=ROWS(${at0}${cells(T.cols[0])})`, say: "Number of rows" }; c = full; return { kind: "formula", f: `=COUNTA(${at0}${cells(c)})`, say: "Number of rows" }; }
+    const on = c || (T.gap ? full : null);
+    return { kind: "formula", f: `=${added((crit) => `COUNTIFS(${refs([...crit, ...(on ? [cells(on), '"<>"'] : [])])})`)}`, say: `Number of rows where ${where}` };
   }
   if (!c) { c = leading(T); if (!c) stop("", "say of which column"); }
   if (c.kind === "text") stop(c.name, `${c.name} holds words`);

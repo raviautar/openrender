@@ -57,6 +57,14 @@ test("the sort is tried on the month's own tab, not the book's first: a Year cel
   }
 });
 
+test("trying a sort out leaves the book as it was, also a formula with an error on a tab it doesn't touch", () => {
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["Rent", 100], ["Food", 30]] }, { op: "sheet.add", id: "s2", name: "Notes" }, { op: "cells.set", sheet: "s2", at: "A1", values: [["=#REF!+1", "=1/0", "=SUM(1,2)"]] }]);
+  const was = JSON.stringify(m);
+  valueChanges(m, [{ op: "sort", sheet: "s1", at: 0, c1: 0, c2: 1, order: [1, 0] }], createEngine(m));
+  assert.equal(JSON.stringify(m), was);
+});
+
 test("the engine that re-reads only the tabs whose rows moved shows what a new engine shows, on every tab", () => {
   const m = year(), e = createEngine(m);
   const steps = [

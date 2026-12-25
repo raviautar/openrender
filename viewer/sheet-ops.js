@@ -12,7 +12,7 @@
 //   a table                   {id, range: "A1:C4", name?, header: true, filters?: {<column index>: {values?: [...], op?, value?, value2?}},
 //                             query?: "text"}
 //   a chart                   {id, type: bar | line | stacked | column | area | pie | scatter, range: "A1:C3", at: "E2", dx, dy,
-//                             w, h, title?, legend?: true, stacked?: true | "percent", head?, labels?, byRows?, hidden?: true (hidden rows and columns too)}; range may be several
+//                             w, h, title?, legend?: true, values?: true (each value written on it), stacked?: true | "percent", head?, labels?, byRows?, hidden?: true (hidden rows and columns too)}; range may be several
 //                             blocks and name other sheets: "Data!A1:A9,Data!C1:C9" (viewer/sheet-chart-range.js).
 //                             head and labels say whether the first row holds names and the first column labels, where
 //                             the cells alone would read wrong; byRows: each row is a series, not each column (left
@@ -82,7 +82,7 @@
 //                                                  or tables: {<table id>: ...} as a view holds them;
 //   view.update {sheet, view, ...}, view.remove {sheet, view}; view.apply {sheet, view, sort?: false}   shows it to everyone: its filters
 //                                                  become the tables' and its sort moves the rows
-//   chart.add {sheet, type, range, at?, dx?, dy?, w?, h?, title?, legend?, stacked?, head?, labels?, byRows?, hidden?, group?, top?, id?},
+//   chart.add {sheet, type, range, at?, dx?, dy?, w?, h?, title?, legend?, values?, stacked?, head?, labels?, byRows?, hidden?, group?, top?, id?},
 //   chart.update {sheet, chart, ...}   a new range reads its names, labels and direction afresh
 //   chart.remove {sheet, chart}; a chart's range may name another sheet
 //   source.add {sheet, at, kind, url | name, format?, values: [[...]], raw?, time?, over?, id?}   fills the cells from at on, and
@@ -112,8 +112,8 @@
 // changed and nothing else (sheet-undo.js); opts.undo === false leaves it out. opts.engine (sheet-engine.js, on the same
 // model) gives the values a sort or a pivot's headers go by; without it they are the cells' own.
 
-import { ownForm, tableRefs, parseAddr, parseRange, inRange, shiftIndex, moveSpan, addr, colName, colIndex, rangeText, parse, moveFormula, shiftFormula, shiftFormulaRun, runIndex, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
-import { parseInput, isDateFormat, dateKind, finer, editText, loc, fromSerial, dayAndMonthNames } from "./sheet-format.js";
+import { inBook, bracketNames, ownForm, tableRefs, parseAddr, parseRange, inRange, shiftIndex, moveSpan, addr, colName, colIndex, rangeText, parse, moveFormula, shiftFormula, shiftFormulaRun, runIndex, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
+import { parseInput, isDateFormat, isPercentFormat, dateKind, finer, editText, loc, fromSerial, dayAndMonthNames } from "./sheet-format.js";
 import { readColumns } from "./sheet-read.js";
 import { compareValues, addMonths, FUNCS } from "./sheet-funcs.js";
 import { chartParts, partsText, partsProblem, madeByRows, shiftChart, renameInChart, dropFromChart, moveInChart } from "./sheet-chart-range.js";
@@ -392,7 +392,9 @@ const hasContent = (c) => !!c && (c.v != null && c.v !== "" || !!c.f);
 const MOVES = /^((rows|cols)\.(insert|delete|move)|sort|sheet\.(add|duplicate|delete|rename|move)|pivot\.add|view\.apply|undo\.(shift|move|sort|added|deleted))$/;
 const restOf = ({ cells, ...rest }) => rest;
 
-export function applySheetOps(model, ops, opts = {}) {
+// (the names as each op finds them: one before it may have given one, or put the book back)
+export function applySheetOps(model, ops, opts = {}) { return inBook({ get names() { return model.book?.names; } }, () => applyAll(model, ops, opts)); }
+function applyAll(model, ops, opts) {
   if (!Array.isArray(ops)) fail("ops is a list of operations");
   const changed = { cells: new Map(), sheets: new Set(), structure: new Set(), layout: new Set(), book: false, shifts: [], renames: [], sorts: [], moves: [] };
   const results = [];
@@ -647,6 +649,15 @@ export function formatAbove(S, r, c) {
   const fmt = up[0]?.fmt;
   if (!fmt || fmt === "General" || fmt === "@" || isDateFormat(fmt)) return null;
   return up.every((x) => x && x.fmt === fmt && (typeof x.v === "number" || !!x.f)) ? fmt : null;
+}
+
+// 7 typed by hand where the cell shows percentages is 7%, not 700%, as in Excel and Google Sheets: the cell to put, or
+// null. Less than one is as it stands there: 0.07 is 7% too. Only for the page: an agent's or a file's 7 is 7.
+export function percentTyped(text, S, r, c, locale) {
+  const cell = S.cells[addr(r, c)], fmt = cell ? cell.fmt : colLook(S, c)?.fmt || formatAbove(S, r, c);
+  if (cell?.type || !fmt || !isPercentFormat(fmt)) return null;
+  const p = parseInput(text, locale);
+  return typeof p.v === "number" && !p.fmt && Math.abs(p.v) >= 1 ? { v: parseInput(`${text.trim()}%`, locale).v, fmt } : null;
 }
 
 // Table1[Amount] and [@Amount] in a formula typed at (r, c) of the sheet s, as the cells they are now.
@@ -1118,7 +1129,17 @@ function shiftRest(model, sid, axis, at, count, to, R) {
   // named ranges
   const names = {};
   for (const [n, ref] of Object.entries(model.book.names || {})) { const r = shiftName(ref, model, name, (t) => shiftRangeText(t, axis, at, count, to), (f) => shiftFormula(f, { sheet: name, axis, at, count, to, here: "" })); if (r) names[n] = r; }
-  if (JSON.stringify(names) !== JSON.stringify(model.book.names || {})) { R.book(); model.book.names = names; }
+  if (JSON.stringify(names) !== JSON.stringify(model.book.names || {})) { R.book(); const gone = Object.keys(model.book.names).filter((n) => !Object.hasOwn(names, n)); model.book.names = names; leaveNames(model, gone, R); }
+}
+// Names that are gone: the ranges that ended in one say so (viewer/sheet-formula.js bracketNames).
+function leaveNames(model, gone, R) {
+  if (!gone.some((n) => n.length < 4)) return;
+  inBook({ names: Object.fromEntries(gone.map((n) => [n, null])) }, () => {
+    for (const s of model.book.sheets) for (const a of [...knownOf(model.sheets[s.id]?.cells || {}).formulas]) {
+      const cell = model.sheets[s.id].cells[a], f = cell?.f?.includes(":") ? bracketNames(cell.f) : null;
+      if (f && f !== cell.f) setCell(model, s.id, a, { ...cell, f }, R);
+    }
+  });
 }
 
 // A run of shifts of one kind on one sheet, taken out bottom first or put in top first (the ops a Remove duplicates makes
@@ -1423,10 +1444,10 @@ function followSorted(model, sid, at, c1, c2, order, R) {
 export function shiftSteps(model, steps, move, since = 0) {
   const names = namesIn(model);
   let moves = [move];
-  steps.slice().reverse().forEach((s, i) => {
+  inBook(model.book, () => steps.slice().reverse().forEach((s, i) => {
     const r = carry(i < since ? [] : moves, s.undo, names);
     if (i >= since) { s.undo = r.ops; moves = r.moves; }
-  });
+  }));
 }
 const namesIn = (model) => new Map(model.book.sheets.map((s) => [s.id, s.name]));
 
@@ -1764,21 +1785,28 @@ const OPS = {
     const p = addrOf(op.at);
     if (!Array.isArray(op.values) || !op.values.every(Array.isArray)) fail("values is a list of rows, e.g. [[\"Day\", \"Run km\"], [\"Mon\", 5]]");
     if (op.values.length * widthOf(op.values) > 500000) fail("at most 500,000 cells at once");
-    const S = model.sheets[s.id], rows = rowList(op.rows, "rows");
+    // file: a file's rows brought in: as the file has them, nothing taken from the cells around them (a 7 under 12%, 5% and
+    // 3% is 7, not 700%; a cell the file leaves empty stays so)
+    const S = model.sheets[s.id], rows = rowList(op.rows, "rows"), file = op.file === true;
     if (rows && rows.length !== op.values.length) fail("rows names one row for each row of values");
+    // (cells of this write whose words say their own format: 12%. One under them that says none is as it stands: a pasted
+    // 7 under 12%, 5% and 3% is 7, not 700%)
+    const said = new Set();
     // (a cell given only a look, or nothing at all, is not written under the data)
     const puts = (v) => v != null && v !== "" && (typeof v !== "object" || v.v != null || v.f != null);
-    const under = op.values.length <= 5000 ? underData(S, op.values.flatMap((row, i) => row.map((v, j) => (puts(v) ? [rows ? rows[i] : p.r + i, p.c + j] : null)).filter(Boolean))) : null;
-    const before = op.values.length <= 5000 && !op.raw ? rowsBefore(S, op.values.flatMap((row, i) => (row.some(puts) ? [rows ? rows[i] : p.r + i] : []))) : new Map();
+    const under = !file && op.values.length <= 5000 ? underData(S, op.values.flatMap((row, i) => row.map((v, j) => (puts(v) ? [rows ? rows[i] : p.r + i, p.c + j] : null)).filter(Boolean))) : null;
+    const before = op.values.length <= 5000 && !op.raw && !file ? rowsBefore(S, op.values.flatMap((row, i) => (row.some(puts) ? [rows ? rows[i] : p.r + i] : []))) : new Map();
     op.values.forEach((row, i) => row.forEach((val, j) => {
       const r = rows ? rows[i] : p.r + i, c = p.c + j;
       if (r >= MAX_ROWS || c >= MAX_COLS) fail("the values run off the sheet");
       const a = addr(r, c);
       if (val === undefined) return;
       let nc = cellFromValue(S.cells[a], val, { raw: !!op.raw, locale: model.book.locale });
+      const words = typeof val === "string";
+      if (words && !S.cells[a] && nc?.fmt) said.add(`${i} ${j}`);
       if (nc?.f?.includes("[") && nc.f !== S.cells[a]?.f) nc = { ...nc, f: tableNames(model, s, r, c, nc.f) };
       if (!op.raw && !S.cells[a] && nc && (nc.v != null || nc.f)) nc = withLook(nc, colLook(S, c));
-      if (!op.raw && !S.cells[a] && typeof nc?.v === "number" && !nc.fmt && !nc.f) { const fmt = formatAbove(S, r, c); if (fmt) nc = { ...nc, fmt }; }
+      if (!op.raw && !file && !(words && said.has(`${i - 1} ${j}`)) && !S.cells[a] && typeof nc?.v === "number" && !nc.fmt && !nc.f) { const fmt = formatAbove(S, r, c); if (fmt) nc = { ...nc, fmt }; }
       if (nc !== S.cells[a]) setCell(model, s.id, a, nc, R);
     }));
     const filled = fillWritten(model, s.id, before, R);
@@ -2208,7 +2236,9 @@ const OPS = {
       if (f !== cell.f) setCell(model, x.id, a, { ...cell, f }, R);
     }
     eachChart(model, R, (ch) => dropFromChart(ch, s.name));
-    for (const [n, ref] of Object.entries(model.book.names)) { const r = dropName(ref, s.name); if (r) model.book.names[n] = r; else delete model.book.names[n]; }
+    const gone = [];
+    for (const [n, ref] of Object.entries(model.book.names)) { const r = dropName(ref, s.name); if (r) model.book.names[n] = r; else { delete model.book.names[n]; gone.push(n); } }
+    leaveNames(model, gone, R);
   },
 
   freeze(model, op, R) {
@@ -2442,6 +2472,7 @@ const OPS = {
     const ch = { id, type, range: partsText(parts), at, dx: num(op.dx, 0), dy: num(op.dy, 0), w, h };
     if (op.title != null) ch.title = String(op.title).slice(0, 200);
     if (op.legend === false) ch.legend = false;
+    if (op.values) ch.values = true;
     if (op.stacked) ch.stacked = op.stacked === "percent" ? "percent" : true;
     chartFlags(ch, op, parts);
     S.charts.push(ch);
@@ -2463,6 +2494,7 @@ const OPS = {
     if (op.h != null) ch.h = clamp(num(op.h, 240), 120, 1600);
     if (op.title !== undefined) { if (op.title === null || op.title === "") delete ch.title; else ch.title = String(op.title).slice(0, 200); if (op.auto === undefined) delete ch.auto; }
     if (op.legend !== undefined) { if (op.legend === false) ch.legend = false; else delete ch.legend; }
+    if (op.values !== undefined) { if (op.values) ch.values = true; else delete ch.values; }
     if (op.stacked !== undefined) { if (op.stacked) ch.stacked = op.stacked === "percent" ? "percent" : true; else delete ch.stacked; }
   },
   "chart.remove"(model, op, R) {
@@ -2477,7 +2509,8 @@ const OPS = {
     const n = String(op.name || "");
     if (!isName(n) || parseAddr(n) || /^(TRUE|FALSE)$/i.test(n)) fail(parseAddr(n) ? `${n} can't be a name, it is a cell: ${n}_total would do` : `${JSON.stringify(n)} can't be a name: letters, digits, _ and . only, and a letter first`);
     const ref = ownForm(String(op.ref || "").trim(), loc(model.book.locale).dec);
-    const put = (text) => { R.book(); for (const k of Object.keys(model.book.names)) if (k.toLowerCase() === n.toLowerCase()) delete model.book.names[k]; model.book.names[n] = text; };
+    const low = n.toLowerCase();
+    const put = (text) => { R.book(); for (const k in model.book.names) if (k.length === n.length && k.toLowerCase() === low) delete model.book.names[k]; model.book.names[n] = text; };
     if (ref.startsWith("=")) {
       if (Object.hasOwn(FUNCS, n.toUpperCase())) fail(`${n} is a function already`);
       const here = sheetOf(model, op.sheet).name;
@@ -2496,6 +2529,7 @@ const OPS = {
     if (!k) fail(`no named range ${JSON.stringify(op.name)}`);
     R.book();
     delete model.book.names[k];
+    leaveNames(model, [k], R);
   },
 
   "cf.add"(model, op, R) {

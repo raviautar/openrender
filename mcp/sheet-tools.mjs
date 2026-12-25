@@ -153,7 +153,7 @@ function colName(c) { let s = ""; c += 1; while (c > 0) { const k = (c - 1) % 26
 
 // What each op takes, for edit_sheet: a word there isn't would do nothing without a sign of it. After the / : taken, not said.
 const LINES = { insert: "at count", delete: "at count", move: "at count to", resize: "at count size", hide: "at count hidden", group: "at count", ungroup: "at count", fold: "at group count closed" };
-const FORMAT = "bold italic underline strike color fill size align valign wrap", CHART = "type range title group top stacked legend at w h labels head byRows hidden / dx dy auto id";
+const FORMAT = "bold italic underline strike color fill size align valign wrap", CHART = "type range title group top stacked legend values at w h labels head byRows hidden / dx dy auto id";
 const VIEW = "name table filters query sort / tables at id", PIVOT = "from rows cols values filters at name / range columns after id";
 export const TAKES = Object.fromEntries(Object.entries({
   "cells.set": "at values raw / rows grow", "cells.clear": "range what", "cells.format": `range fmt ${FORMAT} type options note link / style protected strikethrough font b i u st al va bt bb bl br`,
