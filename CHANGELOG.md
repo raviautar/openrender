@@ -197,17 +197,18 @@
 - A newer OpenRender already on your computer is said in one line on the home page and with the agent's first answer: the plugin's copy Claude Code refreshed ("claude plugin update openrender@openrender, then a new session") or a clone's last fetch ("git pull"). Nothing is asked of any server.
 
 - Code: a web page's style.css and app.js are the ones made with it in the same agent session, one linked to it (create_code with page), or ones a person keeps with it in a folder. Two pages from two jobs never take each other's file of the same name, and an old page never takes one made since.
+<!-- No "Unreleased" list until 0.17.0 is out: add a line to its group below. In a merge conflict here keep this side whole, then add only your new line. -->
 
 ## 0.17.0, 25 December 2026
 
-What you made stays where it is and looks as it did. To update the plugin from GitHub: `claude plugin marketplace update openrender`, then `claude plugin update openrender@openrender`, then a new session. From a clone: `git pull` and start the server again.
+What you made stays where it is and keeps its look. A few results in sheets follow Excel now, see Sheets. To update the plugin from GitHub: `claude plugin marketplace update openrender`, then `claude plugin update openrender@openrender`, then a new session. From a clone: `git pull` and start the server again.
 
 ### Sheets
 
 - Over 500 functions, up from 89: LET, LAMBDA with MAP, REDUCE and BYROW, OFFSET, INDIRECT, FILTER, PIVOTBY, loans, statistics, dates and text, and formulas you give a name. Each has a line of help while you type, and they go to Excel and back. A name it doesn't know gives #NAME? and keeps what you wrote.
-- Dutch, German, French and British sheets read and write their own way: a decimal comma in a formula (`=SUM(B1*1,21)`), `;` between arguments, "400,-", € 1.250, months and days by name, in charts too. SOM or SVERWEIS says which function it is here. A sheet you already had keeps the figures it gave.
+- Dutch, German, French and British sheets read and write their own way: a decimal comma in a formula (`=SUM(B1*1,21)`), `;` between arguments, "400,-", € 1.250, months and days by name, in charts too. SOM or SVERWEIS says which function it is here. A sheet you already had goes on reading its formulas as before.
 - A formula, a filter, a colour rule or a chart can be asked for in plain words ("total of cost where status is paid"). When the words are clear it is made at once, without an agent; when they aren't, your agent gets them with the cells named.
-- Where it comes from, in a cell's right-click menu: what a result is made of, each part by its name with its value and its colour on the grid, down to what was typed. Try other numbers: a slider for the numbers behind a result; nothing in the sheet changes until you keep them.
+- Where it comes from, in a cell's right-click menu under Follow the numbers: what a result is made of, each part by its name with its value and its colour on the grid, down to what was typed. Try other numbers: a slider for the numbers behind a result; nothing in the sheet changes until you keep them.
 - A cell with an error has a button that says what is wrong and where it starts, with the likely fix one press away, or your agent to fix it.
 - Data validation as in Excel and Google Sheets: whole numbers, amounts, dates, lengths of text, a list or a formula, with your own message. What doesn't fit is refused or marked, whichever you choose.
 - Filter and sort for yourself or for everyone, by several columns, with "or" in a filter, and save what you see as a view with a name. A total that counts other rows than you see says so.
@@ -228,7 +229,7 @@ What you made stays where it is and looks as it did. To update the plugin from G
 
 ### Dashboards
 
-- One made from a sheet reads it as a person would. Total and subtotal rows count once, rows after an empty line count, two currencies get a total each, a bank balance is the last one and not all of them added up, and how many and how much never share an axis. It leads with the figure you would lead with, and "Lead with" switches it.
+- Made from a sheet, a dashboard counts total and subtotal rows once, reads on after an empty line, gives two currencies a total each, takes the last bank balance instead of adding them up, and keeps how many and how much off one axis. It puts one figure in the headline; Lead with, under it, picks another.
 - A fifth format, Letter: the numbers told in a page of words, with a small chart or two. The other formats and Letter are in Properties and under Turn into; your agent writes a draft, and you save it or discard it.
 - The check reads figures as people write them (€, 1.2M, 12,5, 45%), and a source that was cut says so in Sources and at the download.
 - Sources can load again by themselves: every minute, 5, 15 or 30 minutes, hour or day. It rests while the page is hidden and waits while you edit.
@@ -241,8 +242,9 @@ What you made stays where it is and looks as it did. To update the plugin from G
 
 - Equations: LaTeX between `$$` lines or in a sentence, drawn on the page, in the HTML and the PDF, and Word's own equations in Word, both ways.
 - Charts and diagrams: `/chart` has a small table you edit in place, `/diagram` and `/timeline` are Mermaid, and a chart can be taken from one of your sheets and says when the sheet has other numbers.
-- Tables: a total row that follows the cells, dropdowns, cells pasted from a sheet a cell each, rows and lines moved with ⌘⇧↑ and ↓. A heading moves with its whole section.
-- Find and replace with ⇧⌘H, headings 1 to 6, sections that fold, footnotes that lead back, a wide page, and `@` for a date, a tab or another render.
+- Tables: a total row that follows the cells, dropdowns, cells pasted from a sheet a cell each, rows and lines moved with ⌃⇧↑ and ↓. A heading moves with its whole section.
+- Keys as in Google Docs and Word: ⇧⌘↑ and ↓ select to the start and the end, ⌘↩ breaks the page, ⇧⌘V pastes the words exactly as written, and ⌘Z after a typed "1. " or "- " gives the marks back. "--", (c) and 1/2 become their signs.
+- Find and replace with ⇧⌘H, with Match case and Whole words, headings 1 to 6, sections that fold, footnotes that lead back, a wide page, and `@` for a date, a tab or another render.
 - Word files come in as docs: headings with their numbers, lists, tables, pictures, footnotes, equations, headers and footers, comments with their replies, and tracked changes as suggestions by who made them. They go back out the same way, on A4 or Letter, with page numbers and a table of contents. A Word file can also go into the open doc at the cursor.
 - A Word file of your doc that a colleague changed comes back onto that doc: changes as suggestions, comments as comments, your words as they are until you accept. Changes made without tracking come too. What isn't certain waits apart, says why, and Accept all leaves it.
 - Suggestions are smaller: one cell, one row, one paragraph at a time, by you, an agent or a Word file. One whose words you changed since isn't put in over yours.
@@ -250,20 +252,20 @@ What you made stays where it is and looks as it did. To update the plugin from G
 - Two docs side by side, marked against each other, with Take this and Take out for a paragraph.
 - A comment can go on a picture, a chart, a table's row or words in a cell. When an agent rewrites the words a comment is on, the comment goes onto the new ones.
 - You and an agent in one doc: your caret stays in your own line, ⌘Z takes back only your own change, and two changes to one table lose no word. A deleted tab comes back with ⌘Z.
-- Docs an agent made open in Viewing, so a link opens with one click. Edit is one press away.
+- A doc your agent made opens for reading, so a click on a link follows it. Press Edit to change it.
 - Pasting from Word, Google Docs, a web page or a chat keeps lists, tables with merged cells, footnotes and equations. Plain text stays as it was written.
 - A Markdown file opens as a doc and is written back the way it was. Docs go out as Word, PDF, HTML, Markdown and plain text.
 
 ### Slides
 
 - A PowerPoint file comes in as a deck, with its layouts, pictures, tables, charts with their numbers, sections and theme. One line says what differs. New slides use the file's own layouts and master.
-- A deck goes out to PowerPoint with lists, charts, numbering, links and titles that stay editable. A deck of 120 slides went out in 1.7 s, down from 7.6 s.
+- A deck goes out to PowerPoint with lists, charts, numbering, links and titles that stay editable. A long deck goes out about four times faster (120 slides: 7.6 s, now 1.7 s, on one laptop).
 - A PowerPoint of your deck that a colleague changed comes back onto that deck. A line over the slide says what changed and how, with Take it, one Undo, or Keep mine. A change whose place isn't certain waits on the line and is never taken for you.
 - Export, Web page (.html): the deck as one file that plays in any browser, offline too, without your notes and skipped slides.
 - Charts by hand, from a small table you type or paste in. Charts and numbers can come from a sheet, follow their cells, and say when the sheet changed, with one press for all of them.
-- Two layouts more, Big numbers and Image + caption. A slide with words can change its layout, and Look gives the whole deck its font, colours and background, with one Undo.
+- One more layout, Big numbers. A slide with words can change its layout, and Look gives the whole deck its font, colours and background, with one Undo.
 - Several slides picked in the strip move, copy and delete together. Find has Replace, in the words and in the notes. ⌘G groups, Tab moves a bullet in, ⌘K links.
-- Presenting: your phone shows the notes, the time, and Back and Next. B makes the screen black and W white until you go on. Rehearse times each slide against the talk's length. A reload goes on at the same slide, and Copy link to present from here opens the show there.
+- Presenting: your phone shows the notes, the time, and Back and Next (on the hosted site, or when your phone can reach your OpenRender). B makes the screen black and W white until you go on. Rehearse times each slide against the talk's length. A reload goes on at the same slide, and Copy link to present from here opens the show there. A film on a slide plays and pauses with a click, or by itself when its slide shows if it is set to, and stops when the slide goes.
 - A deck made from a doc says when the doc changed since, and takes in its new words slide by slide. It never writes over a slide you worked on.
 - A comment pinned on a slide's words follows them.
 - An older version names the slides that are new, gone, moved or changed, and on a slide which words and boxes.
@@ -276,8 +278,9 @@ What you made stays where it is and looks as it did. To update the plugin from G
 - Same on the other artboards: a header, a button or a tab bar changed on one artboard is changed on every artboard that has it, each keeping its own words, with one Undo. The ones it leaves alone say why.
 - Arrows and lines hold on to what they point at and follow it. Rectangles and ellipses take a label. Size and position are fields you can type in, with the common screens a pick away.
 - On a page of many artboards a small map stands in the corner, and every artboard still shows the start of its name.
-- ⌘Z takes back only your own change, and edits made while the server is away are kept and saved later. Words typed just before you close the page are saved.
-- Artboards, slides and whiteboards work by keyboard and with a screen reader.
+- ⌘Z takes back only your own change. Words typed just before you close the page are saved.
+- Artboards, slides and whiteboards can be used by keyboard, and tell a screen reader what is selected (not tried with one yet).
+- A comment on words that stand on an artboard more than once (Book now on three cards) stays where you put it when those words change.
 
 ### Whiteboards
 
@@ -289,17 +292,17 @@ What you made stays where it is and looks as it did. To update the plugin from G
 
 - Bring one in from your code (`openrender ds-sync <folder>`: tokens in CSS, SCSS, Tailwind or JSON, fonts, components, logos), and again when the code changed; what you edited by hand stays. Or from a Figma tokens file: Tokens Studio, Figma's own export of variables, or any W3C tokens file.
 - One system for every kind: designs, whiteboards, docs, slides, sheets, dashboards, web pages and animations. Its colours, fonts and type styles come first in the pickers.
-- A colour changed in the system is seen in everything made with it. It can be the default for every new design and deck, yours and your agent's.
+- A colour changed in the system changes wherever it is used. A system can be the default for every new design and deck, yours and your agent's.
 - What was on a system before this update keeps its look until the system changes, or until you press Use the system's new look. Undo brings the old look back.
 - Undo and Redo for every change on the system's page.
 
 ### Code renders
 
-- A new kind: a web page, a React component, an SVG, a Mermaid diagram or a code file in 67 languages, with Preview and Code side by side. It saves as you type, and every change is a version you can compare. On your own computer only.
+- A new kind: a web page, a React component, an SVG, a Mermaid diagram or a code file in 67 languages, with a switch between Preview and Code. It saves as you type, and every change is a version you can compare. On your own computer only.
 - React runs offline with the libraries people use in Claude's: Tailwind, shadcn/ui, lucide-react, recharts, Plotly, d3, three and more. A web page's libraries and fonts from the usual CDNs are kept beside it the first time you open it, so it opens without a connection after that.
 - A 3D part: an agent writes it, you turn it, measure it and change its sizes with sliders. It comes out as STL and 3MF for printing and as STEP for a CAD program.
 - A Markdown file shows as a page. Pick words or point at a sentence to comment or ask your agent, over several files at once. It goes out as Word, PDF or a web page, or turns into a doc.
-- A render's code can ask Claude, keep data and files between visits, and use the MCP tools you allow, under the names Claude Artifacts uses. You are asked the first time. It can't reach OpenRender, your other renders or other servers.
+- A render's code can ask Claude, keep data and files between visits, and use the MCP tools you allow. Asking Claude and saving data go by the names Claude Artifacts uses, so a page written for them works here. You are asked before it uses Claude, files or a tool. It can't reach OpenRender or your other renders, and its code can't send anything to other servers (outside Chrome and Edge that isn't complete).
 - An error shows with its line, and one press puts it in the chat for your agent.
 
 ### Animations
@@ -316,7 +319,7 @@ What you made stays where it is and looks as it did. To update the plugin from G
 - Drop many files or a whole folder: Word, Excel, CSV, PowerPoint, Markdown, text, pictures and design .zips. One report says what came in and what didn't, and one Undo takes it all back.
 - Pick several renders at once to move, archive or delete them. Filter by kind and by when they changed, and sort by last used, opened, edited or name.
 - Folders and an archive, on your own computer. ⌘K jumps to a render, searches or makes one, from anywhere.
-- A newer OpenRender already on your computer is said in one line. Nothing is asked of any server.
+- Home says when a newer OpenRender is on your computer already but isn't the one running. It looks at your disk only.
 
 ### In every render
 
@@ -327,36 +330,36 @@ What you made stays where it is and looks as it did. To update the plugin from G
 - Turn into: a doc into slides, a whiteboard into a doc or slides, a sheet into a dashboard, a dashboard into a doc or slides, slides into a doc or a design. The original stays, and the new one says what it is based on. The arrow beside a title lists what was made from it, and what the same agent session made.
 - A render can have an icon of its own, be installed as an app, and fill the screen (⇧⌘F).
 - Send to agent is gone. Comments wait until you ask your agent to read them, and it answers in the thread and leaves it open for you to resolve.
-- Nothing typed is lost when the server is away, the connection drops or the page closes: it is kept in the browser and saved later.
+- What you type while the server is away or the connection is down is kept in the browser and saved when it is back.
 - Easier to read and to use by keyboard: enough contrast, less motion for who asked for it, a list of shortcuts that is true for each kind.
 
-### Your own site
+### The hosted site
 
-- The hosted site: sign in with Google or a link by email, and your designs, whiteboards, docs, slides, sheets, dashboards and design systems are private to your account, on any device. Code renders, animations, folders and the archive are in the local app only.
-- A render shows its title at once, with a doc's first lines and, on a phone, a sheet's first rows or a deck's cover. An open takes far fewer requests, and typing in a sheet of 40,000 rows is saved in about a second.
+- Sign in with Google or a link by email, and open your designs, whiteboards, docs, slides, sheets, dashboards and design systems on any device. They are private to your account. Code renders, animations, folders and the archive are in the local app only.
+- A render shows its title at once, with a doc's first lines and, on a phone, a sheet's first rows. A deck's cover follows before the deck itself is there. Opening one takes far fewer requests, and a cell typed in a sheet of 40,000 rows is saved in about a second.
 - Connect an agent with a token of its own and one command. It signs with the token's name, so two of them can be told apart. Its changes show on the open page within a second or two.
 - A long CSV or text file (up to 40 MB) comes in, and a phone photo over 4 MB goes in as a JPEG that fits.
-- Your renders: pick several to open them together, pin or delete them, filter by who made them, and download a doc, a deck, a sheet, a design or a design system from its card. Deleted renders stay in the Trash for 30 days.
-- A page left open while a new version goes up goes on whole and offers a reload.
-- `site/scripts/import-local.mjs` copies a laptop's renders to the site. It only looks unless you give it `--copy`, and says what stays behind and why.
+- On Your renders several can also be opened together or pinned, there is a filter for who made them, and you can download a doc, a deck, a sheet, a design or a design system from its card. Deleted renders stay in the Trash for 30 days.
+- When the site is updated, a page you have open keeps working and offers a reload.
 
 ### Agents
 
 - An agent sees its own work: `look_at` gives a picture of any render, names words that are cut off or on top of each other, and measures a dashboard or a web page on a phone too.
-- It can't write over what you typed while it was working. A write made from an old copy is refused with what is there now, for every kind, from the tools and the command line alike.
+- If you changed something your agent hasn't seen, its write there is stopped and it is shown what is there now: for every kind, from the tools and the command line alike.
 - It works in small steps: part of a file (`edit_file`), many artboards or slides in one go (`design_ops`, `deck_ops`), one step back (`undo_change`).
-- `import_file` brings in a file of any kind, `export_artifact` saves one in any of its formats, `turn_into`, `search_artifacts`, `add_comment` and `restore_artifact` do what you do on the page.
-- The tools take fewer words in every chat, and every skill was rewritten after watching agents use them.
+- `import_file` brings in PowerPoint, Word, Markdown, Excel, CSV, a design's .zip and Figma tokens, `export_artifact` saves one in any of its formats, `turn_into`, `search_artifacts`, `add_comment` and `restore_artifact` do what you do on the page.
+- The descriptions of the tools take less of your agent's context, and every skill was rewritten.
 - The plugin's hooks tell the OpenRender on your computer when you send your agent a message and when it stops, so its pages show it at work at once, and hand the agent the slide you have in view. Nothing you type is sent. `OPENRENDER_AT_WORK=off` turns them off.
 
 ### For developers
 
 - Renders are kept in `~/.openrender/data`, however you installed OpenRender. A clone that already kept renders in its own `data/` goes on using that, and nothing is moved.
-- The MCP server no longer writes into another OpenRender that answers on port 4321. Without `OPENRENDER_URL` it uses one there when it keeps the same data folder, or when its own folder is still empty.
+- Without `OPENRENDER_URL`, the MCP server uses the OpenRender on port 4321 only when that keeps the same data folder, or when its own folder is still empty. It tells the agent which one it uses.
 - Other websites open in your browser can't read or change your renders through the local server. Under a name of your own, set `OPENRENDER_PUBLIC_URL` or `OPENRENDER_ALLOWED_HOSTS`. `OPENRENDER_ACCESS_TOKEN` asks everyone for a token.
 - Gone: `wait_for_comments`, `openrender wait`, `/api/comments/wait`, `/api/agents` and the send routes. `list_comments` is how an agent reads comments.
 - `openrender room` says what takes the room on the disk, `openrender kept <id>` lists files replaced or deleted by their path for 30 days, and `openrender tools` lists every tool the MCP server has.
-- A full disk, a power cut or two servers on one folder damage nothing: a write lands whole or not at all.
+- A write lands whole or not at all, also when the disk is full. A second server on the same data folder doesn't start.
+- `site/scripts/import-local.mjs` copies the renders on your computer to the site. It only looks unless you give it `--copy`, and says what stays behind and why.
 - A file that is cut off, locked, or unpacks to far more than its size is refused in words that say why.
 - From a clone, Claude Code gets the plugin from the clone itself: `claude plugin marketplace add "$PWD"`.
 

@@ -252,7 +252,7 @@ function show({ media = () => false, fullScreen = true, drawMs = 1, popup = {} }
   const on = {};
   const add = (t, fn) => { (on[t] ||= []).push(fn); }, remove = (t, fn) => { on[t] = (on[t] || []).filter((x) => x !== fn); };
   const w = {
-    doc, opened: [],
+    doc, opened: [], asked: [], reply: null,
     $: (s) => doc.querySelector(s),
     fire: (type, o = {}) => { for (const fn of [...(on[type] || [])]) fn({ type, preventDefault() {}, ...o }); },
     key: (key, o = {}) => { for (const fn of [...(doc._listeners.get("keydown") || [])]) fn({ type: "keydown", key, preventDefault() {}, ...o }); },
@@ -263,7 +263,12 @@ function show({ media = () => false, fullScreen = true, drawMs = 1, popup = {} }
   doc.createElement = (t) => {
     const e = create(t);
     if (t === "iframe") {
-      e.contentWindow = { postMessage() {} };
+      // what the shown slide is asked, and its answer when the test gives one (w.reply)
+      e.contentWindow = { postMessage(m) {
+        w.asked.push({ frame: e, ...m });
+        const out = w.reply?.(m);
+        if (out !== undefined) setTimeout(() => { for (const fn of [...(on.message || [])]) fn({ source: e.contentWindow, data: { source: "oa-board", type: "reply", req: m.req, data: out } }); }, 1);
+      } };
       Object.defineProperty(e, "src", { get: () => e._src, set(v) { e._src = v; setTimeout(() => { for (const fn of [...(on.message || [])]) fn({ source: e.contentWindow, data: { source: "oa-board", type: "ready" } }); }, drawMs); } });
     }
     return e;
@@ -356,6 +361,27 @@ test("B or . makes the room's screen black, W or , white; the same key or any wa
   assert.equal(blank(), "white");
   w.key(",");
   assert.equal(blank(), null);
+  room.close();
+});
+
+test("a film on the slide: a click on it plays or pauses it and stays on the slide; the slide that goes stops its films, the one that shows starts its own", async () => {
+  const w = show();
+  w.reply = (m) => m.type === "films" ? [{ i: 0, x: 200, y: 0, w: 400, h: 200 }] : m.type === "film" ? "playing" : m.type === "shown" ? 1 : undefined;
+  const room = play();
+  await until(() => w.count() === "1 / 5");
+  await until(() => w.asked.some((m) => m.type === "shown" && m.on));
+  await sleep(10);
+  const first = w.asked.find((m) => m.type === "shown").frame;
+  // the fake stage is 600 wide for a 1920 slide: (100, 20) is (320, 64) on the slide, on the film
+  w.click(w.$(".pl-stage"), { clientX: 100, clientY: 20 });
+  await sleep(20);
+  assert.equal(w.count(), "1 / 5", "a click on the film doesn't go on");
+  assert.deepEqual(w.asked.filter((m) => m.type === "film").map((m) => [m.i, m.act]), [[0, "toggle"]]);
+  // away from the film, a click goes on as always; the first slide's films stop
+  w.click(w.$(".pl-stage"), { clientX: 500, clientY: 150 });
+  await until(() => w.count() === "2 / 5");
+  await until(() => w.asked.some((m) => m.type === "shown" && !m.on && m.frame === first));
+  assert.ok(w.asked.some((m) => m.type === "shown" && m.on && m.frame !== first), "the new slide is told it shows");
   room.close();
 });
 

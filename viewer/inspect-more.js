@@ -8,7 +8,6 @@
 import { icon, esc, toast, openMenu, store } from "./ui.js";
 import * as B from "./board-source.js";
 import * as T from "./board-edits.js";
-import * as SP from "./same-part.js";
 import { serverInfo } from "./share.js";
 import { typedHref } from "./links.js";
 import { K, pressed, guidesOn } from "./keys.js";
@@ -362,8 +361,8 @@ export function initInspectMore(X) {
   async function sameOnOthers() {
     if (!guard()) return;
     const file = I.file, src = I.src, run0 = I.run, boards = D.canvas.boards, word = D.kind === "slides" ? "slide" : "artboard";
-    let text;
-    try { text = await D.boardText(file); } catch (e) { toast(e.message, { error: true }); return; }
+    let text, SP;
+    try { [text, SP] = await Promise.all([D.boardText(file), import("./same-part.js")]); } catch (e) { toast(e.message, { error: true }); return; }
     if (!I.active || I.file !== file || key(I.run) !== key(run0)) return;
     const sig = SP.describe(text, src), html = B.outerOf(text, src), place = SP.placeOf(text, src), label = X.describe();
     const order = [...new Set([...(D.canvas.order || []), ...Object.keys(boards)])].filter((f) => boards[f] && f !== file);

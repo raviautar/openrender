@@ -11,7 +11,11 @@ import { parseRange, colName, rangeText } from "./sheet-formula.js";
 import { todayIn } from "./sheet-format.js";
 import { tableAt } from "./sheet-ops.js";
 import { tableFrom } from "./sheet-table.js";
-import { readTable, said } from "./sheet-said.js";
+
+// What reads the words (sheet-said.js): loaded with the first field or the first =. Until it is there nothing is read
+// from them, and Enter asks the agent.
+let readTable = null, said = null, loading = null;
+const load = () => (loading ||= import("./sheet-said.js").then((m) => { ({ readTable, said } = m); }, () => { loading = null; }));
 
 const HINT = { chart: "Amount by month, or a pie of cost by team", rule: "Status is late in red, or amount over 1000", filter: "Paid, amount over 100, last month" };
 // tables of this many cells and tabs are read while someone types a formula; past that only the tab they are on
@@ -35,7 +39,7 @@ export function createSaid(X) {
     input.after(line);
     const at = chart ? { r: chart.r, c: chart.c } : { r: G.sel.r, c: G.sel.c };
     let T = null, x = null;
-    const read = () => { if (T == null) { const a = around(at.r, at.c); T = a ? { ...readTable(G.engine, G.model, G.sid, a.g), t: a.t } : false; } return T; };
+    const read = () => { if (!said) return null; if (T == null) { const a = around(at.r, at.c); T = a ? { ...readTable(G.engine, G.model, G.sid, a.g), t: a.t } : false; } return T; };
     const agent = () => !!X.ctx.chat?.() && !G.readOnly;
     const look = () => {
       const text = input.value.trim();
@@ -47,6 +51,7 @@ export function createSaid(X) {
         : `<span>${esc(T ? x.why ? `${x.why[0].toUpperCase()}${x.why.slice(1)}.` : "" : "There is no table with column names around this cell.")}${agent() ? " Enter asks your agent." : ""}</span>`;
     };
     input.addEventListener("input", look);
+    if (!said) load().then(() => { if (said && input.isConnected && input.value.trim()) look(); });
     // true when it was done
     const go = () => {
       const text = input.value.trim();
@@ -105,9 +110,10 @@ export function createSaid(X) {
   // words after an =, never a formula: two words with a space between, and none of a formula's signs
   function formula(text, at = { sid: G.editing?.sid ?? G.sid, r: G.sel.r, c: G.sel.c }, k = G.editing) {
     const t = text.replace(/^=\s*/, "");
+    if (!said) { load().then(() => { if (said && G.editing) X.suggest(); }); return null; }
     if (!k || !/^\p{L}+\s+[\p{L}\d“"]/u.test(t) || /[(){}!^]/.test(t)) return null;
     for (const T of tablesFor(k, at)) { const x = said(t, T, { want: "formula", today: today() }); if (x.f) return x; }
     return null;
   }
-  return { field, pop, formula };
+  return { field, pop, formula, load };
 }

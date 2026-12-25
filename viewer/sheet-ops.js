@@ -2726,7 +2726,7 @@ const OPS = {
       if (!isName(n)) fail(`${JSON.stringify(n)} can't be a name`);
       if (!String(ref).startsWith("=")) rangeOf(String(ref).replace(/^('([^']|'')+'|[^!]+)!/, ""), "ref");
     }
-    if (typeof (op.was?.locale ?? "") !== "string" || typeof (op.was?.timeZone ?? "") !== "string") fail("locale and timeZone are text");
+    if (["locale", "timeZone", "words"].some((k) => typeof (op.was?.[k] ?? "") !== "string")) fail("locale and timeZone are text");
     if (!undoBook(book, op, (name, id) => typeof name === "string" && !model.book.sheets.some((x) => x.id !== id && x.name.toLowerCase() === name.toLowerCase()))) return;
     if (!book.sheets.some((s) => !s.hidden)) fail("a workbook keeps at least one sheet shown");
     R.book();
