@@ -95,3 +95,21 @@ test("hosted: a design made from a whiteboard another instance holds: under its 
   assert.equal(his.body.origin, undefined);
   assert.deepEqual(titles((await as(ann, one, "GET", `/api/artifacts/${board.id}/related?fresh=1`)).body.made), ["Sign-up screens"]);
 });
+
+test("hosted: a design system's page names what uses it, only the person's own; /system gives a design its colours, type styles and fonts by name", async (t) => {
+  const w = hosted(t), ann = w.person("ann"), bob = w.person("bob");
+  const sys = (await ann.call("POST", "/api/artifacts", { type: "design-system", title: "Harbour" })).body;
+  const tokens = { color: { themes: [{ id: "light", name: "Light" }], tokens: [{ name: "sea", value: "#1f5fa8" }, { name: "action", value: "{sea}" }] }, type: { families: { sans: "Inter, sans-serif" }, groups: [{ name: "Text", family: "sans", styles: [{ name: "h1", fontSize: 40, lineHeight: 1.1, fontWeight: 700 }] }] } };
+  assert.equal((await ann.call("POST", `/api/artifacts/${sys.id}/ds/files`, { files: { "tokens.json": JSON.stringify(tokens) } })).status, 200);
+  const design = (await ann.call("POST", "/api/artifacts", { type: "design", title: "Home page", designSystem: sys.id })).body;
+  await ann.call("POST", "/api/artifacts", { type: "design", title: "Not on it", designSystem: null });
+  const dash = (await ann.call("POST", "/api/artifacts", { type: "data", title: "Sales" })).body;
+  assert.equal((await ann.call("POST", `/api/artifacts/${dash.id}/dash/write`, { writes: [{ op: "set", path: "dash/look", data: { system: { name: "Harbour", designSystem: sys.id } } }] })).status, 200);
+  assert.deepEqual(titles((await ann.call("GET", `/api/artifacts/${sys.id}/related?fresh=1`)).body.used), ["Home page", "Sales"]);
+  assert.equal((await bob.call("GET", `/api/artifacts/${sys.id}/related`)).status, 404);
+  // on another instance, that holds neither
+  const got = (await ann.call("GET", `/api/artifacts/${design.id}/system`, null, w.newHost())).body;
+  assert.deepEqual(got.kit.colors, [{ name: "sea", value: "#1f5fa8" }, { name: "action", value: "#1f5fa8" }]);
+  assert.deepEqual(got.kit.styles.map((s) => [s.name, s.size, s.weight]), [["h1", 40, 700]]);
+  assert.deepEqual(got.kit.fonts, [{ name: "sans", first: "Inter" }]);
+});

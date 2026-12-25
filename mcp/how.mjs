@@ -33,12 +33,12 @@ await storage.update(key, (now) => next, shared?) builds on what is saved now (n
 storage.list(prefix?, shared?), storage.delete(key, shared?), storage.onChange(fn) for someone else's change
 await claude.complete(prompt) asks Claude; use_design_system {id, system} puts the user's style first. The code skill has the rest.
 Use it before you call it done: look_at with steps, on a copy of its data.`,
-  "design-system": `How a design system's files are written (write_design_system, {path: text | {"base64": "..."} | null to remove it}):
-tokens.json: color (with themes), type (fonts, families, groups of styles), spacing, radius, shadow, any other {tokens: [...]}; the design-system skill has the grammar, and the answer lists every value it refused, with why: fix those
+  "design-system": `How a design system's files are written (write_design_system, {path: text | {"base64": "..."} | null to remove it}), all at once:
+tokens.json: {"color": {"themes": [{"id": "light", "name": "Light"}, {"id": "dark", "name": "Dark"}], "tokens": [{"name": "ink", "value": {"light": "#14202E", "dark": "#EEF2F7"}, "usage": "Body copy on surface"}, {"name": "focus", "value": "{ink}"}]}, "type": {"families": {"sans": "\\"Work Sans\\", system-ui, sans-serif"}, "groups": [{"name": "Text", "family": "sans", "styles": [{"name": "body", "fontSize": 16, "lineHeight": 1.5, "fontWeight": 400}]}]}, "spacing": {"tokens": [{"name": "space-1", "value": 4}]}}; radius, shadow (a value per theme, as a colour) and any other family are like spacing. A name is var(--name), a type style is the class .name; colours are hex or rgb() and the like, another colour as {name}; the answer lists every value it refused, with why: fix those
 README.md: the brand book, its rules naming tokens; other *.md files are sections
-components/<Comp>/README.md (first sentence: the summary) and components/<Comp>/preview.html (line 1: <!-- @dsCard group="Actions" height=88 -->); components/bundle.js (a classic script that sets window.<namespace>), bundle.css, index.d.ts, lib/*.js; components/Cover/preview.html is the cover, 960 wide and 240 to 360 high
-design-system.json: title, namespace, the order of groups and of what is in them
-fonts/<file> (it joins tokens.json), assets/<Group>/<file>
+components/bundle.css: the components' classes, made of var(--name), with every state; designs, decks and pages on this system load it too, so what is made with them follows it
+components/<Comp>/preview.html (line 1: <!-- @dsCard group="Actions" height=88 -->; its states side by side, a hover as a class too: .btn:hover, .btn.is-hover) and README.md (first sentence: the summary); components/bundle.js only for scripts (sets window.<namespace>), with lib/*.js; components/Cover/preview.html is the cover, 960 wide and 240 to 360 high
+design-system.json: title, namespace, the order of groups; fonts/<file> (it joins tokens.json), assets/<Group>/<file>
 tokens.css, manifest.json, api/ and the README's generated part are written for you.`,
 };
 
