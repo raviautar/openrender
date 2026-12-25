@@ -319,8 +319,24 @@ test("one chart, three hands: a cell here not saved yet, another window's and an
 // ---------- words not saved yet, when the page goes
 
 const notSaved = () => until(() => document.querySelector(".doc-saved").textContent === "Not saved");
-const drafts = () => Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).filter((k) => k.startsWith("oa-doc-draft-"));
+const drafts = () => Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).filter((k) => k.startsWith("oa-doc-draft-") && /"md":/.test(localStorage.getItem(k)));          // (not the word left for a window whose draft another one saved)
 const times = (text, w) => text.split(w).length - 1;
+
+test("a new line typed while the server was away, and a second window that takes it in, types on in it and saves first: the line is there once", async () => {
+  const D = await make("One.\n"), a = await open(D);
+  net = offline;
+  a.at(0, 4);
+  fire(a.E.root, "beforeinput", { inputType: "insertParagraph" });
+  a.press("Eggs");
+  await notSaved();
+  const b = await open(D, { again: true });
+  assert.deepEqual(b.lines(), ["One.", "Eggs"]);
+  b.write(1, " and ham");
+  await until(async () => (await D.text()) === "One.\n\nEggs and ham\n");
+  await until(() => a.lines().join("|") === "One.|Eggs and ham" && !a.page.unsaved());          // (its next try)
+  assert.equal(await D.text(), "One.\n\nEggs and ham\n");
+  assert.equal(drafts().length, 0);
+});
 
 test("two windows on one tab, neither able to save: each keeps its own words, and the next one to open has them all, once", async () => {
   const D = await make("One.\n\nTwo.\n"), a = await open(D);

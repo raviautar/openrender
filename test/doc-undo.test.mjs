@@ -855,6 +855,32 @@ test("saves: a tab the person deletes takes its unsaved words along; not deleted
   assert.deepEqual([made, sync.tab, sync.dirty], [0, "t2", false]);
 });
 
+for (const first of ["the first window", "the second one"]) test(`saves: lines typed while the server was away, a second window takes them in and goes on in them, and ${first} saves first: every line is there once`, async () => {
+  for (const [kept, on] of [["One.\n\nMilk\n\nEggs\n", "One.\n\nMilk\n\nEggs and ham\n"], ["One.\n\nMilk\n\nCall the printer Friday\n", "One.\n\nCall the printer before Friday noon\n"]]) {
+    const F = files({ t1: "One.\n" }), store = new Map();
+    const open = (name) => {
+      const E = plainEditor(), all = () => [...store].map(([key, raw]) => ({ tab: "t1", key, raw, d: JSON.parse(raw) })).filter((f) => f.d.md != null);
+      return { E, sync: createSync({ E, withIds, get: F.get, put: F.put, delay: 1e6, retries: [1e6], drafts: {
+        all, set(tab, d) { if (d) store.set(name, JSON.stringify(d)); else store.delete(name); },
+        drop(f, saved) { if (store.get(f.key) !== f.raw) return; store.delete(f.key); if (saved) store.set(f.key, JSON.stringify({ went: hashText(f.d.md) })); }, went: () => JSON.parse(store.get(name) || "{}").went ?? null,
+      } }) };
+    };
+    const a = open("a"), b = open("b");
+    await a.sync.open("t1");
+    F.down = true;
+    a.E.blocks = withIds(parseDoc(kept));
+    await a.sync.save();
+    await b.sync.open("t1");
+    assert.equal(b.E.markdown(), kept);
+    b.E.blocks = withIds(parseDoc(on));
+    F.down = false;
+    for (const w of first === "the first window" ? [a, b] : [b, a]) await w.sync.save();
+    await a.sync.pull("t1"); await b.sync.pull("t1");
+    assert.deepEqual([F.text.get("t1"), a.E.markdown(), b.E.markdown()], [on, on, on]);
+    assert.equal(store.size, 0);
+  }
+});
+
 test("saves: no server at all: tabs already opened still open, a new one says so and leaves the page where it was", async () => {
   const F = files({ t1: "One.\n", t2: "Two.\n", t3: "Three.\n" }), E = plainEditor();
   const said = [], get = (tab) => { if (F.down) throw new TypeError("Failed to fetch"); return F.get(tab); };

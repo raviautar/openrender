@@ -10,7 +10,7 @@ import { createSync } from "../viewer/doc-sync.js";
 import { createHistory } from "../viewer/doc-history.js";
 import { cloneBlock } from "../viewer/doc-merge.js";
 import { concatRuns, sliceRuns, spliceRuns } from "../viewer/doc-edits.js";
-import { parseDoc, plainOf, serializeDoc } from "../viewer/doc-md.js";
+import { hashText, parseDoc, plainOf, serializeDoc } from "../viewer/doc-md.js";
 import { seeds, wordsOf, same } from "./random-world.mjs";
 
 const FAR = 2 ** 30;
@@ -80,7 +80,8 @@ export const DOC = {
           return out.sort((a, b) => (a.d.at || 0) - (b.d.at || 0));
         },
         set(tab, d) { if (stopped) return false; const k = `${key(tab)}~${p.client}`; try { if (d) store().setItem(k, JSON.stringify({ ...d, at: ++w.clock, title: titles.get(tab) })); else p.storage.removeItem(k); return true; } catch { return false; } },
-        drop(f) { if (!stopped && p.storage.getItem(f.key) === f.raw) p.storage.removeItem(f.key); },
+        drop(f, saved) { if (stopped || p.storage.getItem(f.key) !== f.raw) return; p.storage.removeItem(f.key); if (saved) try { store().setItem(f.key, JSON.stringify({ went: hashText(f.d.md) })); } catch {} },
+        went(tab) { return JSON.parse(p.storage.getItem(`${key(tab)}~${p.client}`))?.went ?? null; },
       },
     });
     w.clock ||= 0;

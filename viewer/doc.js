@@ -9,7 +9,7 @@
 
 import { api, icon, esc, toast, say, openMenu, relTime, TYPES, openNewMenu, glide, menuOpen, menuButton, touchOnly } from "./ui.js";
 import { compareSelect, changesButton, setChanges, wireChanges, legend } from "./versions.js";
-import { parseDoc, headings, readText, plainOf, plainRuns, slug, TEXT_TYPES } from "./doc-md.js";
+import { parseDoc, headings, readText, plainOf, plainRuns, slug, hashText, TEXT_TYPES } from "./doc-md.js";
 import { spliceRuns } from "./doc-edits.js";
 import { createEditor, withIds } from "./doc-editor.js";
 import { createSync } from "./doc-sync.js";
@@ -415,6 +415,7 @@ export async function startDoc(A, ctx) {
             let d = null;
             try { d = JSON.parse(raw); } catch {}
             if (typeof d?.md === "string" && typeof d.baseMd === "string") out.push({ tab, key, raw, d });
+            else if (d?.went && !(Date.now() - d.at < 864e5)) localStorage.removeItem(localStorage.key(i--));      // (its window is gone)
           }
         } catch {}
         return out.sort((a, b) => (a.d.at || 0) - (b.d.at || 0));
@@ -423,7 +424,14 @@ export async function startDoc(A, ctx) {
         const key = `${draftKey(tab)}~${CLIENT}`;
         try { if (d) localStorage.setItem(key, JSON.stringify({ ...d, at: Date.now(), title: D.info.tabs.find((t) => t.id === tab)?.title || titles.get(tab) })); else localStorage.removeItem(key); return true; } catch { return false; }
       },
-      drop(f) { try { if (localStorage.getItem(f.key) === f.raw) localStorage.removeItem(f.key); } catch {} },
+      drop(f, saved) {
+        try {
+          if (localStorage.getItem(f.key) !== f.raw) return;
+          localStorage.removeItem(f.key);
+          if (saved && f.key.includes("~")) localStorage.setItem(f.key, JSON.stringify({ went: hashText(f.d.md), at: Date.now() }));
+        } catch {}
+      },
+      went(tab) { try { return JSON.parse(localStorage.getItem(`${draftKey(tab)}~${CLIENT}`))?.went ?? null; } catch { return null; } },
     },
   });
   const retry = () => { sync.retry(); if (due) saveTitle(); side.retry(); };
