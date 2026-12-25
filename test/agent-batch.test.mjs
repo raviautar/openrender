@@ -70,6 +70,15 @@ test("design_ops: many things at once, and one undo takes them all back", async 
   assert.deepEqual([back.boards, back.notes, back.noteOrder], [was.boards, was.notes, was.noteOrder]);
 });
 
+// An agent on a canvas from yesterday wrote back what get_canvas shows, is_interactive, and its whole change was refused.
+test("design_ops: a board's setting goes back in under the name get_canvas shows it by", async () => {
+  const { id } = await design();
+  await ok("design_ops", { id, ops: [{ op: "board.update", file: "Home", set: { is_interactive: true, x: 40 } }, { op: "board.add", name: "Next", w: 390, h: 844, is_interactive: true }] });
+  const c = await canvas(id);
+  assert.deepEqual([c.boards["Home.dc.html"].is_interactive, c.boards["Home.dc.html"].x, c.boards["Next.dc.html"].is_interactive], [true, 40, true]);
+  await refused("design_ops", { id, ops: [{ op: "board.update", file: "Home", set: { is_interactive: true, interactive: false } }] }, /interactive is there twice/);
+});
+
 test("design_ops: refused before anything is written, with what an op takes", async () => {
   const { id, a } = await design(), was = JSON.stringify(await canvas(id));
   const no = (op, ...res) => refused("design_ops", { id, ops: [{ op: "board.update", file: "Home", set: { x: 999 } }, op] }, /^Nothing was done: op 2/, ...res);

@@ -292,3 +292,14 @@ test("folders: a slash in a name, an id that isn't text, and an undo with a rend
   assert.equal((await call("GET", `/api/artifacts/${a.id}`)).folder, f.id);
   assert.equal((await call("PATCH", `/api/folders/${child.id}`, { parent: f.id, name: gone.names[child.id] })).name, "Notes");
 });
+
+// "Our allotment app": the owner's word stood only in the line the agent had written when it made the drawing, and a new chat's search found nothing.
+test("a render is found by the line its agent said it is about, after its own words, and that line is no part of its page", async () => {
+  const headers = { "content-type": "application/json", "x-openrender-made-in": "s0123456789ab" };
+  const make = async (title, about) => (await (await fetch(S.url + "/api/artifacts", { method: "POST", headers, body: JSON.stringify({ type: "doc", title, about }) })).json()).id;
+  const id = await make("De Groene Hoek", "The allotment club's app: joining and everyday use");
+  const r = only(await find("allotment app"), id);
+  assert.deepEqual([r.hits[0].where, marked(r.hits[0]), r.hits[0].url], ["What it is about", ["allotment", "app"], `/a/${id}`]);
+  const page = await (await fetch(`${S.url}/a/${id}`)).text();
+  assert.doesNotMatch(page.match(/<head>[\s\S]*?<\/head>/)[0], /allotment/);
+});

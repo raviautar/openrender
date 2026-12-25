@@ -88,7 +88,7 @@ export const hooks = {};
 // table's hold lines of the other parts, so those two wait for all of it.
 const MENUS = later("./sheet-menus.js", { first: true, plain: true });
 const LATE = hooks.parts = later("./sheet-parts.js", { next: true, plain: true });
-const SUM = later("./sheet-autosum.js", { next: true, plain: true }), PASTE = later("./sheet-paste.js", { next: true, plain: true }), ADD = later("./sheet-add-box.js", { next: true, plain: true });
+const SUM = later("./sheet-autosum.js", { next: true, plain: true }), PASTE = later("./sheet-paste.js", { next: true, plain: true }), ADD = later("./sheet-add-box.js", { next: true, plain: true }), PUT = later("./sheet-put-back.js", { next: true, plain: true });
 function standIn(X) {
   const here = () => JSON.stringify([X.G.sid, X.G.sel]);
   const pressed = (part, what, from = LATE) => { const f = (...a) => { const at = here(); use(from, () => { if (here() === at && X[part][what] !== f) X[part][what](...a); }); }; return f; };
@@ -2476,6 +2476,11 @@ export async function startSheet(A, ctx) {
       return to;
     };
     const over = (to, list, h, w) => (to.more ? to.rows.map((_, i) => Array.from({ length: to.w }, (_, j) => list[i % h][j % w])) : list);
+    // next month's rows for the list here: asked first, so no column goes under another's name and no row counts twice
+    const asked = async (rows) => {
+      const p = placeFor(1, 1), was = G.sel, up = (n) => p.r >= n && G.sheet().cells[addr(p.r - n, p.c)];
+      return rows.length > 1 && widthOf(rows) > 1 && (up(0) || up(1) || up(2)) && (await ADD().catch(() => null))?.asked(X, rows, p, was);
+    };
     // from this page: the block itself, formulas moving. The cells as they were copied, when the sheet has others there
     // by now (copied from an older version, the tab changed or lost rows since, or it is another sheet)
     const here = clip && G.model.sheets[clip.sid];
@@ -2483,6 +2488,7 @@ export async function startSheet(A, ctx) {
       const same = here && (!clip.cells || clip.taken.every((r, i) => clip.cells[i].every((x, j) => JSON.stringify(here.cells[addr(r, clip.g.c1 + j)] || null) === JSON.stringify(x))));
       const moves = clip.cut && !values, h = moves ? clip.g.r2 - clip.g.r1 + 1 : clip.vals.length, w = clip.g.c2 - clip.g.c1 + 1;
       if (!h) return;
+      if (!values && !clip.cut && clip.sid !== G.sid && (await asked(clip.vals.map((r, i) => r.map((v, j) => (v == null ? null : { v, fmt: clip.fmts[i]?.[j] })))))) return;
       const to = where(h, w, !moves);
       if (to.more && to.rows.length * to.w > 500000) { toast(TOO_MANY, { error: true }); return; }
       if (moves && !same) { toast("The cells you cut have changed since. Cut them again, or copy them.", { error: true }); return; }
@@ -2499,16 +2505,7 @@ export async function startSheet(A, ctx) {
     }
     const { rows, kept } = tableOf(text, html);
     if (!rows?.length) return;
-    // next month's rows for the list here: asked first, so no column goes under another's name and no row counts twice
-    if (!values && rows.length > 1 && widthOf(rows) > 1) {
-      const p = placeFor(1, 1), up = (n) => p.r >= n && G.sheet().cells[addr(p.r - n, p.c)];
-      if (up(1) || up(2) || up(0)) {
-        const mine = JSON.stringify([G.sid, G.sel]), m = await ADD().catch(() => null);
-        if (JSON.stringify([G.sid, G.sel]) !== mine) return;
-        const said = await m?.offerAdd(X, rows, { at: { r: p.r, c: p.c }, more: [["as", "Paste as it is"]] });
-        if (said && said !== "as") return;
-      }
-    }
+    if (!values && (await asked(rows))) return;
     const w = widthOf(rows), whole = !!kept && kept.cells.length === rows.length && kept.cells.every((r) => r.length === w);
     const to = where(rows.length, w, whole);
     if (to.more && to.rows.length * to.w > 500000) { toast(TOO_MANY, { error: true }); return; }
@@ -2525,16 +2522,7 @@ export async function startSheet(A, ctx) {
     if (applyFit([{ op: "cells.set", at: addr(at.r, at.c), values: vals, ...(to.plain ? {} : { rows: oneBased(to.rows) }) }], rowsIn(to.gs))) {
       setSel(at.r, at.c, { ranges: to.gs });
       afterTyped(G.sid, at.r, at.c, regionAround(G.sheet(), at.r, at.c));
-      // lines with commas (or semicolons) in them, put in one column: a split offered, as a spreadsheet does
-      const sep = !html && w === 1 && rows.length > 1 ? [",", ";"].find((x) => rows.filter((r) => String(r[0] ?? "").includes(x)).length >= Math.max(2, rows.length * 0.8)) : null;
-      if (sep) {
-        const sid = G.sid, top = U.undo.at(-1);
-        toast(`Pasted in one column. Split it at the ${sep === "," ? "commas" : "semicolons"}?`, { ms: 12000, action: { label: "Split into columns", onClick: () => {
-          if (G.sid !== sid || U.undo.at(-1) !== top) return;
-          setSel(at.r, at.c, { ranges: to.gs });
-          X.menus.splitColumn(sep);
-        } } });
-      }
+      if (!html && w === 1 && rows.length > 1) { const sel = G.sel; ADD().then((m) => m.offerSplit(X, rows, sel), () => {}); }
     }
   }
   // The clipboard as rows of cells: a table's, with what a sheet here put on it (kept), else the text's.
@@ -2703,7 +2691,7 @@ export async function startSheet(A, ctx) {
       X.side.loadHistory();
     });
     bar.querySelector(".sx-back").addEventListener("click", () => closeVersion());
-    bar.querySelector(".sx-putback").addEventListener("click", () => putBack());
+    bar.querySelector(".sx-putback").addEventListener("click", () => X.putBack());
     bar.querySelector(".sx-restore").addEventListener("click", async () => {
       if (!(await settled())) { toast("Some of your changes aren't saved yet. Restore once they are.", { error: true }); return; }
       try { await req("POST", `${base}/versions/${enc(v.id)}/restore`, {}); clearUndo(); closeVersion(); await refetch(true); toast("Restored. The sheet before is kept as a version too."); X.side.loadHistory(); } catch (e) { toast(e.message, { error: true }); }
@@ -2783,41 +2771,6 @@ export async function startSheet(A, ctx) {
     X.side.versionClosed?.();
     renderBackBar();
   }
-  // In an older version: the selected cells as they are in it put in today's sheet (values, formulas, formats), and
-  // nothing else, in one step that one Undo takes back. Rows whose name is another now (rows put in or taken out since)
-  // are said first: the cells go to the same places.
-  async function putBack() {
-    if (!G.viewing) return;
-    const v = G.viewing.v, sid = G.sid, old = G.model.sheets[sid], live = G.viewing.liveModel.sheets[sid];
-    if (!live) { toast("This tab isn't in the sheet any more. Restore the whole version to get it back.", { error: true }); return; }
-    const cells = {}, rows = new Set(), cols = new Set();
-    let n = 0;
-    // rows a filter hides stay as they are now, as Delete leaves them; how many is said
-    const hidden = new Set();
-    for (const x of G.sel.ranges.map(X.clip)) { const shown = new Set(shownRuns(x).flatMap((g) => Array.from({ length: g.r2 - g.r1 + 1 }, (_, i) => g.r1 + i))); for (let r = x.r1; r <= x.r2; r++) if (!shown.has(r)) hidden.add(r); }
-    for (const g of G.sel.ranges.flatMap((x) => shownRuns(X.clip(x)))) {
-      if ((g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1) > 50000) { toast("That's too many cells to put back at once. Select fewer, or restore the whole version.", { error: true }); return; }
-      for (let r = g.r1; r <= g.r2; r++) for (let c = g.c1; c <= g.c2; c++) {
-        const a = addr(r, c), was = old.cells[a] || null;
-        rows.add(r); cols.add(c);
-        if (JSON.stringify(was) !== JSON.stringify(live.cells[a] || null)) { cells[a] = was; n++; }
-      }
-    }
-    const when = new Date(v.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-    const left = hidden.size ? ` ${hidden.size === 1 ? "1 row" : `${hidden.size} rows`} a filter hides ${hidden.size === 1 ? "was" : "were"} left as ${hidden.size === 1 ? "it is" : "they are"}.` : "";
-    if (!n) { toast(`These cells are the same now as in the version of ${when}.${left}`); return; }
-    // the row's name: its first cell of words outside the selection, there and now
-    const name = (S, r) => { for (let c = 0; c < 200; c++) { if (cols.has(c)) continue; const x = S.cells[addr(r, c)]; if (x && !x.f && typeof x.v === "string" && x.v.trim()) return { c, v: x.v }; } return null; };
-    const moved = [...rows].sort((a, b) => a - b).filter((r) => { const was = name(old, r); return was && live.cells[addr(r, was.c)]?.v !== was.v; });
-    if (moved.length) {
-      const r = moved[0], was = name(old, r), now = live.cells[addr(r, was.c)]?.v;
-      const ok = await confirmDialog({ title: "Put these cells back?", body: `Row ${r + 1} was “${was.v}” in this version and is ${now != null && now !== "" ? `“${now}”` : "empty"} now${moved.length > 1 ? `, and ${moved.length - 1} more ${moved.length > 2 ? "rows are" : "row is"} another one too` : ""}: rows may have been put in or taken out since. The cells go back to the same places, ${colName(Math.min(...cols))}${r + 1} and on.`, confirm: "Put them back" });
-      if (!ok || !G.viewing) return;
-    }
-    closeVersion();
-    setSel(Math.min(...rows), Math.min(...cols));
-    if (apply([{ op: "cells.put", sheet: sid, cells }])) undoToast(`Put back ${n === 1 ? "1 cell" : `${n} cells`} as ${n === 1 ? "it was" : "they were"} on ${when}.${left}`);
-  }
   X.showVersion = showVersion;
   X.closeVersion = closeVersion;
   // Another model in the sheet's place for a while, read-only, while the sheet itself takes in what others write
@@ -2835,7 +2788,7 @@ export async function startSheet(A, ctx) {
     X.side.changed({ cells: new Map(), sheets: new Set(), structure: new Set([G.sid]), book: true });
   };
   X.swapBack = closeVersion;
-  X.putBack = putBack;
+  X.putBack = () => PUT().then((m) => m.putBack(X), () => {});
 
   // ---------- an Excel file of this sheet, come back changed (lib/sheets.mjs cameBack)
 

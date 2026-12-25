@@ -115,6 +115,9 @@ test("a slip in one of many: asked though the new rows hold the right name too, 
   const p = add(m, [names, ["2026-01-07", "Bo Lind", "Site", 4], ["2026-01-06", "Anna Ruiz", "Site", 3], ["2026-02-02", "Ana Ruiz", "Site", 1], ["2026-02-03", "Ana Ruiz", "Plans", 6]]);
   assert.deepEqual([p.add, p.there], [3, 1]);
   assert.deepEqual(p.spelled, [{ c: 1, name: "Person", from: "Anna Ruiz", to: "Ana Ruiz", n: 1, sure: false }]);
+  // with most of those days' rows there, the row is there too and reads otherwise: said once, with that row
+  const q = add(m, [names, ["2026-01-05", "Ana Ruiz", "Plans", 2], ["2026-01-06", "Anna Ruiz", "Site", 3], ["2026-01-07", "Bo Lind", "Site", 4], ["2026-02-02", "Ana Ruiz", "Site", 1], ["2026-02-03", "Ana Ruiz", "Plans", 6]]);
+  assert.deepEqual([q.add, q.there, q.differ.map((x) => x.cells.map((y) => [y.was, y.now])), q.spelled], [2, 3, [[["Ana Ruiz", "Anna Ruiz"]]], []]);
   // as often as the other: two people
   assert.deepEqual(add(m, [names, ["2026-02-01", "Anna Ruiz", "Site", 3], ["2026-02-02", "Anna Ruiz", "Site", 1], ["2026-02-03", "Ana Ruiz", "Plans", 6]]).spelled, []);
 });

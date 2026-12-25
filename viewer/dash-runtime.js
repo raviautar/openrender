@@ -1868,8 +1868,9 @@
     try { window.dispatchEvent(new Event("beforeprint")); } catch {}
     printFoot = document.createElement("div");
     printFoot.className = "oa-ui oa-print-foot";
-    const times = [...raws.values()].map((x) => Date.parse(x?.at)).filter((x) => !Number.isNaN(x));
-    printFoot.textContent = `Printed ${new Date().toLocaleString()}.${times.length ? ` Data loaded ${new Date(Math.min(...times)).toLocaleString()}.` : ""}`;
+    // (a sheet's or a file's rows are as old as its last change, whenever they were loaded)
+    const all = [...raws.values()], times = (k, l) => l.map((x) => Date.parse(x?.[k])).filter((x) => !Number.isNaN(x)), read = times("at", all.filter((x) => !x?.came)), came = times("came", all);
+    printFoot.textContent = `Printed ${new Date().toLocaleString()}.${came.length ? ` Data last changed ${new Date(Math.max(...came)).toLocaleString()}.` : ""}${read.length ? ` Data loaded ${new Date(Math.min(...read)).toLocaleString()}.` : ""}`;
     rootEl()?.append(printFoot);
     rerunAll();
     const t0 = Date.now();
