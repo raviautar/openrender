@@ -35,7 +35,8 @@ async function phone(fn) {
     const until = async (expression, what, n = 300) => { for (let i = 0; i < n; i++) { const v = await run(expression); if (v) return v; await sleep(50); } assert.fail(`still waiting for ${what}`); };
     const box = (sel) => run(`(() => { const e = ${sel.startsWith("[") || sel.includes("(") ? sel : `document.querySelector(${JSON.stringify(sel)})`}; if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, b: r.bottom, r: r.right }; })()`);
     const tap = async (sel) => { const r = await box(sel); assert.ok(r, `nothing to tap: ${sel}`); const x = r.x + r.w / 2, y = r.y + r.h / 2; await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] }); await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await sleep(250); };
-    await fn({ s, post, open: (p) => b.load(sessionId, `${s.url}${p}`, { settle: 300 }), run, until, box, tap });
+    const swipe = async (from, to) => { const at = (y) => [{ x: 195, y }]; await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(from) }); for (let i = 1; i <= 8; i++) { await send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(from + ((to - from) * i) / 8) }); await sleep(20); } await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); };
+    await fn({ s, post, open: (p) => b.load(sessionId, `${s.url}${p}`, { settle: 300 }), run, until, box, tap, swipe });
   } finally {
     b.close();
     await s.stop();
@@ -138,6 +139,23 @@ test("a dashboard on a phone: Ask agent as big as the tools beside it", { skip, 
   await until(`!!document.querySelector('#toolbar .ask') && document.querySelector('#toolbar .ask').getBoundingClientRect().width > 0`, "the tool bar");
   const ask = await box("#toolbar .ask");
   assert.ok(ask.w >= 40 && ask.h >= 40, `Ask agent is ${ask.w} x ${ask.h}`);
+}));
+
+test("a dashboard on a phone: the tools step aside while he reads down, and are back when he scrolls up or edits", { skip, timeout: 90000 }, () => phone(async ({ s, post, open, until, swipe, run }) => {
+  const rows = Array.from({ length: 40 }, (_, i) => `Guest ${i + 1},${["Birch", "Oak", "Loft"][i % 3]},${1 + (i % 4)}`).join("\n");
+  const sheet = await (await fetch(`${s.url}/api/artifacts/import?file=rooms.csv&title=Rooms`, { method: "POST", body: `Guest,Room,Nights\n${rows}\n` })).json();
+  const a = await post(`/api/artifacts/${sheet.id}/turn-into`, { to: "data" });
+  await open(`/a/${a.id}`);
+  await until(`!!document.querySelector(".dx-frame") && document.querySelector("#toolbar .ask")?.getBoundingClientRect().width > 0`, "the dashboard and its tools");
+  await sleep(1500);
+  const away = `document.querySelector(".dx-toolbar").classList.contains("tucked")`;
+  assert.equal(await run(away), false, "there at rest");
+  await swipe(600, 250);
+  await until(away, "reading down: aside", 60);
+  await sleep(300);
+  assert.ok(await run(`document.querySelector(".dx-toolbar").getBoundingClientRect().top >= innerHeight - 1 || getComputedStyle(document.querySelector(".dx-toolbar")).opacity === "0"`), "nothing of it over the figures");
+  await swipe(300, 420);
+  await until(`!${away}`, "a little up: back", 60);
 }));
 
 test("a design system on a phone: Add and the small buttons as big as a fingertip, a row's buttons in sight", { skip, timeout: 90000 }, () => phone(async ({ post, open, until, run }) => {

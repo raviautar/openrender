@@ -265,7 +265,7 @@
     post({ t: "at", at: { ...placeOf(el), keys: doc.documentElement.classList.contains("oa-keys") } });
   });
   let yT = null;
-  window.addEventListener("scroll", () => { clearTimeout(yT); yT = setTimeout(() => post({ t: "at", y: window.scrollY }), 200); }, { passive: true });
+  window.addEventListener("scroll", () => { clearTimeout(yT); yT = setTimeout(() => post({ t: "at", y: window.scrollY, end: window.scrollY + window.innerHeight > document.documentElement.scrollHeight - 80 }), 200); }, { passive: true });
   const byKeys = (on) => doc.documentElement.classList.toggle("oa-keys", on);
   doc.addEventListener("pointerdown", () => { byKeys(false); want = null; wantY = 0; }, true);
   doc.addEventListener("wheel", () => { wantY = 0; }, { passive: true });
