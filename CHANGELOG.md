@@ -2,10 +2,11 @@
 
 ## Unreleased
 
-- Slides, presenting: a film on a slide plays and pauses with a click on it, with its sound, and the show stays on the slide; a film set to play by itself starts when its slide shows, and every film stops when its slide goes.
-- Slides: Copy link to present from here, in a slide's menu: the link opens the show at that slide.
-- Slides, presenting: B or . makes the room's screen black, W or , white, as in PowerPoint and Keynote, also from the presenter window, which says so; the same key, or any way on, brings the slide back where it was.
-- Slides, a PowerPoint file that comes back: a changed figure with a comma or a full stop right behind it keeps its bold, and the line its other looks; a change that would run across two looks waits on the line, to do by hand, instead of making the line plain.
+- Docs on a phone or a tablet: a picture tapped opens its menu (describe it, its size, replace it, delete it); a tap picked it and offered nothing.
+- Docs: a picture taken from a doc side by side (Take this) is copied into this doc: it showed nothing, its address pointed at this doc's own files.
+- Docs, keys as in Google Docs and Word: Cmd+Shift+Up and Down select to the doc's start and end (they moved the line; the line now moves with Ctrl+Shift+Up and Down). On a Mac, Ctrl+K, Ctrl+E, Ctrl+B and Ctrl+Y are the Mac's own text keys again, not link, code, bold and redo. Up and Down through a table keep the column they started at, also into and out of it. Cmd+Fn+Delete at a line's end joins the next line in the doc, not only on screen.
+- Docs: Cmd+Z right after typing "1. ", "- " or "> " gives the typed marks back as words; Return twice in a table's last cell leaves it on a new empty line (typed words joined the line under it); one Undo takes a new footnote's number and note together; Cmd+Enter puts a page break and Cmd+Opt+F a footnote; Backspace over several cells empties them; a folded heading's part prints; Backspace at the start of a heading joins it to the line above.
+- Docs: pasted from Word, bold and italic words stay bold and italic; words on one line pasted while suggesting become a suggestion; Cmd+Shift+V pastes the words exactly as written; "--" becomes a dash and (c), 1/2 and -> their signs as a word ends (one Undo gives the letters back); find and replace has Match case and Whole words, and Cmd+G steps through the matches.
 - Docs: lines kept from a window closed before it could save, taken in by another window, no longer come back twice when an agent changes them meanwhile (a line it split stood once split and once whole).
 - Slides: Replace keeps a sign written as a code (€, —, é in a slide's file) as it was, and leaves the words drawn in a chart alone, as Find does. A slide number from PowerPoint says the number the slide has now: after a move, in a copy.
 - Slides from PowerPoint: a doughnut chart comes in as a doughnut (it was a pie) and a radar chart as a radar (it was a marked place with its numbers); an area chart's areas are filled as PowerPoint draws them; a link has the theme's link colour, not its first accent.
@@ -26,6 +27,11 @@
 - Sheets: an error in a cell says what is wrong and where it starts, with the likely fix one press away.
 - Sheets: after a file comes in, a line says what looks off (amounts that are text, rows that stand there twice, totals between the rows) and puts it right in one press, with Undo.
 - Sheets of 40,000 rows: sorting, typing, filling and inserting no longer stop the page. Sort, Remove duplicates and a table take in all rows of an export with an empty row now and then; they stopped at the first one.
+- Sheets: Sort takes the whole of an export that ends with its total. An empty row in it and a total under it made it sort the rows before that empty row only, without a word.
+- Sheets: Make chart on a list of orders draws the amount by month, or by a column of few names; it drew a line through every order number.
+- A .txt your agent or the command line brings in is a doc of its words, as on the home page; it became a sheet of one column. One whose lines are plainly a table (tabs, or the same commas or semicolons in every line) is a sheet, on the home page too.
+- Sheets: a range filled from a file no longer offers to refresh every 15 minutes where nothing can read that file again. An agent that asks for it hears why.
+- Sheets on a phone: what looks off after a file comes in is said over the width of the screen, and leaves half of the sheet in sight.
 - Sheets on a phone: a tap on the filter button of a selected heading opens the filter, the name box is as wide as the names in it, and sorting says A to Z or Oldest first.
 - Dashboards from a sheet: totals between the rows, dates written as text and two currencies are read as a person would; how many and how much never share an axis; the leading figure has the first chart, and what is open or unpaid says what it comes to. A dashboard you already have keeps its page as it is.
 - Dashboards from a sheet: income or an offer that stands under the Total of a budget is no longer added to that budget, and a month's count with one "not counted" in it no longer ends the table there (two of four months were left out). Amounts in two or more currencies get a total each, and an invoice that is there twice is said. Sort and filter take the same rows.
@@ -196,6 +202,7 @@
 - A newer OpenRender already on your computer is said in one line on the home page and with the agent's first answer: the plugin's copy Claude Code refreshed ("claude plugin update openrender@openrender, then a new session") or a clone's last fetch ("git pull"). Nothing is asked of any server.
 
 - Code: a web page's style.css and app.js are the ones made with it in the same agent session, one linked to it (create_code with page), or ones a person keeps with it in a folder. Two pages from two jobs never take each other's file of the same name, and an old page never takes one made since.
+<!-- No "Unreleased" list until 0.17.0 is out: add a line to its group below. In a merge conflict here keep this side whole, then add only your new line. -->
 
 ## 0.17.0, 25 December 2026
 
@@ -263,7 +270,7 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 - Charts by hand, from a small table you type or paste in. Charts and numbers can come from a sheet, follow their cells, and say when the sheet changed, with one press for all of them.
 - One more layout, Big numbers. A slide with words can change its layout, and Look gives the whole deck its font, colours and background, with one Undo.
 - Several slides picked in the strip move, copy and delete together. Find has Replace, in the words and in the notes. ⌘G groups, Tab moves a bullet in, ⌘K links.
-- Presenting: your phone shows the notes, the time, and Back and Next (on the hosted site, or when your phone can reach your OpenRender). B makes the screen black and W white until you go on. Rehearse times each slide against the talk's length. A reload goes on at the same slide, and Copy link to present from here opens the show there.
+- Presenting: your phone shows the notes, the time, and Back and Next (on the hosted site, or when your phone can reach your OpenRender). B makes the screen black and W white until you go on. Rehearse times each slide against the talk's length. A reload goes on at the same slide, and Copy link to present from here opens the show there. A film on a slide plays and pauses with a click, or by itself when its slide shows if it is set to, and stops when the slide goes.
 - A deck made from a doc says when the doc changed since, and takes in its new words slide by slide. It never writes over a slide you worked on.
 - A comment pinned on a slide's words follows them.
 - An older version names the slides that are new, gone, moved or changed, and on a slide which words and boxes.
@@ -278,6 +285,7 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 - On a page of many artboards a small map stands in the corner, and every artboard still shows the start of its name.
 - ⌘Z takes back only your own change. Words typed just before you close the page are saved.
 - Artboards, slides and whiteboards can be used by keyboard, and tell a screen reader what is selected (not tried with one yet).
+- A comment on words that stand on an artboard more than once (Book now on three cards) stays where you put it when those words change.
 
 ### Whiteboards
 

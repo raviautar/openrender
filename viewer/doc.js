@@ -176,7 +176,16 @@ export async function startDoc(A, ctx) {
   const comment = (bid = art.picked(true)) => side.startComment(bid);
 
   // This doc beside another (doc-beside.js).
-  beside = initBeside({ A, E, stage, req, toast, say, tabOf: () => D.info.tabs.find((t) => t.id === D.tab), tabs: () => D.info.tabs });
+  // (a picture taken from the other doc: its file copied into this one, under a name of its own)
+  const bring = async (otherId, src) => {
+    const r = await fetch(`/a/${enc(otherId)}/files/${src.split("/").map(enc).join("/")}`);
+    if (!r.ok) throw new Error(r.statusText);
+    const name = `${Date.now().toString(36)}-${src.split("/").pop().replace(/[^A-Za-z0-9._-]+/g, "-").slice(-60)}`;
+    const put = await fetch(`/api/artifacts/${enc(A.id)}/files/assets/${enc(name)}`, { method: "PUT", body: await r.blob() });
+    if (!put.ok) throw new Error(put.statusText);
+    return `assets/${name}`;
+  };
+  beside = initBeside({ A, E, stage, req, toast, say, tabOf: () => D.info.tabs.find((t) => t.id === D.tab), tabs: () => D.info.tabs, bring });
   const side = initDocSide({
     E, threads: ctx.threads, id: A.id, window: CLIENT, margin, stage, origin, readOnly: () => !!D.version || A.readOnly,
     tab: () => D.tab, tabs: () => D.info.tabs, tabTitle: () => D.info.tabs.find((t) => t.id === D.tab)?.title || "",

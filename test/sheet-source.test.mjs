@@ -291,6 +291,24 @@ test("a range that is gone, or fills from another address by now, is not written
   }
 });
 
+test("an agent's minutes between readings are for a web address: for a file it filled from they are refused, and say why", async () => {
+  const src = await fresh(), agent = (op) => post("ops", { ops: [{ op: "source.update", source: src.source, ...op }], as: "agent", name: "Filler" }), now = async () => (await files()).sheets.s1.sources[0];
+  assert.equal((await agent({ every: 15 })).status, 200);
+  assert.equal((await now()).every, 15);
+  // filled again from a file: neither the address nor its minutes stay
+  assert.equal((await post(`sources/${src.source}/refresh`, { text: "Name,Amount\nCy,3\nDi,4\n", file: "costs.csv", as: "agent", name: "Filler" })).status, 200);
+  const x = await now();
+  assert.deepEqual([x.kind, x.name, x.url, x.every], ["file", "costs.csv", undefined, undefined]);
+  const no = await agent({ every: 15 });
+  assert.equal(no.status, 400);
+  assert.match(no.body.error, /every is for a web address: the file costs\.csv is on a computer and isn't read again by itself\. Fill it again/);
+  assert.deepEqual(await now(), x);
+  assert.equal((await agent({ every: 0 })).status, 200);
+  // with an address of its own again it may
+  assert.equal((await agent({ url: feedUrl, every: 15 })).status, 200);
+  assert.deepEqual([(await now()).kind, (await now()).every], ["url", 15]);
+});
+
 test("one id or range on two sheets: which one is asked, not guessed", async () => {
   await fresh();
   await ops({ op: "sheet.add", id: "s2", name: "Two" });
