@@ -6,18 +6,20 @@
 //   page.picked()                       what is picked on the page: {from, to, words, line, last, spot} or null; words as the
 //                                       file has them, line and last the first and last line (from 1), spot where they end
 //   page.margin()                       how far in the page the margin right of its words starts: a comment's pin stands there
+//   page.sentenceAt(clientX, clientY)   what a press there means: the sentence nearest to it (in a table the cell, in code the
+//                                       line): {words, line, box} as picked() has them, or null where a block shows no words
 //   page.lineAt(clientY)                the line of the file drawn there (from 1), or null
 //   page.box(line)                      where a line is drawn, in the page's own coordinates (scrolled along): {x, y, w, h}
 //   page.rects(from, to)                where that piece of the file is drawn, the same way: [{x, y, w, h}]
 
 import { parseDoc, docHtml } from "./doc-md.js";
-import { align, onPage } from "./md-words.js";
+import { align, onPage, sentences } from "./md-words.js";
 
 // Past 1 MB the page is the first 1 MB, cut where a paragraph ends, so a redraw after each change stays under a second.
 const MAX = 1_000_000;
 
 export function mdPage(art) {
-  let text = "", starts = [0], blocks = [];          // where each line starts; the page's elements in order: [{line, el}] (line from 0)
+  let text = "", starts = [0], blocks = [], parts = new Map();          // where each line starts; the page's elements in order: [{line, el}] (line from 0)
 
   function draw(t) {
     text = t || "";
@@ -28,6 +30,7 @@ export function mdPage(art) {
     starts = [0];
     for (let i = text.indexOf("\n"); i >= 0; i = text.indexOf("\n", i + 1)) starts.push(i + 1);
     blocks = [...art.querySelectorAll("[data-l]")].map((el) => ({ line: Number(el.dataset.l) - 1, el }));
+    parts = new Map();
   }
 
   // The last of a rising list that is at most v; 0 when none is.
@@ -94,19 +97,56 @@ export function mdPage(art) {
     }
     return line + 1;
   }
+  // A block's sentences, a table's cells, a piece of code's lines: [a, b] in its letters on the page. Kept until it is drawn again.
+  function partsOf(k) {
+    if (!parts.has(k)) {
+      const { el } = blocks[k], { s, nodes } = wordsOf(el);
+      let list;
+      if (el.tagName === "TABLE") {
+        const cells = new Map();
+        for (const { n, at } of nodes) { const c = n.parentElement.closest("td, th"), was = cells.get(c); if (c) cells.set(c, [was ? was[0] : at, at + n.length]); }
+        list = [...cells.values()];
+      } else if (el.tagName === "PRE") { let at = 0; list = s.split("\n").map((l) => { const p = [at, at + l.length]; at += l.length + 1; return p; }); }
+      else list = sentences(s);
+      parts.set(k, { nodes, list: list.filter(([a, b]) => s.slice(a, b).trim()) });
+    }
+    return parts.get(k);
+  }
+  function rangeOf(nodes, a, b) {
+    const put = (r, how, i) => { const x = nodes.findLast((v) => v.at <= i); r[how](x.n, Math.min(x.n.length, i - x.at)); }, r = document.createRange();
+    put(r, "setStart", a); put(r, "setEnd", b - 1);
+    r.setEnd(r.endContainer, Math.min(r.endContainer.length, r.endOffset + 1));
+    return r;
+  }
+  function sentenceAt(x, y) {
+    if (!blocks.length) return null;
+    const k = last(blocks.length, (i) => blocks[i].el.getBoundingClientRect().top, y), { nodes, list } = partsOf(k);
+    let best = null, least = Infinity;
+    for (const [a, b] of list) for (const r of rangeOf(nodes, a, b).getClientRects()) {
+      if (r.width < 0.5) continue;
+      // (the line it is level with comes first, then how far along it)
+      const d = Math.max(r.top - y, 0, y - r.bottom) * 1000 + Math.max(r.left - x, 0, x - r.right);
+      if (d < least) { least = d; best = [a, b]; }
+    }
+    if (!best) return null;
+    const { from: at, raw } = rawOf(k), p = align(raw, wordsOf(blocks[k].el).s);
+    let from = -1, to = -1;
+    for (let j = best[0]; p && j < best[1]; j++) if (p[j] >= 0) { if (from < 0) from = at + p[j]; to = at + p[j] + 1; }
+    if (from < 0) return null;
+    const rs = rects(from, to), left = Math.min(...rs.map((r) => r.x)), top = Math.min(...rs.map((r) => r.y));
+    return { words: text.slice(from, to), line: lineOf(from) + 1, box: rs.length ? { x: left, y: top, w: Math.max(...rs.map((r) => r.x + r.w)) - left, h: Math.max(...rs.map((r) => r.y + r.h)) - top } : null };
+  }
   function rects(from, to) {
     const out = [];
     for (let k = blockOf(lineOf(from)); k >= 0 && k < blocks.length && starts[blocks[k].line] < to; k++) {
       const { from: at, raw } = rawOf(k), { s, nodes } = wordsOf(blocks[k].el), p = onPage(raw, s, from - at, to - at);
       if (!p) continue;
-      const put = (r, how, i) => { const x = nodes.findLast((v) => v.at <= i); r[how](x.n, Math.min(x.n.length, i - x.at)); }, r = document.createRange();
-      put(r, "setStart", p[0]); put(r, "setEnd", p[1] - 1);
-      r.setEnd(r.endContainer, Math.min(r.endContainer.length, r.endOffset + 1));
+      const r = rangeOf(nodes, p[0], p[1]);
       // (a line's words come as a rect a run, and a whole block's as the block's too: those of the words only)
       for (const c of r.getClientRects()) if (c.width > 0.5 && c.height < 60) out.push(inPage(c));
     }
     return out;
   }
   const margin = () => Math.min(art.clientWidth - parseFloat(getComputedStyle(art).paddingRight) + 6, art.clientWidth - 30);
-  return { draw, picked, box, lineAt, rects, margin };
+  return { draw, picked, box, lineAt, sentenceAt, rects, margin };
 }
