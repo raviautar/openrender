@@ -17,6 +17,7 @@
 - On a line that goes dead without a word (a tunnel, a hotel's network), what you typed in a design or on a slide is saved a few seconds after OpenRender answers again, and the page says it can't be reached until then. The words waited until the page was opened again.
 - While a design system's changes can't be saved the page keeps saying so, and says when they are in. A dashboard no longer says "Saved" for an edit it gave up, and tries as long as the server is away. A doc says that OpenRender can't be reached, not "signal timed out".
 - A page that opens while the line drops stays and opens once it is back, saying so meanwhile; one that had just opened could load itself again under what you were typing, or end on the browser's error page. A menu that can't be loaded without a line says that you're offline, and opens once you're back; it told you to reload the page.
+- A new title typed without a line is saved at your next visit too; when somebody gave the render another one meanwhile, yours is offered. The version history says that it can't be read, not that there are no versions.
 
 ### Whiteboards
 
@@ -120,6 +121,7 @@
 - Make a dashboard, from a list with members in it: cancelled bookings count as bookings, with a click that leaves them out, and are no members who left; in a short list the one who left is left out, and said.
 - Make a dashboard: a last row whose one number happens to be the sum of the others is a row when it has fewer of something else than a row above it, with a click for the other reading.
 - While OpenRender can't be reached a dashboard keeps its numbers, says since when they are, and loads them again by itself when it's back. Loading again without a line put "error" in their place and said that nothing changed.
+- Words typed on a dashboard without a line are saved at your next visit when the page was closed meanwhile. They were lost, though the page said they were kept.
 
 ### Code
 

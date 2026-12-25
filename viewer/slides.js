@@ -1052,7 +1052,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const n = S.reads;
     let t, status = 0;
     try { t = await textFrom(fileUrl(file), file, { limit: ms, silent: ms }); } catch (e) { status = e.status || 0; /* t stays undefined */ }
-    if (t === undefined) throw Object.assign(new Error("the slide can't be read right now. Try again in a moment."), { status });
+    if (t === undefined) throw Object.assign(new Error(status === 401 ? "You're signed out. Sign in again to save your changes." : "the slide can't be read right now. Try again in a moment."), { status });
     if (n === S.reads) { S.texts.set(file, t); S.known.set(file, t); }
     return t;
   }

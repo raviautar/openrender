@@ -351,7 +351,7 @@ export function saveNotice(toast, q) {
   let t = null;
   const say = (s) => {
     const stay = s.unkept ? " This browser can't keep a copy, so leave this page open." : "";
-    return (s.message ? `Not saved yet: ${s.message}. Your changes are kept here and tried again.`
+    return (s.message ? `Not saved yet: ${s.message.replace(/\.$/, "")}. Your changes are kept here and tried again.`
       : s.offline ? "You're offline. Your changes are kept here and saved when you're back."
         : "OpenRender can't be reached. Your changes are kept here and saved when it's back.") + stay;
   };

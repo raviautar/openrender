@@ -9,7 +9,7 @@
 // dataset's source loads again, a look restyles at once, saved rows reload every source that reads them.
 
 import { LINK_DROP_SAID } from "./link-drop.js";
-import { askName, nameButton, nameLine, nameNow, verLabel } from "./version-name.js";
+import { askName, nameButton, nameLine, nameNow, noVersions, verLabel } from "./version-name.js";
 import { icon, esc, decoded, toast, say, openDialogOrMenu, openMenu, relTime, confirmDialog, TYPES, openNewMenu, api, shownBottom, menuButton, menuJustLeft, touchOnly } from "./ui.js";
 import { preparePage, sourceRight, plainError } from "./dash-html.js";
 import { lookCss, BASE_CSS, FONT_LINK, LOOKS, DEFAULT_LOOK, CHART_PALETTES, PAGE_COLORS, FONTS, TEXT_SIZES, resolveLook, lookName, LOOK_NOW } from "./dash-looks.js";
@@ -23,6 +23,7 @@ import { partAt, cutOf, lastPart, without, withFilter, handPlan, firstFilter, is
 import { saveOn, savePencil as sendPencil, pageView, placeEdits, saveFile } from "./dash-saves.js";
 import { keepAside } from "./file-parts.js";
 import { later, lineBack } from "./later.js";
+import { leftHere } from "./left-here.js";
 import { save as saveBlob } from "./save-file.js";
 import { decodeText, freeId, withFonts, pageErrors, sourceNote, cutRows, docsToSend, frameScript } from "./dash-page.js";
 import { initAreas, keepFocus, alongChoices, frameKeys } from "./dash-keys.js";
@@ -869,8 +870,48 @@ export async function startDash(A, ctx = {}) {
   const postDash = async (p, body) => { const r = await req("POST", `${base}/${p}`, { ...body, client: CLIENT }); noteSeq(r?.seq, r?.prev); return r; };
   const copyWords = (t) => Promise.resolve(navigator.clipboard?.writeText(t)).then(() => toast("Copied"), () => toast(t, { ms: 20000 }));
   let pencilBusy = 0;
+  // Words not saved yet: frame -> its edits, the newest for each part. Once they have to wait, or the page goes, they are
+  // kept in this browser too, for the next visit (leftWords).
+  const typed = new Map(), words = leftHere(`oa-dash-words:${A.id}`, CLIENT);
+  let keeping = false;
+  const over = (was, now) => [...(was || []).filter((x) => !now.some((e) => e.n === x.n)), ...now];
+  const keepTyped = () => { keeping = typed.size > 0; words.keep(keeping ? [...typed].map(([f, edits]) => ({ page: f.text, edits: placeEdits(f.view, edits).list })) : null); };
+  const isIn = (f, edits) => {
+    const left = (typed.get(f) || []).filter((x) => !edits.includes(x));
+    if (left.length) typed.set(f, left); else typed.delete(f);
+    if (keeping) keepTyped();
+  };
+  addEventListener("pagehide", () => { if (typed.size) keepTyped(); });
+  const sendWords = (page, edits) => {
+    let broken = 0;
+    // signed out, or no answer: they wait and go again by themselves
+    return keepTrying(async () => {
+      try { return await sendPencil({ post: postDash, ask: confirmDialog, copy: copyWords, page, edits }); } catch (e) {
+        if (!e.words && isLater(e.status, e.message, broken++, down(e.status, e.data))) { if (typed.size) keepTyped(); return { later: e.status ? e.message : null }; }
+        throw e;
+      }
+    });
+  };
+  const giveBack = (e) => toast(e.message, { error: true, ms: 15000, action: { label: "Copy your words", onClick: () => copyWords(e.words.join("\n")) } });
+  const notPut = (kept) => toast("Your words weren't put on the page", { ms: 15000, action: { label: "Copy your words", onClick: () => copyWords(kept.join("\n")) } });
+  async function leftWords() {
+    if (A.readOnly || bare) return;
+    let n = 0, any = false;
+    await words.take(async (parts) => {
+      any = true;
+      for (const { page, edits } of parts) try {
+        const { r, kept } = await sendWords(page, edits);
+        if (r && !r.unchanged) n++;
+        if (kept.length) notPut(kept);
+      } catch (e) { if (!e.words) throw e; giveBack(e); }
+    });
+    if (n) toast("Saved what was left from your last visit");
+    if (!any) return;
+    if (S.frame || S.next) await catchUp(); else S.docs = await req("GET", base).catch(() => S.docs);
+  }
   function savePencil(f, edits) {
     pencilBusy++;
+    if (edits.length) { typed.set(f, over(typed.get(f), edits)); if (keeping) keepTyped(); }
     pencilQ = pencilQ.then(() => putWords(f, edits)).catch((e) => console.error(e)).finally(() => { pencilBusy--; });
     return pencilQ;
   }
@@ -890,23 +931,16 @@ export async function startDash(A, ctx = {}) {
   }
   async function putWords(f, edits) {
     // with the ones that couldn't be saved before
-    if (S.unsaved?.f === f) edits = [...S.unsaved.edits.filter((x) => !edits.some((e) => e.n === x.n)), ...edits];
+    if (S.unsaved?.f === f) edits = over(S.unsaved.edits, edits);
     const { list, view } = placeEdits(f.view, edits);
-    if (!list.length) { if (S.unsaved?.f === f) S.unsaved = null; return; }
-    let out, broken = 0;
-    try {
-      // signed out, or no answer: they wait and go again by themselves
-      out = await keepTrying(async () => {
-        try { return await sendPencil({ post: postDash, ask: confirmDialog, copy: copyWords, page: f.text, edits: list }); } catch (e) {
-          if (!e.words && isLater(e.status, e.message, broken++, down(e.status, e.data))) return { later: e.status ? e.message : null };
-          throw e;
-        }
-      });
-    } catch (e) {
+    if (!list.length) { if (S.unsaved?.f === f) S.unsaved = null; isIn(f, edits); return; }
+    let out;
+    try { out = await sendWords(f.text, list); } catch (e) {
       // refused for good (a drawing's words, say): they get them back
       if (e.words) {
         S.unsaved = null;
-        toast(e.message, { error: true, ms: 15000, action: { label: "Copy your words", onClick: () => copyWords(e.words.join("\n")) } });
+        isIn(f, edits);
+        giveBack(e);
         f.drawn = null;     // the words the page shows aren't the dashboard's
         await catchUp();
         return;
@@ -921,6 +955,7 @@ export async function startDash(A, ctx = {}) {
     // The frame runs the saved page still, unless somebody else's change came in between.
     if (r?.code && r.code.before === f.code) f.code = r.code.after;
     f.view = view;
+    isIn(f, edits);
     // the page this went into is the one shown here: it can be taken back, and nothing is drawn again
     const ours = !!f.drawn && !kept.length && !!r && (r.unchanged || r.before?.[PAGE] === f.drawn.files[PAGE]);
     if (ours && !r.unchanged) {
@@ -934,7 +969,7 @@ export async function startDash(A, ctx = {}) {
       }
       showUndo();
     }
-    if (kept.length) toast("Your words weren't put on the page", { ms: 15000, action: { label: "Copy your words", onClick: () => copyWords(kept.join("\n")) } });
+    if (kept.length) notPut(kept);
     // the page moved on under these words: show it as it is now, with them in it
     if (!ours) f.drawn = null;
     if (!ours || S.next || S.frame !== f) await catchUp();
@@ -2163,7 +2198,8 @@ export async function startDash(A, ctx = {}) {
   async function loadHistory() {
     const p = S.panel;
     if (!p || p.kind !== "history") return;
-    try { p.versions = await req("GET", `${base}/versions`); } catch (e) { toast(e.message, { error: true }); }
+    p.missed = false;
+    try { p.versions = await req("GET", `${base}/versions`); } catch (e) { p.missed = true; toast(e.message, { error: true }); }
     if (S.panel === p) keepFocus(p.el, drawHistory);
   }
   function drawHistory() {
@@ -2172,7 +2208,7 @@ export async function startDash(A, ctx = {}) {
     p.el.querySelector(".ver-name-btn")?.addEventListener("click", async () => { if (await askName(A.id, p.versions[0]) && S.panel === p) drawHistory(); });
     box.className = "dp-list";
     p.el.append(box);
-    if (!p.versions.length) box.innerHTML = `<p class="dp-empty"><strong>No versions yet</strong><br>Versions are saved automatically as the dashboard is edited.</p>`;
+    if (!p.versions.length) box.innerHTML = noVersions(p.missed, "<strong>No versions yet</strong><br>Versions are saved automatically as the dashboard is edited.");
     for (const v of p.versions) {
       const it = document.createElement("button");
       it.type = "button";
@@ -2398,6 +2434,8 @@ export async function startDash(A, ctx = {}) {
 
   // ---------- start
 
+  // (what an earlier visit couldn't save goes in before the page is drawn, not under what is typed next; 4 s at most)
+  await Promise.race([leftWords(), new Promise((r) => setTimeout(r, 4000))]);
   rebuild();
   renderSub();
   if (S.draft) showDraft();

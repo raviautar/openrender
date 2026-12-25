@@ -226,6 +226,31 @@ test("Undo never puts back a page from before an agent's write", async () => {
   assert.match(await d.stored(), /By the agent\./);
 });
 
+test("words typed while nobody answers, the page closed then: saved at the next visit, once, also when they had arrived", async () => {
+  for (const how of ["offline", "lost"]) {
+    const d = await board([html(WORDS)]), kept = new Map();
+    let p = await openPage(d, { kept });
+    await p.pencil();
+    net.fault = (m, u) => (/dash\/pencil/.test(u) ? how : null);
+    await p.type("#p", "Mine."); await p.type("#q", "Mine too.");
+    await until(() => p.toasts().some((t) => /kept here/.test(t)), "it says they are kept");
+    await until(() => [...kept.keys()].some((k) => /oa-dash-words/.test(k)), "and they are");
+    await p.type("#t", "Later still.");
+    p.fire("pagehide");
+    closePages();
+    // (it is gone: what it still tries never arrives, and what it kept is another window's to this one)
+    const [k] = kept.keys(); kept.set(`${k}-gone`, kept.get(k)); kept.delete(k);
+    net.fault = (m, u, body) => (/dash\/pencil/.test(u) && JSON.parse(body).edits.length < 3 ? "offline" : null);
+    p = await openPage(d, { kept });
+    await until(async () => /Mine\..*Mine too\./s.test(await d.stored()), "saved at the next visit");
+    const now = await d.stored();
+    assert.deepEqual(["Mine.", "Mine too.", "Later still.", "First words.", "Second words."].map((w) => now.split(w).length - 1), [1, 1, 1, 0, 0], how);
+    await until(() => p.text("#p") === "Mine." && p.text("#t") === "Later still.", "on the page");
+    await until(() => ![...kept.keys()].some((k) => /oa-dash-words/.test(k)), "nothing is kept any more");
+    closePages();
+  }
+});
+
 test("Undo and Redo after an agent wrote: they go on when it wrote another file, and say so when it changed the page", async () => {
   const d = await board([html(WORDS)]);
   const p = await openPage(d);
