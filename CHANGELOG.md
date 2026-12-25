@@ -1,7 +1,5 @@
 # Changelog
 
-<!-- No "Unreleased" list until 0.17.0 is out: add a line to its group below. In a merge conflict here keep this side whole, then add only your new line. -->
-
 ## 0.17.0, 25 December 2026
 
 What you made stays where it is and keeps its look. A few results in sheets follow Excel now, see Sheets. To update the plugin from GitHub: `claude plugin marketplace update openrender`, then `claude plugin update openrender@openrender`, then a new session. From a clone: `git pull` and start the server again.
