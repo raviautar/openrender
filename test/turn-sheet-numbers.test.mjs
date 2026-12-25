@@ -283,6 +283,20 @@ test("days with a time behind them, as web tools write them, go by month like da
   assert.match(b.lede, /^The latest Balance is 60\. The highest month end is Feb 2026, with 95\./);
 });
 
+test("times that all lie in one month go by day; a balance keeps the day's latest; readings every hour stay as they are", async () => {
+  const at = [["2026-03-03 09:50", 9], ["2026-03-03 17:13", 26], ["2026-03-07 14:26", 43], ["2026-03-04 21:39", 60], ["2026-03-07 04:52", 77], ["2026-03-12 00:00", 5], ["2026-03-12 09:10", 2]];
+  for (const fmt of ["yyyy-mm-dd hh:mm", "m/d/yyyy h:mm AM/PM", "d mmm yyyy hh:mm"]) {
+    const p = await turned([["id", "created", "amount"], ...at.map(([t, n], i) => [`ch_${i}`, t, n])], { f: { "B2:B8": fmt } }), day = { y: "2026-03-07", m: "3/7/2026", d: "7 Mar 2026" }[fmt[0]];
+    assert.equal(p.lede, `amount comes to 222 in all. The highest is ${day}, with 120.`, fmt);
+    assert.equal(p.tiles.length, 1, fmt); assert.match(p.tiles[0], /^amount, total 222 .*: 7, 94% down on /, fmt);
+    assert.match(p.d.files["index.html"], /<h3[^>]*>amount by day</, fmt);
+  }
+  const b = await turned([["When", "Balance"], ["2026-03-05 09:00", 10], ["2026-03-09 18:00", 70], ["2026-03-09 08:00", 40], ["2026-03-11 10:00", 80], ["2026-03-27 17:30", 60], ["2026-03-27 09:00", 90]], { f: { "A2:A7": "yyyy-mm-dd hh:mm" } });
+  assert.match(b.lede, /^The latest Balance is 60\. The highest is 2026-03-11, with 80\./);
+  const h = await turned([["At", "Temp"], ...Array.from({ length: 30 }, (_, i) => [`2026-03-${String(5 + Math.floor(i / 24)).padStart(2, "0")} ${String(i % 24).padStart(2, "0")}:00`, 10 + (i % 7)])], { f: { "A2:A31": "yyyy-mm-dd hh:mm" } });
+  assert.doesNotMatch(h.d.files["index.html"], /by day/);
+});
+
 test("a column is averaged only when its name says it can't be added up, and a total is always added up", async () => {
   const all = async (names, want) => { for (let i = 0; i < names.length; i += 4) { const four = names.slice(i, i + 4); assert.deepEqual((await turned([["Who", ...four], ...[["Ann", 10], ["Bo", 30], ["Cy", 26]].map(([who, n]) => [who, ...four.map(() => n)])], { quick: true })).tiles.map((t) => t.split(" Highest")[0]), four.map((n) => (said.includes(n) ? `${n} ${want.split(" ")[1]}` : `${n}, ${want}`))); } };
   // a name that says it already isn't given the word again
