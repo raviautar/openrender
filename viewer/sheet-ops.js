@@ -112,7 +112,7 @@
 // changed and nothing else (sheet-undo.js); opts.undo === false leaves it out. opts.engine (sheet-engine.js, on the same
 // model) gives the values a sort or a pivot's headers go by; without it they are the cells' own.
 
-import { ownForm, tableRefs, parseAddr, parseRange, inRange, shiftIndex, moveSpan, addr, colName, colIndex, rangeText, parse, moveFormula, shiftFormula, shiftFormulaRun, runIndex, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
+import { inBook, bracketNames, ownForm, tableRefs, parseAddr, parseRange, inRange, shiftIndex, moveSpan, addr, colName, colIndex, rangeText, parse, moveFormula, shiftFormula, shiftFormulaRun, runIndex, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { parseInput, isDateFormat, dateKind, finer, editText, loc, fromSerial, dayAndMonthNames } from "./sheet-format.js";
 import { readColumns } from "./sheet-read.js";
 import { compareValues, addMonths, FUNCS } from "./sheet-funcs.js";
@@ -390,7 +390,9 @@ const hasContent = (c) => !!c && (c.v != null && c.v !== "" || !!c.f);
 const MOVES = /^((rows|cols)\.(insert|delete|move)|sort|sheet\.(add|duplicate|delete|rename|move)|pivot\.add|view\.apply|undo\.(shift|move|sort|added|deleted))$/;
 const restOf = ({ cells, ...rest }) => rest;
 
-export function applySheetOps(model, ops, opts = {}) {
+// (the names as each op finds them: one before it may have given one, or put the book back)
+export function applySheetOps(model, ops, opts = {}) { return inBook({ get names() { return model.book?.names; } }, () => applyAll(model, ops, opts)); }
+function applyAll(model, ops, opts) {
   if (!Array.isArray(ops)) fail("ops is a list of operations");
   const changed = { cells: new Map(), sheets: new Set(), structure: new Set(), layout: new Set(), book: false, shifts: [], renames: [], sorts: [], moves: [] };
   const results = [];
@@ -1142,7 +1144,17 @@ function shiftRest(model, sid, axis, at, count, to, R) {
   // named ranges
   const names = {};
   for (const [n, ref] of Object.entries(model.book.names || {})) { const r = shiftName(ref, model, name, (t) => shiftRangeText(t, axis, at, count, to), (f) => shiftFormula(f, { sheet: name, axis, at, count, to, here: "" })); if (r) names[n] = r; }
-  if (JSON.stringify(names) !== JSON.stringify(model.book.names || {})) { R.book(); model.book.names = names; }
+  if (JSON.stringify(names) !== JSON.stringify(model.book.names || {})) { R.book(); const gone = Object.keys(model.book.names).filter((n) => !Object.hasOwn(names, n)); model.book.names = names; leaveNames(model, gone, R); }
+}
+// Names that are gone: the ranges that ended in one say so (viewer/sheet-formula.js bracketNames).
+function leaveNames(model, gone, R) {
+  if (!gone.some((n) => n.length < 4)) return;
+  inBook({ names: Object.fromEntries(gone.map((n) => [n, null])) }, () => {
+    for (const s of model.book.sheets) for (const a of [...knownOf(model.sheets[s.id]?.cells || {}).formulas]) {
+      const cell = model.sheets[s.id].cells[a], f = cell?.f?.includes(":") ? bracketNames(cell.f) : null;
+      if (f && f !== cell.f) setCell(model, s.id, a, { ...cell, f }, R);
+    }
+  });
 }
 
 // A run of shifts of one kind on one sheet, taken out bottom first or put in top first (the ops a Remove duplicates makes
@@ -1445,10 +1457,10 @@ function followSorted(model, sid, at, c1, c2, order, R) {
 export function shiftSteps(model, steps, move, since = 0) {
   const names = namesIn(model);
   let moves = [move];
-  steps.slice().reverse().forEach((s, i) => {
+  inBook(model.book, () => steps.slice().reverse().forEach((s, i) => {
     const r = carry(i < since ? [] : moves, s.undo, names);
     if (i >= since) { s.undo = r.ops; moves = r.moves; }
-  });
+  }));
 }
 const namesIn = (model) => new Map(model.book.sheets.map((s) => [s.id, s.name]));
 
@@ -2230,7 +2242,9 @@ const OPS = {
       if (f !== cell.f) setCell(model, x.id, a, { ...cell, f }, R);
     }
     eachChart(model, R, (ch) => dropFromChart(ch, s.name));
-    for (const [n, ref] of Object.entries(model.book.names)) { const r = dropName(ref, s.name); if (r) model.book.names[n] = r; else delete model.book.names[n]; }
+    const gone = [];
+    for (const [n, ref] of Object.entries(model.book.names)) { const r = dropName(ref, s.name); if (r) model.book.names[n] = r; else { delete model.book.names[n]; gone.push(n); } }
+    leaveNames(model, gone, R);
   },
 
   freeze(model, op, R) {
@@ -2518,6 +2532,7 @@ const OPS = {
     if (!k) fail(`no named range ${JSON.stringify(op.name)}`);
     R.book();
     delete model.book.names[k];
+    leaveNames(model, [k], R);
   },
 
   "cf.add"(model, op, R) {
