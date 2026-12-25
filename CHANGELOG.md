@@ -13,6 +13,7 @@
 - Words you typed while the line was away are there once when it is back, also when the doc was open in two windows. They could stand there twice, and an agent's words beside them too.
 - A tab you delete right after picking another one stays when your agent wrote in it in that moment, and so do words of yours in it that weren't saved yet. They went with it.
 - Put this back, as in sheets: in an older version, one part of it (a table, a list, a paragraph, a picture) back where it stood, the rest as it is now, one Undo. Your agent does the same with one call (restore_version with part).
+- A doc's Word file dropped on Your renders goes back onto that doc, its changes waiting as suggestions, as a sheet's Excel and a deck's PowerPoint do; the line says which doc, and Open as a new one instead makes a doc of its own and takes them off the old one. A doc in the Trash gets a new one.
 
 ## 0.18.0, 25 December 2026
 
