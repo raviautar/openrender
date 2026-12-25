@@ -1023,8 +1023,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   }
 
   // A doc's first line as it reads, without its Markdown ("**10:00 to 14:00**"): from its card, else the row's own line.
-  const firstWords = (r) => (r.summary && r.card?.lines?.find((l) => l.t)?.t)
-    || (r.summary || "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/(\*\*|__|~~|==|`)/g, "").replace(/\{[a-z]+=[^}]*\}/g, "");
+  const firstWords = (r) => (r.summary && r.card?.preview?.lines?.find((l) => l.t)?.t)
+    || (r.summary || "").replace(/\[([^\]]*)\](?:\([^)]*\)|\{[^}]*\})/g, "$1").replace(/\*\*|__|~~|==|`/g, "");
 
   // The renders list in the shape the viewer's /api/artifacts gives.
   // The live renders, newest first. Renders in the trash for more than TRASH_DAYS go for good on the way.

@@ -12,14 +12,14 @@ const wait = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
 test("a doc's line in Your renders is its words, without the marks of its Markdown", async (t) => {
   const w = hosted(t), a = w.person("ann");
-  const id = await a.doc("Garden day", "Saturday 13 March, **10:00 to 14:00**, outside [number 7](https://example.test){bg=yellow}.\n\nAll welcome.\n");
+  const id = await a.doc("Garden day", "Saturday 13 March, **10:00 to 14:00**, outside [number 7]{bg=yellow}, see [the map](https://example.test).\n\nAll welcome.\n");
   // (the database makes this line of the doc's first one, as it stands in the file)
-  w.row(id).summary = "Saturday 13 March, **10:00 to 14:00**, outside [number 7](https://example.test){bg=yellow}.";
+  w.row(id).summary = "Saturday 13 March, **10:00 to 14:00**, outside [number 7]{bg=yellow}, see [the map](https://example.test).";
   const shown = async () => (await w.newHost().list(a.ctx.supabase, a.ctx.user)).find((x) => x.id === id).summary;
-  assert.ok(w.row(id).card?.lines?.length, "it has a card");
-  assert.equal(await shown(), "Saturday 13 March, 10:00 to 14:00, outside number 7.");
-  w.row(id).card.lines = [];      // a card without lines
-  assert.equal(await shown(), "Saturday 13 March, 10:00 to 14:00, outside number 7.");
+  assert.ok(w.row(id).card?.preview?.lines?.length, "it has a card");
+  assert.equal(await shown(), "Saturday 13 March, 10:00 to 14:00, outside number 7, see the map.");
+  w.row(id).card.preview.lines = [];      // a card without lines
+  assert.equal(await shown(), "Saturday 13 March, 10:00 to 14:00, outside number 7, see the map.");
 });
 
 test("a file from the computer: the command, and where the user can drop it when the agent can't run one", async () => {
