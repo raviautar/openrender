@@ -181,7 +181,7 @@ function storageItem(A) {
   const has = (label) => !A.readOnly && parts.some((p) => p.label === label);
   const list = has("Files") && parts.some((p) => p.listed);
   const files = () => import("./files-panel.js").then((m) => m.openFiles({ id: A.id, changed: () => loadStorage(A.id) }));
-  const more = [...(list ? [{ label: "Show the files it keeps", icon: "doc", onSelect: files }] : []), ...(has("Saved data") ? [{ label: "Clear saved data", icon: "trash", danger: true, onSelect: () => clearSaved(A) }] : [])];
+  const more = [...(s?.folder ? [{ label: "Copy its folder's path", icon: "copy", onSelect: () => copyFolder(s.folder) }] : []), ...(list ? [{ label: "Show the files it keeps", icon: "doc", onSelect: files }] : []), ...(has("Saved data") ? [{ label: "Clear saved data", icon: "trash", danger: true, onSelect: () => clearSaved(A) }] : [])];
   return {
     label: "Storage", icon: "storage", hint: s ? sizeText(s.total) : "…",
     items: [
@@ -189,6 +189,13 @@ function storageItem(A) {
       ...(more.length ? ["-", ...more] : []),
     ],
   };
+}
+
+// Where its files are, for whoever sits at this computer (the server says it to nobody else): to paste in Finder's Go to
+// Folder, a terminal or a backup. Said in the toast too, so it can be read without pasting.
+async function copyFolder(folder) {
+  try { await navigator.clipboard.writeText(folder); toast(`Copied: ${folder}`); }
+  catch { toast(`Its files are in ${folder}`); }
 }
 
 // What the render saved between visits (lib/runtime-storage.mjs): yours and everyone's, cleared after a yes.

@@ -128,6 +128,29 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
   const readWords = (aid) => canvasWords(seen, aid);
   // (a read since prints a base, which the write then carries: only a write with none is held back)
   const blindSame = (aid, path) => blind(seen).has(`${aid}\0${path}`) && seen.get(aid, path) == null;
+  // A screen named "Wrong code" is the file Wrong-code.dc.html: what the same batch says of it (a link to it, an arrow's
+  // end, an op on it) goes to that file too.
+  function toFiles(list) {
+    if (!Array.isArray(list)) return list;
+    const files = [];
+    for (const o of list) {
+      const name = o?.op === "board.add" ? o.name ?? o.file : null;
+      if (typeof name !== "string") continue;
+      const was = made.title(name);
+      try { const is = made.title(made.file(was)); if (is !== was) files.push([was, is]); } catch {}      // the op itself says what is wrong
+    }
+    if (!files.length) return list;
+    files.sort((a, b) => b[0].length - a[0].length);
+    const inText = (s) => files.reduce((t, [was, is]) => t.replaceAll(`${was}.dc.html`, `${is}.dc.html`).replaceAll(`${encodeURI(was)}.dc.html`, `${is}.dc.html`), s);
+    const swap = (v, key) => {
+      if (Array.isArray(v)) return v.map((x) => swap(x, key));
+      if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, swap(x, k)]));
+      if (typeof v !== "string" || ["op", "name", "title", "text"].includes(key)) return v;
+      const [, pre = "", bare, ext = ""] = /^(b:)?([\s\S]*?)(\.dc\.html)?$/i.exec(v), to = files.find(([was]) => was === bare);
+      return to && ["file", "from", "to", "ids", "copy_of"].includes(key) ? pre + to[1] + ext : inText(v);
+    };
+    return list.map((o) => swap(o));
+  }
   // An arrow or a line stuck to a board or a note the same batch adds after it goes after them, as if sent so.
   function endsLast(list) {
     if (!Array.isArray(list)) return list;
@@ -142,7 +165,7 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
     return after.length ? [...now, ...after] : list;
   }
   async function design_ops({ id: aid, ops: given }) {
-    const list = endsLast(given);
+    const list = endsLast(toFiles(given));
     const { c, a, dir } = await loadCanvas(aid), ctx = { files: { write: new Map(), remove: new Set() }, defaultPage: c.launch?.page };
     const was = structuredClone(c), sent = [], from = [], added = [], pages = [], groups = [], htmls = new Map(), newBoards = [], coming = [], said = [], same = [];
     // board -> the hash of the text board.same changed: written on the newest text, not from what the agent read
@@ -193,7 +216,7 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
           const copy = isCopy ? await made.copier.board(a.id, op.copy_of, op.from, { a, c, dir }) : null;
           const page = op.page == null && copy?.entry.page ? copy.entry.page : op.page == null ? (c.pages.some((p) => p.id === c.launch?.page) ? c.launch.page : c.pages[0].id) : pageIn(c.pages, op.page, (m) => fail(m, false));
           const spot = made.spot(c, page), b = as(() => made.patch({ ...op, x: op.x ?? spot.x, y: op.y ?? spot.y }, { ...copy?.entry, page }));
-          if (b.title == null) b.title = file.replace(/\.dc\.html$/, "");
+          if (b.title == null) b.title = made.title(op.name ?? op.file);
           const html = copy ? await copy.html(file) : boardHtml(op.html ?? comingHtml(b), b.w, b.h);
           if (!copy && op.html == null) coming.push(file);
           if (copy?.notes.length) said.push(...copy.notes);
