@@ -88,6 +88,7 @@
 - On an artboard that still shows its picture, the first double-click on its words opens them for typing, as on any other.
 - An agent can name an artboard as you would a screen ("Wrong code"): the name stays its title, and links to it work. A space in a name refused every screen sent with it.
 - On a slow line, words typed right after a double-click on an artboard that is still loading go into it. They went nowhere.
+- Words typed in an artboard while its new version was still on its way (an agent had just changed it, on a slow line) stay; they went with the old one, and nothing could be typed there afterwards. An artboard that finds no connection says so and comes by itself once there is one; it stayed empty.
 
 ### Slides
 
@@ -98,9 +99,12 @@
 - A chart's legend can stand at the right, top or left, as in PowerPoint and Excel, and comes in and goes out where it was. Bars across go out in PowerPoint's own order, so they read the same way round there.
 - In the presenter window a pen draws on the room's screen too, and E wipes both. The phone remote says the next slide's title.
 - A chart with a few bars draws them narrower, and a target an agent marks as a line stays a line over the bars. Looking at a slide says when a few bars have no numbers on them, or a target is one more bar.
+- A slide opened without a connection says so and comes by itself once there is one; the browser's own error page stayed in its place.
 
 ### Sheets
 
+- A tab for each month: a copy of January's tab adds up its own cells. Its pivot table and its named ranges went on reading January, without a word. A list you empty and fill with more rows than it had is counted to its last row, and a line says which totals, with an Undo; the rows past the old end were left out.
+- A file dropped on a sheet, or next month's rows, goes to the list on the tab you have open first, also when you emptied it: each column under its own name, told by the same list on another tab. It was offered to the first tab's list.
 - The PDF and the printout of a tab have its charts, where they stand on the grid, and no page ends in the middle of one. They were left out, and only "See what" said so.
 - The PDF and the CSV of a tab with a pivot table, or a list a formula fills, have all of it. They stopped at the last cell somebody had typed beside it, so the last rows and the figures could be missing.
 - A new row in a list with tick boxes or dropdowns has them too, put in between two others or typed under the last one, and it takes the look the rows above and under it share. Rows with nothing but empty tick boxes no longer count as rows of the list on a dashboard.
