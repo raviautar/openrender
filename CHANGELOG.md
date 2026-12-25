@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Sheets: a cell typed in twice just before you closed the page is sent at your next visit without a message that somebody had just put your own words there.
 - Designs: an artboard you just pasted or duplicated keeps its words when you copy, cut or delete it again before it is saved; the copy, or what Undo brought back, was empty.
 - Designs: something you move or change while the page reads the design again (the connection is back) stays as you put it; it could jump back until the next change.
 - Docs: a suggestion whose very word or figure you changed since (it says 900 to 950, you made it 870) isn't put in over yours by Accept all: its card says what is there now ("It says “870” here now"), Accept all leaves it and counts it with those waiting for a look, and Accept on its card puts it in over yours. Asked without the page, accept refuses it as before, unless asked with over: true.

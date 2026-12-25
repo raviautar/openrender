@@ -64,6 +64,15 @@ test("a number typed over one somebody just put there is said, also when somethi
   assert.equal(two([{ op: "cells.set", sheet: "s1", at: "B3", values: [[32]] }]).over, undefined);
 });
 
+test("a cell typed in twice and the page closed before either went: the next visit sends both and says nothing of it", () => {
+  const { id } = sheet(), { seq, run } = app.sheets.read(id), left = (v) => app.sheets.ops(id, [{ op: "cells.set", sheet: "s1", at: "B3", values: [[v]] }], { client: "tab-new", on: { seq, run, by: ["tab-gone"] } });
+  assert.equal(left(31).over, undefined);
+  assert.equal(left(32).over, undefined);
+  // somebody else's in between is still said
+  app.sheets.ops(id, [{ op: "cells.set", sheet: "s1", at: "B3", values: [[42]] }], { author: { name: "Agent", kind: "agent" }, client: "agent-1" });
+  assert.deepEqual(left(33).over?.map((o) => [o.cell, o.was, o.by]), [["B3", "42", "Agent"]]);
+});
+
 test("a row put in and a number typed in one go: said for the cell it was typed over, not for the one that was there before", () => {
   const mine = [{ op: "rows.insert", sheet: "s1", at: 2 }];
   const a = sheet();
