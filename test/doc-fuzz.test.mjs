@@ -10,7 +10,8 @@ import { locateSpan } from "../viewer/doc-edits.js";
 import { run } from "./doc-sim.mjs";
 
 test("500 runs of two people and an agent writing at once over a bad network", async () => {
-  for (let seed = 601; seed <= 1100; seed++) assert.deepEqual(await run(seed), [], `seed ${seed}: node test/doc-sim.mjs ${seed}`);
+  // (195, 2267, 3221, 3750: an Undo right after the page was opened again, with words it had kept)
+  for (const seed of [195, 2267, 3221, 3750, ...Array.from({ length: 500 }, (_, i) => 601 + i)]) assert.deepEqual(await run(seed), [], `seed ${seed}: node test/doc-sim.mjs ${seed}`);
 });
 
 test("400 runs with several windows of each, lines that drop and windows closed without one: what they kept goes in once", async () => {
