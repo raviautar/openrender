@@ -418,7 +418,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     const label = `${n} for your agent`;
     if (forAgent.dataset.label !== label || was !== forAgent.dataset.words) {
       forAgent.dataset.label = label;
-      forAgent.innerHTML = `${icon("copy", 14)}<span>${n}<i> for your agent</i></span>`;      // (on a phone the number alone)
+      forAgent.innerHTML = `${icon("copy", 14)}${icon("sparkle", 14)}<span>${n}<i> for your agent</i></span>`;      // (on a phone the agent's mark and the number)
       forAgent.dataset.tip = `Copy the line to give your agent: ${forAgent.dataset.words}`;
       forAgent.setAttribute("aria-label", `${label}. Copy the line to give it`);
     }

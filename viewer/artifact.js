@@ -109,7 +109,7 @@ function held(ready, { button = null, key = null } = {}) {
 
 for (const el of document.querySelectorAll("[data-icon]")) el.innerHTML = icon(el.dataset.icon, Number(el.dataset.size) || 16);
 // An export is light, whatever the computer that takes it prefers.
-if (EXPORTING) { document.body.classList.add("exporting"); document.documentElement.dataset.theme = "light"; }
+if (EXPORTING) { document.body.classList.add("exporting", ...(new URLSearchParams(location.search).has("paper") ? ["paper"] : [])); document.documentElement.dataset.theme = "light"; }
 
 start().catch((e) => showGone("Couldn't open this render", `Reload the page to try again. It said: ${e.message}`)).finally(() => { opened = true; document.body.classList.remove("opening"); });
 

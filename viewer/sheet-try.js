@@ -54,6 +54,8 @@ export function endsOf(engine, sid, r, c) {
     }
     todo = next;
   }
+  // (thousands of them: the first that nothing reads)
+  for (const x of todo) { if (out.length >= MOST_OUT) break; if (!engine.readers(x.sid, x.r, x.c).length) out.push(x); }
   return out;
 }
 
@@ -142,7 +144,8 @@ export function createTryout(X) {
     if (kept !== true && had.ins.some((x) => x.tried)) toast("The sheet is as it was", { ms: 7000, action: { label: "Try them again", onClick: () => again(had) } });
   }
   function again(had) {
-    if (el || G.viewing) return;
+    if (el) return;
+    if (G.viewing) { toast("Go back to the current version first"); return; }
     const there = had.ins.filter((x) => plain(G.engine, G.model, x));
     begin(there, had.outs, had.rest);
     there.forEach((x, i) => { if (x.tried && ins[i]) set(ins[i], x.v); });

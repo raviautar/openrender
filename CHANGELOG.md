@@ -9,6 +9,7 @@
 - Animations: Export, Video with a clear background (MOV): everything but the background, with its sound, to lay over a film in Final Cut, Premiere, DaVinci Resolve or Keynote.
 - Animations: Add, All captions: all of them in one card, as a text with a line for each. Paste what is said and it is cut into captions and timed to the pauses in your voice on the timeline; nothing is sent anywhere. Change words there and the others keep their times. Recorded your voice after writing them? “Fit the captions to it” does that.
 - Animations: an agent makes the MP4, the GIF and the MOV with a clear background too, and gives captions as plain lines, timed to a voice in the animation.
+- Animations: an agent without the skill's files is told how one is written when it makes its first; it used to find out from refusals.
 - Animations: ⌘C, ⌘V, ⌘D and S (split) work on a sound and on a caption; they did nothing. An effect used more than once has one row on the timeline.
 - On the site, a page left open while a new version goes up goes on whole: the parts it loads later (a slide by its layout, a menu) are its own version's. They came from the new one, and four of nineteen didn't fit.
 - On the site, a page opened in the minute a new version goes up, whose scripts don't come, loads itself again and says so if that doesn't help; it stayed empty. A page whose parts are gone offers the reload at once, also after a step back to an older version.
