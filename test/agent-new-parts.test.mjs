@@ -68,3 +68,14 @@ test("a file taken out of a design system goes in again under its name: taken ou
   await assert.rejects(T.call("get_design_system", { id, path: "guides/voice.md" }), /no file guides\/voice\.md/);
   assert.match(await T.call("write_design_system", { id, files: { "guides/voice.md": "# Voice\n\nShort." } }), /^Wrote 1 file/, "read that it isn't there: nothing to lose");
 });
+
+test("a version's name sent as the base counts as no base: what this connection read decides, and nobody is blamed for a change", async () => {
+  const T = chat(), id = await make(T, "doc");
+  const r = JSON.parse(await T.call("write_doc", { id, markdown: "One plan." }));
+  assert.match(r.version, /^v/); assert.match(r.base, /^[0-9a-f]+$/);
+  assert.equal(JSON.parse(await T.call("write_doc", { id, base: r.version, markdown: "One plan, shorter." })).written, true);
+  const { hash } = await call("GET", `/api/artifacts/${id}/doc/tabs/t1`);
+  await call("PUT", `/api/artifacts/${id}/doc/tabs/t1`, { markdown: "The user's own words.", base: hash });
+  await assert.rejects(T.call("write_doc", { id, base: r.version, markdown: "Over it." }), /changed since you read it/, "the user's words are still kept");
+  await assert.rejects(chat().call("write_doc", { id, base: r.version, markdown: "Over it." }), /there is already something in tab t1/, "and in a chat that hasn't read them");
+});
