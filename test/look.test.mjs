@@ -178,6 +178,14 @@ test("how high what is on a board is, a table past its slide's margin, and dark 
   await ok("add_slide", { id: s, html: `<h2>Fits</h2>${cells(4, 1600)}<p>x</p>` });
   assert.match((await T.run("look_at", { id: s, slide: 1 }))[1].text, /the table from “Cell” runs 86 px past the slide's right margin: it is 1750 wide, the room for it 1664/);
   assert.doesNotMatch((await T.run("look_at", { id: s, slide: 2 }))[1].text, /the table/);
+  // Four bars with no numbers on them, and the target as one more bar; with values and the target a line, nothing.
+  const chart = (c) => `<h2>Sales</h2><svg data-oa-chart="${JSON.stringify(c).replace(/"/g, "&quot;")}" style="width:1200px;height:600px"></svg>`;
+  await ok("add_slide", { id: s, html: chart({ type: "column", title: "Sales", labels: ["Q1", "Q2"], series: [{ name: "Sold", values: [3, 4] }, { name: "Target", values: [5, 5] }] }) });
+  await ok("add_slide", { id: s, html: chart({ type: "column", title: "Sales", values: true, labels: ["Q1", "Q2"], series: [{ name: "Sold", values: [3, 4] }, { name: "Target", values: [5, 5], line: true }] }) });
+  const bare = (await T.run("look_at", { id: s, slide: 3 }))[1].text;
+  assert.match(bare, /the chart “Sales” has no numbers on its bars: "values": true writes them/);
+  assert.match(bare, /in the chart “Sales”, “Target” is one more bar: a target is a line over the bars/);
+  assert.doesNotMatch((await T.run("look_at", { id: s, slide: 4 }))[1].text, /the chart/);
 
   assert.match((await T.run("look_at", { id: s, dark: true }))[1].text, /dark did nothing: only a dashboard/);
   const ds = await make("design-system");
