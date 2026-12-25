@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Docs: a suggestion whose very word or figure you changed since (it says 900 to 950, you made it 870) isn't put in over yours by Accept all: its card says what is there now ("It says “870” here now"), Accept all leaves it and counts it with those waiting for a look, and Accept on its card puts it in over yours. Asked without the page, accept refuses it as before, unless asked with over: true.
 - Web pages: the libraries, styles and fonts a page loads from cdnjs, jsDelivr, unpkg, jQuery, Tailwind, Plotly and Google Fonts are kept beside it the first time you open it, so it opens without a connection after that, and with the same files. The page's menu, Libraries, says which and gets them again.
 - Slides on a design system: Recolour the charts, in the deck's menu, draws charts from before a change of the system in the colours it has now, with their numbers, and one Undo. Use the system's new look takes them along. An agent does it with use_design_system and charts: true.
 - Hosted: a render's page shows its title at once, and with it a doc's first lines, a sheet's first rows (on a phone) or a deck's cover, where the page itself then has them. On a slow phone that is after 0.7 s, every kind; it was a white page for four to five. How soon it can be worked in has not changed.

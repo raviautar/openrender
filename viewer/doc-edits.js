@@ -952,6 +952,18 @@ function locateSg(blocks, s, plains = null) {
   return at;
 }
 
+// Where a suggestion's own words aren't there as it was made (the very word or figure it changes was changed since, 870
+// for its 900): the words there now, else null. Put in over those only when the person asks it so (Accept on its card,
+// which says what is there now); never by Accept all, and the server refuses it otherwise.
+export function overWords(blocks, s, plains = null) {
+  if (s.kind === "group") { for (const p of s.parts || []) { const w = overWords(blocks, p, plains); if (w != null) return w; } return null; }
+  if (s.kind !== "text" || ofTable(s)) return null;
+  const at = locateSg(blocks, s, plains);
+  if (!at?.moved || !blocks[at.bi]) return null;
+  const p = plains ? plains[at.bi] ?? plainOf(blocks[at.bi]) : plainOf(blocks[at.bi]);
+  return p.slice(at.start, at.end).trim();
+}
+
 export function placeOf(blocks, s, plains = null) {
   if (ofTable(s)) return tablePlace(blocks, s);
   if (s.kind === "text") return locateSg(blocks, s, plains);

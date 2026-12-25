@@ -1,8 +1,9 @@
 // An agent's suggestion taken after the person wrote right beside it since: the person's words stay. "12 " struck is the
 // figure 12 (not 12 and the word after it, which they changed), and where the suggestion's own words still stand whole
-// among the words they wrote round them, only those change. And still: a figure they changed since is replaced whole by
-// the agent's (9% made 19%, the agent's 21% gives 21%, never 121%), and the 12 they made 14 is the one changed, not the 12
-// further on. Made-up words.
+// among the words they wrote round them, only those change. Where they changed the very word or figure it changes (900
+// they made 870), it isn't put in over theirs unasked: refused, saying what is there now, and taken over theirs only with
+// over (the card that showed it); then the figure stands whole (21%, never 121%), and the 12 they made 14 is the one
+// changed, not the 12 further on. Made-up words.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { startServer } from "./helpers.mjs";
@@ -19,12 +20,15 @@ const cases = [
   ["We need 40 new chairs for the hall.", "40 ", "", "We need 40 chairs for the hall.", "We need chairs for the hall."],
   ["Rent is 900 euro a month.", "900 ", "", "Rent is 900 pounds a month.", "Rent is pounds a month."],
   ["We open on Monday and close at noon.", "Monday", "Tuesday", "We open on the first Monday after Easter and close at noon.", "We open on the first Tuesday after Easter and close at noon."],
-  ["VAT 9% on all of it.", "9%", "21%", "VAT 19% on all of it.", "VAT 21% on all of it."],
-  ["Order 12 lamps and 12 bulbs.", "12 lamps", "20 lamps", "Order 14 lamps and 12 bulbs.", "Order 20 lamps and 12 bulbs."],
+  ["VAT 9% on all of it.", "9%", "21%", "VAT 19% on all of it.", "VAT 21% on all of it.", "19"],
+  ["Order 12 lamps and 12 bulbs.", "12 lamps", "20 lamps", "Order 14 lamps and 12 bulbs.", "Order 20 lamps and 12 bulbs.", "14"],
+  ["The rent is 900 a month.", "900", "950", "The rent is 870 a month.", "The rent is 950 a month.", "870"],
+  ["Please order the lamps by Friday.", "order", "buy", "Please rent the lamps by Friday.", "Please buy the lamps by Friday.", "rent"],
+  ["the red lamps", "red ", "", "the green lamps", "the lamps", "green"],
 ];
 
-for (const [line, find, replace, his, want] of cases) {
-  test(`agent: “${find.trim()}” to “${replace}”, he wrote “${his}”: taken, ${want}`, async () => {
+for (const [line, find, replace, his, want, now] of cases) {
+  test(`agent: “${find.trim()}” to “${replace}”, he wrote “${his}”: ${now ? `refused unasked (“${now}” there now), over it: ` : "taken, "}${want}`, async () => {
     const { body: a } = await j("POST", "/api/artifacts", { type: "doc", title: "Plan" });
     await j("PUT", `/api/artifacts/${a.id}/doc/tabs/t1`, { markdown: `First line here.\n\n${line}\n` });
     const r = await j("POST", `/api/artifacts/${a.id}/doc/tabs/t1/edits`, { edits: [{ find, replace }], suggest: true, as: "agent", name: "Claude" }, { "x-openrender-agent": "Claude", "x-openrender-session": "s-beside" });
@@ -33,7 +37,13 @@ for (const [line, find, replace, his, want] of cases) {
     assert.equal((await j("PUT", `/api/artifacts/${a.id}/doc/tabs/t1`, { markdown: `First line here.\n\n${his}\n`, base: hash })).status, 200);
     const items = (await j("GET", `/api/artifacts/${a.id}/doc/suggestions`)).body.items;
     assert.equal(items.length, 1);
-    await j("POST", `/api/artifacts/${a.id}/doc/suggestions/${items[0].id}/accept`, {});
+    if (now) {
+      const no = await j("POST", `/api/artifacts/${a.id}/doc/suggestions/${items[0].id}/accept`, {});
+      assert.equal(no.status, 409);
+      assert.ok(no.body.error.includes(`it says “${now}” there now`), no.body.error);
+      assert.equal(await md(a.id), `First line here.\n\n${his}\n`, "his stays");
+    }
+    assert.equal((await j("POST", `/api/artifacts/${a.id}/doc/suggestions/${items[0].id}/accept`, now ? { over: true } : {})).status, 200);
     assert.equal(await md(a.id), `First line here.\n\n${want}\n`);
   });
 }
