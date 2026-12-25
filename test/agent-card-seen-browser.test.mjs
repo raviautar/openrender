@@ -1,5 +1,5 @@
 // The card that says what an agent changed: it waits in the top bar where it would cover the place the page was opened
-// at (a search's hit), goes once it has been seen and the person goes on, and doesn't come back on the next open.
+// at (a search's hit), folds into the bar by itself or when the person goes on, and doesn't come back on the next open.
 // What changed says a board by its title and a colour in words. In a real Chrome, a phone with touch and a laptop.
 // Needs Chrome (skipped without it); OPENRENDER_TEST_BROWSER=0 skips it too.
 import { test } from "node:test";
@@ -15,7 +15,7 @@ const chrome = findBrowser();
 const skip = process.env.OPENRENDER_TEST_BROWSER === "0" ? "OPENRENDER_TEST_BROWSER=0" : !chrome ? "no Chrome here" : false;
 const page = (bg, fg) => `<!doctype html><html><body><header style="background:${bg};color:${fg}"><h1>End ride</h1></header></body></html>`;
 
-test("the agent's card: in the top bar over a place the page was opened at, gone once seen, not again on the next open", { skip, timeout: 150000 }, async () => {
+test("the agent's card: in the top bar over a place the page was opened at, folded into it by itself or at a touch elsewhere, not again on the next open", { skip, timeout: 150000 }, async () => {
   const s = await startServer({ watch: false, browser: null });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-card-seen-"));
   const b = openCdp(chrome, launchArgs(["--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", `--user-data-dir=${dir}`]));
@@ -34,7 +34,7 @@ test("the agent's card: in the top bar over a place the page was opened at, gone
       await b.send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: phone ? 2 : 1, mobile: phone }, S);
       if (phone) await b.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }, S);
       const run = async (expression) => (await b.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, S)).result?.value;
-      const until = async (expr, what) => { for (let i = 0; i < 60; i++) { if (await run(expr)) return; await wait(100); } assert.fail(what); };
+      const until = async (expr, what, n = 60) => { for (let i = 0; i < n; i++) { if (await run(expr)) return; await wait(100); } assert.fail(what); };
       const tap = async (x, y) => {
         if (phone) { await b.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] }, S); await wait(30); await b.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }, S); }
         else for (const t of ["mouseMoved", "mousePressed", "mouseReleased"]) await b.send("Input.dispatchMouseEvent", { type: t, x, y, button: "left", clickCount: 1 }, S);
@@ -53,13 +53,20 @@ test("the agent's card: in the top bar over a place the page was opened at, gone
 
       await b.load(S, `${s.url}/a/${d.id}`, { settle: 1000 });
       await until(`!document.querySelector(".al-card").hidden`, "opened plainly: the card");
+      const high = await run(`document.querySelector(".al-card").getBoundingClientRect().height`);
+      if (phone) assert.ok(high <= 60, `one line on a phone (${high} px)`);
       await tap(w / 2, h / 2);
-      assert.equal(await card(), true, "not seen yet: a tap elsewhere leaves it");
-      await wait(3300);
-      await tap(w / 2, h / 2 + 30);
-      assert.equal(await card(), false, "seen: the next tap elsewhere and it goes");
+      assert.equal(await card(), false, "a tap elsewhere folds it");
+      assert.ok(await chip(), "into the top bar");
+      await tap(...(await chip()));
+      assert.equal(await card(), true, "a tap on its mark: the card again");
+      assert.ok(await run(`!!document.querySelector('.al-card [data-al="undo"]')`), "with Undo");
+      await run(`document.activeElement?.blur()`);
+      if (!phone) await b.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: w / 2, y: h / 2 }, S);
+      await until(`document.querySelector(".al-card").hidden && !document.querySelector(".al-chip").hidden`, "left alone it folds by itself", 100);
       await b.load(S, `${s.url}/a/${d.id}`, { settle: 1500 });
       assert.equal(await card(), false, "and the next open doesn't bring it back");
+      assert.equal(await chip(), null, "nor its mark");
 
       const look = await (await fetch(`${s.url}/api/artifacts/${d.id}/agent`)).json();
       const full = await (await fetch(`${s.url}/api/artifacts/${d.id}/agent/changes/${look.changes[0].id}`)).json();
