@@ -199,3 +199,11 @@ test("months without an order stand on the axis as 0, and the last month is held
   const w = await turned("Date|Amount / 2026-01-05|100 / 2026-01-20|200 / 2026-02-03|50 / 2026-02-17|60 / 2026-03-04|80 / 2066-03-09|90");
   assert.equal(w.charts[0], "Column chart: Amount by month. Jan 2026: 300; Feb 2026: 110; Mar 2026: 80; Mar 2066: 90.");
 });
+
+test("an answer “Average” that happens to be the average of the ones above is said, with a click that counts it; one at the bottom is no question", async () => {
+  const data = "Rating|Votes / Good|30 / Bad|10 / Average|20 / Poor|15";
+  const p = await turned(data);
+  assert.equal(p.counted, "“Average” 20 is left out as a total. Count it as a row 3 rows counted.");
+  assert.equal((await turned(data, { params: { other: ["Average"] } })).lede, "Votes comes to 75 in all. The highest is Good, with 30.");
+  assert.equal((await turned("Rating|Votes / Good|30 / Bad|10 / Average|20")).counted, "2 rows counted; left out as total: “Average”.");
+});
