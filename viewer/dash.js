@@ -2275,6 +2275,7 @@ export async function startDash(A, ctx = {}) {
       document.body.append(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);
       busy.remove();
+      toast(`Exported ${a.download}`);
     } catch (e) { busy.remove(); toast(e.message, { error: true }); }
   }
 

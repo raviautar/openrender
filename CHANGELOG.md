@@ -4,6 +4,7 @@
 
 ### In every render
 
+- An export of a doc from Share, and a dashboard as HTML, say what came down once it is there, as every other export does.
 - Searching for a month or a day that only stands in the words of a render (April in a list of costs) no longer says it was made, changed or opened then.
 - On a phone the buttons of a comment (Resolve, ··· and Close) are as big as a thumb. They stood 26 pixels apart.
 - On a phone, ··· opens at the first press while the keyboard is up; the first press only closed the keyboard.
