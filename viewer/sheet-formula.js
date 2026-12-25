@@ -27,7 +27,18 @@ export function colIndex(name) {
 export const addr = (r, c) => colName(c) + (r + 1);
 
 const ADDR_RE = /^\$?([A-Za-z]{1,3})\$?([0-9]{1,7})$/;
+// A name as the files have it (B12), letter by letter: 480,000 of them are read each time a big sheet opens. null for any other.
+function plainAddr(a) {
+  const n = a.length;
+  let i = 0, c = 0, r = 0, k = 0;
+  for (; i < n && (k = a.charCodeAt(i)) >= 65 && k <= 90; i++) c = c * 26 + k - 64;
+  if (!i || i > 3 || i === n || n - i > 7 || k === 48) return null;
+  for (; i < n; i++) { k = a.charCodeAt(i); if (k < 48 || k > 57) return null; r = r * 10 + k - 48; }
+  return c <= MAX_COLS && r <= MAX_ROWS ? { r: r - 1, c: c - 1 } : null;
+}
 export function parseAddr(a) {
+  const p = typeof a === "string" ? plainAddr(a) : null;
+  if (p) return p;
   const m = ADDR_RE.exec(String(a || "").trim());
   if (!m) return null;
   const c = colIndex(m[1]), r = Number(m[2]) - 1;

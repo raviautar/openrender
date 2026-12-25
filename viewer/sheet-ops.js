@@ -232,10 +232,25 @@ export function normalizeBook(b) {
   if (b?.names && typeof b.names === "object") for (const [k, v] of Object.entries(b.names)) if (typeof v === "string" && isName(k)) out.names[k] = v;
   return out;
 }
-export function normalizeSheet(s) {
+// own: s is nobody else's (just read from its file), so its cells are taken as they are when none of them needs fitting:
+// putting 480,000 of them in an object once more took longer than reading the file.
+const NAMED = /^[A-Z]{1,2}[1-9]\d{0,5}$/;       // (a name further out goes the long way)
+function fine(cells) {
+  for (const a in cells) {
+    const c = cells[a];
+    if (!NAMED.test(a) || !c || typeof c !== "object" || Array.isArray(c)) return false;
+    for (const k in c) {
+      const v = c[k], t = typeof v;
+      if (k === "v" ? !(t === "string" || t === "boolean" || (t === "number" && Number.isFinite(v))) : k === "fmt" ? t !== "string" : k === "f" ? t !== "string" || v.length < 2 || v[0] !== "=" : fitCell(c) !== c) return false;
+    }
+  }
+  return true;
+}
+export function normalizeSheet(s, { own = false } = {}) {
   const out = emptySheet();
   if (!s || typeof s !== "object") return out;
-  if (s.cells && typeof s.cells === "object") for (const [a, c] of Object.entries(s.cells)) { const p = parseAddr(a), fit = p && fitCell(c); if (fit) out.cells[addr(p.r, p.c)] = fit; }
+  if (own && s.cells && typeof s.cells === "object" && !Array.isArray(s.cells) && fine(s.cells)) out.cells = s.cells;
+  else if (s.cells && typeof s.cells === "object") for (const [a, c] of Object.entries(s.cells)) { const p = parseAddr(a), fit = p && fitCell(c); if (fit) out.cells[addr(p.r, p.c)] = fit; }
   out.cols = fitSizes(s.cols, "cols");
   out.rows = fitSizes(s.rows, "rows");
   out.frozen = fitFrozen(s.frozen);
