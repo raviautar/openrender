@@ -1385,7 +1385,14 @@ export async function startSheet(A, ctx) {
     if (e.isComposing || e.keyCode === 229) return;
     const list = !sugg.hidden && sugg.classList.contains("list") ? [...sugg.querySelectorAll("[data-fn], [data-said], [data-ask]")] : null;
     if (list && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); suggestIndex = (suggestIndex + (e.key === "ArrowDown" ? 1 : list.length - 1)) % list.length; suggest(); return; }
-    if (list && (e.key === "Tab" || e.key === "Enter")) { e.preventDefault(); pickSugg(list[suggestIndex] || list[0]); return; }
+    if (list && (e.key === "Tab" || e.key === "Enter")) {
+      e.preventDefault();
+      const b = list[suggestIndex] || list[0], text = el.value;
+      // (what reads words is still loading: it waits for that, else words the sheet knows went to the agent)
+      if (b.hasAttribute("data-ask") && X.said.waiting()) X.said.load().then(() => { if (G.editing !== E || el.value !== text) return; suggestIndex = 0; suggest(); const now = sugg.querySelector("[data-said], [data-ask]"); if (now) pickSugg(now); });
+      else pickSugg(b);
+      return;
+    }
     // Escape leaves the cell as it was, suggestions open or not (as in Excel and Google Sheets).
     if (e.key === "Escape") { e.preventDefault(); cancelEdit(); return; }
     if (e.key === "Enter" && (e.altKey || e.ctrlKey && !MAC)) {
