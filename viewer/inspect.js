@@ -20,6 +20,7 @@ import { initInspectMore } from "./inspect-more.js";
 import { checkFile, isLater, keepTrying } from "./save-wait.js";
 import { insideWords, elementAt as elementIn, elementBoxAt as elementBoxIn } from "./comment-area.js";
 import { firstLevel, placeOf, kidsOf, inRows } from "./walk.js";
+import { swatchesHtml, systemColour, colourCss, systemUsed, styleOn, stylePatch, styleWins, styleValues } from "./system-use.js";
 
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const K = (s) => (IS_MAC ? s : s.replace(/⇧/g, "Shift+").replace(/⌥/g, "Alt+").replace(/⌘/g, "Ctrl+"));
@@ -461,6 +462,8 @@ export function initInspect(D, { readOnly = false } = {}) {
 
   function textStyleNow() {
     // A slide's text styles are the deck's classes (slides.js).
+    const own = styleOn(I.info);
+    if (own) return { name: own.name, size: own.size };
     if (D.textStyleNow) return D.textStyleNow(I.info);
     const size = Math.round(parseFloat(cs()["font-size"]) || 16), weight = Number(cs()["font-weight"]) || 400;
     const hit = TEXT_STYLES.find(([, s, w]) => s === size && (w >= 600) === (weight >= 600));
@@ -549,10 +552,11 @@ export function initInspect(D, { readOnly = false } = {}) {
   function barAction(what, anchor) {
     const c = cs();
     switch (what) {
-      case "textstyle": if (D.textStylePop) { pop(anchor, (el) => D.textStylePop(el, { info: I.info, commit, closePop, popItem })); break; } pop(anchor, (el) => {
+      case "textstyle": if (D.textStylePop) { pop(anchor, (el) => D.textStylePop(el, { info: I.info, commit, closePop, ownStyles })); break; } pop(anchor, (el) => {
         el.classList.add("list");
         const now = textStyleNow();
-        for (const [name, size, weight] of TEXT_STYLES) el.append(popItem(`${name}<span class="num">${size}</span>`, now.name === name, () => commit({ style: { "font-size": size + "px", "font-weight": String(weight) } }, "Text style")));
+        ownStyles(el);
+        for (const [name, size, weight] of systemUsed()?.styles.length ? [] : TEXT_STYLES) el.append(popItem(`${name}<span class="num">${size}</span>`, now.name === name, () => commit({ style: { "font-size": size + "px", "font-weight": String(weight) } }, "Text style")));
       }); break;
       case "editchart": D.editChart?.(); break;
       case "bold": commit({ style: { "font-weight": Number(c["font-weight"]) >= 600 ? "400" : "700" } }, "Bold"); break;
@@ -563,8 +567,8 @@ export function initInspect(D, { readOnly = false } = {}) {
         const cur = c["text-decoration-line"] || "none";
         for (const [name, v] of [["None", "none"], ["Underline", "underline"], ["Strikethrough", "line-through"]]) el.append(popItem(name, cur === v, () => commit({ style: { "text-decoration": v } }, "Text decoration")));
       }); break;
-      case "color": colorPop(anchor, c.color, (v) => commit({ style: { color: v } }, "Text colour")); break;
-      case "fill": pop(anchor, (el) => colorPicker(el, c["background-color"], (v) => { closePop(); commit({ style: { background: null, "background-color": v || null } }, "Fill"); }, { none: true })); break;
+      case "color": pop(anchor, (el) => colorPicker(el, c.color, (v) => { closePop(); commit({ style: { color: v } }, "Text colour"); }, { system: true, name: I.info.names?.color })); break;
+      case "fill": pop(anchor, (el) => colorPicker(el, c["background-color"], (v) => { closePop(); commit({ style: { background: null, "background-color": v || null } }, "Fill"); }, { none: true, system: true, name: I.info.names?.["background-color"] })); break;
       case "list": pop(anchor, (el) => {
         el.classList.add("list");
         const isList = I.info.tag === "ul" || I.info.tag === "ol";
@@ -678,9 +682,6 @@ export function initInspect(D, { readOnly = false } = {}) {
     b.addEventListener("click", () => { closePop(); onSelect(); });
     return b;
   }
-  function colorPop(anchor, current, onSelect) {
-    pop(anchor, (el) => colorPicker(el, current, (v) => { closePop(); onSelect(v); }));
-  }
   document.addEventListener("pointerdown", (e) => {
     if (I.pop && !I.pop.el.contains(e.target) && !I.pop.anchor.contains(e.target)) closePop();
   }, true);
@@ -700,6 +701,18 @@ export function initInspect(D, { readOnly = false } = {}) {
     if (!I.active || readOnly || !I.src) return;
     const info = await ask(I.file, "apply", { path: I.run, change: patch });
     if (info && I.active) { I.info = info; draw(); }
+  }
+
+  // The design system's type styles, first in the list of text styles.
+  function ownStyles(el) {
+    const now = styleOn(I.info);
+    for (const s of systemUsed()?.styles || []) el.append(popItem(`${esc(s.name)}<span class="num">${s.size || ""}</span>`, now === s, () => systemStyle(s)));
+  }
+  // One of the design system's type styles on what is selected: its class; where the page's own rule wins over it, the
+  // style's values too. One undo step.
+  async function systemStyle(s) {
+    const merge = `style ${Date.now()}`;
+    if (await commit(stylePatch(I.info, s, D.withoutTextStyle), "Text style", { merge }) && I.info && !styleWins(I.info, s)) await commit(styleValues(s), "Text style", { merge });
   }
 
   // An undo step for edits written to a board: data, so the page can keep it over a reload.
@@ -1204,7 +1217,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     level, enterFirst, into, levelUp, tell, comment, askAgent, describeAll,
     menuHere: () => more.menuHere(),
     order: (d) => more.step(d),
-    enter, click, select, exit, escape, editText, editAt, takeKey, ask, preview, commit, commitEdits, commitEditsMany, layers, describe, setTweaks, restore, settled,
+    enter, click, select, exit, escape, editText, editAt, takeKey, ask, preview, commit, systemStyle, commitEdits, commitEditsMany, layers, describe, setTweaks, restore, settled,
     hashOf: (file) => hashes.get(file) || null,
     // Pointer down on the board while inside it: drag the element selected, or pick another (inspect-more.js).
     down: (e, file, w) => more.down(e, file, w),
@@ -1376,11 +1389,12 @@ export function linkTyped(v) {
 }
 
 // A grid of swatches, a hex field and "None".
-export function colorPicker(el, current, onPick, { none = false } = {}) {
+// system: the design system's colours first, picked by name (var(--tide)); name: the one the colour comes from.
+export function colorPicker(el, current, onPick, { none = false, system = false, name = null } = {}) {
   el.classList.add("colors");
   const hex = toHex(current);
-  el.innerHTML = `<div class="sw-grid">${SWATCHES.map((c) => `<button type="button" class="sw" data-c="${c}" style="background:${c}" aria-label="${c}" aria-checked="${hex === c}" role="menuitemradio"></button>`).join("")}</div>
-    <div class="hex-row">${none ? '<button type="button" class="text-btn none-btn" data-c="">None</button>' : ""}<input type="text" class="hex" value="${esc(hex || "")}" aria-label="Colour" spellcheck="false"></div>`;
+  el.innerHTML = `${system ? swatchesHtml(name) : ""}<div class="sw-grid">${SWATCHES.map((c) => `<button type="button" class="sw" data-c="${c}" style="background:${c}" aria-label="${c}" aria-checked="${hex === c}" role="menuitemradio"></button>`).join("")}</div>
+    <div class="hex-row">${none ? '<button type="button" class="text-btn none-btn" data-c="">None</button>' : ""}<input type="text" class="hex" value="${esc((system && systemColour(name)?.name) || hex || "")}" aria-label="Colour" spellcheck="false"></div>`;
   el.addEventListener("click", (e) => {
     const b = e.target.closest("[data-c]");
     if (b) onPick(b.dataset.c || null);
@@ -1388,7 +1402,7 @@ export function colorPicker(el, current, onPick, { none = false } = {}) {
   const input = el.querySelector(".hex");
   input.addEventListener("keydown", (e) => {
     e.stopPropagation();
-    if (e.key === "Enter") { const v = input.value.trim(); if (v) onPick(/^[0-9a-f]{3,8}$/i.test(v) ? "#" + v : v); }
+    if (e.key === "Enter") { const v = input.value.trim(), own = system && systemColour(v); if (v) onPick(own ? colourCss(own) : /^[0-9a-f]{3,8}$/i.test(v) ? "#" + v : v); }
   });
 }
 

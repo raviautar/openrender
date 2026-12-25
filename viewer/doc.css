@@ -79,7 +79,7 @@ body.doc-viewing-version .doc-margin { visibility: hidden; }
 .doc-margin[hidden] { display: block !important; visibility: hidden; }
 
 .doc-title {
-  margin: 0 0 10px; outline: 0; font: 500 34px/1.2 var(--doc-head-font); letter-spacing: -0.01em; color: var(--ink);
+  margin: 0 0 10px; outline: 0; font: 500 34px/1.2 var(--doc-head-font); letter-spacing: -0.01em; color: var(--doc-head, var(--ink));
   word-break: break-word;
 }
 .doc-title.empty::before { content: attr(data-ph); color: var(--faint); pointer-events: none; }
@@ -122,7 +122,7 @@ body.doc-viewing-version .doc-margin { visibility: hidden; }
 .doc-blocks s { color: var(--doc-c-gray); }
 
 .blk:is([data-type="h1"], [data-type="h2"], [data-type="h3"], [data-type="h4"], [data-type="h5"], [data-type="h6"]) { display: flex; align-items: baseline; gap: 6px; }
-.blk:is([data-type="h1"], [data-type="h2"], [data-type="h3"], [data-type="h4"], [data-type="h5"], [data-type="h6"]) .tx { font-family: var(--doc-head-font); font-weight: 600; line-height: 1.3; color: var(--ink); min-width: 2px; }
+.blk:is([data-type="h1"], [data-type="h2"], [data-type="h3"], [data-type="h4"], [data-type="h5"], [data-type="h6"]) .tx { font-family: var(--doc-head-font); font-weight: 600; line-height: 1.3; color: var(--doc-head, var(--ink)); min-width: 2px; }
 /* Headings a reader finds while scrolling (as in a good Notion page): bigger than the words by half and more, room above */
 .blk[data-type="h1"] { margin-top: 36px; } .blk[data-type="h1"] .tx { font-size: 28px; }
 body.doc-title-dup .doc-title { display: none; }

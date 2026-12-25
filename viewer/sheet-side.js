@@ -43,7 +43,7 @@ export function createSide(X) {
   let dirty = true;
 
   function chartsOf() { return G.sheet()?.charts || []; }
-  function themeColors() { return { ink: css("--ink"), muted: css("--muted"), line: css("--line"), bg: css("--surface") }; }
+  function themeColors() { const S = G.system; return { ink: css("--ink"), muted: css("--muted"), line: css("--line"), bg: css("--surface"), ...(S?.charts ? { colours: S.charts } : {}), ...(S?.look?.font ? { font: S.font } : {}) }; }
   function renderCharts() {
     const list = chartsOf();
     const keep = new Set(list.map((c) => c.id));

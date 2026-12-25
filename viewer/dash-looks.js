@@ -87,7 +87,7 @@ export function namedLook(value, given = value) {
   }
   if (typeof want !== "string" || given.light || given.dark || value.system?.designSystem) return { value };
   const w = want.trim().toLowerCase(), look = LOOKS.find((l) => l.system.name.toLowerCase() === w);
-  const { light, dark, fonts, corners, fontFaces, note, ...rest } = value;
+  const { light, dark, fonts, corners, fontFaces, names: _, classes: __, note, ...rest } = value;
   if (look) return { value: { ...rest, system: { name: look.system.name } } };
   if (w === "default look" || w === "default") return { value: { ...rest, system: { name: DEFAULT_LOOK.system.name } } };
   return { problem: `there is no look ${JSON.stringify(want)}: it is ${names.join(", ")} or Default look, {system: {designSystem: "<id>"}} for a design system's, or one of your own with light and dark, each {ground, card, text, muted, border, good, warning, bad, charts: [8 colours]}` };
@@ -98,6 +98,7 @@ export function lookName(look) { return look?.system?.name || (look?.light ? "Cu
 // The look's palettes with the person's tweaks on top: {light, dark, font, fonts, corners, textSize, fontFaces}. A look
 // from a design system also carries its own font stacks (fonts: {sans, serif}), its corner radius and its @font-face
 // rules; a Font or Corners tweak still wins over them.
+const WEB_FONTS = /^@import url\("https:\/\/fonts\.googleapis\.com\/css2\?[^"\\<>\s]*"\);$/;      // as ds-compile.js writes it, first
 const STACK = /^[^;{}<>\\]{1,400}$/;
 export function resolveLook(look) {
   // one given by its name only is one of ours
@@ -114,7 +115,7 @@ export function resolveLook(look) {
     ? { sans: look.fonts.sans, serif: typeof look.fonts.serif === "string" && STACK.test(look.fonts.serif) ? look.fonts.serif : look.fonts.sans } : null;
   const lc = Number.isFinite(+look?.corners) && look?.corners !== "" && look?.corners != null ? Math.max(0, Math.min(32, +look.corners)) : 8;
   const corners = Number.isFinite(+t.corners) && t.corners !== "" && t.corners != null ? Math.max(0, Math.min(32, +t.corners)) : lc;
-  const fontFaces = typeof look?.fontFaces === "string" ? look.fontFaces.split("\n").filter((l) => /^@font-face\s*\{[^<]*\}$/.test(l)).join("\n") : "";
+  const fontFaces = typeof look?.fontFaces === "string" ? look.fontFaces.split("\n").filter((l) => /^@font-face\s*\{[^<]*\}$/.test(l) || WEB_FONTS.test(l)).join("\n") : "";
   const textSize = Number.isFinite(+t.textSize) && t.textSize ? Math.max(11, Math.min(20, +t.textSize)) : 14;
   return { light, dark, font, fonts: own || FONTS[font], corners, textSize, fontFaces };
 }
@@ -134,6 +135,13 @@ function tokens(p, dark) {
   return Object.entries(v).map(([k, x]) => `${k}:${x}`).join(";");
 }
 
+// The names a design system calls its values by (look.names), beside the page's own: var(--tide) is the system's.
+const OURS = /^(cds|dash|color|oa|font-anthropic)-|^font-(sans|serif)$|^color-scheme$/;
+function ownNames(names) {
+  if (!names || typeof names !== "object") return "";
+  return Object.entries(names).filter(([k, v]) => /^[A-Za-z0-9][\w.-]{0,63}$/.test(k) && !OURS.test(k) && typeof v === "string" && STACK.test(v)).map(([k, v]) => `;--${k.replace(/\./g, "\\.")}:${v}`).join("");
+}
+
 export function lookCss(look) {
   const r = resolveLook(look);
   const f = r.fonts;
@@ -146,7 +154,10 @@ export function lookCss(look) {
     "--cds-pad-xs:4px", "--cds-pad-sm:8px", "--cds-pad-md:12px", "--cds-pad-lg:16px", "--cds-pad-xl:20px",
     `--cds-radius:${r.corners}px`, "--cds-dur-slow:420ms", "--cds-dur-fast:140ms", "--cds-ease-out:cubic-bezier(.2,.8,.2,1)",
   ].join(";");
-  return `${r.fontFaces ? r.fontFaces + "\n" : ""}:root{${common};${tokens(r.light, false)}}\n:root[data-theme="dark"]{${tokens(r.dark, true)}}\n`;
+  const own = look?.system?.designSystem ? look.names : null;
+  // Its type styles and components, as classes under everything the page writes itself.
+  const classes = look?.system?.designSystem && typeof look.classes === "string" && !/<\//.test(look.classes) ? `@layer components {\n${look.classes}\n}\n` : "";
+  return `${r.fontFaces ? r.fontFaces + "\n" : ""}:root{${common};${tokens(r.light, false)}${ownNames(own?.light)}}\n:root[data-theme="dark"]{${tokens(r.dark, true)}${ownNames(own?.dark)}}\n${classes}`;
 }
 
 // What the frame always has: the gutter, plain text defaults, skeletons, the select's look, and the marks Sources and
