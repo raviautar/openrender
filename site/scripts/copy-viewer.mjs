@@ -22,8 +22,6 @@ const site = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const from = path.join(site, "..", "viewer");
 const to = path.join(site, "public", "viewer");
 
-// Read as text, by its lines (viewer/dash-page.js frameScript takes the exports off them).
-const BY_LINES = new Set(["chart-say.js"]);
 // Somebody's licence stays with what it is on.
 const LICENCE = /(\/\/|\/\*)[^\n]*\b(copyright|licen[cs]ed?)\b/i;
 export async function small(src, minify) {
@@ -74,7 +72,7 @@ async function main() {
     let was = 0, is = 0, minify = null;
     try { minify = (await createRequire(import.meta.url)("next/dist/build/swc").loadBindings()).minify; } catch (e) { said = `, as written (no minifier: ${e.message})`; }
     if (minify) {
-      for (const f of names.filter((x) => x.endsWith(".js") && !BY_LINES.has(x))) {
+      for (const f of names.filter((x) => x.endsWith(".js"))) {
         const src = fs.readFileSync(path.join(to, f), "utf8"), out = await small(src, minify);
         was += src.length; is += out.length;
         if (out !== src) fs.writeFileSync(path.join(to, f), out);
