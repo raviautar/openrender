@@ -124,7 +124,7 @@ export const TOOLS = [
   },
   {
     name: "create_artifact",
-    description: "Make an artifact; give the user its link at once, they see it fill. A web page, React, SVG, Mermaid, code file: create_code.",
+    description: "Make an artifact; give the user its link at once, they see it fill. A web page, React, SVG, Mermaid, 3D part, code file: create_code.",
     inputSchema: obj({
       type: { type: "string", enum: ["design", "whiteboard", "doc", "slides", "sheet", "dashboard", "design-system", "motion"] },
       title: { type: "string" },
@@ -132,7 +132,7 @@ export const TOOLS = [
       design_system: { type: ["string", "null"], description: "Its id; else the user's default; null: none." },
       made_from: { type: "string" },
     }, ["type"]),
-    reads: { type: { type: "string", enum: ["design", "whiteboard", "doc", "slides", "sheet", "dashboard", "data", "design-system", "code", "html", "react", "svg", "mermaid", "motion"] }, kind: { type: "string", enum: ["html", "react", "svg", "mermaid", "code"] }, language: { type: "string" } },
+    reads: { type: { type: "string", enum: ["design", "whiteboard", "doc", "slides", "sheet", "dashboard", "data", "design-system", "code", "html", "react", "svg", "mermaid", "motion"] }, kind: { type: "string", enum: ["html", "react", "svg", "mermaid", "part", "code"] }, language: { type: "string" } },
   },
   {
     name: "get_artifact",
@@ -545,7 +545,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       if (motion != null && type !== "motion") throw new ToolError("motion goes with type motion");
       const file = motion == null ? null : motionFile(motion, ToolError);      // a file that isn't right makes nothing
       const isCode = type === "code" || !!kindOf(type);
-      if (!isCode && (kind != null || language != null)) throw new ToolError("kind and language are for create_code: a web page, a React component, an SVG, a Mermaid diagram or a code file");
+      if (!isCode && (kind != null || language != null)) throw new ToolError("kind and language are for create_code: a web page, a React component, an SVG, a Mermaid diagram, a 3D part or a code file");
       if (language != null && !languageOf(language)) throw new ToolError(`unknown language ${JSON.stringify(language)}; give a name or an extension, like python or .py`);
       let a = await client.call("POST", "/api/artifacts", { type, ...(title == null ? {} : { title }), ...(kind == null ? {} : { kind }), ...(language == null ? {} : { language }), ...(system === undefined ? {} : { designSystem: system }), ...(from == null ? {} : { from }), ...(guess ? { fromGuess: guess } : {}) });
       if (a.type === "code") {
@@ -1022,7 +1022,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     const parts = r?.content ? r.content : typeof r === "string" ? [{ type: "text", text: r }] : [{ type: "text", text: r.text }, { type: "text", text: r.note }];
     // How to build this kind, the first time this connection makes or reads one (on the hosted site, where each call
     // stands alone, when it makes one).
-    const kind = name === "create_artifact" ? (given.type === "dashboard" ? "data" : given.type) : name === "create_code" ? (["svg", "mermaid", "code"].includes(given.kind) ? null : "code") : platform === "hosted" || given.report || given.path != null ? null : READS[name];
+    const kind = name === "create_artifact" ? (given.type === "dashboard" ? "data" : given.type) : name === "create_code" ? (["svg", "mermaid", "code"].includes(given.kind) ? null : given.kind === "part" ? "part" : "code") : name === "get_code" && /^.*\bkind: part\b|"kind": "part"/m.test(parts[0]?.text?.slice(0, 400) || "") ? "part" : platform === "hosted" || given.report || given.path != null ? null : READS[name];
     if (HOW[kind] && !told.has(kind)) {
       told.add(kind);
       // What create_artifact and create_code answer is JSON: the how goes in it.
@@ -1066,7 +1066,7 @@ const LIST = unbased(JSON.parse(JSON.stringify(ALL).replaceAll(` ${MEANT}`, "").
 // Each call to the hosted site stands alone, so nothing is remembered of what was read: the base always goes along.
 // And there are no files of the person's computer to take, no code renders and animations, no default design system, and no
 // refusal that a confirm would answer.
-const NOT_HOSTED = [" A web page, React, SVG, Mermaid, code file: create_code.", ", code file|svg|png, animation html|json|srt|vtt|png.",
+const NOT_HOSTED = [" A web page, React, SVG, Mermaid, 3D part, code file: create_code.", ", code file|svg|png|stl|3mf|step, animation html|json|srt|vtt|png.",
  " Give its path on this computer, or the file itself as content or base64 with name.", ", a deck or an animation use", "slide.html {slide, html}"];
 const FOR_HOSTED = ["", ".", " Give name (its path if known) for an address to curl it to once, then upload: that address. Small: content or base64 with name.", " or a deck use", "slide.html {slide, html, base: get_deck's with html and slide}"];
 const HOSTED = JSON.parse(NOT_HOSTED.reduce((s, x, i) => s.replace(x, FOR_HOSTED[i]), JSON.stringify(ALL).replaceAll(MEANT, "Always give it.").replaceAll("Your last reads' when left out.", "Always give them."))).map((t) => {

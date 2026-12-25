@@ -25,7 +25,7 @@ const obj = (properties, required = []) => ({ type: "object", properties, requir
 const FORMATS = {
   design: ["html", "source", "pptx", "pdf", "png"], slides: ["pdf", "pptx", "png", "zip", "html"], whiteboard: ["png", "svg", "pdf"],
   doc: ["docx", "pdf", "html", "md", "txt"], sheet: ["xlsx", "csv", "tsv", "pdf"], "design-system": ["zip", "css"],
-  data: ["html", "pdf", "csv", "png"], code: ["file", "svg", "png", "docx", "pdf", "html"],
+  data: ["html", "pdf", "csv", "png"], code: ["file", "svg", "png", "docx", "pdf", "html", "stl", "3mf", "step"],
   motion: ["html", "json", "srt", "vtt", "png"],
 };
 // Which options a type's export has, and for which formats (null: all). Another one is refused, not dropped.
@@ -55,7 +55,7 @@ export const FILE_TOOLS = [
   },
   {
     name: "export_artifact",
-    description: "Save as a file, get its path; say what didn't come along. Formats (default first): design html|source|pptx|pdf|png, slides pdf|pptx|png|zip|html, whiteboard png|svg|pdf, doc docx|pdf|html|md|txt, sheet xlsx|csv|tsv|pdf, design system zip|css, dashboard html|pdf|csv|png, code file|svg|png, animation html|json|srt|vtt|png.",
+    description: "Save as a file, get its path; say what didn't come along. Formats (default first): design html|source|pptx|pdf|png, slides pdf|pptx|png|zip|html, whiteboard png|svg|pdf, doc docx|pdf|html|md|txt, sheet xlsx|csv|tsv|pdf, design system zip|css, dashboard html|pdf|csv|png, code file|svg|png|stl|3mf|step, animation html|json|srt|vtt|png.",
     inputSchema: obj({
       id: { type: "string" },
       format: { type: "string" },
