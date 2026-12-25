@@ -40,6 +40,8 @@ test("a whiteboard out as SVG and PDF, and only what is picked", { skip, timeout
     const part = await J.download(() => J.click(row("2 selected items as PNG"), "2 selected items as PNG"), "the picked things as PNG", 60000);
     const [w, h] = pngSize(part.bytes);
     assert.ok(w > 1000 && w < 1300 && h > 380 && h < 560, `${w} × ${h}: twice the 500 × 160 they take, with a margin`);
+    const edge = await J.run(`(async () => { const i = new Image(); i.src = "data:image/png;base64,${part.bytes.toString("base64")}"; await i.decode(); const c = new OffscreenCanvas(i.width, 24), g = c.getContext("2d"); g.drawImage(i, 0, 0); return new Set(new Uint32Array(g.getImageData(0, 0, i.width, 24).data.buffer)).size; })()`);
+    assert.equal(edge, 1, "nothing round them: the board's lines or dots are not in the picture, as they aren't in the .svg");
     await J.until(`window.openRender.selection.length === 2`, "still picked");
     await menu();
     const psvg = String((await J.download(() => J.click(row("2 selected items as SVG"), "2 selected items as SVG"), "the picked things as SVG")).bytes);
