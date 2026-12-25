@@ -21,3 +21,19 @@ test("a CSV and a sheet's cells sent zipped land whole; what can't be unzipped, 
   const long = await send("ops", zlib.gzipSync(Buffer.alloc(49 << 20, 32)));
   assert.deepEqual([long.status, long.body.error], [413, "That's too big: at most 48 MB at once here"]);
 });
+
+test("signed out, a zipped body isn't unzipped at all: the answer is the sign-in one, and at most a few unzip at once", async (t) => {
+  const w = hosted(t), ann = w.person("ann"), id = await ann.make("sheet", "Till"), h = w.host();
+  const bomb = zlib.gzipSync(Buffer.alloc(60 << 20));   // some 60 KB that would be 48 MB
+  assert.ok(bomb.length < 100 * 1024);
+  const t0 = process.memoryUsage().arrayBuffers;
+  const r = await h.handle({ method: "POST", url: `/api/artifacts/${id}/sheet/ops`, headers: { "x-oa-zip": "gzip" }, body: bomb }, { supabase: w.db.client(null), user: null });
+  assert.equal(r.status, 401);
+  assert.ok(process.memoryUsage().arrayBuffers - t0 < 20 << 20, "nothing near 48 MB was made");
+  // ten big ones at once from the person: a few are taken, the rest asked to come again
+  const big = zlib.gzipSync(Buffer.alloc(20 << 20, 32));
+  const all = await Promise.all(Array.from({ length: 10 }, () => ann.call("POST", `/api/artifacts/${id}/sheet/ops`, big, undefined, { "x-oa-zip": "gzip", "content-type": "application/json" })));
+  const busy = all.filter((x) => x.status === 503).length;
+  assert.ok(busy >= 1 && busy <= 7, `busy ${busy}`);
+  assert.match(all.find((x) => x.status === 503).body.error, /Try again in a moment/);
+});
