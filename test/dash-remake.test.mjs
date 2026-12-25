@@ -175,7 +175,7 @@ test("the next month's column says that the page hasn't it yet; Make it again pu
     await ops([{ op: "cells.set", at: "E2", values: [[950], [51], [38]] }]);
     const was = await get(); assert.deepEqual(was.old, { sheet: sh.id, title: "Budget", months: [shown] }, shown);
     const p = await openPage(d), bar = () => p.q(".dx-oldbar"); assert.equal(bar().hidden, false);
-    assert.match(bar().textContent, new RegExp(`“${shown}” isn’t on this page yet\\. It came into “Budget” after the page was made\\. Made again, it has the same look\\.`)); assert.doesNotMatch(bar().textContent, /too high|go too/);
+    assert.match(bar().textContent, new RegExp(`“${shown}” isn’t on this page yet\\. It came into “Budget” after the page was made\\. Made again, the page keeps its colours; its charts may change\\.`)); assert.doesNotMatch(bar().textContent, /too high|go too/);
     assert.deepEqual((await get()).files, was.files, "nothing by itself");
     bar().querySelector(".dx-again").click();
     await until(() => bar().hidden, "the line goes");

@@ -2032,7 +2032,7 @@ export async function startDash(A, ctx = {}) {
     const m = old.months, names = m && (m.length > 2 ? `“${esc(m[0])}” to “${esc(m.at(-1))}”` : m.map((x) => `“${esc(x)}”`).join(" and ")), one = m?.length === 1;
     // made before 22 Dec 2026: only how it counts is made again, the page stays as it is
     oldBar.innerHTML = (m
-      ? `<span role="status"><b>${names} ${one ? "isn’t" : "aren’t"} on this page yet.</b> ${one ? "It" : "They"} came into ${from} after the page was made. Made again, it has the same look.${more}</span><span class="grow"></span>`
+      ? `<span role="status"><b>${names} ${one ? "isn’t" : "aren’t"} on this page yet.</b> ${one ? "It" : "They"} came into ${from} after the page was made. Made again, the page keeps its colours; its charts may change.${more}</span><span class="grow"></span>`
       : old.recount
       ? `<span role="status"><b>The totals here are off:</b> this page counts ${from} the way OpenRender did when it was made. Counting again keeps the page as it is.</span><span class="grow"></span>`
       : `<span role="status"><b>The totals here may be too high.</b> An older OpenRender made this page from ${from} and could count its total rows twice.${more}</span><span class="grow"></span>`)

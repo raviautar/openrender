@@ -175,6 +175,7 @@
 
 ### Dashboards
 
+- A dashboard made from a sheet with a column for each month says when the sheet has the next month, and Make it again puts it on the page: the same link, its colours kept, one Undo. It went on showing the months it was made with, under a total that counted the new one.
 - The numbers over a chart's columns have their cents, as the table under it: 5.60 beside 6.15, not 5.6.
 - A dashboard made of a list with one month of dates goes over to months by itself once the list has two: a column for each month, the last one with the day it runs to, and the best month in the first sentence. It went on with a point for every day. For dashboards made from now on.
 - Spending kept as amounts below zero: the first sentence of a dashboard made from a sheet names the lowest ("The lowest is Rent, with -900"), where it named the smallest amount as the highest. The number under a column below zero no longer lies on the month's name.
