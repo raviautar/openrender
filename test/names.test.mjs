@@ -50,3 +50,29 @@ test("a newer name takes its place; a no is thrown, and so is a name for what is
     assert.deepEqual(names.withName("/a/1", { title: "Old" }), { title: "Old" });
   }
 });
+
+test("a name that still waits when the page is closed is there at the next visit, with the one before it; one that got in isn't", async () => {
+  const kept = new Map(), was = globalThis.localStorage;
+  globalThis.localStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v), removeItem: (k) => kept.delete(k), key: (i) => [...kept.keys()][i] ?? null, get length() { return kept.size; } };
+  try {
+    await names.nameLeft("/a/9", () => assert.fail("nothing was left"));      // (its part is in)
+    answers = ["away", "away"]; sent = [];
+    names.saveName("/a/9", { title: "Autumn" }, { was: "Summer" });
+    await tick();
+    assert.equal(kept.size, 1);
+    const [k, v] = [...kept][0];
+    kept.clear(); kept.set(`${k}-gone`, v);      // (that window is closed)
+    const left = [];
+    await names.nameLeft("/a/8", (x) => { left.push(x); });
+    await names.nameLeft("/a/9", (x) => { left.push(x); });
+    await names.nameLeft("/a/9", (x) => { left.push(x); });
+    assert.deepEqual(left, [{ title: "Autumn", was: "Summer" }], "for its own render, once");
+    answers = ["away", "ok"];
+    const saving = names.saveName("/a/7", { title: "Spring" }, { was: "Summer" });
+    await tick();
+    assert.equal([...kept.keys()].filter((x) => /a\/7/.test(x)).length, 1);
+    await tryNow();
+    await saving;
+    assert.equal([...kept.keys()].filter((x) => /a\/7/.test(x)).length, 0, "saved: nothing is kept");
+  } finally { globalThis.localStorage = was; }
+});

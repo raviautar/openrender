@@ -179,6 +179,25 @@ test("deleting a row an agent wrote in a moment before, unseen here, says what w
   await done();
 });
 
+test("on a phone a deleted row or column says so, with an Undo; on a computer, which has its keys, it doesn't", async () => {
+  const mm = globalThis.matchMedia, said = () => [...document.querySelectorAll(".toast")].find((t) => /^Deleted/.test(t.textContent.trim()));
+  const del = (kind, i, words) => { hooks.X.setSel(kind === "row" ? i : 0, kind === "row" ? 0 : i, { range: kind === "row" ? { r1: i, r2: i, c1: 0, c2: 16383 } : { r1: 0, r2: 1048575, c1: i, c2: i } }); hooks.X.menus.headerMenu(kind, i, i); click([...document.querySelectorAll(".menu button")].find((b) => words.test(b.textContent.trim()))); };
+  try {
+    await open([{ op: "cells.set", at: "A1", values: [["Item", "Qty"], ["Apples", 10], ["Pears", 20], ["Plums", 30]] }]);
+    del("row", 1, /^Delete row 2/);
+    await until(async () => (await p.cells()).A2 === "Pears");
+    assert.ok(!said());
+    globalThis.matchMedia = () => ({ matches: true, addEventListener() {} });
+    del("row", 1, /^Delete row 2/);
+    await until(() => said());
+    assert.match(said().textContent, /Deleted 1 row/);
+    click(said().querySelector("button"));
+    await until(async () => (await p.cells()).A2 === "Pears" && (await p.cells()).A3 === "Plums");
+    del("col", 1, /^Delete column B/);
+    await until(() => /Deleted 1 column/.test(said()?.textContent || ""));
+  } finally { globalThis.matchMedia = mm; await done(); }
+});
+
 test("words an agent put in a cell while it was open here are said when what's typed there goes over them, and come back on a click", async () => {
   await open([{ op: "cells.set", at: "A1", values: [["Item"], ["Apples"], ["Pears"]] }]);
   const name = $(".sx-name"), sink = $(".sx-sink"), ta = $(".sx-editor textarea");
@@ -300,6 +319,8 @@ test("held sideways while typing, the formula bar sits in the strip the keyboard
     assert.ok(bar.classList.contains("sx-pinned"));
     assert.equal(bar.style.top, "136px");
     key($(".sx-editor textarea"), "Enter");
+    assert.ok(bar.classList.contains("sx-pinned"), "Return goes on in the next cell");
+    key($(".sx-editor textarea"), "Escape");
     assert.ok(!bar.classList.contains("sx-pinned"));
     assert.equal(bar.style.top, "");
   } finally { Object.assign(globalThis, size); globalThis.matchMedia = mm; delete globalThis.visualViewport; await done(); }
@@ -348,6 +369,34 @@ test("on a phone a number cell opens the number keys, with a minus, = and the le
     key(ta, "Escape");
     // words and dates keep the letters
     for (const a of ["A3", "C3"]) { go(a, "Enter"); assert.deepEqual([ta.inputMode, bar.hidden], ["text", true], a); key(ta, "Escape"); }
+  } finally { globalThis.matchMedia = mm; await done(); }
+});
+
+test("on a phone Return goes on to the next cell with the keyboard up; the number pad has a key for it; a filled cell left alone stays as it was", async () => {
+  const mm = globalThis.matchMedia;
+  try {
+    await open([{ op: "cells.set", at: "A1", values: [["Item", "Amount"], ["Rent", 100], [null, null], ["Total", "=B2*1"]] }]);
+    const ta = $(".sx-editor textarea"), ed = $(".sx-editor"), go = (a, k) => { $(".sx-name").value = a; key($(".sx-name"), "Enter"); key($(".sx-sink"), k); };
+    // on a computer Return leaves the cell under it closed, as ever
+    go("A2", "Enter"); key(ta, "Enter");
+    assert.equal(ed.hidden, true);
+    globalThis.matchMedia = () => ({ matches: true, addEventListener() {} });
+    go("A3", "F");
+    ta.value = "Food"; key(ta, "Enter");
+    // A4 is filled: open, all of it picked, and nothing changes when it is left
+    assert.deepEqual([ed.hidden, $(".sx-name").value, ta.value, ta.selectionStart, ta.selectionEnd], [false, "A4", "Total", 0, 5]);
+    key(ta, "Enter");
+    assert.deepEqual([$(".sx-name").value, ed.hidden, ta.value], ["A5", false, ""]);
+    key(ta, "Escape");
+    // the number pad has no Return: its bar has a key that does the same
+    go("B3", "4");
+    click($('.sx-numkeys [data-k="next"]'));
+    assert.deepEqual([$(".sx-name").value, ed.hidden, ta.value], ["B4", false, "=B2*1"]);
+    key(ta, "Escape");
+    assert.deepEqual(["A3", "A4", "A5", "B3", "B4"].map(shown), ["Food", "Total", "", "4", "=B2*1"]);
+    // the cells gone over are no steps of their own
+    for (let i = 0; i < 2; i++) p.page.history.undo();
+    assert.deepEqual([shown("A3"), shown("B3"), p.page.history.canUndo], ["", "", false]);
   } finally { globalThis.matchMedia = mm; await done(); }
 });
 

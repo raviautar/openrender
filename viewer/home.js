@@ -836,7 +836,7 @@ function flashFromArtifact() {
 async function renameRender(a, v) {
   const id = a.id;
   if (!S.held.has(id)) S.held.set(id, { updatedAt: a.updatedAt, openedAt: a.openedAt, at: Date.now() });
-  const had = a.title, saving = saveName(renderAt(id), { title: v });
+  const had = a.title, saving = saveName(renderAt(id), { title: v }, { was: had });
   a.title = v;
   render();
   try { await saving; return true; } catch (e) { a.title = had; toast(e.message, { error: true }); return false; }

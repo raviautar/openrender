@@ -5,7 +5,7 @@
 
 import { icon, esc, toast } from "./ui.js";
 import { face, shown } from "./threads.js";
-import { askName, nameButton, nameLine, nameNow, verLabel } from "./version-name.js";
+import { askName, nameButton, nameLine, nameNow, noVersions, verLabel } from "./version-name.js";
 
 const enc = encodeURIComponent;
 const KEEP = "Every version of the last day is kept, then one an hour for a week, then one a day. A named one stays.";
@@ -112,7 +112,8 @@ export function initVersions(A, { onPanel = () => {}, where = () => "", onRestor
 
   async function load() {
     if (!S.el) return;
-    try { S.list = await req("GET", base); } catch (e) { toast(e.message, { error: true }); }
+    S.missed = false;
+    try { S.list = await req("GET", base); } catch (e) { S.missed = true; toast(e.message, { error: true }); }
     render();
   }
 
@@ -123,7 +124,7 @@ export function initVersions(A, { onPanel = () => {}, where = () => "", onRestor
       <div class="dp-list" role="list"></div>
       <p class="vh-foot">${esc(KEEP)}</p>`;
     const box = p.querySelector(".dp-list");
-    if (!S.list.length) box.innerHTML = `<p class="dp-empty"><strong>No versions yet</strong><br>A version is kept for each minute of editing, by you or an agent. This ${NOUN[A.type] || "render"}'s history starts at its next change.</p>`;
+    if (!S.list.length) box.innerHTML = noVersions(S.missed, `<strong>No versions yet</strong><br>A version is kept for each minute of editing, by you or an agent. This ${NOUN[A.type] || "render"}'s history starts at its next change.`);
     for (const v of S.list) {
       const it = document.createElement("button");
       it.type = "button";

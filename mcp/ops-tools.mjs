@@ -67,7 +67,7 @@ const DECK = {
 };
 const OTHER = { "page.remove": "remove_page", "slide.add": "add_slide" };
 // Other names for an op's own, by the kind of thing it is about.
-const ALSO = { board: { name: "file", board: "file" }, note: { note: "id" }, page: { page: "id" }, slide: { id: "slide" }, section: { section: "id" } };
+const ALSO = { board: { name: "file", board: "file", is_interactive: "interactive" }, note: { note: "id" }, page: { page: "id" }, slide: { id: "slide" }, section: { section: "id" } };
 // What a note takes here beside add_note's fields; ink is the colour of a label's words.
 const also = (kind) => ["group", "locked", ...(kind === "rect" || kind === "oval" ? ["ink"] : [])];
 const isObj = (v) => v != null && typeof v === "object" && !Array.isArray(v);
@@ -239,7 +239,10 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
         }
         case "board.update": {
           const file = board(op.file), set = {};
-          for (const [k, v] of Object.entries(op.set)) {
+          for (const [given, v] of Object.entries(op.set)) {
+            // get_canvas shows it as is_interactive.
+            const k = given === "is_interactive" ? "interactive" : given;
+            if (k !== given && op.set[k] !== undefined) fail(`${k} is there twice`);
             if (!["x", "y", "w", "h", "title", "page", "interactive", "radius", "group", "locked"].includes(k)) fail(k === "html" ? "html goes in an op of its own, board.html {file, html}; edit_file changes part of a board" : `a board has no ${k}`);
             if (v === null && ["x", "y", "w", "h", "page"].includes(k)) fail(`${k} can't be taken off a board`);
             set[k === "interactive" ? "is_interactive" : k] = k === "page" ? pageIn(c.pages, v, (m) => fail(m, false)) : k === "locked" && v === false ? null : v;

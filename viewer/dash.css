@@ -167,6 +167,8 @@ label.dx-row > span { color: var(--ink-2); }
 .dx-oldbar > span:first-child { overflow: visible; line-height: 1.4; }
 .dx-oldbar .btn { white-space: nowrap; flex: none; }
 .dx-draftbar b, .dx-oldbar b { font-weight: 600; }
+body.oa-making .dx-startbar, body.dx-bare .dx-startbar, body.dx-embed .dx-startbar { display: none; }
+@media (pointer: coarse) { .dx-startbar .btn { height: 38px; padding: 0 16px; } }
 body.dx-viewing .dx-draftbar:not([hidden]) ~ .dx-version:not([hidden]) { top: 62px; }
 
 .dx-panel:focus, .dx-card:focus { outline: none; box-shadow: var(--shadow-menu); }

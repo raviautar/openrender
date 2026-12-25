@@ -269,6 +269,7 @@ export async function startDoc(A, ctx) {
   // due: typed and not saved yet. It's kept in this browser until it is, with the title it was typed over.
   const titleKey = `oa-doc-title-${A.id}`;
   let titleTimer = null, due = null, titleMisses = 0;
+  let replaced = false;         // words were replaced since Find last closed
   const keepTitle = () => { try { if (due) localStorage.setItem(titleKey, JSON.stringify({ title: due, over: A.title })); else localStorage.removeItem(titleKey); } catch {} };
   function showTitle() {
     if (document.activeElement === titleEl) return;
@@ -1251,7 +1252,15 @@ export async function startDoc(A, ctx) {
     // suggestion of the new words.
     // Find closed with nothing to land on (no match left after Replace all): the caret goes back into the doc, so
     // typing and Undo carry on there.
-    refocus() { if (E.readOnly) return; E.root.focus({ preventScroll: true }); E.restoreSel?.(); },
+    // What was picked is the match as it was: its words are others now (Tuesday, Thursday), so the caret stands before
+    // them, with nothing picked that the next letter would write over.
+    refocus() {
+      if (E.readOnly) return;
+      E.root.focus({ preventScroll: true });
+      const sel = E.restoreSel?.();
+      if (sel && replaced) E.setSel(sel.a);
+      replaced = false;
+    },
     async replaceIn(q, w, all, hit, o = {}) {
       if (E.readOnly) { if (D.version) toast("Go back to the current version to replace words"); else if (D.mode === "view") viewingSaid(); return null; }
       if (!q) return 0;
@@ -1301,7 +1310,7 @@ export async function startDoc(A, ctx) {
         if (!m) return 0;
         if (b.type === "table" && !cellAt(b, m[0], m[1])) return 0;
         E.updateBlock(b.id, (x) => swapAny(x, m[0], m[1]));
-        return 1;
+        return replaced = 1;
       }
       let count = 0;
       E.remember(true);
@@ -1311,7 +1320,7 @@ export async function startDoc(A, ctx) {
         const at = matchesIn(p, q, o);
         for (const [k, n] of at.reverse()) if (swapAny(b, k, n)) count++;
       }
-      if (count) { E.setBlocks(E.blocks, { keepHistory: true }); E.changed("shape"); }
+      if (count) { E.setBlocks(E.blocks, { keepHistory: true }); E.changed("shape"); replaced = true; }
       return count;
     },
     async findIn(q, o = {}) {

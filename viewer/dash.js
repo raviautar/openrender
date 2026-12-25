@@ -9,7 +9,7 @@
 // dataset's source loads again, a look restyles at once, saved rows reload every source that reads them.
 
 import { LINK_DROP_SAID } from "./link-drop.js";
-import { askName, nameButton, nameLine, nameNow, verLabel } from "./version-name.js";
+import { askName, nameButton, nameLine, nameNow, noVersions, verLabel } from "./version-name.js";
 import { icon, esc, decoded, toast, say, openDialogOrMenu, openMenu, relTime, confirmDialog, TYPES, openNewMenu, api, shownBottom, menuButton, menuJustLeft, touchOnly } from "./ui.js";
 import { preparePage, sourceRight, plainError } from "./dash-html.js";
 import { lookCss, BASE_CSS, FONT_LINK, LOOKS, DEFAULT_LOOK, CHART_PALETTES, PAGE_COLORS, FONTS, TEXT_SIZES, resolveLook, lookName, LOOK_NOW } from "./dash-looks.js";
@@ -23,6 +23,7 @@ import { partAt, cutOf, lastPart, without, withFilter, handPlan, firstFilter, is
 import { saveOn, savePencil as sendPencil, pageView, placeEdits, saveFile } from "./dash-saves.js";
 import { keepAside } from "./file-parts.js";
 import { later, lineBack } from "./later.js";
+import { leftHere } from "./left-here.js";
 import { save as saveBlob } from "./save-file.js";
 import { decodeText, freeId, withFonts, pageErrors, sourceNote, cutRows, docsToSend, frameScript } from "./dash-page.js";
 import { initAreas, keepFocus, alongChoices, frameKeys } from "./dash-keys.js";
@@ -869,8 +870,48 @@ export async function startDash(A, ctx = {}) {
   const postDash = async (p, body) => { const r = await req("POST", `${base}/${p}`, { ...body, client: CLIENT }); noteSeq(r?.seq, r?.prev); return r; };
   const copyWords = (t) => Promise.resolve(navigator.clipboard?.writeText(t)).then(() => toast("Copied"), () => toast(t, { ms: 20000 }));
   let pencilBusy = 0;
+  // Words not saved yet: frame -> its edits, the newest for each part. Once they have to wait, or the page goes, they are
+  // kept in this browser too, for the next visit (leftWords).
+  const typed = new Map(), words = leftHere(`oa-dash-words:${A.id}`, CLIENT);
+  let keeping = false;
+  const over = (was, now) => [...(was || []).filter((x) => !now.some((e) => e.n === x.n)), ...now];
+  const keepTyped = () => { keeping = typed.size > 0; words.keep(keeping ? [...typed].map(([f, edits]) => ({ page: f.text, edits: placeEdits(f.view, edits).list })) : null); };
+  const isIn = (f, edits) => {
+    const left = (typed.get(f) || []).filter((x) => !edits.includes(x));
+    if (left.length) typed.set(f, left); else typed.delete(f);
+    if (keeping) keepTyped();
+  };
+  addEventListener("pagehide", () => { if (typed.size) keepTyped(); });
+  const sendWords = (page, edits) => {
+    let broken = 0;
+    // signed out, or no answer: they wait and go again by themselves
+    return keepTrying(async () => {
+      try { return await sendPencil({ post: postDash, ask: confirmDialog, copy: copyWords, page, edits }); } catch (e) {
+        if (!e.words && isLater(e.status, e.message, broken++, down(e.status, e.data))) { if (typed.size) keepTyped(); return { later: e.status ? e.message : null }; }
+        throw e;
+      }
+    });
+  };
+  const giveBack = (e) => toast(e.message, { error: true, ms: 15000, action: { label: "Copy your words", onClick: () => copyWords(e.words.join("\n")) } });
+  const notPut = (kept) => toast("Your words weren't put on the page", { ms: 15000, action: { label: "Copy your words", onClick: () => copyWords(kept.join("\n")) } });
+  async function leftWords() {
+    if (A.readOnly || bare) return;
+    let n = 0, any = false;
+    await words.take(async (parts) => {
+      any = true;
+      for (const { page, edits } of parts) try {
+        const { r, kept } = await sendWords(page, edits);
+        if (r && !r.unchanged) n++;
+        if (kept.length) notPut(kept);
+      } catch (e) { if (!e.words) throw e; giveBack(e); }
+    });
+    if (n) toast("Saved what was left from your last visit");
+    if (!any) return;
+    if (S.frame || S.next) await catchUp(); else S.docs = await req("GET", base).catch(() => S.docs);
+  }
   function savePencil(f, edits) {
     pencilBusy++;
+    if (edits.length) { typed.set(f, over(typed.get(f), edits)); if (keeping) keepTyped(); }
     pencilQ = pencilQ.then(() => putWords(f, edits)).catch((e) => console.error(e)).finally(() => { pencilBusy--; });
     return pencilQ;
   }
@@ -890,23 +931,16 @@ export async function startDash(A, ctx = {}) {
   }
   async function putWords(f, edits) {
     // with the ones that couldn't be saved before
-    if (S.unsaved?.f === f) edits = [...S.unsaved.edits.filter((x) => !edits.some((e) => e.n === x.n)), ...edits];
+    if (S.unsaved?.f === f) edits = over(S.unsaved.edits, edits);
     const { list, view } = placeEdits(f.view, edits);
-    if (!list.length) { if (S.unsaved?.f === f) S.unsaved = null; return; }
-    let out, broken = 0;
-    try {
-      // signed out, or no answer: they wait and go again by themselves
-      out = await keepTrying(async () => {
-        try { return await sendPencil({ post: postDash, ask: confirmDialog, copy: copyWords, page: f.text, edits: list }); } catch (e) {
-          if (!e.words && isLater(e.status, e.message, broken++, down(e.status, e.data))) return { later: e.status ? e.message : null };
-          throw e;
-        }
-      });
-    } catch (e) {
+    if (!list.length) { if (S.unsaved?.f === f) S.unsaved = null; isIn(f, edits); return; }
+    let out;
+    try { out = await sendWords(f.text, list); } catch (e) {
       // refused for good (a drawing's words, say): they get them back
       if (e.words) {
         S.unsaved = null;
-        toast(e.message, { error: true, ms: 15000, action: { label: "Copy your words", onClick: () => copyWords(e.words.join("\n")) } });
+        isIn(f, edits);
+        giveBack(e);
         f.drawn = null;     // the words the page shows aren't the dashboard's
         await catchUp();
         return;
@@ -921,6 +955,7 @@ export async function startDash(A, ctx = {}) {
     // The frame runs the saved page still, unless somebody else's change came in between.
     if (r?.code && r.code.before === f.code) f.code = r.code.after;
     f.view = view;
+    isIn(f, edits);
     // the page this went into is the one shown here: it can be taken back, and nothing is drawn again
     const ours = !!f.drawn && !kept.length && !!r && (r.unchanged || r.before?.[PAGE] === f.drawn.files[PAGE]);
     if (ours && !r.unchanged) {
@@ -934,7 +969,7 @@ export async function startDash(A, ctx = {}) {
       }
       showUndo();
     }
-    if (kept.length) toast("Your words weren't put on the page", { ms: 15000, action: { label: "Copy your words", onClick: () => copyWords(kept.join("\n")) } });
+    if (kept.length) notPut(kept);
     // the page moved on under these words: show it as it is now, with them in it
     if (!ours) f.drawn = null;
     if (!ours || S.next || S.frame !== f) await catchUp();
@@ -1546,7 +1581,8 @@ export async function startDash(A, ctx = {}) {
       } catch (e) { toast(`Couldn't add “${f.name}”: ${e.message}`, { ms: 5000 }); }
     }
     if (!added.length) return;
-    toast(added.length > 1 ? "Files added. Ask your agent to draw them on the page." : "File added. Ask your agent to draw it on the page.", { ms: 5000 });
+    if (canStart()) toast(added.length > 1 ? "Files added. Nothing is drawn from them yet." : "File added. Nothing is drawn from it yet.", { ms: 12000, action: { label: added.length > 1 ? "Draw the last one" : "Draw it", onClick: async () => { closePanel(); (await starter()).added(added.at(-1)); } } });
+    else toast(added.length > 1 ? "Files added. Ask your agent to draw them on the page." : "File added. Ask your agent to draw it on the page.", { ms: 5000 });
     renderSub();
     if (S.docs.datasets?.[added.at(-1)]) openSources({ view: added.at(-1) });
     else refreshPanel("docs");
@@ -1569,6 +1605,7 @@ export async function startDash(A, ctx = {}) {
   }
   async function dropped(files, here = true) {
     if (!files.length || document.querySelector("dialog[open]")) return;
+    if (here && files.length === 1 && /\.xlsx$/i.test(files[0].name) && canStart()) return (await starter()).file(files[0]);
     const isData = (f) => /\.(csv|tsv|json|txt)$/i.test(f.name), data = here && !A.readOnly && !S.embed && !bare ? files.filter(isData) : [];
     if (data.length) addFiles(data);
     for (const f of files) if (!data.includes(f)) await keepAside(f);
@@ -2050,6 +2087,7 @@ export async function startDash(A, ctx = {}) {
   oldBar.hidden = true;
   stage.append(oldBar);
   function showOld() {
+    showStart();
     const old = S.docs.old;
     const on = !!old && !bare && !S.embed && !S.oldLater && !S.versionFrame && !S.draft;
     const key = on ? JSON.stringify(old) : "";
@@ -2067,6 +2105,17 @@ export async function startDash(A, ctx = {}) {
       + `<button type="button" class="btn dx-later">Not now</button>${can ? `<button type="button" class="btn primary dx-again">${old.recount ? "Count again" : "Make the numbers again"}</button>` : ""}`;
     oldBar.querySelector(".dx-later").addEventListener("click", () => { S.oldLater = true; showOld(); });
     oldBar.querySelector(".dx-again")?.addEventListener("click", (e) => { e.currentTarget.disabled = true; remake().finally(() => { const b = oldBar.querySelector(".dx-again"); if (b) b.disabled = false; }); });
+  }
+  // ---------- nothing drawn yet: it says how a dashboard starts from a file or a sheet (dash-start.js)
+  const START = later("./dash-start.js", { rare: true });
+  const blank = () => { const f = S.docs.files || {}; return Object.keys(f).join() === "index.html" && /<p id="lede" data-dash-hint>/.test(String(f["index.html"]?.text ?? f["index.html"])); };
+  let startOf = null;
+  const starter = () => (startOf ||= START().then((m) => { const x = m.dashStart({ id: A.id, now: () => S.docs, post: postDash, catchUp }); stage.append(x.el); return x; }, (e) => { startOf = null; throw e; }));
+  const canStart = () => blank() && !A.readOnly && !bare && !S.embed && !S.versionFrame && !S.draft && !Object.keys(S.docs.params || {}).length;
+  async function showStart() {
+    if (!startOf && !canStart()) return;
+    const x = await starter().catch(() => null);
+    if (x && !(x.el.hidden = !canStart())) x.show();
   }
   async function remake() {
     const from = S.docs.old?.title;
@@ -2173,7 +2222,8 @@ export async function startDash(A, ctx = {}) {
   async function loadHistory() {
     const p = S.panel;
     if (!p || p.kind !== "history") return;
-    try { p.versions = await req("GET", `${base}/versions`); } catch (e) { toast(e.message, { error: true }); }
+    p.missed = false;
+    try { p.versions = await req("GET", `${base}/versions`); } catch (e) { p.missed = true; toast(e.message, { error: true }); }
     if (S.panel === p) keepFocus(p.el, drawHistory);
   }
   function drawHistory() {
@@ -2182,7 +2232,7 @@ export async function startDash(A, ctx = {}) {
     p.el.querySelector(".ver-name-btn")?.addEventListener("click", async () => { if (await askName(A.id, p.versions[0]) && S.panel === p) drawHistory(); });
     box.className = "dp-list";
     p.el.append(box);
-    if (!p.versions.length) box.innerHTML = `<p class="dp-empty"><strong>No versions yet</strong><br>Versions are saved automatically as the dashboard is edited.</p>`;
+    if (!p.versions.length) box.innerHTML = noVersions(p.missed, "<strong>No versions yet</strong><br>Versions are saved automatically as the dashboard is edited.");
     for (const v of p.versions) {
       const it = document.createElement("button");
       it.type = "button";
@@ -2408,6 +2458,8 @@ export async function startDash(A, ctx = {}) {
 
   // ---------- start
 
+  // (what an earlier visit couldn't save goes in before the page is drawn, not under what is typed next; 4 s at most)
+  await Promise.race([leftWords(), new Promise((r) => setTimeout(r, 4000))]);
   rebuild();
   renderSub();
   if (S.draft) showDraft();
@@ -2417,7 +2469,7 @@ export async function startDash(A, ctx = {}) {
   return {
     onChange, onOther, refresh, refreshIfChanged, onVersions: () => loadHistory(),
     // Its page is still the one a new dashboard starts with (lib/dash-files.mjs starterPage).
-    blank: () => /<p id="lede" data-dash-hint>/.test(String(S.docs.files?.["index.html"]?.text ?? S.docs.files?.["index.html"] ?? "")),
+    blank,
     history: { get canUndo() { return S.undo.length > 0; }, get canRedo() { return S.redo?.length > 0; }, undo: undoPencil, redo: redoPencil },
     closePanels() { closePanel(); },
     renamed: () => {},

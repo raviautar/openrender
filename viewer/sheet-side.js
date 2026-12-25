@@ -5,7 +5,7 @@
 import { FILES, keepAside } from "./file-parts.js";
 import { icon, esc, openMenu, toast, confirmDialog, shownBottom, touchOnly, whenUsed } from "./ui.js";
 import { fitsHere, tooBig, isSheetFile } from "./import-kinds.js";
-import { askName, nameLine, nameNow } from "./version-name.js";
+import { askName, nameLine, nameNow, noVersions } from "./version-name.js";
 import { K } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText } from "./sheet-formula.js";
 import { chartData, chartSvg, autoTitle, rangeNow, titleOf, wholeOf, CHART_LABELS } from "./sheet-chart.js";
@@ -761,7 +761,9 @@ export function createSide(X) {
   function historySoon() { if (panel?.kind !== "history") return; clearTimeout(historyTimer); historyTimer = setTimeout(loadHistory, 1000); }
   async function loadHistory() {
     if (!panel || panel.kind !== "history") return;
-    try { panel.versions = await X.req("GET", `${X.base}/versions`); } catch (e) { toast(e.message, { error: true }); }
+    const p = panel;
+    p.missed = false;
+    try { p.versions = await X.req("GET", `${X.base}/versions`); } catch (e) { p.missed = true; toast(e.message, { error: true }); }
     renderHistory();
   }
   function day(iso) {
@@ -778,7 +780,7 @@ export function createSide(X) {
     panel.el.innerHTML = `<div class="dp-head"><span class="title">Version history</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>${nameNow(panel.versions, X.A.readOnly)}<div class="dp-list"></div>`;
     panel.el.querySelector(".ver-name-btn")?.addEventListener("click", async () => { if (await askName(X.A.id, panel.versions[0])) renderHistory(); });
     const box = panel.el.querySelector(".dp-list");
-    if (!panel.versions.length) box.innerHTML = `<p class="dp-empty">Versions show up here as the sheet is edited.</p>`;
+    if (!panel.versions.length) box.innerHTML = noVersions(panel.missed, "Versions show up here as the sheet is edited.");
     panel.versions.forEach((v, i) => {
       const it = document.createElement("button");
       it.type = "button";

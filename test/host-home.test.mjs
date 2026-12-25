@@ -46,6 +46,14 @@ test("hosted search: a design's words are found, its markup isn't", async (t) =>
   for (const q of ["createdAt", "artifact.json", "<div", "fill"]) assert.equal((await ann.find(q)).total, 0, q);
 });
 
+test("hosted search: a render is found by the line its agent said it is about", async (t) => {
+  const ann = setup(t).person("ann");
+  const { id } = (await ann.call("POST", "/api/artifacts", { type: "design", title: "De Groene Hoek", about: "The allotment club's app" }, undefined, { "x-openrender-made-in": "s0123456789ab" })).body;
+  const r = await ann.find("allotment");
+  assert.deepEqual(ids(r), [id]);
+  assert.equal(r.results[0].hits[0].where, "What it is about");
+});
+
 test("hosted search: a design is found by the colour it shows, kept on its card at each save, and only the owner's", async (t) => {
   const w = setup(t), ann = w.person("ann"), bob = w.person("bob");
   const { id } = (await ann.call("POST", "/api/artifacts", { type: "design", title: "Tide" })).body;

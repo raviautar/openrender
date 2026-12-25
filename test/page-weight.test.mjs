@@ -26,10 +26,12 @@ const KINDS = { design: "design.js", whiteboard: "whiteboard.js", doc: "doc.js",
 // How much a kind asks for at once, in KB zipped, each script without its comments and indentation (a tenth more
 // than the hosted build sends). On a slow phone 18 KB is a tenth of a second. More than this: is it needed to read and to type the first
 // word? If not, viewer/later.js loads it after that; if so, raise the number with what it buys.
-const MOST = { design: 238, whiteboard: 200, doc: 314, slides: 213, sheet: 385, data: 167, "design-system": 290 };
+// (slides, 213 to 214: a save or a read that went out on a dead line is noticed and goes again, save-queue.js, save-wait.js)
+const MOST = { design: 238, whiteboard: 200, doc: 314, slides: 214, sheet: 385, data: 167, "design-system": 290 };
 const weight = (f) => zlib.gzipSync(fs.readFileSync(path.join(V, f), "utf8").replace(/^[ \t]*\/\/.*\n/gm, "").replace(/^[ \t]+/gm, ""), { level: 6 }).length / 1024;
 // file -> what it serves; no kind needs it at once
 const LATER = {
+  "inspect-text.js": "the menus for words",
   "icon-pick.js": "choosing an icon", "toast-place.js": "a message shown", "code-diff.js": "what an agent changed in code", "same-part.js": "the same piece on other artboards", "zip-long.js": "sending more than a megabyte",
   "sheet-compare.js": "two versions compared", "sheet-back.js": "an Excel file that came back", "sheet-match.js": "an Excel file that came back", "sheet-said.js": "a formula, a rule or a chart in words", "sheet-why.js": "an error's card",
   "deck-take.js": "a PowerPoint file that came back", "sheet-figures.js": "a slide's numbers from a sheet", "slide-replace.js": "Find and replace in a deck",
