@@ -20,12 +20,14 @@
 ### Design systems
 
 - A name in a logo your agent makes is drawn in its real typeface, from Google Fonts or the kit's own .ttf or .woff, so it looks the same in a picture, in print and on a sign. Only the typeface's name is asked of Google Fonts, never your words.
+- Ask your agent for a brand kit or a house style and it makes a design system, with its page open in a few seconds, and draws the shirts, the van and the sign with it. It sometimes made a loose design, which nothing made later could use.
 - The contrast shown by a colour counts only the grounds it is said to carry words on, not those it says never to use.
 - ⌘Z pressed right after a file, a component or a set is deleted or added takes that back. Until it was saved, it took back the change before.
 
 ### The hosted site
 
-- Connect your agent says when your agent has come in, what to ask it first, and what to do when a line doesn't work; Cursor is named. An empty Your renders starts with connecting your agent, and takes a file you drop on it.
+- A dashboard you only open stays where it is in Your renders, with its date and the agent's name. It said it was edited just now and went to the top, each time.
+- Connect your agent says when your agent has come in, with something to ask it first right there, and what to do when a line doesn't work; Cursor is named, and where each agent keeps its file. An empty Your renders starts with connecting your agent, and takes a file you drop on it.
 - A chat on a render says when no agent is connected to your account yet, with the way to connect one. It said it was waiting for one.
 - An agent that can't run commands tells you where to drop a file from your computer.
 - A render opens about a second sooner on a slow phone, sheets and slides most of all. Menus, side panels and the like come right after: one you press before it is there opens as soon as it is, and when the connection drops the page says so and offers to try again.
@@ -41,7 +43,9 @@
 - Pasted from a web page, Word or Google Docs, words keep a colour or a highlight somebody chose; the page's own black, grey, white, link blue, and the one colour a whole page is written in, stay out.
 - The find box in a doc says "Find in the doc" (it said "Find on every page").
 - An agent's suggestion stays on its own line, whatever you do to the lines round it: words changed, lines put in, taken out, moved or swapped, a whole section moved, an earlier version restored, or the doc's file changed outside OpenRender. When it can't be told any more which line that is, the suggestion waits and says so. It could go into another line that read much the same.
+- A long paragraph pasted over a long list, or a list joined into one line, comes in at once also where somebody else has the doc open or commented on it; 3,000 lines took 18 seconds.
 - A doc's page reloaded while a save was on its way no longer brings words back twice, or says that both of you changed them, when that save lands after all.
+- A column left empty in a doc's table, for names or notes to be filled in, has room for them, in Word too; it was as narrow as its heading. Words an agent holds together with a hard space don't break inside.
 - A doc's table keeps its figures and short words whole when a phone is turned or a window made narrow while it is open; they broke in two ("12, 960") until a reload.
 - A Word file that comes back: when a line was taken out and the one beside it reworded, and you changed one of the two meanwhile, both wait for your look. Your words could end up in the other line.
 - An agent's edit by a heading that is there more than once is refused, with names that tell them apart ("Leiden > Costs"). It changed the first one without a word.
@@ -103,6 +107,7 @@
 ### Code
 
 - An agent can take a web page out as `html`, as it asks for it; only `file` worked.
+- In the local app a tool server (MCP) that has an address can be added on a render's page: ··· > Details > What this render may do. It is kept once it answers, and a render still asks you before it uses it and before each tool. A tool server that is a program on your computer still goes in the file you write.
 - 3D parts: ⌘Z pressed right after a size takes that size back. For a moment after each change it did nothing, or took back the change before.
 
 ### For developers

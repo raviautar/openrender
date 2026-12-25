@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { ROOT, startServer } from "./helpers.mjs";
 import { makeWindow } from "./fake-dom.mjs";
+import { startNotes } from "./fixtures/mcp-http.mjs";
 
 const FIX = path.join(ROOT, "test", "fixtures");
 const listeners = { message: new Set(), focus: new Set() };
@@ -21,7 +22,8 @@ Object.assign(globalThis, {
   document, window: hostWindow, addEventListener: hostWindow.addEventListener, removeEventListener: hostWindow.removeEventListener,
   location: { hash: "", origin: "http://localhost", pathname: "/a/x" }, innerWidth: 1200, innerHeight: 800,
   localStorage: (() => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }; })(),
-  fetch: (u, o = {}) => { seen.push([o.method || "GET", u]); return realFetch(base + u, { ...o, headers: { ...o.headers, origin: base } }); },
+  // (a full address is the server asking a tool server: it runs in this same process)
+  fetch: (u, o = {}) => { if (/^https?:/.test(u)) return realFetch(u, o); seen.push([o.method || "GET", u]); return realFetch(base + u, { ...o, headers: { ...o.headers, origin: base } }); },
 });
 // What the fake DOM has no dialogs for: the question, as its words and its buttons.
 const questions = [];
@@ -260,7 +262,7 @@ test("the list of what a render may do: taken back there, and never \"nothing\" 
   const s = await setup(t);
   await s.win.claude.complete("x");
   questions.length = 0; reply = () => null;
-  const { openRuntimePermissions } = await import("../viewer/render-host.js");
+  const { openRuntimePermissions } = await import("../viewer/render-permissions.js");
   const create = document.createElement;
   const made = [];
   document.createElement = (tag) => { const el = create(tag); if (tag === "dialog") { made.push(el); } return el; };
@@ -273,6 +275,27 @@ test("the list of what a render may do: taken back there, and never \"nothing\" 
   document.createElement = create;
   assert.match(made[1].innerHTML, /load\. Close it and try again/);
   assert.doesNotMatch(made[1].innerHTML, /Nothing yet/);
+});
+
+test("a tool server added on the page: said there, listed with its address and never its key, taken out again", async (t) => {
+  const s = await setup(t), notes = await startNotes({ key: "made-up-key" });
+  t.after(() => notes.stop());
+  const { openRuntimePermissions } = await import("../viewer/render-permissions.js");
+  const create = document.createElement, made = [];
+  document.createElement = (tag) => { const el = create(tag); made.push(el); return el; };
+  await openRuntimePermissions({ id: s.id, title: "T" });
+  const box = () => made.filter((e) => e.className === "oa-tools").at(-1);
+  const fill = (v) => { for (const [k, x] of Object.entries(v)) box().querySelector(`[name="${k}"]`).value = x; };
+  const send = async () => { const was = box(); await was.querySelector("form").dispatchEvent({ type: "submit", preventDefault() {} }); for (let i = 0; i < 100 && box() === was && !/^Not added/.test(was.querySelector("[data-said]").textContent); i++) await new Promise((r) => realTimeout(r, 20)); };
+  assert.match(box().innerHTML, /notes <small>[^<]*from your file/);
+  fill({ name: "Mine", address: notes.url });
+  await send();
+  assert.equal(box().querySelector("[data-said]").textContent, "Not added. The tool's server wants a key.");
+  fill({ key: "made-up-key" });
+  await send();
+  document.createElement = create;
+  assert.match(box().innerHTML, new RegExp(`Mine <small>${notes.url.replace("/mcp", "/…")}</small></span><button[^>]*data-out="0"`));
+  assert.ok(!box().innerHTML.includes("made-up-key"));
 });
 
 test("a flood of messages and a cancelled question", async (t) => {

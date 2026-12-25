@@ -188,7 +188,7 @@ flowchart LR
 | `OPENRENDER_AGENT` | the MCP client's name, else `Agent` | The name on the agent's replies. |
 | `OPENRENDER_BROWSER` | found by itself | The browser for thumbnails and exports, or `none`. |
 | `OPENRENDER_CLAUDE` | `claude`, found by itself | The command a render's questions to Claude go through. |
-| `OPENRENDER_MCP_SERVERS` | `<data>/runtime/mcp-servers.json` | The tool servers renders may ask for, in the usual `{"mcpServers": {...}}` shape. You write it by hand. |
+| `OPENRENDER_MCP_SERVERS` | `<data>/runtime/mcp-servers.json` | The tool servers renders may ask for, in the usual `{"mcpServers": {...}}` shape: programs you start here (`command`) and addresses (`url`). You write it by hand. One with an address can also be added on a render's page: ··· > Details > What this render may do. |
 | `OPENRENDER_RUNTIME_PUBLIC` | | `1` lets renders ask Claude and use tools at the public address too. Anyone who can open it then spends your usage. |
 | `OPENRENDER_DISK_FREE_MB` | 2 GB, or 5% of a small disk | How much room on the disk the files renders keep must leave alone. |
 | `OPENRENDER_ALLOWED_HOSTS` | | More names the server answers to, split by commas (`box.local, box.local:8080`). Otherwise only localhost, 127.0.0.1 and the host of `OPENRENDER_PUBLIC_URL`. |
