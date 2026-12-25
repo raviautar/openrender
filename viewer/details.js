@@ -196,7 +196,7 @@ async function clearSaved(A) {
 
 // The types whose code can ask Claude or use tools: what the person allowed, with a way to take it back.
 const RUNS = new Set(["code", "data"]);
-const permissionsItem = (A) => (RUNS.has(A.type) && !A.readOnly ? [{ label: "What this render may do", icon: "lock", onSelect: () => import("./render-host.js").then((m) => m.openRuntimePermissions(A)) }] : []);
+const permissionsItem = (A) => (RUNS.has(A.type) && !A.readOnly ? [{ label: "What this render may do", icon: "lock", onSelect: () => import("./render-permissions.js").then((m) => m.openRuntimePermissions(A)) }] : []);
 
 // ---------- the header, hidden until a reload or the menu again
 

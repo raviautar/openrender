@@ -260,7 +260,7 @@ test("the list of what a render may do: taken back there, and never \"nothing\" 
   const s = await setup(t);
   await s.win.claude.complete("x");
   questions.length = 0; reply = () => null;
-  const { openRuntimePermissions } = await import("../viewer/render-host.js");
+  const { openRuntimePermissions } = await import("../viewer/render-permissions.js");
   const create = document.createElement;
   const made = [];
   document.createElement = (tag) => { const el = create(tag); if (tag === "dialog") { made.push(el); } return el; };

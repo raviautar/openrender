@@ -1,5 +1,5 @@
 // Something to ask an agent first, here and in an empty Your renders.
-export const EXAMPLE = "Make a one-page plan for a street party in OpenRender: who does what, what to bring, and what if it rains.";
+export const EXAMPLE = "Make a plan for a street party in OpenRender: who does what, what to bring, and what if it rains.";
 
 // The lines a person pastes to add the hosted OpenRender to their agent.
 export function commands(mcpUrl: string, token: string) {

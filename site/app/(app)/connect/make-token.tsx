@@ -22,12 +22,13 @@ function Copy({ text, hold }: { text: string; hold?: () => void }) {
 }
 
 // A block of code with its Copy button beside it, never over the text.
-function Snippet({ label, text, hold, children }: { label?: React.ReactNode; text: string; hold?: () => void; children?: React.ReactNode }) {
+// words: something to say to an agent, not a line of code, so it wraps.
+function Snippet({ label, text, words, hold, children }: { label?: string; text: string; words?: boolean; hold?: () => void; children?: React.ReactNode }) {
   return (
     <div className="app-snippet-block">
       {label && <p className="app-step-label">{label}</p>}
       <div className="app-snippet-row">
-        <div className="app-snippet"><pre><code>{text}</code></pre></div>
+        <div className={words ? "app-snippet app-snippet-words" : "app-snippet"}><pre><code>{text}</code></pre></div>
         <Copy text={text} hold={hold} />
       </div>
       {children && <p className="app-snippet-note">{children}</p>}
@@ -99,7 +100,8 @@ export function Connect({ mcpUrl, initial }: { mcpUrl: string; initial: Token[] 
             <div className="app-token-made" role="status">
               <p className="app-token-note"><strong>Here&apos;s your token.</strong> Copy it now: it won&apos;t be shown again. It&apos;s already filled in under step 2.</p>
               <Snippet text={made.token} />
-              <p className="app-came" data-came={came || undefined} role="status">{came ? "Your agent is connected. Ask it for something: step 3." : "Waiting for your agent. This line says when it has connected."}</p>
+              <p className="app-came" data-came={came || undefined} role="status">{came ? "Your agent is connected. Ask it for something:" : "Waiting for your agent. This line says when it has connected."}</p>
+              {came && <Snippet text={EXAMPLE} words />}
               {leaving ? (
                 <span className="app-ask">
                   <span>Make another token? This one won&apos;t be shown again.</span>
@@ -133,13 +135,17 @@ export function Connect({ mcpUrl, initial }: { mcpUrl: string; initial: Token[] 
             The first line gives Codex the token in this terminal only. Add it to <code>~/.zshrc</code> (or <code>~/.bashrc</code>) too, so the next one has it.
           </Snippet>
           <Snippet
-            label={<>Claude Desktop (claude_desktop_config.json: on a Mac in ~/Library/Application Support/Claude, on Windows in %APPDATA%\Claude)</>}
+            label="Claude Desktop"
             text={c.desktop}
             hold={hold}
-          />
-          <Snippet label={<>Cursor (~/.cursor/mcp.json), Grok Build, Devin Desktop and other agents that use MCP (most take an HTTP server in this shape)</>} text={c.json} hold={hold} />
+          >
+            Goes in <code>claude_desktop_config.json</code>: on a Mac in <code>~/Library/Application Support/Claude</code>, on Windows in <code>%APPDATA%\Claude</code>. Then start Claude Desktop again.
+          </Snippet>
+          <Snippet label="Cursor, Grok Build, Devin Desktop and others" text={c.json} hold={hold}>
+            For Cursor it goes in <code>~/.cursor/mcp.json</code>. Most other agents that use MCP take a server in this shape too.
+          </Snippet>
           <h2 className="app-h2 app-gap">3. Ask it for something</h2>
-          <Snippet label="For example" text={EXAMPLE} />
+          <Snippet label="For example" text={EXAMPLE} words />
           <p className="app-sub app-sub-tight">It gives you a link, and you watch it being made. All it makes is in <a href="/renders" className="app-side-link">Your renders</a>, on your phone too once you sign in there.</p>
         </section>
       </div>
