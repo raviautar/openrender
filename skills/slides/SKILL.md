@@ -94,6 +94,7 @@ A slide is named by its id, its file or its number (`"3"`).
 - Few words on the slide; what you'd say goes in the notes.
 - A Title slide first, Section slides between parts, a Closing slide last.
 - Fill the slide: a heading over two small lines leaves it empty. Use a number big, two columns, a table, a picture or a drawing in your own html, and keep one look through the deck.
+- Shown in a room, a slide is read from the last row: the words that explain its picture (what one dot is, which line is last year) are `t-h2` at least, 64 px; `t-h3` and smaller are for a deck people read on their own screen.
 - The same margins and the same heading size on every slide; change `theme.css` for the whole deck, not one slide.
 - People go through a slide with Tab, in reading order (rows, left to right, then down). Give a picture that says something an `alt`, and use real headings, lists and tables.
 
