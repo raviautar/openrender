@@ -20,6 +20,10 @@ export const KIND_BASE = { donut: "pie", combo: "bar", waterfall: "bar", histogr
 export const chartSaved = (c) => (KIND_BASE[c?.type] ? { ...c, type: KIND_BASE[c.type], kind: c.type } : c);
 export const CELL_TYPES = ["checkbox", "dropdown", "date", "person"];
 const SAID = { b: "bold", i: "italic", u: "underline", st: "strike", al: "align", va: "valign" };
+// How far a cell's words stand in from its side, in steps, and how far they are turned, in degrees to the left (90: they
+// read upwards) or, below 0, to the right; 255: letters under each other. As Excel has them.
+export const MAX_INDENT = 15, INDENT = 10, STACKED = 255;
+export const isTurn = (n) => Number.isInteger(n) && (n === STACKED || (n >= -90 && n <= 90));
 const FLAGS = ["b", "i", "u", "st"], TEXTS = ["al", "va", "color", "fill", "wrap", "font", "bt", "bb", "bl", "br"];
 
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
@@ -47,6 +51,8 @@ function fitStyle(s, bad) {
   }
   for (const k of TEXTS) if (own(s, k) != null && typeof s[k] !== "string") out[k] = bad(`${SAID[k] || k} is ${/^(color|fill)$/.test(k) ? 'a colour like "#fde68a"' : "text"}, not ${JSON.stringify(s[k])}`);
   if (own(s, "size") != null) { const n = numOf(s.size); out.size = n > 0 ? clamp(n, 1, 409) : bad("size is a number"); }
+  if (own(s, "in") != null) { const n = numOf(s.in); out.in = n == null || n < 0 ? bad(`indent is 0 to ${MAX_INDENT}`) : Math.min(MAX_INDENT, Math.round(n)) || undefined; }
+  if (own(s, "ro") != null) { const n = numOf(s.ro); out.ro = isTurn(n) ? n || undefined : bad("rotate is -90 to 90 degrees, 90 reading upwards"); }
   return withFields(s, out);
 }
 export function fitOptions(list, bad = quiet) {

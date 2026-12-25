@@ -152,3 +152,24 @@ test("an agent's suggestion in a list or beside lines alike: lines put in above,
     assert.equal(await md(a.id), join(his.with(at, his[at].replace("300", "400"))), JSON.stringify(his));
   }
 });
+
+test("his line taken out while another reads much as it did: an agent's change, a line it takes out and one it adds after wait, and never go to the other; his Undo brings them back", async () => {
+  const L = ["Rent Leiden 300 a month", "Rent Gouda 300 a month", "Staff", "To be agreed.", "Heating", "To be agreed."], join = (l) => l.join("\n\n") + "\n";
+  const asks = [[{ find: "Rent Gouda 300", replace: "Rent Gouda 400" }, 1, (l) => l.with(1, "Rent Gouda 400 a month")], [{ find: "Staff\n\nTo be agreed.", replace: "Staff" }, 3, (l) => l.toSpliced(3, 1)], [{ find: "Staff\n\nTo be agreed.", replace: "Staff\n\nTo be agreed.\n\nOn Monday." }, 3, (l) => l.toSpliced(4, 0, "On Monday.")]];
+  for (const [edit, at, want] of asks) {
+    const { body: a } = await j("POST", "/api/artifacts", { type: "doc", title: "Plan" }), tab = `/api/artifacts/${a.id}/doc/tabs/t1`, put = async (l) => assert.equal((await j("PUT", tab, { markdown: join(l), base: (await j("GET", tab)).body.hash })).status, 200);
+    await put(L);
+    assert.equal((await j("POST", `${tab}/edits`, { edits: [edit], suggest: true, as: "agent", name: "Claude" }, { "x-openrender-agent": "Claude", "x-openrender-session": "s-lost" })).status, 200);
+    const [s] = (await j("GET", `/api/artifacts/${a.id}/doc/suggestions`)).body.items, accept = () => j("POST", `/api/artifacts/${a.id}/doc/suggestions/${s.id}/accept`, {});
+    const without = L.toSpliced(at, 1);
+    await put(without);
+    const no = await accept();
+    assert.equal(no.status, 409, JSON.stringify(no.body));
+    assert.match(no.body.error, /which line this suggestion is for: that line was taken out/);
+    assert.equal(await md(a.id), join(without), `${JSON.stringify(edit)}: nothing else is touched`);
+    if (at !== 1) continue;          // (another line reads so: which one came back can't be told)
+    await put(L);
+    assert.equal((await accept()).status, 200);
+    assert.equal(await md(a.id), join(want(L)));
+  }
+});

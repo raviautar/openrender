@@ -14,7 +14,7 @@ import { mentionBox, mentionHtml } from "./mentions.js";
 import { isWhole } from "./doc-art.js";
 import { later } from "./later.js";
 import { acceptSwap, anchorCell, anchorTable } from "./doc-art-edits.js";
-import { locate, locateSpan, anchorIn, anchorSpan, anchorAt, placeOf, linesOf, spotOf, carrySpot, findAgain, sgParts, suggestSpan, ofTable, overWords } from "./doc-edits.js";
+import { locate, locateSpan, anchorIn, anchorSpan, anchorAt, placeOf, linesOf, spotOf, carrySpot, findAgain, sgParts, suggestSpan, ofTable, overWords, lostLine } from "./doc-edits.js";
 import { rowCells, colCells, tablePlace, wordsAt } from "./doc-table-edits.js";
 
 const enc = encodeURIComponent;
@@ -148,7 +148,7 @@ export function initDocSide(ctx) {
         for (const s of d?.items || []) {
           if (!s?.id || (!s.text && !s.quote)) continue;
           const had = S.items.find((x) => x.cid && x.cid === s.cid);          // another window's copy of it
-          if (had) { if ((s.typed || 0) > (had.typed || 0)) { had.text = s.text; for (const k of ["before", "quote", "after", "hint", "blockText", "typed"]) had[k] = s[k]; } continue; }
+          if (had) { if ((s.typed || 0) > (had.typed || 0)) { had.text = s.text; for (const k of ["before", "quote", "after", "hint", "blockText", "typed", "line", "lost", "or", "just"]) had[k] = s[k]; } continue; }
           if (s.id.startsWith("tmp-")) { s.id = `tmp-${++S.tmp}`; s.tried = true; }
           S.items.push(s);
           if (!s.refused) { S.sync.set(s.id, s); sendIn(0); }
@@ -816,18 +816,18 @@ export function initDocSide(ctx) {
   const clip = (t) => (t.length > 80 ? `${t.slice(0, 80)}…` : t);
   function sgCard(s) {
     const el = document.createElement("div");
-    const over = overNow(s);
+    const over = overNow(s), lost = lostLine(s);
     if (over != null || s.unsure) el.dataset.over = "1";
     el.className = "mcard sg" + (S.active?.id === s.id ? " on" : "");
     // (its words as they are, a tab at a line's start or end kept and drawn as one)
     const q = (v) => (v.trim() ? `<em>“${esc((v = v.replace(/^[^\S\t]+|[^\S\t]+$/g, "")).length > 140 ? v.slice(0, 140) + "…" : v).replace(/\n/g, "<br>").replace(/\t/g, '<span class="tab">\t</span>')}”</em>` : blank(v));
     const what = sgParts(s).map(([k, v]) => `<span class="k">${k}:</span> ${q(v)}`).join(" · ");
     el.innerHTML = `<div class="mc-head">${who(s.author, s.at)}<span class="grow"></span>
-        ${s.refused ? "" : `<button type="button" class="icon-btn mc-accept" aria-label="Accept" data-tip="Accept">${icon("check", 15)}</button>`}
+        ${s.refused || lost != null ? "" : `<button type="button" class="icon-btn mc-accept" aria-label="Accept" data-tip="Accept">${icon("check", 15)}</button>`}
         <button type="button" class="icon-btn mc-reject" aria-label="${s.refused ? "Discard" : "Reject"}" data-tip="${s.refused ? "Discard" : "Reject"}">${icon("x", 15)}</button>
         <button type="button" class="icon-btn mc-more" aria-label="More" aria-haspopup="menu">${icon("more", 15)}</button></div>
       <div class="mc-what">${what}</div>
-      ${s.unsure || s.untracked || over != null ? `<div class="mc-note">${s.unsure ? `${esc(nowHere(s))}${s.why ? `${esc(s.why)} Accept all leaves it.` : "It came back from Word, and its words changed here since it went: look before you accept it. Accept all leaves it."}` : over != null ? `${over ? `It says “${esc(clip(over))}” here now` : "It is empty here now"}: those words were changed since it was made. Accept ${s.del ? "takes it out even so" : "puts it in over them"}. Accept all leaves it.${s.untracked ? " Changed in Word without tracking." : ""}` : "Changed in Word without tracking."}</div>` : ""}
+      ${lost != null ? `<div class="mc-note">Which line this is for can't be told any more: it was taken out, or changed along with one like it.${lost.trim() ? ` It read “${esc(clip(lost.trim()))}”.` : ""} Reject it, or ask for it again.</div>` : s.unsure || s.untracked || over != null ? `<div class="mc-note">${s.unsure ? `${esc(nowHere(s))}${s.why ? `${esc(s.why)} Accept all leaves it.` : "It came back from Word, and its words changed here since it went: look before you accept it. Accept all leaves it."}` : over != null ? `${over ? `It says “${esc(clip(over))}” here now` : "It is empty here now"}: those words were changed since it was made. Accept ${s.del ? "takes it out even so" : "puts it in over them"}. Accept all leaves it.${s.untracked ? " Changed in Word without tracking." : ""}` : "Changed in Word without tracking."}</div>` : ""}
       ${s.refused ? `<div class="mc-lost">Not saved: ${esc(s.refused)} <button type="button" class="dp-reopen mc-again">Try again</button></div>` : ""}
       ${(s.replies || []).map((m) => `<div class="mc-msg reply"><div class="mc-who">${who(m.author, m.at)}</div><div class="mc-text">${words(m.text)}</div></div>`).join("")}
       <div class="mc-reply"><textarea rows="1" placeholder="Reply" aria-label="Reply"></textarea><button type="button" class="c-send" aria-label="Send">${icon("send", 14)}</button></div>`;
@@ -899,7 +899,7 @@ export function initDocSide(ctx) {
     const rank = (x) => (x.kind === "group" ? Math.min(...(x.parts || []).map(rank), 1) : x.kind === "add" || x.kind === "text" && !x.quote ? 0 : x.kind === "text" && x.text ? 1 : 2);
     // (one whose words changed here since, from Word or one whose very words were changed, is left for a look: never
     // taken by Accept all)
-    const tables = new Map(), wait = (x) => x.unsure || overNow(x, tables) != null;
+    const tables = new Map(), wait = (x) => x.unsure || lostLine(x) != null || overNow(x, tables) != null;
     const held = what === "accept" ? S.items.filter((x) => x.tab === ctx.tab() && wait(x)).length : 0;
     let list = S.items.filter((x) => x.tab === ctx.tab() && !x.id.startsWith("tmp-") && !x.refused && !(what === "accept" && wait(x))).sort((x, y) => rank(x) - rank(y));
     let done = 0;
@@ -1067,6 +1067,7 @@ export function initDocSide(ctx) {
   function setAnchor(s, bi, start, end) {
     const an = anchorIn(E.blocks, bi, start, end);
     Object.assign(s, { before: an.before, quote: an.quote, after: an.after, hint: bi, blockText: an.blockText });
+    for (const k of ["line", "lost", "or", "just"]) delete s[k];          // (followed from here on by the server)
   }
 
   const newCid = () => "c" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
