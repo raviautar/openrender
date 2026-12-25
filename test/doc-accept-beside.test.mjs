@@ -27,6 +27,11 @@ const cases = [
   ["the red lamps", "red ", "", "the green lamps", "the lamps", "green"],
   ["We open at 9:30 on Monday.", "9:30", "9:45", "We open at 10:30 on Monday.", "We open at 9:45 on Monday.", "10:30"],
   ["Back on 12/5 at noon.", "12/5", "12/6", "Back on 11/5 at noon.", "Back on 12/6 at noon.", "11/5"],
+  ["The roof costs 1 250 euro.", "1 250", "1 300", "The roof costs 2 250 euro.", "The roof costs 1 300 euro.", "2 250"],
+  ["We start at 9:30 am on Monday.", "9:30", "9:45", "We start at 9:30 pm on Monday.", "We start at 9:45 am on Monday.", "9:30 pm"],
+  ["The hall is ours on 25 Dec 2026 only.", "25 Dec", "28 Dec", "The hall is ours on 25 Jan 2027 only.", "The hall is ours on 28 Dec 2026 only.", "25 Jan 2027"],
+  ["The hall is ours on December 25 only.", "25", "28", "The hall is ours on January 25 only.", "The hall is ours on December 28 only.", "January 25"],
+  ["Order 12 marble tables.", "12", "15", "Order 12 oak tables.", "Order 15 oak tables."],
 ];
 
 test("Word tracked only the minutes (9:30 to 9:45), he made it 10:30: hers waits, never 10:45", async () => {

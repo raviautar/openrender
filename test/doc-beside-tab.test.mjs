@@ -69,3 +69,43 @@ test("words typed just before a take: Undo takes back the take, not the words", 
   const words = page.E.blocks.map((b) => (b.inl || []).map((r) => r.text || "").join(""));
   assert.deepEqual(words, ["Tab one first. mytyp", "Tab one last."]);
 });
+
+// A paragraph with a picture: the picture's file is copied into this doc first, and that can take a while.
+async function slowPicture() {
+  const o = others();
+  o.o1.md.t1 = "Tab one first.\n\n![Their bed](assets/bed.png)\n\nTab one last.\n";
+  const page = await openPage({ md, names: { t2: "Second" }, others: o, hash: "#beside=o1" });
+  await until(() => takeButtons().length, "the other doc beside");
+  const serve = globalThis.fetch;
+  let go, asked = 0;
+  const wait = new Promise((r) => { go = r; });
+  globalThis.fetch = async (url, x) => {
+    if (String(url) === "/a/o1/files/assets/bed.png") { asked++; await wait; return { ok: true, blob: async () => "a picture" }; }
+    return /\/files\/assets\//.test(String(url)) ? { ok: true } : serve(url, x);
+  };
+  return { page, go, asked: () => asked };
+}
+const kinds = (page) => page.E.blocks.map((b) => b.type);
+
+test("another tab shown while a picture taken is copied over: it isn't put into that tab", async () => {
+  const { page, go, asked } = await slowPicture();
+  takeButtons()[0].click();
+  await until(asked, "its picture asked for");
+  if (!document.querySelector('[data-tab="t2"] .ol-name')) { document.querySelector("#doc-outline-btn").click(); await tick(20); }
+  fire(document.querySelector('[data-tab="t2"] .ol-name'), "click");
+  await until(() => page.currentTab() === "t2", "the second tab");
+  go();
+  await tick(80);
+  assert.deepEqual(kinds(page), ["p", "p"]);
+});
+
+test("Take this clicked twice while its picture is copied over: put in once", async () => {
+  const { page, go, asked } = await slowPicture();
+  takeButtons()[0].click();
+  await until(asked, "its picture asked for");
+  takeButtons()[0].click();
+  await tick(30);
+  go();
+  await tick(80);
+  assert.equal(page.E.blocks.length, 3, kinds(page).join());
+});

@@ -1053,7 +1053,12 @@ export function createEditor(root, opts = {}) {
       dirty(A); draw(A); caret(A.id, a.off);
       return true;
     }
-    if (isText(A)) {
+    if (isText(A) && F.type === "code" && f.off < (F.text || "").length) {
+      // Down into code: what is left of it stays code.
+      A.inl = sliceRuns(A.inl, 0, a.off); F.text = F.text.slice(f.off);
+      dirty(A); dirty(F);
+      E.blocks.splice(ia + 1, ifi - ia - 1);
+    } else if (isText(A)) {
       const tail = isText(F) ? sliceRuns(F.inl, f.off) : [];
       A.inl = concatRuns(sliceRuns(A.inl, 0, a.off), tail);
       dirty(A);
@@ -1081,7 +1086,7 @@ export function createEditor(root, opts = {}) {
     const b = byId(sel.a.bid);
     if (sel.a.cell) {
       const [r, c] = sel.a.cell;
-      b.rows[r][c] = spliceRuns(b.rows[r][c], sel.a.off, sel.f.cell ? sel.f.off : sel.a.off, text);
+      b.rows[r][c] = spliceRuns(b.rows[r][c], sel.a.off, sel.f.cell ? sel.f.off : sel.a.off, runs);
       dirty(b); draw(b); caret(b.id, sel.a.off + text.length, sel.a.cell);
       return;
     }
@@ -2390,22 +2395,28 @@ export function createEditor(root, opts = {}) {
     if (!s || s.collapsed) return;
     const tr = trimSel(s), sel = tr?.sel || s, frag = withoutPending(fragment(sel));
     if (!frag.length) return;
-    const one = sel.a.bid === sel.f.bid && String(sel.a.cell || "") === String(sel.f.cell || "") && isText(byId(sel.a.bid));
+    const one = sel.a.bid === sel.f.bid && String(sel.a.cell || "") === String(sel.f.cell || "") && (!!sel.a.cell || isText(byId(sel.a.bid)));
     // Whole lines (from the start of the first to the end of the last, or a triple-click): moved as lines.
     const lenOf = (b) => (b?.type === "code" ? (b.text || "").length : isText(b) ? textOf(b).length : -1);
     const ia = indexOf(sel.a.bid), ifi = indexOf(sel.f.bid);
     const lines = tr?.whole ? { n: tr.n } : !sel.a.cell && !sel.f.cell && ifi > ia && sel.a.off === 0 && sel.f.off === lenOf(byId(sel.f.bid)) ? { n: ifi - ia + 1 } : null;
     drag = { sel, lines, md: serializeDoc(frag), runs: one ? (sel.a.cell ? null : frag[0].inl) : null, move: false };
-    if (one && sel.a.cell) drag.runs = [{ text: plainRuns(byId(sel.a.bid).rows[sel.a.cell[0]][sel.a.cell[1]]).slice(sel.a.off, sel.f.off) }];
+    if (one && sel.a.cell) drag.runs = sliceRuns(byId(sel.a.bid).rows[sel.a.cell[0]][sel.a.cell[1]], sel.a.off, sel.f.off);
     try { e.dataTransfer.setData("application/x-oa-doc", drag.md); } catch {}
   });
   root.addEventListener("dragend", () => setTimeout(() => { drag = null; }, 0));
-  const before = (p, q) => { const i = indexOf(p.bid), j = indexOf(q.bid); return i !== j ? i < j : p.off <= q.off; };
+  const before = (p, q) => { const i = indexOf(p.bid), j = indexOf(q.bid), c = (p.cell?.[0] - q.cell?.[0]) || (p.cell?.[1] - q.cell?.[1]) || 0; return i !== j ? i < j : c ? c < 0 : p.off <= q.off; };
+  // Whether the words dragged still stand where they were picked up: somebody else's change can come in on the way.
+  const asPicked = (d) => { const at = (p) => { const b = byId(p.bid); return !!b && (!p.cell || !!b.rows?.[p.cell[0]]?.[p.cell[1]]); }; return at(d.sel.a) && at(d.sel.f) && serializeDoc(withoutPending(fragment(d.sel))) === d.md; };
   function dropWords(e) {
     const r = e.getTargetRanges?.()[0], to = r && pointOf(r.startContainer, r.startOffset);
     const d = drag;
     drag = null;
     if (!to) return;
+    if (d?.move && !asPicked(d)) { opts.onToast?.("The doc changed while you dragged. Drag the words again"); return; }
+    // Only where words can stand: on a picture or a line across the page they would go in the place of it, or nowhere.
+    const lands = !!to.cell || isText(byId(to.bid)) || byId(to.bid)?.type === "code";
+    if (!lands && !(d?.move && d.lines)) { opts.onToast?.("Let go on a line with words"); return; }
     if (d?.move) {
       const s = d.sel, sameBox = (p) => p.bid === s.a.bid && String(p.cell || "") === String(s.a.cell || "");
       // Let go inside the words dragged: nothing moves.
@@ -2424,7 +2435,7 @@ export function createEditor(root, opts = {}) {
         deleteSelection({ ...s, a: { ...s.a, off: from }, f: { ...s.f, off: upto } });
         const U = boxText(at), lead = whole && word.test(U[at.off - 1] || "") ? " " : "", tail = whole && word.test(U[at.off] || "") ? " " : "";
         const runs = [...(lead ? [{ text: lead }] : []), ...d.runs, ...(tail ? [{ text: tail }] : [])];
-        insertTextAt({ a: at, f: at, collapsed: true }, plainRuns(runs), runs);
+        insertTextAt({ a: at, f: at, collapsed: true }, byId(at.bid).type === "code" ? readText(runs) : plainRuns(runs), runs);
         const w0 = { ...at, off: at.off + lead.length };
         setSel(w0, { ...w0, off: w0.off + text.length });
         changed();
@@ -2445,6 +2456,8 @@ export function createEditor(root, opts = {}) {
         changed("shape");
         return;
       }
+      // (part of a table: a copy of it has the whole table, and taking it out leaves the cells)
+      if (s.a.cell || s.f.cell || [s.a, s.f].some((p) => byId(p.bid).rows)) { opts.onToast?.("Cut and paste to move a part of a table"); return; }
       // Put in first, then taken out, so the two are one Undo (the paste opens the step, the take-out joins it).
       pasteMarkdown(d.md, { a: to, f: to, collapsed: true });
       const there = getSel();
