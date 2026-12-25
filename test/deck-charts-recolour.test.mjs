@@ -1,10 +1,12 @@
 // A deck whose charts were drawn before it had its design system's colours: the agent is told, and with charts: true
-// they are drawn in them, as one change that can be taken back. Made-up numbers.
+// they are drawn in them, as one change that can be taken back. On the hosted code too. Made-up numbers.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { startServer } from "./helpers.mjs";
 import { people } from "./over-cases.mjs";
 import { chartTags } from "../viewer/chart-from.js";
+import { hosted } from "./fake-supabase.mjs";
+import { makeTools, ToolError } from "../mcp/tools.mjs";
 
 const tokens = (one, two) => JSON.stringify({ color: { themes: [{ id: "light", name: "Light" }], tokens: [{ name: "ink", value: { light: "#10222b" }, usage: "Text" }, { name: "chart-1", value: { light: one }, usage: "Charts" }, { name: "chart-2", value: { light: two }, usage: "Charts" }] } });
 const CHART = (more) => `<svg data-oa-chart='${JSON.stringify({ type: "column", title: "Crossings", labels: ["Jan", "Feb"], series: [{ name: "2025", values: [3, 4] }, { name: "2026", values: [5, 6] }], ...more })}' width="1200" height="600"></svg>`;
@@ -40,4 +42,18 @@ test("charts from before the system: said, drawn in its colours when asked, take
     assert.equal(had["#0f7173"], "chart-1");
     assert.equal(had["#224488"], "chart-1");
   } finally { await S.stop(); }
+});
+
+test("on the site too, each call on another of its servers", async (t) => {
+  const w = hosted(t), ann = w.person("ann");
+  const call = async (method, p, body, { raw = false } = {}) => { const r = await ann.call(method, p, body, w.newHost()); if (r.status >= 300) throw Object.assign(new ToolError(r.body?.error || String(r.status)), { status: r.status, data: r.body }); return raw ? Buffer.from(r.body) : r.body; };
+  const T = makeTools({ client: { call }, link: (p) => p, agent: () => "Tester", platform: "hosted" }), run = async (tool, args) => (await T.run(tool, args)).map((x) => x.text).join("\n");
+  const sys = await ann.make("design-system", "Quay"), deck = await ann.make("slides", "Ferries");
+  await call("POST", `/api/artifacts/${sys}/ds/files`, { files: { "tokens.json": tokens("#0f7173", "#d1495b") } });
+  await call("POST", `/api/artifacts/${sys}/ds/files`, { files: { "tokens.json": tokens("#224488", "#d1495b") } });
+  await run("add_slide", { id: deck, html: `<h2>Ferries</h2>${CHART({ colours: ["#d1495b", "#0f7173"] })}` });
+  assert.match(await run("use_design_system", { id: deck, system: sys }), /1 chart on slide 1 was drawn before and keeps its colours; charts: true draws it/);
+  assert.match(await run("use_design_system", { id: deck, system: sys, charts: true }), /1 chart on slide 1 is drawn in its colours now/);
+  const { deck: d } = await call("GET", `/api/artifacts/${deck}/deck`), html = String(await call("GET", `/api/artifacts/${deck}/files/project/${d.slides[0].file}`, null, { raw: true }));
+  assert.deepEqual(chartTags(html)[0].spec.colours, ["var(--chart-2, #d1495b)", "var(--chart-1, #224488)"], "the colour the system had is the one it is now");
 });
