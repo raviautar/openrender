@@ -57,3 +57,14 @@ test("on a Mac, ⌃E, ⌃B and ⌃Y are the system's text keys (line end, back a
     }
   } finally { if (was) Object.defineProperty(globalThis, "navigator", was); else delete globalThis.navigator; }
 });
+
+test("words selected up to a table's start (Shift+Right at the end of the line above) and deleted: the table stays", () => {
+  const d = openDoc("Before the table, some words.\n\n| Item | Amount |\n| --- | --- |\n| Flour | 12 |\n\nAfter the table.\n");
+  d.caret(0, 10);
+  const from = getSelection().getRangeAt(0), tbl = d.E.els.get(d.E.blocks[1].id);
+  getSelection().setBaseAndExtent(from.startContainer, from.startOffset, tbl, 0);
+  d.back();
+  assert.equal(d.md(), "Before the\n\n| Item | Amount |\n| --- | --- |\n| Flour | 12 |\n\nAfter the table.\n");
+  d.E.undo();
+  assert.equal(d.words(0), "Before the table, some words.");
+});

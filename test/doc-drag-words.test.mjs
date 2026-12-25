@@ -97,3 +97,15 @@ test("while suggesting, a drop is still refused with a word why", () => {
   assert.equal(d.words(0), "Red and blue");
   assert.ok(d.said().some((t) => /Switch to Editing to move words/.test(t)));
 });
+
+test("a line with a note mark moved above another: the notes are listed in their new number order, one Undo", () => {
+  const md = "First line.[^x]\n\nSecond line.[^y]\n\n[^x]: Why it is so.\n\n[^y]: An example.\n";
+  const d = openDoc(md);
+  d.caret(1, 3);
+  d.key("ArrowUp", { ctrlKey: true, shiftKey: true });
+  const out = d.md();
+  assert.ok(out.indexOf("Second line.") < out.indexOf("First line."), out);
+  assert.ok(out.indexOf("[^y]: An example.") < out.indexOf("[^x]: Why it is so."), out);
+  d.E.undo();
+  assert.equal(d.md(), md);
+});

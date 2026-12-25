@@ -385,6 +385,19 @@ test("the connection gone in the middle of a talk: the slides there go on; one t
   } finally { globalThis.fetch = was; }
 });
 
+test("a slide somebody corrects during the talk is shown as corrected: the frame loaded beforehand loads again, the one on the screen stays", async () => {
+  const w = show(), room = play(), frame = (x) => [...w.doc.querySelectorAll(".pl-frame")].find((f) => f._src?.includes(`slide-${x}`));
+  await until(() => w.count() === "1 / 5" && frame("e"));
+  const [a, b, d] = [frame("a"), frame("b"), frame("d")];
+  room.changed("slide-d.html"); room.changed("slide-a.html");
+  await until(() => frame("d") && frame("d") !== d);
+  assert.equal(frame("b"), b, "the others stay as they are"); assert.equal(frame("a"), a, "the slide on the screen isn't taken away");
+  w.key("ArrowRight"); await until(() => w.count() === "2 / 5");
+  await until(() => frame("a") && frame("a") !== a);
+  room.changed(); await until(() => frame("c") && frame("d") && frame("e")); assert.equal(frame("b"), b);
+  room.close();
+});
+
 test("D or the pen draws on the slide: a click there draws and doesn't go on; D again, or Esc, stops drawing", async () => {
   const w = show();
   const room = play();
