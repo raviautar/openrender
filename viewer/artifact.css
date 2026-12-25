@@ -52,7 +52,7 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
 }
 .topbar .type-ink { display: grid; margin: 0 2px 0 4px; }
 /* the mark beside the title is a button: a click picks an icon for the render (icon-pick.js) */
-#type-mark { place-items: center; width: 26px; height: 26px; margin: 0 -1px 0 0; padding: 0; border: 0; border-radius: 6px; background: none; color: inherit; cursor: pointer; }
+#type-mark { place-items: center; width: 26px; height: 26px; margin: 0 -1px 0 0; padding: 0; border: 0; border-radius: 6px; background: none; cursor: pointer; }
 #type-mark:hover, #type-mark[aria-expanded="true"] { background: var(--hover); }
 #type-mark:disabled { cursor: default; background: none; }
 #type-mark[hidden] { display: none; }
