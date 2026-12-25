@@ -188,3 +188,53 @@ test("a long list of amounts adds up to its cents, also up to each row, by a con
   assert.deepEqual(got, [all / 100, (all - cents(40000)) / 100, even / 100, even / 100, all / 100 / 40000, all / 100]);
   assert.ok(e.value("s1", 6, 3)?.error, "too large is an error, not NaN");
 });
+
+test("a total of amounts in two currencies has no sign, a total by a condition the sign of the ones it adds up", () => {
+  const eur = "€ #,##0.00", usd = '"$"#,##0.00', gbp = "[$£-809]#,##0.00";
+  const m = { book: { ...emptyBook(), sheets: [{ id: "s1", name: "Costs" }, { id: "s2", name: "Year" }] }, sheets: { s1: emptySheet(), s2: emptySheet() } };
+  applySheetOps(m, [{ op: "cells.set", sheet: "s1", at: "A1", values: [["Who", "Amount", "Code", "Twice"], ["a", { v: 12.5, fmt: eur }, { v: 12.5, fmt: '"EUR" #,##0.00' }, "=B2*2"], ["b", { v: 15, fmt: usd }, { v: 15, fmt: '"USD" #,##0.00' }, "=B3*2"], ["c", { v: 8, fmt: gbp }, { v: 1, fmt: eur }, "=B4*2"]] },
+    { op: "cells.set", sheet: "s2", at: "A1", values: [["=Costs!B2", "=Costs!B3"]] }]);
+  const e = createEngine(m);
+  const see = (f) => { const { changed } = applySheetOps(m, [{ op: "cells.set", sheet: "s2", at: "D1", values: [[f]] }]); e.follow(changed); return e.show("s2", 0, 3).text; };
+  for (const [f, want] of [
+    ["=SUM(Costs!B2:B4)", "35.50"], ["=SUM(Costs!B:B)", "35.50"], ["=AVERAGE(Costs!B2:B4)", "11.83"], ["=Costs!B2+Costs!B3", "27.50"], ["=-SUM(Costs!B2:B4)*2", "-71.00"], ["=SUM(Costs!C2:C3)", "27.50"], ["=SUBTOTAL(9,Costs!B2:B4)", "35.50"],
+    ["=SUM(Costs!D2:D4)", "71.00"], ["=SUM(A1:B1)", "27.50"], ["=SUM(Costs!B2:B4)+Costs!B2", "48.00"],
+    ['=SUMIF(Costs!A2:A4,"b",Costs!B2:B4)', "$15.00"], ['=SUMIF(Costs!A:A,"c",Costs!B:B)', "£8.00"], ['=SUMIFS(Costs!D2:D4,Costs!A2:A4,"b")', "$30.00"], ['=SUMIF(Costs!A2:A4,"<>b",Costs!B2:B4)', "20.50"], ['=AVERAGEIF(Costs!A2:A4,"a",Costs!B2:B4)', "€ 12.50"],
+    // one currency, however it is written
+    ["=SUM(Costs!C2,Costs!C4)", "EUR 13.50"], ["=Costs!B3*2", "$30.00"], ["=SUM(Costs!B2,Costs!C2)", "€ 25.00"],
+  ]) assert.equal(see(f), want, f);
+  // the dollars and the pounds go, and come back with Undo
+  see("=SUM(Costs!B2:B4)");
+  const { changed, undo } = applySheetOps(m, [{ op: "cells.set", sheet: "s1", at: "B3", values: [[null], [null]] }]);
+  e.follow(changed); assert.equal(e.show("s2", 0, 3).text, "€ 12.50");
+  e.follow(applySheetOps(m, undo).changed); assert.equal(e.show("s2", 0, 3).text, "35.50");
+});
+
+test("€ 10 and € 5,50 are € 15,50 in a Dutch sheet, as $10 and $5.50 are $15.50", () => {
+  for (const [locale, typed, want] of [["nl-NL", ["€ 10", "€ 5,50", 3.5], ["€ 15,50", "€ 13,50"]], ["en-US", ["$10", "$5.50", 3.5], ["$15.50", "$13.50"]], ["de-DE", ["10 €", "5,50 €", 3.5], ["15,50 €", "13,50 €"]]]) {
+    const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+    applySheetOps(m, [{ op: "book.update", locale }, { op: "cells.set", at: "A1", values: [[...typed, "=SUM(A1:B1)", "=A1+C1"]] }]);
+    const e = createEngine(m);
+    assert.deepEqual([e.show("s1", 0, 3).text, e.show("s1", 0, 4).text], want, locale);
+  }
+});
+
+test("campaign numbers of 18 digits that differ in the last ones are not one campaign for SUMIF and COUNTIF, also down a long list", () => {
+  const id = (k) => "1202081234567" + (80000 + k), n = 2000, rows = Array.from({ length: n }, (_, k) => [{ v: id(k) }, k]);
+  const cells = {};
+  rows.forEach(([a, b], r) => { cells["A" + (r + 1)] = a; cells["B" + (r + 1)] = { v: b }; });
+  for (let k = 1; k <= 60; k++) { cells["D" + k] = { f: `=SUMIF(A:A,A${k},B:B)` }; cells["E" + k] = { f: `=COUNTIF(A$1:A$2000,A${k})` }; cells["F" + k] = { f: `=SUMIFS(B:B,A:A,A${k})` }; }
+  cells.H1 = { f: `=COUNTIF(A1:A3,"<>${id(1)}")` }; cells.I1 = { f: `=COUNTIF(A1:A3,"${id(1)}")` };
+  cells.A2001 = { v: 1234567890123457 };      // one that is a number is still asked for by its digits
+  for (let k = 1; k <= 5; k++) cells["J" + k] = { f: "=COUNTIF(A:A,\"1234567890123457\")" };
+  const e = createEngine({ book: emptyBook(), sheets: { s1: { ...emptySheet(), cells } } });
+  for (let k = 0; k < 5; k++) assert.equal(e.value("s1", k, 9), 1);
+  for (let k = 0; k < 60; k++) assert.deepEqual([3, 4, 5].map((c) => e.value("s1", k, c)), [k, 1, k], id(k));
+  assert.deepEqual([e.value("s1", 0, 7), e.value("s1", 0, 8)], [2, 1]);
+});
+
+table("a number kept as text still counts as that number up to 15 digits, and a larger round one does", [
+  [{ v: "5" }, 5, 0.000123456789012345], [{ v: "1,200" }, 1200, 1e20], [{ v: "123456789012345" }, 123456789012345, 3],
+], [
+  ["=COUNTIF(A1:B3,5)", 2], ["=COUNTIF(A1:B3,\"1200\")", 2], ["=COUNTIF(A1:B3,\"123456789012345\")", 2], ["=COUNTIF(C1:C3,\"=\"&C1)", 1], ["=COUNTIF(C1:C3,\">=\"&C2)", 1], ["=COUNTIF(C1:C3,\"<\"&C2)", 2],
+]);

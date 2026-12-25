@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
+import { table } from "./sheet-fn.mjs";
 
 // a made-up statement: 1 Jan rent -1,200, 5 Jan food -80.50, 13 Jan food -45.25, 24 Jan salary 3,000, 1 Feb rent -1,200, 12 Feb garage -58
 const DATA = [["Date", "Description", "Amount", "Category"], [45658, "Huur", -1200, "Rent"], [45662, "Super", -80.5, "Food"], [45670, "Super", -45.25, "Food"], [45681, "Salaris", 3000, "Salary"], [45689, "Huur", -1200, "Rent"], [45700, "Garage", -58, "Car"]];
@@ -32,3 +33,12 @@ test("QUERY: sums by a column, what a filter lets through, counts and averages, 
 test("QUERY: what it can't read is #VALUE!, as a query that doesn't parse is", () => {
   for (const q of ["select D, sum(C) pivot B", "select E", "select D, C group by D", "select sum(", "where"]) assert.deepEqual(query(q), [["#VALUE!"]], q);
 });
+
+table("words among a column of numbers are as good as empty to where, order by and sums, as in Google Sheets", [["Who", "Amount"], ["Ann", 150], ["Bob", "n/a"], ["Cid", { v: "40" }], ["Dee", 50], ["Eve", null], ["Fay", 90]], [
+  ['=QUERY(A1:B7,"select A where B > 100",0)', "Ann"],
+  ['=QUERY(A1:B7,"select A, B where B is not null order by B desc limit 2",1)', [["Who", "Amount"], ["Ann", 150], ["Fay", 90]]],
+  ['=QUERY(A1:B7,"select A, B order by B desc limit 3",1)', [["Who", "Amount"], ["Ann", 150], ["Fay", 90], ["Dee", 50]]],
+  ['=QUERY(A1:B7,"select count(A) where B > 60",0)', [["count A"], [2]]],
+  ['=QUERY(A1:B7,"select B where A = \'Bob\'",0)', "n/a"],
+]);
+table("a sum over a column of words is wrong, not 0", [["Who", "Amount"], ["Ann", { v: "150" }], ["Bob", { v: "40" }]], [['=QUERY(A1:B3,"select sum(B)",1)', "#VALUE!"]]);

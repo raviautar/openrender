@@ -22,6 +22,8 @@ const GRID = [
 table("ISBETWEEN", GRID, [
   ["=ISBETWEEN(7.9,1.2,12.45)", true], ["=ISBETWEEN(1.2,1.2,12.45,TRUE)", true], ["=ISBETWEEN(1.2,1.2,12.45,FALSE)", false], ["=ISBETWEEN(12.45,1.2,12.45,TRUE,TRUE)", true], ["=ISBETWEEN(12.45,1.2,12.45,TRUE,FALSE)", false], ["=ISBETWEEN(7.9,1.2,12.45,FALSE,FALSE)", true],
   ["=ISBETWEEN(C2:C4,0,100)", [[true], [false], [false]]], ["=SUM(FILTER(C2:C5,ISBETWEEN(D2:D5,DATE(2026,1,15),DATE(2026,3,31))))", 200], ["=ISBETWEEN(\"b\",\"a\",\"c\")", true], ["=ISBETWEEN(1/0,0,1)", D],
+  // hours worked out from two times are 8, whatever their last binary digit says, as >= and <= have it
+  ["=ISBETWEEN((TIME(13,0,0)-TIME(5,0,0))*24,8,9)", true], ["=ISBETWEEN((TIME(13,0,0)-TIME(5,0,0))*24,8,9,FALSE)", false], ["=ISBETWEEN(0.1+0.2,0,0.3)", true], ["=ISBETWEEN(0.1+0.2,0,0.3,TRUE,FALSE)", false], ["=ISBETWEEN(A9,0,1)", true], ["=ISBETWEEN(5,\"a\",\"c\")", false],
 ]);
 table("TO_DATE, TO_PERCENT, TO_DOLLARS and TO_PURE_NUMBER keep the value", GRID, [
   ["=TO_DATE(46023)", 46023], ["=TO_DATE(\"soon\")", "soon"], ["=YEAR(TO_DATE(46023))", 2026], ["=TO_DATE(1655906710/86400+25569)", 44734.5869212963], ["=TO_DATE(C2:C3)", [[100], [250]]], ["=TO_DATE(1/0)", D],

@@ -1004,6 +1004,8 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       for (const a of aid ? [aid] : []) { const on = await userOn(client, a); if (on) busy.push(on); }
       // A whiteboard or a design: what he has picked in it, which "these" and "those two" mean.
       for (const a of aid ? [aid] : []) { const { selected } = await selectedNow(client, a); if (selected) busy.push(`Selected on ${a}: ${selected}`); }
+      // A draft he asked for on a dashboard: how it is written.
+      for (const t of list) { const d = /\(request: remix, format: ([\w-]+), draft: (drafts\/[\w-]+)/.exec(t.messages?.[0]?.text || ""); if (d && status === "open") busy.push(`The remix: write the page whole to ${d[2]}/files/index.html with edit_dashboard, and ${d[2]}/datasets/<id> only for a source that is new or changes. The data skill describes the ${d[1]} format. The user saves or discards it.`); }
       // Nothing open: what there is besides (an agent that just wrote one sees its own as answered, so not here).
       if (!list.length && status === "open") {
         q.set("status", "all");
@@ -1094,7 +1096,7 @@ const LIST = unbased(JSON.parse(JSON.stringify(ALL).replaceAll(` ${MEANT}`, "").
 // Each call to the hosted site stands alone, so nothing is remembered of what was read: the base always goes along.
 // And there are no files of the person's computer to take, no code renders and animations, no default design system, and no
 // refusal that a confirm would answer.
-const NOT_HOSTED = [" A web page, React, SVG, Mermaid, 3D part, code file: create_code.", ", code file|svg|png|stl|3mf|step, animation html|mp4|mov|gif|png|srt|vtt.",
+const NOT_HOSTED = [" A web page, React, SVG, Mermaid, 3D part, code file: create_code.", ", code file|svg|png|stl|3mf|step, animation html|mp4|mov|gif|zip|png|srt|vtt.",
  " Give its path on this computer, or the file itself as content or base64 with name.", ", a deck or an animation use", "slide.html {slide, html}"];
 const FOR_HOSTED = ["", ".", " Give name (its path if known) for an address to curl it to once, then upload: that address. Small: content or base64 with name.", " or a deck use", "slide.html {slide, html, base: get_deck's with html and slide}"];
 const HOSTED = JSON.parse(NOT_HOSTED.reduce((s, x, i) => s.replace(x, FOR_HOSTED[i]), JSON.stringify(ALL).replaceAll(MEANT, "Always give it.").replaceAll("Your last reads' when left out.", "Always give them."))).map((t) => {

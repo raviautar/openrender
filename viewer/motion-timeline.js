@@ -23,7 +23,7 @@ export function createTimeline({ root, get, act }) {
   root.classList.add("mt");
   root.innerHTML = '<div class="mt-scroll" tabindex="0" role="group" aria-label="Timeline"><div class="mt-in"></div></div>';
   const scroll = root.querySelector(".mt-scroll"), inner = root.querySelector(".mt-in");
-  const nameW = () => (get().small ? 0 : 148);
+  const nameW = () => (get().small ? 0 : 184);
   const x = (t) => t * px;
 
   function fit() {
@@ -184,11 +184,12 @@ export function createTimeline({ root, get, act }) {
     scroll.focus({ preventScroll: true });
     scroll.setPointerCapture(e.pointerId);
     drag = { d, id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: timeAt(e), scrub: ruler || small, can: !readOnly && !small, moved: false, from: d && !ruler ? startOf(d) : 0, ops: [], px0: px };
-    if (drag.scrub) { if (small && d) drag.tapped = d; act.seek(timeAt(e), { scrub: true }); }
+    // (a finger on the rows may be about to scroll them: the time moves once it goes sideways, or was a tap)
+    if (drag.scrub) { if (small && d) drag.tapped = d; if (touch && small && !e.target.closest(".mt-ruler, .mt-head")) drag.wait = true; else act.seek(timeAt(e), { scrub: true }); }
   });
   scroll.addEventListener("pointermove", (e) => {
     if (!drag || e.pointerId !== drag.id || drag.tap) return;
-    if (drag.scrub) { if (Math.abs(e.clientX - drag.x0) > 4) drag.moved = true; act.seek(timeAt(e), { scrub: true }); return; }
+    if (drag.scrub) { if (Math.abs(e.clientX - drag.x0) > 4) { drag.moved = true; drag.wait = false; } if (drag.wait) return; act.seek(timeAt(e), { scrub: true }); return; }
     if (!drag.moved && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 4) return;
     if (!drag.can) return;
     if (!drag.moved) { drag.moved = true; drag.holds = holds(drag.d); act.select(selOf(drag.d), { key: drag.d.what === "key" ? { props: drag.d.props, t: drag.d.t } : null, still: true }); root.classList.add("dragging"); }

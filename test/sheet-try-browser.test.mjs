@@ -89,3 +89,25 @@ test("on a phone: the result over the sliders, both in sight, thumb-sized", { sk
     await J.until(`${out}[0][1] === "42"`, "the result follows");
   }, { width: 390, height: 844 });
 });
+
+test("a try closed without keeping it is still there when the panel opens again; an error is no result", { skip, timeout: 90000 }, async () => {
+  await journey(async (J) => {
+    const id = await made(J);
+    await J.call(`/api/artifacts/${id}/sheet/ops`, { ops: [{ op: "cells.set", at: "A6", values: [["Per kilo", "=B5/C9"]] }] });
+    await J.open(`/a/${id}`, 1500);
+    await tried(J, "B4");
+    assert.deepEqual(await J.run(`${out}.map((x) => x[0])`), ["Left over"], "not Per kilo, which says #DIV/0!");
+    assert.equal(await J.run(`!!document.querySelector(".sx-try [data-do=last]")`), false);
+    await slide(J, 0, 0.75);
+    await J.until(`${out}[0][1] === "42"`, "90 for the stall leaves 42");
+    await J.key("Escape");
+    await J.until(`!document.querySelector(".sx-try")`, "closed");
+    await J.wait(7500);                                      // the line that offers it once more is gone by then
+    await tried(J, "B4");
+    const back = `document.querySelector(".sx-try [data-do=last]")`;
+    assert.equal(await J.run(`${back}.textContent.trim()`), "Your last try: 90");
+    await J.click(back, "the last try");
+    await J.until(`${out}[0][1] === "42" && !${back}`, "it is back");
+    assert.equal((await kept(J, id)).B4.v, 60);
+  });
+});

@@ -8,6 +8,8 @@ import { draftStore } from "./comment-drafts.js";
 import { sendBox, sendsOnEnter, leftOver } from "./send-box.js";
 
 // The words to give an agent so it reads the chat on a render, naming it: said to an agent that hasn't got it open.
+// What a message the page wrote says to the agent alone, "(request: remix, format: letter, draft: drafts/dX1y2Z3)".
+const ASIDE = / \(request: [^()]*\)/g;
 export const readChatWords = (title) => `Read the chat on ‘${String(title || "this render").replace(/\s+/g, " ").trim().slice(0, 120)}’ in OpenRender.`;
 
 // title(): the render's name; notify(): the row that turns notices on or off (notices.js), or nothing where they can't be.
@@ -118,7 +120,7 @@ export function initChat(threads, { onPanel = () => {}, title = () => "", notify
       html += `<div class="chat-msg ${agent ? "agent" : "person"}">
         <div class="c-who"><span class="avatar" style="--av:${avatarColor(m.author)}">${agent ? icon("sparkle", 11) : face(m.author)}</span>
           <span class="name">${esc(shown(m.author)?.name || "")}</span>${agent ? '<span class="agent-tag">agent</span>' : ""}<span class="time">${m.waiting ? "Waiting for the connection" : esc(shortTime(m.at))}</span></div>
-        <div class="bubble">${esc(m.text)}</div>
+        <div class="bubble">${esc(m.text.replace(ASIDE, ""))}</div>
       </div>`;
     }
     // Nobody answered the last message yet: nothing reads it until the agent is asked to.

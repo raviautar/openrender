@@ -1,11 +1,15 @@
 // OpenRender motion: an MP4 file around video and audio that are already encoded (ISO/IEC 14496-12, -14 and -15, and
-// Opus in ISOBMFF). Plain JavaScript, no imports, runs in Node and browsers.
+// Opus in ISOBMFF), or a MOV around the same video (QuickTime File Format). Plain JavaScript, no imports, runs in Node
+// and browsers.
 //
-//   createMp4({video, audio})   {video(chunk), audio(chunk), finish()}; finish gives the file as parts for a Blob
+//   createMp4({video, audio, mov})   {video(chunk), audio(chunk), finish()}; finish gives the file as parts for a Blob
 //     video  {codec: "avc", w, h, fps, description, colour}; description is the avcC
 //     audio  {codec: "aac" | "opus", rate, channels, description, priming, length}; description is the AudioSpecificConfig or
 //            the OpusHead, which Opus can do without; priming is how many samples to skip, at the track's rate; length is
 //            how many there are to hear: an encoder fills its last packet with silence, and nobody waits for that
+//            {codec: "pcm", rate, channels} is sound that isn't squeezed, for a MOV: 16 bits, the low byte first, the
+//            channels in turn; its chunks are any length, one after the other from the start
+//     mov    true: a QuickTime file
 //     chunk  {data, ts, duration} and key for video; microseconds, in decode order within a track
 //
 // Both settings are read at finish(), so a description that comes with the first chunk can be filled in late. A chunk's
@@ -16,17 +20,17 @@ const CHUNK = 0.5; // seconds of one track before the other has its turn
 const MAX32 = 0xffffffff;
 const te = new TextEncoder();
 
-// Numbers as big-endian bytes. (motion-mov.js builds its file from the same pieces.)
-export const u8 = (...v) => Uint8Array.from(v);
-export const u16 = (...v) => Uint8Array.from(v.flatMap((n) => [(n >> 8) & 255, n & 255]));
-export const u32 = (...v) => u32s(v);
-export function u32s(v) { const out = new Uint8Array(v.length * 4), d = new DataView(out.buffer); for (let i = 0; i < v.length; i++) d.setUint32(i * 4, v[i]); return out; }
-export function u64s(v) { const out = new Uint8Array(v.length * 8), d = new DataView(out.buffer); for (let i = 0; i < v.length; i++) { d.setUint32(i * 8, Math.floor(v[i] / 4294967296)); d.setUint32(i * 8 + 4, v[i] % 4294967296); } return out; }
+// Numbers as big-endian bytes.
+const u8 = (...v) => Uint8Array.from(v);
+const u16 = (...v) => Uint8Array.from(v.flatMap((n) => [(n >> 8) & 255, n & 255]));
+const u32 = (...v) => u32s(v);
+function u32s(v) { const out = new Uint8Array(v.length * 4), d = new DataView(out.buffer); for (let i = 0; i < v.length; i++) d.setUint32(i * 4, v[i]); return out; }
+function u64s(v) { const out = new Uint8Array(v.length * 8), d = new DataView(out.buffer); for (let i = 0; i < v.length; i++) { d.setUint32(i * 8, Math.floor(v[i] / 4294967296)); d.setUint32(i * 8 + 4, v[i] % 4294967296); } return out; }
 const bytes = (b) => (b instanceof Uint8Array ? b : ArrayBuffer.isView(b) ? new Uint8Array(b.buffer, b.byteOffset, b.byteLength) : new Uint8Array(b));
-export function join(parts) { const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let at = 0; for (const p of parts) { out.set(p, at); at += p.length; } return out; }
-export const box = (type, ...parts) => join([u32(8 + parts.reduce((n, p) => n + p.length, 0)), te.encode(type), ...parts]);
-export const full = (type, version, flags, ...parts) => box(type, u32(version * 16777216 + flags), ...parts);
-export const MATRIX = u32(65536, 0, 0, 0, 65536, 0, 0, 0, 0x40000000);
+function join(parts) { const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let at = 0; for (const p of parts) { out.set(p, at); at += p.length; } return out; }
+const box = (type, ...parts) => join([u32(8 + parts.reduce((n, p) => n + p.length, 0)), te.encode(type), ...parts]);
+const full = (type, version, flags, ...parts) => box(type, u32(version * 16777216 + flags), ...parts);
+const MATRIX = u32(65536, 0, 0, 0, 65536, 0, 0, 0, 0x40000000);
 
 // Colour is said as numbers (ISO/IEC 23091-2) or as WebCodecs' names for them. 2 is "not said".
 const PRIMARIES = { bt709: 1, bt470bg: 5, smpte170m: 6, bt2020: 9, smpte432: 12 };
@@ -46,7 +50,7 @@ export function clock(fps) {
   return { scale: Math.round(fps * 1000), frame: 1000 };
 }
 
-export function createMp4({ video, audio } = {}) {
+export function createMp4({ video, audio, mov = false } = {}) {
   const pictures = [], sounds = [];
   return {
     video(chunk) { pictures.push(chunk); },
@@ -54,15 +58,15 @@ export function createMp4({ video, audio } = {}) {
     finish() {
       if (!pictures.length) throw new Error("There is no video to save: not one frame was made.");
       if (!video || !video.description) throw new Error("The video's decoder settings are missing, so no player could open it.");
-      const v = videoTrack(video, pictures), a = sounds.length ? audioTrack(audio, sounds, v.origin) : null;
-      return assemble(a ? [v, a] : [v], v.scale);
+      const v = videoTrack(video, pictures, mov), a = !sounds.length ? null : audio.codec === "pcm" ? plainTrack(audio, sounds) : audioTrack(audio, sounds, v.origin);
+      return assemble(a ? [v, a] : [v], v.scale, mov);
     },
   };
 }
 
 // A track: {scale, samples, deltas, offsets, keys, length, edits, entry, at}. length and deltas are in the track's ticks,
 // edits are [seconds, media time], at(i) is when sample i is needed, in seconds.
-function videoTrack(o, samples) {
+function videoTrack(o, samples, mov) {
   const { scale, frame } = clock(o.fps), origin = samples.reduce((m, c) => Math.min(m, c.ts), Infinity);
   const pts = samples.map((c) => Math.round(((c.ts - origin) * scale) / 1e6));
   // Frames are decoded at the times frames are shown, in order. With reordering some are shown before that, so all are
@@ -71,7 +75,8 @@ function videoTrack(o, samples) {
   const end = samples[pts.lastIndexOf(dts[dts.length - 1])], last = Math.round(((end.duration || 0) * scale) / 1e6) || frame;
   const deltas = samples.map((_, i) => (i + 1 < dts.length ? dts[i + 1] - dts[i] : last)), length = dts[dts.length - 1] + last;
   const parts = [box("avcC", bytes(o.description))], c = o.colour;
-  if (c) parts.push(box("colr", te.encode("nclx"), u16(code(PRIMARIES, c.primaries), code(TRANSFER, c.transfer), code(COEFFICIENTS, c.matrix)), u8(c.fullRange ? 128 : 0)));
+  if (c && mov) parts.push(box("colr", te.encode("nclc"), u16(code(PRIMARIES, c.primaries), code(TRANSFER, c.transfer), code(COEFFICIENTS, c.matrix))));
+  else if (c) parts.push(box("colr", te.encode("nclx"), u16(code(PRIMARIES, c.primaries), code(TRANSFER, c.transfer), code(COEFFICIENTS, c.matrix)), u8(c.fullRange ? 128 : 0)));
   parts.push(box("pasp", u32(1, 1)));
   const entry = box("avc1", u32(0), u16(0, 1), u32(0, 0, 0, 0), u16(o.w, o.h), u32(0x480000, 0x480000, 0), u16(1), new Uint8Array(32), u16(24, 0xffff), ...parts);
   return {
@@ -109,6 +114,17 @@ function audioTrack(o, samples, origin) {
   };
 }
 
+// Sound as it is: a sample is one moment of all its channels, each of the same size.
+function plainTrack(o, samples) {
+  const each = o.channels * 2, total = samples.reduce((n, s) => n + s.data.length / each, 0), starts = [];
+  samples.reduce((n, s) => { starts.push(n); return n + s.data.length / each; }, 0);
+  return {
+    kind: "soun", scale: o.rate, samples, each, total, length: total, keys: null, offsets: null, edits: null,
+    entry: box("sowt", u32(0), u16(0, 1), u32(0, 0), u16(o.channels, 16, 0, 0), u32(o.rate * 65536)),
+    at: (i) => starts[i] / o.rate,
+  };
+}
+
 function esds(o, samples, seconds) {
   if (!o.description) throw new Error("The sound's decoder settings are missing, so no player could play it.");
   const part = (tag, ...b) => { const body = join(b), n = body.length; return join([n < 128 ? u8(tag, n) : u8(tag, 128 | (n >> 21), 128 | ((n >> 14) & 127), 128 | ((n >> 7) & 127), n & 127), body]); };
@@ -123,8 +139,8 @@ function dOps(head, channels, skip, rate) {
   return box("dOps", u8(0, head[9]), u16(skip), u32(d.getUint32(12, true)), u16(d.getUint16(16, true)), head.subarray(18, head[18] ? 21 + head[9] : 19));
 }
 
-function assemble(tracks, scale) {
-  const ftyp = box("ftyp", te.encode("isom"), u32(512), te.encode("isomiso2avc1mp41")), parts = [];
+function assemble(tracks, scale, mov) {
+  const ftyp = mov ? box("ftyp", te.encode("qt  "), u32(0x20050300), te.encode("qt  ")) : box("ftyp", te.encode("isom"), u32(512), te.encode("isomiso2avc1mp41")), parts = [];
   let size = 0;
   for (const t of tracks) { t.chunks = []; t.next = 0; }
   // The track that is needed first goes first, and goes on to the next half second, so the file plays while it loads.
@@ -132,16 +148,19 @@ function assemble(tracks, scale) {
     const open = tracks.filter((t) => t.next < t.samples.length);
     if (!open.length) break;
     const t = open.reduce((a, b) => (b.at(b.next) < a.at(a.next) ? b : a)), until = (Math.floor((Math.max(0, t.at(t.next)) + 1e-6) / CHUNK) + 1) * CHUNK - 1e-6, chunk = { count: 0, offset: size };
-    do { const data = bytes(t.samples[t.next++].data); parts.push(data); size += data.length; chunk.count++; } while (t.next < t.samples.length && t.at(t.next) < until);
+    do { const data = bytes(t.samples[t.next++].data); parts.push(data); size += data.length; chunk.count += t.each ? data.length / t.each : 1; } while (t.next < t.samples.length && t.at(t.next) < until);
     t.chunks.push(chunk);
   }
-  let wide = false, moov = movie(tracks, scale, 0, wide);
-  if (ftyp.length + moov.length + 8 + size > MAX32) { wide = true; moov = movie(tracks, scale, 0, wide); }
+  let wide = false, moov = movie(tracks, scale, 0, wide, mov);
+  if (ftyp.length + moov.length + 8 + size > MAX32) { wide = true; moov = movie(tracks, scale, 0, wide, mov); }
   const mdat = wide ? join([u32(1), te.encode("mdat"), u64s([size + 16])]) : join([u32(size + 8), te.encode("mdat")]);
-  return [ftyp, movie(tracks, scale, ftyp.length + moov.length + mdat.length, wide), mdat, ...parts];
+  return [ftyp, movie(tracks, scale, ftyp.length + moov.length + mdat.length, wide, mov), mdat, ...parts];
 }
 
-function movie(tracks, scale, base, wide) {
+// What a track or its data is handled by: QuickTime says which of the two it is, and writes the name's length before it.
+const handler = (mov, kind, name, of = "mhlr") => full("hdlr", 0, 0, mov ? te.encode(of) : u32(0), te.encode(kind), u32(0, 0, 0), ...(mov ? [u8(name.length), te.encode(name)] : [te.encode(`${name}\0`)]));
+
+function movie(tracks, scale, base, wide, mov) {
   const ticks = (s) => Math.round(s * scale), lasts = tracks.map((t) => (t.edits ? t.edits.reduce((n, [s]) => n + ticks(s), 0) : ticks(t.length / t.scale)));
   return box("moov",
     full("mvhd", 0, 0, u32(0, 0, scale, Math.max(...lasts), 65536), u16(256, 0), u32(0, 0), MATRIX, new Uint8Array(24), u32(tracks.length + 1)),
@@ -152,9 +171,10 @@ function movie(tracks, scale, base, wide) {
         ...edits,
         box("mdia",
           full("mdhd", 0, 0, u32(0, 0, t.scale, t.length), u16(0x55c4, 0)),
-          full("hdlr", 0, 0, u32(0), te.encode(t.kind), u32(0, 0, 0), te.encode(pic ? "Video\0" : "Sound\0")),
+          handler(mov, t.kind, pic ? "Video" : "Sound"),
           box("minf",
             pic ? full("vmhd", 0, 1, u16(0, 0, 0, 0)) : full("smhd", 0, 0, u16(0, 0)),
+            ...(mov ? [handler(mov, "url ", "Data", "dhlr")] : []),
             box("dinf", full("dref", 0, 0, u32(1), full("url ", 0, 1))),
             table(t, base, wide))));
     }));
@@ -165,10 +185,10 @@ function table(t, base, wide) {
   t.chunks.forEach((c, i) => { if (!i || c.count !== t.chunks[i - 1].count) sets.push(i + 1, c.count, 1); });
   return box("stbl",
     full("stsd", 0, 0, u32(1), t.entry),
-    list("stts", runs(t.deltas), 2),
+    list("stts", t.each ? [t.total, 1] : runs(t.deltas), 2),
     ...(t.keys && t.keys.length < t.samples.length ? [list("stss", t.keys)] : []),
     ...(t.offsets ? [list("ctts", runs(t.offsets), 2)] : []),
     list("stsc", sets, 3),
-    full("stsz", 0, 0, u32(0, t.samples.length), u32s(t.samples.map((s) => bytes(s.data).length))),
+    t.each ? full("stsz", 0, 0, u32(t.each, t.total)) : full("stsz", 0, 0, u32(0, t.samples.length), u32s(t.samples.map((s) => bytes(s.data).length))),
     wide ? full("co64", 0, 0, u32(at.length), u64s(at)) : list("stco", at));
 }
