@@ -28,6 +28,7 @@ test("an id that isn't there, one in the trash, and names that aren't ids", asyn
   await no("reply_to_comment", { id: d, thread: "c12", text: "Done" }, /no comment thread c12 on \w+; list_comments shows them/);
   await no("restore_version", { id: d, version: "v99" }, /no version v99; list_versions lists them with their ids/);
   await no("use_design_system", { id: d, system: await make("doc") }, /is not a design system: list_artifacts/);
+  assert.match(JSON.stringify(await T.call("use_design_system", { id: await make("dashboard"), system: await make("design-system") })), /its page takes the system's colours/); // a dashboard takes one too
 });
 
 test("undo in a new chat, and with an id that isn't there", async () => {

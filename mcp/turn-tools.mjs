@@ -11,7 +11,7 @@ export const TURN_INTO = [...new Set(Object.values(TARGETS).flat())];
 
 export const TURN_TOOLS = [{
   name: "turn_into",
-  description: `A new artifact of another type from this one: ${PAIRS}. It rewrites nothing; what has no place comes back as left. Then improve it.`,
+  description: `A new artifact of another type from this one: ${PAIRS}. It rewrites nothing; what has no place is in left. Then improve it.`,
   inputSchema: {
     type: "object", additionalProperties: false, required: ["id", "to"],
     properties: {
@@ -29,7 +29,7 @@ export function makeTurnTools({ client, artifactLink, agent, ToolError, made = a
       if (id == null || id === "") throw new ToolError("id is needed");
       to = { dashboard: "data", deck: "slides", presentation: "slides", document: "doc", docs: "doc" }[String(to).toLowerCase()] || to;
       const a = await client.call("GET", `/api/artifacts/${enc(id)}`);
-      const no = cantTurn(a.type, to);
+      const no = cantTurn(a.type, to, a);
       if (no) throw new ToolError(no);
       const r = await client.call("POST", `/api/artifacts/${enc(id)}/turn-into`, { to, ...(params ? { params } : {}), as: "agent", name: agent() || "Agent" });
       await made(r.id, r.type).catch(() => {});

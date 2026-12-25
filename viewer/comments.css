@@ -240,3 +240,5 @@ body.chat-open .c-panel { right: 370px; }
 /* What waits for the agent: one count, and the press that copies the line to give it (comments.js markAgent) */
 .c-for-agent { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 9px; border-radius: 8px; font-size: 12.5px; white-space: nowrap; }
 .c-for-agent[hidden] { display: none; }
+.c-for-agent i { font-style: normal; }
+@media (max-width: 640px) { .c-for-agent { padding: 0 7px; } .c-for-agent i { display: none; } }

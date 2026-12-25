@@ -28,6 +28,7 @@ import { createSide } from "./sheet-side.js";
 import { createNotes } from "./sheet-notes.js";
 import { createPivotPanel } from "./sheet-pivot-panel.js";
 import { createWhose } from "./sheet-whose.js";
+import { createFix, plainWords } from "./sheet-fix.js";
 import { createMine } from "./sheet-mine.js";
 import { createGroups } from "./sheet-groups.js";
 import { createSources } from "./sheet-source.js";
@@ -191,6 +192,7 @@ export async function startSheet(A, ctx) {
   // What this person sees of the tables for themselves (sheet-mine.js): read back before anything is drawn.
   const mine = X.mine = createMine(X, { button: foot.querySelector(".sx-views"), redraw: ({ sort }) => { seeRows({ sort }); grid.layout(); updateBars(); } });
   X.whose = createWhose(X);
+  X.fix = createFix(X);
   mine.load(h0.get("view"));
   seeRows({ sort: true });
   grid.layout();
@@ -1226,15 +1228,21 @@ export async function startSheet(A, ctx) {
     const before = word ? text.slice(0, pos - word[0].length) : "";
     const fnPos = word && /[=(,;+\-*/^&<>:\s]$/.test(before);
     let html = "";
+    const inWords = ctx.chat?.() && plainWords(text, knownName);
     if (fnPos && word[0].length >= 1) {
       const w = word[0].toUpperCase();
       const list = FUNC_NAMES.filter((n) => n.startsWith(w)).slice(0, 8);
       if (list.length && !(list.length === 1 && list[0] === w && text[pos] === "(")) {
-        suggestIndex = Math.min(suggestIndex, list.length - 1);
+        suggestIndex = Math.min(suggestIndex, list.length - (inWords ? 0 : 1));
         sugg.dataset.word = word[0];
-        html = list.map((n, i) => `<button type="button" class="${i === suggestIndex ? "key" : ""}" data-fn="${n}"><span class="label two"><span><b>${n}</b>(${esc(FUNCS[n].args)})</span><span class="desc">${esc(FUNCS[n].desc)}</span></span></button>`).join("");
+        html = list.map((n, i) => `<button type="button" class="${i + (inWords ? 1 : 0) === suggestIndex ? "key" : ""}" data-fn="${n}"><span class="label two"><span><b>${n}</b>(${esc(FUNCS[n].args)})</span><span class="desc">${esc(FUNCS[n].desc)}</span></span></button>`).join("");
         sugg.classList.add("list");
       }
+    }
+    // Plain words are no formula: the agent writes it, first in the list, so Return hands them over.
+    if (inWords) {
+      if (!html) { suggestIndex = 0; sugg.classList.add("list"); }
+      html = `<button type="button" class="${suggestIndex === 0 ? "key" : ""}" data-ask><span class="ask-ic">${icon("sparkle", 14)}</span><span class="label two"><span><b>Ask agent</b> for “${esc(inWords)}”</span><span class="desc">It writes the formula into ${addr(E.r, E.c)}. Nothing is sent before you send it.</span></span></button>${html}`;
     }
     if (!html) {
       sugg.classList.remove("list");
@@ -1253,7 +1261,15 @@ export async function startSheet(A, ctx) {
     sugg.style.left = Math.min(r.left, innerWidth - 340) + "px";
     sugg.style.top = (r.bottom + 4) + "px";
   }
-  sugg.addEventListener("mousedown", (e) => { e.preventDefault(); const b = e.target.closest("[data-fn]"); if (b) pickFn(b.dataset.fn); });
+  sugg.addEventListener("mousedown", (e) => { e.preventDefault(); const b = e.target.closest("[data-fn], [data-ask]"); if (b) pick(b); });
+  const knownName = (n) => Object.keys(G.model.book.names).some((x) => x.toLowerCase() === n.toLowerCase()) || Object.values(G.model.sheets).some((S) => (S.tables || []).some((t) => t.name?.toLowerCase() === n.toLowerCase()));
+  function pick(b) {
+    if (b.dataset.fn) { pickFn(b.dataset.fn); return; }
+    const E = G.editing, words = plainWords(edText.value, knownName);
+    suggestIndex = 0;
+    cancelEdit();
+    if (E && words) X.fix.wanted(words, E.r, E.c);
+  }
   function pickFn(name) {
     const el = G.editing?.from === "bar" ? inputEl : edText;
     const pos = el.selectionStart, w = sugg.dataset.word || "";
@@ -1271,9 +1287,9 @@ export async function startSheet(A, ctx) {
     e.stopPropagation();
     // Keys of a word being composed (Japanese, Chinese, Korean) are the keyboard's: its Enter ends the word, not the cell.
     if (e.isComposing || e.keyCode === 229) return;
-    const list = !sugg.hidden && sugg.classList.contains("list") ? [...sugg.querySelectorAll("[data-fn]")] : null;
+    const list = !sugg.hidden && sugg.classList.contains("list") ? [...sugg.querySelectorAll("[data-fn], [data-ask]")] : null;
     if (list && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); suggestIndex = (suggestIndex + (e.key === "ArrowDown" ? 1 : list.length - 1)) % list.length; suggest(); return; }
-    if (list && (e.key === "Tab" || e.key === "Enter")) { e.preventDefault(); pickFn(list[suggestIndex].dataset.fn); return; }
+    if (list && (e.key === "Tab" || e.key === "Enter")) { e.preventDefault(); pick(list[suggestIndex]); return; }
     // Escape leaves the cell as it was, suggestions open or not (as in Excel and Google Sheets).
     if (e.key === "Escape") { e.preventDefault(); cancelEdit(); return; }
     if (e.key === "Enter" && (e.altKey || e.ctrlKey && !MAC)) {
@@ -1771,21 +1787,29 @@ export async function startSheet(A, ctx) {
       return;
     }
     if (!code) { errTipEl?.remove(); errTipEl = null; return; }
+    const { say } = errSays(h.r, h.c);
+    if (!errTipEl) { errTipEl = document.createElement("div"); errTipEl.className = "sx-errtip"; document.body.append(errTipEl); }
+    errTipEl.innerHTML = `<b>${esc(code)}</b> ${esc(say)}`;
+    errTipEl.style.left = Math.min(e.clientX + 14, innerWidth - 300) + "px";
+    errTipEl.style.top = (e.clientY + 18) + "px";
+  }
+  // What the error a cell shows means, in a line: {code, say}, or null.
+  function errSays(r, c) {
+    const code = G.engine.value(G.sid, r, c)?.error;
+    if (!code) return null;
     let say = ERR_SAYS[code] || "The formula gives an error.";
-    if (code === "#ERROR!") { const f = X.cell(h.r, h.c)?.f; try { if (f) { parse(f); say = "It takes too long to work out."; } } catch {} }
+    if (code === "#ERROR!") { const f = X.cell(r, c)?.f; try { if (f) { parse(f); say = "It takes too long to work out."; } } catch {} }
     if (code === "#NAME?") {
-      const f = String(X.cell(h.r, h.c)?.f || "");
+      const f = String(X.cell(r, c)?.f || "");
       const unknown = [...f.matchAll(/([A-Za-z][A-Za-z0-9_.]*)\s*\(/g)].map((m) => m[1].toUpperCase()).find((n) => !FUNCS[n] && !Object.keys(G.model.book.names).some((x) => x.toUpperCase() === n));
       if (unknown) {
         const like = { AVG: "AVERAGE", MEAN: "AVERAGE", CONCATENATE: "CONCAT", LEN: "LEN", COUNTA: "COUNTA", AVERAGEA: "AVERAGE" }[unknown] || FUNC_NAMES.find((n) => n.startsWith(unknown.slice(0, 3)));
         say = `There's no function called ${unknown}.` + (like ? ` Did you mean ${like}?` : "");
       }
     }
-    if (!errTipEl) { errTipEl = document.createElement("div"); errTipEl.className = "sx-errtip"; document.body.append(errTipEl); }
-    errTipEl.innerHTML = `<b>${esc(code)}</b> ${esc(say)}`;
-    errTipEl.style.left = Math.min(e.clientX + 14, innerWidth - 300) + "px";
-    errTipEl.style.top = (e.clientY + 18) + "px";
+    return { code, say };
   }
+  X.errSays = errSays;
   sc.addEventListener("pointerleave", (e) => { if (e.pointerType !== "touch") { errTip(null); notes.leave(); } });
   // A finger has no hover: a tap on the cell says what its error means, until the next tap, a scroll or typing.
   function tapTip(h, e) {
@@ -2456,7 +2480,7 @@ export async function startSheet(A, ctx) {
   };
   G.filteredTables = () => (G.sheet().tables || []).filter((t) => { const x = mine.seen(t); return x.query || Object.keys(x.filters || {}).length; }).map((t) => parseRange(t.range)).filter(Boolean);
   const drawn = [];
-  G.afterDraw = () => { if (G.editing) placeEditor(); side.place(); menus.place(); groups.place(); for (const fn of drawn) fn(); };
+  G.afterDraw = () => { if (G.editing) placeEditor(); side.place(); X.fix.place(); menus.place(); groups.place(); for (const fn of drawn) fn(); };
   G.onScroll = () => { closeMenu(); errTip(null); };
 
   // ---------- versions: an older one shown read-only

@@ -68,7 +68,8 @@ test("no header of a page or a frame changed for it, and there is no service wor
   assert.ok(!/manifest-src|worker-src 'self'|allow-same-origin/.test(frameCsp(host, "html", "n") + pageCsp(host, code.id)));
   assert.equal((await ask(`/a/${(await make("design", "D")).id}`)).headers["content-security-policy"], "frame-ancestors 'self'");
   const files = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.name === "vendor" ? [] : d.isDirectory() ? files(path.join(dir, d.name)) : [path.join(dir, d.name)]));
-  for (const f of files(path.join(ROOT, "viewer")).filter((x) => /\.(js|html)$/.test(x))) assert.doesNotMatch(fs.readFileSync(f, "utf8"), /serviceWorker\s*\.\s*register|Notification\.requestPermission/, f);
+  // (the browser is asked about notices in one place, from the row that turns them on: test/notices.test.mjs)
+  for (const f of files(path.join(ROOT, "viewer")).filter((x) => /\.(js|html)$/.test(x))) assert.doesNotMatch(fs.readFileSync(f, "utf8"), f.endsWith(`${path.sep}notices.js`) ? /serviceWorker\s*\.\s*register/ : /serviceWorker\s*\.\s*register|Notification\.requestPermission/, f);
   for (const type of MARKS) for (const s of ["192", "512", "mask"]) assert.ok(fs.existsSync(path.join(ROOT, "viewer", "icons", `${type}-${s}.png`)), `${type} ${s}`);
 });
 

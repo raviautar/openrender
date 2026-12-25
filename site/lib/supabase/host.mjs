@@ -27,7 +27,7 @@ import { Readable, Writable } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { TRASH_DAYS } from "../trash-days.mjs";
 import { openDefaults } from "./host-defaults.mjs";
-import { appManifestOf, cantTurnHere, openPageHead } from "./host-page.mjs";
+import { appIconOf, appManifestOf, cantTurnHere, openPageHead } from "./host-page.mjs";
 import { viewerVersion } from "../../../lib/viewer-version.mjs";
 import { madeSince, MADE_MAX } from "../../../lib/made.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -587,7 +587,9 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // Just the rev: enough to know this instance's copy is current, without moving the whole content (a big design's
   // row is megabytes) on every request.
   async function fetchHead(supabase, user, id, cols = "id, rev, kind, updated_at") {
-    const { data, error } = await supabase.from("renders").select(cols).eq("id", id).eq("owner_id", user.id).is("deleted_at", null).maybeSingle();
+    const read = (c) => supabase.from("renders").select(c).eq("id", id).eq("owner_id", user.id).is("deleted_at", null).maybeSingle();
+    let { data, error } = await read(cardsOff ? cols.replace(ICON, "") : cols);
+    if (error && cols.includes(ICON) && noCards(error)) { cardsOff = true; ({ data, error } = await read(cols.replace(ICON, ""))); }
     if (error) throw new HostError(502, `could not read the render: ${error.message}`);
     return data;
   }
@@ -1023,7 +1025,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // server's days are UTC's. The days a render was opened (activity.days) are kept as UTC days, so an open within
   // those hours of midnight may count for the day next to it.
   async function search(supabase, q, { types = null, limit = 50, user = null, offset = null } = {}) {
-    const { wordsOf, dayIn } = await loadSearch();
+    const { wordsOf, dayIn, namedSo } = await loadSearch();
     q = String(q ?? "").slice(0, 200).replace(/\s+/g, " ").trim();
     if (!wordsOf(q).length) return { q, total: 0, results: [] };
     const day = dayIn(q, Date.now(), offset ?? 0);
@@ -1038,24 +1040,28 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (error) ({ data, error } = await touchedRows("id, kind, title, pinned, created_at, updated_at, opened_at"));
     if (error) throw new HostError(502, error.message);
     const on = (t) => { const x = Date.parse(t || ""); return x >= day.from && x < day.to; };
+    const namedFirst = (list) => {
+      const so = list.filter((x) => namedSo(x.title, q));
+      return { ...(so.length ? { named: so.length } : {}), results: [...so.map((x) => ({ ...x, named: true })), ...list.filter((x) => !so.includes(x))].slice(0, Math.max(1, limit)) };
+    };
     const touched = data.filter((r) => on(r.updated_at) || on(r.created_at) || on(r.opened_at) || day.keys.some((k) => r.days?.[k]));
     if (wordsOf(day.rest).length) {
       const within = await searchWords(supabase, day.rest, { types, limit, user, only: new Set(touched.map((r) => r.id)) });
       const anywhere = await searchWords(supabase, q, { types, limit, user });
-      // those words in that day's renders; after them any that has all the words as typed ("Monday delivery plan")
+      // any named so ("Monday delivery plan"), those words in that day's renders, then any other with all the words as typed
       if (within.total) {
         const had = new Set(within.results.map((x) => x.id)), more = anywhere.results.filter((x) => !had.has(x.id));
-        return { ...within, q, day: day.said, total: within.total + more.length, results: [...within.results.map((x) => ({ ...x, then: true })), ...more].slice(0, Math.max(1, limit)) };
+        return { ...within, q, day: day.said, total: within.total + more.length, ...namedFirst([...within.results.map((x) => ({ ...x, then: true })), ...more]) };
       }
       return anywhere.total ? anywhere : { ...within, q, day: day.said };
     }
     const words = await searchWords(supabase, q, { types, limit, user });
-    const had = new Set(touched.map((r) => r.id));
+    const had = new Set(touched.map((r) => r.id)), marks = new Map(words.results.map((x) => [x.id, x]));
     const both = [
-      ...touched.map((r) => ({ id: r.id, type: r.kind, title: r.title || "", updatedAt: r.updated_at, openedAt: r.opened_at ?? null, pinned: !!r.pinned, url: `/a/${encodeURIComponent(r.id)}`, titleMarks: [], hits: [], more: 0, day: day.said, then: true })),
+      ...touched.map((r) => ({ id: r.id, type: r.kind, title: r.title || "", updatedAt: r.updated_at, openedAt: r.opened_at ?? null, pinned: !!r.pinned, url: `/a/${encodeURIComponent(r.id)}`, titleMarks: [], hits: [], more: 0, ...(namedSo(r.title, q) ? marks.get(r.id) : null), day: day.said, then: true })),
       ...words.results.filter((x) => !had.has(x.id)),
     ];
-    return { q, total: touched.length + words.results.filter((x) => !had.has(x.id)).length, ...(words.unread ? { unread: words.unread } : {}), day: day.said, results: both.slice(0, Math.max(1, limit)) };
+    return { q, total: touched.length + words.results.filter((x) => !had.has(x.id)).length, ...(words.unread ? { unread: words.unread } : {}), day: day.said, ...namedFirst(both) };
   }
 
   // only: the ids it may find (a day's renders). near: when nothing has the words as typed, names a slip away
@@ -1071,7 +1077,9 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       const query = supabase.from("renders").select(cols).is("deleted_at", null);
       return types?.length ? query.in("kind", types) : query;
     };
-    const { data: all, error } = await live("id, rev, kind, title, pinned, updated_at, opened_at").order("updated_at", { ascending: false });
+    const heads = (more) => live(`id, rev, kind, title, pinned, updated_at, opened_at${more}`).order("updated_at", { ascending: false });
+    let { data: all, error } = await heads(cardsOff ? "" : ICON);
+    if (error && !cardsOff && noCards(error)) { cardsOff = true; ({ data: all, error } = await heads("")); }
     if (error) throw new HostError(502, error.message);
     const rows = only ? all.filter((r) => only.has(r.id)) : all;
 
@@ -1150,7 +1158,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       q, total: found.length,
       ...(due.length > done ? { unread: due.length - done } : {}),
       results: found.slice(0, Math.max(1, limit)).map(({ r, hit: { rank, ...hit } }) => ({
-        ...as(r), updatedAt: r.updated_at, openedAt: r.opened_at ?? null, pinned: !!r.pinned, url: `/a/${encodeURIComponent(r.id)}`, ...hit,
+        ...as(r), ...(r.icon ? { icon: r.icon } : {}), updatedAt: r.updated_at, openedAt: r.opened_at ?? null, pinned: !!r.pinned, url: `/a/${encodeURIComponent(r.id)}`, ...hit,
       })),
     };
   }
@@ -1182,10 +1190,10 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (!me) throw new HostError(404, `no artifact ${id}`);
     let a = {};
     try { a = JSON.parse(me.meta || "{}") || {}; } catch {}
-    const card = (r) => ({ id: r.id, type: r.kind, title: r.title, url: `/a/${encodeURIComponent(r.id)}` });
+    const more = cardsOff ? "" : ICON, card = (r) => ({ id: r.id, type: r.kind, title: r.title, ...(r.icon ? { icon: r.icon } : {}), url: `/a/${encodeURIComponent(r.id)}` });
     const holding = (k, v) => `%"${k}": "${v.replace(/[\\%_]/g, (c) => "\\" + c)}"%`;
     const rows = (k, v, from, to) => {
-      let q = supabase.from("renders").select("id, kind, title, created_at").eq("owner_id", user.id).is("deleted_at", null).neq("id", id).gte("created_at", from);
+      let q = supabase.from("renders").select(`id, kind, title, created_at${more}`).eq("owner_id", user.id).is("deleted_at", null).neq("id", id).gte("created_at", from);
       if (to) q = q.lte("created_at", to);
       return q.ilike('content->files->>"artifact.json"', holding(k, v)).order("created_at", { ascending: true }).limit(RELATED_MAX);
     };
@@ -1193,11 +1201,11 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const fromId = typeof a.origin?.duplicatedFrom === "string" && ID_RE.test(a.origin.duplicatedFrom) ? a.origin.duplicatedFrom : null;
     const session = typeof a.session === "string" && /^[\w-]{4,64}$/.test(a.session) ? a.session : null;
     // on a design system: what uses it (a dashboard names it in its look)
-    const using = (kinds, file) => supabase.from("renders").select("id, kind, title, created_at").eq("owner_id", user.id).is("deleted_at", null).in("kind", kinds)
+    const using = (kinds, file) => supabase.from("renders").select(`id, kind, title, created_at${more}`).eq("owner_id", user.id).is("deleted_at", null).in("kind", kinds)
       .ilike(`content->files->>"${file}"`, `%"designSystem":%"${id.replace(/[\\%_]/g, (c) => "\\" + c)}"%`).order("created_at", { ascending: true }).limit(USED_MAX);
     const none = { data: [] }, system = me.kind === "design-system";
     const [src, kids, mates, users, dashes] = await Promise.all([
-      fromId ? supabase.from("renders").select("id, kind, title").eq("id", fromId).is("deleted_at", null).maybeSingle() : { data: null },
+      fromId ? supabase.from("renders").select(`id, kind, title${more}`).eq("id", fromId).is("deleted_at", null).maybeSingle() : { data: null },
       rows("duplicatedFrom", id, me.created_at),
       session ? rows("session", session, iso(made - DAY), iso(made + DAY)) : none,
       system ? using(["design", "slides", "whiteboard", "doc"], "artifact.json") : none,
@@ -1399,6 +1407,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   }
 
   let cardsOff = false;
+  const ICON = ", icon:card->icon";      // a render's own icon, from its card (cardOf)
   const noCards = (error) => /card/.test(error.message) && /does not exist|schema cache/.test(error.message);
   const drop = (p, id) => {
     as(p, () => fs.rmSync(path.join(p.dataDir, "artifacts", id), { recursive: true, force: true }));   // trim drops other people's too
@@ -1442,6 +1451,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     try { a = JSON.parse(r.body.toString()).find((x) => x.id === id); } catch {}
     if (!a) return null;
     const card = { v: CARD_V, preview: a.preview ?? null, thumbnail: null };
+    if (a.icon) card.icon = a.icon;      // its own icon, an emoji: Your renders, search and the page's tab read it here
     if (a.thumbnail && typeof a.thumbnail === "object") { const { url, ...t } = a.thumbnail; card.thumbnail = t; }
     // The job it came from (an agent's session), and the agent whose request this save is: Your renders says "Claude"
     // on it, and can pick one job's renders together. Every save writes the card again, so a person's edit after the
@@ -1992,15 +2002,21 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         }
         // A render as an app of its own (its page names this, lib/page-head.mjs): for its owner only, like the page.
         if (p.startsWith("/a/") && m[2] === "/app.webmanifest" && method === "GET") {
-          const head = await fetchHead(supabase, user, id, "id, kind, title");
+          const head = await fetchHead(supabase, user, id, `id, kind, title${ICON}`);
           if (!head) return jsonOut(404, { error: `no artifact ${id}` });
           const out = Buffer.from(JSON.stringify(await appManifestOf(repoRoot, head)));
           return { status: 200, headers: { "content-type": "application/manifest+json; charset=utf-8", "cache-control": "no-cache", "content-length": out.length }, body: out };
         }
+        if (p.startsWith("/a/") && m[2] === "/app-icon.svg" && method === "GET") {
+          const head = await fetchHead(supabase, user, id, `id, kind${ICON}`), svg = head && await appIconOf(repoRoot, head);
+          if (!svg) return jsonOut(404, { error: head ? "it has its kind's icon" : `no artifact ${id}` });
+          const out = Buffer.from(svg);
+          return { status: 200, headers: { "content-type": "image/svg+xml", "cache-control": "no-cache", "content-length": out.length }, body: out };
+        }
         // The page itself is the same for every render: say it's there and send it, the render loads while its
         // scripts do.
         if (p.startsWith("/a/") && (!m[2] || m[2] === "/") && (method === "GET" || method === "HEAD")) {
-          const head = await fetchHead(supabase, user, id, "id, rev, kind, title");
+          const head = await fetchHead(supabase, user, id, `id, rev, kind, title${ICON}`);
           if (!head) return jsonOut(404, { error: `no artifact ${id}` });
           const r = await titled(await runApp((await personOf(user)).app, method, pathAndQuery, h, body), head, url);
           return method === "GET" && r.status === 200 ? withHeadStart(r, id, head.kind, u.searchParams) : r;
