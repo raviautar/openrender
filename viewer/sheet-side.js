@@ -4,6 +4,7 @@
 
 import { tellLeft, askDateOrder, isSheetFile, keepAside } from "./design-files.js";
 import { icon, esc, openMenu, closeMenu, toast, confirmDialog, shownBottom, touchOnly } from "./ui.js";
+import { askName, nameLine, nameNow } from "./version-name.js";
 import { K } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText } from "./sheet-formula.js";
 import { chartData, chartSvg, autoTitle, CHART_LABELS } from "./sheet-chart.js";
@@ -719,14 +720,15 @@ export function createSide(X) {
   }
   function renderHistory() {
     if (!panel || panel.kind !== "history") return;
-    panel.el.innerHTML = `<div class="dp-head"><span class="title">Version history</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div><div class="dp-list"></div>`;
+    panel.el.innerHTML = `<div class="dp-head"><span class="title">Version history</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>${nameNow(panel.versions, X.A.readOnly)}<div class="dp-list"></div>`;
+    panel.el.querySelector(".ver-name-btn")?.addEventListener("click", async () => { if (await askName(X.A.id, panel.versions[0])) renderHistory(); });
     const box = panel.el.querySelector(".dp-list");
     if (!panel.versions.length) box.innerHTML = `<p class="dp-empty">Versions show up here as the sheet is edited.</p>`;
     panel.versions.forEach((v, i) => {
       const it = document.createElement("button");
       it.type = "button";
       it.className = "dp-item ver" + (panel.open === v.id || (!panel.open && v.current) ? " on" : "");
-      it.innerHTML = `<div class="ver-when">${esc(day(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
+      it.innerHTML = `${nameLine(v)}<div class="ver-when">${esc(day(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
         <div class="mc-head"><span class="avatar" style="background:${avatarColor(v.author)}">${face(v.author)}</span><span class="name">${esc((v.authors?.length ? v.authors : v.author ? [v.author] : []).map(shown).map((a) => (a.name || "") + (a.kind === "agent" ? " (agent)" : "")).join(", "))}</span></div>
         ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : v.undoOf ? `<div class="dp-n">${v.undid ? `Undid ${esc(v.undid)}'s change` : `Put back ${esc(v.putBack)}'s change`}</div>` : ""}
         ${v.changes ? `<div class="dp-n ver-what">Changed ${esc(v.changes)}</div>` : ""}`;

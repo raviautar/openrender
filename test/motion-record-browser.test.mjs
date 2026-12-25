@@ -1,10 +1,16 @@
-// Add, Record: a voice talked over the animation, a camera and a screen, by hand, with Chrome's made-up microphone and
-// camera (and a drawing in place of a shared screen). A real Chrome (test/journey-kit.mjs).
+// Add, Record: a voice talked over the animation, a camera and a screen, by hand. The microphone, the camera and the screen
+// are drawn and played by the page itself: asking Chrome for a real one, even its made-up ones, makes macOS ask the person
+// at the computer. A real Chrome (test/journey-kit.mjs).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { journey, skip } from "./journey-kit.mjs";
 
-process.env.OPENRENDER_BROWSER_ARGS = `${process.env.OPENRENDER_BROWSER_ARGS || ""} --use-fake-device-for-media-stream --use-fake-ui-for-media-stream`.trim();
+const DEVICES = `(() => {
+  const tone = () => { const c = new AudioContext(), o = c.createOscillator(), g = c.createGain(), out = c.createMediaStreamDestination(); g.gain.value = 0.4; o.connect(g); g.connect(out); o.start(); return out.stream.getAudioTracks()[0]; };
+  const film = (w, h, a, b) => { const c = Object.assign(document.createElement("canvas"), { width: w, height: h }), g = c.getContext("2d"); let n = 0; const t = setInterval(() => { g.fillStyle = n++ % 2 ? a : b; g.fillRect(0, 0, w, h); g.fillStyle = "#fff"; g.fillRect(100, 100, 100 + (n * 3) % 300, 80); }, 40), v = c.captureStream(30).getVideoTracks()[0], stop = v.stop.bind(v); v.stop = () => { clearInterval(t); stop(); }; return v; };
+  navigator.mediaDevices.getUserMedia = async (o) => new MediaStream([...(o.video ? [film(1280, 720, "#0a3d2c", "#2e6be4")] : []), ...(o.audio ? [tone()] : [])]);
+  navigator.mediaDevices.getDisplayMedia = async () => new MediaStream([film(800, 500, "#7b61ff", "#e4572e")]);
+})()`;
 const row = (label) => `[...document.querySelectorAll(".menu [role^=menuitem]")].find((b) => (b.querySelector(".label")?.firstChild?.textContent || b.textContent).trim() === ${JSON.stringify(label)})`;
 const start = async (J, name, size) => {
   const id = (await J.call("/api/artifacts", { type: "motion", title: name })).id, now = await J.call(`/api/artifacts/${id}/motion`);
@@ -12,6 +18,7 @@ const start = async (J, name, size) => {
   const put = await J.call(`/api/artifacts/${id}/motion`, { motion, base: now.hash }, "PUT");
   assert.ok(!put.error, JSON.stringify(put).slice(0, 300));
   await J.open(`/a/${id}`, 1500);
+  await J.run(DEVICES);
   return id;
 };
 const pick = async (J, label) => { await J.click(`document.querySelector(".mo-add")`, "Add"); await J.click(row("Record"), "Record"); await J.click(row(label), label); await J.until(`document.querySelector(".mo-rec")`, "the strip"); };
@@ -62,8 +69,6 @@ test("a camera in the corner over every scene, and a screen as a scene of its ow
     assert.deepEqual([m.over.length, m.over[0].type, m.over[0].fit, m.over[0].from], [1, "video", "cover", undefined]);
     const seen = await film(J, id, m.over[0].src, 1);
     assert.ok(Math.abs(seen.at - 1) < 0.1 && seen.colours > 1 && seen.w > 0, JSON.stringify(seen));
-    // the made-up screen: a board that changes colour, 800 by 500
-    await J.run(`navigator.mediaDevices.getDisplayMedia = async () => { const c = Object.assign(document.createElement("canvas"), { width: 800, height: 500 }), g = c.getContext("2d"); let n = 0; const t = setInterval(() => { g.fillStyle = n++ % 2 ? "#0a3d2c" : "#2e6be4"; g.fillRect(0, 0, 800, 500); g.fillStyle = "#fff"; g.fillRect(100, 100, 200 + n, 80); }, 60); const s = c.captureStream(30); s.getVideoTracks()[0].addEventListener("ended", () => clearInterval(t)); return s; }`);
     await pick(J, "Your screen…");
     await roll(J, 2500);
     m = await file(J, id);

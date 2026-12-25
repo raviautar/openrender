@@ -40,6 +40,7 @@ import { shown } from "./threads.js";
 import { compareBooks, compareValues, tabChanged, marksFor, cellText } from "./sheet-compare.js";
 import { takeOps } from "./sheet-back.js";
 import { compareSelect, changesButton, setChanges, wireChanges, legend } from "./versions.js";
+import { askName, nameButton, verLabel as called } from "./version-name.js";
 
 const enc = encodeURIComponent;
 const $ = (s, el = document) => el.querySelector(s);
@@ -2510,9 +2511,16 @@ export async function startSheet(A, ctx) {
     bar.hidden = false;
     const when = new Date(v.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
     const who = shown(v.author)?.name || "someone";
-    bar.innerHTML = `<span class="sx-vwhat" title="The version of ${esc(when)} by ${esc(who)}">${esc(when)} · ${esc(who)}</span><span class="grow"></span>${changesButton()}${list.length > 1 ? compareSelect(list, v, "", verLabel) : ""}<button type="button" class="btn sx-putback" title="The selected cells as they are in this version, in today's sheet; the rest stays as it is now">Put these cells back</button><button type="button" class="btn sx-back">Back to current</button><button type="button" class="btn primary sx-restore" title="Restore this version">Restore</button>`;
+    bar.innerHTML = `<span class="sx-vwhat" title="The version of ${esc(when)} by ${esc(who)}">${esc(called(v, () => when))} · ${esc(who)}</span><span class="grow"></span>${changesButton()}${list.length > 1 ? compareSelect(list, v, "", verLabel) : ""}${nameButton(v, A.readOnly)}<button type="button" class="btn sx-putback" title="The selected cells as they are in this version, in today's sheet; the rest stays as it is now">Put these cells back</button><button type="button" class="btn sx-back">Back to current</button><button type="button" class="btn primary sx-restore" title="Restore this version">Restore</button>`;
     bar.querySelector(".vb-cmp select")?.addEventListener("change", (e) => compareWith(e.target.value));
     wireChanges(bar);
+    bar.querySelector(".ver-name-it")?.addEventListener("click", async (e) => {
+      const b = e.currentTarget;
+      if (!await askName(A.id, v)) return;
+      b.textContent = v.name ? "Rename" : "Name";
+      bar.querySelector(".sx-vwhat").textContent = `${called(v, () => when)} · ${who}`;
+      side.loadHistory();
+    });
     bar.querySelector(".sx-back").addEventListener("click", () => closeVersion());
     bar.querySelector(".sx-putback").addEventListener("click", () => putBack());
     bar.querySelector(".sx-restore").addEventListener("click", async () => {
@@ -2524,7 +2532,7 @@ export async function startSheet(A, ctx) {
     side.changed({ cells: new Map(), sheets: new Set(), structure: new Set([G.sid]), book: true });
     compareWith("");
   }
-  const verLabel = (x) => (x.current ? "Now" : new Date(x.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }));
+  const verLabel = (x) => (x.current ? "Now" : called(x, (at) => new Date(at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })));
   // The version shown marked against the one before it (against ""), now, or another: changed cells, rows and columns
   // put in or taken out (sheet-compare.js), said in the bar; a cell's old and new words on hover.
   async function compareWith(against) {
@@ -2794,6 +2802,7 @@ export async function startSheet(A, ctx) {
     selectedWords,
     // an Excel file of it came back, or one was taken or left (lib/http.mjs)
     onBack: (evt) => loadBacks(evt),
+    onVersions: () => side.loadHistory(),
     refresh: () => refetch(true),
     // The hosted site comes by every few seconds (viewer/artifact.js). Once the render's time moved: the cells changed
     // since (the whole tabs when that can't be told), and what came back beside it (an Excel file brought in on Your

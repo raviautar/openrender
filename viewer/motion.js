@@ -287,7 +287,9 @@ export async function startMotion(A, ctx = {}) {
     }
   }
   function saying() { if (!S.built) return; const s = sync.state.state, el = $(".mo-state", bar); if (el) el.textContent = s === "waiting" ? "Not saved yet" : s === "saving" ? "Saving…" : ""; }
-  const edit = (ops, o) => { if (ro() || !ops?.length) return false; return sync.edit(ops, o); };
+  // what a recording said goes with the next change: its Undo is for that one alone
+  let recordSaid = null;
+  const edit = (ops, o) => { if (ro() || !ops?.length) return false; recordSaid?.remove(); recordSaid = null; return sync.edit(ops, o); };
   function undo() { S.text?.done(false); if (sync.undo()) KB?.speaker.note("Undid a change"); buttons(); }
   function redo() { if (sync.redo()) KB?.speaker.note("Redid a change"); buttons(); }
 
@@ -641,7 +643,7 @@ export async function startMotion(A, ctx = {}) {
     const more = kind !== "screen" && longer > 0.3 && L.total + longer <= 300 ? { label: "Make the last scene longer", onClick: () => edit([{ op: "scene.set", scene: last.id, set: { length: snapFrame(last.length + longer, m().fps) } }]) }
       : under.length ? { label: "Other sound softer under it", onClick: () => edit(under.map((id) => ({ op: "sound.set", sound: id, set: { duck: { under: sel.id, to: 0.25 } } }))) } : { label: "Undo", onClick: undo };
     const how = longer > 0.3 ? `, ${Math.max(1, Math.round(longer))} s longer than ${kind === "screen" ? "there was room for" : "the animation"}` : kind === "screen" ? "" : `, from ${clock(at)}`;
-    toast(`${what}${how}`, { ms: 9000, action: more });
+    recordSaid = toast(`${what}${how}`, { ms: 9000, action: more });
   }
   function pickCaptions() {
     pick(".srt,.vtt,text/vtt,application/x-subrip", async (f) => {
