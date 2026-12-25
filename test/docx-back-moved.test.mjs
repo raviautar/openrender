@@ -145,6 +145,22 @@ test("the same with paragraphs of more than 200 and more than 300 characters", a
   }
 });
 
+test("two paragraphs of more than 200 characters, both moved, one to where the other stood: neither is out of the text while its new place waits", async () => {
+  const PAIRS = {
+    shops: ["The shop in Leiden opened in 2019 and has four people. Most customers come for paint and drills, and on Saturdays the queue runs out of the door. Rent is 2.400 euro a month and goes up in May. We want a second till there before the summer.", "The shop in Gouda opened in 2022 and has two people. Most customers come for garden tools and seeds, and on Mondays it is closed. Rent is 1.250 euro a month and stays the same until 2028. We want a bigger window there before the winter."],
+    people: ["Femke runs the shop in Leiden and orders the paint. She is there from Tuesday to Saturday, and on Mondays she does the books at home. Ask her about colours, about the supplier in Delft and about the alarm, because she has the only spare key of the back door.", "Joris drives the van and brings the orders round. He is there on Monday and Thursday, and on Fridays he helps in Gouda with the timber. Ask him about the route, about parking in the centre and about the lift, because he knows the man who comes to mend it."],
+    unlike: ["Paint sells best in spring. People do up a room, change their mind about the colour and come back for a second tin, so we keep the mixing machine free on Saturdays and put the brushes next to the till, where everybody sees them while they wait for their turn.", "Our van broke down twice in November. The garage wants 1.900 euro for a new gearbox, which is more than it is worth, and leasing one costs 340 a month with insurance. I'd rather lease until we know whether the second shop stays open after the summer."],
+  };
+  for (const [name, [a, b]] of Object.entries(PAIRS)) {
+    const lines = ["Intro.", "Paint and drills.", "We hire three people.", a, "Rent goes up in May.", "Open from nine.", b, "Ask Noor.", "End."], hers = ["Intro.", "Paint and drills.", b, "We hire three people.", "Rent goes up in May.", "Open from nine.", a, "Ask Noor.", "End."];
+    for (const tracked of [false, true]) for (const his of [lines, [...lines.filter((v) => v !== b), b], lines.with(5, "Open from ten.")]) {
+      const { now } = await session(lines, hers, { tracked, his });
+      for (const t of [a, b]) assert.equal(now.filter((v) => v === t).length, 1, `${name}, tracked ${tracked}: ${t.slice(0, 20)} once in ${JSON.stringify(now.map((v) => v.slice(0, 20)))}`);
+      assert.equal(now.length, his.length, `${name}, tracked ${tracked}: no line more or less`);
+    }
+  }
+});
+
 test("two lines that differ in a figure change places: both figures stay, or it waits", async () => {
   const lines = ["Intro.", "The shop in Delft costs 900 a month.", "The shop in Gouda costs 1.250 a month.", "Paint.", "The shop in Gouda costs 1.250 a month.", "The shop in Gouda costs 500 a month."], hers = [lines[0], lines[1], lines[5], lines[3], lines[4], lines[2]];
   for (const tracked of [false, true]) {
