@@ -100,6 +100,8 @@
 
 ### Sheets
 
+- A tab for each month: a copy of January's tab adds up its own cells. Its pivot table and its named ranges went on reading January, without a word. A list you empty and fill with more rows than it had is counted to its last row, and a line says which totals, with an Undo; the rows past the old end were left out.
+- A file dropped on a sheet, or next month's rows, goes to the list on the tab you have open first, also when you emptied it: each column under its own name, told by the same list on another tab. It was offered to the first tab's list.
 - The PDF and the printout of a tab have its charts, where they stand on the grid, and no page ends in the middle of one. They were left out, and only "See what" said so.
 - The PDF and the CSV of a tab with a pivot table, or a list a formula fills, have all of it. They stopped at the last cell somebody had typed beside it, so the last rows and the figures could be missing.
 - A new row in a list with tick boxes or dropdowns has them too, put in between two others or typed under the last one, and it takes the look the rows above and under it share. Rows with nothing but empty tick boxes no longer count as rows of the list on a dashboard.

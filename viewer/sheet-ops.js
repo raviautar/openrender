@@ -1444,7 +1444,7 @@ function renameEverywhere(model, R, from, to, as = (f) => f) {
 function nameless(f, names, from) {
   let out = "", last = 0;
   for (const t of tokenize(f)) {
-    const ref = t.type === "name" && names[t.name.toLowerCase()], own = ref && dropName(ref, from) !== ref;
+    const ref = t.type === "name" && names.get(t.name.toLowerCase()), own = ref && dropName(ref, from) !== ref;
     if (!own || /^=\s*LAMBDA\(/i.test(ref) || (/\b(LET|LAMBDA)\(/i.test(f) && new RegExp(`[(,]\\s*${t.name.replace(/[.\\?]/g, "\\$&")}\\s*,`, "i").test(f))) continue;
     out += f.slice(last, t.start) + (ref.startsWith("=") ? `(${ref.slice(1)})` : ref.slice(ref.lastIndexOf("!") + 1));
     last = t.end;
@@ -2371,7 +2371,7 @@ const OPS = {
     for (const t of [...(data.tables || []), ...(data.sources || [])]) t.id = own(t.id);
     const made = OPS["sheet.add"](model, { name: op.name || `${s.name} copy`, at, data, id, print: s.print, color: s.color, bare: s.bare }, R);
     // the copy counts and draws its own cells, a pivot table and a named range too, and not still the ones it was copied from
-    const names = Object.fromEntries(Object.entries(model.book.names).map(([n, ref]) => [n.toLowerCase(), ref]));
+    const names = new Map(Object.entries(model.book.names).map(([n, ref]) => [n.toLowerCase(), ref]));
     renameEverywhere({ book: { sheets: [made] }, sheets: model.sheets }, R, s.name, made.name, (f) => nameless(f, names, s.name));
     R.moved({ sheet: id, of: s.id });
     return made;

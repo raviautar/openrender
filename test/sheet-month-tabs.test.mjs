@@ -14,7 +14,7 @@ function january(n = 9, table = true) {
     { op: "cells.set", sheet: "s1", at: "A1", values: [["Day", "Kind", "Amount"], ...list(n)] },
     ...(table ? [{ op: "table.add", sheet: "s1", range: `A1:C${end}`, name: "Spending" }] : []),
     { op: "name.set", name: "Spent", ref: `January!C2:C${end}` }, { op: "name.set", name: "Twice", ref: `=SUM(January!C2:C${end})*2` }, { op: "name.set", name: "Elsewhere", ref: "Overview!A1:A2" },
-    { op: "cells.set", sheet: "s1", at: "E1", values: [[`=SUM(C2:C${end})`], [`=SUM(January!C2:C${end})`], ["=SUM(Spent)"], ["=Twice"], ["=SUM(Elsewhere)"], [`=LET(Spent,3,Spent*2)`], ['=INDIRECT("January!C2")']] },
+    { op: "cells.set", sheet: "s1", at: "E1", values: [[`=SUM(C2:C${end})`], [`=SUM(January!C2:C${end})`], ["=SUM(Spent)"], ["=Twice"], ["=SUM(Elsewhere)"], [`=LET(Spent,3,Spent*2)`], ['=INDIRECT("January!C2")'], ["=constructor"]] },
     { op: "pivot.add", from: `January!A1:C${end}`, rows: ["Kind"], values: [{ field: "Amount", agg: "sum" }], at: "January!G1" },
     { op: "chart.add", sheet: "s1", type: "column", range: "January!G1:H4", at: "J1" },
     { op: "cf.add", sheet: "s1", range: `C2:C${end}`, rule: { kind: "formula", value: "=C2>January!$E$1/3", fill: "#fde2e2" } },
@@ -32,6 +32,7 @@ test("a copied tab counts its own cells: its pivot table, a named range, a rule 
   assert.equal(F.cells.E4.f, "=(SUM(February!C2:C10)*2)");
   assert.equal(F.cells.E5.f, "=SUM(Elsewhere)", "a name for cells of another tab stays");
   assert.equal(F.cells.E6.f, "=LET(Spent,3,Spent*2)", "a word a LET gives a value to is no name of the workbook");
+  assert.equal(F.cells.E8.f, "=constructor", "a word that is no name stays");
   assert.equal(F.cf[0].rule.value, "=C2>February!$E$1/3");
   assert.doesNotMatch(F.charts[0].range, /January/);
   assert.deepEqual(m.sheets.s1, before.sheets.s1, "January is as it was"); assert.deepEqual(m.sheets.s5, before.sheets.s5); assert.deepEqual(m.book.names, before.book.names);
