@@ -529,6 +529,7 @@ export async function startDoc(A, ctx) {
       // This doc's own Word file, come back: its tracked changes are suggestions here, its new comments comments.
       if (r.back) {
         busy.remove();
+        refresh().catch(() => {});      // (read now: the hosted site has no word of its own for it)
         const what = [r.suggestions ? `${r.suggestions} ${r.untracked ? "" : "tracked "}change${r.suggestions === 1 ? "" : "s"} as suggestions${r.by?.length ? ` by ${r.by.join(", ")}` : ""}${r.untracked ? ` (${r.untracked} made without tracking)` : ""}` : "", r.unsure ? `${r.unsure} to look at first: ${r.unsure === 1 ? "its" : "their"} words changed here since` : "", r.comments ? `${r.comments} new comment${r.comments === 1 ? "" : "s"}` : "", r.replies ? `${r.replies} repl${r.replies === 1 ? "y" : "ies"} under your comments` : "", r.resolved ? `${r.resolved} comment${r.resolved === 1 ? "" : "s"} marked resolved there` : ""].filter(Boolean).join(", ");
         toast(r.already ? `${file.name} came back onto this doc before: what it has waits here already.` : what ? `${file.name} came back onto this doc: ${what}. Accept or reject them here.${r.notes?.length ? ` ${r.notes.join(" ")}` : ""}` : `${file.name} came back onto this doc. ${(r.notes || []).join(" ")}`, { ms: 9000 });
         return;
