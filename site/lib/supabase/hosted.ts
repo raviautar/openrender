@@ -161,7 +161,7 @@ export async function serve(request: Request): Promise<Response> {
     const body = method === "GET" || method === "HEAD" ? null : Buffer.from(await request.arrayBuffer());
     const headers: Record<string, string> = {};
     request.headers.forEach((v, k) => { headers[k] = v; });
-    const r = await theHost().handle({ method, url: request.url, headers, body }, ctx);
+    const r = await theHost().handle({ method, url: request.url, headers, body, signal: request.signal }, ctx);
     // Board pictures queued by this request are taken after the response and kept for every instance.
     if (ctx.user && /\/(thumbs|export)(\/|$)|^\/api\/artifacts\/?$/.test(url.pathname)) after(() => theHost().settle(ctx.supabase, ctx.user));
     if (!isApi && !isViewer) {

@@ -5,14 +5,14 @@ import { CardMenu, type MenuItem } from "./card-menu";
 import { CardPreview, type Card } from "./card-preview";
 import { TRASH_DAYS } from "@/lib/trash-days.mjs";
 import {
-  CHANGED, FRESH, SORTS, VIEWS, asksYou, byAgent, dayFirst, dayWord, filterRenders, filtersOn, headingsOf, hitLabel, inWords, kindLabel, kindsOf, readChoice, segments, sortRenders, titled, toggleType, typesOn,
+  CHANGED, FRESH, SORTS, VIEWS, asksYou, byAgent, makersOf, dayFirst, dayWord, filterRenders, filtersOn, headingsOf, hitLabel, inWords, kindLabel, kindsOf, readChoice, segments, sortRenders, titled, toggleType, typesOn,
   type Changed, type Choice, type Sort, type View,
 } from "./filter.mjs";
 import type { HostFound, HostSearch } from "@/lib/supabase/host.mjs";
 import { usePicks, PickBox, PickBar, SureButton } from "./pick-bar";
 import { eachOf, many, postFor, said } from "./picks.mjs";
 import { AFTER_CHANGE, freshList, keepPlaces, lookIn, newsOf, STILL_BELOW, type Held } from "./fresh.mjs";
-import { searchOn } from "./search-on.mjs";
+import { INSIDE_AFTER, lettersToGo, looksInside, searchOn } from "./search-on.mjs";
 import { DropToImport, ImportFile } from "../import-file";
 import { NewRender } from "../new-render";
 import { MadeLine } from "./made-line";
@@ -132,7 +132,9 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   // When the list on screen was last the server's, for the line said offline.
   const [asOf, setAsOf] = useState(now);
   const [offline, setOffline] = useState(false);
-  const setItems: typeof setItemsNow = (v) => { changed.current = { n: changed.current.n + 1, at: Date.now() }; setItemsNow(v); };
+  // His own change (a rename, a pin, a delete): what waits behind Show was read before it and would bring the old back, so
+  // it goes; the next look reads it again with his change in it.
+  const setItems: typeof setItemsNow = (v) => { changed.current = { n: changed.current.n + 1, at: Date.now() }; if (pendingNow.current) setPending(null); setItemsNow(v); };
   const [local, setLocal] = useState(false);   // in the browser now, so local times can show
   useEffect(() => setLocal(true), []);
   const [q, setQ] = useState("");
@@ -162,7 +164,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     setClock(Date.now());
     try { localStorage.setItem(CHOICE_KEY, JSON.stringify(next)); } catch {}
   };
-  const clearFilters = () => pick({ types: [], pinned: false, agent: false, asks: false, changed: "any" });
+  const clearFilters = () => pick({ types: [], pinned: false, agent: false, asks: false, maker: null, changed: "any" });
 
   // On a phone everything but the search waits behind one button.
   const [opts, setOpts] = useState(false);
@@ -187,7 +189,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     if (u.href !== location.href) history.replaceState(history.state, "", u.pathname + u.search + u.hash);
   }, [term]);
   useEffect(() => {
-    if (term.length < 2) return;
+    if (!looksInside(term)) return;
     const ctl = new AbortController();
     // tz: this browser's clock, so "yesterday" and "tuesday" are its days, not the server's.
     const get = () => fetch(`/api/search?limit=200&tz=${new Date().getTimezoneOffset()}&q=${encodeURIComponent(term)}`, { signal: ctl.signal })
@@ -196,13 +198,13 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
       // Past the newest renders: asked again while it gets further (search-on.mjs).
       searchOn(get, (j) => setAnswer({ q: term, hits: new Map(j.results.map((r) => [r.id, r])), total: j.total, unread: j.unread || 0, stuck: !!j.stuck, failed: false, day: j.day || "", inDay: j.results.some((r) => r.day), named: j.named || 0, near: !!j.results[0]?.near }), () => ctl.signal.aborted)
         .catch((e) => { if (e?.name !== "AbortError" && !ctl.signal.aborted) setAnswer({ ...NOTHING_FOUND, q: term, failed: true }); });
-    }, 350);
+    }, INSIDE_AFTER);
     return () => { clearTimeout(t); ctl.abort(); };
   }, [term]);
   // While a word is being finished, the answer for its beginning stays (what holds "roadmap" holds "road"), so the list
   // doesn't empty and fill again with every letter. Under other words an old answer never shows.
-  const answered = term.length > 1 && answer.q === term;
-  const found = term.length > 1 && answer.q && term.startsWith(answer.q) ? answer : NOTHING_FOUND;
+  const answered = looksInside(term) && answer.q === term;
+  const found = looksInside(term) && answer.q && term.startsWith(answer.q) ? answer : NOTHING_FOUND;
 
   const [renaming, setRenamingState] = useState<string | null>(null);
   const renamingNow = useRef<string | null>(null);   // Enter and the blur that follows it save once
@@ -253,6 +255,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   }, []);
 
   const kinds = useMemo(() => kindsOf(items), [items]);
+  const makers = useMemo(() => makersOf(items), [items]);
   // Where an agent asks him something, the newest first.
   const waiting = useMemo(() => items.filter(asksYou).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)), [items]);
   const shown = useMemo(() => { const list = sortRenders(filterRenders(items, { choice, q: term, inside: found.hits, now: clock }), choice.sort); return found.day ? dayFirst(list, found.hits) : list; }, [items, choice, term, found, clock]);
@@ -329,7 +332,8 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   }
 
   // Several pinned, or unpinned, at once: all unpinned ones picked get pinned, else all are unpinned. One Undo.
-  async function pinMany(pinned: boolean, list = items.filter((r) => picks.has(r.id))) {
+  // Only those whose pin changes: one pinned already stays pinned after an Undo.
+  async function pinMany(pinned: boolean, list = items.filter((r) => picks.has(r.id) && !!r.pinned !== pinned)) {
     if (!list.length || busy) return;
     setBusy(true);
     const ids = new Set(list.map((x) => x.id));
@@ -521,6 +525,11 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
             {items.some(byAgent) && <button type="button" className="app-chip" aria-pressed={!!choice.agent} onClick={() => pick({ agent: !choice.agent })}>By an agent</button>}
             {items.some(asksYou) && <button type="button" className="app-chip" aria-pressed={!!choice.asks} onClick={() => pick({ asks: !choice.asks })}>Asks you</button>}
           </div>
+          {/* Who made it, as it was made: a later edit by him or another agent doesn't change it. */}
+          {makers.length > 0 && <div className="app-filter" role="group" aria-label="Made by">
+            <span className="app-filter-label">Made by</span>
+            {makers.map((m) => <button key={m || "me"} type="button" className="app-chip" aria-pressed={choice.maker === m} onClick={() => pick({ maker: choice.maker === m ? null : m })}>{m || "Me"}</button>)}
+          </div>}
           <label className="app-sort">
             <span>Changed</span>
             <select value={choice.changed} onChange={(e) => pick({ changed: e.target.value as Changed })}>
@@ -561,7 +570,8 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
       })()}
       {/* A day asked for ("tuesday", "last week"): which day it is taken to be, above what was made, changed or opened then. */}
       {answered && found.day && shown.length > 0 && (() => {
-        const on = /^(today|yesterday|last week|this week)$/.test(found.day) ? found.day : `on ${found.day}`;
+        // "on Tuesday, Dec 22", "in November", and the rest as said ("last week", "3 weeks ago", "last month")
+        const on = /^(today|yesterday|(last|this) (week|month)|\d+ weeks ago)$/.test(found.day) ? found.day : /^[A-Z][a-z]+( \d{4})?$/.test(found.day) ? `in ${found.day}` : `on ${found.day}`;
         return <p className="app-trash-foot app-found-day">{`${found.named ? `Named “${term}” first, then ${found.inDay ? "" : "those words in what was "}made` : found.inDay ? "Made" : "With those words, in what was made"}, changed or opened ${on}:`}</p>;
       })()}
       {/* Nothing had the words as typed: what came are names close to them, and that is said above them. */}
@@ -580,9 +590,9 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
           <img className="app-empty-art" src={items.length ? "/art/empty/empty-search.svg" : "/art/empty/empty-renders.svg"} alt="" width={160} height={107} />
           <p className="app-empty-title">{!items.length ? "Nothing here yet" : term ? `Nothing matches “${term}”` : "Nothing here matches the filter"}</p>
           <p className="app-empty-help">{!items.length ? "Make something new above, or connect your agent and ask it."
-            : term.length > 1 && !answered ? "No name matches. Looking inside your renders…"
+            : looksInside(term) && !answered ? "No name matches. Looking inside your renders…"
             : on ? `The filter shows only ${inWords(choice, kinds)}.`
-            : term.length < 2 ? "Type one more letter and search looks inside your renders too."
+            : !looksInside(term) ? `Type ${lettersToGo(term) > 1 ? "two more letters" : "one more letter"} and search looks inside your renders too.`
             : found.failed ? "No name matches, and we couldn't look inside your renders just now. Try again in a moment."
             : "Try another word, or clear the search."}</p>
           {items.length > 0 && <button type="button" className="app-chip" onClick={on ? clearFilters : () => setQ("")}>{on ? "Clear filters" : "Clear search"}</button>}
@@ -593,6 +603,8 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
             const prev = CardPreview({ type: r.type, card: r.card ?? null });
             const hit = found.hits.get(r.id);
             const opened = choice.sort === "opened" && r.openedAt;
+            // Oldest first and Newest made go by when it was made: the card says that date, not another one out of order.
+            const madeAt = (choice.sort === "oldest" || choice.sort === "made") && r.createdAt;
             return (
             <Fragment key={r.id}>
             {heads[i] && <li className="app-day" role="presentation"><h2>{heads[i]}</h2></li>}
@@ -604,10 +616,11 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
                 e.preventDefault();
                 picks.click(r.id, e.shiftKey);
               }}>
-                {/* The render's own picture (as the laptop's home draws it), else its kind's. */}
+                {/* The render's own picture (as the laptop's home draws it), else its kind's: a design's boards, a doc's
+                    page, or the kind's mark drawn big on a sheet (previews.css). */}
                 {prev
                   ? <span className="app-thumb app-thumb-real" data-kind={r.type} aria-hidden="true">{prev}</span>
-                  : <span className="app-thumb" data-kind={r.type} aria-hidden="true"><i /><i /><i /></span>}
+                  : <span className="app-thumb" data-kind={r.type} aria-hidden="true">{r.type === "design" || r.type === "doc" ? <><i /><i /><i /></> : <span className="app-thumb-mark">{ICON[r.type] || ICON.doc}</span>}</span>}
                 <span className="app-ico" data-kind={r.type} aria-hidden="true">{r.card?.icon ? <span className="app-own">{r.card.icon}</span> : ICON[r.type] || ICON.doc}</span>
                 <span className="app-kind">{r.pinned && <svg className="app-pin" viewBox="0 0 16 16" role="img" aria-label="Pinned"><title>Pinned</title><path d={PIN} /></svg>}{kindLabel(r.type)}</span>
                 <span className="app-name">
@@ -625,7 +638,9 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
                   {!hit?.hits.length && r.summary && r.summary.trim().toLowerCase() !== (r.title || "").trim().toLowerCase()   // a doc's first line is often its title
                     ? <span className="app-summary" title={r.summary}>{r.summary}</span> : null}
                 </span>
-                {opened
+                {madeAt
+                  ? <time className="app-when" dateTime={madeAt} title={local ? `Made ${stamp(madeAt, true)}` : undefined}>{asksYou(r) ? <><span className="app-asks">Asks you</span> · </> : null}Made {when(madeAt, now, local)}</time>
+                  : opened
                   ? <time className="app-when" dateTime={opened} title={local ? `Opened ${stamp(opened, true)}` : undefined}>{asksYou(r) ? <><span className="app-asks">Asks you</span> · </> : null}Opened {when(opened, clock, local)}</time>
                   : <time className="app-when" dateTime={r.updatedAt} title={local ? `${byAgent(r) ? `Changed by ${r.card!.by!.name}` : "Edited"} ${stamp(r.updatedAt, true)}` : undefined}>{asksYou(r) ? <><span className="app-asks">Asks you</span> · </> : byAgent(r) ? <><span className="app-by">{r.card!.by!.name}</span> · </> : null}{when(r.updatedAt, now, local)}</time>}
               </a>

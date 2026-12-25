@@ -7,6 +7,15 @@
 
 export const MORE_ROUNDS = 30;
 
+// Looking inside renders reads every one that may hold the words, so the page asks only once a word says something:
+// from 3 letters (2 in Chinese, Japanese or Korean, where two characters are often a word), and a moment after typing
+// stops. Names are filtered at once all the same, on the page.
+export const INSIDE_LETTERS = 3;
+export const INSIDE_AFTER = 500;      // ms
+const SYLLABLES = /[\p{Script=Han}\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+export const lettersToGo = (term) => Math.max(0, (SYLLABLES.test(term) ? 2 : INSIDE_LETTERS) - [...term].length);
+export const looksInside = (term) => lettersToGo(term) === 0;
+
 // get(): the next answer (throws when it fails). show(answer): each answer, the last one with stuck: true when some
 // stay unread. gone(): true once other words were typed. Resolves when it is done.
 export async function searchOn(get, show, gone = () => false) {

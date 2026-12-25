@@ -228,7 +228,8 @@ function renderResults() {
   if (asking && list.length && S.found?.day) {
     const day = document.createElement("p");
     day.className = "found-rest found-near found-day";
-    const on = /^(today|yesterday|last week|this week)$/.test(S.found.day) ? S.found.day : `on ${S.found.day}`;
+    // "on Tuesday, Dec 22", "in November", and the rest as said ("last week", "3 weeks ago", "last month")
+    const on = /^(today|yesterday|(last|this) (week|month)|\d+ weeks ago)$/.test(S.found.day) ? S.found.day : /^[A-Z][a-z]+( \d{4})?$/.test(S.found.day) ? `in ${S.found.day}` : `on ${S.found.day}`;
     const all = S.found.results?.some((r) => r.day), so = S.found.named;   // named: called what was typed ("Friday menu"), first
     day.textContent = `${so ? `Named “${S.query.trim()}” first, then ${all ? "" : "those words in what was "}made` : all ? "Made" : "With those words, in what was made"}, changed or opened ${on}:`;
     box.prepend(day);
@@ -382,9 +383,11 @@ function trashRow(a) {
   el.className = "row trash-row";
   el.setAttribute("role", "listitem");
   el.dataset.id = a.trashId;
+  // The name and "Slides · Deleted Wednesday" side by side, or one under the other on a narrow screen (home.css), so the
+  // name isn't cut to a few letters there.
   el.innerHTML = `${pickBox(a)}<div class="row-link">${markOf(a, 22, 14)}
-      <span class="row-title">${esc(a.title)}</span>
-      <span class="row-meta"><span>${esc(TYPES[a.type]?.one || a.type)} · Deleted ${esc(relTime(a.deletedAt))}</span></span></div>
+      <span class="row-name"><span class="row-title">${esc(a.title)}</span>
+      <span class="row-meta"><span>${esc(TYPES[a.type]?.one || a.type)} · Deleted ${esc(relTime(a.deletedAt))}</span></span></span></div>
     <button type="button" class="btn small restore" aria-label="Restore ${esc(a.title)}">${icon("undo", 14)}<span>Restore</span></button>
     <button type="button" class="icon-btn more" aria-label="More for ${esc(a.title)}" aria-haspopup="menu" aria-expanded="false">${icon("more", 16)}</button>`;
   el.querySelector(".restore").addEventListener("click", () => restore(a));
