@@ -1,6 +1,7 @@
 // A whiteboard opened on a phone (viewer/whiteboard.js fit, open): 390 wide by touch, it opens with everything in view,
 // nothing cut off at the right; only a board too big to read anything of whole (under 25%) opens on its first section
-// (the top row, leftmost), that section whole. Needs Chrome (skipped without it), OPENRENDER_TEST_BROWSER=0 skips it too.
+// (the top row, leftmost), that section whole. With the arrow tool in hand no bar lies over
+// the notes. Needs Chrome (skipped without it), OPENRENDER_TEST_BROWSER=0 skips it too.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -43,6 +44,28 @@ test("a whiteboard on a phone opens whole; one too big to read whole opens on it
     assert.ok(onScreen(v, 0, 40, 1200, 900), `Winter whole: ${JSON.stringify(v)}`);
     assert.ok(!onScreen(v, 1400, 0, 1200, 900), "not Spring too");
     assert.ok(v.z > 0.25, `readable: ${v.z}`);
+
+    // the arrow tool in hand: the bar of the note picked before is out of the way, so an arrow starts on the note under it
+    const two = await call("/api/artifacts", { type: "whiteboard", title: "Steps" });
+    await call(`/api/artifacts/${two.id}/board/ops`, { ops: [sticky("up", 0, 0, "Weed the path"), sticky("low", 120, 190, "Plant the beans")] });
+    await open(two.id);
+    const at = (words, x = 0.5, y = 0.5) => run(`(() => { const r = [...document.querySelectorAll(".wb-sticky")].find((n) => n.textContent.includes("${words}")).getBoundingClientRect(); return [r.left + r.width * ${x}, r.top + r.height * ${y}]; })()`);
+    const touch = (type, pts) => b.send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y]) => ({ x, y })) }, S);
+    const tap = async (p) => { await touch("touchStart", [p]); await wait(50); await touch("touchEnd", []); await wait(400); };
+    const press = async (sel) => { const p = await run(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`); await tap(p); };
+    await tap(await at("Plant"));
+    const bar = `(() => { const r = document.querySelector("#float-bar")?.getBoundingClientRect(); return r?.width ? [r.left, r.top, r.right, r.bottom] : null; })()`, over = await run(bar);
+    assert.ok(over, "the note's bar");
+    if (!await run(`!!document.querySelector('.toolbar [data-tool="connector"]')?.offsetWidth`)) await press('.toolbar [aria-label="Add"]');
+    await press('.toolbar [data-tool="connector"]');
+    assert.equal(await run(bar), null, "no bar while an arrow is about to be drawn");
+    const from = await at("Weed", 0.5, 0.8), to = await at("Plant");
+    await touch("touchStart", [from]);
+    for (let i = 1; i <= 8; i++) { await touch("touchMove", [[from[0] + ((to[0] - from[0]) * i) / 8, from[1] + ((to[1] - from[1]) * i) / 8]]); await wait(20); }
+    await touch("touchEnd", []);
+    let arrow;
+    for (let i = 0; i < 60 && !arrow; i++) { await wait(50); const j = await (await fetch(`${s.url}/api/artifacts/${two.id}/board`)).json(); arrow = Object.values((j.board || j).items).find((x) => x.kind === "connector"); }
+    assert.deepEqual([arrow?.from?.item, arrow?.to?.item], ["up", "low"], "an arrow from the one to the other");
   } finally {
     b.close();
     await s.stop();

@@ -159,8 +159,8 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
 #world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
 #labels { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; transform-origin: 0 0; will-change: transform; }
 /* A tool is picked: what is drawn or typed next can go where the bar of what was picked before lies, or its handles. */
-#stage:not(.wb)[data-tool]:not([data-tool=""], [data-tool="select"], [data-tool="hand"]) :is(#el-bar, #float-bar) { display: none; }
-#stage:not(.wb)[data-tool]:not([data-tool=""], [data-tool="select"], [data-tool="hand"]) :is(.in-handle, .handle) { pointer-events: none; }
+#stage[data-tool]:not([data-tool=""], [data-tool="select"], [data-tool="hand"]) :is(#el-bar, #float-bar) { display: none; }
+#stage[data-tool]:not([data-tool=""], [data-tool="select"], [data-tool="hand"]) :is(.in-handle, .handle) { pointer-events: none; }
 #stage[data-tool="text"] { cursor: text; }
 #stage[data-tool="artboard"], #stage[data-tool="sticky"], #stage[data-tool="pen"], #stage[data-tool="rect"],
 #stage[data-tool="oval"], #stage[data-tool="line"], #stage[data-tool="arrow"] { cursor: crosshair; }

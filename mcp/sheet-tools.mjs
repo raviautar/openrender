@@ -106,7 +106,7 @@ export function readSource(file, Err = Error) {
 }
 
 const CUT = 40;
-const oneLine = (s) => String(s ?? "").replace(/\s*\n\s*/g, " ⏎ ");
+const oneLine = (s) => String(s ?? "").replace(/\s+/g, (x) => (x.includes("\n") ? " ⏎ " : x));
 // A table of shown values with column letters and row numbers. full: whole texts, else cut to a readable width.
 export function sheetTable(v, { full = false } = {}) {
   if (!v.rows.length) return "(empty)";

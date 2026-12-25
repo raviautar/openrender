@@ -26,6 +26,7 @@
 ### Whiteboards
 
 - A picture you add puts the pen away, so dragging it moves it. The pen drew a line across it.
+- With the arrow or another tool in hand, the bar of what you picked before is out of the way. On a phone it lay over the next note, and no arrow could start there.
 - When Undo can't take something back because an agent or somebody else changed it a moment before, the board says so. It just came back.
 - A column or row you add to a table is on the board once. When the board was read again in the same moment it could show twice, until the next change.
 - A board for a retro or a workshop comes ready to work on: the question on top, what you told as stickies, blank stickies to write on, votes laid out.
@@ -46,6 +47,7 @@
 - A new sheet takes the name of the file you bring into it, and a new deck its first heading, as on your computer.
 - An empty Your renders lets you choose a file. It only said to drop one, which a phone can't.
 - An artboard cut off in the wrong place (a tag or a style that is never closed) no longer holds the server when the list of changes is asked for: 6 seconds at 120 KB, minutes at a megabyte, for everybody on it. The same for searching and exporting such a page, and for a page that shows one picture thousands of times: up to half a minute, now about a second.
+- A long run of one sign in a text (spaces or tabs pasted from a file, a line of dots) no longer holds the server when that doc, whiteboard or sheet is saved, exported or turned into something else: 5 to 40 seconds for 30,000 of them, now a moment.
 - A dashboard you only open stays where it is in Your renders, with its date and the agent's name. It said it was edited just now and went to the top, each time.
 - Connect your agent says when your agent has come in, with something to ask it first right there, and what to do when a line doesn't work; Cursor is named, and where each agent keeps its file. An empty Your renders starts with connecting your agent, and takes a file you drop on it.
 - A chat on a render says when no agent is connected to your account yet, with the way to connect one. It said it was waiting for one.
@@ -87,6 +89,7 @@
 - On an artboard that still shows its picture, the first double-click on its words opens them for typing, as on any other.
 - An agent can name an artboard as you would a screen ("Wrong code"): the name stays its title, and links to it work. A space in a name refused every screen sent with it.
 - On a slow line, words typed right after a double-click on an artboard that is still loading go into it. They went nowhere.
+- Words typed in an artboard while its new version was still on its way (an agent had just changed it, on a slow line) stay; they went with the old one, and nothing could be typed there afterwards. An artboard that finds no connection says so and comes by itself once there is one; it stayed empty.
 
 ### Slides
 
@@ -97,6 +100,7 @@
 - A chart's legend can stand at the right, top or left, as in PowerPoint and Excel, and comes in and goes out where it was. Bars across go out in PowerPoint's own order, so they read the same way round there.
 - In the presenter window a pen draws on the room's screen too, and E wipes both. The phone remote says the next slide's title.
 - A chart with a few bars draws them narrower, and a target an agent marks as a line stays a line over the bars. Looking at a slide says when a few bars have no numbers on them, or a target is one more bar.
+- A slide opened without a connection says so and comes by itself once there is one; the browser's own error page stayed in its place.
 
 ### Sheets
 
@@ -109,7 +113,7 @@
 - Find on a phone has a place of its own over the grid; it lay on the first rows, so in a small list the cell it found was under it. On a wide screen it steps aside from the cell. It finds what a pivot table shows as well.
 - A chart made from one cell of a pivot table is of the whole table, without its total. It drew that one cell.
 - Give your agent next month's Excel file and it adds the new rows to the list a tab holds, as it did with a CSV: each column under its own name, without the rows that are there already. It could only bring the file in as new tabs.
-- On a phone, Return goes on to the next cell with the keyboard up, so a whole column can be typed; it closed after every cell. The number pad has a ↓ for it. A deleted row or column says so, with an Undo.
+- On a phone, Return goes on to the next cell with the keyboard up, so a whole column can be typed; it closed after every cell. The keys over the number pad (−, =, abc) work under a finger, which they didn't, and stay on the screen in the last column; new there are ↓ and Σ, the total of the numbers above. A deleted row or column says so, with an Undo.
 - Next month's file for a list you have: paste it under the list, over it, or drop the file on the sheet, and it asks once before it adds. Each column goes under its own name, also when one is new, renamed or stands elsewhere; rows that are in the list already aren't added again; a row that now says something else, a customer written a little differently, and an order in your list that the new export no longer has are shown to you. Totals, pivots, charts, colour rules and dashboards take the new rows in, the message says which rows they are and how many your filter hides, and one Undo takes all of it back. The rows went in as they came, with their names once more in the middle and the values a column off, or into a sheet of their own, and the totals stayed last month's without a word. Your agent does the same with a CSV.
 - Rows pasted under a list without their names, a column off (words under Total, a figure past the last column), are asked about first. They went in without a word.
 - A chart over a whole pivot table goes along with it: next month's new product is in the chart, where it drew the first rows only and others fell off the end. One made before says how many rows it leaves out, with a press to take them in.

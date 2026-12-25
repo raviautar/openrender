@@ -498,7 +498,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     await inside.settled();
   }
   // Words of this page that a slide's frame shows and its file does not have yet.
-  const wordsIn = (file) => typing.has(file) || (inside.state.editing && inside.state.file === file) || inside.state.busy > 0
+  const wordsIn = (file) => typing.has(file) || inside.typingIn(file) || inside.state.busy > 0
     || onTheWay.has(file) || Q.pending.some((b) => b.meta.file === file);
   function frameFor(file) {
     let f = S.frames.get(file);
@@ -520,6 +520,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     if (f.v && wordsIn(f.file)) { f.later = setTimeout(() => { if (S.frames.get(f.file) === f) loadFrame(f); }, 200); return; }
     loadFrameNow(f);
   }
+  const FRAMES = later("./frame-in.js", { first: true, plain: true });
   const asks = new Map();          // file -> how often it was loaded in a frame (inspect.js shownWhile)
   function loadFrameNow(f) {
     asks.set(f.file, (asks.get(f.file) || 0) + 1);
@@ -528,6 +529,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     f.frame.width = S.w;
     f.frame.height = S.h;
     f.frame.src = `${fileUrl(f.file)}?v=${++f.v}`;
+    FRAMES().then((m) => m.askedFor(f.frame, () => !f.ready, () => loadFrameNow(f)), () => {});
   }
   function dropFrame(file) {
     const f = S.frames.get(file);

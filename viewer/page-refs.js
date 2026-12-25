@@ -10,7 +10,7 @@
 // An agent reads them as `@Page name (page <id>)` and `[Page name] (page <id>)` (describeRefs) and may write
 // either form back (storeRefs).
 
-export const REF = /(@?)\[([^\]\n]*)\]\(page:([A-Za-z0-9][A-Za-z0-9_.-]{0,63})\)/g;
+export const REF = /(@?)\[([^[\]\n]*)\]\(page:([A-Za-z0-9][A-Za-z0-9_.-]{0,63})\)/g;
 export const DELETED = "Deleted page";
 
 // A page's name as it can stand inside the brackets.

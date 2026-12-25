@@ -172,7 +172,7 @@ export function pastedWords(plain) {
   }
   const MARK = /^\s*(?:[-*•◦▪‣–]|\d{1,3}[.)]|[a-z][.)])\s+(?=\S)/i, filled = lines.filter((l) => l.trim());
   if (filled.length >= 2 && filled.every((l) => MARK.test(l))) return { kind: "list", items: filled.slice(0, 60).map((l) => cut(l.replace(MARK, "").trim(), 400)) };
-  return { kind: "text", text: cut(lines.map((l) => l.replace(/\s+$/, "")).join("\n"), 5000) };
+  return { kind: "text", text: cut(lines.map((l) => l.trimEnd()).join("\n"), 5000) };
 }
 
 export function tableGrid(it) {

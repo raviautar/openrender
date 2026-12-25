@@ -1115,13 +1115,15 @@ export async function startSheet(A, ctx) {
   const numKeys = document.createElement("div");
   numKeys.className = "sx-numkeys";
   numKeys.hidden = true;
-  numKeys.innerHTML = `<button type="button" data-k="-" aria-label="Minus">−</button><button type="button" data-k="=" aria-label="Start a formula">=</button><button type="button" data-k="abc" aria-label="Letters">abc</button><button type="button" data-k="next" aria-label="Save and go one cell down">↓</button>`;
+  numKeys.innerHTML = `<button type="button" data-k="-" aria-label="Minus">−</button><button type="button" data-k="=" aria-label="Start a formula">=</button><button type="button" data-k="sum" aria-label="Add up the numbers above">Σ</button><button type="button" data-k="abc" aria-label="Letters">abc</button><button type="button" data-k="next" aria-label="Save and go one cell down">↓</button>`;
   ed.append(numKeys);
-  for (const t of ["pointerdown", "mousedown", "touchstart"]) numKeys.addEventListener(t, (e) => e.preventDefault(), { passive: false });
+  // (not touchstart: a finger's press would never become a click)
+  for (const t of ["pointerdown", "mousedown"]) numKeys.addEventListener(t, (e) => e.preventDefault());
   numKeys.addEventListener("click", (e) => {
     const k = e.target.closest?.("button")?.dataset.k;
     if (!k || !G.editing) return;
     if (k === "next") { entered(); return; }      // (the number pad has no Return)
+    if (k === "sum") { autoSum(); return; }
     let v = edText.value;
     if (k === "-") v = v.startsWith("-") ? v.slice(1) : `-${v}`;
     if (k === "=" && !v.startsWith("=")) v = `=${v}`;
@@ -1234,6 +1236,10 @@ export async function startSheet(A, ctx) {
     const w = Math.min(Math.max(b.w - 2, edText.scrollWidth + 8), Math.max(b.w, grid.viewSize().w - b.x - 20));
     edText.style.width = w + "px";
     edText.style.height = Math.max(b.h - 2, edText.scrollHeight) + "px";
+    // (the phone's keys at a cell on the right: all of them on the screen)
+    if (numKeys.hidden) return;
+    numKeys.style.transform = "";
+    numKeys.style.transform = `translateX(${Math.min(0, innerWidth - 6 - numKeys.getBoundingClientRect().right)}px)`;
   }
   // the references being typed: coloured in the text and outlined on the grid
   function refsOf(text) {
@@ -2238,11 +2244,15 @@ export async function startSheet(A, ctx) {
   const here = () => JSON.stringify([G.sid, G.sel]);
   // ⌥=: the sum of the numbers above the cell, or left of it, ready in its editor (Enter keeps it, pointing at others
   // changes it); with several cells selected their sums at once, under each column or in the empty cells selected.
-  const autoSum = () => { const at = here(); return use(SUM, (m) => here() === at && sum(m), { typing: true }); };
+  const autoSum = X.sum = () => { const at = here(); return use(SUM, (m) => here() === at && sum(m), { typing: true }); };
   async function sum({ sumFor, sumsFor }) {
     const see = { S: G.sheet(), value: (r, c) => G.engine.value(G.sid, r, c), date: (r, c) => isDateFormat(G.engine.fmtOf(G.sid, r, c) || "") };
     if (!several() || G.readOnly) {
-      const { r, c } = G.sel, refs = sumFor({ r, c }, see), go = () => { startEdit({ text: `=SUM(${refs || ""})`, origin: "type" }); if (G.editing && !refs) edText.setSelectionRange(5, 5); };
+      const { r, c } = G.sel, refs = sumFor({ r, c }, see), go = () => {
+        // (a phone: at once, as its number pad has no Return)
+        if (refs && touchOnly()) { cancelEdit(); if (apply([{ op: "cells.set", at: addr(r, c), values: [[`=SUM(${refs})`]] }])) { widen(G.sheet(), r, c); X.undoToast(`Added up ${refs}`); } return; }
+        startEdit({ text: `=SUM(${refs || ""})`, origin: "type" }); if (G.editing && !refs) edText.setSelectionRange(5, 5);
+      };
       if (G.readOnly || !isProtected(r, c)) go(); else if (await guard([{ r1: r, c1: c, r2: r, c2: c }])) go();
       return;
     }

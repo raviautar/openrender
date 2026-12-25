@@ -50,3 +50,30 @@ test("a list of 2,000 rows scrolled by thumb keeps its header", { skip, timeout:
   assert.ok(scrolled > 800 && first > 30, `it scrolled: ${scrolled}, row ${first}`);
   assert.ok(header >= 0 && header < 40, `the header is at the top: ${header}`);
 }, { width: 402, height: 714 }));
+
+test("the keys beside a number cell: on the screen in the last column too, and a finger on each does what it says", { skip, timeout: 120000 }, () => journey(async (J) => {
+  const P = await phone(J), made = await J.reimport("stock.csv", Buffer.from(list(8)), "Stock count");
+  await P.size(390, 520); await J.open(`/a/${made.body.id}`, 1500);
+  const press = async (k) => { const at = await J.run(`(() => { const r = document.querySelector('.sx-numkeys [data-k="${k}"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`); await P.tap(...at); };
+  const now = () => J.run(`(() => ({ cell: document.querySelector(".sx-name").value, open: !document.querySelector(".sx-editor").hidden, text: document.querySelector(".sx-editor textarea").value, keys: !document.querySelector(".sx-numkeys").hidden }))()`);
+  const at = await J.run(cellAt(9, 2));
+  await P.tap(...at); await P.tap(...at);
+  await J.until(`!document.querySelector(".sx-editor").hidden && !document.querySelector(".sx-numkeys").hidden`, "the number keys");
+  await J.wait(300);
+  const off = await J.run(`[...document.querySelectorAll(".sx-numkeys button")].map((x) => x.getBoundingClientRect()).filter((r) => r.left < 0 || r.right > innerWidth).length`);
+  assert.equal(off, 0, "all of them on the screen");
+  // the total of the numbers above, in one press
+  await press("sum");
+  await J.until(`/Added up C2:C9/.test(document.querySelector(".toasts")?.textContent || "")`, "it says what it added up");
+  assert.deepEqual([(await now()).open, await J.run(`(async () => { const { hooks } = await import("/viewer/sheet.js"), G = hooks.X.G; return G.engine.value(G.sid, 9, 2); })()`)], [false, 108]);
+  // a number made negative, then on to the next cell
+  const two = await J.run(cellAt(7, 2));
+  await P.tap(...two); await P.tap(...two);
+  await J.until(`!document.querySelector(".sx-numkeys").hidden`, "the number keys again");
+  await press("-");
+  assert.equal((await now()).text, "-16");
+  await press("next");
+  assert.deepEqual([(await now()).cell, (await now()).open], ["C9", true]);
+  await press("abc");
+  assert.deepEqual([(await now()).keys, (await now()).open], [false, true], "the letters");
+}, { width: 390, height: 520 }));

@@ -505,7 +505,7 @@ const okDate = (y, m, d) => m >= 1 && m <= 12 && d >= 1 && d <= new Date(Date.UT
 export function parseNumber(s, locale = "en-US") {
   const L = loc(locale);
   let t = String(s).trim().replace(/^\u2212/, "-");              // a minus sign as it is printed
-  if (!t) return null;
+  if (!t || t.length > 400) return null;
   // what stands between thousands never comes after the decimals' mark, nor after a 0 in front: 1.234,567 and 0,875 are no numbers in English
   const g = L.group === " " ? "\\s" : `\\${L.group}`;
   if (new RegExp(`\\${L.dec}.*${g}|^[+-]?0+${g}\\d`).test(t)) return null;

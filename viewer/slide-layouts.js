@@ -356,7 +356,7 @@ function partHtml(p, text, ind) {
 // A whole slide file around the body's markup.
 export function slideDoc(body, { layout = null, cls = null } = {}) {
   const classes = ["slide", layout ? `layout-${layout}` : null, cls].filter(Boolean).join(" ");
-  const inner = String(body || "").replace(/^\n+|\s+$/g, "");
+  const inner = String(body || "").replace(/^\n+/, "").trimEnd();
   return `<!doctype html>
 <html lang="en">
 <head>
