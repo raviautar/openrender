@@ -851,20 +851,55 @@ export function createGrid(G, stage) {
     }
     return Math.min(600, Math.ceil(w));
   }
-  function fitHeight(r) {
-    const S = G.sheet();
-    let h = DEFAULT_H;
-    for (const [a, cell] of Object.entries(S.cells)) {
-      if (!a.endsWith(String(r + 1)) || cell?.s?.wrap !== "wrap") continue;
-      const p = /^([A-Z]+)(\d+)$/.exec(a);
-      if (!p || Number(p[2]) !== r + 1) continue;
-      ctx.font = fontOf(cell.s);
-      const c = L.colX.length && colName ? (() => { let n = 0; for (const ch of p[1]) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; })() : 0;
-      const lines = wrapLines(G.engine.show(G.sid, r, c).text, colW(c) - 10).length;
-      // one line fits the row as it is (a bigger letter excepted)
-      if (lines > 1 || Number(cell.s.size) > 10) h = Math.max(h, Math.ceil(lines * ((Number(cell.s.size) || 10) * 4 / 3) * 1.3 + 8));
+  // Rows as high as the wrapped text in them needs: Map(row -> its height from now on, null: the default), only the rows
+  // that aren't already. rows: [[r1, r2], ...] the ones asked about; cols: the ones with wrapped text in these columns.
+  // A height someone set by hand stays, unless all. Text over several merged rows is left out, as nobody could say which
+  // of them grows; bigger letters count, so a row fitted to a title doesn't cut it.
+  function fitRows({ rows = [], cols = [], all = false } = {}) {
+    const S = G.sheet(), sizes = S.rows || {}, held = new Map(), hit = new Set(), out = new Map(), lines = new Map();
+    const list = rows.length > 8 && !rows.some(([a, b]) => b - a > 1e5) ? new Set(rows.flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, i) => a + i))) : null;
+    const asked = (r) => (list ? list.has(r) : rows.some(([a, b]) => r >= a && r <= b));
+    const take = (a, cell) => {
+      const wraps = cell?.s?.wrap === "wrap";
+      if ((!wraps && !(Number(cell?.s?.size) > 13)) || ["dropdown", "person", "checkbox"].includes(cell.type)) return;
+      const p = parseAddr(a), m = p && S.merges?.length ? mergeAt(S, p.r, p.c) : null;
+      if (!p || (m && (m.r1 !== m.r2 || m.c1 !== p.c))) return;
+      const c2 = m ? m.c2 : p.c;
+      if (wraps && (asked(p.r) || cols.some(([x, y]) => p.c <= y && c2 >= x))) hit.add(p.r);
+      if (held.has(p.r)) held.get(p.r).push([p.c, c2, cell]); else held.set(p.r, [[p.c, c2, cell]]);
+    };
+    const n = rows.reduce((k, [a, b]) => k + b - a + 1, 0), wide = G.engine.bounds(G.sid).cols;
+    if (!cols.length && n * wide < 5000) { for (const [a, b] of rows) for (let r = a; r <= b; r++) for (let c = 0; c < wide; c++) { const x = addr(r, c); take(x, S.cells[x]); } }
+    else for (const a in S.cells) take(a, S.cells[a]);
+    const count = (text, w) => {
+      const k = `${ctx.font} ${w} ${text}`;
+      if (!lines.has(k)) lines.set(k, !text.includes("\n") && ctx.measureText(text).width <= w ? 1 : wrapLines(text, w).length);
+      return lines.get(k);
+    };
+    const need = (r) => {
+      let h = DEFAULT_H;
+      for (const [c, c2, cell] of held.get(r) || []) {
+        const shown = G.engine.show(G.sid, r, c), st = cell.s, text = String(shown.text ?? "");
+        let w = 0;
+        for (let i = c; i <= c2; i++) w += colW(i);
+        if (!text || !w) continue;
+        ctx.font = fontOf(shown.bold && !st.b ? { ...st, b: true } : st);
+        const k = st.wrap === "wrap" ? count(text, w - 10) : 1;
+        // one line fits the row as it is, up to letters of 13 (as for an Excel file, lib/xlsx.mjs)
+        if (k > 1 || Number(st.size) > 13) h = Math.max(h, Math.ceil(k * ((Number(st.size) || 10) * 4 / 3) * 1.3 + 8));
+      }
+      return h > DEFAULT_H ? Math.min(2000, h) : null;
+    };
+    // (a row fitted before whose wrapped text is gone goes back down)
+    for (const k in sizes) if (sizes[k].h != null && (sizes[k].fit || all) && asked(Number(k) - 1)) hit.add(Number(k) - 1);
+    if (all) for (const r of held.keys()) if (asked(r)) hit.add(r);
+    for (const r of hit) {
+      const o = sizes[r + 1];
+      if (o?.h != null && !o.fit && !all) continue;
+      const h = need(r);
+      if (h !== (o?.h ?? null) || (h != null && !o.fit)) out.set(r, h);
     }
-    return h;
+    return out;
   }
 
   layout();
@@ -908,7 +943,7 @@ export function createGrid(G, stage) {
   for (const t of ["gesturestart", "gesturechange"]) scroller.addEventListener(t, (e) => e.preventDefault(), { passive: false });
 
   return {
-    canvas, scroller, over, layout, draw, schedule, hit, cellBox, boxOf, boxesOf, placeBox, rowAt, placeOf, reveal, visibleRows, viewSize, fitWidth, fitHeight,
+    canvas, scroller, over, layout, draw, schedule, hit, cellBox, boxOf, boxesOf, placeBox, rowAt, placeOf, reveal, visibleRows, viewSize, fitWidth, fitRows,
     zoom: () => Z, zoomTo,
     get L() { return L; }, rowH, colW, readTheme, tableAt: (r, c) => tableAt(G.sheet(), r, c),
   };
