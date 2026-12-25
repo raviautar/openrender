@@ -36,6 +36,7 @@ export const ONE_AT_A_TIME = ["space-pan-browser.test.mjs", "design-outline-brow
   "render-links-browser.test.mjs",
   "journey-sheet.test.mjs", "journey-dashboard.test.mjs", "journey-doc.test.mjs", "journey-slides.test.mjs", "journey-page.test.mjs", "journey-design.test.mjs", "journey-whiteboard.test.mjs", "journey-animation.test.mjs",
   "deck-numbers-browser.test.mjs",
+  "old-figures-browser.test.mjs",
   "doc-beside-browser.test.mjs",
   "import-many-browser.test.mjs", "tabs-browser.test.mjs", "making-frame-browser.test.mjs", "note-kind-browser.test.mjs", "comment-gone-browser.test.mjs", "comment-near-pin-browser.test.mjs", "board-press-browser.test.mjs", "board-caption-move-browser.test.mjs", "layers-move-browser.test.mjs", "rename-undo-browser.test.mjs", "phone-canvas-browser.test.mjs", "agent-card-comment-browser.test.mjs", "design-start-browser.test.mjs", "comment-offline-browser.test.mjs", "comment-thumb-browser.test.mjs", "agent-card-seen-browser.test.mjs",
   "look-doc-pages-browser.test.mjs", "look-phone-browser.test.mjs", "chart-values-browser.test.mjs", "look.test.mjs", "exports-out.test.mjs", "host-export.test.mjs", "keys-design.test.mjs", "agent-docs.test.mjs",

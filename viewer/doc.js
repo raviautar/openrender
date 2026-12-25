@@ -191,7 +191,7 @@ export async function startDoc(A, ctx) {
     E, threads: ctx.threads, id: A.id, window: CLIENT, margin, stage, origin, readOnly: () => !!D.version || A.readOnly,
     tab: () => D.tab, tabs: () => D.info.tabs, tabTitle: () => D.info.tabs.find((t) => t.id === D.tab)?.title || "",
     goTab: (t) => openTab(t), onPanel: (w) => ctx.onPanel(w), onPanelNow: () => syncCommentsBtn(),
-    flush: () => flush(), own, ask: (text) => ctx.chat()?.open(text),
+    flush: () => flush(), own, ask: (text) => ctx.chat()?.open(text), beforeOut: () => art.beforeOut(),
     openVersion: (o) => openVersion(o), closeVersion: () => closeVersion(), canName: () => !A.readOnly,
   });
 

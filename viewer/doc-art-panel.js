@@ -12,7 +12,7 @@ import { icon, esc, toast, openMenu, glide, say } from "./ui.js";
 import { readArt, writeArt, csvOf, isArt, artAlt, columnNumbers, readChart, newArtId, setArt, freshArt, START, EXAMPLES, CHART_KINDS, KIND_LABELS, chartPicture, artName, artTable, tableHtml } from "./doc-art.js";
 import { paperNow } from "./doc-send.js";
 import { onDiagram, diagramOf, drawLight } from "./doc-art-view.js";
-import { sheetCharts, sheetChartNow, sameRows } from "./doc-sheet-chart.js";
+import { sheetCharts, sheetChartNow, sameRows, fromOf } from "./doc-sheet-chart.js";
 import { docHtml, serializeDoc, TEXT_TYPES, plainOf } from "./doc-md.js";
 import { picksWhole } from "./chart-cells.js";
 
@@ -604,6 +604,28 @@ export function initDocArt(ctx) {
     else toast("It already has the sheet's numbers");
     sheetNotices();
   }
+  // Before the doc goes out (Word, PDF, the other files, print): its sheets' charts read again, and those older than their
+  // sheet said with one press to take the sheet's numbers first (viewer/old-figures.js, the words a deck has).
+  // -> false when he would rather not go on.
+  async function beforeOut() {
+    if (!editable()) return true;
+    const charts = E.blocks.filter((b) => b.type === "chart" && readChart(b.text).from);
+    if (!charts.length) return true;
+    await Promise.all(charts.map(async (b) => { const from = readChart(b.text).from; try { sheetNow.set(from, await sheetChartNow(from)); asked.add(from); } catch {} }));
+    const old = charts.filter((b) => staleOf(b));
+    sheetNotices();
+    if (!old.length) return true;
+    const rids = [...new Set(old.map((b) => fromOf(readChart(b.text).from)?.rid).filter(Boolean))];
+    const said = old.map((b) => { const t = readChart(b.text).title; return t ? `the chart “${t.length > 48 ? t.slice(0, 47).trimEnd() + "…" : t}”` : "a chart"; });
+    let sheet = null;
+    if (rids.length === 1) try { sheet = (await (await fetch(`/api/artifacts/${encodeURIComponent(rids[0])}`)).json())?.title || null; } catch {}
+    const { oldWords, askOld } = await import("./old-figures.js");     // (only when something goes out: not in the doc's first load)
+    return askOld({ ...oldWords({ charts: old.length, where: "in this doc", sheets: rids.length, said }), sheet }, async () => {
+      if (E.held("change the chart")) return;
+      for (const b of old) { const now = staleOf(b); if (now) edit((a) => { a.rows = now.rows; }, { id: b.id, now: true }); }
+      sheetNotices();
+    });
+  }
   // A menu of the sheets' charts, at the button (or the caret); the one picked goes in with its numbers.
   async function fromSheet(anchor = null) {
     if (!editable() || E.held("add a chart")) return;
@@ -645,5 +667,5 @@ export function initDocArt(ctx) {
   }
 
   // (picked again once its description is saved or left: the next keys go on from it, not from the line above)
-  return { key, picked, pickAgain: (id) => { if (E.byId(id)) pick(id); }, drawn, open, close, insert, duplicate, menuItems, fromSheet, checkSheets, get openId() { return P?.id || null; }, fresh: freshArt, name: (id) => artName(E.byId(id)) };
+  return { key, picked, pickAgain: (id) => { if (E.byId(id)) pick(id); }, drawn, open, close, insert, duplicate, menuItems, fromSheet, checkSheets, beforeOut, get openId() { return P?.id || null; }, fresh: freshArt, name: (id) => artName(E.byId(id)) };
 }

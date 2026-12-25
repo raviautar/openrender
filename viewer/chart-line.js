@@ -12,7 +12,8 @@
 // A slide's file is asked for once per hash, and not at all where plain says that nothing in it is from a sheet: a check
 // comes with every change of the deck, and one call per slide each time held the next save up for seconds on the site.
 
-import { icon, esc, toast, confirmDialog } from "./ui.js";
+import { icon, esc, toast } from "./ui.js";
+import { oldWords, askOld } from "./old-figures.js";
 import { staleCharts, redraw, chartTags, chartFrom } from "./chart-from.js";
 
 // What reads the numbers a slide has from a sheet: loaded with the first slide that has any, or a chart from one.
@@ -35,14 +36,12 @@ export function sayBehind(c, sheetTitle) {
 }
 // The same for the whole deck: deck [{n: the slide's number, list: its charts behind, numbers}] -> {lead, it, sheet, take}.
 export function sayDeck(deck, titleOf) {
-  const charts = deck.reduce((t, d) => t + d.list.length, 0), nums = deck.reduce((t, d) => t + d.numbers.length, 0), all = charts + nums;
+  const charts = deck.reduce((t, d) => t + d.list.length, 0), nums = deck.reduce((t, d) => t + d.numbers.length, 0);
   const sids = new Set(deck.flatMap((d) => [...d.list.map((c) => c.spec.from.sheet), ...d.numbers.map((f) => f.from.sheet)]));
-  const what = [nums ? (nums === 1 ? "a number" : `${nums} numbers`) : "", charts ? (charts === 1 ? "a chart" : `${charts} charts`) : ""].filter(Boolean).join(" and ").replace(/^a/, "A");
   const where = deck.length === 1 ? `slide ${deck[0].n}` : deck.length <= 4 ? `slides ${deck.slice(0, -1).map((d) => d.n).join(", ")} and ${deck.at(-1).n}` : `${deck.length} slides`;
   const said = deck.flatMap((d) => [...d.list.map((c) => `slide ${d.n}: ${c.spec.title ? `the chart ${quote(c.spec.title)}` : "its chart"}`), ...d.numbers.map((f) => `slide ${d.n}: ${sayFigure(f)}`)]);
   return {
-    lead: `${what} on ${where} ${all === 1 ? "no longer matches its sheet" : sids.size === 1 ? "no longer match their sheet" : "no longer match their sheets"}`,
-    it: `${said.slice(0, 3).join("; ")}${said.length > 3 ? "; …" : ""}.`, sheet: sids.size === 1 ? { id: [...sids][0], title: titleOf([...sids][0]) } : null,
+    ...oldWords({ numbers: nums, charts, where: `on ${where}`, sheets: sids.size, said }), sheet: sids.size === 1 ? { id: [...sids][0], title: titleOf([...sids][0]) } : null,
     take: deck.reduce((t, d) => t + d.list.filter((c) => c.now).length + d.numbers.filter((f) => f.now != null).length, 0),
   };
 }
@@ -234,10 +233,7 @@ export function chartLine({ stage, id, readOnly = false, slide, slides = null, r
     if (!deck.length) return true;
     for (const sid of sheets) if (!titles.has(sid)) titles.set(sid, (await getJson(`/api/artifacts/${enc(sid)}`).catch(() => null))?.title || "the sheet");
     const said = sayDeck(deck, (sid) => titles.get(sid) || "the sheet");
-    const a = await confirmDialog({ title: `${said.lead} ${said.sheet ? quote(said.sheet.title) : ""}`.trim(), body: `${said.it} Take the sheet's numbers first?`, confirm: "Take them, then go on", other: "Go on as it is" });
-    if (a === false) return false;
-    if (a === true) await takeAll(deck);
-    return true;
+    return askOld({ lead: said.lead, it: said.it, sheet: said.sheet?.title || null }, () => takeAll(deck));
   }
   return {
     check,

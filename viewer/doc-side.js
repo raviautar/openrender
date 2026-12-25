@@ -1320,7 +1320,7 @@ export function initDocSide(ctx) {
       one("docx", "Word (.docx)"), one("pdf", "PDF", !!info.export), one("md", "Markdown (.md)"), one("html", "HTML"), one("txt", "Plain text"),
       "-", { label: ctx.tabs().length > 1 ? "Paper, every tab…" : "Paper…", onSelect: () => openExport(info) },
       // (The browser's own print of the tab on screen, as ⌘P does: the page's print styles leave the bars out.)
-      { label: "Print…", hint: K("⌘P"), onSelect: () => setTimeout(() => window.print(), 50) },
+      { label: "Print…", hint: K("⌘P"), onSelect: async () => { if (ctx.beforeOut && !(await ctx.beforeOut())) return; setTimeout(() => window.print(), 50); } },
     ];
   }
 

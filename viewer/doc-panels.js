@@ -325,6 +325,8 @@ export function createPanels(C) {
 
   // The file made and downloaded: this tab (all: every tab) on this paper. True once it is saved.
   async function download(f, { all = false, paper = paperOf() } = {}) {
+    // a sheet's chart older than its sheet: asked first, with one press to take its numbers (viewer/old-figures.js)
+    if (ctx.beforeOut && !(await ctx.beforeOut())) return;
     await ctx.flush?.();
     const busy = toast(f === "pdf" ? "Making the PDF…" : "Exporting…", { ms: 60000 });
     try {
