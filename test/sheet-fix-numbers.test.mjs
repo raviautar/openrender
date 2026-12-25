@@ -209,3 +209,12 @@ test("a total of amounts in two currencies has no sign, a total by a condition t
   e.follow(changed); assert.equal(e.show("s2", 0, 3).text, "€ 12.50");
   e.follow(applySheetOps(m, undo).changed); assert.equal(e.show("s2", 0, 3).text, "35.50");
 });
+
+test("€ 10 and € 5,50 are € 15,50 in a Dutch sheet, as $10 and $5.50 are $15.50", () => {
+  for (const [locale, typed, want] of [["nl-NL", ["€ 10", "€ 5,50", 3.5], ["€ 15,50", "€ 13,50"]], ["en-US", ["$10", "$5.50", 3.5], ["$15.50", "$13.50"]], ["de-DE", ["10 €", "5,50 €", 3.5], ["15,50 €", "13,50 €"]]]) {
+    const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+    applySheetOps(m, [{ op: "book.update", locale }, { op: "cells.set", at: "A1", values: [[...typed, "=SUM(A1:B1)", "=A1+C1"]] }]);
+    const e = createEngine(m);
+    assert.deepEqual([e.show("s1", 0, 3).text, e.show("s1", 0, 4).text], want, locale);
+  }
+});

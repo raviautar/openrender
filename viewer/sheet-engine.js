@@ -48,7 +48,7 @@ const DATE_FNS = new Set(["TODAY", "DATE", "EDATE", "EOMONTH"]);      // a date 
 const TIMES_FNS = new Set(["SUMPRODUCT", "PRODUCT"]);
 const ROWS_OF_FNS = new Set(["SORT", "FILTER", "UNIQUE", "INT"]);
 const KEEP_FMT_FNS = new Set(["SUM", "AVERAGE", "MIN", "MAX", "ROUND", "ROUNDUP", "ROUNDDOWN", "ABS", "MEDIAN", "LARGE", "SMALL", "SUMIF", "SUMIFS", "AVERAGEIF", "AVERAGEIFS", "MAXIFS", "MINIFS", "MODE", "MODE.SNGL", "MODE.MULT", "PERCENTILE", "PERCENTILE.INC", "PERCENTILE.EXC", "QUARTILE", "QUARTILE.INC", "QUARTILE.EXC", "STDEV", "STDEV.S", "STDEV.P", "STDEVP", "TRIMMEAN", "INDEX", "VLOOKUP", "HLOOKUP", "XLOOKUP", "IF", "IFERROR", "IFS", "IFNA", "CHOOSE", "SWITCH", "LOOKUP", "SUBTOTAL", "AGGREGATE"]);
-const WHOLE_MONEY = /^([$€£¥]#,##0|#,##0 [€£])$/;      // an amount without cents
+const WHOLE_MONEY = /^([$€£¥] ?#,##0|#,##0 [€£])$/;      // an amount without cents
 // the arguments a result's format comes from, where not all count
 const pickArgs = (...at) => (a) => at.map((i) => a[i]);
 // What a result's format is made of: a format; null for a plain number; undefined for what says nothing (a number typed
@@ -1432,7 +1432,7 @@ export function createEngine(model, opts = {}) {
         if (more && !p.f && typeof p.lit !== "number") { empty ||= f; continue; }      // a cell without an amount has no say
         if (more && out && mixed([out, f])) return MIXED;
         if (!out) out = f; else if (finer(out, f)) { if (!more) return f; out = f; }
-        if (!more && !/^\D?#,##0( \D)?$/.test(out)) return out;
+        if (!more && !/^(\D ?)?#,##0( \D)?$/.test(out)) return out;
         continue;
       }
       if (f) percent ||= f;
