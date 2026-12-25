@@ -339,6 +339,18 @@ test("closing the page sends what has not gone, in a request that outlives it, a
   assert.equal(kept.size, 0);
 });
 
+test("a save that arrives late doesn't draw its artboard again, unless its frame was loaded meanwhile or wasn't in", async () => {
+  const S = { waiting: new Set(), server: base(), data: base(), pageId: "p1" }, drawn = [];
+  let line = false, asks = 1;
+  const save = createDesignSave({ S, id: "x", client: "c", toast: () => ({ remove() {} }), read: async () => "<p>one</p>", reload: async () => {}, commit() {}, saved: (files) => drawn.push(files), asks: () => asks,
+    queue: { wait: () => 5, fetch: async () => { if (!line) throw new TypeError("down"); return new Response('{"rev":"r","seq":1}', { status: 200 }); } } });
+  const write = async (html, meanwhile = () => {}) => { line = false; drawn.length = 0; assert.ok((await save.writeBoard("a.dc.html", html, "h")).ok); meanwhile(); line = true; await save.Q.settled(); await new Promise((r) => setTimeout(r, 20)); return drawn.flat(); };
+  assert.deepEqual(await write("<p>two</p>"), []);
+  assert.deepEqual(await write("<p>three</p>", () => { asks = 2; }), ["a.dc.html"]);
+  asks = NaN;
+  assert.deepEqual(await write("<p>four</p>"), ["a.dc.html"]);
+});
+
 test("the words of an artboard that was selected can be typed in without a line; several selected aren't all read", async () => {
   const S = { waiting: new Set(), server: base(), data: base(), pageId: "p1" }, asked = [];
   let line = true;
