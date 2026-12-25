@@ -16,6 +16,9 @@
 // On a phone, Safari sends the same gesture events for two fingers anywhere (on the bars too): those zoom nothing.
 
 export const HOLD_MS = 90, HOLD_SLOP = 8;
+// How long a finger was down (e) at a later event of its (ev), by the times the events have themselves: while a page is
+// busy a timer comes after the moves that waited too, and a finger that held still would count as one that didn't.
+export const heldMs = (e, ev) => (ev.at ?? ev.timeStamp) - (e.at ?? e.timeStamp);
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
@@ -95,7 +98,7 @@ export function pinchGesture({ stage, view, setView, min = 0.02, max = 64, start
     firstDown = { id: h.id, target: h.target, x: h.x, y: h.y };
     replaying = true;
     try {
-      for (const ev of h.events) (ev.target?.isConnected ? ev.target : stage).dispatchEvent(new PointerEvent(ev.type, ev.init));
+      for (const ev of h.events) (ev.target?.isConnected ? ev.target : stage).dispatchEvent(Object.assign(new PointerEvent(ev.type, ev.init), { at: ev.at }));
     } finally { replaying = false; }
   }
 
@@ -110,7 +113,7 @@ export function pinchGesture({ stage, view, setView, min = 0.02, max = 64, start
     touches.set(e.pointerId, local(e));
     if (first) {
       if (typeof PointerEvent === "undefined") { firstDown = { id: e.pointerId, target: e.target, x: e.clientX, y: e.clientY }; return; }
-      held = { id: e.pointerId, target: e.target, x: e.clientX, y: e.clientY, events: [{ type: e.type, init: init(e), target: e.target }] };
+      held = { id: e.pointerId, target: e.target, x: e.clientX, y: e.clientY, events: [{ type: e.type, init: init(e), target: e.target, at: e.timeStamp }] };
       held.timer = setTimeout(release, HOLD_MS);
       e.stopImmediatePropagation();
       return;
@@ -127,7 +130,7 @@ export function pinchGesture({ stage, view, setView, min = 0.02, max = 64, start
     if (replaying || !touches.has(e.pointerId)) return;
     touches.set(e.pointerId, local(e));
     if (held?.id === e.pointerId) {
-      held.events.push({ type: e.type, init: init(e), target: e.target });
+      held.events.push({ type: e.type, init: init(e), target: e.target, at: e.timeStamp });
       e.stopImmediatePropagation();
       if (Math.hypot(e.clientX - held.x, e.clientY - held.y) > HOLD_SLOP) release();
       return;

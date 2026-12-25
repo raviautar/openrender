@@ -282,7 +282,9 @@ function mergeWords(A, C, P, undo) {
     }
   }
   // A block that only held words of mine goes with them.
-  const spent = ({ id, toks: list }) => undo && out.length > 1 && !bp.has(id) && !list.some((k) => k.atom || k.text.trim()) && (ba.has(id) || plainOf(bc.get(id)).trim());
+  // So does one of which they took out all the words, each some of them.
+  const full = (b) => !!b && !!plainOf(b).trim(), empty = (list) => !list.some((k) => k.atom || k.text.trim());
+  const spent = ({ id, toks: list }) => out.length > 1 && empty(list) && (undo ? !bp.has(id) && (ba.has(id) || full(bc.get(id))) : !out.every((o) => empty(o.toks)) && (bc.has(id) ? full(bc.get(id)) : full(bp.get(id))) && (!bp.has(id) || full(bp.get(id))));
   return out.filter((o) => !spent(o)).map(({ id, toks: list }) => {
     if (seen.has(id)) id = undefined; else seen.add(id);
     const x = ba.get(id), y = bc.get(id), z = bp.get(id);
@@ -602,6 +604,22 @@ function spread(A, C, P) {
     .filter(({ ga, gc, gp }) => [ga, gc, gp].every((l) => l.every(isWords)) && !asWas(ga, gc) && !asWas(ga, gp));
 }
 
+// Lines of gc merged with theirs (list): when they are in another order now than they were, by the block they are said to
+// be (one joined two lines, the other split the first), each is the one of gc that has most of its words. It stays there.
+function named(list, gc) {
+  const rank = new Map(gc.map((b, i) => [b.id, i])), order = (list || []).map((b) => rank.get(b.id)).filter((i) => i != null);
+  if (order.every((v, i) => !i || v > order[i - 1]) || list.length * gc.length > 1e4) return list;
+  const has = gc.map((b) => words(plainOf(b)));
+  let k = 0;
+  return list.map((b) => {
+    const own = new Set(words(plainOf(b)));
+    let best = -1, top = 0;
+    for (let j = k; j < gc.length; j++) { const n = has[j].filter((w) => own.has(w)).length; if (n > top) { best = j; top = n; } }
+    if (best >= 0) k = best + 1;
+    return { ...b, id: best >= 0 ? gc[best].id : undefined };
+  });
+}
+
 // ---------- a whole text
 
 // The change from A to P, on C. Lists of blocks with ids, the same id for the same block in all three.
@@ -620,6 +638,13 @@ function apply(A, C, P, undo) {
   const at = new Map(ents.map((e) => [e.b.id, e]));
   const conflicts = [], back = [], done = new Set();
 
+  // Whether C[k], a line only I have, is the start of the line under it: I split that one.
+  const startOfNext = (k) => {
+    const n = C.findIndex((b, i) => i > k && ia.has(b.id));
+    if (n < 0 || !isWords(C[k]) || !isWords(C[n])) return false;
+    const left = new Set(words(plainOf(C[n]))), from = new Set(words(plainOf(A[ia.get(C[n].id)])).filter((w) => !left.has(w))), ws = words(plainOf(C[k]));
+    return ws.length > 0 && ws.filter((w) => from.has(w)).length * 2 > ws.length;
+  };
   const put = (b, pi, after = null) => {
     let e = after;
     for (let k = pi - 1; k >= 0 && !e; k--) { const x = at.get(P[k].id); if (x && !x.dead) e = x; }
@@ -627,7 +652,7 @@ function apply(A, C, P, undo) {
     if (!undo && !after && (e === head || e.ci != null)) {
       // Below what I am writing right there.
       let k = e === head ? -1 : e.ci;
-      while (k + 1 < C.length && !ia.has(C[k + 1].id) && !ip.has(C[k + 1].id) && !ents[k + 1].dead) k++;
+      while (k + 1 < C.length && !ia.has(C[k + 1].id) && !ip.has(C[k + 1].id) && !ents[k + 1].dead && !startOfNext(k + 1)) k++;
       if (k >= 0) e = ents[k];
     }
     const x = { b, dead: false, post: [] };
@@ -695,24 +720,28 @@ function apply(A, C, P, undo) {
   // run of words. (Block by block, the words that went to another block would be in both.)
   const together = new Set();
   if (!undo) for (const { ga, gc, gp, ids } of spread(A, C, P)) {
-    const es = gc.map((b) => at.get(b.id)), list = mergeWords(ga, gc, gp, false);
+    const es = gc.map((b) => at.get(b.id)), list = named(mergeWords(ga, gc, gp, false), gc);
     if (list) {
       // Each stays where it stands here; one of theirs goes after the block it comes after there.
       const stay = new Set(list.map((b) => b.id)), here = new Set(gc.map((b) => b.id)), theirs = new Set(gp.map((b) => b.id));
       for (const e of es) if (!stay.has(e.b.id)) e.dead = true;
       let last = null;
-      for (const b of list) {
+      list.forEach((b, i) => {
         let e = here.has(b.id) ? at.get(b.id) : null;
         if (e) e.b = b;
         else {
           const before = b.id == null ? null : P[ip.get(b.id) - 1], x = before && !theirs.has(before.id) ? at.get(before.id) : null;
-          if (!last && !x) last = es.reduce((a, c) => (c.ci < a.ci ? c : a));
+          // (The first of them all: before the one of mine that comes after it.)
+          const next = last ? null : list.slice(i + 1).find((y) => here.has(y.id));
           e = { b, dead: false, post: [] };
-          (x && !x.dead ? x : last).post.unshift(e);
+          if (next) (at.get(next.id).pre ||= []).push(e);
+          else if (x && !x.dead) x.post.unshift(e);
+          else if (last) last.post.unshift(e);
+          else (es.reduce((a, c) => (c.ci < a.ci ? c : a)).pre ||= []).push(e);
           if (b.id != null) at.set(b.id, e);
         }
         last = e;
-      }
+      });
     } else {
       // The same words changed, both ways: theirs stay whole under mine.
       const theirs = gp.map((b) => ({ ...b, id: undefined }));
@@ -765,7 +794,7 @@ function apply(A, C, P, undo) {
   });
 
   const blocks = [];
-  (function walk(list) { for (const e of list) { if (!e.dead) { if (!e.b.id) delete e.b.id; blocks.push(e.b); } walk(e.post); } })([{ dead: true, post: head.post }, ...ents]);
+  (function walk(list) { for (const e of list) { if (e.pre) walk(e.pre); if (!e.dead) { if (!e.b.id) delete e.b.id; blocks.push(e.b); } walk(e.post); } })([{ dead: true, post: head.post }, ...ents]);
   return { blocks, conflicts, back };
 }
 // One text is the start of the other, up to the end of a word (a few words at least: a word alone says little).

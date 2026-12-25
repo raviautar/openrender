@@ -7,18 +7,41 @@
 - A sheet stands there half a second sooner on a phone with a slow line (3.5 s where it was 4.0): the functions few sheets use come right after the first picture, and before it only in a sheet that uses one.
 - In a list of 40,000 rows, a formula on every row that asks for two things at once is there in seconds: a lookup by customer and day (MATCH or XLOOKUP by conditions, or by columns joined with &), FILTER, the sum of the last seven days, the place in an order by SUMPRODUCT, SUM of an IF, a search with * or ? in the middle of a word. Such a column took from one minute to half an hour.
 
-### Dashboards
-
-- ⌘Z pressed right after ⇧⌘Z, just as the dashboard is drawn again, counts. It sometimes did nothing.
-
 ### The hosted site
 
-- An agent that reads a design, a whiteboard or a deck no longer waits for all its old versions to come out of storage, only to say how many there are. With many versions of a big one that was several megabytes a time.
+- An agent reads a design, a whiteboard or a deck with many versions sooner. Every old version was loaded first, only to count them; for a big one that was several megabytes each time.
+- Your agent sees sooner what you have selected in a render with many versions; every old version was loaded first there too, and once more at the first thing you picked on a page.
+- Your agent no longer loses which artboards you have in view on a design; "make this one blue" could leave it asking which one you mean.
+- A dashboard with many versions shows its numbers sooner when it is opened; every old version was loaded first, and twice.
+- Your renders by keyboard: after Return or Esc in Rename the arrows go on from that render; they did nothing there. From a render's ··· button they go to the next one's, and from its box to the next box. Press somewhere else while you rename, the search field for instance, and you go on there. A link dropped on the page says to copy and paste it.
+- In a long Trash, what you just did and its Undo stay in sight. They stood at the top of the page, so the few seconds to undo Delete for good went by unseen further down.
+- Search on a phone's keyboard, in Your renders and in the Trash, puts the keyboard away, so you see what was found.
+- New design, New doc and the others on Your renders keep the page when you have no connection, and say so. They led to the browser's own error page.
+- A new render you ask for again because the first answer got lost is the one that was made, not a second one.
 
 ### Docs
 
-- Words you typed while the line was away are there once when it is back, also when the doc was open in two windows. They could stand there twice, and an agent's words beside them too.
+- Words you typed without a connection are there once when it is back, also when the doc was open in two windows. They could stand there twice, and an agent's words beside them too.
 - A tab you delete right after picking another one stays when your agent wrote in it in that moment, and so do words of yours in it that weren't saved yet. They went with it.
+- Two people, or you and your agent, in one line at the same moment: both changes go in where it is certain what each meant. One rewrites a word and the other splits the line there, takes out the words beside it, or takes out the same word: before, the whole line stood there twice. Where both wrote in the same place, both versions stay, with the note that says so. The same holds for words on a slide or an artboard and for slide notes.
+- A line one of you splits while the other writes in it or moves something beside it keeps its two halves in order, and leaves no empty line or stray space behind.
+- Put this back, as in sheets: in an older version, one part of it (a table, a list, a paragraph, a picture) back where it stood, the rest as it is now, one Undo. Your agent does the same with one call (restore_version with part).
+- A doc's Word file dropped on Your renders goes back onto that doc, its changes waiting as suggestions, as a sheet's Excel and a deck's PowerPoint do; the line says which doc, and Open as a new one instead makes a doc of its own and takes those suggestions off the old one. A doc in the Trash gets a new one.
+
+### Dashboards
+
+- You and somebody else add a word at the same place in the same moment, and theirs starts with the letters of yours (car, carpet): you are asked which stays. Yours went without a word.
+- ⌘Z pressed right after ⇧⌘Z, just as the dashboard is drawn again, counts. It sometimes did nothing.
+
+### Designs
+
+- Hold Space, take the hand tool or press the middle button, and a drag moves you about wherever it begins, on whiteboards too. Begun on a comment it moved the comment, and after a click on a button Space did nothing, so the drag moved an artboard.
+- A thin box with no fill drawn round some artboards leaves them to you: you click, box-select, edit and comment on the artboards in it, and pick the box by its line. It took every press inside it, so a drag in an artboard moved the whole box.
+- A box you draw round artboards lies behind them, and Send to back puts a shape or a picture there; a filled one covered the artboards. Bring to front takes it out again.
+- Hold what you drag at the edge of the window and the view moves on with it: artboards, shapes, a selection box, a comment, and the things on a whiteboard. A scroll on the way keeps it under the pointer.
+- Zoomed out on a big design or whiteboard, comments that would lie on each other are one mark with their number; press it to zoom in on them. Hide comments, in the menu beside Comment or with ⇧⌥⌘M, puts them out of the way, on slides too.
+- An artboard or a note you drag snaps to the edges and centres of the ones near it, and an artboard to the same gap as its neighbours have, with red lines that show it. Hold ⌘ (Ctrl) to place it freely.
+- On a phone, a comment, an artboard's name or a sticky you hold and then drag moves every time. On a big design that was still drawing, the canvas could move instead, or a menu opened.
 
 ## 0.18.0, 25 December 2026
 
@@ -139,11 +162,11 @@
 - Your agent does the same with a CSV or an Excel file you give it. It could only bring an Excel file in as new tabs.
 - A dropped file goes to the list on the tab you have open first, also when you emptied it. It was offered to the first tab's list.
 - New rows pasted over a list's old ones: when there are more of them, it asks whether the Total stays under them, where it was written over without a word; when there are fewer, it says how many old rows are still under them, with a button that clears them. Rows without their names, a column off, are asked about first.
-- A row you put in or type right under the names of a list is counted by every total and gets its own amount, as one in the middle does. On an invoice the total took it in and the VAT by rate gave a wrong amount or an error.
+- A row you put in or type right under the names of a list is counted by every total over its range of rows, such as =SUM(B2:B9), and gets its own amount, as one in the middle does. On an invoice the total took it in and the VAT by rate gave a wrong amount or an error.
 - A new row in a list with tick boxes or dropdowns has them too, put in between two others or typed under the last one, and it takes the look the rows above and under it share. Rows with nothing but empty tick boxes no longer count as rows of the list on a dashboard.
 - A column for each month: one put in before the Total is counted by it, and by the average, the chart, the colours, a named range and other tabs that read the months, also when somebody else typed over the months in the same moment. They stopped at the month before. Typing Mar beside Feb takes the chart, the colours and the totals under the months along too. A line says what changed, with an Undo.
 - A tab for each month: a copy of January's tab adds up its own cells. Its pivot table and its named ranges went on reading January, without a word. A list you empty and fill with more rows than it had is counted to its last row, and a line says which totals, with an Undo.
-- A total written as =B2+B3+B4 counts a row or a column you put in between or right before it, as a SUM does. It left it out without a word. Delete one of its rows and it goes on without it; it read #REF!. A row dragged or cut into another part of the list is counted by that part's total, and no longer by the one it left.
+- A total written as =B2+B3+B4 counts a row or a column you put in between or right before it, as a SUM does. It left it out without a word. One right under the names only a SUM takes in. Delete one of its rows and it goes on without it; it read #REF!. A row dragged or cut into another part of the list is counted by that part's total, and no longer by the one it left.
 - A list whose columns are months, years or week numbers (Jan 26, 2026, 1) keeps its names. A row typed under it counts in the totals, the colours and the other tabs, where only the chart took it in; sorting leaves the names on top, where they went in among the rows; and rows pasted with their names go in each under its own, where the years went in as a row and were added up.
 - Drag the Total row to the top, right under the names, and what stands under the rows, an average say, doesn't count the total as one of them.
 - A chart over a whole pivot table goes along with it: next month's new product is in the chart, where it drew the first rows only and others fell off the end. One made before says how many rows it leaves out, with a press to take them in. One made from a single cell of a pivot table is of the whole table, without its total.

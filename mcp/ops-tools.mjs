@@ -44,7 +44,7 @@ const DESIGN = {
   "board.html": ["{file, html, base?}", ["file", "html"], ["base"]],
   "board.remove": ["{file, base?}", ["file"], ["base"]],
   "board.same": ["{file: the board it is on, find: a selector such as header, nav.tabs or button.primary, text?: its words when find gives more than one; html: one element, in its place on every board where it stands (each keeps its own words where they differ; keep: false: its words as given, each board's own links still its own) or set: {style, attrs}; put?: true also puts html on boards without it, where it stands; page? or boards?: only those; base?: with html, from your read of that board}", ["file"], ["find", "text", "path", "html", "set", "put", "boards", "page", "keep", "base"]],
-  "note.add": ["{note: {kind: sticky, title, arrow, line, rect, oval, pen or image; x, y; and by kind text, w, h, fill, color, size, maxW (where a title wraps), x2, y2, from, to (\"b:<board>\" or \"n:<note id>\"), d, src (assets/<name>), bold, italic}}", ["note"], ["id"]],
+  "note.add": ["{note: {kind: sticky, title, arrow, line, rect, oval, pen or image; x, y; and by kind text, w, h, fill, color, size, maxW (where a title wraps), x2, y2, from, to (\"b:<board>\" or \"n:<note id>\"), d, src (assets/<name>), bold, italic, behind (true: a rect, oval or image behind the artboards)}}", ["note"], ["id"]],
   "note.update": ["{id, set: {x, y, text, w, h, fill, color, size... as in note.add, group, locked}}", ["id", "set"]],
   "note.remove": ["{id}", ["id"]],
   "page.add": ["{page: {name, id?}, at?}", ["page"], ["at"]],
@@ -69,7 +69,7 @@ const OTHER = { "page.remove": "remove_page", "slide.add": "add_slide" };
 // Other names for an op's own, by the kind of thing it is about.
 const ALSO = { board: { name: "file", board: "file", is_interactive: "interactive" }, note: { note: "id" }, page: { page: "id" }, slide: { id: "slide" }, section: { section: "id" } };
 // What a note takes here beside add_note's fields; ink is the colour of a label's words.
-const also = (kind) => ["group", "locked", ...(kind === "rect" || kind === "oval" ? ["ink"] : [])];
+const also = (kind) => ["group", "locked", ...(kind === "rect" || kind === "oval" ? ["ink", "behind"] : kind === "image" ? ["behind"] : [])];
 const isObj = (v) => v != null && typeof v === "object" && !Array.isArray(v);
 // The boards board.same changed on text this connection hadn't read, until it reads or writes them whole.
 const blind = (seen) => (seen.sameBlind ??= new Set());

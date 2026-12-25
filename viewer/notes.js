@@ -11,7 +11,7 @@
 //            maybe with a label: {text, size?, bold?, italic?, ink?}, ink its colour (else dark or white, by the fill)
 //   oval     {kind: "oval", ...as rect}
 //   picture  {kind: "image", x, y, w, h, src: "assets/<name>", alt?, radius?}   the file is in the design's assets
-// Any note may be locked: true.
+// Any note may be locked: true, and one with behind: true lies behind the artboards.
 
 // Sticky colours, as pulled canvases draw them. A sticky without a fill is yellow.
 export const FILL = {
@@ -34,6 +34,9 @@ export const strokeWidth = (n, d) => parseFloat((n.css || {})["stroke-width"]) |
 export const isBox = (n) => n?.kind === "rect" || n?.kind === "oval";
 export const LABEL_SIZE = 20;          // a shape's label without a size
 export const LABEL_PAD = 10;
+
+// Where a note is in the stack: over every artboard, or behind them all (behind). i: its place among the notes.
+export const noteZ = (n, i) => String((n.behind ? -100000 : 100000) + i);
 
 // The label's colour on a fill: white on a dark one, the canvas's own on none, else dark.
 export function inkOn(fill) {

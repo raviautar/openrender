@@ -12,7 +12,7 @@
 // out (before they do), and which are saved.
 
 import { parseDoc, serializeDoc, hashText, plainOf } from "./doc-md.js";
-import { merge3 } from "./doc-merge.js";
+import { merge3, adoptIds } from "./doc-merge.js";
 
 const DAY = 864e5;
 // The drafts of one doc in a browser's storage (localStorage), for the window client. all(): {tab, key, raw, d} of each,
@@ -345,9 +345,11 @@ export function createSync({
     if (x) { drafts.note(cur.tab, [x.id, ...x.has], { saved: true }); for (const id of [x.id, ...x.has]) its.add(id); }
     const here = parts.filter((p) => its.has(p.id) || known.has(p.id) || cur.parts.some((q) => q.id === p.id));
     if (!here.includes(whole)) {
-      // (as in every window that has them: his words, and what the server has onto those)
-      const { blocks, conflicts, back } = merge3(parseDoc(based(got ?? d.baseMd, here.filter((p) => !its.has(p.id)))), withIds(parseDoc(d.md)), E.blocks);
-      E.replaceKeepingCaret(blocks, { own: true });
+      // As in every window that has them: his words, and what the server has onto those. (The lines stay the ones on the
+      // page: Undo takes his words out again, not the lines.)
+      const was = E.blocks, his = withIds(adoptIds(was, parseDoc(d.md)));
+      const { blocks, conflicts, back } = merge3(parseDoc(based(got ?? d.baseMd, here.filter((p) => !its.has(p.id)))), his, was.map(({ id, ...b }) => b));
+      E.replaceKeepingCaret(adoptIds(was, blocks), { own: true });
       if (conflicts.length || back.length) merged(conflicts, back);
     }
     cur.parts.push(...parts.filter((p) => !here.includes(p)).map((p) => (got != null && p.sent?.includes(got) ? { ...p, from: got } : p)));

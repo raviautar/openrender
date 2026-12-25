@@ -791,6 +791,7 @@ export function commentHost() {
     areas: () => idsOnPage().filter((id) => S.shown.items[id].kind !== "connector").map((id) => ({ item: id, box: itemBox(id), in: S.shown.items[id].parent || null })).filter((x) => x.box),
     panTap: (e, onTap) => E?.panTap(e, onTap),
     endPan: () => E?.cancel(),
+    panBy: (dx, dy) => setView(S.z, S.tx + dx, S.ty + dy),
     // A comment moved: a step of this page's undo list (wb-sync.js).
     recordUndo: (step, label) => sync.record(step, label),
     onView: (fn) => on("view", fn),

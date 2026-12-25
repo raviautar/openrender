@@ -282,6 +282,12 @@ body.picture :is(.topbar, .subbar, .toolbar, #zoom, #overlay, .stage-empty, .toa
 body.no-guides .in-guide-box { display: none; }
 .in-snap { background: #e5484d; }
 .in-snap.v { width: 1px; margin-left: -0.5px; }
+/* Equal gaps between artboards: each with its ends marked. */
+.in-snap.gap::before, .in-snap.gap::after { content: ""; position: absolute; background: inherit; }
+.in-snap.h.gap::before, .in-snap.h.gap::after { width: 1px; height: 7px; top: -3px; }
+.in-snap.h.gap::after { right: 0; }
+.in-snap.v.gap::before, .in-snap.v.gap::after { height: 1px; width: 7px; left: -3px; }
+.in-snap.v.gap::after { bottom: 0; }
 .in-snap.h { height: 1px; margin-top: -0.5px; }
 .in-insert { background: var(--accent); border-radius: 2px; }
 .in-insert.v { width: 3px; margin-left: -1.5px; }

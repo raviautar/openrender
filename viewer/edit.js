@@ -9,15 +9,16 @@
 // click on anything in a group then selects the whole group (⌘-click picks one thing in it). ⌥A ⌥H ⌥D, ⌥W ⌥V ⌥S
 // line up a selection, ⇧⌥H ⇧⌥V space it out, and the bar above several things aligns, spaces out evenly and groups them.
 
-import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle, placeUnder, barLeft, onPanels, keyboardUp, shownBottom, touchOnly } from "./ui.js";
+import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle, placeUnder, barLeft, onPanels, keyboardUp, shownBottom, touchOnly, use } from "./ui.js";
+import { later } from "./later.js";
 import { randomId, BLANK_BOARD, relinkNames, retype, BOX_KINDS } from "./canvas-ops.js";
 import { textHash } from "./board-source.js";
 import { drawNote, noteBox, kindOf, penPoints, strokeWidth, textStyle, boxStyle, isBox, FILL, FILL_NAMES, stickyFill, PEN_STROKE, PEN_WIDTH, LABEL_PAD } from "./notes.js";
-import { pressed as keysOf, modOf, bracketOf } from "./keys.js";
+import { pressed as keysOf, modOf, bracketOf, guidesOn } from "./keys.js";
 import { inRows } from "./walk.js";
-import { duplicateSpot, distributeMoves } from "./board-edits.js";
-import { panGesture, rightPress } from "./pan.js";
-import { keepTouchFocus, touchKeyboard } from "./pinch.js";
+import { duplicateSpot } from "./board-edits.js";
+import { actMoves, panGesture, pressesIt, rightPress } from "./pan.js";
+import { heldMs, keepTouchFocus, touchKeyboard } from "./pinch.js";
 import { isLine, rebind, shownEnds } from "./connectors.js";
 import { claimClipboard, initPictures } from "./pictures.js";
 import { colorPicker } from "./inspect.js";
@@ -25,6 +26,7 @@ import { nameHint, nameMoved } from "./name-hint.js";
 
 
 const $ = (s) => document.querySelector(s);
+const ARRANGE = later("./arrange.js", { next: true }), SNAP = later("./snap.js", { next: true });
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const mod = modOf;
 const K = (s) => (IS_MAC ? s : s.replace(/⇧/g, "Shift+").replace(/⌥/g, "Alt+").replace(/⌘/g, "Ctrl+").replace("⌫", "Del"));
@@ -179,7 +181,39 @@ export function initEdit(D) {
       }
       return pts.length === 1 && Math.hypot(w.x - n.x - pts[0][0], w.y - n.y - pts[0][1]) <= sw;
     }
+    if (isOpen(n)) return onOpen(n, id, b, w, tol);
     return w.x >= b.x && w.x <= b.x + b.w && w.y >= b.y && w.y <= b.y + b.h;
+  }
+
+  // A box without a fill (No fill) is its line and its words: what lies inside it is taken by itself. Inside one a hit is
+  // "in", for when nothing else is there; round boards (a section drawn round them) its inside is the canvas's.
+  const isOpen = (n) => isBox(n) && /^(transparent|none)$/.test(n.fill ?? n.color ?? "");
+  const roundBoards = (id) => { const b = isOpen(cur().notes[id]) && boundsOf("n:" + id); return !!b && S.boardsOnPage.some((it) => it.b && intersects(it.b, b)); };
+  const inBox = (n, b, w, g) => {
+    const rx = b.w / 2 + g, ry = b.h / 2 + g, x = Math.abs(w.x - b.x - b.w / 2), y = Math.abs(w.y - b.y - b.h / 2);
+    return rx > 0 && ry > 0 && (n.kind === "oval" ? (x / rx) ** 2 + (y / ry) ** 2 <= 1 : x <= rx && y <= ry);
+  };
+  function onOpen(n, id, b, w, tol) {
+    if (!inBox(n, b, w, tol)) return false;
+    if (!inBox(n, b, w, -tol - strokeWidth(n, 2))) return true;
+    if (n.text) {
+      const words = document.createRange(), p = D.toScreen(w.x, w.y), o = stage.getBoundingClientRect();
+      words.selectNodeContents(D.noteEl(id));
+      const r = words.getBoundingClientRect(), x = p.x + o.left, y = p.y + o.top;
+      if (x >= r.left - 6 && x <= r.right + 6 && y >= r.top - 6 && y <= r.bottom + 6) return true;
+    }
+    return !roundBoards(id) && "in";
+  }
+  // The topmost note at w: {key}; or {inner: key}, one behind the artboards or an open box it is inside, for when no
+  // artboard is there.
+  function noteAt(w, tol, skip) {
+    const ids = noteIdsOnPage(), behind = (id) => cur().notes[id].behind;
+    let inner = null;
+    for (const id of [...ids.filter(behind), ...ids.filter((id) => !behind(id))].reverse()) {
+      const h = !skip?.(id) && hitNote(id, w, tol);
+      if (h === "in" || (h && behind(id))) inner ||= "n:" + id; else if (h) return { key: "n:" + id };
+    }
+    return { inner };
   }
 
   // The board a shape or words drawn at w go into: the topmost one there that can be changed, else null.
@@ -194,16 +228,15 @@ export function initEdit(D) {
 
   // A note, a board's frame (its edge), a board's inside, or nothing.
   function hitTest(w) {
-    const tol = 6 / S.z;
-    const ids = noteIdsOnPage();
-    for (let i = ids.length - 1; i >= 0; i--) if (hitNote(ids[i], w, tol)) return { key: "n:" + ids[i] };
+    const tol = 6 / S.z, { key, inner } = noteAt(w, tol);
+    if (key) return { key };
     for (let i = S.boardsOnPage.length - 1; i >= 0; i--) {
       const { b, file } = S.boardsOnPage[i];
       if (w.x < b.x - tol || w.x > b.x + b.w + tol || w.y < b.y - tol || w.y > b.y + b.h + tol) continue;
       const inside = w.x > b.x + tol && w.x < b.x + b.w - tol && w.y > b.y + tol && w.y < b.y + b.h - tol;
       return inside ? { content: file } : { key: "b:" + file };
     }
-    return null;
+    return inner ? { key: inner } : null;
   }
 
   function intersects(a, r) {
@@ -326,7 +359,7 @@ export function initEdit(D) {
     else startDraw(e, w);
   });
 
-  stage.addEventListener("pointermove", (e) => { if (E.act && e.pointerId === E.act.id) E.act.move(e); });
+  const viewMoved = actMoves({ stage, act: () => E.act, panBy: (x, y) => D.setView(S.z, S.tx + x, S.ty + y) });
   const endAct = (e, cancel) => {
     const a = E.act;
     if (!a || e.pointerId !== a.id) return;
@@ -450,7 +483,7 @@ export function initEdit(D) {
     const files = new Set(keys.filter((x) => keyType(x) === "board").map(keyName));
     // Lifted, the phone's own long-press menu waits until the finger lifts (also once the board moves): it opens from
     // here later if the finger still hasn't moved.
-    const hold = (ev) => { ev.preventDefault(); ev.stopImmediatePropagation(); };
+    const hold = (ev) => { lift(); ev.preventDefault(); ev.stopImmediatePropagation(); };
     const unhold = (ev) => {
       if (ev && ev.pointerId !== e.pointerId) return;
       window.removeEventListener("contextmenu", hold, true);
@@ -464,6 +497,7 @@ export function initEdit(D) {
     const act = {
       move(ev) {
         const far = Math.hypot(ev.clientX - sx, ev.clientY - sy);
+        if (far >= TOUCH_SLOP && heldMs(e, ev) >= LIFT_MS) lift();
         if (lifted) {
           if (far < TOUCH_SLOP) return;
           drop();
@@ -483,16 +517,13 @@ export function initEdit(D) {
       up(ev) { drop(); if (a) a.up(ev); else tap?.(); },
       cancel() { drop(); a?.cancel(); },
     };
-    begin(e, act);
-    timer = setTimeout(() => {
-      if (E.act !== act || a) return;
+    const lift = () => {
+      if (E.act !== act || a || lifted) return;
       lifted = true;
       if (!keys.every((x) => E.sel.has(x))) setSel(keys);
       up = [...stage.querySelectorAll(".board")].filter((el) => files.has(el.dataset.file));
       for (const el of up) el.classList.add("lifting");
       navigator.vibrate?.(8);
-      window.addEventListener("contextmenu", hold, true);
-      for (const t of ["pointerup", "pointercancel"]) window.addEventListener(t, unhold, true);
       menuAt = setTimeout(() => {
         if (E.act !== act) return;
         drop();
@@ -503,7 +534,11 @@ export function initEdit(D) {
         ev.held = true;
         (target.isConnected ? target : stage).dispatchEvent(ev);
       }, LIFT_MENU_MS - LIFT_MS);
-    }, LIFT_MS);
+    };
+    begin(e, act);
+    window.addEventListener("contextmenu", hold, true);
+    for (const t of ["pointerup", "pointercancel"]) window.addEventListener(t, unhold, true);
+    timer = setTimeout(lift, LIFT_MS);
   }
 
   function selectDown(e, w) {
@@ -541,6 +576,8 @@ export function initEdit(D) {
         return;
       }
       const was = keys.every((k) => E.sel.has(k));
+      // A shape behind the artboards moves once it is picked, as an artboard does; before that a drag on it draws a box.
+      if (!was && itemOf(hit.key).behind) { startMarquee(e, w, { click: () => setSel(keys) }); return; }
       if (!was) setSel(keys);
       if (!D.readOnly) startMove(e, w, hit.key, was, keys);
       return;
@@ -706,16 +743,23 @@ export function initEdit(D) {
     // From where they were when taken, so another person's move of the same thing meanwhile isn't added to this one.
     const from = S.data;
     let moved = false, warned = false, ops = [], at = { dx: 0, dy: 0 }, by = at;
+    // An artboard snaps to artboards, a note to all but lines (snap.js); ⌘ held: to nothing.
+    const box = keys.some((k) => !isLine(itemOf(k))) && { ...union(keys), board: keys.some((k) => keyType(k) === "board") };
+    const around = () => allKeysOnPage().filter((k) => !keys.includes(k) && (keyType(k) === "board" || !(box.board || isLine(itemOf(k))))).map((k) => ({ ...boundsOf(k), board: keyType(k) === "board" }));
     // Option held when it is let go: a copy lands there and the originals stay (as in other design tools).
     let clipP = null;
     begin(e, {
+      goes: true,
       move(ev) {
         const p = D.toWorld(ev.clientX, ev.clientY);
         let dx = p.x - w.x, dy = p.y - w.y;
         if (!moved && Math.hypot(dx, dy) * S.z < 3) return;
         if (!keys.length) { if (!warned) toast("Locked: unlock it to move it"); warned = true; return; }
         moved = true;
-        if (ev.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
+        const one = ev.shiftKey;
+        if (one) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
+        if (box && !mod(ev) && guidesOn()) [dx, dy] = SNAP.now()?.snapMove(keys, { box, around, overlay, dx, dy, free: { x: !one || !dy, y: !one || !dx }, view: { z: S.z, tx: S.tx, ty: S.ty, w: stage.clientWidth, h: stage.clientHeight } }) || [dx, dy];
+        else SNAP.now()?.snapOff();
         at = { dx: round(dx), dy: round(dy) };
         by = { dx, dy };
         // The boards' pages are read as soon as Option shows, so the copy is ready on release.
@@ -724,6 +768,7 @@ export function initEdit(D) {
         D.preview(ops);
       },
       up(ev) {
+        SNAP.now()?.snapOff();
         if (moved && ops.length && ev.altKey && !D.readOnly) {
           D.preview(null);
           const off = at;
@@ -744,36 +789,38 @@ export function initEdit(D) {
           if ((kind === "sticky" || kind === "title1") && !isLocked(clickKey)) startEdit({ id, note: n });
         }
       },
-      cancel() { D.preview(null); },
+      cancel() { SNAP.now()?.snapOff(); D.preview(null); },
       get moved() { return moved; },
     });
   }
 
   // inside: the board the box was started in, which it selects only when it covers all of it.
-  function startMarquee(e, w, { inside = null } = {}) {
+  function startMarquee(e, w, { inside = null, click = () => setSel([]) } = {}) {
     const before = new Set(E.sel), base = e.shiftKey ? new Set(E.sel) : new Set();
     const sx = e.clientX, sy = e.clientY;
     const r0 = stage.getBoundingClientRect();
     let box = null, moved = false, last = null;
     begin(e, {
+      goes: true,
       move(ev) {
         if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 3) return;
         moved = true;
         if (!box) { box = document.createElement("div"); box.className = "marquee"; overlay.append(box); }
-        const x = Math.min(sx, ev.clientX) - r0.left, y = Math.min(sy, ev.clientY) - r0.top;
-        Object.assign(box.style, { left: x + "px", top: y + "px", width: Math.abs(ev.clientX - sx) + "px", height: Math.abs(ev.clientY - sy) + "px" });
+        const c = D.toScreen(w.x, w.y), x = ev.clientX - r0.left, y = ev.clientY - r0.top;      // (its first corner stays where it is on the canvas)
+        Object.assign(box.style, { left: Math.min(c.x, x) + "px", top: Math.min(c.y, y) + "px", width: Math.abs(x - c.x) + "px", height: Math.abs(y - c.y) + "px" });
         const p = D.toWorld(ev.clientX, ev.clientY);
         const r = { x: Math.min(w.x, p.x), y: Math.min(w.y, p.y), w: Math.abs(p.x - w.x), h: Math.abs(p.y - w.y) };
         last = r;
         E.sel = new Set(base);
         const hits = [];
-        for (const k of allKeysOnPage()) { const b = boundsOf(k); if (b && intersects(b, r) && (k !== inside || (r.x <= b.x && r.y <= b.y && r.x + r.w >= b.x + b.w && r.y + r.h >= b.y + b.h))) hits.push(k); }
+        // (an open box, or one behind the artboards, that the drag began in isn't picked with what lies in it)
+        for (const k of allKeysOnPage()) { const b = boundsOf(k); if (b && intersects(b, r) && !((isOpen(itemOf(k)) || itemOf(k).behind) && inBox(itemOf(k), b, w, 0)) && (k !== inside || (r.x <= b.x && r.y <= b.y && r.x + r.w >= b.x + b.w && r.y + r.h >= b.y + b.h))) hits.push(k); }
         for (const k of withGroups(hits)) E.sel.add(k);
         renderOverlay(false);
       },
       up(ev) {
         box?.remove();
-        if (!moved && !base.size) setSel([]);
+        if (!moved && !base.size) click();
         // Started inside a board and caught nothing on the canvas: the board's layers wholly inside the box are picked
         // (inspect.js pickIn), as in Claude's designs. A box over only blank picks nothing: the first time, one line
         // says what moves the board (name-hint.js), since somebody who meant to move it saw nothing happen.
@@ -804,6 +851,7 @@ export function initEdit(D) {
     const min = kind === "board" ? 40 : 8;
     let ops = [], moved = false;
     begin(e, {
+      goes: true,
       move(ev) {
         moved = true;
         const p = D.toWorld(ev.clientX, ev.clientY);
@@ -853,17 +901,13 @@ export function initEdit(D) {
 
   // A note (not another line or arrow) or a board at a canvas point, as "n:<id>" or "b:<file>"; null on empty canvas.
   function stickAt(x, y, self = null) {
-    const tol = 6 / S.z;
-    const ids = noteIdsOnPage();
-    for (let i = ids.length - 1; i >= 0; i--) {
-      if (ids[i] === self || isLine(cur().notes[ids[i]])) continue;
-      if (hitNote(ids[i], { x, y }, tol)) return "n:" + ids[i];
-    }
+    const tol = 6 / S.z, { key, inner } = noteAt({ x, y }, tol, (id) => id === self || isLine(cur().notes[id]));
+    if (key) return key;
     for (let i = S.boardsOnPage.length - 1; i >= 0; i--) {
       const { b, file } = S.boardsOnPage[i];
       if (x >= b.x - tol && x <= b.x + b.w + tol && y >= b.y - tol && y <= b.y + b.h + tol) return "b:" + file;
     }
-    return null;
+    return inner;
   }
   // The outline of what an end being drawn or dragged would hold on to.
   let stickMark = null;
@@ -963,6 +1007,7 @@ export function initEdit(D) {
       ? { kind, ...gg, css: { "stroke-width": "2" }, page: S.pageId }
       : { kind, ...gg, page: S.pageId };
     begin(e, {
+      goes: true,
       move(ev) {
         const p = D.toWorld(ev.clientX, ev.clientY);
         if (!moved && Math.hypot(p.x - w.x, p.y - w.y) * S.z < 3) return;
@@ -1001,6 +1046,8 @@ export function initEdit(D) {
         } else {
           const id = newNoteId();
           const note = noteOf(g);
+          // A box drawn round whole artboards lies behind them.
+          if (note.w && S.boardsOnPage.some(({ b }) => b.x >= g.x && b.y >= g.y && b.x + b.w <= g.x + g.w && b.y + b.h <= g.y + g.h)) note.behind = true;
           // An arrow or a line drawn from or to a note or a board sticks to it.
           if (kind === "line" || kind === "arrow") {
             const from = stickAt(g.x, g.y), to = stickAt(g.x2, g.y2);
@@ -1617,27 +1664,7 @@ export function initEdit(D) {
   }
 
   // step: past the next one on this page only (Bring forward, Send backward), not all the way.
-  function reorder(front, step = false) {
-    const ids = [...E.sel].filter((k) => keyType(k) === "note").map(keyName);
-    if (!ids.length) { if (E.sel.size) toast("Artboards always sit behind stickies and shapes"); return; }
-    const c = S.data;
-    const all = c.noteOrder.filter((k) => c.notes[k]).concat(Object.keys(c.notes).filter((k) => !c.noteOrder.includes(k)));
-    let order;
-    if (step) {
-      const slots = [], sub = [];
-      all.forEach((k, i) => { if (D.pageOf(c.notes[k]) === S.pageId) { slots.push(i); sub.push(k); } });
-      const picked = (k) => ids.includes(k);
-      if (front) { for (let i = sub.length - 2; i >= 0; i--) if (picked(sub[i]) && !picked(sub[i + 1])) [sub[i], sub[i + 1]] = [sub[i + 1], sub[i]]; }
-      else { for (let i = 1; i < sub.length; i++) if (picked(sub[i]) && !picked(sub[i - 1])) [sub[i], sub[i - 1]] = [sub[i - 1], sub[i]]; }
-      order = all.slice();
-      slots.forEach((at, j) => { order[at] = sub[j]; });
-    } else {
-      const picked = all.filter((k) => ids.includes(k)), rest = all.filter((k) => !ids.includes(k));
-      order = front ? rest.concat(picked) : picked.concat(rest);
-    }
-    if (order.every((k, i) => k === all[i]) && c.noteOrder.length === all.length) return;
-    D.commit([{ op: "order.set", noteOrder: order }], { label: step ? (front ? "Bring forward" : "Send backward") : front ? "Bring to front" : "Send to back" });
-  }
+  const reorder = (front, step = false) => arrange("reorder")(front, step);
 
   // first: ops before the move (a new page, from "New page").
   function moveToPage(pageId, first = []) {
@@ -2056,8 +2083,7 @@ export function initEdit(D) {
     // Keys typed while words of a board are opening for typing go in after the first (inspect.js).
     if (D.inside?.takeKey(e)) return;
     const key = e.key, is = keysOf("design", e);
-    // Space and Enter on a focused button press it (Share, Play, a tool): they are not the design's keys then.
-    if ((key === " " || key === "Enter") && e.target.closest?.("button, a[href], [role=option], [role=menuitem]")) return;
+    if (pressesIt(e)) return;
     if (is.has("pan")) {
       e.preventDefault();
       if (!E.space) { E.space = true; stage.classList.add("space"); }
@@ -2175,70 +2201,14 @@ export function initEdit(D) {
     if (tool) setTool(tool);
   });
   document.addEventListener("keyup", (e) => {
-    if (e.key === " ") { E.space = false; stage.classList.remove("space"); }
+    if (e.key === " " && E.space) { e.preventDefault(); E.space = false; stage.classList.remove("space"); }
     if (e.key === "z" || e.key === "Z") { E.zoomKey = false; stage.classList.remove("zooming"); }
   });
   window.addEventListener("blur", () => { E.space = false; E.zoomKey = false; stage.classList.remove("space", "zooming"); });
 
-  // Line up the selected boards and notes by their boxes.
-  // Lining things up leaves the lines stuck to them out: they follow their ends (followOps), not a box of their own.
-  const unstuckLines = (keys) => keys.filter((k) => {
-    const n = keyType(k) === "note" ? S.data.notes[keyName(k)] : null;
-    return !(n && isLine(n) && [n.from, n.to].some((e) => e && keys.includes(e)));
-  });
-  // A group selected with other things moves as one (its bounds), so aligning or spacing out keeps its layout; with
-  // only the group selected, its members line up among themselves.
-  function unitsOf(keys) {
-    const by = new Map(), out = [];
-    for (const k of keys) {
-      const g = groupOf(k);
-      if (g) { if (!by.has(g)) { by.set(g, []); out.push({ g }); } by.get(g).push(k); } else out.push({ keys: [k] });
-    }
-    let units = out.map((u) => (u.g ? { keys: by.get(u.g) } : u));
-    if (units.length < 2) units = keys.map((k) => ({ keys: [k] }));
-    return units.map((u) => ({ ...u, b: union(u.keys) })).filter((u) => u.b);
-  }
-
-  function alignSel(which) {
-    const keys = unstuckLines([...E.sel].filter((k) => !isLocked(k)));
-    const u = union(keys);
-    if (!u || keys.length < 2) { if (E.sel.size < 2) toast("Select two or more to line them up"); else if ([...E.sel].some(isLocked)) toast("Locked ones stay where they are"); return; }
-    const ops = [];
-    for (const { keys: ks, b } of unitsOf(keys)) {
-      let dx = 0, dy = 0;
-      if (which === "left") dx = u.x - b.x;
-      if (which === "center") dx = u.x + u.w / 2 - (b.x + b.w / 2);
-      if (which === "right") dx = u.x + u.w - (b.x + b.w);
-      if (which === "top") dy = u.y - b.y;
-      if (which === "middle") dy = u.y + u.h / 2 - (b.y + b.h / 2);
-      if (which === "bottom") dy = u.y + u.h - (b.y + b.h);
-      if (Math.round(dx) || Math.round(dy)) ops.push(...moveOps(ks, dx, dy));
-    }
-    if (ops.length) D.commit(ops, { label: "Align" });
-  }
-
-  // Space the selected boards and notes out evenly along an axis: the first and the last stay, the gaps between
-  // them become equal.
-  function distributeSel(axis) {
-    const keys = unstuckLines([...E.sel].filter((k) => !isLocked(k)));
-    // What sits on another selected item (a sticky on a board) goes with it, not spaced out on its own.
-    const units = unitsOf(keys);
-    const items = units.map((u, i) => ({ k: i, b: u.b }));
-    const inside = (a, c) => a.x >= c.x && a.y >= c.y && a.x + a.w <= c.x + c.w && a.y + a.h <= c.y + c.h && (a.w < c.w || a.h < c.h);
-    const holder = new Map();
-    // On one of a unit's members, not merely within a group's overall box.
-    const on = (x, y) => units[y.k].keys.some((k) => { const b = boundsOf(k); return b && inside(x.b, b); });
-    for (const x of items) {
-      const c = items.filter((y) => y !== x && on(x, y)).sort((p, q) => p.b.w * p.b.h - q.b.w * q.b.h)[0];
-      if (c) holder.set(x.k, c.k);
-    }
-    const topOf = (k) => { let t = k; while (holder.has(t)) t = holder.get(t); return t; };
-    const tops = items.filter((x) => !holder.has(x.k));
-    if (tops.length < 3) { toast("Select three or more to space them out"); return; }
-    const ops = distributeMoves(tops, axis)
-      .flatMap(({ k, d }) => moveOps(items.filter((x) => topOf(x.k) === k).flatMap((x) => units[x.k].keys), axis === "x" ? d : 0, axis === "y" ? d : 0));
-    if (ops.length) D.commit(ops, { label: "Space out" });
-  }
+  // Line up, space out, and the order (arrange.js).
+  const arrange = (fn) => (...how) => use(ARRANGE, (m) => m[fn]({ E, D, S, keyType, keyName, isLocked, isLine, groupOf, union, boundsOf, moveOps }, ...how));
+  const alignSel = arrange("lineUp"), distributeSel = arrange("spaceOut");
 
   // ---------- along the artboards, notes and shapes by keyboard (keyboard.js)
 
@@ -2397,7 +2367,7 @@ export function initEdit(D) {
     contextMenu: (e, opts) => panner.menu(e, opts),
     framePointer,
     // The wheel moved the view: a right press held meanwhile (a two-finger press on a trackpad) has panned.
-    scrolled: () => panner.scrolled(),
+    scrolled() { panner.scrolled(); viewMoved(); },
     // What is under a canvas point: {board} (its edge or inside), {note}, or null.
     hit(w) {
       const h = hitTest(w);
@@ -2432,6 +2402,6 @@ export function initEdit(D) {
     selection: () => [...E.sel],
     select: (keys) => { if (keys.length) D.inside?.exit(); setSel(keys); },
     firstBoard,
-    boundsOf,
+    boundsOf, roundBoards,
   };
 }

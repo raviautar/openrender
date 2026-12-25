@@ -96,6 +96,11 @@ test("a finger pans and taps as before, and draws once it has held still", async
   assert.ok(hold.fire("pointermove", 200, 220).stopped, "the pan doesn't");
   hold.fire("pointerup", 200, 220);
   assert.deepEqual(hold.said, [["held"], ["done", box(50, 50, 50, 60)]]);
+  // Held long enough by the events' own times, on a page too busy to notice before the finger moved.
+  const busy = press({ pointerType: "touch", timeStamp: 1000 });
+  assert.ok(busy.fire("pointermove", 200, 220, { timeStamp: 1050 }).stopped);
+  busy.fire("pointerup", 200, 220);
+  assert.deepEqual(busy.said, [["held"], ["done", box(50, 50, 50, 60)]]);
   const still = press({ pointerType: "touch" });
   await wait(40);
   still.fire("pointerup", 100, 100);
@@ -278,4 +283,13 @@ test("the comment tool: a drag comments on the area with its outline shown, the 
   assert.equal(C.on, true, "Comment stays on");
   fire(document.body, "keydown", { key: "Escape" });
   assert.equal(C.on, false, "a second Escape ends it");
+});
+
+test("pins that would lie on each other, gathered by their places", async () => {
+  const { gather } = await import("../viewer/comments.js");
+  const p = (x, y = 0) => ({ x, y });
+  assert.deepEqual(gather([], 28), []);
+  assert.deepEqual(gather([p(0), p(100), p(27)], 28), [[0, 2], [1]]);
+  assert.deepEqual(gather([p(0), p(28), p(0, 28)], 28), [[0], [1], [2]], "side by side they stay themselves");
+  assert.deepEqual(gather([p(0), p(20), p(40), p(60)], 28), [[0, 1], [2, 3]], "a long row is several, not one");
 });

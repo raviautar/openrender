@@ -13,7 +13,9 @@ test("a link dragged in from another page is never opened over the work: a link 
   await journey(async (J) => {
     const made = async (type, title, more = {}) => J.call("/api/artifacts", { type, title, ...more });
     const tabs = async () => (await J.b.send("Target.getTargets")).targetInfos.filter((t) => t.type === "page").length;
-    const frames = async () => (await J.b.send("Target.getTargets")).targetInfos.filter((t) => t.type === "iframe").map((t) => t.url).sort();
+    // Frames that show something from elsewhere. (OpenRender's own come and go, a preview on Your renders for one, and so
+    // do those of Chrome's empty tab.)
+    const frames = async () => (await J.b.send("Target.getTargets")).targetInfos.filter((t) => t.type === "iframe" && !t.url.startsWith(J.s.url) && !/^chrome(-untrusted)?:/.test(t.url)).map((t) => t.url).sort();
     const drop = async ([x, y]) => {
       const data = { items: [{ mimeType: "text/uri-list", data: LINK }, { mimeType: "text/plain", data: LINK }], dragOperationsMask: 1 };
       for (const type of ["dragEnter", "dragOver", "drop"]) await J.b.send("Input.dispatchDragEvent", { type, x, y, data }, J.S);

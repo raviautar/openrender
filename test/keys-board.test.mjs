@@ -121,7 +121,7 @@ test("the shortcut list is the board's: every key in it does something, and no o
       all('[data-tool][aria-pressed="true"]').map((b) => b.dataset.tool), shown().items]),
     async fresh() {
       ui.closeMenu();
-      for (const fn of document._listeners.get("keyup") || []) fn({ type: "keyup", key: " " });
+      for (const fn of document._listeners.get("keyup") || []) fn({ type: "keyup", key: " ", preventDefault() {} });
       stage.focus();
       for (let n = 0; n < 4; n++) press("Escape");
       while (board.history.canUndo) { board.history.undo(); await sleep(5); }
@@ -131,5 +131,5 @@ test("the shortcut list is the board's: every key in it does something, and no o
   const { silent, unlisted } = await checkKeys("whiteboard", page, { rest: () => sleep(5) });
   same(unlisted, [], "done and not listed");
   // These are the page's round it (artifact.js, comments.js, details.js: keys.test.mjs), and ⌘V waits for the paste event.
-  same(silent, ["paste ⌘V", "find ⌘F", "search ⌘K", "search ⇧⌘K", "comment C", "comment ⌥⌘M", "help ⌘/", "help ?", "toolbar ⌥⌘.", "select V", "full ⇧⌘F"], "listed and silent");
+  same(silent, ["paste ⌘V", "find ⌘F", "search ⌘K", "search ⇧⌘K", "comment C", "comment ⌥⌘M", "hideComments ⇧⌥⌘M", "help ⌘/", "help ?", "toolbar ⌥⌘.", "select V", "full ⇧⌘F"], "listed and silent");
 });

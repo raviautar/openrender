@@ -6,3 +6,4 @@ export const INSIDE_LETTERS: number;
 export const INSIDE_AFTER: number;
 export function lettersToGo(term: string): number;
 export function looksInside(term: string): boolean;
+export function keysAway(e: import("react").KeyboardEvent<HTMLInputElement>, touch?: boolean): void;

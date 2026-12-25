@@ -13,6 +13,9 @@ type Many = {
 const URL_OF = "/viewer/import-many.js";
 let loading: Promise<Many> | null = null;
 const load = () => (loading ||= (import(/* webpackIgnore: true */ /* turbopackIgnore: true */ URL_OF as string) as Promise<Many>).catch((e) => { loading = null; throw e; }));
+// A link from another page let go here: which one that is and what is said, as on every page of the app (viewer/link-drop.js).
+type Links = { outsideLink: (e: DragEvent) => boolean; LINK_DROP_SAID: string };
+const LINKS = "/viewer/link-drop.js";
 // The list looks again once they're in (renders-list.tsx looks on focus).
 const done = () => dispatchEvent(new Event("focus"));
 
@@ -39,18 +42,21 @@ export function ImportFile({ className, label = "Import files…" }: { className
 }
 
 // Files or a folder dropped anywhere on the page come in, with a sign over the page while they hang there.
-export function DropToImport() {
-  const [over, setOver] = useState(false);
+export function DropToImport({ say }: { say: (text: string) => void }) {
+  const [over, setOver] = useState(false), saying = useRef(say);
+  useEffect(() => { saying.current = say; });
   useEffect(() => {
     let mod: Many | null = null;
     load().then((m) => { mod = m; }, () => {});
+    let links: Links | null = null;
+    (import(/* webpackIgnore: true */ /* turbopackIgnore: true */ LINKS as string) as Promise<Links>).then((m) => { links = m; }, () => {});
     let off: ReturnType<typeof setTimeout> | undefined;
     const holds = (e: DragEvent) => [...(e.dataTransfer?.types || [])].includes("Files");
     // A link dragged here (a card of this list let go, an address from another tab) would open over the page: it goes
-    // nowhere, as on the laptop's home.
+    // nowhere, and for one from elsewhere a line says what to do, as on the laptop's home.
     const link = (e: DragEvent) => { const t = [...(e.dataTransfer?.types || [])]; return t.includes("text/uri-list") && !t.includes("Files") && !(e.target as Element | null)?.closest?.("input, textarea, [contenteditable]"); };
     const dragover = (e: DragEvent) => {
-      if (link(e)) { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "none"; return; }
+      if (link(e)) { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = links?.outsideLink(e) ? "copy" : "none"; return; }
       if (!holds(e)) return;
       e.preventDefault();      // else the browser opens the file in place of the page
       const blocked = !!document.querySelector("dialog[open]");
@@ -60,7 +66,7 @@ export function DropToImport() {
       off = setTimeout(() => setOver(false), 250);
     };
     const drop = (e: DragEvent) => {
-      if (link(e)) { e.preventDefault(); return; }
+      if (link(e)) { e.preventDefault(); if (links?.outsideLink(e)) saying.current(links.LINK_DROP_SAID); return; }
       if (!holds(e)) return;
       e.preventDefault();
       setOver(false);

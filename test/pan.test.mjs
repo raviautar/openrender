@@ -505,7 +505,7 @@ test("whiteboard: a right press that scrolls opens no menu", async () => {
   const src = (await import("node:fs")).readFileSync(new URL("../viewer/whiteboard.js", import.meta.url), "utf8");
   assert.match(src, /E\?\.scrolled\?\.\(\)/);
   const wsrc = (await import("node:fs")).readFileSync(new URL("../viewer/wb-edit.js", import.meta.url), "utf8");
-  assert.match(wsrc, /scrolled: \(\) => panner\.scrolled\(\)/);
+  assert.match(wsrc, /scrolled\(\) \{ panner\.scrolled\(\); viewMoved\(\); \}/);
 });
 
 test("design: a still right-click on a board's name opens the board's menu, though the browser sends contextmenu to the canvas", () => {

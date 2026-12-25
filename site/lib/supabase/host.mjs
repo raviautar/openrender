@@ -170,6 +170,9 @@ const SHEET_FILL = /^\/api\/artifacts\/[^/?]+\/sheet\/sources(\/[^/?]+\/refresh)
 const DASH_SOURCE = /^\/api\/artifacts\/[^/?]+\/dash\/source\/([^/?]+)(\?|$)/;
 // (how many versions there are, versions?count=1, is in their index, which is always here: COUNTS)
 const COUNTS = /^\/api\/artifacts\/[^/?]+\/versions\?count=1$/;
+// Sent as a write but writing nothing an old version is needed for: a dashboard's page reading its numbers (unless it is
+// an old version's own it shows: from in the body) and saying what it drew, a page saying what he has selected or in view.
+const onlyReads = (url, body) => HERE_RE.test(url) || REPORTS.test(url) || (DASH_SOURCE.test(url) && !/"from"\s*:\s*"(?!draft:)/.test(body?.toString() || ""));
 const READS_ASIDE = /\/(versions(?!\?count=1$)|v|history|changes)(\/|$|\?)|[?&](kept|restore|version|from)=/;
 // What a render is made of, big or small: without one of these the app would take it for empty and save that.
 const WRITTEN = /\.(json|md|html|css|js)$/;
@@ -179,6 +182,7 @@ const isLive = (rel) => WRITTEN.test(rel) && (!rel.split("/").some((x) => x.star
 // Pictures of its boards (thumbs without peek), exports and the rest still get them all first.
 const LIGHT_READS = /^\/(?:api\/artifacts|a)\/[^/]+(?:\/(?:canvas(?:\/backgrounds)?|tweaks|board|comments|agent|activity|storage|files\/.+))?\/?$/;
 const lightRead = (method, url) => {
+  if (HERE_RE.test(url)) return true;      // (said or asked: neither needs a picture)
   if (method !== "GET" && method !== "HEAD") return false;
   if (COUNTS.test(url)) return true;
   const u = new URL(url, "http://localhost");
@@ -1544,8 +1548,10 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // designSystem: the one a design or a deck starts on, null for none; left out, the person's default.
   // madeIn: the agent conversation it is made in (x-openrender-made-in, for its Related list), when an agent makes it.
   // about: what it will show, in a line, by that agent: its page says it until something is there.
-  async function create(supabase, user, { kind, title, about, designSystem, timeZone, madeIn = null, agent = null, from = null } = {}) {
+  async function create(supabase, user, { kind, title, about, designSystem, timeZone, madeIn = null, agent = null, from = null, mid = null } = {}) {
     const p = await personOf(user);
+    const there = loadMade(supabase, user, p, mid);      // asked for again as no answer came: the one made then
+    there.catch(() => {});
     if (designSystem === undefined && (kind === "design" || kind === "slides")) {
       designSystem = await defaults.get(supabase, user).then((d) => d.designSystem?.id ?? null, (e) => { console.error("renders: default", e.message); return null; });
     }
@@ -1554,7 +1560,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     // person's, or is gone, makes it without.
     if (typeof from !== "string" || !ID_RE.test(from)) from = null;
     else await loadAlso(supabase, user, p, from).catch(() => { from = null; });
-    const r = await runApp(p.app, "POST", "/api/artifacts", { "content-type": "application/json", host: "localhost", ...(typeof madeIn === "string" ? { "x-openrender-made-in": madeIn } : {}), ...(typeof agent === "string" ? { "x-openrender-agent": agent } : {}) }, Buffer.from(JSON.stringify({ type: kind, ...(title ? { title } : {}), ...(typeof about === "string" ? { about } : {}), ...(designSystem === undefined ? {} : { designSystem }), ...(typeof timeZone === "string" && timeZone ? { timeZone } : {}), ...(from ? { from } : {}) })));
+    await there;
+    const r = await runApp(p.app, "POST", "/api/artifacts", { "content-type": "application/json", host: "localhost", ...(typeof madeIn === "string" ? { "x-openrender-made-in": madeIn } : {}), ...(typeof agent === "string" ? { "x-openrender-agent": agent } : {}) }, Buffer.from(JSON.stringify({ type: kind, ...(title ? { title } : {}), ...(typeof about === "string" ? { about } : {}), ...(designSystem === undefined ? {} : { designSystem }), ...(typeof timeZone === "string" && timeZone ? { timeZone } : {}), ...(from ? { from } : {}), ...(typeof mid === "string" ? { mid } : {}) })));
     if (r.status !== 201) throw new HostError(r.status, JSON.parse(r.body.toString() || "{}").error || "Couldn't make it just now. Try again.");
     await adoptNew(supabase, user, p, r);
     return JSON.parse(r.body.toString());
@@ -1869,7 +1876,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     // nothing is written, so only loading the render takes its turn; the reading runs beside the turns, and the person's
     // edits of the sheet don't wait for the address. (Loaded within TMP_FRESH_MS, it isn't trimmed meanwhile.)
     if (method === "POST" && SHEET_PULL.test(url)) {
-      const row = await serial(`${user.id}/${id}`, () => ensureLoaded(supabase, user, p, id, { full: true, light: false }));
+      const row = await serial(`${user.id}/${id}`, () => ensureLoaded(supabase, user, p, id, { full: false, light: false }));
       if (!row) throw new HostError(404, `no artifact ${id}`, { gone: true });
       return later(await runApp(p.app, method, url, headers, body, "turn"));
     }
@@ -1878,7 +1885,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     // source is a sheet or a file goes on below, without another look at the row.)
     if (DASH_SOURCE.test(url) && (!p.loaded.has(id) || asksAddress(p, id, method, url, body))) {
       const reading = await serial(`${user.id}/${id}`, async () => {
-        const row = await ensureLoaded(supabase, user, p, id, { full: true, light: false });
+        const row = await ensureLoaded(supabase, user, p, id, { full: !onlyReads(url, body) || READS_ASIDE.test(url), light: false });
         if (!row) throw new HostError(404, `no artifact ${id}`, { gone: true });
         if (!asksAddress(p, id, method, url, body)) return null;
         let begun; const asked = new Promise((go) => { begun = go; }), answer = runApp(p.app, method, url, headers, body, begun);
@@ -1952,7 +1959,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       for (let attempt = 0; ; attempt++) {
         // Reads leave a version's files in the bucket; a write, or anything about versions, gets them all.
         // An export (a POST that only reads) doesn't need them either.
-        const reads = method === "GET" || method === "HEAD" || /\/export(\/measured)?(\?|$)/.test(url);
+        const reads = onlyReads(url, body) || method === "GET" || method === "HEAD" || /\/export(\/measured)?(\?|$)/.test(url);
         // Without a browser here a page's pictures are only looked up, never taken: that needs no picture either.
         const pictures = headers?.[PICTURES];
         const full = !reads || READS_ASIDE.test(url), light = !full && (!!pictures || lightRead(method, url) || (!browser && method === "GET" && /^\/api\/artifacts\/[^/]+\/thumbs(\?|$)/.test(url)));
@@ -2303,7 +2310,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         if (method === "POST") {
           let b = {};
           try { b = JSON.parse(body?.toString() || "{}"); } catch {}
-          return jsonOut(201, await create(supabase, user, { kind: b.type, title: b.title, about: b.about, designSystem: b.designSystem, timeZone: b.timeZone, madeIn: h["x-openrender-made-in"], agent: h["x-openrender-agent"], from: b.from }));
+          return jsonOut(201, await create(supabase, user, { kind: b.type, title: b.title, about: b.about, designSystem: b.designSystem, timeZone: b.timeZone, madeIn: h["x-openrender-made-in"], agent: h["x-openrender-agent"], from: b.from, mid: b.mid }));
         }
         return jsonOut(405, { error: "use GET or POST" });
       }

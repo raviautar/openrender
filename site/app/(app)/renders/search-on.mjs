@@ -31,3 +31,11 @@ export async function searchOn(get, show, gone = () => false) {
   }
   if ((last.unread || 0) > 0 && !gone()) show({ ...last, stuck: true });
 }
+
+// Search on a phone's own keyboard puts that keyboard away: what was found is under it. With a real keyboard Return leaves
+// the field as it is.
+export function keysAway(e, touch = matchMedia("(hover: none)").matches) {
+  if (e.key !== "Enter" || !touch || e.nativeEvent?.isComposing || e.keyCode === 229) return;
+  e.preventDefault();
+  e.currentTarget.blur();
+}

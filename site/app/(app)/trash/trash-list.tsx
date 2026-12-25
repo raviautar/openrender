@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePicks, PickBox, PickBar, SureButton } from "../renders/pick-bar";
 import { eachOf, postFor, said, many, afterGood } from "../renders/picks.mjs";
+import { keysAway } from "../renders/search-on.mjs";
 import { filterTrash, kindLabel, kindsOf, kindsOn, nothingLine, toggleKind } from "./trash-filter.mjs";
 import "../renders/list.css";
 
@@ -152,7 +153,7 @@ export function TrashList({ initial }: { initial: Trashed[] }) {
         <div className="app-trash-find">
           <label className="app-search">
             <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" /></svg>
-            <input type="search" placeholder="Find in the Trash…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find in the Trash by name" enterKeyHint="search" />
+            <input type="search" placeholder="Find in the Trash…" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={keysAway} aria-label="Find in the Trash by name" enterKeyHint="search" />
           </label>
           {kinds.length > 1 && (
             <div className="app-filter" role="group" aria-label="Show">
@@ -172,14 +173,14 @@ export function TrashList({ initial }: { initial: Trashed[] }) {
         </div>
       )}
       {note && (
-        <p className={note.error ? "app-error" : "app-note"} role={note.error ? "alert" : "status"}>
+        <p className={`${note.error ? "app-error" : "app-note"} app-said`} role={note.error ? "alert" : "status"}>
           {note.text}{note.href && <> <a href={note.href} className="app-side-link">{note.link || "Open it"}</a></>}
           {note.undo && <> <button type="button" className="app-link" disabled={batching} onClick={undoRestore}>Undo</button></>}
           {note.undoLeaving && <> <button type="button" className="app-link" onClick={undoLeaving}>Undo</button></>}
         </p>
       )}
       {waiting > 0 && !note?.undoLeaving && (
-        <p className="app-note" role="status">
+        <p className="app-note app-said" role="status">
           {waiting === 1 ? "One render is" : `${waiting} renders are`} deleted for good in a few seconds. <button type="button" className="app-link" onClick={undoLeaving}>Undo</button>
         </p>
       )}

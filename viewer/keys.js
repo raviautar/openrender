@@ -24,7 +24,7 @@ const HELP = ["help", "Keyboard shortcuts", "⌘/"];
 const HELP_Q = [...HELP, "?"];
 const FULL = ["full", "Full screen, and back", "⇧⌘F"];
 const UNDO = [["undo", "Undo", "⌘Z"], ["redo", "Redo", "⇧⌘Z", "⌘Y"]];
-const COMMENT = ["comment", "Comment", "C", "⌥⌘M"];
+const COMMENT = ["comment", "Comment", "C", "⌥⌘M"], HIDE_COMMENTS = ["hideComments", "Hide or show comments", "⇧⌥⌘M"];
 const ALIGN = [["alignLeft", "Align left", "⌥A"], ["alignCenter", "Align centre", "⌥H"], ["alignRight", "Align right", "⌥D"],
   ["alignTop", "Align top", "⌥W"], ["alignMiddle", "Align middle", "⌥V"], ["alignBottom", "Align bottom", "⌥S"]];
 const ORDER = [["front", "Bring to front", "]", "⌥⌘]"], ["back", "Send to back", "[", "⌥⌘["], ["forward", "Bring forward", "⌘]"], ["backward", "Send backward", "⌘["]];
@@ -40,7 +40,7 @@ const DESIGN = [
     ["up", "Up a level", "⇧↵", "Esc"], ["menu", "Menu of what is selected", "⇧F10"], ["nextBoard", "Next artboard", "N", "Page Down"],
     ["prevBoard", "Previous artboard", "⇧N", "Page Up"]]],
   ["General", [...UNDO, ["cut", "Cut", "⌘X"], ["copy", "Copy", "⌘C"], ["paste", "Paste", "⌘V", "⇧⌘V"], ["delete", "Delete", "⌫"], ["all", "Select all", "⌘A"],
-    ...ALWAYS, COMMENT, ["copyLink", "Copy link", "⌥⌘L"], ["copyPng", "Copy as PNG", "⇧⌘C"], HELP_Q]],
+    ...ALWAYS, COMMENT, HIDE_COMMENTS, ["copyLink", "Copy link", "⌥⌘L"], ["copyPng", "Copy as PNG", "⇧⌘C"], HELP_Q]],
   ["Tools", [["select", "Select", "V"], ["hand", "Hand", "H"], ["text", "Text", "T"], ["artboard", "Artboard", "A"], ["sticky", "Sticky note", "S"], ["pen", "Pen", "P"],
     ["rect", "Rectangle", "R"], ["oval", "Ellipse", "O"], ["line", "Line", "L"], ["arrow", "Arrow", "⇧L"], ["table", "Table", "⇧T"]]],
   ["Text", [...TEXT, ["cell", "Next table cell", "⇥"]]],
@@ -57,7 +57,7 @@ const WHITEBOARD = [
   ["Move around", [...AREAS, ["next", "Next object", "⇥"], ["prev", "The one before", "⇧⇥"], ["in", "Go into a group or a section, or edit the words", "↵"],
     ["up", "Up a level", "⇧↵", "Esc"], ["menu", "Menu of what is selected", "⇧F10"]]],
   ["General", [...UNDO, ["copy", "Copy", "⌘C"], ["paste", "Paste", "⌘V"], ["duplicate", "Duplicate", "⌘D"], ["delete", "Delete", "⌫"], ["all", "Select all", "⌘A"],
-    ["copyProps", "Copy the look", "⌥⌘C"], ["pasteProps", "Paste the look", "⌥⌘V"], ...ALWAYS, COMMENT, ["copyLink", "Copy link to item", "⌥⌘L"], ["copyPng", "Copy as PNG", "⇧⌘C"], HELP_Q]],
+    ["copyProps", "Copy the look", "⌥⌘C"], ["pasteProps", "Paste the look", "⌥⌘V"], ...ALWAYS, COMMENT, HIDE_COMMENTS, ["copyLink", "Copy link to item", "⌥⌘L"], ["copyPng", "Copy as PNG", "⇧⌘C"], HELP_Q]],
   ["Tools", [["select", "Select", "V"], ["hand", "Hand", "H"], ["text", "Text", "T"], ["section", "Section", "F", "#"], ["sticky", "Sticky note", "S"], ["draw", "Draw", "P"],
     ["shape", "Shape", "R"], ["connector", "Connector", "L"]]],
   ["Objects", [["group", "Group", "⌘G"], ["ungroup", "Ungroup", "⇧⌘G"], ["wrap", "Put in a section", "⌥⌘G"], ["lock", "Lock or unlock", "⇧⌘L"], ["nudge", "Move a little", "Arrows"],
@@ -72,7 +72,7 @@ const SLIDES = [
     ["last", "Last slide", "End"], ["in", "Go into the slide, or edit the words", "↵"], ["next", "Next thing on the slide", "⇥"], ["prev", "The one before", "⇧⇥"],
     ["up", "Up a level", "⇧↵", "Esc"], ["menu", "Menu of the slide, or of what is selected", "⇧F10"]]],
   ["General", [...UNDO, ["cut", "Cut", "⌘X"], ["copy", "Copy", "⌘C"], ["paste", "Paste", "⌘V"], ["delete", "Delete", "⌫"], ["all", "Select all", "⌘A"],
-    ...ALWAYS, COMMENT, ["copyLink", "Copy link to slide", "⌥⌘L"], ["copyPng", "Copy what is selected as PNG", "⇧⌘C"], ["ask", "Ask agent", "⌘'"], HELP_Q]],
+    ...ALWAYS, COMMENT, HIDE_COMMENTS, ["copyLink", "Copy link to slide", "⌥⌘L"], ["copyPng", "Copy what is selected as PNG", "⇧⌘C"], ["ask", "Ask agent", "⌘'"], HELP_Q]],
   ["Tools", [["addSlide", "Add slide", "⌃M"], ["text", "Text", "T"], ["rect", "Rectangle", "R"], ["rounded", "Rounded rectangle", "⇧R"], ["ellipse", "Ellipse", "O"],
     ["diamond", "Diamond", "D"], ["line", "Line", "L"], ["arrow", "Arrow", "⇧L"]]],
   // (⌘K on a text is Link, as in Keynote and Google Slides; with nothing selected it is the search)
@@ -116,7 +116,6 @@ const DATA_READ = [["Move around", [...DATA_WALK, ["cancel", "Out again", "Esc"]
 const SYSTEM = [["General", [...UNDO, ...ALWAYS, FULL, ["commit", "Keep a value typed in", "↵"], ["cancel", "Leave it as it was", "Esc"], HELP_Q]]];
 
 const DOC_OUTLINE = ["Tabs and outline", [["moveTab", "Along the tabs or the headings", "↑", "↓", "Home", "End"], ["openTab", "Open the tab, or go to the heading", "↵"], ["renameTab", "Rename the tab", "F2"], ["tabMenu", "The tab’s menu", "⇧F10"], ["deleteTab", "Delete the tab", "⌫"]]];
-const HIDE_COMMENTS = ["hideComments", "Hide or show comments", "⇧⌥⌘M"];
 const DOC = [
   ["General", [["help", "Keyboard shortcuts", "⌘/", "?"], ["undo", "Undo", "⌘Z"], ["redo", "Redo", "⇧⌘Z", "⌘Y"], ["all", "Select all", "⌘A"], ["find", "Find", "⌘F"], ["replace", "Find and replace", "⇧⌘H"],
     ["search", "Search every render", "⇧⌘K"], ["area", "Out of the text to the next area; in a table or on a chart, its menu first", "F6", "⌘F6"], ["areaBack", "Area before", "⇧F6", "⇧⌘F6"],

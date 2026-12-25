@@ -28,11 +28,13 @@ const KINDS = { design: "design.js", whiteboard: "whiteboard.js", doc: "doc.js",
 // word? If not, viewer/later.js loads it after that; if so, raise the number with what it buys.
 // (slides, 213 to 214: a save or a read that went out on a dead line is noticed and goes again, save-queue.js, save-wait.js)
 // (a doc, 314 to 316: words from while the line was away are there once, whichever window sends them: doc-sync.js)
-const MOST = { design: 238, whiteboard: 200, doc: 316, slides: 214, sheet: 318, data: 167, "design-system": 290 };
+// (a design system, 290 to 291: two people in one line at once, both changes in it: word-merge.js, doc-merge.js)
+const MOST = { design: 238, whiteboard: 200, doc: 316, slides: 214, sheet: 318, data: 167, "design-system": 291 };
 const weight = (f) => zlib.gzipSync(fs.readFileSync(path.join(V, f), "utf8").replace(/^[ \t]*\/\/.*\n/gm, "").replace(/^[ \t]+/gm, ""), { level: 6 }).length / 1024;
 // file -> what it serves; no kind needs it at once
 const LATER = {
   "inspect-text.js": "the menus for words",
+  "arrange.js": "lining things up and their order", "edge-pan.js": "a drag held at the window's edge", "snap.js": "something dragged",
   "icon-pick.js": "choosing an icon", "toast-place.js": "a message shown", "code-diff.js": "what an agent changed in code", "same-part.js": "the same piece on other artboards", "zip-long.js": "sending more than a megabyte",
   "sheet-compare.js": "two versions compared", "sheet-versions.js": "two versions compared", "sheet-back.js": "an Excel file that came back", "sheet-match.js": "an Excel file that came back", "sheet-said.js": "a formula, a rule or a chart in words", "sheet-why.js": "an error's card",
   "deck-take.js": "a PowerPoint file that came back", "sheet-figures.js": "a slide's numbers from a sheet", "slide-replace.js": "Find and replace in a deck",

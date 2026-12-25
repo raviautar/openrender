@@ -13,7 +13,7 @@ import { typedHref } from "./links.js";
 import { K, pressed, guidesOn } from "./keys.js";
 import { later } from "./later.js";
 
-const SAME = later("./same-part.js", { rare: true });
+const SAME = later("./same-part.js", { rare: true }), SNAP = later("./snap.js", { next: true });
 const key = (p) => (p ? p.join(".") : "");
 const TABLEY = new Set(["td", "th", "tr", "table", "tbody", "thead", "tfoot"]);
 const CLIP = "oa-element-clip", PROPS = "oa-element-props";
@@ -848,23 +848,6 @@ export function initInspectMore(X) {
     M.drag = { cancel: () => end({ pointerId: id }, true) };
   }
 
-  // Snap a box (board pixels) to its siblings' and its parent's edges and centres: the moves that do it, and the
-  // guides to show.
-  function snapOf(box, others, tol) {
-    const xs = [], ys = [];
-    for (const o of others) {
-      xs.push({ v: o.x, o }, { v: o.x + o.w / 2, o }, { v: o.x + o.w, o });
-      ys.push({ v: o.y, o }, { v: o.y + o.h / 2, o }, { v: o.y + o.h, o });
-    }
-    let bx = null, by = null;
-    for (const e of [box.x, box.x + box.w / 2, box.x + box.w]) for (const c of xs) { const d = c.v - e; if (Math.abs(d) <= tol && (!bx || Math.abs(d) < Math.abs(bx.d))) bx = { d, v: c.v, o: c.o }; }
-    for (const e of [box.y, box.y + box.h / 2, box.y + box.h]) for (const c of ys) { const d = c.v - e; if (Math.abs(d) <= tol && (!by || Math.abs(d) < Math.abs(by.d))) by = { d, v: c.v, o: c.o }; }
-    const guides = [];
-    if (bx) guides.push({ x: bx.v, y0: Math.min(box.y, bx.o.y), y1: Math.max(box.y + box.h, bx.o.y + bx.o.h) });
-    if (by) guides.push({ y: by.v, x0: Math.min(box.x, by.o.x), x1: Math.max(box.x + box.w, by.o.x + by.o.w) });
-    return { dx: bx ? bx.d : 0, dy: by ? by.d : 0, guides };
-  }
-
   function startDrag(e, w0) {
     const file = I.file, run = I.run, src = I.src, info = I.info, r = info.rect;
     const abs = absolute();
@@ -895,7 +878,7 @@ export function initInspectMore(X) {
           const l0 = Number.isFinite(parseFloat(info.cs.left)) ? parseFloat(info.cs.left) : r.x - parentBox().x;
           const t0 = Number.isFinite(parseFloat(info.cs.top)) ? parseFloat(info.cs.top) : r.y - parentBox().y;
           const others = sib.kids.filter((_, i) => i !== sib.index).map((k) => k.rect).concat([parentBox()]);
-          const s = ev.metaKey || ev.ctrlKey || !guidesOn() ? { dx: 0, dy: 0, guides: [] } : snapOf({ x: r.x + dx, y: r.y + dy, w: r.w, h: r.h }, others, 6 / D.z);
+          const s = (!ev.metaKey && !ev.ctrlKey && guidesOn() && SNAP.now()?.snapOf({ x: r.x + dx, y: r.y + dy, w: r.w, h: r.h }, others, 6 / D.z)) || { dx: 0, dy: 0, guides: [] };
           if (ev.shiftKey) { if (dx) s.dy = 0; else s.dx = 0; }
           dx += s.dx; dy += s.dy;
           M.guides = s.guides;

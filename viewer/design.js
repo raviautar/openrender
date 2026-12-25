@@ -24,7 +24,7 @@ import { statusOf } from "./threads.js";
 import { applyOps, invertOps, normalize, randomId, pageOfItem, duplicatePageOps, changedBy, withWas, shownOn } from "./canvas-ops.js";
 import { initPageList } from "./page-list.js";
 import { textHash } from "./board-source.js";
-import { drawNote, place, noteBox, kindOf } from "./notes.js";
+import { drawNote, place, noteBox, noteZ, kindOf } from "./notes.js";
 import { initEdit } from "./edit.js";
 import { followOps, isLine, shownEnds } from "./connectors.js";
 import { applyEdits, followsOn, undoOp, withoutGone } from "./canvas-undo.js";
@@ -54,7 +54,6 @@ const MIN_Z = 0.01, MAX_Z = 8;
 // Boards that load at the same time: Chrome keeps 6 connections per host, so 4 leaves room. The hosted site answers over
 // one connection (h2) and each board is a trip there and back: eight in view go together, not in two rounds.
 const LOAD_AT_ONCE = /^h[23]/.test(performance.getEntriesByType("navigation")[0]?.nextHopProtocol || "") ? 8 : 4;
-const NOTE_Z = 100000;          // notes stack above every board
 const LIVE_PX = 20;             // a board narrower than this on screen gets no live frame...
 const DROP_PX = 12;             // ...and one narrower than this loses it
 const THUMB_LIVE_PX = 160;      // the same for a board with a thumbnail: the picture is enough below this
@@ -421,7 +420,7 @@ function syncNotes() {
       d = { el, key };
       S.notes.set(id, d);
     }
-    d.el.style.zIndex = String(NOTE_Z + z.get(id));
+    d.el.style.zIndex = noteZ(n, z.get(id));
     d.el.style.visibility = id === S.hideNote ? "hidden" : "";
     keep.add(id);
   }
@@ -636,7 +635,7 @@ function pumpNow() {
 }
 
 const asks = new Map();        // file -> how often its frame was asked to load (inspect.js shownWhile)
-const frameAsks = (file) => asks.get(file) || 0;
+const frameAsks = (file) => asks.get(file) || 0, asked = (file) => asks.set(file, frameAsks(file) + 1);
 function load(it, token) {
   const frame = document.createElement("iframe");
   frame.setAttribute("sandbox", "allow-scripts");
@@ -664,7 +663,7 @@ function load(it, token) {
   frame.addEventListener("load", () => leftHome(it, frame));
   setTimeout(finish, 8000);
   frame.ours = true;
-  asks.set(it.file, frameAsks(it.file) + 1);
+  asked(it.file);
   frame.src = boardUrl(it.file);
   it.el.append(frame);
   it.frame = frame;
@@ -808,7 +807,7 @@ function reloadFrame(it) {
   comeBack(it);
   if (!it.frame) { scheduleLive(); return; }
   it.frame.ours = true;
-  asks.set(it.file, frameAsks(it.file) + 1);
+  asked(it.file);
   it.frame.src = boardUrl(it.file) + "?r=" + Date.now();
   onItsWay(it);
 }
@@ -835,6 +834,7 @@ function leftHome(it, frame) {
     return;
   }
   frame.ours = true;
+  asked(it.file);
   frame.src = boardUrl(it.file) + "?r=" + Date.now();
 }
 
@@ -900,7 +900,7 @@ function boardFileChanged(path) {
   // Words being typed in it would go with a reload: it waits until they are written (on the board as it is now).
   if (it?.frame && typedIn(file)) S.reloadAfterEdit = file;
   // (Typed or changed in it and still on its way: once that is in, so it doesn't go from the screen and come back.)
-  else if (it?.frame && api.inside?.writing?.(file)) asks.set(file, frameAsks(file) + 1);
+  else if (it?.frame && api.inside?.writing?.(file)) asked(file);
   else if (it?.frame) reloadFrame(it);
   if (P?.file === file) P.reload();
 }
@@ -2092,11 +2092,11 @@ export function commentHost() {
       return { x: n.x, y: n.y, box: noteBox(n, S.notes.get(id)?.el || null), kind: kindOf(n), text: n.text || "", page: pageOf(n) };
     },
     hit: (w) => E?.hit(w) ?? null,
-    // What a comment's area can sit on, from back to front: this page's boards, then its notes.
+    // What a comment's area can sit on, from back to front: this page's boards, then its notes (not an outline round boards).
     areas() {
       const out = [];
       for (const [file, b] of Object.entries(S.shown.boards)) if (pageOf(b) === S.pageId) out.push({ board: file, box: { x: b.x, y: b.y, w: b.w, h: b.h } });
-      for (const [id, n] of Object.entries(S.shown.notes)) if (pageOf(n) === S.pageId) out.push({ note: id, box: noteBox(n, S.notes.get(id)?.el || null) });
+      for (const [id, n] of Object.entries(S.shown.notes)) if (pageOf(n) === S.pageId && !E?.roundBoards(id)) out.push({ note: id, box: noteBox(n, S.notes.get(id)?.el || null) });
       return out;
     },
     describeArea: (file, area) => api.inside?.inArea(file, area) ?? Promise.resolve(null),
@@ -2114,6 +2114,7 @@ export function commentHost() {
     // A comment moved: a step of this page's undo list. step: {undo(), redo()}, each resolving false when it couldn't.
     recordUndo: (step, label) => record(step, label),
     endPan: () => E?.cancel(),
+    panBy: (dx, dy) => setView(S.z, S.tx + dx, S.ty + dy),
     onView: (fn) => on("view", fn),
     onRender: (fn) => on("render", fn),
     focusOpen: () => !!P?.file,

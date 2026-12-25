@@ -101,3 +101,15 @@ test("calls sent again: one still at work is waited for, an old one is done anew
   at += SOON_MS; assert.equal((await run({ title: "B" }, make("made B")))[0].text, "made B", "one that wrote nothing is done");
   for (let k = 0; k < 900; k++) await run({ title: `n${k}` }, make("x")); assert.ok(once.size() <= 401);
 });
+
+test("hosted: a new render asked for again by a page that got no answer is the one that was made, also from another server; another one is another", async (t) => {
+  const w = hosted(t), ann = w.person("ann"), bob = w.person("bob"), b = w.newHost(), make = async (who, mid, host) => { const r = await who.call("POST", "/api/artifacts", { type: "doc", title: "Barley", ...(mid ? { mid } : {}) }, host); assert.equal(r.status, 201); return r.body.id; };
+  const first = await make(ann, "tabcdefgh1");
+  w.row(first).created_at = new Date().toISOString();      // (the stand-in's clock is another day's)
+  assert.equal(await make(ann, "tabcdefgh1"), first);
+  assert.equal(await make(ann, "tabcdefgh1", b), first);
+  assert.notEqual(await make(ann, "tabcdefgh2", b), first);
+  assert.notEqual(await make(ann, null), first);
+  assert.notEqual(await make(bob, "tabcdefgh1", b), first, "somebody else's");
+  assert.equal((await ann.call("GET", "/api/artifacts")).body.length, 3);
+});

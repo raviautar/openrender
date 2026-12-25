@@ -96,18 +96,42 @@ test("... and while that can't be read, it knows it isn't up to date, so the nex
   P.stop();
 });
 
-test("words put in an artboard while the server is away: once they are in, the artboard is drawn again, as it may show it without them", async () => {
-  let away = true;
-  const S = { data: normalize({ v: 2 }), server: normalize({ v: 2 }), rev: "a", waiting: new Set(), ackSeq: 0, pageId: "p1" }, drawn = [];
-  const save = createDesignSave({ S, id: "x", client: "tab", toast() {}, commit() {}, reload: async () => {}, read: async () => html("fig"), saved: (f) => drawn.push(...f),
-    queue: { storage: memory(), wait: () => 5, openNow: async () => new Set(), fetch: async () => { if (away) throw new TypeError("fetch failed"); return { ok: true, status: 200, json: async () => ({ rev: "b", prev: "a", seq: 1, results: [{}] }) }; } } });
-  const r = await save.writeBoard("one.dc.html", html("fig mine"), textHash(html("fig")));
-  assert.ok(r.ok);
-  assert.deepEqual(drawn, []);
+for (const [what, asked, then] of [["loaded again meanwhile", 1, 2], ["not loaded when they were put there", NaN, 1], ["loaded, and gone from the view by then", 1, NaN]])
+  test(`words put in an artboard while the server is away, ${what}: once they are in, the artboard is drawn again, as it may show it without them`, async (t) => {
+    let away = true, asks = asked;
+    const S = { data: normalize({ v: 2 }), server: normalize({ v: 2 }), rev: "a", waiting: new Set(), ackSeq: 0, pageId: "p1" }, drawn = [];
+    const save = createDesignSave({ S, id: "x", client: "tab", toast() {}, commit() {}, reload: async () => {}, read: async () => html("fig"), saved: (f) => drawn.push(...f), asks: () => asks,
+      queue: { storage: memory(), wait: () => 5, openNow: async () => new Set(), fetch: async () => { if (away) throw new TypeError("fetch failed"); return { ok: true, status: 200, json: async () => ({ rev: "b", prev: "a", seq: 1, results: [{}] }) }; } } });
+    t.after(() => save.Q.stop());
+    const r = await save.writeBoard("one.dc.html", html("fig mine"), textHash(html("fig")));
+    assert.ok(r.ok);
+    assert.deepEqual(drawn, []);
+    asks = then;
+    away = false;
+    await until(() => !save.Q.size);
+    assert.deepEqual(drawn, ["one.dc.html"]);
+  });
+
+test("words put in an artboard while the server is away, and an agent wrote in it meanwhile: both are in, and it is drawn again with them", async (t) => {
+  let away = true, now = html("fig").replace("</h1>", "</h1><p>plum</p>");
+  const from = now, sent = [], drawn = [], S = { data: normalize({ v: 2 }), server: normalize({ v: 2 }), rev: "a", waiting: new Set(), ackSeq: 0, pageId: "p1" };
+  const save = createDesignSave({ S, id: "x", client: "tab", toast() {}, commit() {}, reload: async () => {}, read: async () => now, saved: (f) => drawn.push(...f), asks: () => 1,
+    queue: { storage: memory(), wait: () => 5, openNow: async () => new Set(), fetch: async (_, { body }) => {
+      if (away) throw new TypeError("fetch failed");
+      const j = JSON.parse(body), [op] = j.ops || j.batches[0]?.ops || [];
+      if (!op) return { ok: true, status: 200, json: async () => ({ results: [] }) };      // (is the line back?)
+      if (op.base !== textHash(now)) return { ok: false, status: 409, json: async () => ({ error: "the artboard changed since" }) };
+      now = op.html; sent.push(now);
+      return { ok: true, status: 200, json: async () => ({ rev: "b", prev: "a", seq: 1, results: [{}] }) };
+    } } });
+  t.after(() => save.Q.stop());
+  await save.boardText("one.dc.html");
+  await save.writeBoard("one.dc.html", from.replace("fig", "fig mine"), textHash(from));
+  now = from.replace("plum", "plum theirs");
   away = false;
-  await until(() => !save.Q.size);
-  assert.deepEqual(drawn, ["one.dc.html"]);
-  save.Q.stop();
+  await until(() => !save.Q.size && drawn.length);
+  assert.equal(now, from.replace("fig", "fig mine").replace("plum", "plum theirs"));
+  assert.ok(drawn.includes("one.dc.html"));
 });
 
 test("an artboard closed while typing a second text and the first is still being written: both go, the second on top of the first", async () => {

@@ -51,6 +51,14 @@ function drag(t, x, y, dx, dy, pointerType = "touch") {
   move(x + dx, y + dy);
   up(x + dx, y + dy);
 }
+// The same by a finger that held for ms first, on a page too busy to notice in time: every event comes at once, no timer
+// of the page has run in between, and only the events' own times tell.
+function heldDrag(t, x, y, dx, dy, ms) {
+  const o = { buttons: 1, pointerId: ++lastId };
+  fire(t, "pointerdown", { ...o, clientX: x, clientY: y, timeStamp: 5000 });
+  for (const k of [0.5, 1]) fire(stage, "pointermove", { ...o, button: -1, clientX: x + dx * k, clientY: y + dy * k, timeStamp: 5000 + ms + k * 40 });
+  fire(stage, "pointerup", { pointerId: o.pointerId, clientX: x + dx, clientY: y + dy, timeStamp: 5100 + ms });
+}
 function tap(t, x, y) { down(t, x, y); move(x + 3, y + 2); up(x + 3, y + 2); }
 // A finger's pan starts where it had gone 8 px, so the view moves by the rest and doesn't jump there.
 const pans = (...ways) => ways.reduce(([x, y], [dx, dy]) => { const k = 1 - 8 / Math.hypot(dx, dy); return [x + dx * k, y + dy * k]; }, [0, 0]);
@@ -154,6 +162,18 @@ test("design, finger: a drag on a selected board (its picture or its name) pans 
   tap(labels["detail.dc.html"].querySelector(".name"), ...at(520, -10));
   assert.deepEqual(E.selection(), ["b:detail.dc.html"]);
   assert.equal(calls.previews.length + calls.commits.length, 0);
+});
+
+test("design, finger: held long enough on a board's name a drag moves the board, also when the page was too busy to notice", () => {
+  const { S, calls, labels, at } = designCanvas();
+  const name = labels["home.dc.html"].querySelector(".name");
+  heldDrag(name, ...at(20, -10), 60, 40, 150);
+  assert.equal(calls.commits.length, 0, "a short hold pans");
+  assert.notDeepEqual([S.tx, S.ty], [0, 0]);
+  const v = [S.tx, S.ty];
+  heldDrag(name, ...at(20, -10), 60, 40, 500);
+  assert.deepEqual(calls.commits, [[{ op: "board.update", file: "home.dc.html", set: { x: 60, y: 40 } }]]);
+  assert.deepEqual([S.tx, S.ty], v, "the view stays");
 });
 
 test("design, finger: a drag on empty canvas pans with no marquee, and a tap there clears the selection", () => {
@@ -261,6 +281,16 @@ test("whiteboard, finger: a drag on a sticky that isn't selected pans; a tap sel
   drag(els.st, ...at(150, 150), 20, 40);
   assert.deepEqual(calls.commits.at(-1)?.find((o) => o.id === "st")?.set, { x: 120, y: 140 });
   assert.deepEqual([S.tx, S.ty], [-30, 70], "the view stayed put while it moved");
+});
+
+test("whiteboard, finger: held long enough on a sticky a drag moves it, also when the page was too busy to notice", () => {
+  const { S, calls, els, at } = whiteboard();
+  heldDrag(els.st, ...at(150, 150), 60, 40, 150);
+  assert.equal(calls.commits.length, 0, "a short hold pans");
+  const v = [S.tx, S.ty];
+  heldDrag(els.st, ...at(150, 150), 60, 40, 500);
+  assert.deepEqual(calls.commits.at(-1)?.find((o) => o.id === "st")?.set, { x: 160, y: 140 });
+  assert.deepEqual([S.tx, S.ty], v, "the view stays");
 });
 
 test("whiteboard, finger: a drag on empty board pans with no marquee, and a tap there clears the selection", () => {
