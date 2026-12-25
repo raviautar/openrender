@@ -136,3 +136,18 @@ test("a cell with 0 in a date's format is edited as 0, so Enter leaves it a numb
   for (const [v, want] of [[0, "0"], [0.5, "0.5"], [DAY, "2026-12-10"]]) assert.equal(editText({ v, fmt: "d/m/yyyy" }), want);
   assert.equal(editText({ v: 0.5, fmt: "hh:mm" }), "12:00");
 });
+
+// words or days, typed one under the other and filled n further
+function filled(locale, typed, n) {
+  const m = { book: { ...emptyBook(), locale }, sheets: { s1: emptySheet() } }, k = typed.length;
+  applySheetOps(m, [{ op: "cells.set", sheet: "s1", at: "A1", values: typed.map((w) => [w]) }, { op: "cells.fill", sheet: "s1", from: `A1:A${k}`, to: `A1:A${k + n}` }]);
+  return Array.from({ length: n }, (_, i) => { const { v } = m.sheets.s1.cells[`A${k + 1 + i}`]; return typeof v === "number" ? formatValue(v, "yyyy-mm-dd").text : v; }).join(" ");
+}
+test("days and months fill on in the workbook's language, and in English", () => {
+  for (const [l, typed, want] of [["nl-NL", ["januari"], "februari maart april"], ["nl-NL", ["Mrt"], "Apr Mei Jun"], ["nl-NL", ["ma"], "di wo do"], ["de-DE", ["Dienstag"], "Mittwoch Donnerstag Freitag"], ["fr-FR", ["f\u00e9vrier"], "mars avril mai"],
+    ["nl-NL", ["Monday"], "Tuesday Wednesday Thursday"], ["en-US", ["DEC"], "JAN FEB MAR"], ["en-US", ["Jan", "Mar"], "May Jul Sep"], ["en-US", ["April", "May"], "June July August"], ["en-US", ["maandag"], "maandag maandag maandag"]]) assert.equal(filled(l, typed, 3), want, typed.join(", "));
+});
+test("1 January and 1 February fill on with 1 March, not with the day 31 days on", () => {
+  for (const [typed, want] of [[["2026-01-01", "2026-02-01"], "2026-03-01 2026-04-01 2026-05-01"], [["2026-01-31", "2026-02-28"], "2026-03-31 2026-04-30 2026-05-31"], [["2026-01-15", "2027-01-15"], "2028-01-15 2029-01-15 2030-01-15"], [["2026-01-01", "2026-04-01", "2026-07-01"], "2026-10-01 2027-01-01 2027-04-01"],
+    [["2026-01-01", "2026-01-08"], "2026-01-15 2026-01-22 2026-01-29"], [["2026-01-30"], "2026-01-31 2026-02-01 2026-02-02"]]) assert.equal(filled("en-US", typed, 3), want, typed.join(", "));
+});
