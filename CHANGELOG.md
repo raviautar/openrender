@@ -71,6 +71,7 @@
 - A page whose connection died without a word (another network, a hotel's router) hears again within seconds of what somebody else changed; it could take minutes.
 - A dashboard that reads from web addresses loads them side by side, three at a time, and typing or arranging in it no longer waits for a slow one. They came one after the other: five slow addresses took five times as long.
 - New design, New doc and the others on Your renders keep the page when the line is down, and say so. They led to the browser's own error page.
+- A new render asked for again after its answer got lost is the one that was made, not a second one.
 
 ### Docs
 
