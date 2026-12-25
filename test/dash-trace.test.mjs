@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { traceOf } from "../viewer/dash-trace.js";
-import { sheetRows, addressOf, linkTo, cellsHtml } from "../viewer/dash-cells.js";
+import { sheetRows, addressOf, linkTo, cellsHtml, traceFrom } from "../viewer/dash-cells.js";
 import { openFrame, ok, tick } from "./dash-ears.mjs";
 
 const MONTHS = ["Jan", "Feb", "Mar"];
@@ -127,6 +127,19 @@ document.querySelector(".t").textContent = "";
 dash.draw("chart", (el) => { const d = dash.data("byProduct"); if (d.status !== "ok") return; const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); for (const r of d.data) { const b = document.createElementNS("http://www.w3.org/2000/svg", "rect"); b.__data__ = r; s.append(b); } el.replaceChildren(s); });
 </script>`;
 const asked = async (f, info) => { const n = f.dom.posted.length; f.dom.win.send({ t: "trace", n: 7, info }); for (let i = 0; i < 100 && !f.dom.posted.slice(n).some((m) => m.t === "traced"); i++) await tick(10); return f.dom.posted.slice(n).find((m) => m.t === "traced"); };
+
+test("an answer the dashboard's own script makes up puts no markup in the panel", () => {
+  const bad = "<img src=x onerror=alert(1)>", table = (cols, rows) => rows.map((r) => Object.values(r || {}).join(" ")).join("\n");
+  const t = traceFrom({ sources: [{ id: "orders", n: bad, of: bad, rows: [[bad, 1], [0, bad], [2, 3]], fields: [bad, 4], by: bad, only: { column: bad, is: [bad, 5] }, made: bad }, { id: 9 }], late: bad, unknown: bad });
+  assert.deepEqual(t, { sources: [{ id: "orders", of: 0, n: 0, rows: [[2, 3]], fields: [bad], by: [], only: { column: bad, is: [bad] } }] });
+  const html = cellsHtml(t, { pick: {}, name: () => bad, result: () => null, table });
+  assert.doesNotMatch(html, /<img/);
+  assert.deepEqual(traceFrom("x"), { unknown: "loading" });
+  assert.deepEqual(traceFrom({ pending: true }), { pending: true });
+  assert.deepEqual(traceFrom({ unknown: "nothing" }), { unknown: "nothing" });
+  const real = { sources: [{ id: "orders", of: 12, n: 3, rows: [[0, 1], [5, 1]], fields: ["Amount"], by: [], only: { column: "Status", is: ["Open"] }, made: true }], whole: true };
+  assert.deepEqual(traceFrom(real), real);
+});
 
 test("the frame works a calc's number out again without touching the page, and leaves no trace of it", async () => {
   const f = await openFrame(PAGE, { datasets: ["orders"] });
