@@ -62,6 +62,7 @@
 - What you copied in a render (a slide, boards, an element, its look) goes from the browser when you sign out, or when someone else signs in on it, so the next person can't paste it. The sign-in method you used last stays.
 - An agent whose connection breaks in the middle of a call can send the same call again: what it did is there once, and the answer says it was done already.
 - A page whose connection died without a word (another network, a hotel's router) hears again within seconds of what somebody else changed; it could take minutes.
+- A dashboard that reads from web addresses loads them side by side, three at a time, and typing or arranging in it no longer waits for a slow one. They came one after the other: five slow addresses took five times as long.
 
 ### Docs
 
