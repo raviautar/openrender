@@ -741,7 +741,10 @@ export function checkPath(p) {
   if (parts.some((x) => /~\d/.test(x))) return { reason: "no 8.3 short names (NAME~1)" };
   const low = p.toLowerCase();
   if (low === "index.html" || base === "skill.md" || low.startsWith("artifact-type/")) return { reason: `${p} is the type's own file` };
-  if (parts[0] === "components" && parts.length >= 3 && !["lib", "src"].includes(parts[1]) && !JS_IDENT.test(parts[1])) return { reason: `a component's folder is a JS identifier (letters, digits, _ and $): ${parts[1]}` };
+  if (parts[0] === "components" && parts.length >= 3 && !["lib", "src"].includes(parts[1]) && !JS_IDENT.test(parts[1])) {
+    const as = parts[1].split(/[^A-Za-z0-9_$]+/).filter(Boolean).map((x) => x[0].toUpperCase() + x.slice(1)).join("");
+    return { reason: `a component's folder is a JS identifier (letters, digits, _ and $): ${JS_IDENT.test(as) ? `components/${as}/, not ${parts[1]}` : parts[1]}` };
+  }
   return { path: p };
 }
 export function sizeCap(p) { for (const [re, n, msg] of SIZE_CAPS) if (re.test(p)) return { max: n, msg }; return { max: 512 << 10, msg: "a file is at most 512 KB" }; }
