@@ -3,6 +3,7 @@
 // and answers in it (reply_to_comment).
 
 import { icon, esc, toast } from "./ui.js";
+import { serverInfo } from "./server-info.js";
 import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
 import { draftStore } from "./comment-drafts.js";
 import { sendBox, sendsOnEnter, leftOver } from "./send-box.js";
@@ -16,7 +17,7 @@ export const readChatWords = (title) => `Read the chat on ‘${String(title || "
 // tour(thread, message): shows the guided tour a message brings along (a sheet's, sheet-tour.js).
 export function initChat(threads, { onPanel = () => {}, title = () => "", notify = () => null, tour = () => {} } = {}) {
   const btn = document.querySelector("#chat-btn");
-  let panel = null, drawn = {};
+  let panel = null, drawn = {}, nobody = false;
   const COPY = `${icon("copy", 14)}Copy`;
   const drafts = draftStore(threads.state.id);      // a message not sent yet stays, with the panel closed or the page
 
@@ -42,8 +43,19 @@ export function initChat(threads, { onPanel = () => {}, title = () => "", notify
     if (location.hash === "#chat") history.replaceState(null, "", location.pathname + location.search);
   }
 
+  // On the hosted site an account may have no agent yet: then nobody reads this, and it says where to connect one.
+  async function lookForAgent() {
+    if (!(await serverInfo())?.hosted) return;
+    const j = await fetch("/api/tokens", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null), () => null);
+    if (!Array.isArray(j?.tokens) || nobody === !j.tokens.length) return;
+    nobody = !j.tokens.length;
+    render();
+  }
+  window.addEventListener("focus", () => { if (panel && nobody) lookForAgent(); });      // (back from Connect)
+
   function build() {
     onPanel("chat");
+    lookForAgent();
     panel = document.createElement("aside");
     panel.id = "chat-panel";
     panel.setAttribute("aria-label", "Chat with your agent");
@@ -128,13 +140,14 @@ export function initChat(threads, { onPanel = () => {}, title = () => "", notify
     }
     // Nobody answered the last message yet: nothing reads it until the agent is asked to.
     const last = msgs.at(-1);
+    const connect = `No agent is connected to your account yet, so nobody reads this. <a href="/connect" target="_blank">Connect your agent</a>`;
     if (last?.m.waiting) html += `<p class="chat-empty waits">No connection. This waits here and goes by itself when you're back.</p>`;
     else if (last && last.m.author?.kind !== "agent" && !last.t.resolved) {
       const n = notify();
-      html += `<div class="chat-empty waits"><p>Waiting for your agent. It reads this when you tell it: “${esc(readChatWords(title()))}”</p>
+      html += `<div class="chat-empty waits"><p>${nobody ? `${connect}, then tell it: “` : "Waiting for your agent. It reads this when you tell it: “"}${esc(readChatWords(title()))}”</p>
         <button type="button" class="text-btn" data-do="copy">${COPY}</button>${n && !n.checked ? `<button type="button" class="text-btn" data-do="notify">${icon("bell", 14)}Notify me when it's done</button>` : ""}</div>`;
     }
-    html ||= `<p class="chat-empty">Write a change or a question about this render. Your agent reads the messages here when you ask it to, and answers in this panel.</p>`;
+    html ||= `<p class="chat-empty">${nobody ? `${connect} first, or leave a message for later.` : "Write a change or a question about this render. Your agent reads the messages here when you ask it to, and answers in this panel."}</p>`;
     // (drawn again only when it says something else: a button in it keeps the keys)
     if (drawn.log === log && drawn.html === html) return;
     drawn = { log, html };

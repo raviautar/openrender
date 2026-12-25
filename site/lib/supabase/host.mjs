@@ -1022,6 +1022,10 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (!(await purgeRow(supabase, user.id, id))) await clearFiles(supabase, user, id);
   }
 
+  // A doc's first line as it reads, without its Markdown ("**10:00 to 14:00**"): from its card, else the row's own line.
+  const firstWords = (r) => (r.summary && r.card?.lines?.find((l) => l.t)?.t)
+    || (r.summary || "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/(\*\*|__|~~|==|`)/g, "").replace(/\{[a-z]+=[^}]*\}/g, "");
+
   // The renders list in the shape the viewer's /api/artifacts gives.
   // The live renders, newest first. Renders in the trash for more than TRASH_DAYS go for good on the way.
   async function list(supabase, user) {
@@ -1033,7 +1037,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (error) throw new HostError(502, error.message);
     if (user && !cardsOff) await fillCards(supabase, user, data.filter(staleCard));
     if (user && !cardsOff) await fillAsks(supabase, data.filter((r) => r.card && !staleCard(r) && (!(r.card.v >= 4) || typeof r.card.maker !== "string")));
-    return data.map((r) => ({ id: r.id, type: r.kind, title: r.title, summary: r.summary || "", pinned: r.pinned, createdAt: r.created_at, updatedAt: r.updated_at, openedAt: r.opened_at, url: `/a/${encodeURIComponent(r.id)}`, card: r.card ?? null }));
+    return data.map((r) => ({ id: r.id, type: r.kind, title: r.title, summary: firstWords(r), pinned: r.pinned, createdAt: r.created_at, updatedAt: r.updated_at, openedAt: r.opened_at, url: `/a/${encodeURIComponent(r.id)}`, card: r.card ?? null }));
   }
 
   // What tells Your renders, looking again while it is shown, that its list is another one: how many there are and when

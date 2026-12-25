@@ -28,7 +28,7 @@ export default function ConnectPage() {
       <Banner
         before="Connect your"
         italic="agent."
-        body="Give Claude Code, Codex, Grok Build, Devin Desktop or any other agent that uses MCP a token, a key of its own, and it can make and edit your renders. Only yours, nobody else's."
+        body="Give Claude Code, Codex, Cursor, Grok Build, Devin Desktop or any other agent that uses MCP a token, a key of its own, and it can make and edit your renders. Only yours, nobody else's."
       />
       <Suspense fallback={<div className="app-steps"><span className="app-skel app-skel-row" /><span className="app-skel app-skel-row" /></div>}>
         <Steps />
