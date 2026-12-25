@@ -64,3 +64,26 @@ test("tokens.json given as JSON, not as its text, is taken", async () => {
   assert.match(await T.call("write_design_system", { id, files: { "tokens.json": tokens } }), /Nothing skipped/);
   assert.deepEqual(JSON.parse((await T.call("get_design_system", { id, path: "tokens.json" })).replace(/\n\nbase: [\s\S]*$|^base: .*\n+/, "")), tokens);
 });
+
+test("a new system's tokens go in after a first card or a font, without a read; the font stays listed", async () => {
+  const T = chat(), make = async () => JSON.parse(await T.call("create_artifact", { type: "design-system", title: "Rye" })).id;
+  const tokens = (more = {}) => JSON.stringify({ color: { themes: [{ id: "light", name: "Light" }], tokens: [{ name: "crust", value: { light: "#7a4a21" } }] }, ...more });
+  const card = '<!-- @dsCard group="Test" height=100 -->\n<p>One</p>', read = async (id, p) => (await T.call("get_design_system", { id, path: p }));
+  const a = await make();
+  await T.call("write_design_system", { id: a, files: { "components/Specimen/preview.html": card } });
+  assert.match(await T.call("write_design_system", { id: a, files: { "components/Specimen/preview.html": null, "tokens.json": tokens() } }), /^Wrote 1 file, removed 1/);
+  const b = await make(), font = Buffer.concat([Buffer.from("wOF2"), Buffer.alloc(200)]);
+  await T.call("upload_design_system_asset", { id: b, path: "fonts/Rye-Bold.woff2", base64: font.toString("base64") });
+  assert.match(await T.call("write_design_system", { id: b, files: { "tokens.json": tokens({ type: { families: { head: "Rye" }, groups: [] } }) } }), /keeps the fonts put in before \(type\.fonts: Rye\)/);
+  assert.match(await read(b, "tokens.json"), /fonts\/Rye-Bold\.woff2/);
+  // once there are tokens in it, another chat still has to read it
+  await assert.rejects(chat().call("write_design_system", { id: b, files: { "tokens.json": tokens() } }), /isn't clear which state of it you worked from/);
+});
+
+test("write_design_system takes files from this computer, many in one call; one that isn't there refuses all of it", async () => {
+  const T = chat(), id = JSON.parse(await T.call("create_artifact", { type: "design-system", title: "Icons" })).id, files = {};
+  for (const n of ["lamp", "kettle", "radio"]) { fs.writeFileSync(path.join(dir, `${n}.svg`), `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><title>${n}</title></svg>`); files[`assets/Things/${n}.svg`] = { from: path.join(dir, `${n}.svg`) }; }
+  assert.match(await T.call("write_design_system", { id, files: { ...files, "components/bundle.css": ".a{color:var(--ink)}" } }), /^Wrote 4 files/);
+  assert.match(await T.call("get_design_system", { id, path: "assets/Things/kettle.svg" }), /<title>kettle<\/title>/);
+  await assert.rejects(T.call("write_design_system", { id, files: { "assets/Things/bike.svg": { from: path.join(dir, "bike.svg") }, "README.md": "# Icons" } }), /^Error: Nothing was written: assets\/Things\/bike\.svg: there is no file/);
+});

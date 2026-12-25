@@ -111,7 +111,15 @@ The user can filter and sort just for themselves too. You don't see that, and it
 
 ## Make it read well
 
-A header row that stands out (bold, a light fill), frozen when there's much below it; totals bold with a line above; one number format per column, with its unit; inputs apart from what is worked out from them. A chart goes beside or under its data, never over it. Then `look_at {id, sheet}`: text cut off at a column's edge, a chart on top of cells, a legend nobody can read. Fix what you see.
+A header row that stands out (bold, a light fill), frozen when there's much below it; totals bold with a line above; one number format per column, with its unit; inputs apart from what is worked out from them. A chart goes beside or under its data, never over it.
+
+A sheet someone keeps using (a budget, dues, a rota, a tracker):
+
+- What they open it for stands at the top left, larger than the rest, with its label: what is still owed, what is left under the maximum, who is short a shift. A phone shows about three columns, so it goes in A to C, and the amount comes right after the name, before categories and notes.
+- Every cell they type in has the same light fill, also the ones they fill in each month, and one line at the top says so. The rest is worked out.
+- Nothing yet looks like nothing: a format such as `#,##0.00;-#,##0.00;` keeps a page of 0.00 away, and a status is a word ("paid up", "paid ahead", "nothing due yet"), not a minus sign.
+- Prices or amounts that are your guess say so beside the total, not only in the chat.
+Then `look_at {id, sheet}`: text cut off at a column's edge, a chart on top of cells, a legend nobody can read. Fix what you see.
 
 ## Into a dashboard
 
