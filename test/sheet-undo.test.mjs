@@ -70,6 +70,15 @@ for (const [name, ops] of Object.entries(OPS)) test(`undo and redo: ${name}`, ()
   assert.deepEqual(sorted(m), before);
 });
 
+test("a sheet's language changed and undone: TEXT gives the names of days it gave, in a new sheet and in one from before", () => {
+  for (const words of ["nl-NL", undefined]) {
+    const m = book(); m.book.locale = "nl-NL"; if (words) m.book.words = words;
+    const was = clone(m.book), done = applySheetOps(m, [{ op: "book.update", locale: "de-DE" }]);
+    assert.equal(m.book.words, "de-DE");
+    applySheetOps(m, clone(done.undo)); assert.deepEqual(m.book, was);
+  }
+});
+
 test("undo leaves what someone else did meanwhile: other cells, charts and tabs", () => {
   for (const mine of [[{ op: "cols.resize", at: "B", size: 200 }], [{ op: "chart.add", id: "c2", type: "line", range: "A1:B4" }], [{ op: "chart.update", chart: "c1", w: 700 }], [{ op: "sheet.rename", sheet: "s1", name: "Log" }], [{ op: "sheet.add", id: "s9", name: "Mine" }], [{ op: "rows.insert", at: 2 }], [{ op: "sheet.move", sheet: "s1", to: 1 }]]) {
     const theirs = [

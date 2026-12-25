@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Slides: a PowerPoint file that comes back puts a changed figure only in the row it was changed in. When the same row stood in two tables of the slide and you took that one out here, or when a row read there as another, it waits beside the slide; it went into the row that was left.
+- Sheets: after changing a sheet's language and taking that back with Undo, TEXT gives the names of days and months it gave before; it went over to English.
 - Designs: a comment on words that stand on an artboard more than once (Book now on three cards, a price on two) stays where you put it when those words are changed; it jumped to another card with the same words. Docs: when you undo an agent's change of one of two equal figures, only the comment on that one says "You undid this change".
 - Slides: Replace keeps a sign written as a code (€, —, é in a slide's file) as it was, and leaves the words drawn in a chart alone, as Find does. A slide number from PowerPoint says the number the slide has now: after a move, in a copy.
 - Slides from PowerPoint: a doughnut chart comes in as a doughnut (it was a pie) and a radar chart as a radar (it was a marked place with its numbers); an area chart's areas are filled as PowerPoint draws them; a link has the theme's link colour, not its first accent.
