@@ -1394,16 +1394,20 @@ export async function startDash(A, ctx = {}) {
     return S.panel;
   }
   let panelTimer = null;
-  function refreshPanel(why) {
+  const panelWhy = new Set();      // several within the moment: each reason counts, not the last alone
+  function refreshPanel(reason) {
     if (!S.panel) return;
     clearTimeout(panelTimer);
+    panelWhy.add(reason);
     panelTimer = setTimeout(() => {
+      const why = new Set(panelWhy);
+      panelWhy.clear();
       if (!S.panel) return;
       const on = document.activeElement, busy = S.panel.el.contains(on) && !!on.closest(TYPING);      // (a list that is open, words half typed)
       if (S.panel.kind === "sources" && !S.panel.editing && !busy) renderSources();
-      else if (S.panel.kind === "comments" && why === "comments") renderComments();
-      else if (S.panel.kind === "props" && why === "docs" && !busy) renderProps();
-      else if (S.panel.kind === "history" && why === "docs") loadHistory();
+      else if (S.panel.kind === "comments" && why.has("comments")) renderComments();
+      else if (S.panel.kind === "props" && why.has("docs") && !busy) renderProps();
+      else if (S.panel.kind === "history" && why.has("docs")) loadHistory();
     }, 60);
   }
 
