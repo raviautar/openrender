@@ -39,6 +39,10 @@ import { mostFor, fitsHere } from "./import-kinds.js";
 import { notesChanged, takeNewWords, keepNotes } from "./slide-said.js";
 import { initDeckCompare } from "./deck-versions.js";
 import { notesOp, notesAgain, unseenChange } from "./deck-notes.js";
+import { later } from "./later.js";
+
+// What of the page comes after its first look (viewer/later.js).
+export const parts = { comments: later("./comments.js"), panel: later("./panel.js"), versions: later("./versions.js") };
 
 const $ = (s) => document.querySelector(s);
 const enc = encodeURIComponent;

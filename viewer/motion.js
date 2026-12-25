@@ -25,6 +25,10 @@ import { openMusic, makeIt, soundFile } from "./motion-music.js";
 import { openCaptions } from "./motion-captions.js";
 import { talk, voicesOf, heardIn, captionLines, fitTo } from "./motion-say.js";
 import { recipeOf, EFFECTS, MOODS } from "./motion-synth.js";
+import { later } from "./later.js";
+
+// What of the page comes after its first look (viewer/later.js).
+export const parts = { comments: later("./comments.js"), versions: later("./versions.js") };
 
 const enc = encodeURIComponent, $ = (s, root = document) => root.querySelector(s);
 const PHONE = matchMedia("(max-width: 640px)");

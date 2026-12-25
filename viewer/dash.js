@@ -27,7 +27,8 @@ import { decodeText, freeId, withFonts, pageErrors, sourceNote, cutRows, docsToS
 import { initAreas, keepFocus, alongChoices, frameKeys } from "./dash-keys.js";
 import { keepTrying, isLater, checkFile, jsonFrom } from "./save-wait.js";
 import { draftStore, keepTyping, leftOver } from "./comment-drafts.js";
-import { detailsItems, handoffItem, hideToolbar, toolbarHidden } from "./details.js";
+import { detailsItems, handoffItem } from "./details.js";
+import { hideToolbar, toolbarHidden } from "./page-first.js";
 import { keepFresh, minutesOf, everyText, INTERVALS } from "./dash-refresh.js";
 
 const $ = (s) => document.querySelector(s);

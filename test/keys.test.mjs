@@ -47,12 +47,12 @@ test("⌘K is the search's everywhere, and only Link's while writing a doc, on a
 });
 
 test("the keys round every page ask the list: find, the list itself, the bottom toolbar, comments", () => {
-  const artifact = read("artifact.js"), details = read("details.js"), comments = read("comments.js");
+  const artifact = read("artifact.js"), first = read("page-first.js"), comments = read("comments.js");
   assert.match(artifact, /keys\.has\("find"\)/);
   assert.match(artifact, /asksShortcuts\(e, A\.type\)/);
   assert.match(read("keys.js"), /pressed\(kind, e\)\.has\("help"\)/);
   assert.match(read("keys.js"), /textarea:not\(\.sx-sink\)/, "also with a sheet's grid in focus");
-  assert.match(details, /pressed\(type, e\)\.has\("toolbar"\)/);
+  assert.match(first, /pressed\(type, e\)\.has\("toolbar"\)/);
   assert.match(comments, /pressed\(host\.kind \|\| "design", e\)\.has\("comment"\)/);
   for (const kind of KINDS) for (const id of ["find", "help", "search"]) assert.ok(rowsOf(kind).some((r) => r.id === id), `${kind} lists ${id}`);
   for (const kind of ["design", "whiteboard", "slides", "code"]) assert.ok(rowsOf(kind).some((r) => r.id === "comment"), kind);

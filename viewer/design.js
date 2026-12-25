@@ -42,6 +42,10 @@ import { initPlay, playTarget as playTargetOf, playMenuItems, boardNamed, readin
 import { initLinkArrows } from "./link-arrows.js";
 import { tellWhere, boardsInView } from "./design-where.js";
 import { initMinimap } from "./minimap.js";
+import { later } from "./later.js";
+
+// What of the page comes after its first look (viewer/later.js).
+export const parts = { comments: later("./comments.js"), panel: later("./panel.js"), versions: later("./versions.js"), find: later("./find-design.js") };
 
 const $ = (s) => document.querySelector(s);
 const stage = $("#stage"), world = $("#world"), labelsEl = $("#labels");

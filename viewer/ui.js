@@ -1,7 +1,8 @@
 // OpenRender shared UI: icons, the API, live events, menus, a confirm dialog, toasts, times, the theme.
 // Every icon here is drawn for OpenRender: simple strokes on a 24 grid.
 
-import { KINDS, KIND_ORDER } from "./code-kinds.js";
+import { KINDS, KIND_ORDER } from "./code-names.js";
+import { press } from "./later.js";
 import { once } from "./asked-once.js";
 import { composedKeys, longPress, menuTakesPress } from "./touch-press.js";
 import { ownIcon } from "./render-icon.js";
@@ -203,13 +204,14 @@ export function newItems(make) {
     ...(t === "code" ? { items: codeItems(make) } : { onSelect: () => make(t) }),
   }));
 }
-// The New menu of a render's own page: makes one and opens it. alsoNew(() => items): what the page adds under the types.
+// The New menu of a render's own page: makes one and opens it. alsoNew(part, (module) => items): what the page adds under
+// the types, from a part of it that comes later (viewer/later.js).
 export async function makeNew(type, kind) {
   try { location.href = (await api.create(type, null, kind)).url; } catch (e) { toast(e.message, { error: true }); }
 }
-let moreNew = () => [];
-export const alsoNew = (items) => { moreNew = items; };
-export const openNewMenu = (anchor) => openMenu(anchor, [...newItems(makeNew), ...moreNew()]);
+let moreNew = null;
+export const alsoNew = (part, items) => { moreNew = { part, items }; };
+export const openNewMenu = (anchor) => (moreNew ? use(moreNew.part, (m) => openMenu(anchor, [...newItems(makeNew), ...moreNew.items(m)])) : openMenu(anchor, newItems(makeNew)));
 export const codeItems = (make) => KIND_ORDER.map((k) => ({ label: KINDS[k].one, desc: KINDS[k].about, onSelect: () => make("code", k) }));
 
 // A render's mark in a list: the icon picked for it (render-icon.js), else its kind's in the kind's colour. markOf: on the
@@ -793,6 +795,11 @@ export function say(text) {
   box.textContent = "";
   sayT = setTimeout(() => { box.textContent = text; }, 40);
 }
+
+// A press on something whose part of the page comes later (viewer/later.js): done now, or as soon as the part is in. One
+// that takes long says so, and one that can't be loaded offers to try again.
+export const use = (part, does, { typing = false } = {}) => press(part, does, { typing, say: (what, again) => (what === "wait" ? toast("One moment, this is still loading")
+  : toast("This part of the page couldn't be loaded", { error: true, ms: 12000, action: { label: "Try again", onClick: again } })) });
 
 // A part of the page loaded when it is used: whenUsed(import("./x.js")). Offline, or with the site updated since the page
 // opened, it says what to do instead of the browser's own words.

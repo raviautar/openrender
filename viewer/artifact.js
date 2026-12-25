@@ -2,28 +2,19 @@
 // whiteboard), with comments pinned on it and a chat with the agent beside it.
 // Live from /api/events.
 
-import { importItems } from "./design-files.js";
-import { systemItem, systemRow, newLookItem, chartColoursItem, defaultItem, readDefaults } from "./ds-choose.js";
 import { setSystemUsed } from "./system-use.js";
-import { initBroken } from "./broken.js";
 import { guardLinkDrops } from "./link-drop.js";
-import { api, onEvents, icon, inkOf, typeMark, esc, decoded, openMenu, confirmDialog, toast, whenUsed, TYPES, oneOf, openNewMenu, alsoNew, leaveOut, relTime, noteChanged, SHOWN_VERSION, touchOnly } from "./ui.js";
+import { api, onEvents, icon, inkOf, typeMark, esc, decoded, openMenu, toast, use, whenUsed, TYPES, oneOf, openNewMenu, alsoNew, leaveOut, relTime, noteChanged, SHOWN_VERSION, touchOnly } from "./ui.js";
 import { createThreads, statusOf } from "./threads.js";
-import { initChat } from "./chat.js";
-import { initFind, boardWords } from "./find.js";
-import { openShare, exportItems, exportPng, serverInfo } from "./share.js";
-import { turnItems } from "./turn-menu.js";
-import { openShortcuts, asksShortcuts, guidesOn, setGuides, pressed, K, IS_MAC } from "./keys.js";
+import { openShortcuts, asksShortcuts, pressed, K, IS_MAC } from "./keys.js";
 import { bindPalette, openPalette } from "./palette-key.js";
 import { saveName, withName, renamed } from "./names.js";
-import { initTimer } from "./timer.js";
-import { copiedWords } from "./render-call.js";
 import { initPhoneBar } from "./phone-bar.js";
 import { tellSelected } from "./tell-selected.js";
-import { countView, handoffItem, detailsItems, initToolbarToggle, loadStorage } from "./details.js";
-import { initVersions } from "./versions.js";
-import { installItems, initApp, serverState, lookForNewer } from "./install.js";
-import { initNotices } from "./notices.js";
+import { countView, initToolbarToggle } from "./page-first.js";
+import { serverInfo } from "./server-info.js";
+import { later, quiet } from "./later.js";
+import "./broken-heard.js";
 import { initRelated } from "./together.js";
 import { initTabs, initMaking } from "./tabs.js";
 import { ownIcon, ownIconUrl } from "./render-icon.js";
@@ -66,51 +57,80 @@ known.read(first.rev);
 { const plain = window.fetch; window.fetch = async function (...a) { const kept = first.take(...a); if (kept) return kept; const r = await plain.apply(this, a); const did = known.answered(r.headers?.get?.("x-openrender-rev"), a[0]); if (did) windows?.postMessage(id); if (did === "to read") events?.now(0); return r; }; }
 let FIRST_READ = false;  // nobody had opened this render before this page (agent-live.js: no card for how it came)
 let OPENED_AS = null;    // whose account the page was opened with, {id, email}, when /api/info says (the hosted site)
-fetch("/api/info").then((r) => r.json()).then((i) => {
+serverInfo().then((i) => {
   HOSTED = !!i.hosted;
   leaveOut(i.not);
   OPENED_AS = i.user?.id ? i.user : null;
   if (typeof i.home === "string" && i.home.startsWith("/")) HOME = i.home;
   for (const a of document.querySelectorAll("[data-home]")) a.setAttribute("href", HOME);
-}).catch(() => {});
+});
 let design = null;       // the design or whiteboard module, once loaded
 let storageSoon = 0;     // a fresh look at what the render saved, after it changed
 let threads = null;      // comments and chat (threads.js)
 let comments = null, chat = null, panel = null, find = null, timer = null;
 let live = null;         // an agent at work, and undoing what it did (agent-live.js)
 let together = null;     // what it was made from, what was made from it, what its agent session made (together.js)
-const chatHost = { onPanel: (n) => onPanel(n), title: () => A.title, notify: () => notices?.item()[0] };
-let notices = null;                  // a notice from the computer when an agent is done (notices.js)
+const chatHost = { onPanel: (n) => onPanel(n), title: () => A.title, notify: () => page.notices?.item()[0] };
 let tabs = null, making = null;      // the renders open in this browser tab, and the note while an agent makes it (tabs.js)
 let full = null;         // full screen (full-screen.js)
+let parts = null;        // what of the kind comes later: {comments, panel, versions, ...} (its module's parts)
 let versions = null;     // the version history of a design, a whiteboard or a deck (versions.js)
 
-// Parts a kind uses but doesn't need before it can be read and typed in: comments with their pins (designs, whiteboards,
-// slides, code and motion; a doc and a sheet have their own), the side panel (designs, whiteboards, slides) and what
-// agents changed (every kind). Not in the page's first script: each is asked for once the kind is known, alongside its
-// own, so it is in a moment later, and a doc or a sheet never loads the two it doesn't use. A press on a part's button
-// or key before it is in is kept and done once it is (held). A tab left open gets them all in its first seconds.
-const PARTS = { comments: () => import("./comments.js"), panel: () => import("./panel.js"), live: () => import("./agent-live.js") };
-const parts = {};
-const part = (name) => (parts[name] ??= PARTS[name]().catch((e) => { delete parts[name]; throw e; }));
-// Until ready resolves, a click on button and a key that does what it does are kept, then done (one each, the last).
-function held(ready, { button = null, key = null } = {}) {
+// The page's parts that come after its first look (viewer/later.js). For every kind: its menus, export and share (with
+// the notices and the server's own words), what agents changed, the chat and find. A kind's own are in its module's
+// parts: comments with their pins, the side panel, the version history. A press before a part is in is done once it is.
+const more = later("./artifact-more.js"), changes = later("./agent-live.js"), chatPart = later("./chat.js"), findPart = later("./find.js");
+// What artifact-more.js works with; it puts its notices here.
+const page = {
+  id, toast, onPanel: (n) => onPanel(n), aboutText: (k, h) => aboutText(k, h), rename: () => startRename(), renamed: () => renderBar(),
+  systemSoon: (ms) => systemSoon(ms), readSystem: () => readSystem(), notices: null, deleting: false, there: true,
+  get A() { return A; }, get HOME() { return HOME; }, get HOSTED() { return HOSTED; }, get design() { return design; }, get threads() { return threads; },
+  get chat() { return chat; }, get find() { return find; }, get live() { return live; }, get versions() { return versions; }, get full() { return full; },
+};
+more.when((m) => m.start(page));
+const run = (name) => (...a) => use(more, (m) => m[name](page, ...a));
+const duplicate = run("duplicate"), togglePin = run("togglePin"), remove = run("remove"), moreMenu = run("moreMenu");
+
+// The chat and find, there from the start; what they are made of comes with the first use or once the page is quiet.
+function startChat() {
+  const btn = $("#chat-btn");
+  let c = null;
+  const get = (m) => (c ||= m.initChat(threads, chatHost)), open = (words) => use(chatPart, (m) => get(m).open(words), { typing: true });
+  btn.addEventListener("click", () => { if (!c) open(); });      // (from then on the chat hears its button itself)
+  chatPart.when(get);
+  if (location.hash === "#chat") chatPart().catch(() => {});
+  return { open, close: () => c?.close(), get isOpen() { return !!c?.isOpen; } };
+}
+function startFind(source) {
+  let f = null;
+  const get = (m) => (f ||= m.initFind(source));
+  return { open: (...a) => use(findPart, (m) => get(m).open(...a), { typing: a[0] == null }), close: () => f?.close(), get isOpen() { return !!f?.isOpen; } };
+}
+function startVersions(part, ...a) {
+  let v = null;
+  const get = (m) => (v ||= m.initVersions(...a));
+  part.when(get);
+  return { open: () => use(part, (m) => get(m).open()), close: () => v?.close(), changed: () => v?.changed(), get isOpen() { return !!v?.isOpen; }, get viewing() { return !!v?.viewing; } };
+}
+// Until a part is in, a click on button and a key that does what it does ask for it, and are done then (one each, the last).
+function held(part, { button = null, key = null } = {}) {
   let done = false, clicked = false, keyed = null;
-  const onClick = (e) => { if (done) return; e.preventDefault(); e.stopImmediatePropagation(); clicked = true; };
+  const ask = (e) => { e.preventDefault(); e.stopImmediatePropagation(); use(part, () => {}); };
+  const onClick = (e) => { if (done) return; clicked = true; ask(e); };
   const onKey = (e) => {
     if (done || e.isComposing || !key?.test(e) || e.target.closest?.("input, textarea, select, [contenteditable], dialog")) return;
-    e.preventDefault(); e.stopImmediatePropagation(); keyed = e;
+    keyed = e; ask(e);
   };
   button?.addEventListener("click", onClick, true);
   if (key) document.addEventListener("keydown", onKey, true);
-  return ready.then((v) => { done = true; button?.removeEventListener("click", onClick, true); document.removeEventListener("keydown", onKey, true); return { v, clicked, keyed }; }, (e) => { done = true; throw e; });
+  return new Promise((ok) => part.when((v) => { done = true; button?.removeEventListener("click", onClick, true); document.removeEventListener("keydown", onKey, true); ok({ v, clicked, keyed }); }));
 }
 
 for (const el of document.querySelectorAll("[data-icon]")) el.innerHTML = icon(el.dataset.icon, Number(el.dataset.size) || 16);
 // An export is light, whatever the computer that takes it prefers.
 if (EXPORTING) { document.body.classList.add("exporting", ...(new URLSearchParams(location.search).has("paper") ? ["paper"] : [])); document.documentElement.dataset.theme = "light"; }
 
-start().catch((e) => showGone("Couldn't open this render", `Reload the page to try again. It said: ${e.message}`)).finally(() => { opened = true; document.body.classList.remove("opening"); });
+start().catch((e) => showGone("Couldn't open this render", `Reload the page to try again. It said: ${e.message}`)).finally(() => { opened = true; document.body.classList.remove("opening"); if (!SHOWN_VERSION && !EXPORTING && !BARE) quiet(); });
 
 // The render as it is on the server now; on the hosted site, which asks every few seconds, only when it changed.
 // at: the render's updatedAt as just read; a design or a whiteboard reads itself again only once that has moved on.
@@ -150,13 +170,7 @@ async function start() {
   if (systemId && !BARE && !A.readOnly && (A.type === "design" || A.type === "slides")) readSystem().then(setSystemUsed, () => {});
   // a picture of it: light, without the bars, no visit, and nothing to wait for that never ends
   if (BARE) { document.body.classList.add("picture"); document.documentElement.dataset.theme = "light"; } else countView(id);
-  loadStorage(id);
   try { const c = JSON.parse(sessionStorage.getItem("oa-copied") || "null"); if (c?.id === id) { sessionStorage.removeItem("oa-copied"); toast(c.says, { ms: c.ms || 6000 }); } } catch {}
-  if (!BARE) {
-    initApp(A);
-    notices = initNotices({ A, hosted: HOSTED, toast, open: (n) => { location.hash = n.chat ? "#chat" : n.thread ? `#comment-${encodeURIComponent(n.thread)}` : ""; } });
-    A.installItems = () => [...(HOSTED ? [] : installItems(A)), ...notices.item()];
-  }
   if (!BARE) { together = initRelated(A, { home: () => !HOSTED, changed: renderUsed }); A.related = () => together.items(); A.relatedCount = () => together.count(); }
   if (!BARE) { tabs = initTabs(A); making = initMaking(A); }
   if (A.type !== "design-system" && A.type !== "code" && A.type !== "motion") initToolbarToggle(A.type);
@@ -183,65 +197,65 @@ async function start() {
     if (HOSTED) read.then(([ok, there]) => { if (ok && there !== false && ready) { known.read(says.rev); readAll = Date.now(); } }, () => {}).then(() => { if (readingRev === says.rev) readingRev = null; });
     return read;
   }, (there, says) => {
-    if (!HOSTED) serverState(there); else if (there) lookForNewer();
+    page.there = there;
+    more.now()?.heard(page);
     // written while the page was on its way here: what is still to be read is read from the server, the rest at the next hello
     if (says?.rev != null && !known.has(says.rev)) first.over();
   }, { of: id });
   // Share keeps its place in the bar while the artifact loads, so the buttons beside it don't jump when it shows.
   const shareBtn = $("#share-btn");
   if (TYPES[A.type]) { shareBtn.hidden = false; shareBtn.style.visibility = "hidden"; }
-  // The parts this kind uses, asked for now beside its own script (a whiteboard's side panel, with the inspector it
-  // brings, waits until the board is up: on a slow line it would hold the board back).
-  if (["design", "whiteboard", "slides", "code", "motion"].includes(A.type)) part("comments").catch(() => {});
-  if (A.type === "design" || A.type === "slides") part("panel").catch(() => {});
 
   if (A.type === "design") {
     design = await import("./design.js");
+    parts = design.parts;
     await design.startDesign(A, { hosted: HOSTED });
     const host = design.commentHost(), D = design.editorApi;
     startTalk(host);
-    design.hooks.comment = (key) => talk.then((c) => c.commentOn(key));
-    design.hooks.commentAt = (w) => talk.then((c) => c.commentAt(w));
+    design.hooks.comment = (key) => talked().then((c) => c.commentOn(key));
+    design.hooks.commentAt = (w) => talked().then((c) => c.commentAt(w));
     design.hooks.ask = (what) => chat.open(typeof what === "string" ? what : aboutText(what, host));
     tellSelected(A, () => {
       const I = D.inside?.state, b = I?.active && I.run != null && I.file && D.canvas?.boards?.[I.file];
       if (b) return pickedIn(D.inside, `in the artboard ${b.title || I.file} (${I.file})`);
       return namesCut(window.openRender?.selection || [], host);
     });
-    design.hooks.commentElement = (file, x, y, element) => talk.then((c) => c.commentOnElement(file, x, y, element));
-    design.hooks.exportBoard = (file) => exportPng(A.id, { board: file }, `${file}.png`);
+    design.hooks.commentElement = (file, x, y, element) => talked().then((c) => c.commentOnElement(file, x, y, element));
+    design.hooks.exportBoard = run("exportBoard");
     design.hooks.setThumbnail = (file) => setThumbnail(file);
     sidePanel(() => ({ kind: "design", D }), {
       onPanel, duplicate, exportBoard: design.hooks.exportBoard,
       ask: (text) => chat.open(text), systemChanged: () => systemSoon(0),
     });
-    find = initFind({ search: (q) => findInDesign(q, D) });
+    find = startFind({ search: async (q) => (await parts.find()).findInDesign(q, D) });
     showBroken(design);
   } else if (A.type === "whiteboard") {
     await threads.load();
     design = await import("./whiteboard.js");
+    parts = design.parts;
     await design.startWhiteboard(A, { user: threads.state.user?.name || "You" });
     const host = design.commentHost();
     startTalk(host);
-    design.hooks.comment = (key) => talk.then((c) => c.commentOn(key));
+    design.hooks.comment = (key) => talked().then((c) => c.commentOn(key));
     design.hooks.ask = (keys) => chat.open(aboutText(keys, host));
     tellSelected(A, () => namesCut((window.openRender?.selection || []).map((k) => "i:" + k), host));
     sidePanel(() => design.panelHost(), { onPanel });
-    timer = initTimer(A, { readOnly: A.readOnly });
-    find = initFind({
+    timer = design.initTimer(A, { readOnly: A.readOnly });
+    find = startFind({
       search: async (q) => design.findIn(q).map((h) => ({ label: h.words, pageName: h.pageName, go: () => design.showFound(h.id) })),
     });
   } else if (A.type === "slides") {
     const mod = await import("./slides.js");
+    parts = mod.parts;
     design = await mod.startSlides(A, {});
     const host = design.commentHost();
     startTalk(host);
-    design.hooks.commentElement = (file, x, y, element) => talk.then((c) => c.commentOnElement(file, x, y, element));
+    design.hooks.commentElement = (file, x, y, element) => talked().then((c) => c.commentOnElement(file, x, y, element));
     design.hooks.ask = (text) => chat.open(text);
     tellSelected(A, () => { const on = design.pickedOn?.(); return on ? pickedIn(on.inside, `on slide ${on.n} (${on.id})`) : []; });
     design.hooks.setThumbnail = (file) => setThumbnail(file, "This slide is the thumbnail now");
     sidePanel(() => design.panelHost(), { onPanel, duplicate, ask: (text) => chat.open(text), systemChanged: () => systemSoon(0) });
-    find = initFind({ search: (q) => design.findIn(q), replace: A.readOnly ? null : (q, w, all, hit) => design.replaceIn(q, w, all, hit) });
+    find = startFind({ search: (q) => design.findIn(q), replace: A.readOnly ? null : (q, w, all, hit) => design.replaceIn(q, w, all, hit) });
     showBroken(design);
   } else if (A.type === "doc") {
     // The doc's words are fetched while its code loads: the page doesn't wait on one request after another before
@@ -259,7 +273,7 @@ async function start() {
     docInfo.catch(() => {}); firstTab.catch(() => {});
     const [, mod, sInfo] = await Promise.all([threads.load(), import("./doc.js"), serverInfo()]);
     $("#chat-btn").hidden = false;
-    chat = initChat(threads, chatHost);
+    chat = startChat();
     design = await mod.startDoc(A, {
       threads, onPanel, chat: () => chat, info: sInfo, prefetch: { info: docInfo, tab: firstTab },
       renamed: (a) => { Object.assign(A, a); renderBar(); },
@@ -267,16 +281,16 @@ async function start() {
     if (A.designSystem) systemSoon(0);
     tellSelected(A, () => design.selectedWords());
     // (Match case and Whole words, as in Word; Google Docs has Match case)
-    find = initFind({ search: (q, o) => design.findIn(q, o), replace: A.readOnly ? null : (q, w, all, hit, o) => design.replaceIn(q, w, all, hit, o), closed: () => design.refocus?.(), setup: { toggles: [["case", "Match case"], ["whole", "Whole words"]] } });
+    find = startFind({ search: (q, o) => design.findIn(q, o), replace: A.readOnly ? null : (q, w, all, hit, o) => design.replaceIn(q, w, all, hit, o), closed: () => design.refocus?.(), setup: { toggles: [["case", "Match case"], ["whole", "Whole words"]] } });
   } else if (A.type === "sheet") {
     await threads.load();
     const mod = await import("./sheet.js");
     $("#chat-btn").hidden = false;
-    chat = initChat(threads, chatHost);
+    chat = startChat();
     design = await mod.startSheet(A, { threads, onPanel, chat: () => chat, renamed: (a) => { Object.assign(A, a); renderBar(); } });
     if (A.designSystem) systemSoon(0);
     tellSelected(A, () => design.selectedWords?.() || []);
-    find = initFind({
+    find = startFind({
       search: async (q, o) => design.findIn(q, o), replace: A.readOnly ? null : design.replaceIn, after: design.findAfter, opened: () => design.findOpened?.(), closed: () => design.refocus?.(), placeholder: "Find in the sheet",
       setup: { scopes: [["all", "All tabs"], ["tab", "This tab"], ["sel", "Selection"]], toggles: [["matchCase", "Match case"], ["whole", "Whole cell"], ["formulas", "In formulas"]] },
     });
@@ -284,43 +298,46 @@ async function start() {
     await threads.load();
     const mod = await import("./dash.js");
     $("#chat-btn").hidden = false;
-    chat = initChat(threads, chatHost);
+    chat = startChat();
     design = await mod.startDash(A, { threads, onPanel, hosted: () => HOSTED, chat: () => chat, renamed: (a) => { Object.assign(A, a); renderBar(); } });
     tellSelected(A, () => design.selectedWords());
-    find = initFind({ search: (q) => design.findIn(q) });
+    find = startFind({ search: (q) => design.findIn(q) });
     showBroken(design);
   } else if (A.type === "design-system") {
     await threads.load();
     const mod = await import("./ds.js");
     $("#chat-btn").hidden = false;
-    chat = initChat(threads, chatHost);
+    chat = startChat();
     design = await mod.startDs(A, { threads, onPanel, chat: () => chat, renamed: (a) => { Object.assign(A, a); renderBar(); } });
-    find = initFind({ search: (q) => design.findIn(q) });
+    find = startFind({ search: (q) => design.findIn(q) });
   } else if (A.type === "code") {
     await threads.load();
     const mod = await import("./code.js");
+    parts = mod.parts;
     design = await mod.startCode(A, { threads, chat: () => chat, comments: () => comments, versions: () => versions, newMenu: openNewMenu, renamed: (a) => { Object.assign(A, a); renderBar(); } });
     startTalk(design.commentHost());
     tellSelected(A, () => design.selectedWords());
     find = { open: (q) => design.find(q, q && FOUND?.near) };
   } else if (A.type === "motion") {
     await threads.load();
-    design = await (await import("./motion.js")).startMotion(A, { bare: BARE, threads, chat: () => chat, comments: () => comments, versions: () => versions, newMenu: openNewMenu });
+    const mod = await import("./motion.js");
+    parts = mod.parts;
+    design = await mod.startMotion(A, { bare: BARE, threads, chat: () => chat, comments: () => comments, versions: () => versions, newMenu: openNewMenu });
     startTalk(design.commentHost());
     tellSelected(A, () => design.selectedWords());
-    find = initFind({ search: (q) => design.findIn(q) });
+    find = startFind({ search: (q) => design.findIn(q) });
   } else {
     showStageMessage("This needs a newer OpenRender", "It was made in a version that knows this kind of render. Update OpenRender to open it; nothing of it is lost.");
   }
   if (design) {
     shareBtn.hidden = false;
     shareBtn.style.visibility = "";
-    shareBtn.addEventListener("click", share);
+    shareBtn.addEventListener("click", run("share"));
   } else shareBtn.hidden = true;
-  if (design && !A.readOnly && ["design", "whiteboard", "slides", "code", "motion"].includes(A.type)) versions = initVersions(A, { onPanel, where: versionHash, onRestored: () => live?.restored?.() });
+  if (design && !A.readOnly && ["design", "whiteboard", "slides", "code", "motion"].includes(A.type)) versions = startVersions(parts.versions, A, { onPanel, where: versionHash, onRestored: () => live?.restored?.() });
   // A page's own line can open it ("Version history has it"): oa-versions.
   document.addEventListener("oa-versions", () => versions?.open());
-  if (design) part("live").then((m) => { live = m.initAgentLive(A, { design, firstRead: FIRST_READ, comments: agentTalk, reread: async () => { if (HOSTED) await reread(); } }); if (HOSTED && !BARE) listenSigns(A.id, (e) => { live?.onEvent(e); notices?.sign(e); events?.now(); }); }).catch((e) => console.error("what agents changed:", e));
+  if (design) changes.when((m) => { live = m.initAgentLive(A, { design, firstRead: FIRST_READ, comments: agentTalk, reread: async () => { if (HOSTED) await reread(); } }); if (HOSTED && !BARE) listenSigns(A.id, (e) => { live?.onEvent(e); page.notices?.sign(e); events?.now(); }); });
   if (design && canFill(A.type) && !BARE) full = initFullScreen(A.type);
   if (FOUND && find) showFound();
   if (BARE) document.fonts.ready.then(() => { document.body.dataset.ready = "1"; });
@@ -380,7 +397,7 @@ function showBroken(on) {
     const a = b.area(), tb = document.querySelector("#toolbar"), t = tb && !tb.hidden && tb.offsetHeight ? tb.getBoundingClientRect().top - 8 : Infinity;
     return { ...a, h: Math.max(0, Math.min(a.y + a.h, t) - a.y) };
   };
-  b.follow(initBroken({ parts: b.parts, area, readOnly: !!A.readOnly, ask: (text) => chat.open(text) }));
+  later("./broken.js").when((m) => b.follow(m.initBroken({ parts: b.parts, area, readOnly: !!A.readOnly, ask: (text) => chat.open(text) })));
 }
 
 // ---------- comments, chat and the side panel: one panel on the right at a time
@@ -405,16 +422,17 @@ function agentTalk(c) {
   }
   if (!best) return null;
   const tid = best.t.id;
-  return { asks: statusOf(best.t) === "asks", open: () => { talk?.then((cm) => cm.focusThread(tid)).catch(() => {}); } };
+  return { asks: statusOf(best.t) === "asks", open: () => { talked()?.then((cm) => cm.focusThread(tid)); } };
 }
 
 let talk = null;          // comments.js's comments once in (startTalk)
+const talked = () => { if (talk && !comments) use(parts.comments, () => {}); return talk; };      // ... asked for now
 function startTalk(host) {
   $("#comments-split").hidden = false;
   $("#chat-btn").hidden = false;
-  chat = initChat(threads, chatHost);
+  chat = startChat();
   const kind = host.kind || "design";
-  talk = held(part("comments"), { button: $("#comments-btn"), key: { test: (e) => !e.metaKey && !e.ctrlKey && !e.altKey && pressed(kind, e).has("comment") } }).then(({ v, clicked, keyed }) => {
+  talk = held(parts.comments, { button: $("#comments-btn"), key: { test: (e) => !e.metaKey && !e.ctrlKey && !e.altKey && pressed(kind, e).has("comment") } }).then(({ v, clicked, keyed }) => {
     // An agent's answer under a comment on an artboard opens what it changed there (agent-live.js changeFor).
     host.changeOf = (board, at) => live?.changeFor(`b:${board}`, Date.parse(at)) || null;
     host.seeChange = (board, at) => { const cid = host.changeOf(board, at); if (cid) live.openChanges(cid, { key: `b:${board}` }); };
@@ -425,78 +443,20 @@ function startTalk(host) {
     if (clicked || keyed) comments.setMode(true);
     return comments;
   });
-  talk.catch((e) => toast(`Comments couldn't load: ${e.message}. Reload the page to see them.`, { error: true, ms: 10000 }));
+  if (/^#comment-/.test(location.hash)) parts.comments().catch(() => {});
 }
 
 // The side panel, once panel.js is in; a press on its button before then opens it then.
 function sidePanel(host, opts) {
-  const ready = held(part("panel"), { button: $("#panel-btn") }).then(({ v, clicked }) => {
+  const ready = held(parts.panel, { button: $("#panel-btn") }).then(({ v, clicked }) => {
     panel = v.initPanel(host(), opts);
     if (clicked) panel.open();
     return panel;
   });
-  if (design?.hooks) design.hooks.openPanel = (tab) => ready.then((p) => p.open(tab));
-  ready.catch((e) => toast(`The side panel couldn't load: ${e.message}. Reload the page to use it.`, { error: true, ms: 10000 }));
+  if (design?.hooks) design.hooks.openPanel = (tab) => use(parts.panel, () => ready.then((p) => p.open(tab)));
 }
 
 // ---------- find: a design's titles, notes and boards' words; a whiteboard's items
-
-// Every page: this one first, then the others in order; on each, top to bottom, then left to right.
-async function findInDesign(q, D) {
-  const needle = q.toLowerCase();
-  const c = D.canvas, pages = c.pages, many = pages.length > 1;
-  const here = D.pageId;
-  // Switch to the page a match is on before showing it.
-  const onPage = (pid) => { if (D.pageId !== pid) { D.inside?.exit(); D.go(pid); } };
-  const perPage = new Map(pages.map((p) => [p.id, []]));
-  for (const [nid, n] of Object.entries(c.notes)) {
-    if (!n || !n.text || !String(n.text).toLowerCase().includes(needle)) continue;
-    const pid = D.pageOf(n);
-    perPage.get(pid)?.push({ label: n.text, y: n.y, x: n.x, page: pid, go: () => {
-      onPage(pid);
-      D.inside?.exit();
-      D.E.select(["n:" + nid]);
-      const b = D.E.boundsOf("n:" + nid);
-      // Readable (60% at least), but never bigger than the view: a wide title note shows whole.
-      const st = document.getElementById("stage"), vw = st?.clientWidth || innerWidth, vh = st?.clientHeight || innerHeight;
-      if (b) window.openRender.centerOn(b.x + b.w / 2, b.y + b.h / 2, Math.min(Math.max(D.z, 0.6), (vw - 80) / b.w, (vh - 200) / b.h));
-    } });
-  }
-  const boards = pages.flatMap((p) => D.boardsFor(p.id).map((x) => ({ ...x, page: p.id })));
-  const texts = await Promise.all(boards.map(async ({ file }) => {
-    try { const r = await fetch(D.boardUrl(file)); return r.ok ? await r.text() : ""; } catch { return ""; }
-  }));
-  boards.forEach(({ file, b, page }, i) => {
-    // The board's own name: found, it is selected and shown.
-    const name = b.title || file.replace(/\.dc\.html$/, "");
-    if (name.toLowerCase().includes(needle)) {
-      perPage.get(page)?.push({ label: name, file, y: b.y, x: b.x, page, name: true, go: () => {
-        onPage(page);
-        D.inside?.exit();
-        D.showBoard(file);
-        D.E.select(["b:" + file]);
-      } });
-    }
-    if (!texts[i]) return;
-    for (const w of boardWords(texts[i])) {
-      if (!w.words.toLowerCase().includes(needle)) continue;
-      perPage.get(page)?.push({ label: `${b.title || file}: ${w.words}`, file, y: b.y, x: b.x, page, go: async () => {
-        onPage(page);
-        D.E.select([]);
-        D.showBoard(file);
-        await D.inside.selectSrc(file, w.src);
-      } });
-    }
-  });
-  const nameOf = (pid) => pages.find((p) => p.id === pid)?.name || "";
-  const order = [here, ...pages.map((p) => p.id).filter((id) => id !== here)];
-  const all = order.flatMap((pid) => (perPage.get(pid) || [])
-    .sort((a, b) => (Math.abs(a.y - b.y) > 200 ? a.y - b.y : a.x - b.x))
-    .map((h) => ({ ...h, pageName: many ? nameOf(pid) : null })));
-  // A board named so first, on whichever page: on forty boards, "Desk" is most likely the board called Desk, not
-  // the words "the library desk" on a board two pages before it.
-  return [...all.filter((h) => h.name), ...all.filter((h) => !h.name)];
-}
 
 document.addEventListener("keydown", (e) => {
   const keys = find && !document.body.classList.contains("vh-viewing") ? pressed(A.type, e) : null;
@@ -506,45 +466,6 @@ document.addEventListener("keydown", (e) => {
 }, true);
 
 // ---------- share and export
-
-function exportCtx() {
-  if (A.type === "doc") return { type: "doc", docItems: (info) => design.exportItems(info) };
-  if (A.type === "sheet" || A.type === "data" || A.type === "design-system" || A.type === "code" || A.type === "motion") return { type: "doc", docItems: () => design.exportItems() };
-  if (A.type === "slides") return { type: "slides", id: A.id, slide: () => design.current?.() || null };
-  const D = A.type === "design" ? design.editorApi : null;
-  return {
-    type: A.type,
-    id: A.id,
-    // While a board plays, the screen on show is what is exported (its page too: a link may have gone to another).
-    page: () => {
-      if (!D) return window.openRender?.view?.page;
-      const b = D.play?.file && D.canvas.boards[D.play.file];
-      return b ? D.pageOf(b) : D.pageId;
-    },
-    board: () => {
-      if (!D) return null;
-      if (D.play?.file) return D.play.file;
-      if (D.playing?.()) return D.playing();      // played on the design: the screen it shows now
-      if (D.inside?.active) return D.inside.state.file;
-      const sel = D.E.selection().filter((k) => k.startsWith("b:"));
-      return sel.length === 1 ? sel[0].slice(2) : null;
-    },
-    playing: () => !!D?.play?.file,
-    saved: () => design?.settled?.(),
-    picked: () => (A.type === "whiteboard" ? window.openRender?.selection || [] : []),
-    boards: () => (D && !D.inside?.active && !D.play?.file ? D.E.selection().filter((k) => k.startsWith("b:")).map((k) => k.slice(2)) : []),
-    png: (what, name) => exportPng(A.id, what, name),
-  };
-}
-
-async function share() {
-  const pub = (await (await fetch("/api/info").catch(() => null))?.json().catch(() => null)) || {};
-  const base = pub.publicUrl || location.origin;
-  // A doc with tabs shares the tab being read, as a heading link does; a design shares the screen played or the page.
-  const tab = A.type === "doc" && design?.tabCount?.() > 1 ? design.currentTab?.() : null;
-  const at = tab ? `#tab=${encodeURIComponent(tab)}` : /^#(play|page)-/.test(location.hash) ? location.hash : "";
-  openShare({ title: A.title, link: `${base}/a/${encodeURIComponent(A.id)}${at}`, exportCtx: exportCtx() });
-}
 
 // "About Artboard 1, Home: " for the selection, to start a chat message with.
 function aboutText(keys, host) {
@@ -714,7 +635,7 @@ function renderUsed() {
 }
 
 function bindBar() {
-  alsoNew(() => ["-", systemItem(), "-", ...importItems()]);
+  alsoNew(more, (m) => m.newRows());
   initPhoneBar({ sheet: A.type === "sheet", history: () => design?.history });
   bindPalette(() => ({ here: A.id }));
   $("[data-home]").insertAdjacentHTML("afterend", `<button type="button" class="icon-btn" id="jump-btn" aria-label="Search every render" aria-haspopup="dialog" data-tip="Search every render  ${K("⌘K")}">${icon("search", 16)}</button>`);
@@ -736,91 +657,6 @@ function bindBar() {
   }
 }
 
-async function moreMenu(anchor) {
-  if ((A.type === "doc" || A.type === "sheet" || A.type === "data" || A.type === "design-system" || A.type === "code" || A.type === "motion") && design?.moreMenu) {
-    const defaults = A.type === "design-system" && !A.readOnly ? await readDefaults() : null;
-    return design.moreMenu(anchor, {
-      systemItems: defaults ? [defaultItem(A, defaults)] : A.type === "motion" ? newLookItem(A, () => design.refresh()) : [],
-      info: await serverInfo(), find: () => find?.open(), duplicate, togglePin, remove,
-      refresh: () => design.refresh().then(() => toast("Refreshed")),
-      fullItem: full?.item(),
-      agentChanges: live?.has ? () => live.openChanges() : null,
-      turnItems: (more) => [...turnItems(A, { chat: () => chat, ...more }), ...systemRow(A, anchor, () => systemSoon(0)), ...newLookItem(A, () => systemSoon(0))],
-    });
-  }
-  // As on Claude: when, (our) Version history, Export and hand-off, Edit and View, then Pin, Rename,
-  // Duplicate, Turn into (turn-menu.js), Refresh (not a deck), Details, and Delete.
-  const items = [];
-  const when = relTime(A.updatedAt);
-  if (A.updatedAt) items.push({ head: `Edited ${when === "now" ? "just now" : when}` });
-  if (versions) items.push({ label: "Version history", icon: "history", onSelect: () => versions.open() });
-  if (live?.has) items.push({ label: "What agents changed", icon: "sparkle", onSelect: () => live.openChanges() });
-  if (versions || live?.has) items.push("-");
-  if (design) {
-    const h = design.history;
-    items.push({ label: "Export", icon: "download", items: await exportItems(exportCtx()) });
-    const hand = handoffItem(A);
-    if (hand) items.push(hand);
-    items.push("-", {
-      label: "Edit", icon: "undo", items: [
-        { label: "Undo", hint: K("⌘Z"), disabled: !h?.canUndo, onSelect: () => h.undo() },
-        { label: "Redo", hint: K("⇧⌘Z"), disabled: !h?.canRedo, onSelect: () => h.redo() },
-        { label: "Find", hint: K("⌘F"), disabled: !find, onSelect: () => find?.open() },
-      ],
-    }, { label: "View", icon: "zoomIn", items: A.type === "slides" ? design.viewItems() : viewItems() });
-    const voted = design.voteRows?.() || [];      // a whiteboard people voted on
-    if (voted.length) items.push({ label: "Votes", icon: "sticker", items: [{ head: "Votes on this page" }, ...voted] });
-    items.push("-");
-  }
-  items.push({ label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: togglePin });
-  if (!A.readOnly) items.push({ label: "Rename", icon: "edit", onSelect: startRename }, ...A.iconItem());
-  items.push({ label: A.readOnly ? "Duplicate to edit" : "Duplicate", icon: "copy", onSelect: duplicate });
-  if (design) items.push(...turnItems(A, { chat: () => chat, before: async () => design.settled?.() }), ...systemRow(A, anchor, () => systemSoon(0)), ...(A.type === "slides" ? [...newLookItem(A, () => systemSoon(0), async () => design.recolour(await readSystem())), ...await chartColoursItem(A, design)] : newLookItem(A, () => systemSoon(0))));
-  if (design && A.type !== "slides" && !touchOnly()) items.push({ label: "Refresh", icon: "refresh", onSelect: () => design?.refresh().then(() => toast("Refreshed")) });
-  if (design) items.push({ label: "Details", icon: "layers", items: detailsItems(A, { pins: { hidden: pinsHidden, set: hidePins }, toolbar: true,
-    // Copy link and Open chat under Details, as in every other kind's ···
-    extra: A.type === "slides" ? [{ label: "Copy link", icon: "link", onSelect: copyArtifactLink }, { label: "Open chat", icon: "chat", onSelect: () => chat?.open("") }] : undefined }) });
-  if (!A.readOnly) items.push("-", { label: "Delete", icon: "trash", danger: true, onSelect: remove });
-  openMenu(anchor, items);
-}
-
-// View ▸: the zoom with − and +, fit, 100%, layout guides (designs) and the keyboard shortcuts.
-function viewItems() {
-  const v = window.openRender;
-  const pct = () => `${Math.round((v?.view?.z || 1) * 100)}%`;
-  const row = () => {
-    const el = document.createElement("div");
-    el.className = "menu-zoom";
-    el.innerHTML = `<span class="label">Zoom</span><button type="button" class="icon-btn" data-z="out" aria-label="Zoom out">${icon("minus", 14)}</button><span class="val">${pct()}</span><button type="button" class="icon-btn" data-z="in" aria-label="Zoom in">${icon("plus", 14)}</button>`;
-    el.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const b = e.target.closest("[data-z]");
-      if (!b) return;
-      const z = v.view.z;
-      v.zoomTo(b.dataset.z === "in" ? z * 1.25 : z / 1.25);
-      el.querySelector(".val").textContent = pct();
-    });
-    return el;
-  };
-  const wb = A.type === "whiteboard";
-  const out = [
-    { el: row },
-    { label: wb ? "Fit the board" : "Fit artboards", hint: K("⇧1"), onSelect: () => v.fit() },
-    { label: "100%", hint: K("⌘0"), onSelect: () => v.zoomTo(1) },
-    ...(full ? [full.item()] : []),
-  ];
-  if (touchOnly()) return out;   // a phone: no layout guides to drag against, no keyboard
-  if (!wb) out.push("-", { label: "Layout guides", checked: guidesOn(), hint: K("⇧G"), onSelect: () => { setGuides(!guidesOn()); design?.editorApi?.fire?.("view"); } });
-  out.push("-", { label: "Keyboard shortcuts", hint: K("⌘/"), onSelect: () => openShortcuts(A.type, { readOnly: A.readOnly }) });
-  return out;
-}
-
-const pinsHidden = () => document.body.classList.contains("hide-pins");
-function hidePins(on) {
-  document.body.classList.toggle("hide-pins", on);
-  try { localStorage.setItem("oa-hide-pins", on ? "1" : ""); } catch {}
-  toast(on ? "Comment pins hidden" : "Comment pins shown");
-}
 try { if (localStorage.getItem("oa-hide-pins") === "1") document.body.classList.add("hide-pins"); } catch {}
 
 // ⌘/, or ? where the list has it: the keyboard shortcuts. (A doc opens its own, also while you write: viewer/doc-keys.js.)
@@ -843,12 +679,6 @@ window.addEventListener("keydown", (e) => {
   e.preventDefault();
   toast(A.readOnly || document.body.classList.contains("vh-viewing") ? "Nothing to save: this can't be changed here" : "Saved. Changes are saved as you make them");
 });
-
-async function copyArtifactLink() {
-  const pub = (await (await fetch("/api/info").catch(() => null))?.json().catch(() => null)) || {};
-  const url = `${pub.publicUrl || location.origin}/a/${encodeURIComponent(A.id)}`;
-  try { await navigator.clipboard.writeText(url); toast("Link copied"); } catch { toast(url, { ms: 6000 }); }
-}
 
 // Set as thumbnail: the gallery card shows this artboard.
 async function setThumbnail(file, said = "This artboard is the thumbnail now") {
@@ -901,38 +731,6 @@ function startRename() {
   input.addEventListener("blur", onBlur);
 }
 
-async function duplicate() {
-  try {
-    const c = await api.duplicate(A.id), says = copiedWords(c.files);
-    // Said on the copy's own page: this one is left at once.
-    if (says) try { sessionStorage.setItem("oa-copied", JSON.stringify({ id: c.id, says })); } catch {}
-    location.href = c.url;
-  } catch (e) { toast(e.message, { error: true }); }
-}
-
-async function togglePin() {
-  try {
-    Object.assign(A, (await api.patch(A.id, { pinned: !A.pinned })));
-    toast(A.pinned ? (HOSTED ? "Pinned: it shows first in Your renders" : "Pinned to the sidebar") : "Unpinned");
-  } catch (e) { toast(e.message, { error: true }); }
-}
-
-async function remove() {
-  const ok = await confirmDialog({
-    title: `Delete “${A.title}”?`,
-    body: HOSTED ? "It moves to the Trash, where you can restore it for 30 days." : "It moves to the Trash, where you can restore it.",
-    confirm: "Delete", danger: true,
-  });
-  if (!ok) return;
-  try {
-    deleting = true;
-    const r = await api.remove(A.id);
-    // Home says it went, with an Undo.
-    try { sessionStorage.setItem("oa-flash", JSON.stringify({ deleted: A.title, trashId: r?.trashId || null, id: A.id, type: A.type, createdAt: A.createdAt || null })); } catch {}
-    location.href = HOME;
-  } catch (e) { deleting = false; toast(e.message, { error: true }); }
-}
-
 const nameAt = `/api/artifacts/${encodeURIComponent(id)}`;
 let otherAccount = false;      // the page says that another account is signed in
 async function reloadMeta() {
@@ -944,7 +742,7 @@ async function reloadMeta() {
   } catch (e) {
     // The hosted site has no live "deleted" event: the read it does every few seconds finding nothing says the same,
     // unless another account was signed in meanwhile, which doesn't see this render.
-    if (!HOSTED || deleting || !($("#gone").hidden || otherAccount) || !/^no artifact /.test(e?.message || "")) return;
+    if (!HOSTED || page.deleting || !($("#gone").hidden || otherAccount) || !/^no artifact /.test(e?.message || "")) return;
     if (OPENED_AS) {
       const now = await fetch("/api/info", { cache: "no-store" }).then((r) => r.json()).then((i) => i.user, () => null);
       if (!now?.id) return;                 // signed out, or no answer: the next read says
@@ -961,7 +759,6 @@ async function reloadMeta() {
 
 // ---------- live
 
-let deleting = false;
 let metaTimer = null;
 // ---------- the design system a design or a deck uses: a change to it, or another one picked, reaches every open
 // board and slide as a "ds" message (the shim swaps its tokens.css and, on a deck, the variables it maps), and the
@@ -1031,11 +828,11 @@ function onEvent(evt) {
   if (evt.type === "comments") { threads?.onEvent(evt); return; }
   if (evt.type === "timer") { timer?.onEvent(evt); return; }
   // What it saved changed: Details, Storage says the size as it is now, not as it was when the page opened.
-  if (evt.type === "runtime") { design?.onRuntime?.(evt); clearTimeout(storageSoon); storageSoon = setTimeout(() => loadStorage(id), 400); return; }
+  if (evt.type === "runtime") { design?.onRuntime?.(evt); clearTimeout(storageSoon); storageSoon = setTimeout(() => more.now()?.loadStorage(id), 400); return; }
   if (evt.type === "agent") { live?.onEvent(evt); return; }
   if (evt.type === "thumb") { design?.onThumb?.(evt); return; }
   if (evt.type === "deleted") {
-    if (!deleting) showGone("This render was deleted", "It's in the Trash now, where you can restore it.", HOSTED);
+    if (!page.deleting) showGone("This render was deleted", "It's in the Trash now, where you can restore it.", HOSTED);
     return;
   }
   // a version named or its name taken off (Version history)

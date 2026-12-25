@@ -5,11 +5,8 @@
 // answering says so until it is back.
 
 import { esc, toast } from "./ui.js";
-
-// The browser says once, when it likes, that the page can be installed: heard from the start, kept for the menu.
-let offer = null, done = false;
-addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); offer = e; });
-addEventListener("appinstalled", () => { offer = null; done = true; });
+import { serverInfo } from "./server-info.js";
+import { offered } from "./page-first.js";
 
 export const inApp = () => ["standalone", "minimal-ui", "window-controls-overlay"].some((m) => matchMedia(`(display-mode: ${m})`).matches) || navigator.standalone === true;
 
@@ -32,10 +29,10 @@ export function installItems(A) {
 }
 
 async function install(A) {
-  if (done) { toast("Installed. It's with your other apps."); return; }
-  if (!offer) { tell(A); return; }
-  const e = offer;
-  offer = null;                                // it can be asked once
+  if (offered.done) { toast("Installed. It's with your other apps."); return; }
+  if (!offered.event) { tell(A); return; }
+  const e = offered.event;
+  offered.event = null;                                // it can be asked once
   try {
     await e.prompt();
     const { outcome } = await e.userChoice;
@@ -93,7 +90,6 @@ export function serverState(there) {
 async function newerApp(gap = 20000) {
   if (toldNewer || Date.now() - lookedNewer < gap) return;
   lookedNewer = Date.now();
-  const { serverInfo } = await import("./share.js");
   const was = (await serverInfo())?.viewer;
   // (an older version put back may not say which files it has: that is another one too)
   const now = await fetch("/api/info", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);

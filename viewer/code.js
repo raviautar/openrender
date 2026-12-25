@@ -20,6 +20,10 @@ import { mdPage } from "./md-page.js";
 import { said } from "./md-words.js";
 import { askText } from "./doc-ask.js";
 import { wordsPicked } from "./tell-selected.js";
+import { later } from "./later.js";
+
+// What of the page comes after its first look (viewer/later.js).
+export const parts = { comments: later("./comments.js"), versions: later("./versions.js") };
 
 const enc = encodeURIComponent;
 const $ = (s, el = document) => el.querySelector(s);

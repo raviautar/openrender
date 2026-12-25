@@ -4,13 +4,9 @@
 import { icon, esc, toast } from "./ui.js";
 import { K } from "./keys.js";
 import { designFileItems, tellLeft } from "./design-files.js";
+import { serverInfo } from "./server-info.js";
 
-let info = null;
-export async function serverInfo() {
-  if (info) return info;
-  try { info = await (await fetch("/api/info")).json(); } catch { info = { export: false, local: true, publicUrl: null }; }
-  return info;
-}
+export { serverInfo };
 
 export function save(blob, name) {
   const url = URL.createObjectURL(blob);
