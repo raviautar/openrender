@@ -179,7 +179,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const j = await run(async () => {
       const s = slides()[indexOf(ref)];
       // Gone, also when this page hasn't heard of it yet.
-      const now = s ? await textOf(s.file, { fresh: true }).catch((e) => { if (e.status === 404) return null; throw e; }) : null;
+      const now = s ? await textOf(s.file, { fresh: true, there: true }).catch((e) => { if (e.status === 404) return null; throw e; }) : null;
       if (now == null) { say = "The slide you wrote on was deleted meanwhile. Your words are on a new slide."; return [{ op: "slide.add", html }]; }
       if (now === html) { need = false; return null; }
       const f = S.frames.get(s.file);
@@ -1032,11 +1032,11 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   // ---------- the layout strip under a slide nobody has typed on yet
 
   // A slide's text. Only a text that was read is kept; one that can't be read throws, and what needed it is not done.
-  // fresh: as the server has it now.
-  async function textOf(file, { fresh = false, ms = READ_MS } = {}) {
+  // fresh: as the server has it now. there: never as this page knows it, which may be with words the server refused.
+  async function textOf(file, { fresh = false, there = false, ms = READ_MS } = {}) {
     if (onTheWay.has(file)) return onTheWay.get(file).meta.html;
     if (!fresh && S.texts.has(file)) return S.texts.get(file);
-    if (Q.state.state === "waiting" && S.known.has(file)) return S.known.get(file);
+    if (!there && Q.state.state === "waiting" && S.known.has(file)) return S.known.get(file);
     const n = S.reads;
     let res = null, t, status = 0;
     try {

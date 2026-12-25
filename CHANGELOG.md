@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Slides: words you typed on a slide somebody else changed meanwhile are put on it, or on a slide after it, also when the connection goes again right then; they could be dropped without a word.
 - Sheets: a cell typed in twice just before you closed the page is sent at your next visit without a message that somebody had just put your own words there.
 - Designs: an artboard you just pasted or duplicated keeps its words when you copy, cut or delete it again before it is saved; the copy, or what Undo brought back, was empty.
 - Designs: something you move or change while the page reads the design again (the connection is back) stays as you put it; it could jump back until the next change.
