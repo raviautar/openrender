@@ -157,8 +157,10 @@ export function createMenus(X) {
     if (!(await X.guard())) return;
     const gs = formatSel();
     // a format that shows more (a long date, money with cents) widens columns nobody sized, in the same step, as for
-    // an agent's cells: it isn't drawn small or cut
-    apply([...gs.map((g) => ({ op: "cells.format", range: rangeText(g), ...patch })), ...("fmt" in patch && gs.length ? [{ op: "cols.fit", sheet: G.sid, ranges: gs.map((g) => rangeText(X.clip(g))) }] : [])]);
+    // an agent's cells: it isn't drawn small or cut. Rows nobody sized are then as high as the wrapped text in them needs
+    const fmt = "fmt" in patch, seen = fmt || "type" in patch || ["wrap", "size", "b"].some((k) => k in (patch.style || {}));
+    X.applyFit([...gs.map((g) => ({ op: "cells.format", range: rangeText(g), ...patch })), ...(fmt && gs.length ? [{ op: "cols.fit", sheet: G.sid, ranges: gs.map((g) => rangeText(X.clip(g))) }] : [])],
+      seen && { rows: gs.map((g) => [g.r1, g.r2]), cols: fmt ? gs.map((g) => [g.c1, g.c2]) : [] });
   }
   // What is selected, without the rows a filter hides: those are left as they are.
   const shownSel = () => X.selRanges().flatMap((g) => X.shownRuns(clipFormat(g)));
@@ -889,8 +891,8 @@ export function createMenus(X) {
       { label: `Delete ${name}`, icon: "trash", onSelect: async () => { if (await X.guard([g])) apply([{ op: "cols.delete", at: colName(g.c1), count: n }]); } },
       { label: `Hide ${name}`, icon: "eyeOff", onSelect: () => apply([{ op: "cols.hide", at: colName(g.c1), count: n, hidden: true }]) },
       ...(hiddenNear ? [{ label: "Show hidden columns", iconHtml: si("eye"), onSelect: () => { const ops = []; for (let c = Math.max(0, g.c1 - 1); c <= g.c2 + 1; c++) if (S.cols?.[colName(c)]?.hidden) ops.push({ op: "cols.hide", at: colName(c), hidden: false }); apply(ops); } }] : []),
-      { label: "Resize column", icon: "sizeText", onSelect: async () => { const still = X.still(), v = await promptDialog({ title: `Width of ${name}`, label: "Pixels", value: String(grid.colW(g.c1) || 92), confirm: "Resize" }); if (v && Number(v) > 0 && still()) apply([{ op: "cols.resize", at: colName(g.c1), count: n, size: Math.round(Number(v)) }]); } },
-      { label: "Fit to data", onSelect: () => { const ops = []; for (let c = g.c1; c <= g.c2; c++) ops.push({ op: "cols.resize", at: colName(c), size: grid.fitWidth(c) }); apply(ops); } },
+      { label: "Resize column", icon: "sizeText", onSelect: async () => { const still = X.still(), v = await promptDialog({ title: `Width of ${name}`, label: "Pixels", value: String(grid.colW(g.c1) || 92), confirm: "Resize" }); if (v && Number(v) > 0 && still()) X.applyFit([{ op: "cols.resize", at: colName(g.c1), count: n, size: Math.round(Number(v)) }], { cols: [[g.c1, g.c2]] }); } },
+      { label: "Fit to data", onSelect: () => { const ops = []; for (let c = g.c1; c <= g.c2; c++) ops.push({ op: "cols.resize", at: colName(c), size: grid.fitWidth(c) }); X.applyFit(ops, { cols: [[g.c1, g.c2]] }); } },
       "-",
       ...X.groups.items("cols"),
       { label: "Sort sheet: Smallest first", iconHtml: si("sortUp"), onSelect: () => sortSheet(g.c1, false) },
@@ -904,7 +906,7 @@ export function createMenus(X) {
       { label: `Hide ${name}`, icon: "eyeOff", onSelect: () => apply(goRows({ op: "rows.hide", hidden: true })) },
       ...(hiddenNear ? [{ label: "Show hidden rows", iconHtml: si("eye"), onSelect: () => { const ops = []; for (let r = Math.max(0, g.r1 - 1); r <= g.r2 + 1; r++) if (S.rows?.[r + 1]?.hidden) ops.push({ op: "rows.hide", at: r + 1, hidden: false }); apply(ops); } }] : []),
       { label: "Resize row", icon: "sizeText", onSelect: async () => { const still = X.still(), v = await promptDialog({ title: `Height of ${name}`, label: "Pixels", value: String(grid.rowH(g.r1) || 23), confirm: "Resize" }); if (v && Number(v) > 0 && still()) apply([{ op: "rows.resize", at: g.r1 + 1, count: n, size: Math.round(Number(v)) }]); } },
-      { label: "Fit to data", onSelect: () => { const ops = []; for (let r = g.r1; r <= Math.min(g.r2, g.r1 + 200); r++) ops.push({ op: "rows.resize", at: r + 1, size: grid.fitHeight(r) }); apply(ops); } },
+      { label: "Fit to data", onSelect: () => { const ops = X.fitOps({ rows: [[g.r1, g.r2]], all: true }); if (ops.length) apply(ops); } },
       "-",
       ...X.groups.items("rows"),
       { label: S.frozen?.rows === g.r2 + 1 ? "Unfreeze rows" : `Freeze up to row ${g.r2 + 1}`, iconHtml: si("freeze"), onSelect: () => apply([{ op: "freeze", rows: S.frozen?.rows === g.r2 + 1 ? 0 : g.r2 + 1 }]) },

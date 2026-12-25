@@ -165,7 +165,7 @@ export async function startSheet(A, ctx) {
 
   // the controller the menus and side parts use
   const X = {
-    A, G, grid, base, req, ctx, CLIENT, apply, applyMore, undo, undoToast, redo, undoTop: () => U.undo.at(-1), setSel, selRange, selRanges, sheetName, switchSheet, startEdit, commitEdit, cancelEdit,
+    A, G, grid, base, req, ctx, CLIENT, apply, applyMore, applyFit, fitOps, undo, undoToast, redo, undoTop: () => U.undo.at(-1), setSel, selRange, selRanges, sheetName, switchSheet, startEdit, commitEdit, cancelEdit,
     reveal: (r, c) => { grid.reveal(r, c); grid.schedule(); }, guard, refetch: () => refetch(true), afterLocal, hiddenNow, updateBars, rid, blockRuns, blockRows,
     shown: (r, c, sid = G.sid) => G.engine.show(sid, r, c), cell: (r, c, sid = G.sid) => G.model.sheets[sid]?.cells[addr(r, c)] || null,
     copySel: () => copySelection(false), cutSel: () => copySelection(true), pasteSel: (how) => pasteFromClipboard(how),
@@ -416,6 +416,25 @@ export async function startSheet(A, ctx) {
     send(sortedOps(ops, out.results));
     return out;
   }
+  // The ops that make rows as high as the wrapped text in them needs (o: viewer/sheet-grid.js fitRows), rows of one height
+  // next to each other in one; refit adds them to the step just made, applyFit does ops and them as one step.
+  function fitOps(o) {
+    const ops = [];
+    for (const [r, h] of [...grid.fitRows(o)].sort((a, b) => a[0] - b[0])) {
+      const l = ops.at(-1);
+      if (l && l.size === h && l.at + l.count === r + 1) l.count++; else ops.push({ op: "rows.resize", at: r + 1, count: 1, size: h, ...(h == null ? {} : { fit: true }) });
+    }
+    return ops;
+  }
+  function refit(o) { const ops = fitOps(o); if (ops.length) applyMore(ops); }
+  function applyFit(ops, o) {
+    const out = apply(ops);
+    if (!out || !o) return out;
+    // (ops that changed nothing made no step to add to)
+    if (changes(out)) refit(o); else { const more = fitOps(o); if (more.length) apply(more); }
+    return out;
+  }
+  const rowsIn = (gs) => ({ rows: gs.map((g) => [g.r1, g.r2]) });
   // A sort goes out as the order it gave here: the same rows are next to each other there, whatever someone typed in them
   // meanwhile, and what is done next here is in the right one.
   const sortedOps = (ops, results) => ops.flatMap((o, i) => (o.op === "view.apply" && results[i]?.sorts ? [{ ...o, sort: false }, ...results[i].sorts.map((x) => ({ op: "sort", sheet: o.sheet, ...x }))]
@@ -1408,19 +1427,16 @@ export async function startSheet(A, ctx) {
   // Text typed with a line break (Alt+Enter) wraps, in a row high enough for its lines when nobody sized that, as in Excel.
   // A row it made higher goes back down when its lines go, as in Sheets; one somebody sized stays.
   function showLines(S, r, c) {
-    const a = addr(r, c), cell = S.cells[a], row = S.rows?.[r + 1];
+    const a = addr(r, c), cell = S.cells[a];
     if (typeof cell?.v === "string" && cell.v.includes("\n") && !cell.s?.wrap) applyMore([{ op: "cells.format", range: a, style: { wrap: "wrap" } }]);
-    if (row?.h != null && !row.fit) return;
-    const h = grid.fitHeight(r);
-    if (h === (row?.h ?? grid.rowH(r))) return;
-    applyMore([{ op: "rows.resize", at: r + 1, size: h > DEFAULT_H ? h : null, ...(h > DEFAULT_H ? { fit: true } : {}) }]);
+    refit({ rows: [[r, r]] });
   }
 
   // A number too wide for its cell shows ###; a column nobody sized grows to show it, as in Excel.
   function widen(S, r, c) {
     if (S.cols?.[colName(c)]?.w != null || typeof G.engine.value(G.sid, r, c) !== "number") return;
     const need = grid.fitWidth(c, true);
-    if (need > grid.colW(c)) applyMore([{ op: "cols.resize", at: colName(c), size: need }]);
+    if (need > grid.colW(c)) { applyMore([{ op: "cols.resize", at: colName(c), size: need }]); refit({ cols: [[c, c]] }); }
   }
 
   function toggleCheck(r, c) {
@@ -1865,7 +1881,7 @@ export async function startSheet(A, ctx) {
       if (!toRows.length || !fromRows.length) return;
       ops = [{ op: "cells.fill", from: rangeText(from), to: rangeText(to), fromRows: oneBased(fromRows), toRows: oneBased(toRows) }];
     }
-    if (!apply(ops)) return false;
+    if (!applyFit(ops, rowsIn(runs))) return false;
     setSel(G.order.row(to.r1), to.c1, { ranges: runs });
     if (kept.length) toast(`${kept.length > 1 ? "The totals in rows" : "The total in row"} ${kept.map((r) => r + 1).join(", ").replace(/, (\d+)$/, " and $1")} stayed as ${kept.length > 1 ? "they were" : "it was"}`, { ms: 6000 });
     return true;
@@ -1882,9 +1898,8 @@ export async function startSheet(A, ctx) {
     const whole = isCol ? (sel.r1 === 0 && sel.r2 >= FULL_R && idx >= sel.c1 && idx <= sel.c2) : (sel.c1 === 0 && sel.c2 >= FULL_C && idx >= sel.r1 && idx <= sel.r2);
     const span = whole ? (isCol ? [sel.c1, sel.c2] : [sel.r1, sel.r2]) : [idx, idx];
     if (Date.now() - lastEdge.t < 400 && lastEdge.k === k) {
-      const ops = [];
-      for (let i = span[0]; i <= span[1]; i++) ops.push(isCol ? { op: "cols.resize", at: colName(i), size: grid.fitWidth(i) } : { op: "rows.resize", at: i + 1, size: grid.fitHeight(i) });
-      apply(ops);
+      if (isCol) applyFit(Array.from({ length: span[1] - span[0] + 1 }, (_, i) => ({ op: "cols.resize", at: colName(span[0] + i), size: grid.fitWidth(span[0] + i) })), { cols: [span] });
+      else { const ops = fitOps({ rows: [span], all: true }); if (ops.length) apply(ops); }
       lastEdge = { t: 0, k: "" };
       return;
     }
@@ -1902,7 +1917,7 @@ export async function startSheet(A, ctx) {
     const up = () => {
       stop();
       if (Math.round(size) === size0) return;
-      apply([isCol ? { op: "cols.resize", at: colName(span[0]), count: span[1] - span[0] + 1, size: Math.round(size) } : { op: "rows.resize", at: span[0] + 1, count: span[1] - span[0] + 1, size: Math.round(size) }]);
+      applyFit([isCol ? { op: "cols.resize", at: colName(span[0]), count: span[1] - span[0] + 1, size: Math.round(size) } : { op: "rows.resize", at: span[0] + 1, count: span[1] - span[0] + 1, size: Math.round(size) }], isCol ? { cols: [span] } : null);
     };
     addEventListener("pointermove", mv);
     addEventListener("pointerup", up);
@@ -2270,9 +2285,10 @@ export async function startSheet(A, ctx) {
       if (moves && !to.plain) { toast("Some rows here are hidden by a filter, or sorted just for you. Copy instead of cut, or show every row first.", { error: true }); return; }
       if (!(await guard(to.gs))) return;
       const rows = to.plain ? null : oneBased(to.rows);
-      if (values) apply([{ op: "cells.set", at: addr(at.r, at.c), values: over(to, clip.vals, h, w), raw: true, ...(rows ? { rows } : {}) }]);
-      else if (!same) apply([{ op: "cells.copy", ...(here ? { fromSheet: clip.sid } : {}), from: rangeText(clip.g), fromRows: oneBased(clip.taken), cells: clip.cells, to: to.at, ...(rows ? { toRows: rows } : {}) }]);
-      else apply([{ op: "cells.copy", fromSheet: clip.sid, from: rangeText(clip.g), to: to.at, ...(moves ? { cut: true } : clip.rows ? { fromRows: oneBased(clip.rows) } : clip.skip), ...(rows ? { toRows: rows } : {}) }]);
+      const fit = rowsIn([...to.gs, ...(moves && clip.sid === G.sid ? [clip.g] : [])]);
+      if (values) applyFit([{ op: "cells.set", at: addr(at.r, at.c), values: over(to, clip.vals, h, w), raw: true, ...(rows ? { rows } : {}) }], fit);
+      else if (!same) applyFit([{ op: "cells.copy", ...(here ? { fromSheet: clip.sid } : {}), from: rangeText(clip.g), fromRows: oneBased(clip.taken), cells: clip.cells, to: to.at, ...(rows ? { toRows: rows } : {}) }], fit);
+      else applyFit([{ op: "cells.copy", fromSheet: clip.sid, from: rangeText(clip.g), to: to.at, ...(moves ? { cut: true } : clip.rows ? { fromRows: oneBased(clip.rows) } : clip.skip), ...(rows ? { toRows: rows } : {}) }], fit);
       if (clip.cut) { clip = null; G.copied = null; }
       setSel(at.r, at.c, { ranges: to.gs });
       return;
@@ -2286,13 +2302,13 @@ export async function startSheet(A, ctx) {
     const vals = over(to, rows.map((r) => Array.from({ length: w }, (_, j) => (r[j] == null ? "" : r[j])).map((x) => (x === "" ? null : x))), rows.length, w);
     // copied from a sheet here in another window: its cells, formulas moving, as from this page
     if (whole && !values) {
-      if (apply([{ op: "cells.copy", from: rangeText({ r1: kept.rows[0], c1: kept.c1, r2: kept.rows[0] + kept.rows.length - 1, c2: kept.c1 + w - 1 }), fromRows: oneBased(kept.rows), cells: kept.cells, to: to.at, ...(to.plain ? {} : { toRows: oneBased(to.rows) }) }])) {
+      if (applyFit([{ op: "cells.copy", from: rangeText({ r1: kept.rows[0], c1: kept.c1, r2: kept.rows[0] + kept.rows.length - 1, c2: kept.c1 + w - 1 }), fromRows: oneBased(kept.rows), cells: kept.cells, to: to.at, ...(to.plain ? {} : { toRows: oneBased(to.rows) }) }], rowsIn(to.gs))) {
         setSel(at.r, at.c, { ranges: to.gs });
         afterTyped(G.sid, at.r, at.c, regionAround(G.sheet(), at.r, at.c));
       }
       return;
     }
-    if (apply([{ op: "cells.set", at: addr(at.r, at.c), values: vals, ...(to.plain ? {} : { rows: oneBased(to.rows) }) }])) {
+    if (applyFit([{ op: "cells.set", at: addr(at.r, at.c), values: vals, ...(to.plain ? {} : { rows: oneBased(to.rows) }) }], rowsIn(to.gs))) {
       setSel(at.r, at.c, { ranges: to.gs });
       afterTyped(G.sid, at.r, at.c, regionAround(G.sheet(), at.r, at.c));
       // lines with commas (or semicolons) in them, put in one column: a split offered, as a spreadsheet does
@@ -2370,7 +2386,7 @@ export async function startSheet(A, ctx) {
       if (made.no != null) { toast(made.no, { error: true }); return; }
       ops = made.ops;
     }
-    if (apply(ops)) setSel(to.r, to.c, { ranges: how === "widths" ? blockRuns() : to.gs });
+    if (applyFit(ops, how === "widths" ? { cols: [[to.c, to.c + to.w - 1]] } : rowsIn(to.gs))) setSel(to.r, to.c, { ranges: how === "widths" ? blockRuns() : to.gs });
   }
   // The cells a sheet here put on the clipboard with what it shows (copySelection): {c1, rows, cells, widths}, or null for
   // a table from anywhere else, or one with merged cells.
