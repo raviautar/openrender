@@ -1,4 +1,4 @@
-// F4 in a sheet's formula (viewer/sheet.js cycleRef): the reference at the caret cycles A1, $A$1, A$1, $A1, and a
+// F4 in a sheet's formula (viewer/sheet-f4.js cycleRef): the reference at the caret cycles A1, $A$1, A$1, $A1, and a
 // sheet's name that looks like a cell (Q1 in =Q1!A1) is never turned into $Q$1.
 
 import { test } from "node:test";
@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { makeWindow } from "./fake-dom.mjs";
 
 globalThis.document ??= makeWindow().document;
-const { cycleRef } = await import("../viewer/sheet.js");
+const { cycleRef } = await import("../viewer/sheet-f4.js");
 
 test("the reference at the caret cycles through its four forms", () => {
   let v = "=A1+B2", p = 2;
