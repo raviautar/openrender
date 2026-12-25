@@ -17,7 +17,7 @@ export const SENT = {
 
 export const IMPORT_SHEET = {
   name: "import_sheet", also: "import_file",
-  description: "Bring an Excel, CSV or TSV file into a new sheet, or with id into that one as new tabs (never over one that holds something). Tell the user what the answer says didn't come in.",
+  description: "Bring an Excel, CSV or TSV file into a new sheet; with id into that one, as new tabs; with sheet too, next month's rows into the list that tab holds (told which it has already). Tell the user what the answer says didn't come in.",
   inputSchema: { type: "object", properties: {
     path: { type: "string" }, ...SENT, id: { type: "string" }, sheet: str("The tab whose list gets the file's new rows, or an empty one a CSV fills."), title: { type: "string" },
     text: { type: "boolean", description: "CSV: keep 7.50 and =1+2 as text." },
@@ -90,7 +90,7 @@ export function sheetImported(r, link, { undo = "To take it back: undo_change" }
     // (In a sheet that was there, the rows of its other tabs may have moved since they were read: get_sheet says.)
     ...(r.why ? [`${r.why}. ${r.made ? "So it is a sheet of its own now" : "So its tabs are beside the sheet's own now"}: tell the user.`] : []),
     ...(r.made && r.run ? [`base: ${r.seq}.${r.run}`] : []),
-    ...(r.near ? [`${r.near.from ? `The columns of its “${r.near.from}”` : "Its columns"} are those of the list on “${r.near.tab}” (${r.near.range}). When these are that list's next rows: undo_change, then import_file again with sheet ${JSON.stringify(r.near.sheet)}: its new rows go under the list, each column in its place, without the ones already there.`] : []),
+    ...(r.near ? [`${r.near.from ? `The columns of its “${r.near.from}”` : "Its columns"} are those of the list on “${r.near.tab}” (${r.near.range}). When these are that list's next rows: undo_change, then import_file again with sheet ${JSON.stringify(r.near.sheet)}: its new rows go under the list, each column in its place, without the ones already there, and the answer names the new columns and what is spelled otherwise ("Anna" for "Ana"), for you to set right after.`] : []),
     ...(r.notEmpty ? [`“${r.notEmpty}” holds something, so the file has a tab of its own.`] : []),
     ...(r.renamed?.length ? [`Taken already, so named differently here: ${r.renamed.map((x) => `${x.tab ? "tab" : "name"} “${x.tab || x.name}” is now “${x.now}”`).join(", ")}.`] : []),
     ...(r.odd ? [`Stayed text in a column of numbers or dates, so a sum leaves ${r.odd.length + (r.oddMore || 0) === 1 ? "it" : "them"} out: ${r.odd.map((x) => `${x.at} “${x.says}”`).join(", ")}${r.oddMore ? ` and ${r.oddMore} more` : ""}.`] : []),

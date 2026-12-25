@@ -24,7 +24,7 @@ Follow the openrender skill's loop; read with `get_sheet`, write with `set_cells
 
 Prefer formulas over numbers you worked out yourself: a total is `=SUM(B2:B9)`, not 1,240, so it stays right when the user changes a value.
 
-A file the user has goes in whole, not typed over: `import_file {path}` makes a sheet from an Excel, CSV or TSV file, with `id` it adds tabs to that one (`sheet` fills an empty tab). A CSV is read as typed, so 7.50 is the number 7.5 (a column with two decimals all through shows them) and =1+2 a formula (a code like 007 stays as it is): `text: true` keeps every field as written. Tell the user what the answer says didn't come in.
+A file the user has goes in whole, not typed over: `import_file {path}` makes a sheet from an Excel, CSV or TSV file, with `id` it adds tabs to that one, with `sheet` too it puts next month's rows into the list on that tab, without those it has. A CSV is read as typed, so 7.50 is the number 7.5 (a column with two decimals all through shows them) and =1+2 a formula (a code like 007 stays as it is): `text: true` keeps every field as written. Tell the user what the answer says didn't come in.
 
 ## Protected cells
 
