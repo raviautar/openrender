@@ -117,6 +117,7 @@ test("a list with no room, a total that counts itself, a round of cells, a colum
 test("on the page: the card names the cell, one press mends it, and Undo brings it back", async () => {
   const p = await openSheet([{ op: "cells.set", at: "A1", values: [["Coffee", 3], ["Tea", 4]] }, { op: "cells.set", at: "D1", values: [["Cofee", "=VLOOKUP(D1,A1:B2,2,FALSE)"]] }]);
   hooks.X.notes.why(0, 4);
+  await until(() => $(".sx-ncard"));      // (what reads the error is loaded then)
   assert.match($(".sx-ncard").textContent, /“Cofee” isn.{1,5}t in A1:A2\. “Coffee” is, in A1\./);
   $('.sx-ncard [data-a="fix"]').click();
   const val = () => hooks.X.G.engine.show(hooks.X.G.sid, 0, 4).text;
@@ -137,6 +138,7 @@ test("words after an = are offered as the formula they mean while typing, and in
   X.commitEdit(); await until(() => G.engine.value(G.sid, 1, 4) === 9);
   X.apply([{ op: "cells.set", at: "E3", values: [["=average cost for open"]] }]);
   X.notes.why(2, 4);
+  await until(() => $(".sx-ncard"));
   assert.match($(".sx-ncard").textContent, /These are words\. As a formula it is average of Cost where Status is Open\./);
   $('.sx-ncard [data-a="fix"]').click();
   await until(() => G.engine.value(G.sid, 2, 4) === 9);
