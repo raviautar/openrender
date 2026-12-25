@@ -283,7 +283,7 @@ test("for agents: import_deck and openrender import say what came and what diffe
   const make = (platform) => makeFileTools({ client, link: (u) => `http://or.test${u}`, agent: () => "Codex", platform, ToolError: Error }).handlers;
   const said = await make().import_deck({ path: FILE });
   assert.match(said, /^Made the deck "every-kind" \(\w+\): 7 slides\nhttp:\/\/or\.test\/a\/\w+\nWhat differs from the file[^\n]*\n- Slide 6: a radar chart/);
-  await assert.rejects(make().import_deck({ path: path.join(S.base, "none.pptx") }), /cannot read/);
+  await assert.rejects(make().import_deck({ path: path.join(S.base, "none.pptx") }), /there is no file .*none\.pptx/);
   await assert.rejects(make("hosted").import_deck({ path: FILE }), /can't be read from here: send it in the call/);
   const p = spawn(process.execPath, [path.join(ROOT, "bin", "openrender.mjs"), "import", FILE, "From a shell"], { env: { ...process.env, OPENRENDER_URL: S.url, OPENRENDER_PUBLIC_URL: "" } });
   let out = "";

@@ -140,6 +140,14 @@ async function keyedFonts(request: Request, url: URL, userId: string, r: { statu
   return out === text ? r.body : Buffer.from(out);
 }
 
+// A page that goes ahead, with its end when that is there (a render's page: host.mjs firstAnswers).
+const inTwo = (first: Uint8Array, more: Promise<Uint8Array>) => new ReadableStream<Uint8Array>({
+  async start(to) {
+    to.enqueue(first);
+    try { to.enqueue(new Uint8Array(await more)); to.close(); } catch {}      // (they left meanwhile)
+  },
+});
+
 // A web Request, answered by OpenRender's own server code for the signed-in person.
 export async function serve(request: Request): Promise<Response> {
   const url = new URL(request.url);
@@ -190,7 +198,7 @@ export async function serve(request: Request): Promise<Response> {
     if (!isViewer && !(url.pathname.startsWith("/thumbs/") && r.status === 200)) out.set("cache-control", "private, no-store");
     const empty = method === "HEAD" || r.status === 204 || r.status === 304;
     const sent = !empty && ctx.user ? await keyedFonts(request, url, ctx.user.id, r) : r.body;
-    return new Response(empty ? null : new Uint8Array(sent), { status: r.status, headers: out });
+    return new Response(empty ? null : r.more ? inTwo(new Uint8Array(sent), r.more) : new Uint8Array(sent), { status: r.status, headers: out });
   } catch (e) {
     if (e instanceof HostError && e.status === 503) return isApi ? Response.json({ error: e.message, again: true }, { status: 503 }) : page(503, "One <em>moment</em>", "OpenRender can't reach its storage just now. Try again in a moment.");
     console.error(e);

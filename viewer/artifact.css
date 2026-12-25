@@ -187,6 +187,7 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
   pointer-events: auto; display: flex; flex-direction: column; align-items: center; gap: 4px; width: 88px; padding: 10px 6px 8px;
   border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: 500 12.5px/1.2 var(--sans); cursor: pointer;
 }
+@media (max-width: 480px) { .stage-empty .first-boards { display: grid; grid-template-columns: repeat(2, 104px); } .stage-empty .first-boards button { width: auto; } }      /* four in a row ran off a phone's edge */
 .stage-empty .first-boards button:hover { border-color: var(--accent); background: var(--hover); }
 .stage-empty .first-boards button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .stage-empty .fb-shape { display: block; margin: 0 0 4px; border: 1.5px solid currentColor; border-radius: 2px; opacity: 0.55; }
@@ -498,6 +499,8 @@ body.vh-open .vh-view { right: 360px; }
 .vh-bar .v-key.del { background: rgba(214, 64, 64, 0.4); }
 .vh-bar .v-key.mov { background: rgba(61, 109, 242, 0.45); }
 .vh-bar .btn { height: 30px; }
+.ver-now { padding: 10px 14px 4px; font-size: 12.5px; }
+.ver-name-btn { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; cursor: pointer; }
 .vh-what { min-width: 0; }
 .vh-frame { flex: 1; min-height: 0; width: 100%; border: 0; display: block; background: var(--stage); }
 @media (max-width: 640px) {

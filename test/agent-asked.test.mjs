@@ -215,12 +215,19 @@ test("the page: asked says working at once, until it reads, writes or is done", 
   t += 2000;
   assert.equal(L.view().reading, null, "done: gone");
   assert.equal(L.view().card?.id, "c1", "done: now its card");
-  // asked and never done (its Stop hook didn't run): gone after ten minutes
+  // asked and never done (its Stop hook didn't run, or he stopped it by hand): gone once it has said nothing for two
+  // minutes, and after ten minutes however much it says
   L.event({ type: "agent", state: "asked", agent: claude });
-  t += 9 * 60000;
-  assert.ok(L.view().reading);
-  t += 2 * 60000;
-  assert.equal(L.view().reading, null);
+  t += 110000;
+  assert.ok(L.view().reading, "quiet a little under two minutes: still working");
+  t += 15000;
+  assert.equal(L.view().reading, null, "quiet two minutes: gone");
+  L.event({ type: "agent", state: "asked", agent: claude });
+  for (let i = 0; i < 9; i++) { t += 60000; L.event({ type: "agent", state: "reading", agent: claude }); }
+  t += 5000;
+  assert.ok(L.view().reading, "heard every minute: at work for nine");
+  t += 60000;
+  assert.equal(L.view().reading, null, "ten minutes: gone");
 });
 
 test("Claude Code runs the hooks: UserPromptSubmit says asked, Stop says done", () => {
@@ -256,9 +263,9 @@ test("reading a sheet says where: the range and the tab, or the tab", async () =
   const csv = await (await fetch(`${S.url}/api/artifacts/import?file=bank.csv&title=Where`, { method: "POST", body: "Date,Amount\n2026-01-02,5\n" })).json();
   heard.length = 0;
   const as = { "x-openrender-session": "s-mcp-w", "x-openrender-agent": "Claude" };
-  await fetch(`${S.url}/api/artifacts/${csv.id}/sheet/values?sheet=Sheet1&range=b1:e122&read=1`, { headers: as });
+  await fetch(`${S.url}/api/artifacts/${csv.id}/sheet/values?sheet=Where&range=b1:e122&read=1`, { headers: as });
   await wait(200);
-  assert.deepEqual(heard.filter((e) => e.state === "reading").map((e) => e.where), ["B1:E122 on Sheet1"]);
+  assert.deepEqual(heard.filter((e) => e.state === "reading").map((e) => e.where), ["B1:E122 on Where"], "the tab has the file's name");
   let t = 1e12;
   const L = createLive({ now: () => t });
   L.event({ type: "agent", state: "reading", where: "B1:E122 on Sheet1", agent: { name: "Claude", kind: "agent" } });

@@ -1,5 +1,5 @@
 // A wide table in a dashboard on a phone shows that it goes on to the side: its box fades at the right edge, and once
-// scrolled to the end at the left one instead. In a real Chrome.
+// scrolled to the end at the left one instead. And the end of a long page scrolls clear of the toolbar. In a real Chrome.
 // Needs Chrome (skipped without it); OPENRENDER_TEST_BROWSER=0 skips it too.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -50,5 +50,14 @@ test("a wide table on a phone fades at the side where it goes on", { skip, timeo
     for (let i = 0; i < 30 && /dash-more-r/.test((c = await inFrame(classes))[0]); i++) await wait(100);
     assert.match(c[0], /dash-more-l/, "at the end it fades at the left");
     assert.doesNotMatch(c[0], /dash-more-r/);
+
+    // a page longer than the phone: at its end the last row stands clear of the toolbar over it; a short one gets no room
+    const top = await run(`document.querySelector(".dx-toolbar").getBoundingClientRect().top - document.querySelector(".dx-frame").getBoundingClientRect().top`);
+    const has = `document.documentElement.hasAttribute("data-oa-room") ? 1 : 0`;
+    assert.equal(await inFrame(has), 0, "a page that fits has no room to scroll to");
+    await inFrame(`(() => { const p = document.createElement("div"); p.id = "long"; p.innerHTML = "<p>row</p>".repeat(60); document.getElementById("wide").closest("#dash-root").append(p); return 1; })()`);
+    for (let i = 0; i < 30 && !(await inFrame(has)); i++) await wait(100);
+    const end = await inFrame(`(() => { document.documentElement.scrollTop = 1e6; return document.getElementById("long").lastChild.getBoundingClientRect().bottom; })()`);
+    assert.ok(end <= top, `the last row ends at ${end}, the toolbar starts at ${top}`);
   } finally { b.close(); await s.stop(); fs.rm(dir, { recursive: true, force: true }, () => {}); }
 });

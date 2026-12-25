@@ -18,7 +18,8 @@ export function isText(buf: Buffer): boolean;
 // pass, an agent token), and what an earlier request said stays.
 export type HostUser = { id: string; email?: string | null; name?: string | null; avatar?: string | null };
 export type HostRequest = { method: string; url: string; headers?: Record<string, string>; body?: Buffer | null; signal?: AbortSignal | null };
-export type HostResponse = { status: number; headers: Record<string, string | number>; body: Buffer };
+// more: the end of a page that goes ahead of it (a render's page: its first answers).
+export type HostResponse = { status: number; headers: Record<string, string | number>; body: Buffer; more?: Promise<Buffer> };
 export type HostCard = { v?: number; preview: Record<string, unknown> | null; thumbnail: { board?: string; w: number; h: number; src: string; url?: string } | null };   // url: the cover's picture, once kept
 export type HostArtifact = { id: string; type: string; title: string; summary: string; pinned: boolean; createdAt: string; updatedAt: string; openedAt: string | null; url: string; card: HostCard | null };
 

@@ -25,7 +25,7 @@ export const OPS_TOOLS = [
   },
   {
     name: "deck_ops",
-    description: "Deck ops in one batch, all or none: slide.html {slide, html}, slide.update {slide, notes?, skip?, transition?, section?}, slide.layout {slide, layout}, slide.move {slide, after|to}, slide.remove {slide} (if asked, or yours), section.add {name, slides?}, section.update|remove {id}, deck.update {size?: 16:9|4:3, background?}. A slide by id or number.",
+    description: "Deck ops in one batch, all or none: slide.html {slide, html}, slide.update {slide, notes?, skip?, transition?, section?}, slide.layout {slide, layout}, slide.move {slide, after|to}, slide.remove {slide} (if asked, or yours), section.add {name, slides?}, section.update|remove {id}, deck.update {size?: 4:3, background?, theme_css?}. slide: id or number.",
     inputSchema,
   },
 ];
@@ -58,7 +58,7 @@ const DECK = {
   "section.add": ["{name, slides?: [slides]}", ["name"], ["slides"]],
   "section.update": ["{id, name}", ["id", "name"]],
   "section.remove": ["{id}", ["id"]],
-  "deck.update": ["{size?: 16:9, 4:3 or like 1728x1080, background?: a CSS colour}", [], ["size", "background"]],
+  "deck.update": ["{size?: 16:9, 4:3 or like 1728x1080, background?: a CSS colour, theme_css?: like :root { --ink: #1b2a3a }, what it names changes and the rest of the theme stays}", [], ["size", "background", "theme_css"]],
 };
 const OTHER = { "page.remove": "remove_page", "slide.add": "add_slide" };
 // Other names for an op's own, by the kind of thing it is about.
@@ -100,11 +100,28 @@ export function noteCanvasWords(seen, aid, notes) {
   for (const [id, n] of Object.entries(notes || {})) if (n) m.set(id, { text: n.text, label: n.label });
 }
 
-export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who = async () => ({ own: false, by: null }) }) {
+// local: an OpenRender on this computer, whose server knows what each agent (by its name, over its chats and connections)
+// was shown and wrote (lib/unseen.mjs): a board this connection never read goes there to be asked about, so the agent's
+// own boards from an earlier connection are its own. The hosted site's requests each stand alone: refused here.
+export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who = async () => ({ own: false, by: null }), local = false }) {
   const { loadCanvas, ops: sendCanvas, readBytes, boardHtml, boards: made } = canvas;
 
   const readWords = (aid) => canvasWords(seen, aid);
-  async function design_ops({ id: aid, ops: list }) {
+  // An arrow or a line stuck to a board or a note the same batch adds after it goes after them, as if sent so.
+  function endsLast(list) {
+    if (!Array.isArray(list)) return list;
+    const at = new Map();
+    list.forEach((o, i) => {
+      if (o?.op === "board.add") for (const n of [o.file, o.name]) if (typeof n === "string") { at.set(`b:${n}`, i); at.set(`b:${n.replace(/\.dc\.html$/i, "")}`, i); at.set(`b:${n.replace(/\.dc\.html$/i, "")}.dc.html`, i); }
+      if (o?.op === "note.add") for (const n of [o.id, o.note?.id]) if (typeof n === "string") at.set(`n:${n}`, i);
+    });
+    const late = (o, i) => { const s = o?.op === "note.add" ? o.note : o?.op === "note.update" ? o.set : null; return !!s && typeof s === "object" && ["from", "to"].some((k) => typeof s[k] === "string" && (at.get(s[k]) ?? -1) > i); };
+    const now = [], after = [];
+    list.forEach((o, i) => (late(o, i) ? after : now).push(o));
+    return after.length ? [...now, ...after] : list;
+  }
+  async function design_ops({ id: aid, ops: given }) {
+    const list = endsLast(given);
     const { c, a, dir } = await loadCanvas(aid), ctx = { files: { write: new Map(), remove: new Set() }, defaultPage: c.launch?.page };
     const was = structuredClone(c), sent = [], from = [], added = [], pages = [], groups = [], htmls = new Map(), newBoards = [], said = [];
     // A board or a note of a group given a new x or y: the rest of its group goes along, as on the page (moved: by group,
@@ -184,12 +201,13 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
         }
         case "note.add": {
           if (!isObj(op.note)) fail("note is an object");
-          const { kind = "sticky", ...given } = op.note;
+          // its id given inside the note, as the canvas shows it: the op's id
+          const { kind = "sticky", id: inner, ...given } = op.note;
           if (kind !== "title1" && !NOTE_KINDS.includes(kind)) fail(`kind is one of ${NOTE_KINDS.join(", ")}`, false);
           const n = ends(newNote(kind === "title" ? "title1" : kind, given, (m) => fail(m, false), also(kind)), c, (m) => fail(m, false));
           if (n.page != null) n.page = pageIn(c.pages, n.page, (m) => fail(m, false));
           n.page ??= c.pages.some((p) => p.id === c.launch?.page) ? c.launch.page : c.pages[0].id;
-          const nid = put({ op: name, id: op.id ?? "n" + randomId(), note: n }).id;
+          const nid = put({ op: name, id: op.id ?? (typeof inner === "string" ? inner : null) ?? "n" + randomId(), note: n }).id;
           if (n.group) placed.add(`note:${nid}`);       // put into a group where it was asked: it stays there
           return added.push(nid);
         }
@@ -207,12 +225,14 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
           let base = op.base ?? seen.get(a.id, path);
           if (base == null) {
             const cur = await readBytes(a.id, path);
-            if (cur?.length && cur.toString("utf8") !== BLANK_BOARD) throw new ToolError(unreadText(`board ${file}`, `Read it with read_file (path: ${JSON.stringify(path)})`, "design_ops", ON_OP));
-            base = contentHash(cur ?? "");
+            const there = cur?.length && cur.toString("utf8") !== BLANK_BOARD;
+            if (there && !local) throw new ToolError(unreadText(`board ${file}`, `Read it with read_file (path: ${JSON.stringify(path)})`, "design_ops", ON_OP));
+            // on this computer, without a base: the server asks whether this agent was shown it or wrote it, in any chat
+            base = there ? null : contentHash(cur ?? "");
           }
           const html = boardHtml(op.html, b.w, b.h);
           htmls.set(file, html);
-          return put({ op: name, file, html, base });
+          return put({ op: name, file, html, ...(base != null ? { base } : {}) });
         }
         case "page.add": {
           if (!isObj(op.page)) fail("page is an object");
@@ -358,7 +378,13 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
           return put({ op: name, id });
         }
         case "deck.update": {
-          if (op.size == null && op.background == null) fail("give size or background; the theme is project/theme.css, written with write_file or edit_file");
+          if (op.size == null && op.background == null && op.theme_css == null) fail("give size, background or theme_css");
+          if (op.theme_css != null) {
+            if (typeof op.theme_css !== "string" || !/@import|\{[^{}]*\}/.test(op.theme_css)) fail('theme_css is CSS, like ":root { --ink: #1b2a3a; --accent: #c2410c }"');
+            touched.theme = [touched.theme, op.theme_css].filter(Boolean).join("\n");
+            if (op.background != null) touched.ground = false;
+            if (op.size == null && op.background == null) return;
+          }
           touched.deck = true;
           return put({ op: name, ...(op.size != null ? { size: op.size } : {}), ...(op.background != null ? { background: op.background } : {}) });
         }
@@ -366,13 +392,13 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
     });
     const refused = (e) => new ToolError(`Nothing was done: ${ownNumber(e.message, from).replace(/(the slide is not empty any more)$/, "$1: its words would be lost. Make a new slide with add_slide, or change its html")}`);
     let after;
-    try { after = applyDeckOps(d.deck, sent).deck; } catch (e) { throw e instanceof OpError ? refused(e) : e; }
+    try { after = sent.length ? applyDeckOps(d.deck, sent).deck : d.deck; } catch (e) { throw e instanceof OpError ? refused(e) : e; }
     // A section whose last slide left it goes: the page shows none of it, and get_deck would go on listing it.
     const inIt = (dk) => new Set(dk.slides.map((s) => s.section).filter(Boolean)), had = inIt(d.deck), has = inIt(after);
     const emptied = [];
     for (const s of after.sections) if (had.has(s.id) && !has.has(s.id)) { sent.push({ op: "section.remove", id: s.id }); emptied.push(s.name || s.id); }
-    let r;
-    try { r = await deck.ops(aid, sent); } catch (e) {
+    let r = d;
+    if (sent.length) try { r = await deck.ops(aid, sent); } catch (e) {
       if (isStale(e)) { const sid = e.data?.slide, notes = /notes changed/.test(e.message); throw new ToolError(staleText(sid ? `slide ${sid}${notes ? "'s notes" : ""}` : "a slide", `Read ${notes ? "them" : "it"} with get_deck (${notes ? "" : "html: true, "}slide: "${sid}")`, "deck_ops")); }
       throw e instanceof ToolError ? refused(e) : e;
     }
@@ -381,7 +407,9 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
       if (touched.html.has(s.id)) bases[s.id] = seen.wrote(aid, `project/${s.file}`, r.bases?.[s.file]);
       if (touched.notes.has(s.id)) notes_bases[s.id] = seen.wrote(aid, `notes/${s.id}`, contentHash(s.notes || ""));
     }
-    return say({ done: list.length, ...(emptied.length ? { sections_gone: `${emptied.map((n) => `“${n}”`).join(", ")} had no other slide, so ${emptied.length === 1 ? "it" : "they"} went` } : {}), ...(touched.deck ? { size: r.deck.size, background: r.deck.background } : {}), ...(touched.sections ? { sections: r.deck.sections } : {}), ...(touched.html.size ? { bases } : {}), ...(touched.notes.size ? { notes_bases } : {}), url: artifactLink(aid) });
+    let theme = null;
+    if (touched.theme) try { theme = await deck.addTheme(aid, touched.theme, touched.ground !== false); } catch (e) { throw new ToolError(`${sent.length ? "All was done but theme_css" : "Nothing was done"}: ${e.message}`); }
+    return say({ done: list.length, ...(emptied.length ? { sections_gone: `${emptied.map((n) => `“${n}”`).join(", ")} had no other slide, so ${emptied.length === 1 ? "it" : "they"} went` } : {}), ...(touched.deck ? { size: r.deck.size, background: r.deck.background } : {}), ...theme, ...(touched.sections ? { sections: r.deck.sections } : {}), ...(touched.html.size ? { bases } : {}), ...(touched.notes.size ? { notes_bases } : {}), url: artifactLink(aid) });
   }
 
   return { handlers: { design_ops, deck_ops } };

@@ -13,9 +13,9 @@ Follow the openrender skill's loop; read with `get_dashboard`, write with `edit_
 
 1. `create_artifact {type: "data", title}` and give the link.
 2. `upload_dashboard_file {id, from}` for a file they gave you (`from`: its path on this computer), then a `datasets/<id>` per source. Look at the columns and a few rows with `query_source {id, dataset}` before you draw.
-3. Write `files/index.html`, with the datasets, the filters' defaults and the title in the same batch. A page you drafted in a file on this computer goes in with `write_file {id, path: "project/files/index.html", from}`, not typed a second time.
+3. Write `files/index.html`, with the datasets, the filters' defaults and the title in the same batch: first the headline numbers and the most telling chart, which the user then has in front of them, and the rest with `edit_file` after. A page you drafted in a file on this computer goes in with `write_file {id, path: "project/files/index.html", from}`, not typed a second time.
 4. `get_dashboard {id, report: true}` runs the page (on the user's open page, or OpenRender's own browser) and says what threw or looks wrong. Fix it until the check passes, also with other filters: `params: {region: "EMEA"}`.
-5. `look_at {id}` (`params` too), and `width: 390` for a phone. A check says nothing of how it looks.
+5. `look_at {id}` and `width: 390` for a phone, with `params` once if there are filters, all in one go. A check says nothing of how it looks.
 
 New numbers next week: `upload_dashboard_file` the new file, then `update` `datasets/<id>` with `{"source": {"url": "<the new url>"}}`. Keep the columns' names. An export that adds to the ones before (yesterday's rows, a week's): upload it and add `{url, name}` to the source's `more` (read `source.more` first and write the whole list), with `key` the columns that tell a row apart (`["date", "project"]`): a row sent again, corrected, takes the earlier one's place. Never copy rows into `data/` for this.
 
@@ -140,6 +140,7 @@ To propose another form or a big change yourself: `edit_dashboard {id, new_draft
 | Scrollyteller | A story told as the reader scrolls: steps of words beside one figure that changes with them. |
 | Visual short | A short that plays: chapters with captions, a minute or two. `<meta name="dash-form" content="freeform">`. |
 | Visual analysis | One question answered in depth: the finding first, then the evidence, the caveats and what to do. |
+| Letter | The numbers told as a letter to one reader or a group: a page of words, the figures in the sentences. `<meta name="dash-form" content="freeform">`. |
 
 ### A Visual short
 
@@ -166,11 +167,30 @@ To propose another form or a big change yourself: `edit_dashboard {id, new_draft
 
 `<div class="scrolly"><div class="scrolly-figure" data-draw="map"></div><div class="scrolly-steps"><section class="scrolly-step">...</section>...</div></div>`. Two or more steps and one figure. Each step fades in as it scrolls into view; `.scrolly` gets `data-step="<i>"` and a `scrolly:step` event (`detail: {i, el}`), so a drawing reads `el.closest(".scrolly").dataset.step` or listens for the event. Wide, the figure stays beside the steps; narrow, it stacks above them.
 
+### A Letter
+
+```html
+<article class="letter" id="letter" lang="en" data-read>
+  <div class="letter-head"><span>From the garden club</span><span>1 July 2026</span></div>
+  <p>Dear members,</p>
+  <p>June gave us <b data-draw="june" data-source="harvest" data-row="0" data-field="kilos"></b> kilos, more than any month before it.</p>
+  <figure class="letter-fig"><div data-draw="months" data-source="harvest"></div><figcaption>Kilos a month, this year and last.</figcaption></figure>
+  <p>In August we need two more people for the watering.</p>
+  <p class="letter-sign">Until the shed,<br>Ann</p>
+</article>
+```
+
+- Write to the reader: a greeting, what happened and why, what comes next or what you ask of them, a name at the end. A page to a page and a half; a few sentences a paragraph; no headline cards, filters or tabs.
+- Every number stands in its sentence as a marked value, so it stays right when the data changes. Words that depend on a number ("more than any month before it") are worked out in the drawing too, or left out.
+- At most three small figures (`.letter-fig`, 140 to 220 px high), each right after the paragraph it belongs to, with a caption that says what to see.
+- Who it is from and to comes from the person. If you don't know, ask, or leave a plain "Dear reader" and say so.
+- In print and as a PDF it is the page itself, without a frame. The page draws the sheet's width, margins and type; change them in your own style.
+
 ### Read aloud
 
 Put `data-read` on one element (an `<article>` around the text, say) and give the page its `lang`; a Listen button shows when the browser has a voice for it. Tables, buttons and hidden parts are skipped, and a chart is read by what `dash.describe` made of it, so call that, or give the `<svg>` or `role="img"` an `aria-label`. `data-read-step` on a block reads it as one part.
 
-The check covers the formats' markup too: chapters and captions that don't pair up, a focusable element in a chapter, a hidden caption, a Scrollyteller without steps or a figure, more than one `data-read`.
+The check covers the formats' markup too: chapters and captions that don't pair up, a focusable element in a chapter, a hidden caption, a Scrollyteller without steps or a figure, a letter without a name under it or with more than three figures, more than one `data-read`.
 
 ## From a sheet, and into a doc or slides
 

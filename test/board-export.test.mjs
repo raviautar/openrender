@@ -83,6 +83,11 @@ test("the hosted site makes the .svg too, and only for the board's own person", 
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.match(String(r.text ?? r.body), /Enough/);
   assert.notEqual((await bob.call("GET", `/api/artifacts/${id}/export?format=svg`, null, host)).status, 200);
+  // and at once, where the site's browser is still being fetched: it needs none
+  const late = w.newHost({ browser: { path: "/nowhere", ready: () => new Promise(() => {}) } });
+  let timer; const got = await Promise.race([ann.call("GET", `/api/artifacts/${id}/export?format=svg`, null, late), new Promise((ok) => { timer = setTimeout(() => ok(null), 8000); })]);
+  clearTimeout(timer);
+  assert.equal(got?.status, 200, "it waited for a browser");
 });
 
 test("an agent: svg and pdf of a whiteboard, page with a picture of one", async () => {
