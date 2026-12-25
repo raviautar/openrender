@@ -19,6 +19,9 @@ import { boardIn, pageIn, slideIn, pick } from "./parts.mjs";
 import { makeCopier } from "./copy.mjs";
 import { OPS_TOOLS, makeOpsTools, noteCanvasWords } from "./ops-tools.mjs";
 import { HOW, READS } from "./how.mjs";
+import { nextStep } from "./next-step.mjs";
+import { KIND, kindWords } from "./kinds.mjs";
+import { nearText, spotsOf, looseSpots } from "../viewer/near-text.js";
 export { STICKY_FILLS, NOTE_KINDS };
 import { spawn } from "node:child_process";
 import { BOARD_TOOLS, makeBoardTools } from "./board-tools.mjs";
@@ -308,14 +311,18 @@ export const TOOLS = [
 function checkedClient(client, calls) {
   return { ...client, async call(method, p, ...rest) {
     const at = p.split(/[?#]/)[0], c = calls.getStore();
-    if (new URL(p, "http://x").pathname !== at) throw new ToolError(`bad id or path in ${at.replace(/^\/api\/artifacts\//, "")}: no "." or ".." parts`);
+    if (new URL(p, "http://x").pathname !== at) throw new ToolError(`a path starts at assets/ or project/, without "." or ".." in it, like assets/logo.png; ${JSON.stringify(at.includes("/files/") ? at.slice(at.indexOf("/files/") + 7) : at.replace(/^\/api\/artifacts\//, ""))} doesn't. get_artifact lists the files`);
     // call: all a tool writes in one go is one write to undo_change.
     if (c && method !== "GET") p += `${p.includes("?") ? "&" : "?"}call=${c.call}${c.confirm ? `&confirm=${enc(c.confirm)}` : ""}`;
     try {
       const r = await client.call(method, p, ...rest);
       if (c && Array.isArray(r?.replaced)) c.replaced.push(...r.replaced);
       return r;
-    } catch (e) { if (c && e?.data?.confirm) c.refused = e.message; throw e; }
+    } catch (e) {
+      if (c && e?.data?.confirm) c.refused = e.message;
+      if (e?.data?.gone && /^no artifact \S+$/.test(e.message)) e.message += e.data.trashed ? "; it is in the trash: restore_artifact with this id brings it back, if the user wants it" : e.data.forGood ? "; it was deleted for good" : "; search_artifacts finds one by its words, list_artifacts lists them";
+      throw e;
+    }
   } };
 }
 
@@ -340,43 +347,6 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     return client.call("PUT", `/api/artifacts/${enc(aid)}/files/${encPath(p)}?${q}`, body, { type: "application/octet-stream" });
   }
   // The edits made on text, in order. Text that is there but for its spaces and line breaks is found too.
-  // Where a text that isn't there nearly is: the place that starts or ends as it does, as it reads now.
-  function nearText(text, find) {
-    const most = (has) => { let lo = 0, hi = find.length; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (has(mid)) lo = mid; else hi = mid - 1; } return lo; };
-    const head = most((n) => text.includes(find.slice(0, n))), tail = most((n) => text.includes(find.slice(find.length - n)));
-    if (Math.max(head, tail) < 8) return "";
-    const long = Math.min(240, find.length + 40);
-    const at = head >= tail ? text.indexOf(find.slice(0, head)) : Math.max(0, text.indexOf(find.slice(find.length - tail)) + tail - long);
-    return text.slice(at, at + long).trim();
-  }
-  function spotsOf(text, find) {
-    const out = [];
-    for (let i = text.indexOf(find); i >= 0; i = text.indexOf(find, i + find.length)) out.push([i, i + find.length]);
-    return out;
-  }
-  // The same but for spaces and line breaks, whose number doesn't count: the one place or wording that is there. Spaces
-  // at the ends of find count too, or it could be found inside a word; when the file has none there, both go.
-  function looseSpots(text, find, replace) {
-    const at = [];
-    let flat = "";
-    for (let i = 0; i < text.length; i++) {
-      const gap = /\s/.test(text[i]);
-      if (gap && flat.endsWith(" ")) continue;
-      flat += gap ? " " : text[i]; at.push(i);
-    }
-    const end = (k) => (k < at.length ? at[k] : text.length);
-    const look = (w) => spotsOf(flat, w).map(([a, b]) => [at[a], end(b)]);
-    let want = find.replace(/\s+/g, " "), spots = look(want);
-    if (!spots.length && want !== want.trim()) {
-      want = want.trim(); replace = replace.trim();
-      const word = (c) => c != null && /[\p{L}\p{N}_-]/u.test(c);
-      spots = look(want).filter(([a, b]) => !(word(want[0]) && word(text[a - 1])) && !(word(want.at(-1)) && word(text[b])));
-    }
-    // A run of spaces after the last word stays with what follows.
-    if (!/\s$/.test(want)) spots = spots.map(([a, b]) => { while (b > a && /\s/.test(text[b - 1])) b--; return [a, b]; });
-    const texts = new Set(spots.map(([a, b]) => text.slice(a, b)));
-    return { spots: texts.size > 1 ? [] : spots, replace };
-  }
   function replaceIn(text, edits, path, since = "") {
     let places = 0;
     edits.forEach((e, i) => {
@@ -510,7 +480,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   async function hashOf(a, want, play) {
     const given = Object.keys(want).filter((k) => want[k] != null && want[k] !== ""), has = PARTS[a.type] || [], at = `/api/artifacts/${enc(a.id)}`;
     const strange = given.find((k) => !has.includes(k));
-    if (strange) throw new ToolError(`${a.id} is a ${a.type}, which has no ${strange} to link to${has.length ? `; it takes ${has.join(" or ")}` : ""}`);
+    if (strange) throw new ToolError(`${a.id} is ${kindWords(a.type)}, which has no ${strange} to link to${has.length ? `; it takes ${has.join(" or ")}` : ""}`);
     if (!given.length) return "";
     const on = (pages, it, what) => { if (want.page != null && pageIn(pages, want.page, refuse) !== it) throw new ToolError(`that ${what} is on page ${it}, not ${want.page}; leave page out`); };
     if (a.type === "design") {
@@ -572,7 +542,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       if (motion != null && type !== "motion") throw new ToolError("motion goes with type motion");
       const file = motion == null ? null : motionFile(motion, ToolError);      // a file that isn't right makes nothing
       const isCode = type === "code" || !!kindOf(type);
-      if (!isCode && (kind != null || language != null)) throw new ToolError("kind and language go with type code");
+      if (!isCode && (kind != null || language != null)) throw new ToolError("kind and language are for create_code: a web page, a React component, an SVG, a Mermaid diagram or a code file");
       if (language != null && !languageOf(language)) throw new ToolError(`unknown language ${JSON.stringify(language)}; give a name or an extension, like python or .py`);
       let a = await client.call("POST", "/api/artifacts", { type, ...(title == null ? {} : { title }), ...(kind == null ? {} : { kind }), ...(language == null ? {} : { language }), ...(system === undefined ? {} : { designSystem: system }), ...(from == null ? {} : { from }) });
       if (a.type === "code") {
@@ -1122,8 +1092,7 @@ const HOSTED = JSON.parse(NOT_HOSTED.reduce((s, x, i) => s.replace(x, FOR_HOSTED
 });
 
 // A tool used on another type of artifact: what that one is, in words, and the tool that reads it.
-const KIND = { data: ["dashboard", "get_dashboard"], code: ["code render", "get_code"], motion: ["animation", "get_motion"], slides: ["deck of slides", "get_deck"], design: ["design", "get_canvas"], whiteboard: ["whiteboard", "get_whiteboard"], doc: ["doc", "get_doc"], sheet: ["sheet", "get_sheet"], "design-system": ["design system", "get_design_system"] };
-const otherType = (m) => m.replace(/^(\S+) is an? (data|code|motion|slides|design|whiteboard|doc|sheet|design-system); (this [^.]*)$/, (all, aid, t, rest) => `${aid} is ${t === "motion" ? "an" : "a"} ${KIND[t][0]}; ${rest}. ${KIND[t][1]} reads it`);
+const otherType = (m) => nextStep(m).replace(/^(\S+) is an? (data|code|motion|slides|design|whiteboard|doc|sheet|design-system); (this [^.]*)$/, (all, aid, t, rest) => `${aid} is ${t === "motion" ? "an" : "a"} ${KIND[t][0]}; ${rest}. ${KIND[t][1]} reads it`);
 
 // ---------- board files
 

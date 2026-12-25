@@ -97,9 +97,9 @@ export const SHEET_TOOLS = [
 // A file on this computer as what the server takes: {text, file}.
 export function readSource(file, Err = Error) {
   const p = path.resolve(String(file).replace(/^~(?=$|\/)/, os.homedir()));
-  if (!/\.(csv|tsv|txt|json)$/i.test(p)) throw new Err(`${path.basename(p)} is not a .csv, .tsv or .json file${/\.xlsx?$/i.test(p) ? "; an Excel file is imported whole instead" : ""}`);
+  if (!/\.(csv|tsv|txt|json)$/i.test(p)) throw new Err(`${path.basename(p)} is not a .csv, .tsv or .json file${/\.xlsx?$/i.test(p) ? "; import_file brings an Excel file in, with this sheet's id as new tabs" : ""}`);
   let text;
-  try { if (fs.statSync(p).size > 10 << 20) throw new Err(`${path.basename(p)} is over 10 MB`); text = fs.readFileSync(p, "utf8"); } catch (e) { throw e instanceof Err && !e.code ? e : new Err(`cannot read ${file}: ${e.code || e.message}`); }
+  try { if (fs.statSync(p).size > 10 << 20) throw new Err(`${path.basename(p)} is over 10 MB`); text = fs.readFileSync(p, "utf8"); } catch (e) { throw e instanceof Err && !e.code ? e : new Err(e.code === "ENOENT" ? `there is no file ${file}` : `cannot read ${file}: ${e.code || e.message}`); }
   return { text, file: path.basename(p) };
 }
 

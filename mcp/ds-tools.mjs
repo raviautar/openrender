@@ -150,7 +150,7 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       await dsOf(aid);
       if (typeof path !== "string" || !path) throw new ToolError("path is needed, e.g. fonts/Brand.woff2");
       if (file == null && (typeof base64 !== "string" || !base64)) throw new ToolError("from is needed (the file's path on this computer), or base64: its bytes");
-      if (file == null && /[^A-Za-z0-9+/=_\s-]/.test(base64.replace(/^data:[^,]*;base64,/, ""))) throw new ToolError("base64 is not base64");
+      if (file == null && /[^A-Za-z0-9+/=_\s-]/.test(base64.replace(/^data:[^,]*;base64,/, ""))) throw new ToolError("base64 isn't the file's bytes in base64: give from, the file's path on this computer");
       const buf = file != null ? localFile(file, { hosted: platform === "hosted", ToolError }) : bytesOf(base64), p = path.replace(/^\.\//, "").replace(/^project\//, "");
       let from = given ?? seen.get(aid, `project/${p}`);
       if (from == null) {
@@ -174,7 +174,7 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       if ((aid == null || aid === "") && platform === "hosted") throw new ToolError("id is needed: a design's or a deck's");
       if (aid == null || aid === "") return this.set_default_design_system({ system });
       if (system === undefined) throw new ToolError("system is needed: a design system's id, or null for none");
-      if (system != null) await dsOf(system);
+      if (system != null && (await client.call("GET", `/api/artifacts/${enc(system)}`)).type !== "design-system") throw new ToolError(`${system} is not a design system: list_artifacts {type: "design-system"} lists them`);
       const was = (await client.call("GET", `/api/artifacts/${enc(aid)}`)).designSystem ?? null;
       const a = await client.call("PATCH", `/api/artifacts/${enc(aid)}`, { designSystem: system ?? null, ...as() });
       const back = was === (system ?? null) ? "" : ` It had ${was ? `${was} before` : "none before"}; undo_change doesn't take this back, use_design_system with system: ${was ? `"${was}"` : "null"} does.`;

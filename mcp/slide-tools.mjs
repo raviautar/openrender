@@ -90,7 +90,7 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
     if (ref == null || ref === "") throw new ToolError(`${what} is needed`);
     const list = d.deck.slides;
     const s = list.find((x) => x.id === String(ref) || x.file === String(ref)) || (/^\d+$/.test(String(ref)) ? list[Number(ref) - 1] : null);
-    if (!s) throw new ToolError(`no slide ${JSON.stringify(ref)}; the deck has ${list.length} slide${list.length === 1 ? "" : "s"}${list.length ? `: ${list.map((x, i) => `${i + 1} ${x.id}`).join(", ")}` : ""}`);
+    if (!s) throw new ToolError(`no slide ${JSON.stringify(ref)}; the deck has ${list.length} slide${list.length === 1 ? "" : "s"}${list.length ? `: ${list.slice(0, 30).map((x, i) => `${i + 1} ${x.id}`).join(", ")}${list.length > 30 ? ", ..." : ""}` : ""}`);
     return s;
   }
   const afterOf = (d, ref) => {

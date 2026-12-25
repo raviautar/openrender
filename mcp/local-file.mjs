@@ -74,7 +74,7 @@ export function sentFile({ path: from, name, content, base64 }, { hosted = false
     buf = Buffer.from(content, "utf8");
   } else {
     const t = String(base64).replace(/^data:[^,]*;base64,/, "").replace(/\s+/g, "").replace(/-/g, "+").replace(/_/g, "/").replace(/=+$/, "");
-    if (!t || /[^A-Za-z0-9+/]/.test(t) || t.length % 4 === 1) throw new ToolError("base64 is not base64");
+    if (!t || /[^A-Za-z0-9+/]/.test(t) || t.length % 4 === 1) throw new ToolError(`base64 isn't the file's bytes in base64: ${hosted ? "send a text file as content" : "give path, the file's path on this computer, or content for a text file"}`);
     buf = Buffer.from(t, "base64");
   }
   if (!buf.length) throw new ToolError(`${file} is empty`);

@@ -6,6 +6,7 @@ import { duplicatePageOps, normalize, relinkNames } from "../viewer/canvas-ops.j
 import { duplicatePageOps as copyBoardPage, pasteOps, pageOfItem, ordered } from "../viewer/board-ops.js";
 import { mapItemWords, plainRefs } from "../viewer/page-refs.js";
 import { boardIn, pageIn } from "./parts.mjs";
+import { kindWords } from "./kinds.mjs";
 
 const enc = encodeURIComponent;
 // A file under assets/ as a text names it: "assets/x.png", "../assets/x.png" (lib/versions.mjs reads them the same way).
@@ -49,7 +50,7 @@ export function makeCopier({ client, agent, ToolError }) {
 
   const canvasOf = async (aid) => {
     const a = await client.call("GET", `/api/artifacts/${enc(aid)}`);
-    if (a.type !== "design") fail(`${aid} is a ${a.type}, not a design`);
+    if (a.type !== "design") fail(`${aid} is ${kindWords(a.type)}, not a design`);
     const index = a.index || "project/canvas.json", dir = index.slice(0, index.lastIndexOf("/") + 1);
     return { a, dir, c: normalize(JSON.parse((await client.call("GET", at(aid, index), null, { raw: true })).toString("utf8"))) };
   };
