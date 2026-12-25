@@ -58,7 +58,7 @@ export function designFileItems(ctx, i, get) {
 
 // ---------- in: a .zip with a design's source, a PowerPoint file as a deck, a Markdown file as a doc, Excel or CSV as a sheet
 
-const KINDS = { doc: ".docx,.md,.txt,.markdown,.mdown,.mkd,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document", deck: ".pptx,.ppsx,.potx,.pptm,.ppsm,.potm,application/vnd.openxmlformats-officedocument.presentationml.presentation", design: ".zip,application/zip,application/x-zip-compressed,.png,.jpg,.jpeg,.gif,.webp,.svg", sheet: ".xlsx,.csv,.tsv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", system: ".json,.tokens,application/json" };
+const KINDS = { doc: ".docx,.md,.txt,.markdown,.mdown,.mkd,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document", deck: ".pptx,.ppsx,.potx,.pptm,.ppsm,.potm,application/vnd.openxmlformats-officedocument.presentationml.presentation", design: ".zip,application/zip,application/x-zip-compressed,.png,.jpg,.jpeg,.gif,.webp,.svg,.json,.tokens,application/json", sheet: ".xlsx,.csv,.tsv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" };
 export { isSheetFile, canImport, whyNot } from "./import-kinds.js";
 
 // What didn't come along, before its page opens (a deck says it on its own page: viewer/slides-imported.js).
@@ -115,7 +115,7 @@ export async function importFile(file, { folder, stay = false, asNew = false, in
     // went onto that render, to take or leave there; Open goes there, and it can still be a render of its own instead
     if (r.back || r.backTo) {
       busy = false;
-      toast(`${file.name} came back onto “${r.title}”: ${backSaid(r)}.`, { ms: 15000, action: { label: "Open", onClick: () => { location.href = r.url; } }, also: { label: "Open as a new one instead", onClick: () => importFile(file, { folder, asNew: true, instead: r }) } });
+      toast(`${file.name} came back onto “${r.title}”: ${backSaid(r)}`, { ms: 15000, action: { label: "Open", onClick: () => { location.href = r.url; } }, also: { label: "Open as a new one instead", onClick: () => importFile(file, { folder, asNew: true, instead: r }) } });
       return;
     }
     if (r.type === "sheet") try { sessionStorage.setItem(`oa-tidy:${r.id}`, "1"); } catch {}      // the sheet says what's off in the file
@@ -143,7 +143,9 @@ export async function keepAside(f, { where = "" } = {}) {
   // a deck's or a doc's own file, come back from someone: onto it, to take or leave there (lib/deck-back.mjs, lib/docx-in.mjs)
   if (r.back) {
     const here = location.pathname.startsWith(`/a/${r.id}`);
-    toast(`${f.name} came back onto ${here ? "this" : `“${r.title}”`}: ${backSaid(r)}.`, { ms: 12000, ...(here ? {} : { action: { label: "Open", onClick: () => { location.href = r.url; } } }) });
+    // on the deck itself, the line over its slides says whose words changed: only what else is in the file is said here
+    const said = here && r.type === "slides" && r.edits ? backSaid({ ...r, edits: 0 }, "") : backSaid(r);
+    if (said) toast(`${f.name} came back onto ${here ? "this" : `“${r.title}”`}: ${said}`, { ms: 12000, ...(here ? {} : { action: { label: "Open", onClick: () => { location.href = r.url; } } }) });
     return r;
   }
   const n = r.skipped?.length || 0;
@@ -181,8 +183,7 @@ export const importItems = (opt) => [
   { label: "Import Excel or CSV…", iconHtml: `<span class="type-ink" data-type="sheet">${icon("sheet", 16)}</span>`, onSelect: () => pickFile("sheet", opt) },
   { label: "Import a PowerPoint…", iconHtml: `<span class="type-ink" data-type="slides">${icon("slides", 16)}</span>`, onSelect: () => pickFile("deck", opt) },
   { label: "Import a Word or Markdown file…", iconHtml: `<span class="type-ink" data-type="doc">${icon("doc", 16)}</span>`, onSelect: () => pickFile("doc", opt) },
-  { label: "Import a design or pictures…", iconHtml: `<span class="type-ink" data-type="design">${icon("design", 16)}</span>`, onSelect: () => pickFile("design", opt) },
-  { label: "Import a Figma tokens file…", iconHtml: `<span class="type-ink" data-type="design-system">${icon("design-system", 16)}</span>`, onSelect: () => pickFile("system", opt) },
+  { label: "Import a design, pictures or tokens…", iconHtml: `<span class="type-ink" data-type="design">${icon("design", 16)}</span>`, onSelect: () => pickFile("design", opt) },
   { label: "Import a folder…", icon: "folder", onSelect: () => pickFile("folder", opt) },
 ];
 

@@ -58,16 +58,20 @@ export function oldLetters(bytes) {
     if (kana + signs >= all * 0.7 && (kana >= 2 || (signs >= 3 && beside >= high * 0.4 && usual >= signs * 0.7))) return "shift_jis";
   }
   // Korean and Chinese: every such byte has another beside it, and the pairs are the common syllables and signs
+  // (not one pair in a word of plain letters: that is DESCRIÇÃO, SITUAÇÃO)
   if (high >= 4 && beside >= high * 0.95) {
-    let pairs = 0, korean = 0, chinese = 0;
+    let pairs = 0, korean = 0, chinese = 0, inWord = 0;
+    const letter = (x) => (x >= 65 && x <= 90) || (x >= 97 && x <= 122);
     for (let i = 0; i < b.length; i++) {
       if (b[i] < 128) continue;
       const x = b[i], y = b[i + 1];
       pairs++;
+      if (letter(b[i - 1]) && !(b[i + 2] > 127)) inWord++;
       if (x >= 0xa1 && x <= 0xa3) { korean++; chinese++; }      // marks: ，。（
       else if (y >= 0xa1) { if (x >= 0xb0 && x <= 0xc8) korean++; if (x >= 0xb0 && x <= 0xd7) chinese++; }
       i++;
     }
+    if (inWord >= pairs * 0.5) return null;
     if (pairs >= 4 && korean >= pairs * 0.95 && readAs("euc-kr", b)) return "euc-kr";
     if (chinese >= pairs * 0.75 && readAs("gbk", b)) return "gbk";
   }

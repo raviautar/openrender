@@ -134,4 +134,6 @@ test("a file with a comma for its decimals: a column with 1.234 for a thousand a
   // in one column; and where nothing shows a comma, 1.234 is what it says
   assert.match(oddNumbers(["n"], [{ n: "1.234" }, { n: "0,5" }]).join(), /1 of 2 is a thousand and more written with a point, like "1\.234": Number\(\) reads it/);
   assert.deepEqual(oddNumbers(["n"], [{ n: "1.234" }, { n: "980" }]), []);
+  // a place on the map and a version have a point of their own
+  assert.deepEqual(oddNumbers(["lat", "Longitude", "app version", "fee"], [{ lat: "52.370", Longitude: "4.895", "app version": "1.200", fee: "2,50" }, { lat: "51.924", Longitude: "4.478", "app version": "1.300", fee: "3,75" }]).map((x) => x.split(":")[0]), ["fee"]);
 });

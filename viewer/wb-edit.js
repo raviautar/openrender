@@ -1293,7 +1293,6 @@ export function initBoardEdit(D) {
     const lock = ids.every(isLocked);
     const lockBtn = B("lock", icon(lock ? "lock" : "unlock", 16), `${lock ? "Unlock" : "Lock"}  ${K("⇧⌘L")}`, ` aria-pressed="${lock}"`);
     const commentBtn = B("comment", icon("comment", 16), "Comment");
-    const askBtn = B("ask", icon("sparkle", 16), "Ask agent about this");
     const moreBtn = B("more", icon("more", 16), "More", ' aria-haspopup="menu"');
     const parts = [];
     const one = items[0];
@@ -1302,7 +1301,7 @@ export function initBoardEdit(D) {
       if (fillable.length) parts.push(B("fill", `<span class="swatch" style="background:${esc(fillOf(fillable[0].fill, fillable[0].kind === "shape" ? FILLS.grey : FILLS.yellow))}"></span>`, "Colour", ' aria-haspopup="menu"'));
       const grouped = ids.every((k) => item(k).group && item(k).group === one.group);
       parts.push(B(grouped ? "ungroup" : "group", icon(grouped ? "ungroup" : "group", 16), grouped ? `Ungroup  ${K("⇧⌘G")}` : `Group  ${K("⌘G")}`));
-      parts.push(B("align", icon("alignObjLeft", 16), "Line up", ' aria-haspopup="menu"'), B("tidy", icon("tidy", 16), "Tidy up"), B("wrap", icon("hash", 16), `Put in a section  ${K("⌥⌘G")}`), SEP, lockBtn, askBtn, B("delete", icon("trash", 16), `Delete  ${K("⌫")}`), moreBtn);
+      parts.push(B("align", icon("alignObjLeft", 16), "Line up", ' aria-haspopup="menu"'), B("tidy", icon("tidy", 16), "Tidy up"), B("wrap", icon("hash", 16), `Put in a section  ${K("⌥⌘G")}`), SEP, lockBtn, B("delete", icon("trash", 16), `Delete  ${K("⌫")}`), moreBtn);
     } else {
       const k = one.kind;
       if (k === "shape") parts.push(`<button type="button" class="text-btn wb-kind-btn" data-b="shapekind" aria-haspopup="menu" aria-label="Shape" data-tip="Shape">${shapeIcon(one.shape, 16)}${icon("down", 12)}</button>`);
@@ -1336,7 +1335,6 @@ export function initBoardEdit(D) {
       if (parts.length) parts.push(SEP);
       parts.push(lockBtn);
       if (k !== "stroke" && k !== "connector") parts.push(commentBtn);
-      parts.push(askBtn);
       parts.push(moreBtn);
     }
     showBar(parts, sig, popOpen);
