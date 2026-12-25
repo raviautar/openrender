@@ -18,6 +18,7 @@ import fs, { keepTo, keepAll } from "../../../lib/files.mjs";
 import { openZip } from "../../../lib/zip.mjs";
 import { talkNames } from "../../../lib/talk.mjs";
 import { askPage, hereOf } from "./ask-page.mjs";
+import { openSweep } from "./upload-sweep.mjs";
 import { makeUploadPass, readUploadPass, uploadUntil, UPLOAD_KEEP_MS, UPLOAD_LIVE, UPLOAD_MAX, UPLOAD_MINUTES } from "./upload-pass.mjs";
 import os from "node:os";
 import path from "node:path";
@@ -40,7 +41,10 @@ process.env.OPENRENDER_KEPT_MB ??= "5";
 export const BUCKET = "render-assets";
 export const KINDS = ["design", "whiteboard", "doc", "slides", "sheet", "data", "design-system"];
 const TEXT_MAX = 1024 * 1024;          // a file bigger than this, or not UTF-8 text, goes to the bucket
-const RECONNECT_MS = 5000;             // how soon a page asks again for changes made elsewhere
+const TRIES = 7;                        // a save beaten to it by another instance's is made again on the newest row
+// How soon an open page asks again for changes made elsewhere: [nothing changed for this long, so long till the next].
+// An agent's sign, the window's focus and the page shown again ask at once, whatever this says (viewer/ui.js onEvents).
+const RECONNECT_MS = 5000, QUIET = [[15 * 60e3, 30000], [2 * 60e3, 15000]];
 const HASH = /^[0-9a-f-]{16,64}$/i;
 const NAMES_AT_ONCE = 200;             // files looked for in one query
 const RETRY_MS = 10000;                // how soon a file that did not come down is asked for again
@@ -644,13 +648,13 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       return head;
     }
     for (let tries = 0; ; tries++) {
-      const t0 = Date.now();
+      const t0 = Date.now(), had = fs.existsSync(dir) ? snapshot(p, id) : new Map();      // (what is here already isn't fetched)
       const row = await fetchRow(supabase, user, id);
       if (!row) { drop(p, id); return null; }
       const t1 = Date.now();
       const missing = await hydrate(supabase, user, p, row, { full, light });
       // Where a render's first load in an instance spends its time (a big design's took 4 s): said in the site's log.
-      const b = Object.entries(row.content?.blobs || {}).filter(([rel]) => full || !(ASIDE.test(rel) || (light && waits(rel)))).map(([, x]) => x);
+      const b = Object.entries(row.content?.blobs || {}).filter(([rel, x]) => (full || !(ASIDE.test(rel) || (light && waits(rel)))) && had.get(rel) !== x?.hash).map(([, x]) => x);
       console.log(`renders: loaded ${id} in ${Date.now() - t0} ms: row ${t1 - t0} ms (${row.content?.files ? Object.keys(row.content.files).length : 0} text files), files ${Date.now() - t1} ms (${b.length} from the bucket, ${Math.round(b.reduce((n, x) => n + (x?.size || 0), 0) / 1e5) / 10} MB)${full ? "" : light ? ", versions and pictures aside" : ", versions aside"}`);
       if (!missing) return row;
       // Perhaps a save elsewhere just took it away: its row names the new one.
@@ -1169,11 +1173,11 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // session made the same day or so (session: the hosted MCP names one per conversation, x-openrender-made-in). Each look
   // reads artifact.json out of the person's other rows, so it is narrowed by when they were made and kept a minute.
   const relatedKept = new Map();     // "<user>/<render>" -> {at, out}
-  const RELATED_MS = 60000, RELATED_MAX = 30;
+  const RELATED_MS = 60000, RELATED_MAX = 30, USED_MAX = 100;
   async function related(supabase, user, id, fresh = false) {
     const key = `${user.id}/${id}`, kept = relatedKept.get(key);
     if (kept && !fresh && Date.now() - kept.at < RELATED_MS) return kept.out;
-    const { data: me, error } = await supabase.from("renders").select('id, created_at, meta:content->files->>"artifact.json"').eq("id", id).eq("owner_id", user.id).is("deleted_at", null).maybeSingle();
+    const { data: me, error } = await supabase.from("renders").select('id, kind, created_at, meta:content->files->>"artifact.json"').eq("id", id).eq("owner_id", user.id).is("deleted_at", null).maybeSingle();
     if (error) throw new HostError(502, error.message);
     if (!me) throw new HostError(404, `no artifact ${id}`);
     let a = {};
@@ -1188,14 +1192,20 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const made = Date.parse(me.created_at) || Date.now(), DAY = 86400000, iso = (t) => new Date(t).toISOString();
     const fromId = typeof a.origin?.duplicatedFrom === "string" && ID_RE.test(a.origin.duplicatedFrom) ? a.origin.duplicatedFrom : null;
     const session = typeof a.session === "string" && /^[\w-]{4,64}$/.test(a.session) ? a.session : null;
-    const [src, kids, mates] = await Promise.all([
+    // on a design system: what uses it (a dashboard names it in its look)
+    const using = (kinds, file) => supabase.from("renders").select("id, kind, title, created_at").eq("owner_id", user.id).is("deleted_at", null).in("kind", kinds)
+      .ilike(`content->files->>"${file}"`, `%"designSystem":%"${id.replace(/[\\%_]/g, (c) => "\\" + c)}"%`).order("created_at", { ascending: true }).limit(USED_MAX);
+    const none = { data: [] }, system = me.kind === "design-system";
+    const [src, kids, mates, users, dashes] = await Promise.all([
       fromId ? supabase.from("renders").select("id, kind, title").eq("id", fromId).is("deleted_at", null).maybeSingle() : { data: null },
       rows("duplicatedFrom", id, me.created_at),
-      session ? rows("session", session, iso(made - DAY), iso(made + DAY)) : { data: [] },
+      session ? rows("session", session, iso(made - DAY), iso(made + DAY)) : none,
+      system ? using(["design", "slides", "whiteboard", "doc"], "artifact.json") : none,
+      system ? using(["data"], "project/dash/look.json") : none,
     ]);
-    for (const r of [src, kids, mates]) if (r.error) throw new HostError(502, r.error.message);
+    for (const r of [src, kids, mates, users, dashes]) if (r.error) throw new HostError(502, r.error.message);
     const from = !fromId ? null : src.data ? card(src.data) : a.origin.title ? { id: fromId, title: String(a.origin.title), type: null, url: null } : null;
-    const out = { from, made: kids.data.map(card), together: mates.data.map((r) => ({ ...card(r), createdAt: r.created_at })) };
+    const out = { from, made: kids.data.map(card), together: mates.data.map((r) => ({ ...card(r), createdAt: r.created_at })), ...(system ? { used: [...users.data, ...dashes.data].sort((x, y) => String(x.created_at).localeCompare(String(y.created_at))).map(card) } : {}) };
     if (relatedKept.size > 500) relatedKept.delete(relatedKept.keys().next().value);
     relatedKept.set(key, { at: Date.now(), out });
     return out;
@@ -1627,7 +1637,25 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     } catch { return r; }
   }
 
-  // A request about one render: load, answer, save; once more if someone else saved in between.
+  // GET /api/events. No live stream across serverless instances: it says hello and closes, and the page's browser asks
+  // again after `retry`. of: the render the page shows. Then the hello says which revision that is at and which other
+  // renders of the person's changed last, so a page with nothing new to read asks for nothing more (viewer/known.js).
+  // The browser sends the last id back by itself: since when all of it has been the same.
+  async function hello(supabase, user, id, last) {
+    const say = (retry, data = {}, mark = "") => ({ status: 200, headers: { "content-type": "text/event-stream", "cache-control": "no-store" }, body: Buffer.from(`retry: ${retry}\n${mark ? `id: ${mark}\n` : ""}event: hello\ndata: ${JSON.stringify(data)}\n\n`) });
+    if (!id || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) return say(RECONNECT_MS);
+    const mine = (cols) => supabase.from("renders").select(cols).eq("owner_id", user.id).is("deleted_at", null);
+    const [here, there] = await Promise.all([mine("rev").eq("id", id).maybeSingle(), mine("id, updated_at").neq("id", id).order("updated_at", { ascending: false }).limit(5)]);
+    if (here.error || there.error) return say(RECONNECT_MS);      // not told, the page reads everything
+    const data = { rev: here.data?.rev ?? null, others: Object.fromEntries(there.data.map((r) => [r.id, r.updated_at])) };
+    const now = Date.now(), same = sha(JSON.stringify(data)).slice(0, 16), was = /^([0-9a-f]{16})-(\d{1,15})$/.exec(last || "");
+    const since = was && was[1] === same && Number(was[2]) <= now ? Number(was[2]) : now;
+    return say(QUIET.find(([ms]) => now - since >= ms)?.[1] ?? RECONNECT_MS, data, `${same}-${since}`);
+  }
+
+  // A request about one render: load, answer, save; again on the newest row when someone else saved in between, a few
+  // times: an agent sends its writes side by side, and each may reach an instance of its own. The answer says which
+  // revision it was made on and which it left (x-openrender-rev), so a page knows its own saves from others'.
   async function forRender(supabase, user, id, method, url, headers, body) {
     const p = await personOf(user);
     if (method === "GET" && HERE_RE.test(url)) await hearPage(supabase, user, id, p);
@@ -1701,15 +1729,17 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         if (light && fileOf(url)) await fetchLater(supabase, user, p, id, fileOf(url), early);
         if (light && pictures?.length) await fetchSome(supabase, user, p, id, pictures);
         if (goBack && alsoFor(p, id, url, body).some((x) => !seen.has(x) || (seen.get(x) && !p.loaded.has(x)))) return null;
-        const r = rowTime(later(await runApp(p.app, method, url, headers, body)), method, url, row);
+        const before = p.loaded.get(id)?.rev, r = rowTime(later(await runApp(p.app, method, url, headers, body)), method, url, row);
         let ok;
         // Said to have failed, so it must not be saved after all by a later request: this copy goes, the row is read again.
         try { ok = await flush(supabase, user, p, id); } catch (e) { drop(p, id); throw e; }
         await adoptNew(supabase, user, p, r);
-        if (ok) return r;
+        const after = p.loaded.get(id)?.rev;
+        if (ok) return before && after ? { ...r, headers: { ...r.headers, "x-openrender-rev": `${before}-${after}` } } : r;
         p.loaded.delete(id);   // stale: read the row again
         if (method === "GET" || method === "HEAD") return r;
-        if (attempt >= 1) return jsonOut(409, { error: "This render changed somewhere else meanwhile. Reload to see it.", again: true });
+        if (attempt < TRIES) { await pause(Math.random() * 120 * (attempt + 1)); continue; }
+        return jsonOut(409, { error: "This render changed somewhere else meanwhile. Reload to see it.", again: true });
       }
     });
   }
@@ -1826,8 +1856,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       }
       if (!user) return jsonOut(401, { error: "You're signed out. Sign in again to save your changes.", signedOut: true });
       if (p === "/api/events") {
-        // No live stream across serverless instances: say hello and close; the page reads again when it reconnects.
-        return { status: 200, headers: { "content-type": "text/event-stream", "cache-control": "no-store" }, body: Buffer.from(`retry: ${RECONNECT_MS}\nevent: hello\ndata: {}\n\n`) };
+        return await hello(supabase, user, u.searchParams.get("of"), h["last-event-id"]);
       }
       // A file an agent is handed, sent with a pass of its own (upload-pass.mjs, app/api/files): given out,
       // taken by import_file (the bytes, as this person: their own folder), and then left empty, so it is used.
@@ -1844,6 +1873,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         const old = (here || []).filter((f) => f.id && uploadUntil(f.name) + UPLOAD_KEEP_MS < t).map((f) => `${dir}/${f.name}`);
         if (old.length) bucket.remove(old.slice(0, 1000)).catch(() => {});
         if ((here || []).filter((f) => f.id && uploadUntil(f.name) > t && (f.metadata?.size ?? 1) > 0).length >= UPLOAD_LIVE) return jsonOut(429, { error: `${UPLOAD_LIVE} files sent in the last ${UPLOAD_MINUTES} minutes wait to come in: bring those in with import_file first, or wait a few minutes.` });
+        sweep().soon();      // everybody's, past their time, a few at a time, after this answer's work
         return jsonOut(200, { ...makeUploadPass(secret, user.id, name), max: UPLOAD_MAX, minutes: UPLOAD_MINUTES });
       }
       const upload = /^\/api\/uploads\/([^/]{1,400})$/.exec(p);
@@ -2104,6 +2134,12 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     for (const key of chains.keys()) if (key.startsWith(`${userId}/`)) chains.delete(key);
     if (p) { await p.app.close?.(); if (p.app.server.listening) p.app.server.close(); fs.rmSync(p.dataDir, { recursive: true, force: true }); }
   }
+
+  // Files sent with a pass and never brought in, of everybody (upload-sweep.mjs): when someone asks for a pass, and a
+  // while after an instance starts.
+  let sweeper = null;
+  const sweep = () => (sweeper ||= openSweep({ url: process.env.NEXT_PUBLIC_SUPABASE_URL, key: process.env.SUPABASE_SERVICE_ROLE_KEY, bucket: BUCKET }));
+  if (process.env.SUPABASE_SERVICE_ROLE_KEY) setTimeout(() => sweep().soon(), 60000).unref?.();
 
   // ---------- an agent at work, on the open page. The app says it to its own pages (an agent read this render, did
   // something: lib/http.mjs readSign, at most once in 4 s an agent session a render); the site has no event stream, so

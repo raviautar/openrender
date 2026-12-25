@@ -704,10 +704,20 @@ test("a design or a deck uses a system: its tokens.css first in every board; a d
   await call("POST", `/api/artifacts/${sys}/ds/files`, { files: { "tokens.json": JSON.stringify(TOKENS) } });
   const design = (await call("POST", "/api/artifacts", { type: "design" })).id;
   const deck = (await call("POST", "/api/artifacts", { type: "slides" })).id;
-  const sheet = (await call("POST", "/api/artifacts", { type: "sheet" })).id;
+  const dash = (await call("POST", "/api/artifacts", { type: "data" })).id;
   assert.equal((await call("PATCH", `/api/artifacts/${design}`, { designSystem: sys })).designSystem, sys);
   await call("PATCH", `/api/artifacts/${deck}`, { designSystem: sys });
-  assert.equal((await call("PATCH", `/api/artifacts/${sheet}`, { designSystem: sys })).status, 400);
+  // a dashboard's is in its look: put there, and taken out, with what the person picked in its Properties kept
+  await call("POST", `/api/artifacts/${dash}/dash/write`, { writes: [{ op: "set", path: "dash/look", data: { system: { name: "Sky" }, tweaks: { corners: 4 } } }] });
+  assert.equal((await call("PATCH", `/api/artifacts/${dash}`, { designSystem: "nope" })).status, 400);
+  assert.equal((await call("PATCH", `/api/artifacts/${dash}`, { designSystem: sys, title: "Numbers" })).designSystem, sys);
+  const seen = await call("GET", `/api/artifacts/${dash}`), dashLook = async () => (await call("GET", `/api/artifacts/${dash}/dash`)).look;
+  assert.deepEqual([seen.title, seen.uses.id], ["Numbers", sys]);
+  assert.deepEqual([(await dashLook()).system.designSystem, (await dashLook()).tweaks, (await dashLook()).names.light["ink"]], [sys, { corners: 4 }, "#14202e"]);
+  await call("PATCH", `/api/artifacts/${dash}`, { designSystem: null });
+  assert.deepEqual(await dashLook(), { system: { name: "Default look" }, tweaks: { corners: 4 } });
+  const born = await call("POST", "/api/artifacts", { type: "data", title: "Born on it", designSystem: sys });
+  assert.equal((await call("GET", `/api/artifacts/${born.id}`)).uses.id, sys);
   assert.equal((await call("PATCH", `/api/artifacts/${design}`, { designSystem: design })).status, 400, "only a design system");
   const shim = (await call("GET", `/a/${design}/files/project/support.js`, null, { raw: true })).buf.toString();
   assert.match(shim, new RegExp(`/api/artifacts/${sys}/ds/tokens\\.css`));
@@ -842,4 +852,73 @@ test("the words' face of a system is the one it calls body, also when its displa
   assert.equal(look({ display: '"Bricolage Grotesque", "Arial Black", sans-serif', body: '"Inter", system-ui, sans-serif' }).sans, '"Inter", system-ui, sans-serif');
   assert.equal(look({ heading: '"Fraunces", Georgia, serif', ui: '"Inter", system-ui, sans-serif' }).sans, '"Inter", system-ui, sans-serif');
   assert.equal(look({ display: '"Bricolage Grotesque", sans-serif' }).sans, '"Bricolage Grotesque", sans-serif', "the only one there is");
+});
+test("a font a system only names comes from Google Fonts, everywhere the system goes; one with its own file doesn't", async () => {
+  const type = { families: { display: "\"Bitter\", Georgia, serif", sans: "\"Work Sans\", system-ui, sans-serif", mono: "Menlo, monospace" },
+    groups: [{ name: "Text", family: "sans", styles: [{ name: "body", fontSize: 17, fontWeight: 400 }, { name: "light", fontSize: 17, fontWeight: 300 }, { name: "h1", family: "display", fontSize: 52, fontWeight: 700, fontStyle: "italic" }] }] };
+  const url = "https://fonts.googleapis.com/css2?family=Bitter:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500;1,600;1,700&family=Work+Sans:wght@300;400;500;600;700&display=swap";
+  const css = compileCss(parseTokens(JSON.stringify({ type })));
+  assert.equal(css.split("\n")[1], `@import url("${url}");`, "before every rule, or a browser passes it by");
+  assert.doesNotMatch(compileCss(parseTokens(JSON.stringify({ type: { families: { sans: "Georgia, serif", mono: "Menlo" } } }))), /@import/, "fonts every computer has");
+  assert.doesNotMatch(compileCss(parseTokens(JSON.stringify({ type: { ...type, fonts: [{ family: "Bitter", file: "fonts/a.woff2" }, { family: "Work Sans", file: "fonts/b.woff2" }] } }))), /@import/, "its own files");
+  assert.doesNotMatch(compileCss(parseTokens(JSON.stringify({ type: { families: { a: "\"Od'd) & <x>\", serif" } } }))), /@import/, "a name that could be more than a name");
+  // the tokens a design, a deck and a web page load, with the components' own @import brought to the top whole (its
+  // address holds semicolons) and nothing of it left in the layer
+  const id = await newSystem();
+  await call("POST", `/api/artifacts/${id}/ds/files`, { files: { "tokens.json": JSON.stringify({ type }), "components/bundle.css": "@import url(\"https://fonts.googleapis.com/css2?family=Lora:wght@400;700&display=swap\");\n@import url(\"https://evil.example/x.css\");\n@charset \"utf-8\";\n.btn{color:red}\n" } });
+  const used = (await call("GET", `/api/artifacts/${id}/ds/tokens.css`, null, { raw: true })).buf.toString();
+  assert.match(used, /^@import url\("https:\/\/fonts\.googleapis\.com\/css2\?family=Lora:wght@400;700&display=swap"\);\n\/\*[^\n]*\*\/\n@import url\("https:\/\/fonts\.googleapis\.com\/css2\?family=Bitter/);
+  assert.match(used, /@layer components \{\s*\.btn\{color:red\}\s*\}\n$/);
+  assert.doesNotMatch(used, /evil/);
+  // a dashboard's look, and its styles
+  const look = await call("GET", `/api/artifacts/${id}/ds/look`);
+  assert.equal(look.fontFaces, `@import url("${url}");`);
+  const { lookCss } = await import("../viewer/dash-looks.js");
+  assert.ok(lookCss(look).startsWith(`@import url("${url}");\n:root`));
+  assert.ok(!lookCss({ ...look, fontFaces: "@import url(\"https://evil.example/x.css\");\n@import url(\"https://fonts.googleapis.com/css2?a\");}body{x:y}" }).includes("@import"));
+  const { withFonts } = await import("../viewer/dash-page.js");
+  assert.equal((await withFonts(look, async () => null)).fontFaces, look.fontFaces, "a dashboard taken out keeps it");
+  // a doc's answer
+  const doc = await call("POST", "/api/artifacts", { type: "doc", title: "Letter", designSystem: id });
+  assert.equal((await call("GET", `/api/artifacts/${doc.id}/system`)).fontFaces, look.fontFaces);
+});
+
+test("a component's card shows its markup, and says its classes come with the system wherever it is used", async () => {
+  const id = await newSystem();
+  await call("POST", `/api/artifacts/${id}/ds/files`, { files: {
+    "components/bundle.css": ".b{background:var(--tide)}", "components/Button/README.md": "Starts one action.",
+    "components/Button/preview.html": "<!-- @dsCard group=\"Actions\" height=88 -->\n<button class=\"b\">Save</button>\n<button class=\"b\" disabled>Save</button>",
+    "components/Chart/README.md": "A chart.", "components/Chart/preview.html": "<!-- @dsCard height=88 -->\n<div id=\"c\"></div><script>draw()</script>" } });
+  const text = async (p) => (await call("GET", `/api/artifacts/${id}/ds/file?path=${p}`, null, { raw: true })).buf.toString();
+  assert.match(await text("api/components/Button.md"), /## Markup\n\nIts classes come with the system[^\n]*\n\n```html\n<button class="b">Save<\/button>\n<button class="b" disabled>Save<\/button>\n```/);
+  assert.doesNotMatch(await text("api/components/Chart.md"), /## Markup/, "one a script draws has no markup to copy");
+  assert.match(await text("README.md"), /The components' styles \(`components\/bundle\.css`\) load there too: copy a component's markup from its card/);
+  await call("POST", `/api/artifacts/${id}/ds/files`, { files: { "components/bundle.css": null } });
+  assert.match(await text("README.md"), /Components don't load there: write their markup out/);
+});
+test("a renamed token or style goes on working under its old name; renamed back, nothing is kept of it", async () => {
+  const { renameToken, setStyle, addToken } = await import("../viewer/ds-edits.js");
+  const raw = { color: { themes: [{ id: "light" }, { id: "dark" }], tokens: [{ name: "tide", value: { light: "#0f7173", dark: "#4fb3b0" } }, { name: "link", value: "{tide}" }] },
+    type: { groups: [{ name: "Text", styles: [{ name: "headline", fontSize: 44 }] }] }, spacing: { tokens: [{ name: "gap", value: 8 }] } };
+  const was = JSON.stringify(raw);
+  renameToken(raw, "color", "tide", "sea");
+  renameToken(raw, "spacing", "gap", "space-1");
+  setStyle(raw, "headline", "name", "title");
+  let m = parseTokens(JSON.stringify(raw));
+  assert.deepEqual(m.drops, []);
+  const css = compileCss(m);
+  assert.equal(css.match(/--tide: var\(--sea\);/g).length, 2, "in each theme, or a part in the dark one would show the light colour");
+  assert.match(css, /--gap: var\(--space-1\);/);
+  assert.match(css, /\n\.title, \.headline \{ font-size: 44px; \}/);
+  assert.match(tokensCard(m), /Old names that still work[^\n]*`tide` is `sea`, `gap` is `space-1`, `\.headline` is `\.title`/);
+  // another colour takes the old name: it is that one's
+  const taken = JSON.parse(JSON.stringify(raw));
+  addToken(taken, "color", { name: "tide", value: "#ff0000" }, "color");
+  assert.doesNotMatch(compileCss(parseTokens(JSON.stringify(taken))), /--tide: var/);
+  // twice renamed, both old names; and back
+  renameToken(raw, "color", "sea", "ocean");
+  m = parseTokens(JSON.stringify(raw));
+  assert.deepEqual(m.olds.filter((o) => o.kind === "themed"), [{ name: "tide", to: "ocean", kind: "themed" }, { name: "sea", to: "ocean", kind: "themed" }]);
+  renameToken(raw, "color", "ocean", "sea"); renameToken(raw, "color", "sea", "tide"); renameToken(raw, "spacing", "space-1", "gap"); setStyle(raw, "title", "name", "headline");
+  assert.equal(JSON.stringify(raw), was);
 });

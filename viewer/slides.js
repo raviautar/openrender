@@ -13,6 +13,8 @@ import { initInspect } from "./inspect.js";
 import * as B from "./board-source.js";
 import { said as here } from "./said.js";
 import { applyDeckOps, undoOf, normalizeDeck, sectionRuns, MAX_NOTES } from "./deck-ops.js";
+import { withoutOwn, systemUsed } from "./system-use.js";
+import { systemLook } from "./chart-system.js";
 import { LAYOUTS, layoutOf, FIRST_LAYOUTS, SWITCH_LAYOUTS, TEXT_STYLES, styleOfClass, withStyleClass, SIZES, sizeOf, untouched, decorOf, themeCss } from "./slide-layouts.js";
 import { LOOKS, withLook, lookOf as deckLookOf, chartsInLook } from "./deck-looks.js";
 import { randomId } from "./canvas-ops.js";
@@ -220,7 +222,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   // A deck made from a doc says when the doc changed since, with one click to take it in (deck-follow.js).
   const fromDoc = docLine({ stage, id: A.id, docId: A.basedOn?.id || A.origin?.duplicatedFrom || null, readOnly, run: (ops, label) => run(ops, label), shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); } });
   // A PowerPoint of this deck come back from someone: what they changed in the slide in view's words, to take or leave.
-  const fromPptx = backLine({ stage, id: A.id, readOnly, slide: () => (S.view === "grid" || !current() ? null : current()), slides: () => slides(), commit: (file, fn, label) => inside.commitEdits(file, fn, label), go: (i) => go(i), shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); } });
+  const fromPptx = backLine({ stage, id: A.id, readOnly, slide: () => (S.view === "grid" || !current() ? null : current()), slides: () => slides(), commit: (file, fn, label) => inside.commitEdits(file, fn, label), go: (i) => go(i), undo: () => undo(), shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); } });
   fromPptx.check();
   // Which slide he has in view, and what he did last, told to the server (/viewing): an agent asked "too much text" or "more
   // like this" then knows where he is. Said when the slide changes, after each of his steps, and once a minute while the page
@@ -362,7 +364,8 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       const custom = own["font-size"] || own["font-weight"] || own["font-family"];
       return { name: st && !custom ? st.name : "Custom", size };
     },
-    textStylePop(pop, { info, commit, closePop }) { stylePop(pop, info, commit, closePop); },
+    withoutTextStyle: (cls) => withStyleClass(cls, null),
+    textStylePop(pop, { info, commit, closePop, ownStyles }) { stylePop(pop, info, commit, closePop, ownStyles); },
     // What a comment on an element tells the agent (inspect.js, and describeAt below).
     describeEl: (info) => describeSlideEl(info),
   };
@@ -373,7 +376,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   D.inside = inside;
 
   // The Styles and Custom tabs of the text bar's style menu.
-  function stylePop(pop, info, commit, closePop) {
+  function stylePop(pop, info, commit, closePop, ownStyles) {
     pop.classList.add("slide-styles");
     const now = styleOfClass(info?.attrs?.class);
     const cs = info?.cs || {};
@@ -384,13 +387,14 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       if (name === "Styles") {
         // Each style in its own look, scaled down to fit the menu: 24 slide pixels are 12 here, 128 are 22.
         const fam = String(cs["font-family"] || "").replace(/"/g, "'");
+        ownStyles?.(body);
         for (const s of TEXT_STYLES) {
           const look = `font-size:${Math.round((12 + (s.size - 24) * (10 / 104)) * 10) / 10}px;font-weight:${s.weight};line-height:1.2;${fam ? `font-family:${fam};` : ""}${s.upper ? "font-variant-caps:all-small-caps;letter-spacing:0.06em;color:var(--accent);" : ""}${s.id === "caption" || s.id === "lead" ? "color:var(--ink-2);" : ""}${parseFloat(s.ls) < 0 ? `letter-spacing:${s.ls};` : ""}`;
           const b = el("button", { type: "button", role: "menuitemradio", "aria-checked": String(now?.id === s.id), class: "st-item" },
             `<span class="check">${now?.id === s.id ? icon("check", 14) : ""}</span><span class="st-name" style="${look}">${esc(s.name)}</span><span class="num">${s.size}</span>`);
           b.addEventListener("click", () => {
             closePop();
-            commit({ attrs: { class: withStyleClass(info?.attrs?.class, s.id) }, style: { "font-size": null, "font-weight": null, "line-height": null, "letter-spacing": null, "font-family": null } }, "Text style");
+            commit({ attrs: { class: withStyleClass(withoutOwn(info?.attrs?.class), s.id) }, style: { "font-size": null, "font-weight": null, "line-height": null, "letter-spacing": null, "font-family": null } }, "Text style");
           });
           body.append(b);
         }
@@ -1585,7 +1589,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   async function chartLook() {
     let css = "";
     try { const r = await fetch(fileUrl("theme.css")); if (r.ok) css = await r.text(); } catch {}
-    return { ...lookOf(css, S.deck.background), slideW: S.w };
+    return systemLook({ ...lookOf(css, S.deck.background), slideW: S.w }, { kit: systemUsed() });
   }
   // The selected chart, in the editor; Done draws it again in its place, the same size.
   // His sheets for a chart's From a sheet (slide-chart.js): the link is the one an agent's chart from a sheet has.
@@ -2079,17 +2083,20 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   let reloadTimer = null;
   // The hosted site reconnects every few seconds to catch edits made elsewhere: only the slides whose file changed load
   // again, and nothing while something of ours is on its way. Pictures still being taken are asked for.
-  let backAt = A.updatedAt ?? null;
+  // at: the render's updatedAt (artifact.js), when known: the deck isn't read again while that is the one it was read for.
+  let backAt = A.updatedAt ?? null, seenAt = null;
   async function refreshIfChanged(at) {
     // a PowerPoint come back elsewhere (Your renders, an agent): no event says so here, the render's time moving does
     if (at != null && at !== backAt) { backAt = at; fromPptx.check(); }
     if (Q.pending.length) return;
+    if (at != null && at === seenAt) { if (S.dirty.size) loadThumbs(); return; }
     const n = S.answers;
     let d;
     try { d = await readDeck(); } catch { return; }
     if (n !== S.answers || Q.pending.length) return;       // ours went in meanwhile: the next time
     const all = S.theme !== undefined && (d.theme ?? null) !== S.theme, was = S.hashes || {}, known = new Set(slides().map((s) => s.file));
     const files = normalizeDeck(d.deck).slides.map((s) => s.file).filter((f) => known.has(f) && (all || was[f] !== d.hashes?.[f]));
+    seenAt = at ?? null;
     if (!files.length && !all && d.rev === S.deckRev) { if (S.dirty.size) loadThumbs(); return; }
     if (all) forget();
     for (const file of files) {
@@ -2271,7 +2278,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       textStyle(info) {
         const now = styleOfClass(info?.attrs?.class);
         return [[...TEXT_STYLES.map((s) => [`${s.name}  ${s.size}`, s.id]), ...(now ? [] : [["Custom", ""]])], now?.id || "",
-          (v) => inside.commit({ attrs: { class: withStyleClass(info?.attrs?.class, v) }, style: { "font-size": null, "font-weight": null, "line-height": null, "letter-spacing": null, "font-family": null } }, "Text style")];
+          (v) => inside.commit({ attrs: { class: withStyleClass(withoutOwn(info?.attrs?.class), v) }, style: { "font-size": null, "font-weight": null, "line-height": null, "letter-spacing": null, "font-family": null } }, "Text style")];
       },
       nothing(body, ui) {
         const s = current();

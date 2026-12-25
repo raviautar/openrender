@@ -340,6 +340,64 @@
   var INHERITED = ["font-family", "font-size", "font-weight", "font-style", "line-height", "letter-spacing", "color", "text-align",
     "text-transform", "white-space", "word-spacing", "list-style-type", "cursor", "visibility"];
 
+  // The design system's colours an element shows, {property: name}: what sets the colour, on the element or in a rule of
+  // the page, says var(--name), and that is the colour it has. An inherited colour is its nearest parent's that sets it.
+  var SET_BY = { "color": ["color"], "background-color": ["background-color", "background"], "border-top-color": ["border-top-color", "border-color", "border-top", "border"] };
+  var ink = null, colourRules = { of: [], list: [] };
+  function plain(v) {
+    if (!ink) try { ink = document.createElement("canvas").getContext("2d"); } catch (e) {}
+    if (!ink || !v) return "";
+    ink.fillStyle = "#010203"; ink.fillStyle = String(v).trim();
+    return ink.fillStyle === "#010203" ? "" : ink.fillStyle;
+  }
+  function rulesNow() {
+    var of = [], i;
+    for (i = 0; i < document.styleSheets.length; i++) { try { of.push(document.styleSheets[i], document.styleSheets[i].cssRules.length); } catch (e) {} }
+    if (of.length === colourRules.of.length && of.every(function (x, n) { return x === colourRules.of[n]; })) return colourRules.list;
+    var list = [];
+    (function add(rules) {
+      for (var n = 0; n < rules.length; n++) {
+        var r = rules[n];
+        if (r.selectorText && r.style && /var\(/.test(r.cssText)) list.push(r);
+        if (r.cssRules && r.cssRules.length && (!r.media || matchMedia(r.media.mediaText).matches)) add(r.cssRules);
+      }
+    }).call(null, of.reduce(function (all, s) { return typeof s === "number" ? all : all.concat([].slice.call(s.cssRules)); }, []));
+    colourRules = { of: of, list: list.reverse() };
+    return colourRules.list;
+  }
+  function nameIn(style, prop, el, want) {
+    var keys = SET_BY[prop];
+    for (var k = 0; k < keys.length; k++) {
+      var v = style.getPropertyValue(keys[k]);
+      if (!v) continue;
+      var names = v.match(/var\(\s*--[^\s,)]+/g) || [];
+      for (var n = 0; n < names.length; n++) {
+        var name = names[n].replace(/^var\(\s*--/, "").replace(/\\/g, "");
+        if (plain(getComputedStyle(el).getPropertyValue("--" + name)) === want) return name;
+      }
+      return null;            // set, and to a colour of its own
+    }
+    return undefined;
+  }
+  function namesOf(el) {
+    var out = {}, rules = null;
+    Object.keys(SET_BY).forEach(function (prop) {
+      var want = plain(getComputedStyle(el).getPropertyValue(prop));
+      if (!want || /^rgba\(.*, 0\)$/.test(want)) return;
+      for (var a = el; a && a !== document.documentElement; a = prop === "color" ? a.parentElement : null) {
+        var got = nameIn(a.style, prop, a, want);
+        for (var i = 0; got === undefined && i < (rules = rules || rulesNow()).length; i++) {
+          var hit = false;
+          try { hit = a.matches(rules[i].selectorText); } catch (e) {}
+          if (hit) got = nameIn(rules[i].style, prop, a, want) || undefined;
+        }
+        if (got) out[prop] = got;
+        if (got !== undefined || plain(getComputedStyle(a).getPropertyValue(prop)) !== want) return;
+      }
+    });
+    return out;
+  }
+
   function info(path) {
     var el = nodeAt(path);
     if (!el) return null;
@@ -363,7 +421,7 @@
       path: path, tag: tagOf(el), rect: rectOf(el), style: el.getAttribute("style") || "", leaf: isLeaf(el), inline: isInline(el),
       text: isLeaf(el) ? (el.innerText != null ? el.innerText : el.textContent) : words(el, 200), cs: c,
       parent: p && p !== document.body ? { tag: tagOf(p), display: pcs.display, dir: pcs.flexDirection } : null,
-      inherited: inherited, attrs: attrs, kids: kids(el).length, near: wordBoxes(el),
+      inherited: inherited, attrs: attrs, kids: kids(el).length, near: wordBoxes(el), names: namesOf(el),
     };
   }
 

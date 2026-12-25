@@ -519,8 +519,8 @@ test("a write that may have been made is not sent again, a hung server is said s
 
 test("an id or a path with .. never reaches another artifact", async () => {
   const id = await make("design"), other = await make("design"), A = connect();
-  await A.refused("write_file", { id, path: `../../${other}/files/notes.txt`, content: "x" }, /no "\." or "\.\." parts/);
-  await A.refused("read_file", { id: "..", path: "x" }, /no "\." or "\.\." parts/);
+  await A.refused("write_file", { id, path: `../../${other}/files/notes.txt`, content: "x" }, /a path starts at assets\/ or project\//);
+  await A.refused("read_file", { id: "..", path: "x" }, /a path starts at assets\/ or project\//);
   assert.ok(!fs.existsSync(path.join(S.dataDir, "artifacts", other, "notes.txt")));
 });
 

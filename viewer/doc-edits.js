@@ -16,6 +16,7 @@ export { lcs, merge3, mergeText };
 import { fillPending } from "./doc-pending.js";
 import { tableParts, tablePlace, acceptTable, tableCard, describeTable, ofTable } from "./doc-table-edits.js";
 export { ofTable };
+import { nearText } from "./near-text.js";
 
 export class EditError extends Error {}
 
@@ -192,8 +193,8 @@ function findHeading(blocks, name) {
   let hit = hs.find(({ b }) => norm(readText(b.inl)) === want);
   if (!hit) hit = hs.find(({ b }) => norm(readText(b.inl)).startsWith(want));
   if (!hit) {
-    const names = hs.map(({ b }) => JSON.stringify(readText(b.inl).trim())).join(", ");
-    throw new EditError(`no heading ${JSON.stringify(String(name))}; the headings are ${names || "none yet"}`);
+    const names = hs.map(({ b }) => JSON.stringify(readText(b.inl).trim())), more = names.length - 30;
+    throw new EditError(`no heading ${JSON.stringify(String(name))}; the headings are ${names.slice(0, 30).join(", ") || "none yet"}${more > 0 ? ` and ${more} more (get_doc shows them)` : ""}`);
   }
   return hit.i;
 }
@@ -222,7 +223,7 @@ export function applyEdit(md, e) {
     if (!find) throw new EditError("find must not be empty");
     if (typeof e.replace !== "string") throw new EditError("replace is needed with find: the new text (\"\" removes it)");
     const n = md.split(find).length - 1;
-    if (!n) throw new EditError(`find text not found: ${JSON.stringify(short(find))}; read the tab again (get_doc) and copy the words exactly`);
+    if (!n) { const near = nearText(md, find.trim()); throw new EditError(`find text not found: ${JSON.stringify(short(find))}${near ? `; the nearest in the tab is ${JSON.stringify(near)}: copy it exactly` : "; read the tab again (get_doc) and copy the words exactly"}`); }
     if (n > 1 && !e.all) throw new EditError(`find text is there ${n} times: ${JSON.stringify(short(find))}; give more words around it, or all: true`);
     const out = e.all ? md.split(find).join(e.replace) : md.replace(find, () => e.replace);
     // A find that starts or ends inside **bold**, _italic_, ~~struck~~ or `code` leaves the other half of its marks as
