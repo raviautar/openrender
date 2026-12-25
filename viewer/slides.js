@@ -2473,8 +2473,11 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       let n = 0;
       const j = await run(async () => {
         const ops = [], these = all ? slides() : slides().filter((x) => x.id === hit?.slide);
-        // every slide's words as they are now, asked for together: one by one a deck of 120 took half a minute on the site
-        const now = new Map(await Promise.all(these.filter(() => all || !hit.notes).map(async (s) => [s.file, await textNow(s.file)])));
+        // every slide's words as they are now: what this page read (for Find) when it is what the server last said the slide
+        // holds, else asked for, all together. Read anew, 120 slides took 6 s on the site; one changed meanwhile and not
+        // heard of yet is refused by its base, and the next try reads it.
+        const held = (f) => { const t = S.texts.get(f); return t != null && S.hashes?.[f] != null && B.textHash(t) === S.hashes[f] ? t : null; };
+        const now = new Map(await Promise.all(these.filter(() => all || !hit.notes).map(async (s) => [s.file, held(s.file) ?? await textNow(s.file)])));
         for (const s of these) {
           if (!all && hit.notes) {
             const r = replaceText(s.notes || "", q, w, { only: hit.k });
