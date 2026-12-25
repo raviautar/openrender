@@ -173,3 +173,13 @@ test("a wait for a turn ends by itself: a person and an agent are told in a sent
   const again = await tick(cy, c);
   assert.equal(again.status, 200); assert.ok(!again.body.skip, JSON.stringify(again.body).slice(0, 200));
 });
+
+test("the rows a dashboard reads from a sheet come with the cells they stand in, for a press on a number, also after rows were put in", async (t) => {
+  const w = hosted(t), ann = w.person("ann"), id = await ann.make("sheet"), at = `/api/artifacts/${id}/sheet/ops`;
+  await ann.call("POST", at, { ops: [{ op: "cells.set", at: "B2", values: [["Order", "Status", "Amount"], ["O-1", "Open", 45], ["O-2", "Done", 80], ["O-3", "Open", 20], ["O-4", "Done", 12]] }] });
+  const d = (await ann.call("POST", `/api/artifacts/${id}/turn-into`, { to: "data" })).body.id, name = Object.keys((await ann.call("GET", `/api/artifacts/${d}/dash`)).body.datasets)[0];
+  const place = async () => { const { place: p, rows } = (await ann.call("POST", `/api/artifacts/${d}/dash/source/${name}`, {})).body; return [p.artifact, p.cols, p.rows, rows.length]; };
+  assert.deepEqual(await place(), [id, ["B", "C", "D"], [[3, 4]], 4]);
+  await ann.call("POST", at, { ops: [{ op: "rows.insert", at: 1, count: 2 }] });
+  assert.deepEqual(await place(), [id, ["B", "C", "D"], [[5, 4]], 4]);
+});
