@@ -60,3 +60,19 @@ test("names written two ways and a date kept as text are on the line after an im
     assert.match(said(), /Changed: wrote one way B13, B21 and B26; made dates of A15\./);
   } finally { await p.stop(); }
 });
+
+test("a fix pressed while the rows have just moved goes to the cells where they are now, never to the ones that were there", async () => {
+  const rows = [["Shop", "City", "Sales"], ["A", "Utrecht", 10], ["B", "Delft", 20], ["C", " Breda", 30], ["D", "Assen", 40], ["E", "Zwolle", 50]];
+  const p = await openSheet([{ op: "cells.set", at: "A1", values: rows }], { before: (a) => sessionStorage.setItem(`oa-tidy:${a.id}`, "1") });
+  try {
+    await until(() => line() && !line().hidden && /Spaces around/.test(said()));
+    // two rows go in above it, and the line hasn't looked again yet
+    (await p.agent([{ op: "rows.insert", at: 3, count: 2 }])).hear();
+    await until(() => hooks.X.G.engine.value("s1", 5, 1) === " Breda", 3000);
+    press("Take them off");
+    await until(async () => (await p.cells()).B6 === "Breda");
+    const now = await p.cells();
+    assert.deepEqual([now.B2, now.B4, now.B5, now.B7, now.B8], ["Utrecht", undefined, "Delft", "Assen", "Zwolle"]);
+    await until(() => /Changed: took the spaces off B6\./.test(said()));
+  } finally { await p.stop(); }
+});

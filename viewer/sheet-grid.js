@@ -14,7 +14,8 @@ import { DEFAULT_W, DEFAULT_H, mergeAt, tableAt, foldedLines, quietTable } from 
 import { prepareRules, lookOf } from "./sheet-cf.js";
 import { isLinkFormula } from "./sheet-shape.js";
 import { webHref } from "./links.js";
-import { fitNumber } from "./sheet-fit.js";
+import { fitNumber, letterRows } from "./sheet-fit.js";
+import { inkOn, lineOn } from "./sheet-ink.js";
 import { isDateFormat } from "./sheet-format.js";
 
 export const MIN_ZOOM = 0.5, MAX_ZOOM = 3;
@@ -103,6 +104,7 @@ export function createGrid(G, stage) {
     const rowY = new Float64Array(nRows + 1), colX = new Float64Array(nCols + 1);
     folded = { rows: foldedLines(S, "rows", S.mine?.folds), cols: foldedLines(S, "cols", S.mine?.folds) };
     const colMeta = S.cols || {};
+    bigSeen = G.engine.bigIn(G.sid); lettersH = letterRows({ S, engine: G.engine, sid: G.sid });
     for (let p = 0; p < nRows; p++) rowY[p + 1] = rowY[p] + heightOf(S, rowAt(p));
     for (let c = 0; c < nCols; c++) {
       const m = colMeta[colName(c)];
@@ -130,7 +132,9 @@ export function createGrid(G, stage) {
   }
   // the row at a place on the screen, and the place a row is at
   const rowAt = (p) => (G.order?.on ? G.order.row(p) : p), placeOf = (r) => (G.order?.on ? G.order.place(r) : r);
-  const heightOf = (S, r) => { const m = S.rows?.[r + 1]; return (m && m.hidden) || G.hiddenRows?.has(r) || folded.rows.has(r) ? 0 : (m && m.h) || DEFAULT_H; };
+  const heightOf = (S, r) => { const m = S.rows?.[r + 1]; return (m && m.hidden) || G.hiddenRows?.has(r) || folded.rows.has(r) ? 0 : (m && m.h) || lettersH.get(r) || DEFAULT_H; };
+  // the rows larger letters make higher, and what they were worked out from (viewer/sheet-fit.js)
+  let lettersH = new Map(), bigSeen = null;
   const heightAt = (p) => L.rowY[p + 1] - L.rowY[p], rowH = (r) => heightAt(placeOf(r));
   const colW = (c) => L.colX[c + 1] - L.colX[c];
   // the index whose span holds pos (running sums, binary search)
@@ -282,7 +286,7 @@ export function createGrid(G, stage) {
 
   function draw() {
     if (!L || !theme) return;
-    if (L.sid !== G.sid) layout();
+    if (L.sid !== G.sid || G.engine.bigIn(G.sid) !== bigSeen) layout();
     const S = G.sheet();
     const sid = G.sid;
     const { sx, sy } = scrolled();
@@ -392,7 +396,7 @@ export function createGrid(G, stage) {
         const line = (spec, x1, y1, x2, y2) => {
           if (!spec) return;
           const [style, color] = String(spec).split(/\s+/);
-          ctx.strokeStyle = color || theme.ink;
+          ctx.strokeStyle = !color ? theme.ink : theme.dark ? lineOn(hue(color), theme.bg) : hue(color);
           ctx.lineWidth = style === "thick" ? 3 : style === "medium" ? 2 : 1;
           ctx.setLineDash(style === "dashed" ? [4, 3] : style === "dotted" ? [1, 2] : []);
           ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
@@ -415,7 +419,7 @@ export function createGrid(G, stage) {
           for (let c = Math.max(g.c1, c1); c <= Math.min(g.c2, c2); c++) {
             if (!colW(c)) continue;
             const on = own ? filters?.[colName(c)] : t.filters && t.filters[c - g.c1], st = cells[addr(g.r1, c)]?.s;
-            drawFilterMark(X(c) + colW(c) - 16, Y(g.r1) + heightAt(g.r1) / 2, on ? st?.color || theme.accent : st?.color ? st.color + (st.color.length === 7 ? "a0" : "") : theme.faint, on);
+            drawFilterMark(X(c) + colW(c) - 16, Y(g.r1) + heightAt(g.r1) / 2, on ? st?.color || theme.accent : st?.color ? st.color + (st.color.length === 7 ? "a0" : "") : theme.dark && st?.fill ? inkOn(null, theme.faint, st.fill, theme.bg) : theme.faint, on);
           }
         }
       }
@@ -558,7 +562,9 @@ export function createGrid(G, stage) {
     if (cf?.only) return;
     ctx.font = fontOf(shown.bold && !st.b ? { ...st, b: true } : st);
     const inTableHead = !st.color && tables.some(({ t, g }) => t.header !== false && r === g.r1 && c >= g.c1 && c <= g.c2);
-    ctx.fillStyle = hue(cf?.color || shown.color || st.color) || (shown.error ? theme.danger : inTableHead ? theme.muted : theme.ink);
+    const given = hue(cf?.color || shown.color || st.color), plain = shown.error ? theme.danger : inTableHead ? theme.muted : theme.ink;
+    const under = theme.dark ? fillOf(S, cell, r, c, cfs, tables) : null;      // (a workbook's colours are picked for white paper: viewer/sheet-ink.js)
+    ctx.fillStyle = theme.dark ? inkOn(given, plain, under, theme.bg) : given || plain;
     if (type === "dropdown" || type === "person") {
       // an empty one: its arrow, so it shows it has a list (a click on it opens the list)
       if (!text && type === "dropdown") { const ax = x + w - 12, ay = y + h / 2; ctx.strokeStyle = theme.faint; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.moveTo(ax - 3.5, ay - 1.75); ctx.lineTo(ax, ay + 1.75); ctx.lineTo(ax + 3.5, ay - 1.75); ctx.stroke(); return; }
@@ -566,8 +572,9 @@ export function createGrid(G, stage) {
       const color = type === "person" ? null : opt?.color || null;
       const tw = Math.min(w - 2 * pad - 4, ctx.measureText(text).width + (type === "person" ? 26 : 16));
       const cx = x + pad - 1, cy = y + (h - 18) / 2;
-      ctx.fillStyle = color ? chipBg(color) : theme.tint;
       roundRect(cx, cy, Math.max(18, tw), 18, 9);
+      const pale = under && inkOn(null, theme.ink, under, theme.bg) !== theme.ink;       // on a light fill: a pill as on a light page
+      ctx.fillStyle = pale ? hexA(color || "#1b2333", color ? 0.22 : 0.08) : color ? chipBg(color) : theme.tint;
       ctx.fill();
       if (type === "person") {
         ctx.fillStyle = theme.accent; ctx.beginPath(); ctx.arc(cx + 9, cy + 9, 6.5, 0, Math.PI * 2); ctx.fill();
@@ -575,7 +582,7 @@ export function createGrid(G, stage) {
         ctx.fillText((text.trim()[0] || "?").toUpperCase(), cx + 9, cy + 9.5);
         ctx.font = fontOf(st);
       }
-      ctx.fillStyle = color ? chipInk(color) : theme.ink;
+      ctx.fillStyle = pale ? (color ? darken(color) : inkOn(null, theme.ink, under, theme.bg)) : color ? chipInk(color) : theme.ink;
       ctx.textAlign = "left"; ctx.textBaseline = "middle";
       ctx.save(); ctx.beginPath(); ctx.rect(cx, cy, Math.max(18, tw), 18); ctx.clip();
       ctx.fillText(text, cx + (type === "person" ? 19 : 7), cy + 9.5);

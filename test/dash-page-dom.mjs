@@ -64,7 +64,9 @@ export async function openPage(d, { live = true, kept = new Map(), hosted = fals
     addEventListener: (t, f) => heard.set(t, [...(heard.get(t) || []), f]), removeEventListener: () => {}, dispatchEvent: () => {},
     // the page asks for its own files beside itself: here that is a file on disk, which fetch doesn't open
     fetch: async (u, o = {}) => {
-      const p = String(u).replace(/^file:.*(?=\/viewer\/)/, ""), m = o.method || "GET", body = typeof o.body === "string" ? o.body : "";
+      // the page's own library files, asked for beside the module: this copy's, over the server
+      const own = /^file:.*\/viewer\/([\w-]+\.js)$/.exec(String(u)); if (own) u = `/viewer/${own[1]}`;
+      const p = String(u), m = o.method || "GET", body = typeof o.body === "string" ? o.body : "";
       net.seen.push({ m, p, body });
       const f = await net.fault?.(m, p, body);
       if (f === "offline") throw new TypeError("Failed to fetch");
