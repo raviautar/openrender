@@ -24,6 +24,7 @@
 
 ### The hosted site
 
+- A dashboard you only open stays where it is in Your renders, with its date and the agent's name. It said it was edited just now and went to the top, each time.
 - Connect your agent says when your agent has come in, what to ask it first, and what to do when a line doesn't work; Cursor is named. An empty Your renders starts with connecting your agent, and takes a file you drop on it.
 - A chat on a render says when no agent is connected to your account yet, with the way to connect one. It said it was waiting for one.
 - An agent that can't run commands tells you where to drop a file from your computer.
