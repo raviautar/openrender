@@ -365,7 +365,7 @@ export function initInspectMore(X) {
     let text;
     try { text = await D.boardText(file); } catch (e) { toast(e.message, { error: true }); return; }
     if (!I.active || I.file !== file || key(I.run) !== key(run0)) return;
-    const sig = SP.describe(text, src), html = B.outerOf(text, src), place = SP.placeOf(text, src), label = SP.labelOf(text, src);
+    const sig = SP.describe(text, src), html = B.outerOf(text, src), place = SP.placeOf(text, src), label = X.describe();
     const order = [...new Set([...(D.canvas.order || []), ...Object.keys(boards)])].filter((f) => boards[f] && f !== file);
     const rows = await Promise.all(order.map(async (f) => {
       if (boards[f].locked) return { f, why: "locked" };
@@ -376,7 +376,7 @@ export function initInspectMore(X) {
     const title = (f) => boards[f].title || f.replace(/\.dc\.html$/, "");
     const was = rows.filter((r) => r.path).map((r) => B.outerOf(r.t, r.path));
     X.pop(I.bar || document.body, (el) => {
-      el.classList.add("form", "list", "same-pop");
+      el.classList.add("form", "same-pop");
       el.setAttribute("role", "dialog");
       el.setAttribute("aria-label", `Same on the other ${word}s`);
       const have = rows.filter((r) => r.path), put = rows.filter((r) => r.canPut), rest = rows.filter((r) => !r.path && !r.canPut);

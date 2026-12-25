@@ -48,7 +48,7 @@ test("a header picked on one artboard: the others that have it, changed in one g
     assert.ok(item);
     await run(`[...document.querySelectorAll(".menu [role=menuitem], .menu button")].find((x) => /^Same on the other artboards/.test(x.textContent.trim())).click()`);
     const pop = await until(() => run(`(() => { const p = document.querySelector(".same-pop"); return p && { note: p.querySelector(".pop-note").textContent, rows: [...p.querySelectorAll(".same-row:not(.same-keep)")].map((r) => [r.querySelector(".same-name").textContent, r.querySelector("input").checked, r.querySelector("input").disabled, r.querySelector(".same-why")?.textContent || ""]), go: p.querySelector("[data-go]").textContent }; })()`), Boolean, "the list");
-    assert.match(pop.note, /^header\.bar .*: on 2 of 4 other artboards\.$/);
+    assert.match(pop.note, /^\w+ "Tide \? Home": on 2 of 4 other artboards\.$/);
     assert.deepEqual(pop.rows, [["swim", true, false, ""], ["lanes", true, false, ""], ["map", false, false, ""], ["kept", false, true, "locked"]]);
     assert.equal(pop.go, "Make 2 artboards like this one");
     // Home's header was changed by hand: the logo's word every other artboard shares takes the new one, the titles stay
@@ -64,6 +64,6 @@ test("a header picked on one artboard: the others that have it, changed in one g
   } finally {
     b.close();
     await s.stop();
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
   }
 });
