@@ -69,8 +69,24 @@ export function makeChangeTools({ when = (t) => t, client, artifactLink, agent, 
         }
         if (!change) return pretty(newest((await client.call("GET", base(aid))).changes).map(brief));
         const c = await client.call("GET", `${base(aid)}/changes/${enc(change)}`);
-        const words = (p) => (p.before != null && p.before === p.after ? { same: "the words; its look, size, place or a link changed" } : { ...(p.before != null ? { before: clip(p.before, 1000) } : {}), ...(p.after != null ? { after: clip(p.after, 1000) } : {}) });
-        return pretty({ ...brief(c), ...(c.lastWrites?.length > 1 ? { lastWrites: c.lastWrites } : {}), parts: c.parts.slice(0, PARTS).map((p) => ({ what: `${p.noun} ${p.what}`, where: p.label, ...((p.board || p.note || p.item || p.slide) ? { place: p.board || p.note || p.item || p.slide } : {}), ...words(p) })), ...(c.parts.length > PARTS ? { more: `${c.parts.length - PARTS} more parts, ${c.parts.length} in all` } : {}), ...(c.overlaps.length ? { editedSince: c.overlaps.map((o) => o.label) } : {}) });
+        // One line for what was done the same way to many: what only went to another place, and a look that changed alike.
+        const same = (p) => p.before != null && p.before === p.after, LONG = 1000;
+        // Around the first letter that differs, when the start of a long text is the same.
+        const near = (p, x) => { const a = String(p.before ?? ""), b = String(p.after ?? ""); if (p.before == null || p.after == null || Math.max(a.length, b.length) <= LONG) return clip(x, LONG); let k = 0; while (k < a.length && a[k] === b[k]) k++; return (k > 300 ? "…" : "") + clip(String(x).slice(k > 300 ? k - 100 : 0), LONG); };
+        const words = (p) => (p.looks && (same(p) || p.path) ? { look: p.looks } : same(p) ? { same: "the words; its look, size, place or a link changed" } : { ...(p.before != null ? { before: near(p, p.before) } : {}), ...(p.after != null ? { after: near(p, p.after) } : {}), ...(p.looks ? { look: p.looks } : {}) });
+        const place = (p) => p.board || p.note || p.item || p.slide, groups = new Map();
+        // (a design's artboards and the files they share come before its notes)
+        const last = (p) => (p.noun === "note" ? 1 : 0);
+        for (const p of c.parts.slice().sort((a, b) => last(a) - last(b))) {
+          const alike = p.moved != null ? `moved ${p.noun} ${p.moved}` : p.looks && same(p) ? `look ${p.noun} ${p.looks.join()}` : p.key;
+          (groups.get(alike) || groups.set(alike, []).get(alike)).push(p);
+        }
+        const parts = [...groups.values()].map((g) => {
+          const [p] = g, what = p.moved != null ? `moved${p.moved ? ` to the page ${p.moved}` : ""}` : p.what;
+          if (g.length === 1) return { what: `${p.noun} ${what}`, where: p.label, ...(place(p) ? { place: place(p) } : {}), ...(p.moved != null ? {} : words(p)) };
+          return { what: `${g.length} ${p.noun}s ${what}`, where: g.map((q) => (q.board ? `${q.label} (${q.board.replace(/\.dc\.html$/, "")})` : clip(q.label, 40))), ...(p.moved != null ? {} : words(p)) };
+        });
+        return pretty({ ...brief(c), ...(c.lastWrites?.length > 1 ? { lastWrites: c.lastWrites } : {}), parts: parts.slice(0, PARTS), ...(parts.length > PARTS ? { more: `${parts.length - PARTS} more parts, ${parts.length} in all` } : {}), ...(c.overlaps.length ? { editedSince: c.overlaps.map((o) => o.label) } : {}) });
       },
       async undo_change({ id: aid, change, writes, only, overlaps, asked }) {
         const path = `${base(aid)}/changes/${enc(change || "latest")}`;
