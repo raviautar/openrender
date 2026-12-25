@@ -81,6 +81,15 @@ function when(iso: string, now: number, local = true) {
 }
 
 const url = (r: { id: string }) => `/a/${encodeURIComponent(r.id)}`;
+// A render as a file to send someone, from its card, without opening it: the kind's usual file (what its own Export
+// menu gives first). Boards and dashboards have none of their own here: they're opened and exported there.
+const DOWNLOADS: Record<string, [string, string]> = {
+  doc: ["Download as Word", "doc/export?format=docx"],
+  slides: ["Download as PowerPoint", "export?format=pptx&fonts=current"],
+  sheet: ["Download as Excel", "sheet/export?format=xlsx"],
+  design: ["Download as a web page", "export?format=html"],
+  "design-system": ["Download as .zip", "ds/export?format=zip"],
+};
 // What scrolls the list: the signed-in pages' sheet (app.css .app-sheet), not the window, which never moves there.
 const scroller = () => (typeof document === "undefined" ? null : (document.querySelector(".app-sheet") as HTMLElement | null) || document.scrollingElement);
 
@@ -445,6 +454,24 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     catch { flash({ r, at: 0, error: "Couldn't copy the link. Open the render and copy its address instead." }); }
   }
 
+  // Fetched first, so what can't be made says so here instead of a file of an error; its name is the one the server gives.
+  async function download(r: Render) {
+    backTo(r.id);
+    flash({ r, at: 0, note: "Making the file…" });
+    try {
+      const res = await fetch(`/api/artifacts/${encodeURIComponent(r.id)}/${DOWNLOADS[r.type][1]}`);
+      if (!res.ok) { let why = ""; try { why = (await res.json()).error || ""; } catch {} throw new Error(why || `It couldn't be made (${res.status}).`); }
+      const blob = await res.blob(), cd = res.headers.get("content-disposition") || "";
+      const m = /filename\*=UTF-8''([^;]+)/i.exec(cd) || /filename="?([^";]+)"?/i.exec(cd);
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = m ? decodeURIComponent(m[1]) : name(r);
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      flash({ r, at: 0, note: `Downloaded “${a.download}”.` });
+    } catch (e) { flash({ r, at: 0, error: e instanceof Error && e.message ? e.message : "It couldn't be made just now. Open it and use Export." }); }
+  }
+
   // The renders one agent job made (its session), for tidying up after it: picked together.
   const jobOf = (r: Render) => (r.card?.job ? items.filter((x) => x.card?.job === r.card?.job) : []);
   const menuItems = (r: Render): MenuItem[] => [
@@ -455,6 +482,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     { label: "Duplicate", run: () => duplicate(r) },
     { label: r.pinned ? "Unpin" : "Pin", run: () => setPinned(r, !r.pinned) },
     { label: "Copy link", run: () => copyLink(r) },
+    ...(DOWNLOADS[r.type] ? [{ label: DOWNLOADS[r.type][0], run: () => download(r) }] : []),
     { label: "Delete", danger: true, run: () => remove(r) },
   ];
 
