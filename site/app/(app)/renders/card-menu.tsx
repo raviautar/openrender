@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 export type MenuItem = { label: string; href?: string; danger?: boolean; run?: () => void };
 
@@ -14,7 +14,7 @@ export function CardMenu({ anchor, label, items, onClose }: { anchor: HTMLElemen
   const close = useRef(onClose);
   useEffect(() => { close.current = onClose; });
 
-  useLayoutEffect(() => {
+  const place = useCallback(() => {
     const b = anchor.getBoundingClientRect(), m = box.current!.getBoundingClientRect();
     const below = b.bottom + 6;
     setAt({
@@ -22,21 +22,25 @@ export function CardMenu({ anchor, label, items, onClose }: { anchor: HTMLElemen
       top: below + m.height + 12 > window.innerHeight ? Math.max(12, b.top - m.height - 6) : below,
     });
   }, [anchor]);
+  useLayoutEffect(place, [place]);
   // Once it's in place (a hidden one takes no focus).
-  useEffect(() => { if (at) box.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus({ preventScroll: true }); }, [at]);
+  const placed = !!at;
+  useEffect(() => { if (placed) box.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus({ preventScroll: true }); }, [placed]);
 
   useEffect(() => {
     const away = (e: Event) => { if (![box.current, scrim.current, anchor].some((el) => el?.contains(e.target as Node))) close.current(); };
-    const gone = () => close.current();
+    const gone = () => close.current(), wide = window.innerWidth;
+    // (only as high or as low as before: a phone's keyboard going as the menu opens, after a search)
+    const resized = () => { if (window.innerWidth === wide) place(); else gone(); };
     document.addEventListener("pointerdown", away);
     document.addEventListener("scroll", gone, true);   // the list scrolls inside its sheet, so on its way down
-    window.addEventListener("resize", gone);
+    window.addEventListener("resize", resized);
     return () => {
       document.removeEventListener("pointerdown", away);
       document.removeEventListener("scroll", gone, true);
-      window.removeEventListener("resize", gone);
+      window.removeEventListener("resize", resized);
     };
-  }, [anchor]);
+  }, [anchor, place]);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     const all = [...box.current!.querySelectorAll<HTMLElement>("[role=menuitem]")];
