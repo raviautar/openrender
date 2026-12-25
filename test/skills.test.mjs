@@ -185,6 +185,7 @@ test("the general guide: the heading is the answer and the chart shows its numbe
   const guide = fs.readFileSync(path.join(ROOT, "skills/openrender/SKILL.md"), "utf8");
   assert.match(guide, /\*\*The heading is the answer\*\*, true and whole when somebody reads only that/);
   assert.match(guide, /the chart shows the very number the heading names/);
+  assert.match(guide, /all they choose between stands in the first view, on a phone too, each as itself with its price on it/);
   assert.match(guide, /a pale grey, grey-green or grey-blue ground .* One colour on it is full and bright/);
   assert.match(guide, /not again after every change, unless they ask/);
 });
