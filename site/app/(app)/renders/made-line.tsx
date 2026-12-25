@@ -4,7 +4,7 @@
 // line a job at the bottom of the page, gone 30 s after the job's last new render, or for good with ×. Open puts the
 // job's renders in the tab row of the render pages (viewer/tabs.js reads the same sessionStorage) and goes to the newest;
 // ⌘ or Ctrl opens it in a browser tab of its own. It asks GET /api/made, as the render pages do, so what one said the
-// other doesn't say again: once as it opens, and when the list saw that something changed (news).
+// other doesn't say again: once as it opens, and when the list saw that something changed (moves).
 
 import { useEffect, useRef, useState } from "react";
 import { openTogether, type TabRender } from "./tabs-store.mjs";
@@ -23,14 +23,14 @@ export function lineOf(made: Made[]) {
   return `${who} is making ${title}${made.length > 1 ? ` and ${made.length - 1} more` : ""}`;
 }
 
-export function MadeLine({ news = 0, onMade }: { news?: number; onMade?: () => void }) {
+export function MadeLine({ moves = 0, onMade }: { moves?: number; onMade?: () => void }) {
   const [jobs, setJobs] = useState<Job[]>([]);
   const said = useRef<Set<string>>(new Set());
   const since = useRef<string | null>(null);
   const seen = useRef(onMade);
   seen.current = onMade;
   const ask = useRef<(() => void) | null>(null);
-  useEffect(() => { if (news) ask.current?.(); }, [news]);
+  useEffect(() => { if (moves) ask.current?.(); }, [moves]);
 
   useEffect(() => {
     since.current = read<string | null>(SINCE, null);
