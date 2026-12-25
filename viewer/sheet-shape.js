@@ -163,8 +163,8 @@ export function fitChart(c) {
 export function fitRule(rule, bad = quiet) {
   const out = {};
   for (const k of ["value", "value2", "min", "max", "mid"]) if (own(rule, k) != null && !["string", "number", "boolean"].includes(typeof rule[k])) out[k] = bad(`the rule's ${k} is a number or text`);
-  for (const k of ["fill", "color", "name", "show", "icons"]) if (own(rule, k) != null && typeof rule[k] !== "string") out[k] = bad(`the rule's ${k} is text`);
-  for (const k of ["b", "i", "u", "st", "reverse", "bare", "stop"]) if (own(rule, k) != null && rule[k] !== true) out[k] = rule[k] ? true : undefined;
+  for (const k of ["fill", "color", "name", "show", "icons", "holds", "op", "words", "title", "ask"]) if (own(rule, k) != null && typeof rule[k] !== "string") out[k] = bad(`the rule's ${k} is text`);
+  for (const k of ["b", "i", "u", "st", "reverse", "bare", "stop", "refuse"]) if (own(rule, k) != null && rule[k] !== true) out[k] = rule[k] ? true : undefined;
   // a scale's colours, and where each begins: "min", "max", a number, "p50", "50%"
   const hexes = (l) => Array.isArray(l) && (l.length === 2 || l.length === 3) && l.every((c) => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c));
   if (own(rule, "colors") != null && !hexes(rule.colors)) out.colors = bad('the rule\'s colors are two or three: ["#f8696b", "#ffeb84", "#63be7b"]');

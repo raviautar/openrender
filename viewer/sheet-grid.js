@@ -12,6 +12,7 @@
 import { parseRange, parseAddr, addr, colName, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
 import { DEFAULT_W, DEFAULT_H, mergeAt, tableAt, foldedLines, quietTable } from "./sheet-ops.js";
 import { prepareRules, lookOf } from "./sheet-cf.js";
+import { checksIn, fits } from "./sheet-check.js";
 import { isLinkFormula } from "./sheet-shape.js";
 import { webHref } from "./links.js";
 import { fitNumber, letterRows } from "./sheet-fit.js";
@@ -425,6 +426,16 @@ export function createGrid(G, stage) {
       }
       // notes: a mark in the cell's corner, beside a comment's
       const talked = new Set([...comments].map(([k]) => k.join(" ")));
+      // what doesn't fit its cell's check (sheet-check.js): a red one, beside those
+      const checks = checksIn(S);
+      if (checks.length) for (let p = p1; p <= p2; p++) for (let c = c1, r = rowAt(p); c <= c2; c++) {
+        if (!colW(c) || !heightAt(p)) continue;
+        const k = checks.findLast(({ g }) => r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2);
+        if (!k || fits(k.rule, G.engine.value(G.sid, r, c), r, c, (t, rr, cc) => onePaint(cfs, t, rr, cc))) continue;
+        const g = mergeAt(S, r, c), x = X(g ? g.c2 : c) + colW(g ? g.c2 : c) - (talked.has(`${r} ${c}`) ? 9 : 0) - (cells[addr(r, c)]?.note ? 8 : 0), y = Y(p);
+        ctx.fillStyle = theme.danger;
+        ctx.beginPath(); ctx.moveTo(x - 7, y); ctx.lineTo(x, y); ctx.lineTo(x, y + 7); ctx.closePath(); ctx.fill();
+      }
       for (let p = p1; p <= p2; p++) for (let c = c1, r = rowAt(p); c <= c2; c++) {
         if (!cells[addr(r, c)]?.note || !colW(c) || !heightAt(p)) continue;
         const g = mergeAt(S, r, c), x = X(g ? g.c2 : c) + colW(g ? g.c2 : c) - (talked.has(`${r} ${c}`) ? 9 : 0), y = Y(p);

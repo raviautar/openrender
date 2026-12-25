@@ -123,6 +123,7 @@ import { linesOf } from "./sheet-lines.js";
 import { readPivot, pivotFormula, PIVOT_VALUE_KINDS, PIVOT_GROUPS } from "./sheet-pivot.js";
 import { diffSheet, diffBook, undoSheet, undoBook, sheetSum } from "./sheet-undo.js";
 import { own } from "./own.js";
+import { cleanCheck } from "./sheet-check.js";
 import { CELL_TYPES, CHART_TYPES, chartSaved, fitCell, fitOptions, fitSizes, fitFrozen, fitTable, fitChart, fitRule, fitLink, MAX_NOTE } from "./sheet-shape.js";
 
 export class SheetOpError extends Error {}
@@ -2526,6 +2527,17 @@ const OPS = {
     let rule = op.rule;
     // said short: {kind: "bars", color} and {kind: "icons", icons: "3Arrows"} are scales that show so
     if (rule && typeof rule === "object" && (rule.kind === "bars" || rule.kind === "icons")) rule = { ...rule, kind: "scale", show: rule.kind };
+    // what the cells may hold, no colour (sheet-check.js)
+    if (rule && rule.kind === "check") {
+      const id = idOr(op.id, "f"), first = addr(g.r1, g.c1);
+      if (model.sheets[s.id].cf.some((x) => x.id === id)) fail(`there is a rule ${id} already`);
+      const clean = cleanCheck(rule, { at: first, fail, number: (t) => parseInput(t, model.book.locale).v,
+        formula: (t) => { const f = ownForm(t, loc(model.book.locale).dec); try { parse(f); } catch (e) { fail(`the check's formula ${t} can't be read: ${e.message}`); } return f; } });
+      fitRule(clean, fail);
+      R.meta(s.id);
+      model.sheets[s.id].cf.push({ id, range: rangeText(g), rule: clean });
+      return { id, sheet: s.id, range: rangeText(g) };
+    }
     if (!rule || typeof rule !== "object" || !["scale", "gt", "lt", "between", "contains", "eq", "formula"].includes(rule.kind)) fail("rule is {kind: scale | bars | icons | gt | lt | between | contains | eq | formula, value?, value2?, fill?, color?, bold?}; value may be a formula written for the range's first cell, as =B3");
     if (rule.kind !== "scale" && rule.value == null) fail(`a ${rule.kind} rule needs value: {kind: "${rule.kind}", value: 100, fill: "#fde68a"}`);
     if (rule.kind === "formula" && !isFormula(rule.value)) fail(`formula colours where its value, a formula written for ${addr(g.r1, g.c1)}, is true: =$G${g.r1 + 1}="No" for each row whose G says No`);

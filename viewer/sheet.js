@@ -26,6 +26,7 @@ import { createGrid, REF_COLORS, openingZoom } from "./sheet-grid.js";
 import { createMenus, SI } from "./sheet-menus.js";
 import { createSide } from "./sheet-side.js";
 import { createNotes } from "./sheet-notes.js";
+import { createChecks } from "./sheet-checks.js";
 import { createSaid } from "./sheet-saidbox.js";
 import { createPivotPanel } from "./sheet-pivot-panel.js";
 import { createWhose } from "./sheet-whose.js";
@@ -214,6 +215,7 @@ export async function startSheet(A, ctx) {
   const menus = createMenus(X);
   const side = createSide(X);
   const pivot = createPivotPanel(X);
+  X.checks = createChecks(X);
   const notes = X.notes = createNotes(X);
   X.said = createSaid(X);
   // The rows of a tab its filters hide, for an op that leaves them alone.
@@ -1329,8 +1331,8 @@ export async function startSheet(A, ctx) {
     // ⌘Enter with a range picked: what was typed goes into each of its cells in one step, a formula moved for each as a
     // copy is (as in Sheets and Excel; Ctrl+Enter elsewhere stays a new line)
     if (e.key === "Enter" && e.metaKey && MAC && E.sid === G.sid && (G.sel.ranges.length > 1 || G.sel.ranges.some((g) => g.r1 !== g.r2 || g.c1 !== g.c2))) { e.preventDefault(); fillTyped(); return; }
-    if (e.key === "Enter") { e.preventDefault(); const run = G.run; if (commitEdit() && !moveInside(e.shiftKey ? -1 : 1, 0)) { if (run && !e.shiftKey) { setSel(G.sel.r, run.c); move(1, 0); } else move(e.shiftKey ? -1 : 1, 0); } return; }
-    if (e.key === "Tab") { e.preventDefault(); const run = G.run || { c: G.sel.c }; if (commitEdit() && !moveInside(0, e.shiftKey ? -1 : 1)) { move(0, e.shiftKey ? -1 : 1); if (!e.shiftKey) G.run = run; } return; }
+    if (e.key === "Enter") { e.preventDefault(); const run = G.run; if (commitEdit(true) && !moveInside(e.shiftKey ? -1 : 1, 0)) { if (run && !e.shiftKey) { setSel(G.sel.r, run.c); move(1, 0); } else move(e.shiftKey ? -1 : 1, 0); } return; }
+    if (e.key === "Tab") { e.preventDefault(); const run = G.run || { c: G.sel.c }; if (commitEdit(true) && !moveInside(0, e.shiftKey ? -1 : 1)) { move(0, e.shiftKey ? -1 : 1); if (!e.shiftKey) G.run = run; } return; }
     // F4 in a formula: the reference at the caret goes A1, $A$1, A$1, $A1 and back.
     if ((e.metaKey || e.ctrlKey) && e.key === ";" && !e.shiftKey && !e.altKey) {
       e.preventDefault();
@@ -1366,17 +1368,21 @@ export async function startSheet(A, ctx) {
     // arrows leave a cell whose typing replaced it (not a formula, not opened to edit)
     if (E.origin === "type" && !E.formula && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key) && el === edText) {
       e.preventDefault();
-      if (commitEdit()) move(e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0, e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0);
+      if (commitEdit(true)) move(e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0, e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0);
       return;
     }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") { /* the field's own undo */ return; }
   }
 
   // Store what was typed. false when it was refused.
-  function commitEdit() {
+  // by: a key or a click of whoever types. Only then a check on the cell may refuse (sheet-checks.js), with the words still in
+  // the editor; a tab shut or a sheet switched takes them in, marked.
+  function commitEdit(by = false) {
     const E = G.editing;
     if (!E) return true;
     const text = closeBrackets(edText.value);
+    const no = by && text !== E.orig && !E.gone && G.model.sheets[E.sid] ? X.checks.refused(E, text) : null;
+    if (no) { toast(no, { error: true }); return false; }
     G.editing = null;
     ed.hidden = true;
     sugg.hidden = true;
@@ -1398,7 +1404,7 @@ export async function startSheet(A, ctx) {
       const shownWas = theirs && G.engine.show(E.sid, E.r, E.c).text;
       const done = !!apply([{ op: "cells.set", sheet: E.sid, at: addr(E.r, E.c), values: [[val]] }], { sel: { sid: E.sid, sel: { r: E.r, c: E.c, ranges: [{ r1: E.r, c1: E.c, r2: E.r, c2: E.c }], end: { r: E.r, c: E.c } } } });
       if (done && theirs) sayOver([{ by: "Someone", sid: E.sid, cell: addr(E.r, E.c), was: String(shownWas || now).slice(0, 200), put: theirs }]);
-      if (done) afterTyped(E.sid, E.r, E.c);
+      if (done) { afterTyped(E.sid, E.r, E.c); X.checks.after(E.sid, E.r, E.c); }
       return done;
     };
     if (text !== E.orig) {
@@ -1652,7 +1658,7 @@ export async function startSheet(A, ctx) {
     e.preventDefault();
     const E = G.editing;
     if (E && E.formula && (h.area === "cell") && pointable()) { startPoint(h, e); return; }
-    if (E) { if (!commitEdit()) return; }
+    if (E) { if (!commitEdit(true)) return; }
     sc.setPointerCapture(e.pointerId);
     const add = e.metaKey || e.ctrlKey;
     if (h.area === "corner") { setSel(0, 0, { range: { r1: 0, c1: 0, r2: FULL_R, c2: FULL_C } }); focusSink(); return; }

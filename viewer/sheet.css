@@ -202,7 +202,7 @@ body.sx-viewing .sx-dock, body.sx-viewing .sx-strip { display: none; }
 .sx-chartset .dp-head { margin: 0 -14px; padding: 0 6px 0 14px; height: 40px; }
 .sx-chartset label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 12px; }
 .sx-chartset label.ck { flex-direction: row; align-items: center; gap: 8px; color: var(--ink); font-size: 13px; }
-.sx-chartset input:not([type="checkbox"]), .sx-chartset select, .sx-pop .sx-search, .sx-filter input, .sx-filter select, .sx-sort select, .sx-cf input, .sx-options input {
+.sx-chartset input:not([type="checkbox"]), .sx-chartset select, .sx-pop .sx-search, .sx-filter input, .sx-filter select, .sx-sort select, .sx-cf input, .sx-check select, .sx-options input {
   height: 30px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--surface); color: var(--ink); font: 13px var(--sx-font); outline: 0;
 }
 .sx-chartset input:focus, .sx-chartset select:focus, .sx-filter input:focus, .sx-cf input:focus, .sx-options input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
@@ -369,6 +369,17 @@ dialog.oa-dialog .actions .grow { flex: 1; }
 .sx-srow .c { flex: 1; }
 .sx-cfrow { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .sx-cfrow input { flex: 1; }
+.sx-check .sx-line { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.sx-check .sx-line > span { width: 68px; flex: none; color: var(--muted); font-size: 13px; }
+.sx-check .sx-line input, .sx-check .sx-line select { flex: 1; min-width: 0; }
+.sx-check .sx-cfrow { padding-left: 76px; }
+.sx-check .sx-cfrow input { min-width: 0; }
+.sx-check .sx-cfrow .and { color: var(--muted); font-size: 13px; }
+.sx-check .sx-tick { display: flex; align-items: flex-start; gap: 8px; margin: 4px 0 12px; font-size: 13px; line-height: 1.4; }
+.sx-check .sx-tick input { flex: none; height: 15px; width: 15px; margin: 1px 0 0; padding: 0; accent-color: var(--accent); }
+.sx-check .bad { margin: 0 0 12px; font-size: 13px; color: var(--danger); }
+.sx-check [hidden] { display: none; }
+.sx-nt.no .tx { color: var(--danger); }
 .sx-cf .cc-grid { margin-bottom: 16px; grid-template-columns: repeat(8, 28px); }
 
 .dx-xlsx { color: #fff; background: #1e8a4c; box-shadow: none; font-size: 14px; }

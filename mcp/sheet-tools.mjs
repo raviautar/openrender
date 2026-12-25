@@ -60,7 +60,7 @@ export const SHEET_TOOLS = [
   },
   {
     name: "format_cells", also: "edit_sheet",
-    description: "Format a range; false or null takes a style off.",
+    description: "Format a range; false or null clears a style.",
     inputSchema: obj({
       id, sheet, range: str("A1:D1, B:B or 2:2."),
       fmt: str("0.00, #,##0, 0%, yyyy-mm-dd, €#,##0, @ (text)..."),
@@ -76,7 +76,7 @@ export const SHEET_TOOLS = [
   },
   {
     name: "fill_from_source",
-    description: "Fill cells from a web address or file, or refresh a source. Cells it would overwrite come back: ask, then over: true.",
+    description: "Fill cells from a web address or file, or refresh one. Cells it would overwrite come back: ask, then over: true.",
     inputSchema: obj({ id, sheet, url: { type: "string" }, path: { type: "string" }, at: str("Else A1."), source: str("To refresh: its id."), format: { enum: ["csv", "tsv", "json"] }, over: { type: "boolean" }, base }, ["id"]),
   },
   {
@@ -88,7 +88,7 @@ export const SHEET_TOOLS = [
       "sheet.add|rename|move|duplicate|delete|hide|protect|color, protect.range {range, on}, sheet.print {landscape, fit: page}",
       "table.add {range}, table.update|remove {table}, sort {range|table, by: [{col, desc?}]}, filter.set|clear {table, col, values}, view.add|update|remove|apply, source.update|remove {source, url?, every?: minutes, 0: when asked}",
       "chart.add {type: column|bar across|stacked|line|area|pie|donut|combo|waterfall|histogram|radar|scatter, range: \"A1:A9,C1:C9\" (or in rows), title, group: label|month}, chart.update|remove {chart}",
-      "cf.add {range, rule: {kind: scale|bars|icons|gt|lt|between|contains|eq|formula, value, fill}} (\"=B3\" on C3:C20: by row; \"=$G3>0\": rows), cf.remove, name.set|remove {name, ref}, book.update",
+      "cf.add {range, rule: {kind: scale|bars|icons|gt|lt|between|contains|eq|formula|check, value, fill}} (\"=B3\" on C3:C20: by row; \"=$G3>0\": rows), cf.remove, name.set|remove {name, ref}, book.update",
       "pivot.add {from, rows: [field], values: [{field, by: sum|count|average}]}, pivot.update",
     ].join("\n"),
     inputSchema: obj({ id, ops: { type: "array", description: "[{op: rows.insert, at: 5}]", items: { type: "object" } }, base, over }, ["id", "ops"]),
@@ -232,6 +232,8 @@ export function makeSheetTools({ when = (t) => t, client, artifactLink, agent, p
     }
     return lines;
   }
+  // What was written where the sheet says something else goes: ["“Orders” B4 150 (takes a whole number from 1 to 100)"].
+  const misfitLines = (r) => (r.misfits || []).map((m) => `${called(r, m.sheet)} ${m.cell} ${m.text} (takes ${m.takes})`);
   // After a clear: the formulas whose value changed, a line a sheet: ["“Plan”: B9 $1,200, C9 0"].
   function changedFormulas(r) {
     if (!r.formulas) return null;
@@ -316,6 +318,7 @@ export function makeSheetTools({ when = (t) => t, client, artifactLink, agent, p
       if (v.notes) out.push("Notes: " + Object.entries(v.notes).map(([k, t]) => `${k} “${full ? t : oneLine(t).slice(0, 200)}”`).join("; "));
       if (v.links) out.push("Links: " + Object.entries(v.links).map(([k, to]) => `${k} ${to}`).join("; "));
       if (v.cf?.length) out.push("Conditional formats: " + v.cf.map((f) => `${f.id} ${f.range} ${JSON.stringify(f.rule)}`).join("; "));
+      if (v.checks?.length) out.push("What cells may hold (cf.remove {id} takes one off): " + v.checks.map((k) => `${k.id} ${k.range} ${k.takes}`).join("; "));
       if (v.pivots?.length) {
         out.push("", "Pivot tables (each is one PIVOT formula in its first cell; change it with pivot.update):");
         const fld = (f) => `${f.field}${f.order === "desc" ? " (descending)" : ""}${f.heading ? ` as “${f.heading}”` : ""}`;
@@ -339,7 +342,7 @@ export function makeSheetTools({ when = (t) => t, client, artifactLink, agent, p
       const range = r.results[0].range;
       const { v, lines, shows } = await written(aid, r.results[0].sheet, parseRange(range));
       const bad = errorLines(r, (e) => { const p = parseAddr(e.cell); return !e.why && e.sheet === v.sheet.id && shows(p.r, p.c); });
-      return `Set ${range}${v.sheets.length > 1 ? ` on “${v.sheet.name}”` : ""}.${grewText(r.results)} It shows:\n${lines.join("\n")}\n${bad.length ? `${lines.length > v.rows.length + 1 ? "Other cells" : "Cells elsewhere"} that now show an error:\n${bad.join("\n")}\n` : ""}${r.heavy ? `${r.heavy}\n` : ""}base: ${r.base}\n${artifactLink(aid)}`;
+      return `Set ${range}${v.sheets.length > 1 ? ` on “${v.sheet.name}”` : ""}.${grewText(r.results)} It shows:\n${lines.join("\n")}\n${bad.length ? `${lines.length > v.rows.length + 1 ? "Other cells" : "Cells elsewhere"} that now show an error:\n${bad.join("\n")}\n` : ""}${r.misfits ? `Marked red, not what the cell takes:\n${misfitLines(r).join("\n")}\n` : ""}${r.heavy ? `${r.heavy}\n` : ""}base: ${r.base}\n${artifactLink(aid)}`;
     },
 
     async format_cells(args) {
@@ -397,7 +400,7 @@ export function makeSheetTools({ when = (t) => t, client, artifactLink, agent, p
         return `${op}: ${[x.id, x.name ? `“${x.name}”` : !x.id && x.sheet ? called(r, x.sheet) : null, x.range].filter(Boolean).join(" ")}`;
       }).filter(Boolean);
       const errors = errorLines(r), shows = await smallWrite(aid, r, list), then = changedFormulas(r), grew = grewText(r.results).trim();
-      return pretty({ applied: list.length, ...(made.length ? { made } : {}), ...(grew ? { grew } : {}), ...(errors.length ? { now_show_an_error: errors } : {}), ...(r.heavy ? { too_heavy: r.heavy } : {}), ...(then ? { formulas_now: then } : {}), ...(shows ? { shows } : {}), changed_sheets: r.sheets.map((sid) => (r.names?.[sid] ? `“${r.names[sid]}” (${sid})` : sid)), base: r.base, url: artifactLink(aid), ...(shows || (then && list.every((o) => /^cells\.(clear|set)$/.test(o.op)) && !list.some((o) => o.op === "cells.set")) ? {} : { next: "get_sheet shows the result" }) });
+      return pretty({ applied: list.length, ...(made.length ? { made } : {}), ...(grew ? { grew } : {}), ...(errors.length ? { now_show_an_error: errors } : {}), ...(r.misfits ? { not_what_the_cell_takes: misfitLines(r) } : {}), ...(r.heavy ? { too_heavy: r.heavy } : {}), ...(then ? { formulas_now: then } : {}), ...(shows ? { shows } : {}), changed_sheets: r.sheets.map((sid) => (r.names?.[sid] ? `“${r.names[sid]}” (${sid})` : sid)), base: r.base, url: artifactLink(aid), ...(shows || (then && list.every((o) => /^cells\.(clear|set)$/.test(o.op)) && !list.some((o) => o.op === "cells.set")) ? {} : { next: "get_sheet shows the result" }) });
     },
   };
   return { handlers, first };

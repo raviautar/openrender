@@ -15,6 +15,7 @@ import { PASTES } from "./sheet-paste.js";
 import { planSort, dryRun, valueChanges, sayChanges } from "./sheet-sort.js";
 import { repeatsIn, deleteRows, splitPlan } from "./sheet-tidy.js";
 import { tableAt, mergeAt, regionAround, ruleLook } from "./sheet-ops.js";
+import { isCheck } from "./sheet-check.js";
 import { avatarColor, initial, face, shown } from "./threads.js";
 
 const FULL_R = MAX_ROWS - 1, FULL_C = MAX_COLS - 1;
@@ -903,6 +904,7 @@ export function createMenus(X) {
         { label: "Custom number format", onSelect: () => customFormat() },
       ] },
       { label: "Conditional formatting", iconHtml: si("scale"), items: cfItems() },
+      { label: "Data validation", iconHtml: si("dropdown"), hint: X.checks.on(G.sel.r, G.sel.c) ? "On" : "", disabled: G.readOnly, onSelect: () => X.checks.open() },
       { label: "Named ranges", iconHtml: si("name"), items: nameItems() },
       "-",
       { label: "View history", iconHtml: si("history"), disabled: g.r1 !== g.r2 || g.c1 !== g.c2, onSelect: () => X.side.cellHistory(G.sel.r, G.sel.c) },
@@ -1082,7 +1084,7 @@ export function createMenus(X) {
   function cfItems() {
     const g = X.clip(sel());
     const S = G.sheet();
-    const here = (S.cf || []).filter((f) => { const x = parseRange(f.range); return x && x.r2 >= g.r1 && x.r1 <= g.r2 && x.c2 >= g.c1 && x.c1 <= g.c2; });
+    const here = (S.cf || []).filter((f) => { const x = parseRange(f.range); return x && !isCheck(f.rule) && x.r2 >= g.r1 && x.r1 <= g.r2 && x.c2 >= g.c1 && x.c1 <= g.c2; });
     const rule = (kind, label, two = false) => ({ label, onSelect: () => cfRule(kind, label, two) });
     const add = (label, r) => ({ label, onSelect: () => apply([{ op: "cf.add", range: rangeText(g), rule: r }]) });
     // the kinds Excel and Sheets have a name for, each said by a formula of its own for the first cell
