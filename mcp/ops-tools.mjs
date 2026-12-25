@@ -100,11 +100,28 @@ export function noteCanvasWords(seen, aid, notes) {
   for (const [id, n] of Object.entries(notes || {})) if (n) m.set(id, { text: n.text, label: n.label });
 }
 
-export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who = async () => ({ own: false, by: null }) }) {
+// local: an OpenRender on this computer, whose server knows what each agent (by its name, over its chats and connections)
+// was shown and wrote (lib/unseen.mjs): a board this connection never read goes there to be asked about, so the agent's
+// own boards from an earlier connection are its own. The hosted site's requests each stand alone: refused here.
+export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who = async () => ({ own: false, by: null }), local = false }) {
   const { loadCanvas, ops: sendCanvas, readBytes, boardHtml, boards: made } = canvas;
 
   const readWords = (aid) => canvasWords(seen, aid);
-  async function design_ops({ id: aid, ops: list }) {
+  // An arrow or a line stuck to a board or a note the same batch adds after it goes after them, as if sent so.
+  function endsLast(list) {
+    if (!Array.isArray(list)) return list;
+    const at = new Map();
+    list.forEach((o, i) => {
+      if (o?.op === "board.add") for (const n of [o.file, o.name]) if (typeof n === "string") { at.set(`b:${n}`, i); at.set(`b:${n.replace(/\.dc\.html$/i, "")}`, i); at.set(`b:${n.replace(/\.dc\.html$/i, "")}.dc.html`, i); }
+      if (o?.op === "note.add" && typeof o.id === "string") at.set(`n:${o.id}`, i);
+    });
+    const late = (o, i) => { const s = o?.op === "note.add" ? o.note : o?.op === "note.update" ? o.set : null; return !!s && typeof s === "object" && ["from", "to"].some((k) => typeof s[k] === "string" && (at.get(s[k]) ?? -1) > i); };
+    const now = [], after = [];
+    list.forEach((o, i) => (late(o, i) ? after : now).push(o));
+    return after.length ? [...now, ...after] : list;
+  }
+  async function design_ops({ id: aid, ops: given }) {
+    const list = endsLast(given);
     const { c, a, dir } = await loadCanvas(aid), ctx = { files: { write: new Map(), remove: new Set() }, defaultPage: c.launch?.page };
     const was = structuredClone(c), sent = [], from = [], added = [], pages = [], groups = [], htmls = new Map(), newBoards = [], said = [];
     // A board or a note of a group given a new x or y: the rest of its group goes along, as on the page (moved: by group,
@@ -207,12 +224,14 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
           let base = op.base ?? seen.get(a.id, path);
           if (base == null) {
             const cur = await readBytes(a.id, path);
-            if (cur?.length && cur.toString("utf8") !== BLANK_BOARD) throw new ToolError(unreadText(`board ${file}`, `Read it with read_file (path: ${JSON.stringify(path)})`, "design_ops", ON_OP));
-            base = contentHash(cur ?? "");
+            const there = cur?.length && cur.toString("utf8") !== BLANK_BOARD;
+            if (there && !local) throw new ToolError(unreadText(`board ${file}`, `Read it with read_file (path: ${JSON.stringify(path)})`, "design_ops", ON_OP));
+            // on this computer, without a base: the server asks whether this agent was shown it or wrote it, in any chat
+            base = there ? null : contentHash(cur ?? "");
           }
           const html = boardHtml(op.html, b.w, b.h);
           htmls.set(file, html);
-          return put({ op: name, file, html, base });
+          return put({ op: name, file, html, ...(base != null ? { base } : {}) });
         }
         case "page.add": {
           if (!isObj(op.page)) fail("page is an object");
