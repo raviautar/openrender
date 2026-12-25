@@ -75,3 +75,45 @@ sheet("Try them again and Your last try: the same numbers, after an agent and yo
   await until(async () => (await prices(p)).Pie === 9);
   assert.deepEqual(await prices(p), { Jam: 2, Tea: 3, Cake: 5, Pie: 9 });
 });
+
+test("what the panels don't list they count and say; a range up to a name and a name that is a formula are told whole", async () => {
+  const p = await openSheet([
+    { op: "cells.set", at: "A1", values: [["Item", "Price"], ...Array.from({ length: 60 }, (_, i) => [`Item ${i}`, i + 1])] },
+    { op: "sheet.add", name: "Costs" }, { op: "cells.set", sheet: "Costs", at: "A1", values: [["Rent", 100], ["Light", 20], ["Water", 5]] },
+    { op: "name.set", name: "End", ref: "Costs!B3" }, { op: "name.set", name: "Vat", ref: "=0.21*Costs!B2" },
+    { op: "cells.set", at: "E1", values: [["=SUM(B2:B61)*D1+D2"], ["=SUM(B2:B)"], ["=SUM(Costs!B1:End)"], ["=B2*Vat"]] }, { op: "cells.set", at: "D1", values: [[2], [3]] },
+  ]);
+  const text = (q) => $(q).textContent.replace(/\s+/g, " "), heads = () => [...document.querySelectorAll(".sx-try h3")].map((h) => h.textContent.trim());
+  try {
+    start("E1");
+    assert.deepEqual(heads(), ["Result", "6 of the 62 numbers behind it"]);
+    assert.match(text(".sx-try"), /34 more numbers: .*22 others aren't listed: click one in the sheet to try it\./);
+    pick("B61"); await until(() => $('.sx-try [data-do="slider"]')); press("slider");
+    assert.deepEqual(heads()[1], "7 of the 62 numbers behind it"); assert.match(text(".sx-try"), /21 others aren't listed/);
+    press("close"); start("E2");
+    assert.equal(heads()[1], "6 of the 60 numbers behind it");
+    press("close");
+    const from = (a) => { pick(a); hooks.X.trace.items(hooks.X.G.sel.r, hooks.X.G.sel.c)[0].onSelect(); const out = [...document.querySelectorAll('.sx-trace [data-go^="reads"]')].map((x) => (x.querySelector("small") || x.querySelector("b")).textContent); return [out, [...document.querySelectorAll(".sx-trace .tr-said")].map((x) => x.textContent).filter((x) => /stands for/.test(x))]; };
+    assert.deepEqual(from("E3"), [["Costs!B1:B3, 3 cells"], []]);
+    assert.deepEqual(from("E4"), [["B2", "Costs!B2, in Vat"], ["Vat stands for =0.21*Costs!B2"]]);
+    assert.deepEqual(from("E2"), [["B2:B, 60 cells"], []]);
+  } finally { await p.stop(); }
+});
+
+test("a filter just for you, set while trying, is still there when the panel is closed, on its own column", async () => {
+  const p = await openSheet([{ op: "cells.set", at: "A1", values: ROWS }, { op: "table.add", id: "t1", range: "A1:D4" }]);
+  try {
+    const { X } = hooks, { G } = X, filters = () => G.sheet().mine?.tables?.t1?.filters;
+    start("B4"); tried(9);
+    X.mine.set(G.sheet().tables[0], { col: "B", filter: { op: "gt", value: 4 } }, "me");
+    assert.deepEqual([...G.hiddenRows], [1]);
+    await others(p, [{ op: "cols.insert", at: "A", count: 1 }], (c) => c.B1?.v === "Item");
+    press("close");
+    assert.deepEqual(filters(), { C: { op: "gt", value: 4 } });
+    assert.deepEqual([...G.hiddenRows], [1]);
+    assert.match(localStorage.getItem(`oa-sheet-mine-${X.A.id}`), /"C":\{"op":"gt"/);
+    // taken off while trying: off in the sheet too
+    start("C4"); X.mine.set(G.sheet().tables[0], { clear: true }, "me"); press("close");
+    assert.deepEqual([filters(), [...G.hiddenRows]], [undefined, []]);
+  } finally { await p.stop(); }
+});

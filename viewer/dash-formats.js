@@ -35,6 +35,10 @@
   const hasK = (keys) => !keys || (keys.list || []).some(([id, ...ks]) => id === "playShort" && ks.some((k) => k.base === "K"));
   let singles = hasK((window.__DASH || {}).keys);
 
+  // A letter of this format, not a page's own class for one letter (an alphabet, a crossword, a key of a keyboard).
+  const PARTS = ".letter-head,.letter-sign,.letter-fig", LETTER = `.letter:is([data-read],:has(${PARTS}))`;
+  const lettersIn = (r) => [...r.querySelectorAll(".letter")].filter((el) => el.hasAttribute("data-read") || el.querySelector(PARTS));
+
   // the formats' own layout, under the page's: :where() keeps it easy to override
   const CSS = `
 :where(.vs){position:relative;container-type:inline-size;display:flex;flex-direction:column;gap:12px}
@@ -66,14 +70,14 @@
 @media (max-width:720px){:where(.scrolly){grid-template-columns:1fr}:where(.scrolly-figure){top:0;z-index:1;background:var(--color-bg,#fff);min-height:0}:where(.scrolly-steps){gap:40vh;padding:10vh 0}}
 @media (prefers-reduced-motion:reduce){:where(.scrolly-step){transform:none}}
 @media print{.scrolly{display:block}.scrolly-figure{position:static}.scrolly-steps{gap:0;padding:0}.scrolly-step{opacity:1 !important;transform:none !important;break-before:page}}
-:where(.letter){box-sizing:border-box;width:100%;max-width:680px;margin:0 auto;padding:clamp(20px,8vw,64px) clamp(18px,8vw,68px);background:var(--color-panel,#fff);font-size:16px;line-height:1.65}
-:where(.letter p,.letter ul,.letter ol){margin:0 0 1.05em}
-:where(.letter h2){font-size:1.05em;margin:1.8em 0 .5em}
+:where(${LETTER}){box-sizing:border-box;width:100%;max-width:680px;margin:0 auto;padding:clamp(20px,8vw,64px) clamp(18px,8vw,68px);background:var(--color-panel,#fff);font-size:16px;line-height:1.65}
+:where(${LETTER}) :where(p,ul,ol){margin:0 0 1.05em}
+:where(${LETTER}) :where(h2){font-size:1.05em;margin:1.8em 0 .5em}
 :where(.letter-head){display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 24px;margin:0 0 2.4em;font-size:14px;color:var(--color-fg-muted,#5b6886)}
 :where(.letter-fig){margin:1.6em 0}
 :where(.letter-fig figcaption){margin-top:6px;font-size:13px;line-height:1.5;color:var(--color-fg-muted,#5b6886)}
 :where(.letter-sign){margin-top:2.2em}
-@media print{.letter{max-width:none !important;padding:0 !important;background:none !important;box-shadow:none !important;border:0 !important}.letter-fig{break-inside:avoid}.letter-sign{break-inside:avoid;break-before:avoid}}
+@media print{${LETTER}{max-width:none !important;padding:0 !important;background:none !important;box-shadow:none !important;border:0 !important}.letter-fig{break-inside:avoid}.letter-sign{break-inside:avoid;break-before:avoid}}
 .oa-listen{display:inline-flex;align-items:center;gap:8px;margin:0 0 10px;font:13px/1 var(--font-anthropic-sans,system-ui,sans-serif)}
 .oa-listen button{font:inherit;border:1px solid var(--color-border-line,#d0d7e2);background:var(--color-panel,#fff);color:var(--color-fg,#152038);border-radius:999px;padding:6px 12px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
 .oa-listen .oa-read-where{color:var(--color-fg-muted,#5b6886)}
@@ -380,7 +384,7 @@
       if (el.querySelectorAll(".scrolly-step").length < 2) out.push({ what: "a Scrollyteller has two or more .scrolly-step sections", where });
       if (!el.querySelector(".scrolly-figure")) out.push({ what: "a Scrollyteller has one .scrolly-figure that stays in view beside its steps", where });
     }
-    for (const el of r.querySelectorAll(".letter")) {
+    for (const el of lettersIn(r)) {
       const where = el.id ? "#" + el.id : ".letter", figs = el.querySelectorAll(".letter-fig").length, paras = [...el.querySelectorAll("p, li")].filter((p) => !p.closest(".letter-head, .letter-fig") && words(p));
       if (!el.querySelector(".letter-sign")) out.push({ what: "a letter ends with who it is from: a .letter-sign", where });
       if (paras.length < 3) out.push({ what: "a letter is told in paragraphs: a greeting, what happened, what comes next", where });
@@ -416,7 +420,7 @@
   function start() {
     const r = root();
     if (!r) return;
-    const any = r.querySelector(".vs, .scrolly, .letter, [data-read]");
+    const any = r.querySelector(".vs, .scrolly, [data-read]") || lettersIn(r).length;
     if (!any) { r.setAttribute("data-dash-read", "unavailable"); return; }
     addCss();
     for (const el of r.querySelectorAll(".vs")) shorts.push(Short(el));

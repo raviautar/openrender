@@ -734,8 +734,7 @@ export async function startMotion(A, ctx = {}) {
   async function allCaptions() {
     pause();
     await Promise.all(m().sounds.map((s) => s.src).filter((src) => /\.wav$/i.test(src) && recipes.get(src) === undefined).map((src) => fileOf(src).then(async (f) => recipes.set(src, f ? recipeOf(new Uint8Array(await f.slice(0, 1 << 17).arrayBuffer())) : null)).catch(() => {})));
-    const captions = saidNow();
-    openCaptions({ root: view, low: m().captionStyle?.position === "top", captions, voices: voices(), spans: speechOf, from: S.t >= L.total - 0.5 ? 0 : S.t, total: L.total, file: pickCaptions, save: ({ list, keep, voice }) => {
+    openCaptions({ root: view, low: m().captionStyle?.position === "top", now: () => ({ captions: saidNow(), total: L.total }), voices: voices(), spans: speechOf, from: S.t >= L.total - 0.5 ? 0 : S.t, file: pickCaptions, save: ({ list, keep, voice }) => {
       const ops = keep ? saidOps(m(), list, L) : captionOps(m(), list);
       if (!ops.length) return true;
       if (!edit(ops)) return false;
@@ -746,7 +745,7 @@ export async function startMotion(A, ctx = {}) {
   }
   // The captions that are there, put to a voice just recorded.
   async function fitCaptions(src) {
-    const v = voices().find((x) => x.src === src), now = saidNow(), spans = v ? await speechOf(v) : [];
+    const v = voices().find((x) => x.src === src), spans = v ? await speechOf(v) : [], now = saidNow();      // (as they are once it is heard)
     if (!spans.length) return toast("Nobody is heard in it, so the captions stay as they are");
     const list = fitTo(now.map((c) => c.text), spans, { total: L.total }).map((c, i) => ({ ...c, id: now[i].id }));
     if (edit(saidOps(m(), list, L))) toast(`${list.length} caption${list.length === 1 ? "" : "s"}, timed to the voice`);
