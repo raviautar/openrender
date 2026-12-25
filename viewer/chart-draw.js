@@ -195,10 +195,61 @@ function binsOf(d) {
   return { labels: values.map((_, i) => `${say(edges[i], step)}–${say(edges[i + 1], step)}`), values, edges, step, count: xs.length };
 }
 
+// Where a legend stands besides along the bottom (legend absent or true): as PowerPoint and Excel put it.
+export const LEGEND_AROUND = new Set(["right", "left", "top"]);
+
+// A legend that isn't along the bottom: "right" or "left", a column of names beside the plot, which gives up the column's
+// width; "top", the names in lines under the title, the plot under them. plot({w, h}) draws the chart without its legend and
+// title; names: [[name, i]] (i: the place of its colour); wide(s): how wide s is at 11px; lines(names, w, h): the names in
+// lines, [[{i, name, x} | {more, x}]]. Long names are cut; a column that can't hold them all ends in "+3 more".
+export function legendAround(pos, names, plot, { w, h, title = "", ink = "#152038", muted = "#5b6886", bg = "transparent", font = "Public Sans, system-ui, sans-serif", colour, wide = (s) => s.length * 6.2, lines = oneRow }) {
+  const tH = title ? 22 : 0, LINE = 16, keys = [];
+  const cut = (n, room) => { let s = String(n).slice(0, 400); if (wide(s) <= room) return s; while (s.length > 1 && wide(s + "…") > room) s = s.slice(0, -1); return whole(s).trimEnd() + "…"; };
+  const key = (it, x, y) => (it.more ? `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="11" fill="${esc(muted)}">+${it.more} more</text>`
+    : `<rect x="${x.toFixed(1)}" y="${(y - 8).toFixed(1)}" width="9" height="9" rx="2" fill="${esc(colour(it.i))}"/><text x="${(x + 14).toFixed(1)}" y="${y.toFixed(1)}" font-size="11" fill="${esc(muted)}">${esc(it.name)}</text>`);
+  let at, size;
+  if (pos === "top") {
+    const ls = lines(names, w, h - tH), room = 6 + ls.length * LINE;
+    ls.forEach((line, k) => line.forEach((it) => keys.push(key(it, it.x, tH + 18 + k * LINE))));
+    at = [0, tH + room]; size = { w, h: Math.max(40, h - tH - room) };
+  } else {
+    // a column at most a third of the width, as many names as stand in its height, centred beside the plot
+    const longest = Math.max(30, Math.min(w / 3, 220) - 26), most = Math.max(1, Math.floor((h - tH - 12) / LINE));
+    let items = names.map(([n, i]) => ({ i, name: cut(n, longest) }));
+    if (items.length > most) items = [...items.slice(0, most - 1), { more: items.length - most + 1 }];
+    const col = Math.ceil(Math.max(...items.map((it) => (it.more ? wide(`+${it.more} more`) : 14 + wide(it.name))))) + 20;
+    const x = pos === "left" ? 10 : w - col + 8, y0 = tH + (h - tH - items.length * LINE) / 2 + 12;
+    items.forEach((it, k) => keys.push(key(it, x, y0 + k * LINE)));
+    at = [pos === "left" ? col : 0, tH]; size = { w: Math.max(60, w - col), h: h - tH };
+  }
+  const inner = plot(size).replace(/^<svg[^>]*>/, "").replace(/<\/svg>$/, "");
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" font-family="${esc(font)}">${bg && bg !== "transparent" ? `<rect width="${w}" height="${h}" fill="${esc(bg)}"/>` : ""}`
+    + `${title ? `<text x="14" y="22" font-size="13.5" font-weight="600" fill="${esc(ink)}">${esc(title)}</text>` : ""}<g transform="translate(${at[0]} ${at[1]})">${inner}</g>${keys.join("")}</svg>`;
+}
+// The names in one row, as the bottom legend has them; what doesn't fit is "+3 more".
+function oneRow(names, w) {
+  const row = [];
+  let x = 14;
+  for (const [k, [n, i]] of names.entries()) {
+    const name = whole(String(n).slice(0, 24)), wide = 14 + name.length * 6.2;
+    if (x > 14 && x + wide > w - 10) { row.push({ more: names.length - k, x }); break; }
+    row.push({ i, name, x });
+    x += wide + 12;
+  }
+  return [row];
+}
+
 export const chartSvg = (chart, d, look) => inWays(d.locale, () => drawn(chart, d, look));
-function drawn(chart, d, { w, h, colours = null, ink = "#152038", muted = "#5b6886", line = "#dbe4f3", bg = "transparent", font = "Public Sans, system-ui, sans-serif" }) {
+function drawn(chart, d, look) {
+  let { w, h, colours = null, ink = "#152038", muted = "#5b6886", line = "#dbe4f3", bg = "transparent", font = "Public Sans, system-ui, sans-serif" } = look;
   // What goes into the SVG as it is (the page puts it in with innerHTML) is a number or escaped.
   w = Number(w) > 0 ? Number(w) : 400; h = Number(h) > 0 ? Number(h) : 240;
+  const round0 = chart.type === "pie" || chart.type === "donut";
+  // a legend beside the plot or above it: the plot drawn without it, in the room left (a scatter's x is no series)
+  if (LEGEND_AROUND.has(chart.legend) && !["waterfall", "histogram"].includes(chart.type) && (d.series.length > 1 || (round0 && d.series.length))) {
+    return legendAround(chart.legend, (round0 ? d.labels : d.series.map((s) => s.name)).map((n, i) => [n, i]).slice(chart.type === "scatter" && d.xNumbers ? 1 : 0), (s) => drawn({ ...chart, legend: false, title: "" }, d, { ...look, ...s }),
+      { w, h, title: chart.title ?? "", ink, muted, bg, font, colour: (i) => colours?.[i % colours.length] || PALETTE[i % PALETTE.length] });
+  }
   [ink, muted, line, bg] = [ink, muted, line, bg].map(esc);
   const type = chart.type || "bar", round = type === "pie" || type === "donut";
   // A histogram: the first series counted into buckets, drawn as bars that touch.
@@ -415,7 +466,8 @@ function drawn(chart, d, { w, h, colours = null, ink = "#152038", muted = "#5b68
     const combo = type === "combo" && d.series.length > 1 ? d.series.at(-1) : null;
     const over = (s) => (!!s.line || s === combo) && !horizontal, bars = d.series.filter((s) => !over(s));
     const k = stacked ? 1 : Math.max(1, bars.length);
-    const inner = band * (type === "histogram" ? 1 : 0.72), bw = inner / k;
+    // (a few bars aren't each a third of the chart wide: at most a fifth of it, a group side by side a third, as Excel's)
+    const inner = type === "histogram" ? band : Math.min(band * 0.72, (horizontal ? B - T : R - L) * (k > 1 ? 0.34 : 0.2)), bw = inner / k;
     const pos = new Array(n).fill(0), neg = new Array(n).fill(0);
     // More bars than pixels (thousands of rows): one bar per pixel, from the lowest to the highest value it stands for,
     // with the rows it covers in its tip. It looks the same and draws in a moment instead of a sixth of a second.

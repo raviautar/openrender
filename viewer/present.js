@@ -44,6 +44,39 @@ function slideFrame(id, file, w, h, after = null) {
   return f;
 }
 
+// Lines drawn on a slide (the pen, in the room and in the presenter window): [[x, y], ...] each, in the slide's pixels.
+function drawLines(ink, w, h, lines) {
+  if (!ink) return;
+  ink.clearRect(0, 0, w, h);
+  ink.lineCap = ink.lineJoin = "round";
+  ink.strokeStyle = "#e5262d";
+  ink.lineWidth = Math.max(4, Math.round(w / 300));
+  for (const l of lines || []) {
+    if (!Array.isArray(l) || !l.length) continue;
+    ink.beginPath();
+    l.forEach(([x, y], i) => (i ? ink.lineTo(x, y) : ink.moveTo(x, y)));
+    if (l.length === 1) ink.lineTo(l[0][0] + 0.5, l[0][1]);
+    ink.stroke();
+  }
+}
+// The pen on a canvas over a slide: lines as the pointer goes, said (said(lines)) as they grow, at most every 40 ms.
+function pen(canvas, w, h, { on, lines, said }) {
+  let line = null, t = 0, wait = null;
+  const at = (e) => { const b = canvas.getBoundingClientRect(), z = b.width / w || 1; return [Math.round((e.clientX - b.left) / z), Math.round((e.clientY - b.top) / z)]; };
+  const say = () => { clearTimeout(wait); const n = Date.now(); if (n - t >= 40) { t = n; said(); } else wait = setTimeout(() => { t = Date.now(); said(); }, 40 - (n - t)); };
+  canvas.addEventListener("pointerdown", (e) => {
+    if (!on()) return;
+    e.preventDefault();
+    try { canvas.setPointerCapture(e.pointerId); } catch {}
+    line = [at(e)];
+    lines(true).push(line);
+    say();
+  });
+  canvas.addEventListener("pointermove", (e) => { if (line) { line.push(at(e)); say(); } });
+  for (const t of ["pointerup", "pointercancel"]) canvas.addEventListener(t, () => { if (line) { line = null; clearTimeout(wait); said(); } });
+  return { stop() { line = null; } };
+}
+
 // Ask a frame's shim, and wait for its answer.
 let reqN = 0;
 function ask(frame, type, data = {}, ms = 1500) {
@@ -315,38 +348,16 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
   // The lines are in the slide's own pixels, over it, and stay with their slide until the show ends.
   const inkEl = root.querySelector(".pl-ink"), ink = inkEl.getContext?.("2d") || null;
   const inks = new Map();         // slide id -> lines [[x, y], ...]
-  let drawing = false, line = null;
+  let drawing = false;
   function setDrawing(on) {
     drawing = !!on;
     root.classList.toggle("drawing", drawing);
     root.querySelector('[data-a="draw"]').setAttribute("aria-pressed", String(drawing));
   }
-  function paintInk() {
-    if (!ink) return;
-    ink.clearRect(0, 0, w, h);
-    ink.lineCap = ink.lineJoin = "round";
-    ink.strokeStyle = "#e5262d";
-    ink.lineWidth = Math.max(4, Math.round(w / 300));
-    for (const l of inks.get(list[at]?.id) || []) {
-      ink.beginPath();
-      l.forEach(([x, y], i) => (i ? ink.lineTo(x, y) : ink.moveTo(x, y)));
-      if (l.length === 1) ink.lineTo(l[0][0] + 0.5, l[0][1]);
-      ink.stroke();
-    }
-  }
-  const inkAt = (e) => { const b = boxEl.getBoundingClientRect(), z = b.width / w || 1; return [Math.round((e.clientX - b.left) / z), Math.round((e.clientY - b.top) / z)]; };
-  inkEl.addEventListener("pointerdown", (e) => {
-    if (!drawing) return;
-    e.preventDefault();
-    try { inkEl.setPointerCapture(e.pointerId); } catch {}
-    const sid = list[at]?.id;
-    if (!inks.has(sid)) inks.set(sid, []);
-    line = [inkAt(e)];
-    inks.get(sid).push(line);
-    paintInk();
-  });
-  inkEl.addEventListener("pointermove", (e) => { if (line) { line.push(inkAt(e)); paintInk(); } });
-  for (const t of ["pointerup", "pointercancel"]) inkEl.addEventListener(t, () => { line = null; });
+  const paintInk = () => drawLines(ink, w, h, inks.get(list[at]?.id));
+  // the presenter window sees the lines drawn here, and draws its own here (viewer/presenter.html)
+  const sayInk = (sid = list[at]?.id) => chan?.postMessage({ type: "ink", slide: sid, lines: inks.get(sid) || [] });
+  const inkPen = pen(inkEl, w, h, { on: () => drawing, lines: (make) => { const sid = list[at]?.id; if (make && !inks.has(sid)) inks.set(sid, []); return inks.get(sid) || []; }, said: () => { paintInk(); sayInk(); } });
 
   // A black or a white screen (B or ., W or ,, as in PowerPoint and Keynote, and from the presenter window): the room
   // sees nothing of the slide; the same key, or any way on, brings it back where it was.
@@ -365,7 +376,7 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
     const shade = { b: "black", B: "black", ".": "black", w: "white", W: "white", ",": "white" }[k];
     if (shade) { e.preventDefault(); setBlank(blank === shade ? null : shade); return; }
     if ((k === "d" || k === "D") && !blank) { e.preventDefault(); setDrawing(!drawing); return; }
-    if ((k === "e" || k === "E") && !blank) { e.preventDefault(); inks.delete(list[at]?.id); line = null; paintInk(); return; }
+    if ((k === "e" || k === "E") && !blank) { e.preventDefault(); inks.delete(list[at]?.id); inkPen.stop(); paintInk(); sayInk(); return; }
     if (k === "Escape" && drawing && !document.fullscreenElement) { e.preventDefault(); setDrawing(false); return; }
     if (blank && !["Shift", "Control", "Alt", "Meta"].includes(k)) { e.preventDefault(); if (k !== "Escape" || !document.fullscreenElement) setBlank(null); if (k !== "Escape") return; }
     if (["ArrowRight", "ArrowDown", "PageDown", " ", "n"].includes(k)) { e.preventDefault(); step(1); }
@@ -408,6 +419,7 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
     else if (m.type === "hello") { heard = 0; chan.postMessage({ type: "slides", slides: list }); render(); }
     else if (m.type === "end") close();
     else if (m.type === "blank") { if ((m.v || null) !== blank) setBlank(m.v); }
+    else if (m.type === "ink" && typeof m.slide === "string" && Array.isArray(m.lines)) { inks.set(m.slide, m.lines.slice(0, 500)); if (m.slide === list[at]?.id) paintInk(); }
   });
 
   // The same person's phone in this deck is the talk's remote (viewer/talk.js): it hears where the talk is, and says
@@ -480,6 +492,7 @@ export async function startPresenter() {
   document.title = "Presenter view";
   app.innerHTML = `<header class="pr-bar"><span class="pr-time" aria-label="Time presenting">0:00</span><span class="pr-count"></span><span class="grow"></span>
       <button type="button" class="pr-btn quiet" data-a="rehearse" aria-pressed="false" title="Time each slide and the whole talk, and keep the run">Rehearse</button>
+      <button type="button" class="pr-btn quiet" data-a="pen" aria-pressed="false" title="Draw on the slide; the room sees it (D; E wipes)">${icon("draw", 16)}Pen</button>
       <button type="button" class="pr-btn" data-a="prev">${icon("left", 16)}Previous</button><button type="button" class="pr-btn primary" data-a="next">Next${icon("right", 16)}</button>
       <button type="button" class="pr-btn" data-a="end">End</button></header>
     <div class="pr-rh" hidden></div><p class="pr-blank" role="status" hidden></p>
@@ -493,9 +506,21 @@ export async function startPresenter() {
     if (b.dataset.sid === s.id) return;
     b.dataset.sid = s.id;
     const f = slideFrame(id, s.file, w, h);
-    b.replaceChildren(f);
+    b.replaceChildren(f, ...(k === "cur" ? [inkEl] : []));
     fitFrame(b, f);
+    if (k === "cur") paintInk();
   };
+  // The pen: lines drawn over this slide show on the room's screen as they are drawn, and the room's here.
+  const inkEl = document.createElement("canvas");
+  inkEl.className = "pr-ink";
+  inkEl.width = w;
+  inkEl.height = h;
+  const ink = inkEl.getContext?.("2d") || null, inks = new Map();
+  let drawing = false;
+  const paintInk = () => drawLines(ink, w, h, inks.get(list[at]?.id));
+  const sayInk = (sid = list[at]?.id) => chan.postMessage({ type: "ink", slide: sid, lines: inks.get(sid) || [] });
+  const setDrawing = (on) => { drawing = !!on; inkEl.classList.toggle("on", drawing); app.querySelector('[data-a="pen"]')?.setAttribute("aria-pressed", String(drawing)); };
+  const inkPen = pen(inkEl, w, h, { on: () => drawing, lines: (make) => { const sid = list[at]?.id; if (make && !inks.has(sid)) inks.set(sid, []); return inks.get(sid) || []; }, said: () => { paintInk(); sayInk(); } });
   // The slide in its box at the deck's shape: as wide as the box, unless the box is too short for that (a 4:3
   // deck in a wide window): then as tall as the room it has, centred.
   const fitFrame = (b, f) => {
@@ -588,6 +613,7 @@ export async function startPresenter() {
     const a = e.target.closest("[data-a]")?.dataset.a;
     if (a === "prev") go(at - 1); else if (a === "next") go(at + 1); else if (a === "end") { save(); chan.postMessage({ type: "end" }); window.close(); }
     else if (a === "rehearse") (rh ? stopRh() : startRh());
+    else if (a === "pen") setDrawing(!drawing);
     else if (a === "again") { save(); stopRh(); startRh(); }
     else if (a === "times") { showTimes = !showTimes; e.target.closest("[data-a]").setAttribute("aria-expanded", String(showTimes)); paintRh(); }
   });
@@ -600,6 +626,9 @@ export async function startPresenter() {
       // black or white in the room, from here; the room says what it shows
       const shade = { b: "black", B: "black", ".": "black", w: "white", W: "white", ",": "white" }[e.key];
       if (shade) { e.preventDefault(); chan.postMessage({ type: "blank", v: blanked === shade ? null : shade }); blanked = blanked === shade ? null : shade; paintBlank(); }
+      else if (e.key === "d" || e.key === "D") { e.preventDefault(); setDrawing(!drawing); }
+      else if (e.key === "e" || e.key === "E") { e.preventDefault(); inks.delete(list[at]?.id); inkPen.stop(); paintInk(); sayInk(); }
+      else if (e.key === "Escape" && drawing) { e.preventDefault(); setDrawing(false); }
     }
   });
   let blanked = null;
@@ -618,6 +647,7 @@ export async function startPresenter() {
     if (i >= 0 && i !== at) { at = i; render(); }
     if (m.type === "closed") window.close();
     if (m.type === "blank") { blanked = m.v || null; paintBlank(); }
+    if (m.type === "ink" && typeof m.slide === "string" && Array.isArray(m.lines)) { inks.set(m.slide, m.lines.slice(0, 500)); if (m.slide === list[at]?.id) paintInk(); }
   });
   setInterval(() => {
     const s = Math.floor((Date.now() - t0) / 1000);

@@ -62,7 +62,7 @@ export function chartHtml(spec, box, look = {}) {
   const k = Math.max(1, (look.slideW || 1920) / 720);
   const w = Math.round(Math.max(120, box.w)), h = Math.round(Math.max(80, box.h));
   const d = { labels: spec.labels, series: spec.series, unit: spec.unit || "" };
-  const inner = chartSvg({ type: spec.type, title: spec.title, values: spec.values, quiet: true }, d, { w: Math.round(w / k), h: Math.round(h / k), ink: look.ink || "#152038", muted: look.muted || "#5b6886", line: look.line || "#dbe4f3", font: look.font || "Public Sans, system-ui, sans-serif", colours: seriesColours(spec, look) });
+  const inner = chartSvg({ type: spec.type, title: spec.title, values: spec.values, ...(spec.legend != null ? { legend: spec.legend } : {}), quiet: true }, d, { w: Math.round(w / k), h: Math.round(h / k), ink: look.ink || "#152038", muted: look.muted || "#5b6886", line: look.line || "#dbe4f3", font: look.font || "Public Sans, system-ui, sans-serif", colours: seriesColours(spec, look) });
   const style = `position: absolute; left: ${Math.round(box.x)}px; top: ${Math.round(box.y)}px; width: ${w}px; height: ${h}px`;
   return inner.replace(/^<svg ([^>]*?)width="[^"]*" height="[^"]*"/, (m, a) => `<svg ${a}role="img" aria-label="${esc(alt(spec))}" data-oa-chart="${esc(JSON.stringify(spec))}" style="${style}"`);
 }

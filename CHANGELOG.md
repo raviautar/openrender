@@ -5,6 +5,7 @@
 ### The hosted site
 
 - On the hosted site, search finds a render by the colours it shows ("blue", "plum"), as it does on your computer. A render gets its colours the next time it is saved.
+- A render opened in the minutes the site gets a new version opens by itself. Its page could stay empty until it was reloaded, and so could a dashboard's picture in Your renders.
 
 ### Docs
 
@@ -15,10 +16,19 @@
 - The find box in a doc says "Find in the doc" (it said "Find on every page").
 - An agent's suggestion accepted after its line was changed stays on that line (its words there now, or it says what is there), never a line further on that starts with the same words.
 - A Word file that comes back: when a line was taken out and the one beside it reworded, and you changed one of the two meanwhile, both wait for your look. Your words could end up in the other line.
+- An agent's edit by a heading that is there more than once is refused, with names that tell them apart ("Leiden > Costs"). It changed the first one without a word.
 
 ### Designs
 
 - On an artboard that still shows its picture, the first double-click on its words opens them for typing, as on any other.
+
+### Slides
+
+- Find and Replace in a deck read every slide's words in one request: on the site, where each request waits for the one before, a deck of 120 took seven seconds when the server was busy.
+- A PowerPoint you bring in keeps its own masters, layouts and theme: it goes out on them again, a new slide can be made on any of its layouts by name (Section Header, Comparison), and such a slide gets that layout's background, footer and bullets.
+- A chart's legend can stand at the right, top or left, as in PowerPoint and Excel, and comes in and goes out where it was. Bars across go out in PowerPoint's own order, so they read the same way round there.
+- In the presenter window a pen draws on the room's screen too, and E wipes both. The phone remote says the next slide's title.
+- A chart with a few bars draws them narrower, and a target an agent marks as a line stays a line over the bars. Looking at a slide says when a few bars have no numbers on them, or a target is one more bar.
 
 ## 0.17.0, 25 December 2026
 

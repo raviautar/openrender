@@ -360,6 +360,8 @@ body.presenter-page { margin: 0; height: 100vh; height: 100dvh; background: #0d0
 .pr-frame { position: relative; flex: none; overflow: hidden; border-radius: 8px; background: #fff; }
 .pr-cur .pr-frame { align-self: center; }
 .pr-frame iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; pointer-events: none; }
+.pr-frame .pr-ink { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; }
+.pr-frame .pr-ink.on { pointer-events: auto; cursor: crosshair; touch-action: none; }
 .pr-end { display: grid; place-items: center; height: 100%; min-height: 120px; background: #171a22; color: #9aa1b2; }
 .pr-notes { flex: 1; overflow: auto; padding: 12px 14px; border-radius: 8px; background: #171a22; font-size: 19px; line-height: 1.55; }
 .pr-notes .faint { color: #7d8394; }
