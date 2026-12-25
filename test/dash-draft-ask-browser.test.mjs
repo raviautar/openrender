@@ -16,7 +16,12 @@ test("a Letter is asked for in plain words, waits for the agent, and Discard tak
     const letter = async () => { if (!await J.run(`!!document.querySelector(".dx-formats")`)) await J.click(`document.querySelector("#dx-props")`, "Properties"); await J.click(`document.querySelector('[data-format="letter"]')`, "Letter"); };
     await J.click(`document.querySelector("#dx-props")`, "Properties");
     await J.until(`/your agent writes a draft/.test(document.querySelector(".dx-formats").previousElementSibling.textContent)`, "it says who writes it, before");
-    await letter();
+    // ... and under Turn into, where most people look first
+    const row = (label) => `[...document.querySelectorAll(".menu [role^=menuitem]")].find((b) => (b.querySelector(".label")?.firstChild?.textContent || b.textContent).trim() === ${JSON.stringify(label)})`;
+    await J.click(`document.querySelector("#more-btn")`, "the ··· menu"); await J.click(row("Turn into"), "Turn into");
+    await J.until(`!!${row("Letter")}`, "Letter is there");
+    await J.shot("dash-turn-into");
+    await J.click(row("Letter"), "Letter");
     await J.until(`/Draft: Letter.*waiting for your agent/.test(document.querySelector(".dx-draftbar:not([hidden])")?.textContent)`, "the bar says what it waits for");
     const said = await J.until(`document.querySelector("#chat-panel .chat-msg .bubble")?.textContent`, "the request is in the chat");
     assert.equal(said, "Remix this dashboard as a Letter. Nothing changes until I press Save.");

@@ -114,7 +114,12 @@ test("paused, the recording stands still with the picture; a second take offers 
     assert.match(await J.run(`document.querySelector(".mo-rec").innerText`), /Your voice is there already/);
     await roll(J, 1200);
     await J.until(`/over the one that was there/.test(document.querySelector(".toast")?.textContent)`, "it says so");
-    await J.click(`document.querySelector(".toast button")`, "Keep only this one");
+    assert.equal(await J.run(`Number(document.querySelector(".mo-seek").value)`), 0, "back where it began, to hear it");
+    // once that message is gone, from the voice's own menu
+    await J.run(`document.querySelector(".toast").remove()`);
+    const [vx, vy] = await J.run(`(() => { const r = [...document.querySelectorAll(".mo-time [data-sound]")].at(-1).getBoundingClientRect(); return [r.left + 20, r.top + r.height / 2]; })()`);
+    for (const type of ["mousePressed", "mouseReleased"]) await J.b.send("Input.dispatchMouseEvent", { type, x: vx, y: vy, button: "right", clickCount: 1 }, J.S);
+    await J.click(`[...document.querySelectorAll(".menu [role^=menuitem]")].find((x) => x.textContent.includes("Keep only this voice"))`, "Keep only this voice");
     for (let i = 0; i < 40 && (m = await file(J, id)).sounds.length > 1; i++) await wait(100);
     assert.deepEqual(m.sounds.map((x) => x.name), ["Your voice"]);
 

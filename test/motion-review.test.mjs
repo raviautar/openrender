@@ -90,6 +90,23 @@ test("an export is as loud as the page, and exactly as long as its pictures", as
   assert.equal(b.getChannelData(0).length, 52800);
 });
 
+test("one scene alone has the sounds heard in it: none that starts after it or is over before it", async () => {
+  const played = [];
+  class Offline {
+    constructor(ch, length, sampleRate) { Object.assign(this, { length, sampleRate, destination: "out" }); }
+    async decodeAudioData() { return { duration: 9, numberOfChannels: 2 }; }
+    createBufferSource() { return { connect() {}, start: (at, into) => played.push([at, into]), stop() {} }; }
+    createGain() { return { gain: { setValueCurveAtTime: (c, at, dur) => { if (!(dur > 0)) throw new RangeError(`Duration must be positive: ${dur}`); } }, connect() {} }; }
+    async startRendering() { return { numberOfChannels: 1, getChannelData: () => new Float32Array(this.length) }; }
+  }
+  const scene = (id) => ({ id, length: 4, elements: [] });
+  const m = checkMotion({ fps: 30, scenes: [scene("a"), scene("b"), scene("c")], sounds: [{ id: "first", src: "assets/a.mp3", length: 2 }, { id: "mid", src: "assets/b.mp3", at: 5, length: 1 }, { id: "late", src: "assets/c.mp3", at: 8 }] });
+  const mix = (from, to) => { played.length = 0; return createSound({ bytes: async () => new ArrayBuffer(8), Offline }).mix(m, { from, to }).then(() => played.slice()); };
+  assert.deepEqual(await mix(0, 4), [[0, 0]], "the first scene");
+  assert.deepEqual(await mix(4, 8), [[1, 0]], "the second");
+  assert.deepEqual(await mix(8, 12), [[0, 0]], "the last");
+});
+
 test("Chinese, Japanese and Thai wrap where a line may end, and no line starts with a full stop", () => {
   const text = "这是一个没有空格的很长的标题，所以它需要换行。", m = one([{ id: "t", type: "text", text, w: 900, size: 100 }]), { boxes, words } = drawn(m, 1);
   assert.ok(boxes[0].lines > 1, `${boxes[0].lines} line`);
