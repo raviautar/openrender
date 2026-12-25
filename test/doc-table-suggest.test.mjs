@@ -105,7 +105,7 @@ test("a Word file back with changes in a table: each cell a suggestion by who ma
   const { id } = await j("POST", "/api/artifacts", { type: "doc", title: "Year in Word" });
   await j("PUT", `/api/artifacts/${id}/doc/tabs/t1`, { markdown: MD });
   const out = Buffer.from(await (await fetch(`${S.url}/api/artifacts/${id}/doc/export?format=docx`)).arrayBuffer());
-  const r = await (await fetch(`${S.url}/api/artifacts/${id}/doc/word`, { method: "POST", body: inWord(out) })).json();
+  const r = await (await fetch(`${S.url}/api/artifacts/${id}/doc/word?back=1`, { method: "POST", body: inWord(out) })).json();
   assert.equal(r.suggestions, 2, JSON.stringify(r));
   assert.ok(!(r.notes || []).some((n) => /table/.test(n)), "no table left to change by hand");
   const items = (await j("GET", `/api/artifacts/${id}/doc/suggestions`)).items;
