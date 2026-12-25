@@ -272,7 +272,7 @@ dialog.oa-ask dl dt { font-weight: 600; } dialog.oa-ask dl dd { margin: 0 0 6px;
 dialog.oa-ask .oa-ask-all { margin: 0 0 12px; font-size: 12.5px; }
 dialog.oa-ask .oa-perms { margin: 12px 0 4px; padding: 0; list-style: none; }
 dialog.oa-ask .oa-perms li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
-dialog.oa-ask .oa-perms small { color: var(--muted); }
+dialog.oa-ask .oa-perms small { color: var(--muted); } dialog.oa-ask .oa-perms span { min-width: 0; overflow-wrap: anywhere; } dialog.oa-ask .oa-perms .btn { flex: none; }
 @media (max-width: 640px) { dialog.oa-ask .btn { min-height: 44px; } dialog.oa-ask .actions .btn { flex: 1 1 auto; } }
 
 /* the files a render keeps (files-panel.js): a row is a picture, the words, and two buttons that never wrap away */
