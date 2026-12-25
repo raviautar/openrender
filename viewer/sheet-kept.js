@@ -315,8 +315,9 @@ function plainOf(k, X) {
   return p;
 }
 // What the plans of some arguments ask of their columns: {n: their rows, tall: as the formula has them, made: what each
-// argument gives in a row, list: the only rows where a condition for one value or for numbers above or below one holds
-// (null: any), parts: how many columns are read, same: every one of those rows gives the same}. null: as any formula.
+// argument gives in a row, count: how many rows are left by a condition for one value or for numbers above or below one,
+// rows(): which (null: the first ones), parts: how many columns are read, alike: {n, one} when the rows that count are n and
+// each gives what row `one` gives}. null: as any formula.
 function readPlans(plans, valueOf, X) {
   let n = null, tall = null, parts = 0, best = null;
   const sides = [];
@@ -357,8 +358,8 @@ function readPlans(plans, valueOf, X) {
   if (n === null) return null;
   // (a text or an empty cell is above or below a number too: only in a column of numbers alone)
   const near = sides.length ? between(sides, X, true) : null;
-  if (near && near.n < (best ? best.count : n / 2)) return { n, tall, made, list: near.rows(), count: near.n, parts, same: near.of.length === parts };
-  return { n, tall, made, list: best && best.list, count: best ? best.count : n, parts, same: false, near };
+  const few = near && near.n < (best ? best.count : n / 2);
+  return { n, tall, made, parts, count: few ? near.n : best ? best.count : n, rows: () => (few ? near.rows() : best && best.list), alike: near && near.of.length === parts ? { n: near.n, one: near.p.rows[near.lo] } : null };
 }
 const plansOf = (node, args, plan) => { let p = PLANS.get(node); if (!p) PLANS.set(node, (p = args.map(plan))); return p.length && !p.includes(null) ? p : null; };
 const long = (p) => (p.a ? long(p.a) || long(p.b) : !!p.of), asks = (p) => (p.a ? asks(p.a) && asks(p.b) : !!p.op);
@@ -367,11 +368,11 @@ export function productOf(node, valueOf, X) {
   // (conditions alone, not multiplied, count as nothing; numbers alone are no list)
   const plans = plansOf(node, node.args, (a) => { const p = planOf(a); return p && long(p) && (p.a || p.plus || !p.op) ? p : null; }), q = plans && readPlans(plans, valueOf, X);
   if (!q) return undefined;
-  const { made, list, count } = q, give = (r) => { let p = 1; for (const f of made) p *= f(r); return p; };
+  const { made, count, alike } = q, give = (r) => { let p = 1; for (const f of made) p *= f(r); return p; };
   // how many rows are above a number, for a rank
-  const near = q.same ? { n: count, one: list[0] } : q.near && q.near.of.length === q.parts ? { n: q.near.n, one: q.near.p.rows[q.near.lo] } : null;
-  if (near) { X.step(8); const p = near.n ? give(near.one) : 0; if (Number.isInteger(p) && Math.abs(p * near.n) < 1e15) return p * near.n; }
+  if (alike) { X.step(8); const p = alike.n ? give(alike.one) : 0; if (Number.isInteger(p) && Math.abs(p * alike.n) < 1e15) return p * alike.n; }
   X.step(8 + count * q.parts);
+  const list = q.rows();
   let s = 0;
   for (let i = 0; i < count; i++) s += give(list ? list[i] : i);
   return s;
@@ -383,9 +384,9 @@ function where(node, by, from, num, one, valueOf, X) {
   if (!plans || (num !== null && num !== !!(plans[0].a || plans[0].plus)) || (from && !isRef(from))) return null;
   const q = readPlans(plans, valueOf, X);
   if (!q || (from && from.rows !== q.tall) || q.tall < 2) return null;
-  const [holds] = q.made, rows = [];
+  const [holds] = q.made, list = q.rows(), rows = [];
   let tried = 0;
-  while (tried < q.count) { const i = one < 0 ? q.count - 1 - tried : tried, r = q.list ? q.list[i] : i; tried++; if (holds(r)) { rows.push(r); if (one) break; } }
+  while (tried < q.count) { const i = one < 0 ? q.count - 1 - tried : tried, r = list ? list[i] : i; tried++; if (holds(r)) { rows.push(r); if (one) break; } }
   X.step(8 + tried * q.parts);
   return { rows, q };
 }
