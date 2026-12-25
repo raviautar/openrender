@@ -79,3 +79,16 @@ test("a version's name sent as the base counts as no base: what this connection 
   await assert.rejects(T.call("write_doc", { id, base: r.version, markdown: "Over it." }), /changed since you read it/, "the user's words are still kept");
   await assert.rejects(chat().call("write_doc", { id, base: r.version, markdown: "Over it." }), /there is already something in tab t1/, "and in a chat that hasn't read them");
 });
+
+test("a board's heading, given first in the list, stands above what follows: in a flow, a row and a grid", async () => {
+  const T = chat(), box = (r, k) => r.added.find((x) => x.ref === k);
+  const items = (more) => [{ ref: "t", kind: "text", text: "From order to door", size: 28 }, { ref: "s", kind: "text", text: "A first draft: put right what differs" }, { ref: "a", kind: "shape", text: "Order" }, { ref: "b", kind: "shape", text: "Pack" }, ...more];
+  for (const [layout, more] of [["flow", [{ kind: "connector", from: "a", to: "b" }]], ["row", []], ["grid", []]]) {
+    const r = JSON.parse(await T.call("add_items", { id: await make(T, "whiteboard"), layout, items: items(more) })), [t, s, a, b] = ["t", "s", "a", "b"].map((k) => box(r, k));
+    assert.ok(t.y + t.h <= s.y && s.y + s.h < a.y, `${layout}: the title, the line under it, then the rest (${t.y}, ${s.y}, ${a.y})`);
+    assert.ok(t.x === s.x && t.x === Math.min(a.x, b.x), `${layout}: along one left edge`);
+  }
+  // words alone are laid out as asked; a small text first is one of the row
+  const r = JSON.parse(await T.call("add_items", { id: await make(T, "whiteboard"), layout: "row", items: [{ ref: "a", kind: "text", text: "Yes" }, { ref: "b", kind: "sticky", text: "No" }] }));
+  assert.equal(box(r, "a").y, box(r, "b").y);
+});
