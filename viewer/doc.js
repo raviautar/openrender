@@ -14,6 +14,7 @@ import { spliceRuns } from "./doc-edits.js";
 import { createEditor, withIds } from "./doc-editor.js";
 import { createSync } from "./doc-sync.js";
 import { webPicture, isMedia } from "./doc-pictures.js";
+import { mostFor, fitsHere } from "./import-kinds.js";
 import { initDocBars, DI } from "./doc-bars.js";
 import { initDocSide, wordsAtPress } from "./doc-side.js";
 import { initBeside } from "./doc-beside.js";
@@ -512,6 +513,7 @@ export async function startDoc(A, ctx) {
   async function bringWord(file, where, spot = null) {
     const busy = toast(`Bringing in ${file.name}…`, { ms: 60000 });
     try {
+      await fitsHere(file);
       const res = await fetch(`${base}/word`, { method: "POST", body: file });
       const r = await res.json().catch(() => null);
       if (!res.ok) throw new Error(r?.error || res.statusText);
@@ -543,20 +545,8 @@ export async function startDoc(A, ctx) {
   //   a picture or a video: itself; a Word file: its words; a .csv or .tsv: a table; a .md or .txt: its words.
   const ending = (f) => (/\.([a-z0-9]+)$/i.exec(f.name || "")?.[1] || "").toLowerCase();
   const CSV_ROWS = 500;
-  function csvRows(text, sep) {
-    const rows = [];
-    let row = [], cell = "", q = false;
-    for (let i = 0; i < text.length; i++) {
-      const c = text[i];
-      if (q) { if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') q = false; else cell += c; continue; }
-      if (c === '"' && !cell) q = true;
-      else if (c === sep) { row.push(cell); cell = ""; }
-      else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(cell); rows.push(row); row = []; cell = ""; }
-      else cell += c;
-    }
-    if (cell || row.length) { row.push(cell); rows.push(row); }
-    return rows.filter((r) => r.some((x) => x.trim()));
-  }
+  // A file's words in the letters it was saved in: Excel's plain CSV and old text files are not in UTF-8.
+  const wordsOf = async (f) => (await import("./dash-page.js")).decodeText(await f.arrayBuffer()).replace(/^\uFEFF/, "");
   // Pictures at an address elsewhere in a dropped .md or .txt don't stay, as on a pasted web page: the doc would load them
   // from there each time anybody opens it. {list, away: how many went}.
   function homeOnly(list) {
@@ -585,9 +575,8 @@ export async function startDoc(A, ctx) {
       const k = ending(f);
       if (/^(docx|docm|dotx)$/.test(k)) { await bringWord(f, "here", spot); continue; }
       if (k === "csv" || k === "tsv") {
-        // (A list made with a comma for the decimals, as in much of Europe, separates with ;)
-        const text = (await f.text()).replace(/^\uFEFF/, ""), head = text.split("\n", 1)[0];
-        const all = csvRows(text, k === "tsv" ? "\t" : head.includes(";") && !head.includes(",") ? ";" : ",");
+        const text = await wordsOf(f), { parseDelimited } = await import("./sheet-io.js");      // as a sheet reads one
+        const all = parseDelimited(text, k === "tsv" ? "\t" : null, {}).filter((r) => r.some((x) => x.trim()));
         if (!all.length) { toast(`${f.name} has nothing in it`); continue; }
         const rows = all.slice(0, CSV_ROWS + 1), w = Math.max(...rows.map((r) => r.length));
         const cell = (v) => String(v ?? "").trim().replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\s*\n\s*/g, " ");
@@ -600,7 +589,7 @@ export async function startDoc(A, ctx) {
         continue;
       }
       if (/^(md|markdown|txt|text)$/.test(k)) {
-        const { list, away } = homeOnly(parseDoc((await f.text()).replace(/^\uFEFF/, "")));
+        const { list, away } = homeOnly(parseDoc(await wordsOf(f)));
         if (!list.length) { toast(`${f.name} has no words to bring in`); continue; }
         atSpot(spot);
         E.insertBlocks(list);
@@ -621,7 +610,8 @@ export async function startDoc(A, ctx) {
     input.click();
   }
   async function upload(file) {
-    file = await webPicture(file);
+    file = await webPicture(file, { most: await mostFor(file) });
+    await fitsHere(file);
     const ext = (file.name.match(/\.[A-Za-z0-9]{1,5}$/) || [file.type.startsWith("video/") ? ".mp4" : ".png"])[0].toLowerCase();
     const name = `${Date.now().toString(36)}-${(file.name.replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9_-]+/g, "-").slice(0, 40) || "file")}${ext}`;
     const res = await fetch(`/api/artifacts/${enc(A.id)}/files/assets/${enc(name)}`, { method: "PUT", body: file });

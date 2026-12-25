@@ -31,6 +31,8 @@ import { backLine } from "./deck-back.js";
 import { readFrom } from "./chart-from.js";
 import { chartHtml, specOf, lookOf, openChartEditor, START_ROWS } from "./slide-chart.js";
 import { keepAside } from "./design-files.js";
+import { webPicture } from "./doc-pictures.js";
+import { mostFor, fitsHere } from "./import-kinds.js";
 import { notesChanged, takeNewWords, keepNotes } from "./slide-said.js";
 import { initDeckCompare } from "./deck-versions.js";
 import { notesOp, notesAgain, unseenChange } from "./deck-notes.js";
@@ -1638,10 +1640,12 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     // Replace picture (only that button): the new one in the selected one's place, with its class and its place on
     // the slide. A picture added any other way (a file, a drop, a paste) is a new one, even with a picture selected.
     const was = opts.replace && inside.active && st.file === file && st.info?.tag === "img" && st.src ? { ...(st.info.attrs || {}), style: st.info.style || null } : null;
-    const ext = (/\.([a-z0-9]{1,5})$/i.exec(f.name)?.[1] || (kind === "image" ? "png" : "mp4")).toLowerCase();
-    const name = `${kind}-${randomId(8)}.${ext}`;
     const busy = toast("Adding…", { ms: 30000 });
+    let name;
     try {
+      f = await webPicture(f, { most: await mostFor(f) });
+      await fitsHere(f);
+      name = `${kind}-${randomId(8)}.${(/\.([a-z0-9]{1,5})$/i.exec(f.name)?.[1] || (kind === "image" ? "png" : "mp4")).toLowerCase()}`;
       const res = await fetch(`/api/artifacts/${enc(A.id)}/files/assets/${enc(name)}`, { method: "PUT", body: f, headers: { "content-type": f.type || "application/octet-stream" } });
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || res.statusText);
     } catch (e) { busy.remove(); toast(`Couldn't add it: ${e.message}`, { error: true }); return; }
