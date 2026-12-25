@@ -61,3 +61,17 @@ test("on a slow line one goes at a time, the newest after it; only a page that i
     assert.equal(asked.length, 3, "and nothing after it");
   } finally { t?.stop(); globalThis.fetch = was; }
 });
+
+test("on a line that died one without an answer is given up, and what is picked now is said", async () => {
+  const was = globalThis.fetch, asked = [];
+  let t;
+  globalThis.fetch = (url, o) => { asked.push(JSON.parse(o.body).items); return asked.length > 1 ? Promise.resolve({ ok: true }) : new Promise((_, no) => o.signal?.addEventListener("abort", () => no(o.signal.reason))); };
+  try {
+    let items = ["one"];
+    t = tellSelected({ id: "d1" }, () => items, { doc: { ...target(), visibilityState: "visible", hasFocus: () => true }, win: target(), every: 10, hold: 5, wait: 150 });
+    await wait(60); items = ["two"]; await wait(40);
+    assert.deepEqual(asked, [["one"]]);
+    for (let i = 0; i < 100 && asked.length < 2; i++) await wait(20);
+    assert.deepEqual(asked, [["one"], ["two"]]);
+  } finally { t?.stop(); globalThis.fetch = was; }
+});
