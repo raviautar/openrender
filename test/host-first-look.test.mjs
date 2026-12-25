@@ -38,7 +38,7 @@ test("the page names what comes after the first look, part by part: the ··· m
   const now = new Set([...sheet.matchAll(/rel="modulepreload" href="[^"]*\/([\w-]+\.js)"/g)].map((m) => m[1]));
   assert.deepEqual([...first, ...rest].flat().filter((f) => now.has(f)), [], "nothing the page has from the start");
   assert.deepEqual(parts(doc)[0].map((l) => l[0]), ["artifact-more.js", "patience.js"]);
-  assert.deepEqual([parts(deck)[0].map((l) => l[0]), parts(deck)[1][0][0]], [["artifact-more.js", "patience.js"], "slides-more.js"], "a deck's player and charts are the first of the others");
+  assert.deepEqual([parts(deck)[0].map((l) => l[0]), parts(deck)[1][0][0]], [["artifact-more.js", "patience.js", "frame-in.js"], "slides-more.js"], "a deck's player and charts are the first of the others");
   assert.ok(parts(doc)[1].some((l) => l[0] === "doc-panels.js" && l.includes("versions.js")));
   assert.deepEqual([...sheet.matchAll(/<link rel="stylesheet" data-near data-href="[^"]*\/viewer\/([\w-]+)\.css"/g)].map((m) => m[1]), ["doc", "dash", "agent-live"]);
 });
