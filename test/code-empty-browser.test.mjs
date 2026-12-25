@@ -24,8 +24,22 @@ export default function App() { const [d, setD] = useState([]); useEffect(() => 
 export default function App() { return <Plot data={[{ type: "scatter3d", mode: "markers", x: [1, 2, 3], y: [3, 1, 2], z: [2, 3, 1] }]} layout={{ width: 500, height: 400 }} />; }` },
   { n: "plotly map", ok: true, code: `import Plot from "react-plotly.js";
 export default function App() { return <Plot data={[{ type: "choropleth", locationmode: "country names", locations: ["France", "Spain"], z: [3, 5] }]} layout={{ width: 600, height: 400, geo: { scope: "europe" } }} />; }` },
-  { n: "plotly lacks", ok: false, says: /no “sunburst” chart, so it drew scatter in its place\. It has .*\bbar\b/, code: `import Plot from "react-plotly.js";
-export default function App() { return <Plot data={[{ type: "sunburst", labels: ["All", "Tea", "Coffee"], parents: ["", "All", "All"], values: [0, 4, 6] }]} layout={{ width: 500, height: 400 }} />; }` },
+  { n: "plotly, all of it in one render", ok: true, code: `import Plot from "react-plotly.js";
+const D = [[{ type: "surface", z: [[1, 2, 3], [2, 4, 2], [3, 2, 1]] }], [{ type: "scattergeo", lon: [4, 10], lat: [52, 58] }], [{ type: "indicator", mode: "gauge+number", value: 72 }],
+  [{ type: "scatterpolar", r: [3, 5, 2], theta: ["Taste", "Smell", "Price"], fill: "toself" }], [{ type: "candlestick", x: ["Mon", "Tue"], open: [1, 2], close: [2, 1], high: [3, 3], low: [0, 1] }],
+  [{ type: "sunburst", labels: ["All", "Tea", "Coffee"], parents: ["", "All", "All"], values: [0, 4, 6] }], [{ type: "sankey", node: { label: ["Tea", "Cup"] }, link: { source: [0], target: [1], value: [5] } }],
+  [{ type: "table", header: { values: ["Tea"] }, cells: { values: [["Green", "Black"]] } }], [{ type: "waterfall", x: ["a", "b"], y: [3, -1] }], [{ type: "bar", x: ["a", "b"], y: [3, 1] }]];
+export default function App() { return <div>{D.map((d, i) => <Plot key={i} data={d} layout={{ width: 300, height: 220 }} />)}</div>; }` },
+  { n: "plotly lacks", ok: false, says: /no “scattermapbox” chart, so it drew scatter in its place\. It has .*\bbar\b.*names it in quotes/, code: `import Plot from "react-plotly.js";
+export default function App() { return <Plot data={[{ type: "scattermapbox", lon: [4], lat: [52] }]} layout={{ width: 500, height: 400 }} />; }` },
+  { n: "three and what comes beside it", ok: true, code: `import { useEffect, useRef } from "react"; import * as THREE from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js"; import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js"; import { RenderPass } from "three/addons/postprocessing/RenderPass.js"; import { FontLoader } from "three/addons/loaders/FontLoader.js";
+export default function App() { const b = useRef(null);
+  useEffect(() => { const r = new THREE.WebGLRenderer(), s = new THREE.Scene(), c = new THREE.PerspectiveCamera(50, 1.5, 0.1, 50); r.setSize(300, 200); b.current.append(r.domElement); c.position.set(2, 2, 3);
+    s.add(new THREE.Mesh(new RoundedBoxGeometry(1, 1, 1, 3, 0.1), new THREE.MeshNormalMaterial())); const o = new OrbitControls(c, r.domElement); o.update(); const e = new EffectComposer(r); e.addPass(new RenderPass(s, c)); e.render();
+    if (!(o instanceof THREE.EventDispatcher) || typeof FontLoader !== "function") throw new Error("another three"); }, []);
+  return <div ref={b}><h1>Box</h1></div>; }` },
   { n: "drawn too early", ok: false, says: /is empty: nothing in it has a size, so nothing was drawn in it/, code: `import * as d3 from "d3";
 export default function App() { d3.select("#pie").append("circle").attr("r", 40); return <div><h1>Share</h1><svg id="pie" width="300" height="200" /></div>; }` },
   { n: "returns nothing", ok: false, says: /The component rendered nothing/, code: `export default function App() { const rows = []; if (!rows.length) return null; return <p>rows</p>; }` },

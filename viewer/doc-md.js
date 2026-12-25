@@ -1060,7 +1060,9 @@ const MAX_INTENT = 200;
 // An intent as it is kept: one line, at most 200 characters.
 export const intentText = (s) => Array.from(String(s ?? "").replace(/\s+/g, " ").trim()).slice(0, MAX_INTENT).join("").trimEnd();
 
-export function parseDoc(md) {
+// at: a Map to fill, each block of the page itself -> the line it starts on (0: the first); what is folded in a toggle
+// has none of its own.
+export function parseDoc(md, at = null) {
   const src = String(md ?? "").replace(/\r\n?/g, "\n").split("\n");
   // Tabs at the start of a line count as four spaces for the shape of the page (list levels). Code in a fence keeps
   // its own: Go, a Makefile, or anything indented with tabs comes back the same.
@@ -1080,12 +1082,13 @@ export function parseDoc(md) {
     i = f.end;
   }
   const blocks = [];
-  const at = frontMatter(lines, blocks);
+  const first = frontMatter(lines, blocks);
+  if (at && blocks.length) at.set(blocks[0], 0);
   const defs = new Map();
   for (const l of lines) { const m = l.includes("]:") && LINK_DEF.exec(l); if (m && !defs.has(refLabel(m[1]))) defs.set(refLabel(m[1]), { url: m[2], title: m[3] ?? m[4] ?? m[5] ?? null }); }
   const was = REFS;
   REFS = defs.size ? defs : null;
-  try { return blocks.concat(parseLines(lines, at, lines.length, 0, true)); } finally { REFS = was; }
+  try { return blocks.concat(parseLines(lines, first, lines.length, 0, at || true)); } finally { REFS = was; }
 }
 
 // Settings at the very top of a file (--- title: x ---, or +++ for TOML) are a code block that is written back between
@@ -1213,6 +1216,7 @@ function parseLines(lines, from, to, base, top) {
     above = b; aboveEnd = z;
     if (b.indent == null) b.indent = base;
     if (b.inl && !b.inl.length && b.attrs) b.attrs = {};      // (no words to centre)
+    if (top?.set) top.set(b, a);
     blocks.push(b);
   };
   while (i < to) {
@@ -1902,10 +1906,11 @@ const LONG_WORD = 28, MANY_COLUMNS = 8;
 const longIn = (runs) => (runs || []).some((r) => !r.atom && new RegExp(`\\S{${LONG_WORD}}`).test(r.text || ""));
 
 // math: (tex, {display}) => MathML, for equations (viewer/doc-math.js); without it an equation is its LaTeX as code.
-export function docHtml(blocks, { assetUrl = (s) => s, art = {}, page = false, math = null, pages = null } = {}) {
+// lines: what parseDoc filled (block -> its line): each block's element says it, data-l="12" (the first is 1).
+export function docHtml(blocks, { assetUrl = (s) => s, art = {}, page = false, math = null, pages = null, lines = null } = {}) {
   blocks = blocks.filter((b) => b.type !== "pending");
   const fnNum = noteNumbers(blocks);
-  return htmlRange(blocks, 0, blocks.length, 0, { opt: { footnotes: fnNum, assetUrl, refs: page ? new Set() : null, math }, hs: headings(blocks), assetUrl, fnNum, art, math, pages });
+  return htmlRange(blocks, 0, blocks.length, 0, { opt: { footnotes: fnNum, assetUrl, refs: page ? new Set() : null, math }, hs: headings(blocks), assetUrl, fnNum, art, math, pages, lines });
 }
 
 function htmlRange(blocks, from, to, base, ctx) {
@@ -1917,6 +1922,7 @@ function htmlRange(blocks, from, to, base, ctx) {
   const closeItem = (lvl) => { if (item[lvl]) out[out.length - 1] += "</li>"; item[lvl] = false; };
   const closeList = () => { closeItem(lists.length); out.push(`</${lists.pop().split(".")[0]}>`); };
   const closeLists = () => { while (lists.length) closeList(); };
+  const line = (b) => { const n = ctx.lines?.get(b); if (n != null) out[out.length - 1] = out[out.length - 1].replace(/^<[a-z]\w*/, (t) => `${t} data-l="${n + 1}"`); };
   const style = (b, ind) => {
     const st = [];
     if (b.attrs?.align) st.push(`text-align:${b.attrs.align}`);
@@ -1946,10 +1952,11 @@ function htmlRange(blocks, from, to, base, ctx) {
       const box = b.type === "check" ? `<input type="checkbox" aria-label="To-do" disabled${b.checked ? " checked" : ""}> ` : "", words = inlineHtml(b.inl, opt);
       // (What is done is struck through in a box of its own: the list under it isn't.)
       out.push(`<li${b.checked ? ' class="done"' : ""}${dirOf(b.inl)}${style(b, ind)}>${box}${b.checked ? `<span>${words}</span>` : words}`);
+      line(b);
       item[lvl] = true;
       continue;
     }
-    if (b.type === "p" && !b.loose && ind > 0 && counts.length >= ind) { closeLists(); counts.length = ind; out.push(`<p${dirOf(b.inl)}${style(b, ind)}>${inlineHtml(b.inl, opt) || "<br>"}</p>`); continue; }
+    if (b.type === "p" && !b.loose && ind > 0 && counts.length >= ind) { closeLists(); counts.length = ind; out.push(`<p${dirOf(b.inl)}${style(b, ind)}>${inlineHtml(b.inl, opt) || "<br>"}</p>`); line(b); continue; }
     closeLists(); counts.length = 0;
     switch (b.type) {
       case "h1": case "h2": case "h3": case "h4": case "h5": case "h6": {
@@ -1998,6 +2005,7 @@ function htmlRange(blocks, from, to, base, ctx) {
         break;
       }
     }
+    line(b);
   }
   closeLists();
   return out.join("\n");

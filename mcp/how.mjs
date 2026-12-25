@@ -31,6 +31,22 @@ await storage.update(key, (now) => next, shared?) builds on what is saved now (n
 storage.list(prefix?, shared?), storage.delete(key, shared?), storage.onChange(fn) for someone else's change
 await claude.complete(prompt) asks Claude; use_design_system {id, system} puts the user's style first. The code skill has the rest.
 Use it before you call it done: look_at with steps, on a copy of its data.`,
+  part: `A 3D part is one JavaScript file: it imports from "replicad" and nothing else, in millimetres with z up, and exports params and a function that returns a solid:
+import { drawRoundedRectangle, drawCircle } from "replicad";
+export const params = { width: { value: 60, min: 30, max: 120, about: "Outside" }, wall: { value: 2, min: 1, max: 5, step: 0.5 }, feet: true };
+export default function tray({ width, wall, feet }) {
+  let t = drawRoundedRectangle(width, 40, 6).sketchOnPlane("XY").extrude(20).shell(wall, (f) => f.inPlane("XY", 20));
+  if (feet) for (const x of [-width / 3, width / 3]) t = t.fuse(drawCircle(4).translate(x, 0).sketchOnPlane("XY", -2).extrude(2.5));
+  return t;
+}
+params: what the person changes beside the part, each a plain value or {value, min, max, step, options, label, unit, about}; with min and max it has a slider. Every size they may want goes in, written as a number; what follows from others is worked out in the function
+Outlines: drawRectangle(w, h), drawRoundedRectangle(w, h, r), drawCircle(r), drawPolysides(r, sides), drawText(text, {fontSize}), all round [0, 0]; draw([x, y]).hLine(d).vLine(d).lineTo([x, y]).sagittaArcTo([x, y], bulge).customCorner(r).close(). They take .cut .fuse .intersect .translate(x, y) .rotate(degrees) .fillet(r) .offset(d)
+Solids: outline.sketchOnPlane("XY" | "XZ" | "YZ", offset).extrude(h), towards +z, -y or +x; .revolve() of an outline on "XZ" with x of 0 or more; sketch.loftWith(sketch); makeCylinder(r, h, [x, y, z], [0, 0, 1]), makeSphere(r), makeBox(corner, corner). They take .cut .fuse .intersect .translate(x, y, z) .rotate(degrees, [x, y, z], axis) .mirror("XY")
+.fillet(r, (e) => e.inDirection("Z")) or .chamfer: edges by inDirection, inPlane("XY", z), ofLength, ofCurveType("CIRCLE"), containsPoint([x, y, z]), either([...]), not(...). .shell(wall, (f) => f.inPlane("XY", top)) hollows it, that face open
+translate, rotate, mirror and scale use the shape up: shape.clone().translate(...) when it is needed again
+So that it closes: joined solids overlap a little, a cutter goes 1 mm past the face it cuts, corners are rounded in the outline, and a fillet comes last, with room at both ends of its edge
+Several pieces: return [{shape, name: "Lid", color: "#c2410c"}, ...], set apart as they are printed; clearance between pieces that fit: 0.2 to 0.4 mm
+get_code run says its size, its volume and a gap in its surface; look_at shows it from above, the front, the side and at an angle with its sizes: hold them against what was asked. export_artifact format stl or 3mf (printing), step (CAD). The person turns it, changes params and takes the files out themselves.`,
   "design-system": `How a design system's files are written (write_design_system, {path: text | {"base64": "..."} | null to remove it}), all at once:
 tokens.json: {"color": {"themes": [{"id": "light", "name": "Light"}, {"id": "dark", "name": "Dark"}], "tokens": [{"name": "ink", "value": {"light": "#14202E", "dark": "#EEF2F7"}, "usage": "Body copy on surface"}, {"name": "focus", "value": "{ink}"}]}, "type": {"families": {"sans": "\\"Work Sans\\", system-ui, sans-serif"}, "groups": [{"name": "Text", "family": "sans", "styles": [{"name": "body", "fontSize": 16, "lineHeight": 1.5, "fontWeight": 400}]}]}, "spacing": {"tokens": [{"name": "space-1", "value": 4}]}}; radius, shadow (a value per theme, as a colour) and any other family are like spacing. A name is var(--name), a type style is the class .name; colours are hex or rgb() and the like, another colour as {name}; the answer lists every value it refused, with why: fix those
 README.md: the brand book, its rules naming tokens; other *.md files are sections

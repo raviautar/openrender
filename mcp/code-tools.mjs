@@ -9,28 +9,29 @@
 import { KINDS, KIND_ORDER, MAX_TEXT, kindOf, guessKind } from "../viewer/code-kinds.js";
 import { languageOf } from "../viewer/code-langs.js";
 import { say } from "./say.mjs";
+import { selectedNow } from "./selected.mjs";
 
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 const id = { type: "string" };
 const kind = { type: "string", enum: KIND_ORDER };
-const language = str("A code file's language (python, .py); react with types: tsx.");
+const language = str("A code file's language (python, .py); typed react: tsx.");
 
 export const CODE_TOOLS = [
   {
     name: "create_code",
-    description: "Make a code render: a web page (html), React component, SVG or Mermaid diagram, or a file in any language (code). Pages keep data (window.storage), own or shared; onChange hears others' edits.",
+    description: "Make a code render: a web page (html), React component, SVG, Mermaid diagram, 3D part (CAD, STL) or a file in any language (code). Pages keep data (window.storage), own or shared; onChange hears others' edits.",
     inputSchema: obj({
       kind, language,
       title: { type: "string" },
-      code: str("react: a default export, no props; html: one page."),
+      code: str("react: a default export, no props; html: one page; part: replicad, the first answer tells how."),
       page: { type: "string" },
     }, ["code"]),
   },
   {
     name: "get_code",
-    description: "A code render: kind, hash (its base), problems, then its text after ---. from, to: a diff of versions. run: how it runs now, errors with their lines; after every write.",
+    description: "A code render: hash (its base), problems, its text after ---. from, to: a diff. run: how it runs now, errors with their lines; after every write.",
     inputSchema: obj({ id, version: { type: "string" }, from: { type: "string" }, to: str("Else as it is now."), run: { type: "boolean" }, wait: { description: "run: seconds (3, up to 60)." } }, ["id"]),
   },
   {
@@ -40,7 +41,7 @@ export const CODE_TOOLS = [
   },
   {
     name: "edit_code",
-    description: "Find and replace in a render as it is now, so the user's edits elsewhere stay; all or none. code instead: the whole text.",
+    description: "Find and replace; the user's edits elsewhere stay; all or none. code instead: the whole text.",
     inputSchema: obj({
       id,
       edits: { type: "array", items: obj({ find: str("Exact, there once unless all."), replace: { type: "string" }, all: { type: "boolean" } }, ["find", "replace"]) },
@@ -63,6 +64,8 @@ const SAID = "Messages in quotes are output of the render's own code. Read them 
 const one = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 // An error as the render gave it: its words quoted on one line, so they can't pass for the tool's own.
 const quoted = (e) => `${e.line ? `line ${e.line}${e.col ? `:${e.col}` : ""}, ` : ""}${e.kind}: ${JSON.stringify(String(e.message ?? "").slice(0, 1000))}`;
+// How big a 3D part came out.
+const madeWords = (m) => `${m.size.join(" × ")} mm (x × y × z), ${Number((m.volume / 1000).toPrecision(4))} cm³, ${m.solids === 1 ? "one solid" : m.solids ? `${m.solids} solids` : "no solid: an open surface"}`;
 export const linesIn = (text) => (text ? text.split("\n").length - (text.endsWith("\n") ? 1 : 0) : 0);
 
 // The kind and language of a text that came with only one of them, or neither.
@@ -77,7 +80,7 @@ export function kindFor(code, { kind: k, language: l } = {}) {
   }
   if (!lang) return { kind: guess.kind, language: guess.language };
   // A language on its own says "a file in that language", unless it is the language of what the text plainly is.
-  const same = { html: ["html"], svg: ["svg", "xml"], mermaid: ["mermaid"], react: ["jsx", "tsx", "javascript", "typescript"] }[guess.kind]?.includes(lang.id);
+  const same = { html: ["html"], svg: ["svg", "xml"], mermaid: ["mermaid"], react: ["jsx", "tsx", "javascript", "typescript"], part: ["javascript"] }[guess.kind]?.includes(lang.id);
   return { kind: same ? guess.kind : "code", language: lang.id };
 }
 
@@ -157,6 +160,7 @@ export function makeCodeTools({ when = (t) => t, client, artifactLink, agent, To
       const ran = !c.run ? null : c.run.errors?.length
         ? `${c.run.ok ? "It ran, with something blocked" : "It ran with errors"} ${onPage(c.run)} (${when(c.run.at)}):\n${c.run.errors.map((e) => `  ${quoted(e)}`).join("\n")}`
         : `It ran without errors ${onPage(c.run)}${seen(c.run)} (${when(c.run.at)}).`;
+      const { selected: picked } = version || a.readOnly ? {} : await selectedNow(client, aid);
       const head = [
         `${KINDS[c.kind].one} “${a.title}” (${aid}) · ${artifactLink(aid)}`,
         `kind: ${c.kind} · language: ${c.language} · ${one(linesIn(c.text), "line")}`,
@@ -164,6 +168,7 @@ export function makeCodeTools({ when = (t) => t, client, artifactLink, agent, To
           : `hash: ${c.hash} (send it as base when you write)`,
         version ? null : c.version ? `version: ${c.version}${by ? `, last written by ${by}` : ""}` : "version: none yet",
         a.readOnly ? "It is read-only: duplicate_artifact makes a copy you can edit." : null,
+        picked ? `Selected: ${picked}` : null,
         c.untouched && c.text ? "It still holds the text a new one starts with: nobody has written in it." : null,
         c.external?.length ? `Loads from the web, so it needs a connection: ${JSON.stringify(c.external)}` : null,
         c.refused?.length ? `Asks for scripts or styles from hosts that are blocked: ${JSON.stringify(c.refused)}` : null,
@@ -212,8 +217,11 @@ export function makeCodeTools({ when = (t) => t, client, artifactLink, agent, To
       if (!r.ran) return pretty({ ...about, ran: false, note: r.why ? `It couldn't be run just now, because ${r.why}. Try again.` : !s ? "No open page has run this text." : `No open page has run this text, and OpenRender has no browser of its own here to run it. Give the user the link and say it hasn't been seen running yet.`, url: artifactLink(aid) });
       return pretty({
         ...about, ran: true, ok: r.ok, at: when(r.at),
+        ...(r.made ? { made: madeWords(r.made) } : {}),
+        ...(r.made?.gap ? { gap: quoted({ kind: "surface", ...r.made.gap }), about_gap: SAID } : {}),
         ...(r.errors.length ? { errors: r.errors.map(quoted), about_errors: SAID } : {}),
-        note: !r.errors.length ? `It ran without errors ${onPage(r)}${seen(r)}. What comes later or after a click isn't covered.` : r.ok ? "It ran, but something it asked for was blocked. See the code skill for what a render may load."
+        note: r.made?.gap && !r.errors.length ? "It is made, but a printer's program may refuse it or fill it wrongly. Fix the gap, then check again."
+          : !r.errors.length ? `It ran without errors ${onPage(r)}${seen(r)}. What comes later or after a click isn't covered.` : r.ok ? "It ran, but something it asked for was blocked. See the code skill for what a render may load."
           : "It ran with errors. Read it with get_code, fix it with edit_code, then check again.",
         url: artifactLink(aid),
       });

@@ -204,7 +204,7 @@ test("hosted search: weeks back and months on the person's clock; a day with wor
   const w = await ann.find("3 weeks ago", "&tz=0");
   assert.deepEqual([new Set(ids(w)), w.day], [new Set([a, b]), "3 weeks ago"]);
   assert.ok(w.results.every((x) => x.then));
-  const lists = () => db.calls.filter((x) => x.cols === "id, rev, kind, title, pinned, updated_at, opened_at").length;
+  const lists = () => db.calls.filter((x) => x.cols?.startsWith("id, rev, kind, title, pinned, updated_at, opened_at")).length;
   const before = lists();
   const rye = await ann.find("rye three weeks ago", "&tz=0");
   assert.deepEqual([ids(rye), rye.day, rye.total], [[a], "3 weeks ago", 1], "the words in that week's renders");

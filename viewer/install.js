@@ -1,7 +1,8 @@
 // A render as an app of its own: a window with its name and the icon of its kind, opening on it (lib/app-manifest.mjs).
 // Install as an app, under Details in the ··· menu, asks the browser where it lets a page ask (Chrome, Edge), and says
-// where the browser's own command is elsewhere. The app is the same page: no notifications, nothing on the computer, nothing
-// running while it is closed. An open page whose server stops answering says so until it is back.
+// where the browser's own command is elsewhere. The app is the same page: nothing on the computer, nothing
+// running while it is closed, and no notices unless they are turned on in it (notices.js). An open page whose server stops
+// answering says so until it is back.
 
 import { esc, toast } from "./ui.js";
 

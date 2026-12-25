@@ -64,7 +64,7 @@ test("no file loads another at run time or points at a source map", () => {
 
 test("only permissive licences, each with its text", () => {
   const ok = /^(MIT|ISC|BSD-2-Clause|BSD-3-Clause|Apache-2\.0|0BSD|CC0-1\.0|Unlicense|BlueOak-1\.0\.0|Zlib)( AND (MIT|ISC|Zlib))?( \(.*\))?$/;
-  for (const page of [read("LICENCES.md"), fs.readFileSync(path.join(root, "lib/vendor/LICENCES.md"), "utf8")]) {
+  for (const page of [read("LICENCES.md"), read("LICENCES-MORE.md"), fs.readFileSync(path.join(root, "lib/vendor/LICENCES.md"), "utf8")]) {
     const rows = [...page.matchAll(/^\| ([^|]+) \| ([^|]*) \| ([^|]+) \| [^|]+ \|$/gm)].slice(1);
     assert.ok(rows.length >= 4);
     for (const [, name, version, licence] of rows) {
@@ -72,6 +72,18 @@ test("only permissive licences, each with its text", () => {
       assert.ok(page.split("\n").some((l) => l.startsWith("## ") && l.includes(`${name}${version.trim() ? " " + version.trim() : ""}`)), `${name} has its text`);
     }
   }
+});
+
+test("three's add-ons are modules beside the one three, under each name people import them by", () => {
+  const w = frame("three.js", "three-addons.js"), T = w.__orRequire("three"), at = (n) => w.__orRequire(n);
+  const names = Object.keys(manifest.libs).filter((n) => n.startsWith("three/"));
+  assert.ok(names.length > 50);
+  for (const n of names) assert.ok(Object.values(at(n)).some((v) => v && /function|object/.test(typeof v)), n);
+  const O = at("three/examples/jsm/controls/OrbitControls.js");
+  for (const n of ["three/examples/jsm/controls/OrbitControls", "three/addons/controls/OrbitControls.js", "three/addons/controls/OrbitControls"]) assert.equal(at(n), O, n);
+  assert.ok(O.OrbitControls.prototype instanceof T.EventDispatcher && at("three/addons/geometries/RoundedBoxGeometry.js").RoundedBoxGeometry.prototype instanceof T.BoxGeometry);
+  assert.equal(at("three/addons/controls/MapControls.js").MapControls, O.MapControls);
+  assert.equal(at("three/addons/geometries/TextGeometry.js").TextGeometry, T.TextGeometry);
 });
 
 test("a render's imports get what they ask for", () => {
@@ -103,6 +115,15 @@ test("Tailwind makes the rules of the classes it is given, offline", () => {
   for (const want of ["padding: 1rem", "rgb(59 130 246 / 0.5)", "@media (min-width: 768px)", ".hover\\:underline:hover", "width: 123px", ".dark\\:bg-black:is(.dark *)", "@keyframes pulse", "--tw-enter-opacity", "hsl(var(--primary))", "--background: 0 0% 100%", "--background: 0 0% 3.9%", "box-sizing: border-box"]) assert.ok(css.includes(want), want);
   assert.ok(!css.includes("not-a-class"));
   assert.ok(!w.__orTailwind.compile("p-4", { preflight: false }).includes("box-sizing: border-box"));
+});
+
+test("Tailwind keeps every class of a page that mixes selectors in brackets, as shadcn's table and button do", () => {
+  const T = frame("tailwind.js").__orTailwind, both = ["[&_svg]:size-4", "[&_tr]:border-b", "[&:has([role=checkbox])]:pr-0", "[&>[role=checkbox]]:translate-y-[2px]"];
+  const css = T.compile(["p-4", "hover:underline", ...both].join(" "));
+  for (const want of ["padding: 1rem", "text-decoration-line: underline", "width: 1rem", "border-bottom-width: 1px", "padding-right: 0px"]) assert.ok(css.includes(want), want);
+  // every class name in the shadcn components, on one page
+  const all = [...new Set([...read("shadcn.js").matchAll(/"([^"\\\n]*)"/g)].flatMap((m) => m[1].split(" ")).filter((c) => /^[\w[&!-][^\s"]*$/.test(c)))], out = T.compile(["p-4", ...all].join(" "));
+  assert.ok(all.length > 300 && out.includes("padding: 1rem") && out.length > 25000, `${all.length} classes, ${out.length} characters of CSS`);
 });
 
 test("Sucrase turns JSX and TypeScript into CommonJS", () => {

@@ -51,7 +51,7 @@ Made by scripts/code-vendor/build.mjs. Every package in the files of this folder
 | @lezer/yaml | 1.1.0 | MIT | editor.js |
 | @marijn/find-cluster-break | 1.0.4 | MIT | editor.js |
 | @mermaid-js/parser | 1.2.1 | MIT | mermaid.js |
-| @plotly/d3 | 3.8.2 | BSD-3-Clause | plotly-geo.js, plotly-gl3d.js, plotly.js |
+| @plotly/d3 | 3.8.2 | BSD-3-Clause | plotly.js |
 | @radix-ui/react-accordion | 1.3.6 | MIT | shadcn.js |
 | @radix-ui/react-alert-dialog | 1.2.6 | MIT | shadcn.js |
 | @radix-ui/react-avatar | 1.3.5 | MIT | shadcn.js |
@@ -109,7 +109,7 @@ Made by scripts/code-vendor/build.mjs. Every package in the files of this folder
 | @tensorflow/tfjs-layers | 4.22.0 | Apache-2.0 AND MIT | tfjs.js |
 | @upsetjs/venn.js | 2.0.0 | MIT | mermaid.js |
 | @xmldom/xmldom | 0.8.15 | MIT | mammoth.js |
-| base64-arraybuffer | 1.0.2 | MIT | plotly-geo.js, plotly-gl3d.js, plotly.js |
+| base64-arraybuffer | 1.0.2 | MIT | plotly.js |
 | base64-js | 1.5.1 | MIT | mammoth.js |
 | camelcase-css | 2.0.1 | MIT | tailwind.js |
 | chart.js | 4.6.3 | MIT | chart.js |
@@ -121,7 +121,7 @@ Made by scripts/code-vendor/build.mjs. Every package in the files of this folder
 | cose-base | 1.0.3 | MIT | mermaid.js |
 | cose-base | 2.2.0 | MIT | mermaid.js |
 | crelt | 1.0.7 | MIT | editor.js |
-| css-loader, style-loader and webpack's runtime |  | MIT (inside plotly.js) | plotly-geo.js, plotly-gl3d.js, plotly.js |
+| css-loader, style-loader and webpack's runtime |  | MIT (inside plotly.js) | plotly.js |
 | cytoscape | 3.35.1 | MIT | mermaid.js |
 | cytoscape-cose-bilkent | 4.1.0 | MIT | mermaid.js |
 | cytoscape-fcose | 2.2.0 | MIT | mermaid.js |
@@ -140,7 +140,7 @@ Made by scripts/code-vendor/build.mjs. Every package in the files of this folder
 | d3-ease | 3.0.2 | BSD-3-Clause | d3.js, mermaid.js |
 | d3-fetch | 3.0.2 | ISC | d3.js, mermaid.js |
 | d3-force | 3.0.1 | ISC | d3.js, mermaid.js |
-| d3-format | 1.4.5 | BSD-3-Clause | plotly-geo.js, plotly-gl3d.js, plotly.js |
+| d3-format | 1.4.5 | BSD-3-Clause | plotly.js |
 | d3-format | 3.1.3 | ISC | d3.js, mermaid.js, recharts.js |
 | d3-geo | 3.1.2 | ISC | d3.js, mermaid.js |
 | d3-hierarchy | 3.1.3 | ISC | d3.js, mermaid.js |
@@ -156,9 +156,9 @@ Made by scripts/code-vendor/build.mjs. Every package in the files of this folder
 | d3-selection | 3.0.1 | ISC | d3.js, mermaid.js |
 | d3-shape | 1.3.7 | BSD-3-Clause | mermaid.js |
 | d3-shape | 3.2.1 | ISC | d3.js, mermaid.js, recharts.js |
-| d3-time | 1.1.0 | BSD-3-Clause | plotly-geo.js, plotly-gl3d.js, plotly.js |
+| d3-time | 1.1.0 | BSD-3-Clause | plotly.js |
 | d3-time | 3.1.1 | ISC | d3.js, mermaid.js, recharts.js |
-| d3-time-format | 2.3.0 | BSD-3-Clause | plotly-geo.js, plotly-gl3d.js, plotly.js |
+| d3-time-format | 2.3.0 | BSD-3-Clause | plotly.js |
 | d3-time-format | 4.1.1 | ISC | d3.js, mermaid.js, recharts.js |
 | d3-timer | 3.0.2 | ISC | d3.js, mermaid.js |
 | d3-transition | 3.0.2 | ISC | d3.js, mermaid.js |
@@ -174,19 +174,19 @@ Made by scripts/code-vendor/build.mjs. Every package in the files of this folder
 | es-toolkit | 1.54.0 | MIT | mermaid.js |
 | escape-latex | 1.2.0 | MIT | mathjs.js |
 | eventemitter3 | 4.0.7 | MIT | recharts.js |
-| events | 3.3.0 | MIT | plotly-geo.js, plotly-gl3d.js, plotly.js |
+| events | 3.3.0 | MIT | plotly.js |
 | fast-equals | 5.4.8 | MIT | recharts.js |
-| fast-isnumeric | 1.1.4 | MIT | plotly-geo.js, plotly-gl3d.js, plotly.js |
+| fast-isnumeric | 1.1.4 | MIT | plotly.js |
 | fastdom | 1.0.12 | MIT | mermaid.js |
 | fraction.js | 5.3.4 | MIT | mathjs.js |
 | get-nonce | 1.0.1 | MIT | shadcn.js |
-| gl-mat4 | 1.2.0 | Zlib | plotly-geo.js, plotly-gl3d.js, plotly.js |
-| has-hover | 1.0.1 | MIT | plotly-geo.js, plotly-gl3d.js, plotly.js |
-| has-passive-events | 1.0.0 | MIT | plotly-geo.js, plotly-gl3d.js, plotly.js |
+| gl-mat4 | 1.2.0 | Zlib | plotly.js |
+| has-hover | 1.0.1 | MIT | plotly.js |
+| has-passive-events | 1.0.0 | MIT | plotly.js |
 | immediate | 3.0.6 | MIT | mammoth.js |
-| is-browser | 2.1.0 | MIT | plotly-geo.js, plotly-gl3d.js, plotly.js |
-| is-mobile | 4.0.0 | MIT | plotly-geo.js, plotly-gl3d.js, plotly.js |
-| is-string-blank | 1.0.1 | MIT | plotly-geo.js, plotly-gl3d.js, plotly.js |
+| is-browser | 2.1.0 | MIT | plotly.js |
+| is-mobile | 4.0.0 | MIT | plotly.js |
+| is-string-blank | 1.0.1 | MIT | plotly.js |
 | javascript-natural-sort | 0.7.1 | MIT | mathjs.js |
 | jszip | 3.10.2 | MIT (offered as (MIT OR GPL-3.0-or-later); used under MIT) | mammoth.js |
 | katex | 0.16.47 | MIT | mermaid.js |
@@ -201,30 +201,28 @@ Made by scripts/code-vendor/build.mjs. Every package in the files of this folder
 | lop | 0.4.2 | BSD-2-Clause | mammoth.js |
 | lucide-react | 0.383.0 | ISC | lucide-react.js, shadcn.js |
 | mammoth | 1.13.1 | BSD-2-Clause | mammoth.js |
-| maplibre-gl | 4.7.1 | BSD-3-Clause (its stylesheet, inside plotly.js) | plotly-geo.js, plotly-gl3d.js, plotly.js |
+| maplibre-gl | 4.7.1 | BSD-3-Clause (its stylesheet, inside plotly.js) | plotly.js |
 | marked | 16.4.2 | MIT | mermaid.js |
 | mathjs | 14.9.1 | Apache-2.0 (changed: its LGPL sparse solver is left out, see src/mathjs-permissive.js) | mathjs.js |
 | mermaid | 11.17.2 | MIT | mermaid.js |
-| mouse-event-offset | 3.0.2 | MIT | plotly-geo.js, plotly-gl3d.js, plotly.js |
+| mouse-event-offset | 3.0.2 | MIT | plotly.js |
 | nanoid | 3.3.20 | MIT | tailwind.js |
-| native-promise-only | 0.8.1 | MIT | plotly-geo.js, plotly-gl3d.js, plotly.js |
-| object-assign | 4.1.1 | MIT | plotly-geo.js, plotly-gl3d.js, plotly.js |
+| native-promise-only | 0.8.1 | MIT | plotly.js |
+| object-assign | 4.1.1 | MIT | plotly.js |
 | option | 0.2.4 | BSD-2-Clause | mammoth.js |
 | pako | 1.0.11 | MIT AND Zlib | mammoth.js |
 | papaparse | 5.7.2 | MIT | papaparse.js |
-| parse-svg-path | 0.1.2 | MIT | plotly-geo.js, plotly-gl3d.js, plotly.js |
+| parse-svg-path | 0.1.2 | MIT | plotly.js |
 | path-browserify | 1.0.1 | MIT | mermaid.js |
 | picocolors | 1.1.1 | ISC | tailwind.js |
 | plotly.js-cartesian-dist-min | 2.35.3 | MIT | plotly.js |
-| plotly.js-geo-dist-min | 2.35.3 | MIT | plotly-geo.js |
-| plotly.js-gl3d-dist-min | 2.35.3 | MIT | plotly-gl3d.js |
-| point-in-polygon | 1.1.0 | MIT | plotly-geo.js, plotly-gl3d.js, plotly.js |
-| polybooljs | 1.2.2 | MIT | plotly-geo.js, plotly-gl3d.js, plotly.js |
+| point-in-polygon | 1.1.0 | MIT | plotly.js |
+| polybooljs | 1.2.2 | MIT | plotly.js |
 | postcss | 8.5.35 | MIT | tailwind.js |
 | postcss-js | 4.1.0 | MIT | tailwind.js |
 | postcss-nested | 6.2.0 | MIT | tailwind.js |
 | postcss-selector-parser | 6.1.6 | MIT | tailwind.js |
-| probe-image-size | 7.5.0 | MIT | plotly-geo.js, plotly-gl3d.js, plotly.js |
+| probe-image-size | 7.5.0 | MIT | plotly.js |
 | prop-types | 15.8.1 | MIT | react-plotly.js, recharts.js |
 | react | 18.3.1 | MIT | react.js |
 | react-dom | 18.3.1 | MIT | react.js |
@@ -237,7 +235,6 @@ Made by scripts/code-vendor/build.mjs. Every package in the files of this folder
 | recharts | 2.15.4 | MIT | recharts.js |
 | recharts-scale | 0.4.5 | MIT | recharts.js |
 | roughjs | 4.6.6 | MIT | mermaid.js |
-| sane-topojson | 4.0.0 | MIT (its *_110m map outlines, from Natural Earth (public domain)) | plotly-geo.js |
 | scheduler | 0.23.2 | MIT | react.js |
 | seedrandom | 3.0.5 | MIT | mathjs.js, tfjs.js |
 | setimmediate | 1.0.5 | MIT | mammoth.js |
@@ -250,7 +247,7 @@ Made by scripts/code-vendor/build.mjs. Every package in the files of this folder
 | three | 0.128.0 | MIT | three.js |
 | tiny-emitter | 2.1.0 | MIT | mathjs.js |
 | tiny-invariant | 1.3.3 | MIT | recharts.js |
-| tinycolor2 | 1.6.0 | MIT | plotly-geo.js, plotly-gl3d.js, plotly.js |
+| tinycolor2 | 1.6.0 | MIT | plotly.js |
 | tone | 14.9.17 | MIT | tone.js |
 | ts-dedent | 2.3.0 | MIT | mermaid.js |
 | tslib | 2.9.1 | 0BSD | shadcn.js |
@@ -267,11 +264,11 @@ Made by scripts/code-vendor/build.mjs. Every package in the files of this folder
 | vscode-languageserver-types | 3.17.5 | MIT | mermaid.js |
 | vscode-uri | 3.1.0 | MIT | mermaid.js |
 | w3c-keyname | 2.2.8 | MIT | editor.js |
-| world-calendars | 1.0.4 | MIT | plotly-geo.js, plotly-gl3d.js, plotly.js |
+| world-calendars | 1.0.4 | MIT | plotly.js |
 | xlsx | 0.20.3 | Apache-2.0 | xlsx.js |
 | xmlbuilder | 10.1.1 | MIT | mammoth.js |
 
-## MIT: @babel/runtime 7.29.20, @braintree/sanitize-url 7.1.2, @codemirror/autocomplete 6.20.4, @codemirror/commands 6.11.2, @codemirror/lang-css 6.3.1, @codemirror/lang-html 6.4.12, @codemirror/lang-javascript 6.2.5, @codemirror/lang-json 6.0.2, @codemirror/lang-less 6.0.2, @codemirror/lang-markdown 6.5.3, @codemirror/lang-php 6.0.2, @codemirror/lang-python 6.2.1, @codemirror/lang-sass 6.0.2, @codemirror/lang-sql 6.10.0, @codemirror/lang-xml 6.1.0, @codemirror/lang-yaml 6.1.4, @codemirror/language 6.13.1, @codemirror/legacy-modes 6.5.5, @codemirror/merge 6.13.0, @codemirror/search 6.7.3, @codemirror/state 6.7.6, @codemirror/streamparser 6.0.0, @codemirror/view 6.44.3, @floating-ui/core 1.8.1, @floating-ui/dom 1.8.1, @floating-ui/react-dom 2.1.10, @floating-ui/utils 0.2.13, @iconify/utils 3.1.8, @kurkle/color 0.6.6, @lezer/common 1.5.7, @lezer/css 1.3.9, @lezer/highlight 1.2.5, @lezer/html 1.3.14, @lezer/javascript 1.5.8, @lezer/json 1.0.3, @lezer/lr 1.4.14, @lezer/markdown 1.8.3, @lezer/php 1.0.6, @lezer/python 1.1.22, @lezer/sass 1.1.0, @lezer/xml 1.0.7, @lezer/yaml 1.1.0, @marijn/find-cluster-break 1.0.4, @mermaid-js/parser 1.2.1, @radix-ui/react-accordion 1.3.6, @radix-ui/react-alert-dialog 1.2.6, @radix-ui/react-avatar 1.3.5, @radix-ui/react-checkbox 1.4.6, @radix-ui/react-collapsible 1.2.6, @radix-ui/react-collection 1.2.4, @radix-ui/react-compose-refs 1.1.7, @radix-ui/react-context 1.3.2, @radix-ui/react-context-menu 2.5.1, @radix-ui/react-dialog 1.3.6, @radix-ui/react-direction 1.2.2, @radix-ui/react-dismissable-layer 1.2.5, @radix-ui/react-dropdown-menu 2.3.1, @radix-ui/react-focus-guards 1.2.2, @radix-ui/react-focus-scope 1.3.5, @radix-ui/react-hover-card 1.3.1, @radix-ui/react-id 1.1.7, @radix-ui/react-label 2.1.21, @radix-ui/react-menu 2.3.1, @radix-ui/react-menubar 1.3.1, @radix-ui/react-navigation-menu 1.4.6, @radix-ui/react-popover 1.4.1, @radix-ui/react-popper 1.5.1, @radix-ui/react-portal 1.3.1, @radix-ui/react-presence 1.1.15, @radix-ui/react-primitive 2.2.4, @radix-ui/react-progress 1.2.5, @radix-ui/react-radio-group 1.5.6, @radix-ui/react-roving-focus 1.2.6, @radix-ui/react-scroll-area 1.4.5, @radix-ui/react-select 2.5.1, @radix-ui/react-separator 1.2.4, @radix-ui/react-slider 1.7.1, @radix-ui/react-slot 1.5.4, @radix-ui/react-switch 1.4.6, @radix-ui/react-tabs 1.2.6, @radix-ui/react-toggle 1.2.5, @radix-ui/react-toggle-group 1.2.6, @radix-ui/react-tooltip 1.5.1, @radix-ui/react-use-callback-ref 1.1.7, @radix-ui/react-use-controllable-state 1.3.4, @radix-ui/react-use-effect-event 0.0.7, @radix-ui/react-use-is-hydrated 0.1.5, @radix-ui/react-use-layout-effect 1.1.6, @radix-ui/react-use-previous 1.1.6, @radix-ui/react-use-size 1.1.8, @radix-ui/react-visually-hidden 1.2.17, @radix-ui/utils 0.0.6, @upsetjs/venn.js 2.0.0, @xmldom/xmldom 0.8.15, base64-arraybuffer 1.0.2, base64-js 1.5.1, camelcase-css 2.0.1, chart.js 4.6.3, chevrotain-allstar 0.3.1, clsx 2.1.1, complex.js 2.4.3, cose-base 1.0.3, cose-base 2.2.0, crelt 1.0.7, css-loader, style-loader and webpack's runtime, cytoscape-cose-bilkent 4.1.0, cytoscape-fcose 2.2.0, dayjs 1.11.23, dlv 1.1.3, escape-latex 1.2.0, eventemitter3 4.0.7, events 3.3.0, fast-equals 5.4.8, fast-isnumeric 1.1.4, fastdom 1.0.12, fraction.js 5.3.4, get-nonce 1.0.1, has-hover 1.0.1, has-passive-events 1.0.0, immediate 3.0.6, is-browser 2.1.0, is-mobile 4.0.0, is-string-blank 1.0.1, javascript-natural-sort 0.7.1, katex 0.16.47, langium 4.2.1, layout-base 1.0.2, layout-base 2.0.1, mermaid 11.17.2, mouse-event-offset 3.0.2, nanoid 3.3.20, native-promise-only 0.8.1, object-assign 4.1.1, papaparse 5.7.2, parse-svg-path 0.1.2, path-browserify 1.0.1, plotly.js-cartesian-dist-min 2.35.3, plotly.js-geo-dist-min 2.35.3, plotly.js-gl3d-dist-min 2.35.3, point-in-polygon 1.1.0, polybooljs 1.2.2, postcss 8.5.35, postcss-js 4.1.0, postcss-nested 6.2.0, postcss-selector-parser 6.1.6, probe-image-size 7.5.0, prop-types 15.8.1, react 18.3.1, react-dom 18.3.1, react-is 18.3.1, react-plotly.js 2.6.0, react-remove-scroll 2.7.2, react-remove-scroll-bar 2.3.9, react-smooth 4.0.4, react-style-singleton 2.2.3, recharts 2.15.4, recharts-scale 0.4.5, roughjs 4.6.6, scheduler 0.23.2, seedrandom 3.0.5, setimmediate 1.0.5, shadcn/ui new-york, style-mod 4.1.5, stylis 4.4.0, tailwind-merge 2.6.2, tailwindcss 3.4.19, tailwindcss-animate 1.0.7, three 0.128.0, tiny-emitter 2.1.0, tiny-invariant 1.3.3, tinycolor2 1.6.0, tone 14.9.17, ts-dedent 2.3.0, typed-function 4.2.2, underscore 1.13.8, use-callback-ref 1.3.3, use-sidecar 1.1.3, util-deprecate 1.0.2, uuid 14.0.3, vscode-uri 3.1.0, w3c-keyname 2.2.8, world-calendars 1.0.4, xmlbuilder 10.1.1
+## MIT: @babel/runtime 7.29.20, @braintree/sanitize-url 7.1.2, @codemirror/autocomplete 6.20.4, @codemirror/commands 6.11.2, @codemirror/lang-css 6.3.1, @codemirror/lang-html 6.4.12, @codemirror/lang-javascript 6.2.5, @codemirror/lang-json 6.0.2, @codemirror/lang-less 6.0.2, @codemirror/lang-markdown 6.5.3, @codemirror/lang-php 6.0.2, @codemirror/lang-python 6.2.1, @codemirror/lang-sass 6.0.2, @codemirror/lang-sql 6.10.0, @codemirror/lang-xml 6.1.0, @codemirror/lang-yaml 6.1.4, @codemirror/language 6.13.1, @codemirror/legacy-modes 6.5.5, @codemirror/merge 6.13.0, @codemirror/search 6.7.3, @codemirror/state 6.7.6, @codemirror/streamparser 6.0.0, @codemirror/view 6.44.3, @floating-ui/core 1.8.1, @floating-ui/dom 1.8.1, @floating-ui/react-dom 2.1.10, @floating-ui/utils 0.2.13, @iconify/utils 3.1.8, @kurkle/color 0.6.6, @lezer/common 1.5.7, @lezer/css 1.3.9, @lezer/highlight 1.2.5, @lezer/html 1.3.14, @lezer/javascript 1.5.8, @lezer/json 1.0.3, @lezer/lr 1.4.14, @lezer/markdown 1.8.3, @lezer/php 1.0.6, @lezer/python 1.1.22, @lezer/sass 1.1.0, @lezer/xml 1.0.7, @lezer/yaml 1.1.0, @marijn/find-cluster-break 1.0.4, @mermaid-js/parser 1.2.1, @radix-ui/react-accordion 1.3.6, @radix-ui/react-alert-dialog 1.2.6, @radix-ui/react-avatar 1.3.5, @radix-ui/react-checkbox 1.4.6, @radix-ui/react-collapsible 1.2.6, @radix-ui/react-collection 1.2.4, @radix-ui/react-compose-refs 1.1.7, @radix-ui/react-context 1.3.2, @radix-ui/react-context-menu 2.5.1, @radix-ui/react-dialog 1.3.6, @radix-ui/react-direction 1.2.2, @radix-ui/react-dismissable-layer 1.2.5, @radix-ui/react-dropdown-menu 2.3.1, @radix-ui/react-focus-guards 1.2.2, @radix-ui/react-focus-scope 1.3.5, @radix-ui/react-hover-card 1.3.1, @radix-ui/react-id 1.1.7, @radix-ui/react-label 2.1.21, @radix-ui/react-menu 2.3.1, @radix-ui/react-menubar 1.3.1, @radix-ui/react-navigation-menu 1.4.6, @radix-ui/react-popover 1.4.1, @radix-ui/react-popper 1.5.1, @radix-ui/react-portal 1.3.1, @radix-ui/react-presence 1.1.15, @radix-ui/react-primitive 2.2.4, @radix-ui/react-progress 1.2.5, @radix-ui/react-radio-group 1.5.6, @radix-ui/react-roving-focus 1.2.6, @radix-ui/react-scroll-area 1.4.5, @radix-ui/react-select 2.5.1, @radix-ui/react-separator 1.2.4, @radix-ui/react-slider 1.7.1, @radix-ui/react-slot 1.5.4, @radix-ui/react-switch 1.4.6, @radix-ui/react-tabs 1.2.6, @radix-ui/react-toggle 1.2.5, @radix-ui/react-toggle-group 1.2.6, @radix-ui/react-tooltip 1.5.1, @radix-ui/react-use-callback-ref 1.1.7, @radix-ui/react-use-controllable-state 1.3.4, @radix-ui/react-use-effect-event 0.0.7, @radix-ui/react-use-is-hydrated 0.1.5, @radix-ui/react-use-layout-effect 1.1.6, @radix-ui/react-use-previous 1.1.6, @radix-ui/react-use-size 1.1.8, @radix-ui/react-visually-hidden 1.2.17, @radix-ui/utils 0.0.6, @upsetjs/venn.js 2.0.0, @xmldom/xmldom 0.8.15, base64-arraybuffer 1.0.2, base64-js 1.5.1, camelcase-css 2.0.1, chart.js 4.6.3, chevrotain-allstar 0.3.1, clsx 2.1.1, complex.js 2.4.3, cose-base 1.0.3, cose-base 2.2.0, crelt 1.0.7, css-loader, style-loader and webpack's runtime, cytoscape-cose-bilkent 4.1.0, cytoscape-fcose 2.2.0, dayjs 1.11.23, dlv 1.1.3, escape-latex 1.2.0, eventemitter3 4.0.7, events 3.3.0, fast-equals 5.4.8, fast-isnumeric 1.1.4, fastdom 1.0.12, fraction.js 5.3.4, get-nonce 1.0.1, has-hover 1.0.1, has-passive-events 1.0.0, immediate 3.0.6, is-browser 2.1.0, is-mobile 4.0.0, is-string-blank 1.0.1, javascript-natural-sort 0.7.1, katex 0.16.47, langium 4.2.1, layout-base 1.0.2, layout-base 2.0.1, mermaid 11.17.2, mouse-event-offset 3.0.2, nanoid 3.3.20, native-promise-only 0.8.1, object-assign 4.1.1, papaparse 5.7.2, parse-svg-path 0.1.2, path-browserify 1.0.1, plotly.js-cartesian-dist-min 2.35.3, point-in-polygon 1.1.0, polybooljs 1.2.2, postcss 8.5.35, postcss-js 4.1.0, postcss-nested 6.2.0, postcss-selector-parser 6.1.6, probe-image-size 7.5.0, prop-types 15.8.1, react 18.3.1, react-dom 18.3.1, react-is 18.3.1, react-plotly.js 2.6.0, react-remove-scroll 2.7.2, react-remove-scroll-bar 2.3.9, react-smooth 4.0.4, react-style-singleton 2.2.3, recharts 2.15.4, recharts-scale 0.4.5, roughjs 4.6.6, scheduler 0.23.2, seedrandom 3.0.5, setimmediate 1.0.5, shadcn/ui new-york, style-mod 4.1.5, stylis 4.4.0, tailwind-merge 2.6.2, tailwindcss 3.4.19, tailwindcss-animate 1.0.7, three 0.128.0, tiny-emitter 2.1.0, tiny-invariant 1.3.3, tinycolor2 1.6.0, tone 14.9.17, ts-dedent 2.3.0, typed-function 4.2.2, underscore 1.13.8, use-callback-ref 1.3.3, use-sidecar 1.1.3, util-deprecate 1.0.2, uuid 14.0.3, vscode-uri 3.1.0, w3c-keyname 2.2.8, world-calendars 1.0.4, xmlbuilder 10.1.1
 
 ```text
 @babel/runtime: Copyright (c) 2014-present Sebastian McKenzie and other contributors
@@ -413,8 +410,6 @@ papaparse: Copyright (c) 2015 Matthew Holt
 parse-svg-path: Copyright (c) 2013 Jake Rosoman <jkroso@gmail.com>
 path-browserify: Copyright (c) 2013 James Halliday
 plotly.js-cartesian-dist-min: Copyright (c) 2021 Plotly, Inc
-plotly.js-geo-dist-min: Copyright (c) 2021 Plotly, Inc
-plotly.js-gl3d-dist-min: Copyright (c) 2021 Plotly, Inc
 point-in-polygon: Copyright (c) 2016 James Halliday
 polybooljs: Copyright (c) 2016 Sean Connelly (@voidqk, web: syntheti.cc)
 postcss: Copyright 2013 Andrey Sitnik <andrey@sitnik.es>
@@ -3672,32 +3667,4 @@ Apache License
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
-```
-
-## MIT: sane-topojson 4.0.0
-
-```text
-The MIT License (MIT)
-
-Copyright (c) 2016 Plotly, Inc
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-The map outlines themselves are made from Natural Earth (naturalearthdata.com), which is in the public domain.
 ```

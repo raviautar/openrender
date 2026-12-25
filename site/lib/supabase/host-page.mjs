@@ -17,7 +17,7 @@ export function openPageHead({ repoRoot, picture = false }) {
       app ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "app-manifest.mjs")).href);
       const at = new URL(url, "http://localhost");
       // Installable as an app of its own, in its own window, as on a computer (appManifest below answers its manifest).
-      const body = Buffer.from(mod.pageHead(r.body.toString("utf8"), { type: row.kind, title: row.title, words: [], url: `${at.origin}/a/${encodeURIComponent(row.id)}`, picture: picture ? `${at.origin}/a/${encodeURIComponent(row.id)}/picture.jpg` : null, app: { manifest: app.manifestUrl(row.id), icon: app.appIcon(row.kind) } }));
+      const body = Buffer.from(mod.pageHead(r.body.toString("utf8"), { type: row.kind, icon: row.icon, title: row.title, words: [], url: `${at.origin}/a/${encodeURIComponent(row.id)}`, picture: picture ? `${at.origin}/a/${encodeURIComponent(row.id)}/picture.jpg` : null, app: { manifest: app.manifestUrl(row.id), icon: app.appIcon(row.kind) } }));
       const headers = { ...r.headers, "content-length": body.length };
       delete headers.etag;
       return { ...r, headers, body };
@@ -29,7 +29,11 @@ export function openPageHead({ repoRoot, picture = false }) {
 // and the icon of its kind, and nothing more. Only for a row read as its owner's.
 export async function appManifestOf(repoRoot, row) {
   const { appManifest } = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "app-manifest.mjs")).href);
-  return appManifest({ id: row.id, type: row.kind, title: row.title });
+  return appManifest({ id: row.id, type: row.kind, title: row.title, icon: row.icon });
+}
+export async function appIconOf(repoRoot, row) {
+  const { appIconSvg } = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "app-manifest.mjs")).href);
+  return appIconSvg(row);
 }
 
 // Why the site doesn't turn this kind into another, or null when it does (or the app itself says why not). A dashboard

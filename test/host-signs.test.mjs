@@ -14,7 +14,8 @@ const call = async (mcp, ctx, name, args) => (await mcp.handle({ jsonrpc: "2.0",
 
 // A stand-in for Realtime's broadcast address, and the site's settings pointing at it.
 async function realtime(t) {
-  const got = [], server = http.createServer((req, res) => { let b = ""; req.on("data", (c) => (b += c)); req.on("end", () => { got.push({ url: req.url, key: req.headers.apikey, body: JSON.parse(b) }); res.writeHead(202).end(); }); });
+  const got = [], server = http.createServer((req, res) => { let b = ""; req.on("data", (c) => (b += c)); req.on("end", () => { if (req.method !== "POST") return res.writeHead(404).end();       // the question to an open page (ask-page.mjs): none here
+    got.push({ url: req.url, key: req.headers.apikey, body: JSON.parse(b) }); res.writeHead(202).end(); }); });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const keep = ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY", "OPENRENDER_TALK_SECRET"].map((k) => [k, process.env[k]]);
   Object.assign(process.env, { NEXT_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${server.address().port}`, NEXT_PUBLIC_SUPABASE_ANON_KEY: "anon-made-up", SUPABASE_SERVICE_ROLE_KEY: "service-made-up" });

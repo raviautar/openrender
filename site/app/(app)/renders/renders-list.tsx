@@ -621,7 +621,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
                 {prev
                   ? <span className="app-thumb app-thumb-real" data-kind={r.type} aria-hidden="true">{prev}</span>
                   : <span className="app-thumb" data-kind={r.type} aria-hidden="true">{r.type === "design" || r.type === "doc" ? <><i /><i /><i /></> : <span className="app-thumb-mark">{ICON[r.type] || ICON.doc}</span>}</span>}
-                <span className="app-ico" data-kind={r.type} aria-hidden="true">{ICON[r.type] || ICON.doc}</span>
+                <span className="app-ico" data-kind={r.type} aria-hidden="true">{r.card?.icon ? <span className="app-own">{r.card.icon}</span> : ICON[r.type] || ICON.doc}</span>
                 <span className="app-kind">{r.pinned && <svg className="app-pin" viewBox="0 0 16 16" role="img" aria-label="Pinned"><title>Pinned</title><path d={PIN} /></svg>}{kindLabel(r.type)}</span>
                 <span className="app-name">
                   {renaming === r.id
@@ -634,7 +634,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
                           if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setRenaming(null); backTo(r.id); }
                         }}
                         onBlur={(e) => { if (document.hasFocus()) rename(r, e.currentTarget.value); }} />   /* a switch to another window isn't leaving */
-                    : <span className="app-title" title={name(r, local)}>{hit?.title === r.title && titled(r) ? <Marked text={r.title} marks={hit.titleMarks} /> : name(r, local)}</span>}
+                    : <span className="app-title" title={name(r, local)}>{r.card?.icon ? <span className="app-own" aria-hidden="true">{r.card.icon} </span> : null}{hit?.title === r.title && titled(r) ? <Marked text={r.title} marks={hit.titleMarks} /> : name(r, local)}</span>}
                   {!hit?.hits.length && r.summary && r.summary.trim().toLowerCase() !== (r.title || "").trim().toLowerCase()   // a doc's first line is often its title
                     ? <span className="app-summary" title={r.summary}>{r.summary}</span> : null}
                 </span>
@@ -671,7 +671,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
       {/* The way to deleted renders from the list itself (on a phone the sidebar's Trash isn't a tab). */}
       {items.length > 0 && <p className="app-trash-foot"><a href="/trash" className="app-side-link">Trash</a>: deleted renders wait there for {TRASH_DAYS} days.</p>}
       <PickBar n={picks.size} shown={shown.length} onAll={picks.all} onClear={picks.clear}>
-        {picks.size > 1 && picks.size <= 12 && <button type="button" className="app-chip" onClick={() => { location.href = openTogether(items.filter((x) => picks.has(x.id)).map((x) => ({ id: x.id, type: x.type, title: name(x), ...(x.card?.job ? { session: x.card.job } : {}) }))); }}>Open together</button>}
+        {picks.size > 1 && picks.size <= 12 && <button type="button" className="app-chip" onClick={() => { location.href = openTogether(items.filter((x) => picks.has(x.id)).map((x) => ({ id: x.id, type: x.type, title: name(x), ...(x.card?.icon ? { icon: x.card.icon } : {}), ...(x.card?.job ? { session: x.card.job } : {}) }))); }}>Open together</button>}
         {(() => { const some = items.filter((x) => picks.has(x.id)), pin = some.some((x) => !x.pinned); return <button type="button" className="app-chip" disabled={busy} onClick={() => pinMany(pin)}>{pin ? "Pin" : "Unpin"}</button>; })()}
         <SureButton label="Delete" sure={`Sure? Delete ${picks.size}`} disabled={busy} onYes={removeMany} />
       </PickBar>
