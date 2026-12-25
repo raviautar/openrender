@@ -3463,7 +3463,8 @@ function fillAcross(model, sid, cells, before, R) {
     if (c < 1 || tried.has(c) || typeof S.cells[addr(r, c)]?.v !== "number") continue;
     tried.add(c);
     if (before.get(r)?.has(c)) continue;
-    const both = (f) => { const l = refsIn(f).filter((x) => x.sheet == null && x.range?.r1 === r && x.range.r2 === r).map((x) => x.range); return [c - 1, c].every((k) => l.some((g) => g.c1 <= k && g.c2 >= k)); };
+    // (=SUM(B2:C2), =B2+C2; not Qty times Price)
+    const both = (f) => { const l = refsIn(f).filter((x) => x.sheet == null && x.range?.r1 === r && x.range.r2 === r).map((x) => x.range), has = (k) => l.some((g) => g.c1 <= k && g.c2 >= k); return l.some((g) => g.c1 < c && g.c2 >= c) || (/^=[\w\s$+]+$/.test(f) && has(c - 1) && has(c)); };
     if (!Array.from({ length: 40 }, (_, i) => S.cells[addr(r, c + 1 + i)]?.f).some((f) => f && both(f))) continue;
     // (the subtotal of its part, and the total under the parts)
     for (let t = r + 1, hit = [r]; t < r + 500; t++) {
@@ -3472,7 +3473,8 @@ function fillAcross(model, sid, cells, before, R) {
       const own = refsIn(x.f).map((y) => y.range).filter(Boolean), top = Math.min(...own.map((g) => g.r1));
       if (!own.some((g) => hit.some((h) => g.r1 <= h && g.r2 >= h))) continue;
       hit.push(t);
-      if (hasContent(S.cells[a]) || !Array.from({ length: t - top }, (_, i) => addr(top + i, c)).every((y) => mine.has(y) || typeof S.cells[y]?.v !== "number")) continue;
+      // (nor in a row of totals written along with it: as it was written)
+      if (before.has(t) || hasContent(S.cells[a]) || !Array.from({ length: t - top }, (_, i) => addr(top + i, c)).every((y) => mine.has(y) || typeof S.cells[y]?.v !== "number")) continue;
       setCell(model, sid, a, { ...(x.fmt ? { fmt: x.fmt } : {}), ...S.cells[a], f: moveFormula(x.f, 0, 1) }, R); out.push(a);
     }
   }

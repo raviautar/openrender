@@ -202,3 +202,11 @@ test("a row put in right under the names, or beside a month still empty, gets it
   // a second line of names
   const u = budget([{ op: "rows.insert", sheet: "s1", at: 2, widen: true }, { op: "cells.set", sheet: "s1", at: "B2", values: [["in €"]] }]); assert.equal(u.sheets.s1.cells.D2?.f, undefined);
 });
+
+test("a list made or typed with Qty and Price gets no total under its prices", () => {
+  const rows = [["Customer", "Qty", "Price", "Amount"], ["Ada", 2, 12, "=B2*C2"], ["Ben", 1, 45, "=B3*C3"], ["Total", "=SUM(B2:B3)", null, "=SUM(D2:D3)"]], make = () => ({ book: emptyBook(), sheets: { s1: emptySheet() } });
+  const m = make(); applySheetOps(m, [{ op: "cells.set", at: "A1", values: rows }]); assert.equal(m.sheets.s1.cells.C4?.f, undefined, "in one go");
+  const n = make(); applySheetOps(n, [{ op: "cells.set", at: "A1", values: rows.map((r, i) => r.map((v, j) => (j === 2 && i ? null : v))) }, { op: "cells.set", at: "C2", values: [[12]] }, { op: "cells.set", at: "C3", values: [[45]] }]); assert.equal(n.sheets.s1.cells.C4?.f, undefined, "the prices after it");
+  // months, all written at once with a total under one of them: as written
+  const k = make(); applySheetOps(k, [{ op: "cells.set", at: "A1", values: [["Post", "Jan", "Feb", "Total"], ["Rent", 1, 2, "=SUM(B2:C2)"], ["Gas", 3, 4, "=SUM(B3:C3)"], ["Total", "=SUM(B2:B3)", null, null]] }]); assert.equal(k.sheets.s1.cells.C4?.f, undefined);
+});
