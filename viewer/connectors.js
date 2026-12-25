@@ -67,13 +67,29 @@ export function followOps(c, ops) {
       const e = ends.get(op.id) || { start: false, end: false, bind: new Set() };
       if ("x" in op.set || "y" in op.set) e.start = true;
       if ("x2" in op.set || "y2" in op.set) e.end = true;
-      if ("from" in op.set) e.bind.add("from");
-      if ("to" in op.set) e.bind.add("to");
+      if ("from" in op.set) { e.bind.add("from"); e.from = op.set.from; }
+      if ("to" in op.set) { e.bind.add("to"); e.to = op.set.to; }
       ends.set(op.id, e);
     }
   }
-  if (!moved.size) return ops;
+  // An end given a new thing (from or to) and no new place goes onto it, in its middle (it shows on the edge), unless it
+  // is on it already: else an arrow stuck to a board across the page points back from where it was.
   const extra = [];
+  const boxNow = (key) => moved.get(key)?.[1] ?? (key.startsWith("n:") ? c.notes[key.slice(2)] : c.boards?.[key.slice(2)]);
+  for (const [id, e] of ends) {
+    const n = c.notes[id];
+    if (!n || n.locked) continue;
+    const at = moved.get("n:" + id)?.[1] ?? n, set = {};
+    for (const [end, xk, yk, placed] of [["from", "x", "y", e.start], ["to", "x2", "y2", e.end]]) {
+      const key = e[end], b = typeof key === "string" && !gone.has(key) ? boxNow(key) : null;
+      if (placed || !b || !num(b.x) || !num(b.y)) continue;
+      const w = num(b.w) ? b.w : 0, h = num(b.h) ? b.h : 0, px = at[xk] ?? at.x, py = at[yk] ?? at.y;
+      if (num(px) && num(py) && px >= b.x && px <= b.x + w && py >= b.y && py <= b.y + h) continue;
+      set[xk] = round(b.x + w / 2); set[yk] = round(b.y + h / 2);
+    }
+    if (Object.keys(set).length) extra.push({ op: "note.update", id, set });
+  }
+  if (!moved.size) return extra.length ? ops.concat(extra) : ops;
   for (const [id, n] of Object.entries(c.notes)) {
     if (!isLine(n) || n.locked || (!n.from && !n.to)) continue;
     const own = ends.get(id);
