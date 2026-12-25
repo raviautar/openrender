@@ -35,6 +35,18 @@ test("amounts as India writes them, 12,34,567, in a file brought in: numbers, sh
   assert.equal(filled([["Party", "Amount"], ["a", "12,34,567"], ["b", "1,234,567"], ["c", "5"]], "en-US", { places: true }).engine.value("s1", 1, 1), "12,34,567");
   assert.equal(filled([["Name", "Seats"], ["a", "rows 12,34,567"], ["b", "Rs"], ["c", "5"]], "en-US", { places: true }).engine.value("s1", 1, 1), "rows 12,34,567");
 });
+test("rupees with a point for the thousands (INR 1.250) are thousands, not one and a bit", () => {
+  for (const lang of ["nl-NL", "en-US"]) {
+    const x = filled([["Party", "Amount"], ["a", "INR 1.250"], ["b", "INR 12.500"], ["c", "INR 950"]], lang, { places: true });
+    assert.equal(sum(x, "=SUM(B2:B4)"), 14700, lang);
+    assert.match(x.said.join(), /INR 1\.250 was read as a thousand and more/);
+    // among many that have no point too, and never 1.25 where the sign isn't read with one
+    assert.equal(sum(filled([["Party", "Amount"], ...[950, 800, 700, 600, 500].map((n) => ["x", `INR ${n}`]), ["y", "INR 1.250"]], lang, { places: true }), "=SUM(B2:B7)"), 4800, lang);
+    assert.equal(filled([["Party", "Amount"], ["a", "\u20b9 1.250"], ["b", "\u20b9 500"]], lang, { places: true }).engine.value("s1", 1, 1), "\u20b9 1.250", lang);
+  }
+  assert.equal(amountIn("INR 1.250", "nl-NL").v, 1250);
+  assert.equal(amountIn("\u20b91,250.500", "en-US").v, 1250.5);
+});
 test("a minus at the end is a minus, in either way of writing decimals", () => {
   assert.equal(sum(filled([["Doc", "Amount"], ["a", "1.234,50"], ["b", "1.000,00-"], ["c", "34,50-"]]), "=SUM(B2:B4)"), 200);
   assert.equal(sum(filled([["Doc", "Amount"], ["a", "1,234.50"], ["b", "1,000.00-"]]), "=SUM(B2:B3)"), 234.5);

@@ -177,6 +177,13 @@ test("the last row the sum of every plain row above it is a total whatever its n
   // by hand: 310 + 290 + 330 + 350 + 345 + 370 = 1,995
   const c = await one([["Month", "Orders"], ["Jan 2025", 310], ["Feb 2025", 290], ["Mar 2025", 330], ["Q1 2025", 930], ["Jan 2026", 350], ["Feb 2026", 345], ["Mar 2026", 370], ["Q1 2026", 1065], ["Both years", 1995]], ["Orders"]);
   assert.deepEqual(c.figures, { Orders: 1995 });
+  // Ads: 400 + 650 + 450 = 1,500 by chance, while its budget is the rows' highest and no sum: a row, said with the click;
+  // by hand 1,700 + 800 + 1,600 + 1,700 = 5,800 and 400 + 650 + 450 + 1,500 = 3,000
+  const ads = await one([["Category", "Budget", "Spent"], ["Travel", 1700, 400], ["Rent", 800, 650], ["Food", 1600, 450], ["Ads", 1700, 1500]], ["Budget", "Spent"]);
+  assert.deepEqual(ads.figures, { Budget: 5800, Spent: 3000 });
+  assert.match(ads.notes.join(" "), /“Ads” 1,700 is counted as a row\. Leave it out as a total/);
+  // a price that is the same everywhere counts for nor against a total under it; by hand 2 + 3 + 4 = 9
+  assert.deepEqual((await one([["Item", "Pieces", "Price"], ["Pens", 2, 5], ["Ink", 3, 5], ["Paper", 4, 5], ["Everything", 9, 5]], ["Pieces"])).figures, { Pieces: 9 });
   // a real last row, large, not the sum: a row; by hand 120 + 80 + 100 + 900 = 1,200
   assert.deepEqual((await one([["Shop", "Sales"], ["North", 120], ["South", 80], ["East", 100], ["West", 900]], ["Sales"])).figures, { Sales: 1200 });
   // Mar is Jan + Feb, two above: a month, and nothing asked (a sheet this small doesn't ask); by hand 100 + 200 + 300 = 600

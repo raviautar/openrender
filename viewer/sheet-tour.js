@@ -24,7 +24,7 @@ export function placeName(p, model, here = null) {
 export function whyNot(p, model) {
   const s = model.book.sheets.find((x) => x.id === p.sheet);
   if (!s || !model.sheets[p.sheet]) return "The tab of this step was deleted.";
-  if (p.gone) return "The cells of this step were deleted.";
+  if (p.gone && !p.chart) return "The cells of this step were deleted.";      // (a chart stays when the row its corner is on goes)
   if (p.chart && !(model.sheets[p.sheet].charts || []).some((c) => c.id === p.chart)) return "The chart of this step was deleted.";
   return null;
 }
