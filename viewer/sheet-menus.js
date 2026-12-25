@@ -700,14 +700,20 @@ export function createMenus(X) {
       if (whole) { const fr = S.frozen?.rows || 0; return { range: rangeText({ ...x, r1: fr }), header: false }; }
       return { range: rangeText(x), header: false };
     }
-    return { rows: regionAround(S, G.sel.r, G.sel.c) };
+    return listHere();
+  }
+  // The block around the cell (rows), and the whole list it is part of when that goes on past empty rows, as in an export (all).
+  function listHere() {
+    const S = G.sheet(), rows = regionAround(S, G.sel.r, G.sel.c), all = tableFrom(G.engine, G.sid, S, G.sel.r, G.sel.c);
+    return { rows, all: all && (all.r2 > rows.r2 || all.r1 < rows.r1 - 1) ? all : null };
   }
   // ---------- Remove duplicates and Split into columns: the selection, or the block around the cell; the change is
   // tried first, and one that would change what a formula shows says so before it is made (sheet-sort.js valueChanges)
   function cleanBlock() {
     const g = sel();
     if (g.r1 !== g.r2 || g.c1 !== g.c2) return { g: X.clip(g), rows: g.c1 === 0 && g.c2 >= FULL_C };
-    return { g: regionAround(G.sheet(), G.sel.r, G.sel.c), rows: false };
+    const { rows, all } = listHere();
+    return { g: all || rows, rows: false };
   }
   // " from € 584,220 to € 540,060": as the cells show them
   const fromTo = (x) => (x.was != null && x.was !== "" ? ` from ${x.wasText || x.was} to ${x.nowText || x.now}` : "");
@@ -719,7 +725,15 @@ export function createMenus(X) {
     if (!reps.length) { toast(`No row here repeats one above it${cols.length > 1 ? "" : ` in column ${colName(g.c1)}`}`); return; }
     // the rows go whole: not when they hold more beside this block, unless whole rows were selected
     const region = regionAround(S, g.r1, g.c1), c1 = Math.min(g.c1, region.c1), c2 = Math.max(g.c2, region.c2);
-    const beside = !whole && reps.find(({ r }) => Object.keys(S.cells).some((a) => { const m = /^([A-Z]+)(\d+)$/.exec(a); return m && Number(m[2]) - 1 === r && (colIndex(m[1]) < c1 || colIndex(m[1]) > c2) && S.cells[a] && (S.cells[a].f || (S.cells[a].v != null && S.cells[a].v !== "")); }));
+    let beside = null;
+    if (!whole) {
+      const rows = new Set(reps.map((x) => x.r));
+      for (const [a, x] of Object.entries(S.cells)) {
+        if (!x || (!x.f && (x.v == null || x.v === ""))) continue;
+        const p = parseAddr(a);
+        if (p && rows.has(p.r) && (p.c < c1 || p.c > c2) && (!beside || p.r < beside.r)) beside = p;
+      }
+    }
     if (beside) { toast(`Row ${beside.r + 1} has more beside this block, so nothing was removed. Select whole rows to remove them with all they hold`, { error: true, ms: 9000 }); return; }
     const ops = deleteRows(G.sid, reps.map((x) => x.r)), still = X.still(), n = reps.length;
     const list = reps.slice(0, 6).map((x) => x.r + 1).join(", ") + (n > 6 ? ` and ${n - 6} more` : "");
@@ -739,13 +753,27 @@ export function createMenus(X) {
   function sortBy(desc, col = colName(G.sel.c)) {
     const b = sortBlock();
     if (b.table) { X.mine.set(b.table, { sort: [{ col, desc }] }); return; }
-    if (b.rows) { sortRows(b.rows, [{ col, desc }]); return; }
+    if (b.rows) { sortList(b, [{ col, desc }]); return; }
     sortRange(b.range, b.header, [{ col, desc }]);
   }
   // The rows of g sorted by `by`, so that nothing is damaged (viewer/sheet-sort.js): rows that formulas tell apart stay,
   // no row goes into or out of a range a formula reads, and the sort is tried on a copy first: when a value anywhere
   // would change, it isn't sorted. Rows that stay on a guess (the names, a total in words, a heading) are named, and one
   // click sorts them too. One step that one undo takes back.
+  async function sortList({ rows, all }, by) {
+    const plan = all && planSort(G.model, G.sid, all, by, false, { value: (r, cc) => G.engine.value(G.sid, r, cc), engine: G.engine, follow: true, over: true });
+    // (totals or headings between the empty rows: groups, each sorted on its own as before)
+    if (!plan?.gaps || plan.unsure || plan.blocked || plan.danger) { sortRows(rows, by); return; }
+    const still = X.still(), n = plan.runs[0][1] - plan.runs[0][0] + 1 - plan.gaps, count = (x) => x.toLocaleString("en-US");
+    const a = await confirmDialog({
+      title: `Sort all ${count(n)} rows?`,
+      body: `The list goes on past ${plan.gaps === 1 ? "an empty row, which then goes" : `${count(plan.gaps)} empty rows, which then go`} to its end.`,
+      confirm: "Sort all", other: all === rows ? "Each group on its own" : `Only rows ${rows.r1 + 1} to ${rows.r2 + 1}`,
+    });
+    if (a === false || !still()) return;
+    if (a === "other") { sortRows(rows, by); return; }
+    if (apply(plan.ops)) X.undoToast(`Sorted ${count(n)} rows`);
+  }
   async function sortRows(g, by, { force = false } = {}) {
     const value = (r, cc) => G.engine.value(G.sid, r, cc), opt = { value, engine: G.engine, follow: true, force };
     let plan = planSort(G.model, G.sid, g, by, false, opt);
@@ -931,7 +959,8 @@ export function createMenus(X) {
     let c1 = c, c2 = c;
     while (c1 > 0 && filled.has(c1 - 1)) c1--;
     while (c2 < b.cols - 1 && filled.has(c2 + 1)) c2++;
-    sortRows({ r1: fr, c1, r2: b.rows - 1, c2 }, [{ col: colName(c), desc }]);
+    const g = { r1: fr, c1, r2: b.rows - 1, c2 };
+    sortList({ rows: g, all: g }, [{ col: colName(c), desc }]);
   }
 
   // ---------- tables
@@ -1005,7 +1034,7 @@ export function createMenus(X) {
   // Sort by several columns.
   function customSort(t = tableAt(G.sheet(), G.sel.r, G.sel.c)) {
     const b = t ? { table: t } : sortBlock();
-    const g = t ? parseRange(t.range) : b.rows || parseRange(b.range);
+    const g = t ? parseRange(t.range) : b.all || b.rows || parseRange(b.range);
     // the names row: the table's, the one the sort keeps on top (under any title), or the selection's first
     const top = t ? (t.header !== false ? g.r1 : null) : b.rows ? planSort(G.model, G.sid, g, g.c1, false, { value: (r, c) => G.engine.value(G.sid, r, c), engine: G.engine }).stays.find((x) => x.why === "names")?.r ?? null : b.header ? g.r1 : null;
     const header = top != null;
@@ -1034,7 +1063,7 @@ export function createMenus(X) {
       read(); d.close();
       if (bt.value !== "yes" || !still()) return;
       if (t) X.mine.set(t, { sort: by.map((s) => ({ col: colName(s.col), desc: s.desc })) }, w);
-      else if (b.rows) sortRows(b.rows, by.map((s) => ({ col: colName(s.col), desc: s.desc })));
+      else if (b.rows) sortList(b, by.map((s) => ({ col: colName(s.col), desc: s.desc })));
       else sortRange(b.range, header, by.map((s) => ({ col: colName(s.col), desc: s.desc })));
     });
     d.addEventListener("close", () => { d.remove(); X.focusSink(); });

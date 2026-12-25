@@ -90,9 +90,9 @@ export function goesOn(engine, sid, g, r, { again = false } = {}) {
   let e = r + 1; while (e + 1 < b.rows && !empty(e + 1)) e++;
   const said = (k) => { const w = []; for (let c = g.c1; c <= g.c2; c++) if (kind(k, c) === "w") w.push(engine.value(sid, k, c)); return w.join(" "); };
   const sums = (k) => TOTAL.test(said(k));
-  // (the last ones of a long table say what its columns hold)
+  // (the last ones of a long table say what its columns hold, and the first and last ones of a long block under it)
   const kinds = [], filled = [], used = [], also = [];
-  for (let k = Math.max(g.r1 + 1, r - 500); k < r; k++) if (!empty(k) && !sums(k)) used.push(k);
+  for (let k = Math.max(g.r1 + 1, r - 250); k < r; k++) if (!empty(k) && !sums(k)) used.push(k);
   if (r - g.r1 < 3 && used.length) return -1;
   // a header with only its grand total under it: the numbers go where the total has them, the words anywhere ("*")
   if (!used.length) {
@@ -115,6 +115,7 @@ export function goesOn(engine, sid, g, r, { again = false } = {}) {
   let rows = 0, odd = 0, cells = 0, bare = 0, holes = 0;
   if (long && names()) return -1;
   for (let k = r + 1; k <= e; k++) {
+    if (long && k === r + 251 && e - k > 100) k = e - 100;
     if (sums(k)) continue;
     let numbers = 0;
     for (let c = g.c1; c <= g.c2; c++) { const x = kind(k, c); if (!x) { if (filled[c - g.c1]) holes++; continue; } cells++; if (!like(x, c - g.c1)) { if (!long) return -1; odd++; } if (x !== "w") numbers++; }
