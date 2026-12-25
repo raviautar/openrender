@@ -96,6 +96,12 @@ test("Word: a column of sentences is wider than a column of numbers", () => {
   assert.ok(words > n * 3 && n >= 500 && n + words <= 9360, `${n} ${words}`);
 });
 
+test("Word: a column left empty to be filled in has room for a name", () => {
+  const w = part(docx("T", parseDoc("| Job | When | Name |\n| --- | --- | --- |\n| Set-up of the tables | 12 to 2 pm | |\n| Clear-up of the street | 6 to 7 pm | |\n")), "word/document.xml");
+  const [job, when, name] = [...w.matchAll(/<w:gridCol w:w="(\d+)"/g)].map((m) => +m[1]);
+  assert.ok(name > when && name >= 2500 && job > name, `${job} ${when} ${name}`);
+});
+
 test("Word: two tables that follow each other stay two, and a list starts again at one after one that began further in", () => {
   const w = part(docx("T", parseDoc("| A |\n| --- |\n| 1 |\n\n| B |\n| --- |\n| 2 |\n")), "word/document.xml");
   assert.doesNotMatch(w, /<\/w:tbl><w:tbl>/);
