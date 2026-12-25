@@ -2,7 +2,8 @@
 // everybody, past their time, a few people's folders at a time, whenever anyone asks for a pass or an instance starts,
 // never while somebody waits for it. There is no schedule to do it on; with the service key, through Storage's REST.
 //
-//   openSweep({url, key, bucket, fetch?, every?, batch?}) -> {run(now?) -> Promise<{folders, removed}>, soon()}
+//   openSweep({url, key, bucket, fetch?, every?, batch?}) -> {run(now?) -> Promise<{folders, removed}>, soon(), all(until)}
+//   all: every folder from the first, batch after batch, until the last or the time given (the daily Trash job)
 import { uploadUntil, UPLOAD_KEEP_MS } from "./upload-pass.mjs";
 
 export function openSweep({ url, key, bucket = "render-assets", fetch: get = globalThis.fetch, every = 5 * 60000, batch = 20 } = {}) {
@@ -27,8 +28,18 @@ export function openSweep({ url, key, bucket = "render-assets", fetch: get = glo
     }
     return { folders: folders.length, removed };
   }
+  async function all(until, now = Date.now()) {
+    let folders = 0, removed = 0;
+    at = 0;
+    do {
+      const r = await run(now);
+      folders += r.folders; removed += r.removed;
+    } while (at > 0 && Date.now() < until);
+    return { folders, removed };
+  }
   return {
     run,
+    all,
     // at most once in `every` an instance, in the background; what fails waits for the next time
     soon() {
       if (running || Date.now() - last < every) return;

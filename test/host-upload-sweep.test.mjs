@@ -42,3 +42,18 @@ test("everybody's sent files past their time go, a few folders at a time; what i
   // without the service key or the address: nothing
   assert.deepEqual(await openSweep({ fetch: st2.fetch }).run(), { folders: 0, removed: 0 });
 });
+
+test("the daily Trash job sweeps every folder in one go, batch after batch, and stops at its time", async () => {
+  const now = Date.now(), s = (ms) => Math.floor(ms / 1000);
+  const people = Array.from({ length: 7 }, (_, i) => `0000000${i}-aaaa-bbbb-cccc-eeeeeeeeeeee`);
+  const old = (p) => `${p}/.incoming/${s(now - UPLOAD_KEEP_MS - 60000)}-oldoldoldold`;
+  // (a person's folder holds their renders' files too, so it stays when its sent files go)
+  const st = storage(people.flatMap((p) => [old(p), `${p}/r1/project/index.html`]));
+  const sw = openSweep({ url: "http://storage.example", key: "service-made-up", fetch: st.fetch, batch: 3 });
+  await sw.run(now);   // a sweep on a request went part of the way: all() starts from the first folder anyway
+  assert.deepEqual(await sw.all(Date.now() + 10000, now), { folders: 7, removed: 4 });
+  for (const p of people) assert.ok(!st.files.has(old(p)));
+  // out of time: one batch, not more
+  const st2 = storage(people.map(old)), late = openSweep({ url: "http://storage.example", key: "k", fetch: st2.fetch, batch: 3 });
+  assert.equal((await late.all(Date.now() - 1, now)).folders, 3);
+});
