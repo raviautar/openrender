@@ -42,7 +42,7 @@
 - Pasted from a web page, Word or Google Docs, words keep a colour or a highlight somebody chose; the page's own black, grey, white, link blue, and the one colour a whole page is written in, stay out.
 - The find box in a doc says "Find in the doc" (it said "Find on every page").
 - An agent's suggestion stays on its own line, whatever you do to the lines round it: words changed, lines put in, taken out, moved or swapped, a whole section moved, an earlier version restored, or the doc's file changed outside OpenRender. When it can't be told any more which line that is, the suggestion waits and says so. It could go into another line that read much the same.
-- A long paragraph pasted over a long list, or a list joined into one line, comes in at once also where somebody else has the doc open or commented on it; 3,000 lines took 18 seconds.
+- A long paragraph pasted over a long list, or a list joined into one line, comes in at once also where somebody else has the doc open or commented on it (3,000 lines took 18 seconds), and an agent's rewrite of such a doc is shown and undone at once.
 - A doc's page reloaded while a save was on its way no longer brings words back twice, or says that both of you changed them, when that save lands after all.
 - A column left empty in a doc's table, for names or notes to be filled in, has room for them, in Word too; it was as narrow as its heading. Words an agent holds together with a hard space don't break inside.
 - A doc's table keeps its figures and short words whole when a phone is turned or a window made narrow while it is open; they broke in two ("12, 960") until a reload.

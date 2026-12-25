@@ -360,3 +360,14 @@ test("random designs, whiteboards and decks: nothing lost, nothing points to wha
     assert.equal(all(undo(type, [between(h.cur, keep.disk)], keep.disk).disk), all(h.cur), `${name}: the undo taken back`);
   }
 });
+
+test("a long list an agent put into one paragraph, or cut one into, taken back after he typed on: at once, and his line stays", () => {
+  const W = "Rent for the shop in Leiden goes up this year and the lamps are paid by the owner".split(" "), line = (i, n) => Array.from({ length: n }, (_, k) => W[(i * 7 + k * 5) % W.length]).join(" "), T = (l) => `${l.join("\n\n")}\n`;
+  const list = Array.from({ length: 2500 }, (_, i) => `${line(i, 2)} ${i}`), long = Array.from({ length: 1400 }, (_, i) => line(i, 12)).join(" "), like = Array.from({ length: 9000 }, (_, i) => ["To be agreed.", "Yes, that is fine", "No"][(i * i) % 3]);
+  for (const [what, was, now] of [["a paragraph over a list", list, [long]], ["cut into a list", [list.join(" ")], list], ["lines that read the same, a third taken out", like, like.filter((_, i) => i < 3000 || i > 6000)]]) {
+    const t0 = process.cpuUsage().user, out = takeDoc(T([...now, "His own line"]), T(was), T(now), () => "undo"), ms = (process.cpuUsage().user - t0) / 1000;
+    assert.ok(ms < 2000, `${what}: ${Math.round(ms)} ms`);
+    assert.equal(out.split("His own line\n").length, 2, `${what}: his line is there once`);
+    assert.equal(T(out.trim().split("\n\n").filter((x) => x !== "His own line")), T(was), what);
+  }
+});
