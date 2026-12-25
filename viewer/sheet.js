@@ -11,8 +11,8 @@
 
 import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, say, relTime, touchOnly, keyboardUp, keyboardBar, shownTop, shownBottom } from "./ui.js";
 import { K, pressed } from "./keys.js";
-import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, parse, ownForm, refRange, shiftFormula, moveFormula, bookHere, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
-import { editText, typedDay, displayGeneral, formatValue, isDateFormat, parseInput, todayIn, nowIn, LOCALES } from "./sheet-format.js";
+import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, parse, ownForm, editForm, refRange, shiftFormula, moveFormula, bookHere, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
+import { editText as plainEdit, typedDay, displayGeneral, formatValue, isDateFormat, parseInput, todayIn, nowIn, LOCALES } from "./sheet-format.js";
 import { FUNCS, FUNC_NAMES } from "./sheet-funcs.js";
 import { sheetSystem } from "./sheet-system.js";
 import { createEngine } from "./sheet-engine.js";
@@ -1400,7 +1400,7 @@ export async function startSheet(A, ctx) {
   function commitEdit(by = false) {
     const E = G.editing;
     if (!E) return true;
-    const text = closeBrackets(edText.value);
+    const text = asTyped(E);
     const no = by && text !== E.orig && !E.gone && G.model.sheets[E.sid] ? X.checks.refused(E, text) : null;
     if (no) { toast(no, { error: true }); return false; }
     G.editing = null;
@@ -1448,7 +1448,7 @@ export async function startSheet(A, ctx) {
   function timeNow() { const t = nowIn(G.model.book.timeZone); return formatValue((t.H * 60 + t.M) / 1440, timeFmt(), G.model.book.locale || "en-US").text; }
   // What is being typed, put in every cell of the picked ranges (⌘Enter); the rows a filter hides are left as they are.
   async function fillTyped() {
-    const E = G.editing, text = closeBrackets(edText.value);
+    const E = G.editing, text = asTyped(E);
     const runs = G.sel.ranges.flatMap((g) => shownRuns(X.clip(g)));
     cancelEdit();
     if (runs.reduce((n, g) => n + (g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1), 0) > 100000) { toast("That's more than 100,000 cells: pick fewer, or fill with the handle", { error: true }); return; }
@@ -1457,6 +1457,9 @@ export async function startSheet(A, ctx) {
     apply(runs.map((g) => ({ op: "cells.set", at: addr(g.r1, g.c1), values: Array.from({ length: g.r2 - g.r1 + 1 }, (_, i) => Array.from({ length: g.c2 - g.c1 + 1 }, (_, j) => one(g.r1 + i, g.c1 + j))) })));
     focusSink();
   }
+  const editText = (cell, locale) => (cell?.f ? editForm(cell.f, (LOCALES[locale] || LOCALES["en-US"]).dec) : plainEdit(cell, locale));
+  // What stands in the editor; a formula that was changed in the form it is kept in (=SUM(A1*1,21) in a Dutch sheet).
+  function asTyped(E) { const t = closeBrackets(edText.value); return t === E.orig ? t : ownForm(t, (LOCALES[G.model.book.locale] || LOCALES["en-US"]).dec, { typed: true }); }
   // A formula left with brackets open (=SUM(B2:B4) is closed, as Excel does; text in quotes and quoted sheet names
   // ('Q1 (draft)'!A1) do not count.
   function closeBrackets(text) {
@@ -2777,10 +2780,10 @@ export async function startSheet(A, ctx) {
   // A cell still open when the page goes is saved as it stands; one that can't be (a formula half typed, a protected
   // cell) asks first.
   const typed = () => { const E = G.editing; return !!E && edText.value !== E.orig; };
-  const savable = () => { const E = G.editing, t = closeBrackets(edText.value); if (E.gone || isProtected(E.r, E.c, E.sid)) return false; if (t.startsWith("=") && t.length > 1) try { parse(ownForm(t, (LOCALES[G.model.book.locale] || LOCALES["en-US"]).dec)); } catch { return false; } return true; };
+  const savable = () => { const E = G.editing, t = closeBrackets(edText.value); if (E.gone || isProtected(E.r, E.c, E.sid)) return false; if (t.startsWith("=") && t.length > 1) try { parse(asTyped(E)); } catch { return false; } return true; };
   bindSaveQueue(Q, {
     before() { if (typed() && savable()) commitEdit(); },
-    draft() { if (!typed() || !savable()) return null; const E = G.editing; return [{ op: "cells.set", sheet: E.sid, at: addr(E.r, E.c), values: [[percentIn(edText.value, E.sid, E.r, E.c) || closeBrackets(edText.value)]] }]; },
+    draft() { if (!typed() || !savable()) return null; const E = G.editing; return [{ op: "cells.set", sheet: E.sid, at: addr(E.r, E.c), values: [[percentIn(edText.value, E.sid, E.r, E.c) || asTyped(E)]] }]; },
   });
   addEventListener("beforeunload", (e) => { if (typed() && !savable()) e.preventDefault(); });
 

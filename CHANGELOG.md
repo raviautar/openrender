@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Sheets in Dutch, German and French: a sheet you already have gives the figures it gave. TEXT(A1,"ddd") stays Sat there, so a formula that compares it goes on working, and "#.###" stays up to three decimals; a sheet whose language is chosen from now on has Excel's names (za, Sa, sam.). A formula an agent, a file or the API writes keeps its arguments: =SUM(A1*2,10) isn't read as 2.10 there. What you type yourself still is.
+- Sheets follow Excel in a few more places, so a cell can show something else than before: 0^0 and an XLOOKUP over two ranges of different length are errors, SUMIFS over a deleted tab is #REF!, amounts in two currencies add up without a sign, and a date typed as text with the years 30 to 49 is in the 1900s.
+- Dashboards from a sheet with a Currency column: only the money loses its total when there are two currencies; visitors, sign-ups and tickets keep theirs.
+- Text and CSV files from a Portuguese Windows program: DESCRIÇÃO comes in as DESCRIÇÃO, not with a Chinese sign in it.
+- The small pictures of designs, slides and dashboards, on their cards and in a deck's strip, are never kept as an empty white one, and show an artboard or a slide once it has finished moving in.
 - Slides from PowerPoint: a doughnut chart comes in as a doughnut (it was a pie) and a radar chart as a radar (it was a marked place with its numbers); an area chart's areas are filled as PowerPoint draws them; a link has the theme's link colour, not its first accent. A table that comes back: rows between the same rows on both sides pair by place, so a row she typed over goes in as her row.
 - Docs: a suggestion whose very word or figure you changed since (it says 900 to 950, you made it 870) isn't put in over yours by Accept all: its card says what is there now ("It says “870” here now"), Accept all leaves it and counts it with those waiting for a look, and Accept on its card puts it in over yours. Asked without the page, accept refuses it as before, unless asked with over: true.
 - Web pages: the libraries, styles and fonts a page loads from cdnjs, jsDelivr, unpkg, jQuery, Tailwind, Plotly and Google Fonts are kept beside it the first time you open it, so it opens without a connection after that, and with the same files. The page's menu, Libraries, says which and gets them again.

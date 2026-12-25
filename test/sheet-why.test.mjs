@@ -131,3 +131,9 @@ test("words after an = are offered as the formula they mean while typing, and in
   await until(() => G.engine.value(G.sid, 2, 4) === 9);
   fire("online"); await sleep(100); await p.stop();
 });
+
+test("what reads a cell is given with its formula, so the card picks the fix that keeps those right in a large sheet too", () => {
+  const cells = { A2: { v: 5 }, B2: { v: 0 }, C2: { f: "=A2/B2" }, D2: { f: "=C2*2" }, E2: { f: "=C2&\"\"" } };
+  const e = createEngine({ book: { sheets: [{ id: "s1", name: "Sheet1" }], names: {}, locale: "en-US" }, sheets: { s1: { cells } } });
+  assert.deepEqual(e.readers("s1", 1, 2), [{ sid: "s1", r: 1, c: 3, f: "=C2*2" }, { sid: "s1", r: 1, c: 4, f: "=C2&\"\"" }]);
+});
