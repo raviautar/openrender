@@ -23,7 +23,7 @@ import { partAt, cutOf, lastPart, without, withFilter, handPlan, firstFilter, is
 import { saveOn, savePencil as sendPencil, pageView, placeEdits, saveFile } from "./dash-saves.js";
 import { keepAside } from "./file-parts.js";
 import { save as saveBlob } from "./save-file.js";
-import { cellsHtml } from "./dash-cells.js";
+import { cellsHtml, traceFrom } from "./dash-cells.js";
 import { decodeText, freeId, withFonts, pageErrors, sourceNote, cutRows, docsToSend, frameScript } from "./dash-page.js";
 import { initAreas, keepFocus, alongChoices, frameKeys } from "./dash-keys.js";
 import { keepTrying, isLater, checkFile, jsonFrom } from "./save-wait.js";
@@ -564,7 +564,7 @@ export async function startDash(A, ctx = {}) {
       case "drop": droppedOnPage([...(m.files || [])].filter((x) => x instanceof File).slice(0, 10), !f.version && !f.draft); break;
       case "pictured": pictures.get(m.n)?.(m); pictures.delete(m.n); break;
       case "repick": if (!f.version) onRepick(m.info); break;
-      case "traced": if (S.panel?.traceN === m.n) { S.panel.trace = m.trace || { unknown: "loading" }; renderSources(); } break;
+      case "traced": if (S.panel?.traceN === m.n) { S.panel.trace = traceFrom(m.trace); renderSources(); } break;
       case "bar": if (!f.version) onBar(m.action, m.info, f); break;
       case "lift": if (f === live()) lifted(m.on ? f : null); break;
       case "arrange": if (f === live() && canArrange(f)) arrangePart(m); else lifted(null); break;

@@ -5,12 +5,29 @@
 //   addressOf(source, result, {whole?}) -> {tab, name, ranges: ["E2:E13", "E20"], more: how many aren't named} | null
 //   linkTo(source, result, {value, title}) -> "/a/<sheet>#cells=…" | null       opens the sheet with them lit (sheet-tour.js)
 //   cellsHtml(trace, {pick, dataset(id), result(id), name(id), table, all}) -> HTML
+//   traceFrom(answer) -> a trace with only the fields and kinds of value dash-trace.js gives
 
 import { esc } from "./ui.js";
 
-const count = (n) => n.toLocaleString("en-US");
+const count = (n) => (Number.isFinite(n) ? n : 0).toLocaleString("en-US");
 const listed = (a) => (a.length < 3 ? a.join(" and ") : `${a.slice(0, -1).join(", ")} and ${a.at(-1)}`);
 const FEW = 5, LINKED = 60;
+
+// The frame's answer, kept to what dash-trace.js gives: the frame runs the dashboard's own scripts too, and what comes
+// from it goes into the owner's page.
+const whole = (v) => (Number.isInteger(v) && v >= 0 ? v : 0);
+const words = (a, most = 200) => (Array.isArray(a) ? a.filter((x) => typeof x === "string").slice(0, most) : []);
+export function traceFrom(t) {
+  if (!t || typeof t !== "object") return { unknown: "loading" };
+  if (t.pending === true) return { pending: true };
+  if (!Array.isArray(t.sources)) return { unknown: typeof t.unknown === "string" ? t.unknown.slice(0, 20) : "other" };
+  const sources = t.sources.slice(0, 20).filter((s) => s && typeof s === "object" && typeof s.id === "string").map((s) => {
+    const o = s.only && typeof s.only === "object" && typeof s.only.column === "string" ? { column: s.only.column, ...(Array.isArray(s.only.is) ? { is: words(s.only.is) } : { not: words(s.only.not) }) } : null;
+    const rows = (Array.isArray(s.rows) ? s.rows : []).filter((r) => Array.isArray(r) && Number.isInteger(r[0]) && r[0] >= 0 && Number.isInteger(r[1]) && r[1] > 0).slice(0, 5000).map(([a, n]) => [a, n]);
+    return { id: s.id, of: whole(s.of), n: whole(s.n), rows, fields: words(s.fields), by: words(s.by), ...(o ? { only: o } : {}), ...(s.made === true ? { made: true } : {}) };
+  });
+  return { sources, ...(t.whole === true ? { whole: true } : {}), ...(t.late === true ? { late: true } : {}) };
+}
 
 // Rows of the answer, as [first, how many] from 0, as rows of the sheet from 1.
 export function sheetRows(runs, place) {
