@@ -138,7 +138,7 @@ test("a total over its rows, quarters among the months, and a total column besid
   assert.equal((await turned("Month|Sales / Jan|1 / Feb|2 / Mar|3 / Q1|=SUM(B2:B4) / Apr|4 / May|5 / Jun|6 / Q2|=SUM(B6:B8) / Year|=B5+B9")).tiles[0], "Sales, total 21 Jun: 6, 20% up on May");
   // the periods' own Total leads (LOG Sheets 3), and stays out of the charts
   assert.equal(await lede("Winkel|Q1|Q2|Totaal / A|1|2|3 / B|4|5|9 / C|7|8|15"), "Totaal comes to 27 in all. The highest is C, with 15.");
-  assert.equal((await turned("Artikel|Aantal|Totaal / Pen|2|20 / Pad|5|10 / Ink|1|30")).tiles[1], "Totaal, total 60 Highest: Ink, 50% of it");
+  assert.equal((await turned("Artikel|Aantal|Totaal / Pen|2|20 / Pad|5|10 / Ink|1|30")).tiles[1], "Totaal 60 Highest: Ink, 50% of it");
 });
 
 test("an invoice adds up to its own total, with the tax as a row", async () => {
@@ -272,7 +272,9 @@ test("ids, ranks and codes are no figures, in three languages", async () => {
 });
 
 test("a column is averaged only when its name says it can't be added up, and a total is always added up", async () => {
-  const all = async (names, want) => { for (let i = 0; i < names.length; i += 4) { const four = names.slice(i, i + 4); assert.deepEqual((await turned([["Who", ...four], ...[["Ann", 10], ["Bo", 30], ["Cy", 26]].map(([who, n]) => [who, ...four.map(() => n)])], { quick: true })).tiles.map((t) => t.split(" Highest")[0]), four.map((n) => `${n}, ${want}`)); } };
+  const all = async (names, want) => { for (let i = 0; i < names.length; i += 4) { const four = names.slice(i, i + 4); assert.deepEqual((await turned([["Who", ...four], ...[["Ann", 10], ["Bo", 30], ["Cy", 26]].map(([who, n]) => [who, ...four.map(() => n)])], { quick: true })).tiles.map((t) => t.split(" Highest")[0]), four.map((n) => (said.includes(n) ? `${n} ${want.split(" ")[1]}` : `${n}, ${want}`))); } };
+  // a name that says it already isn't given the word again
+  const said = ["Line total", "Average total price", "Gemiddelde", "Durchschnitt"];
   await all(["Total price", "total_price", "Totaalprijs", "Gesamtpreis", "Total margin", "Line total", "Number of orders", "Total number", "Aantal", "Anzahl", "Paid", "Unpaid", "Bid", "Casino", "page_views", "Shares", "Weight kg", "Stock", "Headcount", "Balance", "Temp workers", "Prijs", "final_price", "Omzet", "Umsatz"], "total 66");
   await all(["unit_price", "Unit cost", "Stuksprijs", "Stückpreis", "Einzelpreis", "conversion_rate", "avg_price", "Price", "Score", "Temp", "Speed km/h", "Hours per week", "Average total price", "Gemiddelde", "Leeftijd", "Durchschnitt"], "average 22");
   // a margin in money adds up, a margin in percent doesn't

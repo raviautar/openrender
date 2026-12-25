@@ -89,7 +89,7 @@ test("a column called Total that is quantity times price is what the page leads 
   for (const name of ["Total", "Sum", "Totaal"]) {
     const p = await turned(`Product|Qty|Unit price|${name} / Chair|4|50|=B2*C2 / Desk|2|300|=B3*C3 / Lamp|10|20|=B4*C4 / Sofa|1|900|=B5*C5`);
     assert.equal(p.lede, `${name} comes to 1,900 in all. The highest is Sofa, with 900.`);
-    assert.equal(p.tiles[2], `${name}, total 1,900 Highest: Sofa, 47% of it`);
+    assert.equal(p.tiles[2], `${name} 1,900 Highest: Sofa, 47% of it`);
   }
   // typed, on days, and the fifth number of the row
   const q = await turned("Date|Product|Qty|Price|Discount|Tax|Total / 2026-11-02|Chair|4|50|0|42|242 / 2026-11-03|Desk|2|300|100|105|605 / 2026-11-04|Lamp|10|20|0|42|242");
