@@ -134,6 +134,8 @@ export function orders(seed, { kinds = KINDS, rows = 0, dup = null } = {}) {
   const askedOut = r.apart.filter((x) => !x.cells.length).length;
   // a row here named in a question
   const named = new Set(r.apart.flatMap((x) => x.here.map((h) => (/^row (\d+)$/.test(h.at) ? his.S.rows[Number(h.at.slice(4)) - 1] : null))));
+  // a row she typed something else over in every column she still has is one taken out and one put in
+  const another = (r2) => start.rows.includes(r2) && hers.S.cols.every((c) => { const was = start.at.get(key(r2, c)), is = hers.S.at.get(key(r2, c)); return (was ?? null) === null || typeof was === "object" || was !== is; });
   let checked = 0;
   const nameOf = (r2) => value(hers.S, hers.set, r2, cols[0]) ?? value(his.S, his.set, r2, cols[0]) ?? r2;
   const want = new Map();      // row id -> what each column should hold
@@ -159,6 +161,7 @@ export function orders(seed, { kinds = KINDS, rows = 0, dup = null } = {}) {
       if (c.startsWith("his ")) { const v = his.S.at.get(key(r2, c.slice(4))) ?? null; checked++; if (typeof v !== "object" && got(i, k) !== v) problems.push([null, `his own column isn't as he had it (${nameOf(r2)})`]); return; }
       const w = expect(r2, c), g = got(i, k); checked++;
       if (w.v != null && typeof w.v === "object") return;          // formulas: below
+      if (g == null && !inHersC.has(c) && another(r2)) return;
       if (g === (w.v ?? null)) return;
       const asked = askedCol.has(key(r2, c));
       if (w.hers && asked && (g === (w.his ?? w.sent ?? null))) return;     // hers is a question, his stands
@@ -208,8 +211,9 @@ export function orders(seed, { kinds = KINDS, rows = 0, dup = null } = {}) {
     applySheetOps(by, plan);
     if (words(by) !== words(after)) wrong.push(`an agent's edit makes another sheet than Take all: ${JSON.stringify(plan).slice(0, 400)}`);
   }
-  // taken once, nothing of it is left to take but what was a question
-  if (!wrong.length) { const again = takeOps(compareValues(base, file), file, after, undefined, base); if (again.ops.some((o) => /delete|sheet/.test(o.op)) || again.placed.some((p) => !said.has(p.from)) || (again.ops.length && !again.placed.length)) wrong.push(`taken, and there is more to take: ${JSON.stringify(again.ops).slice(0, 300)}`); }
+  // taken once, nothing of it is left to take but what was a question (a column she took out that a row in question still
+  // had something in can go once that row is certain)
+  if (!wrong.length) { const again = takeOps(compareValues(base, file), file, after, undefined, base); const colAsked = r.apart.some((x) => x.line === "column" && x.why === "out"); if (again.ops.some((o) => /delete|sheet/.test(o.op) && !(colAsked && o.op === "cols.delete")) || again.placed.some((p) => !said.has(p.from)) || (again.ops.length && !again.placed.length)) wrong.push(`taken, and there is more to take: ${JSON.stringify(again.ops).slice(0, 300)}`); }
   const show = (m) => { const S = m.sheets.s1.cells, o = []; let nr = 0, nc = 0; for (const a of Object.keys(S)) { const p = parseAddr(a); nr = Math.max(nr, p.r + 1); nc = Math.max(nc, p.c + 1); } for (let i = 0; i < nr; i++) o.push(`    ${String(i + 1).padStart(2)} ${Array.from({ length: nc }, (_, k) => String(S[addr(i, k)]?.f ?? S[addr(i, k)]?.v ?? "").padEnd(13)).join("|")}`); return o.join("\n"); };
   return { wrong, checked, taken: r.cells + r.lines, clash: r.clash.length, apart: r.apart.length, story: () => `  ${[...his.did, ...hers.did].join("; ")}\n  sent\n${show(base)}\n  hers\n${show(file)}\n  his\n${show(live)}\n  after\n${show(after)}\n  clash ${JSON.stringify(r.clash)}\n  apart ${JSON.stringify(r.apart)}\n  ops ${JSON.stringify(r.ops).slice(0, 600)}` };
 }

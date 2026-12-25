@@ -149,11 +149,21 @@ export function takeOps(cmp, file, live, pick = () => true, base = null) {
     const started = new Set();
     for (const y of R.onlyB) {
       if (!nonBlank(y) || settled.has(y)) continue;
-      let p = y - 1; while (p >= 0 && rowTo[p] < 0) p--;
-      const z = (p >= 0 ? rowTo[p] : -1) + 1, row = hereRow(z);
-      if (claimed.has(z) || !row || NR.blankB.has(z) || (NR.b2a[z] >= 0 && !NR.groupA.has(NR.b2a[z]))) continue;
-      const filled = [...row].filter(([, x]) => !blank(x));
-      if (filled.length && filled.every(([l]) => { const n = colTo.indexOf(l); return n >= 0 && eq(y, n, z, l); })) { const was = rowTo.indexOf(z); if (was >= 0) rowTo[was] = -1; rowTo[y] = z; claimed.add(z); started.add(y); }
+      // (the rows over it that are only a guess may be this very one)
+      const near = [];
+      let p = y - 1;
+      for (; p >= 0; p--) if (rowTo[p] >= 0) { if (sure(p) || claimed.has(rowTo[p])) break; near.push(rowTo[p] + 1, rowTo[p]); }
+      near.push((p >= 0 ? rowTo[p] : -1) + 1);
+      for (const z of near) {
+        const row = hereRow(z);
+        if (claimed.has(z) || !row || NR.blankB.has(z) || (NR.b2a[z] >= 0 && !NR.groupA.has(NR.b2a[z]))) continue;
+        const filled = [...row].filter(([, x]) => !blank(x));
+        if (!filled.length || !filled.every(([l]) => { const n = colTo.indexOf(l); return n >= 0 && eq(y, n, z, l); })) continue;
+        const was = rowTo.indexOf(z);
+        if (was >= 0) rowTo[was] = -1;
+        rowTo[y] = z; claimed.add(z); started.add(y);
+        break;
+      }
     }
     if (started.size) W.again();
 
@@ -167,13 +177,21 @@ export function takeOps(cmp, file, live, pick = () => true, base = null) {
     }
     if (myCols.size) NR.a2b.forEach((z, x) => { if (z >= 0 && [...myCols].some((l) => !blank(hereRow(z)?.get(l)))) his.add(x); });
     const herRows = new Set([...settled, ...started].map((y) => rowTo[y]));
-    for (const z of NR.onlyB) if (!herRows.has(z)) for (const [l, x] of hereRow(z) || []) if (!blank(x) && NC.b2a[l] >= 0) hisCols.add(NC.b2a[l]);
+    for (const z of NR.onlyB) for (const [l, x] of hereRow(z) || []) {
+      const c = NC.b2a[l];
+      if (blank(x) || c < 0) continue;
+      // (one that reads as theirs by now can still have something of his in a column they took out)
+      const was = herRows.has(z) ? F.A.rows[R.b2a[rowOf.get(z)]]?.get(c) : null;
+      if (!herRows.has(z) || (!colOf.has(l) && (blank(was) || words(was) !== words(x)))) hisCols.add(c);
+    }
 
     // a column of theirs that isn't certain here; a guessed row with a change in one would be written over by half
     const gone = (n) => C.b2a[n] >= 0 && colTo[n] < 0, colVague = (n) => C.b2a[n] >= 0 && (gone(n) || ((C.groupB.has(n) || NC.groupA.has(C.b2a[n])) && hisCols.has(C.b2a[n])));
     const half = (y) => R.b2a[y] >= 0 && [...(hers.get(y)?.keys() || [])].some(colVague);
+    // where a row that went out is here now, -1: it isn't (one they put in, in the sheet already, isn't that row)
+    const stillAt = (x) => { const z = lineOf(NR, x), y = z < 0 ? null : rowOf.get(z); return y != null && R.b2a[y] < 0 ? -1 : z; };
     // a row of theirs paired with one here by a guess that somebody may have touched
-    const touched = (g) => !!g?.a.length && g.a.some((x) => lineOf(NR, x) < 0 || his.has(x)), shaky = (y) => touched(R.groupB.get(y)) || !!R.groupB.get(y)?.b.some(half) || touched(NR.groupA.get(R.b2a[y]));
+    const touched = (g) => !!g?.a.length && g.a.some((x) => stillAt(x) < 0 || his.has(x)), shaky = (y) => touched(R.groupB.get(y)) || !!R.groupB.get(y)?.b.some(half) || touched(NR.groupA.get(R.b2a[y]));
 
     // rows with something here that their file can't show: in a column they took out that stays
     // (it stays when he wrote in it, or when a row may stay that has something in it)
@@ -181,7 +199,7 @@ export function takeOps(cmp, file, live, pick = () => true, base = null) {
     const stays = C.onlyA.map((c) => [c, lineOf(NC, c)]).filter(([c, l]) => l >= 0 && !C.blankA.has(c) && (hisCols.has(c) || !pick(sid, null, null, { col: c }) || N.B.rows.some((row, z) => !blank(row?.get(l)) && mayStay(z)))).map(([, l]) => l), more = new Set();
     if (stays.length) NR.a2b.forEach((z, x) => { if (z >= 0 && stays.some((l) => !blank(hereRow(z)?.get(l)))) more.add(x); });
     // certain where it is here: alone, or one of several that nobody touched here (then any of them will do)
-    const calm = (x) => lineOf(NR, x) >= 0 && !his.has(x) && !more.has(x);
+    const calm = (x) => stillAt(x) >= 0 && !his.has(x) && !more.has(x);
     const calmHere = new Map(), sureHere = (x) => { const g = NR.groupA.get(x); if (!g) return true; if (!calmHere.has(g)) calmHere.set(g, g.a.length <= g.b.length && g.a.every(calm)); return calmHere.get(g); };
     const calmGroup = new Map(), safe = (g) => { if (!calmGroup.has(g)) calmGroup.set(g, g.a.every((x) => calm(x) && sureHere(x)) && !g.b.some(half)); return calmGroup.get(g); };
 
@@ -190,7 +208,7 @@ export function takeOps(cmp, file, live, pick = () => true, base = null) {
     const vague = new Uint8Array(R.nB);        // rows of theirs that can't be told apart here: nothing is read from one alone
     const say = (y, why, zs) => { vague[y] = 1; rowTo[y] = -1; ask.push({ sid, tab, line: "row", why, at: `Row ${y + 1}`, came: rowSays(theirRow(y), locale), here: hereSays(zs), cells: rowCells(y) }); };
     // the rows here that those of a group may be: where each went, and any that aren't certain with them
-    const may = (g) => g.a.flatMap((x) => [lineOf(NR, x), ...(NR.groupA.get(x)?.b || [])]).filter((z) => !claimed.has(z) || g.b.some((y) => rowTo[y] === z));
+    const may = (g) => g.a.flatMap((x) => [stillAt(x), ...(NR.groupA.get(x)?.b || [])]).filter((z) => !claimed.has(z) || g.b.some((y) => rowTo[y] === z));
 
     const goRows = [], blankIn = [], asks = [];
     for (let y = 0; y < R.nB; y++) {
@@ -206,11 +224,11 @@ export function takeOps(cmp, file, live, pick = () => true, base = null) {
     const goneRows = [], ordered = !R.sorted && !R.moved && !NR.sorted && !NR.moved;
     const sayOut = (x, why, zs) => ask.push({ sid, tab, line: "row", why, at: `the row ${rowSays(F.A.rows[x], locale)}`, came: "", here: hereSays(zs), cells: [] });
     for (const x of R.onlyA) {
-      const z = lineOf(NR, x), g = R.groupA.get(x);
+      const z = stillAt(x), g = R.groupA.get(x);
       // (it isn't here under these words: gone here too, or a row he has changed all of; then it stays, and that is said)
       if (z < 0) { if (R.blankA.has(x)) continue; out.there++; if (NR.onlyB.some((k) => !NR.blankB.has(k) && !herRows.has(k)) && pick(sid, null, null, { row: x })) out.kept.push(`They took out the row ${rowSays(F.A.rows[x], locale)} on “${tab}”: no row here is that one any more`); continue; }
       if (claimed.has(z) || (R.blankA.has(x) && !ordered) || !pick(sid, null, null, { row: x })) continue;
-      if ((g && !safe(g)) || (more.has(x) && R.sorted && R.onlyB.some(nonBlank))) sayOut(x, g && sureHere(x) ? "over" : "which", g && !sureHere(x) ? may(g) : [z]);
+      if ((g && !safe(g)) || (more.has(x) && (R.sorted || R.moved) && R.onlyB.some(nonBlank))) sayOut(x, g && sureHere(x) ? "over" : "which", g && !sureHere(x) ? may(g) : [z]);
       else if (!sureHere(x)) sayOut(x, "which", NR.groupA.get(x).b);
       else if (his.has(x)) sayOut(x, "out", [z]);
       else goneRows.push(z);

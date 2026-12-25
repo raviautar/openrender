@@ -30,7 +30,7 @@ test("random orders of the usual kind in 40 rows: few questions", () => {
   assert.ok(asked < 15);
 });
 test("orders that went wrong once", () => {
-  for (const [rows, dup, ...seeds] of [[0, undefined, 24786, 25288, 1020204, 1020765], [4, undefined, 84473, 85896, 1084769], [7, undefined, 1041102], [9, undefined, 306533], [12, true, 103281, 104658], [5, true, 111918, 113659, 1113489]])
+  for (const [rows, dup, ...seeds] of [[0, undefined, 24786, 25288, 1020204, 1020765, 2027349], [4, undefined, 84473, 85896, 1084769], [7, undefined, 1041102, 3042084, 3044183, 3044618], [9, undefined, 306533, 4301505], [12, true, 103281, 104658], [5, true, 111918, 113659, 1113489, 4112259]])
     for (const seed of seeds) many(seed, 1, { ...(rows ? { rows } : {}), ...(dup ? { dup } : {}) });
 });
 
