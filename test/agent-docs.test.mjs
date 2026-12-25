@@ -202,6 +202,25 @@ test("move_section moves the words as they are now, with the parts under it", ()
   assert.throws(() => suggestionsForEdits(DOC, [{ move_section: "Calendar", after: "Tools" }]), /can't be a suggestion.*edit_doc/);
 });
 
+test("a heading that is there more than once: refused with the names that tell them apart, never the first one by itself", () => {
+  const md = "# Plan\n\n## Leiden\n\n### Costs\n\n2.400 a month\n\n## Delft\n\n### Costs\n\n900 a month\n\n## Costs\n\nboth\n\n## Notes\n\none\n\n## Notes\n\ntwo\n";
+  for (const e of [{ replace_section: "Costs", markdown: "new" }, { after_heading: "Costs", insert: "new" }, { move_section: "Costs", after: "Leiden" }, { move_section: "Leiden", after: "Costs" }]) assert.throws(() => applyEdits(md, [e]), /3 headings read "Costs": name the one you mean, "Leiden > Costs" or "Delft > Costs" or "## Costs"/);
+  assert.equal(applyEdits(md, [{ replace_section: "Delft > Costs", markdown: "950 a month" }]), md.replace("900", "950"));
+  assert.equal(applyEdits(md, [{ replace_section: "## Costs", markdown: "new" }]), md.replace("both", "new"));
+  assert.equal(applyEdits(md, [{ after_heading: "Plan > Leiden > Costs", insert: "new" }]), md.replace("2.400", "new\n\n2.400"));
+  assert.throws(() => applyEdits(md, [{ replace_section: "Notes", markdown: "new" }]), /2 headings read "Notes": nothing over them tells them apart, so use find and replace/);
+  assert.throws(() => suggestionsForEdits(md, [{ replace_section: "Costs", markdown: "new" }]), /3 headings read/);
+  assert.throws(() => applyEdits(md, [{ after_heading: "", insert: "new" }]), /no heading ""/);
+  // the start of a heading still does, when one starts so; all its words come before a start
+  assert.equal(applyEdits(md, [{ after_heading: "Lei", insert: "new" }]), md.replace("## Leiden\n", "## Leiden\n\nnew\n"));
+  assert.throws(() => applyEdits("## Planning\n\n## Plan B\n", [{ after_heading: "Pl", insert: "new" }]), /2 headings read "Pl"/);
+  assert.equal(applyEdits("## Planning\n\n## Plan\n", [{ after_heading: "Plan", insert: "new" }]), "## Planning\n\n## Plan\n\nnew\n");
+  assert.equal(applyEdits("## A > B\n", [{ after_heading: "A > B", insert: "new" }]), "## A > B\n\nnew\n");
+  const many = Array.from({ length: 1500 }, () => "## Costs\n\nx").join("\n\n"), t = performance.now();
+  assert.throws(() => applyEdits(many, [{ after_heading: "Costs", insert: "new" }]), /1500 headings/);
+  assert.ok(performance.now() - t < 1500);
+});
+
 test("a section inside a toggle ends with the toggle, and one in a toggle ends no section outside it", () => {
   const md = "## A\n\n<details><summary>More</summary>\n\n# In\n\ninside\n\n</details>\n\nafter\n\n## B\n\nb\n";
   assert.equal(applyEdits(md, [{ replace_section: "In", markdown: "new" }]), md.replace("inside", "new"));

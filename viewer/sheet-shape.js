@@ -154,7 +154,7 @@ export function fitChart(c) {
   return {
     ...withFields(c, {
       id: idOf(c), type: KIND_BASE[c.kind] && KIND_BASE[c.kind] === c.type ? c.kind : CHART_TYPES.includes(c.type) ? c.type : "bar", kind: undefined, range: typeof c.range === "string" ? c.range : "", at: at ? addr(at.r, at.c) : "A1",
-      title: wordOf(c.title) || undefined, legend: flag(c.legend), values: c.values ? true : undefined, head: flag(c.head), labels: flag(c.labels), stacked: c.stacked === "percent" ? "percent" : c.stacked ? true : undefined, byRows: c.byRows ? true : undefined, hidden: c.hidden ? true : undefined,
+      title: wordOf(c.title) || undefined, legend: ["right", "top", "left"].includes(c.legend) ? c.legend : flag(c.legend), values: c.values ? true : undefined, head: flag(c.head), labels: flag(c.labels), stacked: c.stacked === "percent" ? "percent" : c.stacked ? true : undefined, byRows: c.byRows ? true : undefined, hidden: c.hidden ? true : undefined,
       group: c.group === "label" || c.group === "month" ? c.group : undefined, top: Number.isInteger(c.top) && c.top && Math.abs(c.top) <= 1000 ? c.top : undefined, auto: c.auto ? true : undefined,
     }),
     dx: numOf(c.dx) ?? 0, dy: numOf(c.dy) ?? 0, w: clamp(numOf(c.w) ?? 400, 160, 2400), h: clamp(numOf(c.h) ?? 240, 120, 1600),

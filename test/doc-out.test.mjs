@@ -252,7 +252,7 @@ test("Mermaid's frame: no network, no form, no base, and only the scripts it is 
 });
 
 const chrome = findBrowser();
-const skip = process.env.OPENRENDER_TEST_BROWSER !== "1" ? "set OPENRENDER_TEST_BROWSER=1 to run" : !chrome ? "no Chrome here" : false;
+const skip = process.env.OPENRENDER_TEST_BROWSER === "0" ? "OPENRENDER_TEST_BROWSER=0" : !chrome ? "no Chrome here" : false;
 test("with a browser: Word and HTML have the diagram as a picture, hostile code stays in its frame, a broken one is named", { skip }, async () => {
   const s = await startServer({ watch: false, browser: chrome });
   try {

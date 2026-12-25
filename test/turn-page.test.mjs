@@ -1,6 +1,6 @@
 // A dashboard made into a doc or slides: what the page's frame answered (viewer/dash-take.js) written as blocks, its
 // drawings made anew from what is allowed, and the whole way through the server's own browser where there is one
-// (OPENRENDER_TEST_BROWSER=1). And what the menu offers, and the words it puts in the chat.
+// (skipped without Chrome, or with OPENRENDER_TEST_BROWSER=0). And what the menu offers, and the words it puts in the chat.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -8,6 +8,7 @@ import path from "node:path";
 import { startServer } from "./helpers.mjs";
 import { pageParts, svgOf } from "../lib/turn-page.mjs";
 import { makeTurnInto } from "../lib/turn-into.mjs";
+import { findBrowser } from "../lib/thumbs.mjs";
 import { TARGETS, cantTurn, askWords } from "../viewer/turn-into.js";
 
 let srv, T;
@@ -100,7 +101,7 @@ dash.draw('c', (el) => { el.innerHTML = '<svg width="300" height="120"><rect x="
 dash.draw('who', (el) => { el.textContent = 'Swims of ' + dash.params().who; });
 </script>`;
 
-test("through the server's own browser: tabs, a chart with its legend, a filter given", { skip: process.env.OPENRENDER_TEST_BROWSER === "1" ? false : "needs OPENRENDER_TEST_BROWSER=1" }, async () => {
+test("through the server's own browser: tabs, a chart with its legend, a filter given", { skip: process.env.OPENRENDER_TEST_BROWSER === "0" ? "OPENRENDER_TEST_BROWSER=0" : !findBrowser() ? "no Chrome here" : false }, async () => {
   const s = await startServer({ watch: false, browser: undefined });
   try {
     const id = s.app.store.create({ type: "data", title: "Load" }).id;
