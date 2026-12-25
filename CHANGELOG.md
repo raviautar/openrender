@@ -8,6 +8,7 @@
 - Your agent's first look at a render with many versions is quicker: asking your open page what you have selected brought every old version out of storage first. The same went for the first thing you picked on a page.
 - Your agent knows which artboards you have in view on a design, whichever of the site's servers it reaches; "make this one blue" could leave it asking which one you mean.
 - A dashboard with many versions shows its numbers sooner when it is opened: its old versions came out of storage first, once for the numbers and once more for what the page reports.
+- Your renders by keyboard: after Return or Esc in Rename the arrows go on from that render; they did nothing there. They go from ··· to ··· and from box to box too. A press elsewhere while you rename keeps its place, such as the search field. A link dropped on the page says to copy and paste it.
 
 ### Docs
 
