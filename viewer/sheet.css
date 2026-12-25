@@ -269,6 +269,8 @@ body.chat-open .sx-pivot { right: 374px; }
 /* a swatch is a square, not a menu's row with its padding */
 .menu .cc { width: 28px; height: 28px; min-height: 0; padding: 0; justify-content: center; }
 @media (pointer: coarse) { .sx-cc { grid-template-columns: repeat(9, 31px); } .menu .cc { width: 31px; height: 31px; } .menu .cc span { width: 24px; height: 24px; } }
+.sx-own { padding-bottom: 6px; margin-bottom: 6px; border-bottom: 1px solid var(--line); }
+.sx-own .sx-cc { max-height: 130px; overflow-y: auto; }
 .sx-colors .cc span, .sx-cf .cc span, .sx-borders .cc span { display: grid; place-items: center; }
 .sx-bgrid { display: grid; grid-template-columns: repeat(4, 32px); gap: 4px; padding: 4px; }
 .sx-bgrid .icon-btn { width: 32px; height: 32px; }

@@ -136,3 +136,19 @@ test("on the page: an arrow beside the title opens the Related list, and nothing
   assert.ok(!btn());
   assert.deepEqual([...groupsOf([a, b, alone, { id: "x" }])], [[a.session, 2]]);
 });
+
+test("related: on a design system, the renders that use it, a dashboard with its look too", async () => {
+  const sys = await make("design-system", "Harbour"), other = await make("design-system", "Another");
+  assert.deepEqual((await related(sys.id)).used, []);
+  const design = await call("POST", "/api/artifacts", { type: "design", title: "Home page", designSystem: sys.id });
+  await call("POST", "/api/artifacts", { type: "design", title: "Not on it", designSystem: other.id });
+  const doc = await make("doc", "Plan"), dash = await make("data", "Sales");
+  assert.equal((await related(doc.id)).used, undefined, "only a design system has them");
+  await call("PATCH", `/api/artifacts/${doc.id}`, { designSystem: sys.id });
+  const put = await call("POST", `/api/artifacts/${dash.id}/dash/write`, { writes: [{ op: "set", path: "dash/look", data: { system: { name: "Harbour", designSystem: sys.id } } }] });
+  assert.ok(!put.error, JSON.stringify(put));
+  assert.deepEqual(titles((await related(sys.id)).used), ["Home page", "Plan", "Sales"]);
+  await call("PATCH", `/api/artifacts/${doc.id}`, { designSystem: null });
+  await call("DELETE", `/api/artifacts/${design.id}`);
+  assert.deepEqual(titles((await related(sys.id)).used), ["Sales"]);
+});

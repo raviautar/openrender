@@ -271,7 +271,7 @@ export function chartSvg(chart, d, o) {
   const legend = lines.flatMap((line, k) => {
     const y = h - 12 - (lines.length - 1 - k) * LEGEND_LINE;
     return line.map((it) => (it.more ? `<text x="${it.x.toFixed(1)}" y="${y}" font-size="11" fill="${muted}">+${it.more} more</text>`
-      : `<rect x="${it.x.toFixed(1)}" y="${y - 8}" width="9" height="9" rx="2" fill="${PALETTE[it.i % PALETTE.length]}"/><text x="${(it.x + 14).toFixed(1)}" y="${y}" font-size="11" fill="${muted}">${esc(it.name)}</text>`));
+      : `<rect x="${it.x.toFixed(1)}" y="${y - 8}" width="9" height="9" rx="2" fill="${esc(o.colours?.[it.i % o.colours.length] || PALETTE[it.i % PALETTE.length])}"/><text x="${(it.x + 14).toFixed(1)}" y="${y}" font-size="11" fill="${muted}">${esc(it.name)}</text>`));
   }).join("");
   const plot = drawChart({ ...chart, legend: false }, d, { ...o, w, h: h - room });
   return plot.replace(/^<svg[^>]*>/, (tag) => tag.replace(`0 0 ${w} ${h - room}"`, `0 0 ${w} ${h}"`).replace(` height="${h - room}"`, ` height="${h}"`) + bg).replace(/<\/svg>$/, `${legend}</svg>`);
