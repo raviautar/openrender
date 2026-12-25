@@ -721,15 +721,16 @@ export async function startDash(A, ctx = {}) {
   // while an earlier version shows, and while the person's own change is on its way.
   const contentOf = (d) => JSON.stringify([d.files, d.datasets, d.params, d.look, d.meta, d.settings, d.drafts]);
   const occupied = () => !!(S.versionFrame || S.unsaved || pencilBusy || looksWaiting || writes.open || S.lifting);
-  let seenAt = A.updatedAt;
-  async function refreshIfChanged() {
-    if (occupied()) return;
+  let seenAt = A.updatedAt, readFor = null;      // readFor: the render's time all of it was read for
+  async function refreshIfChanged(at) {
+    if (occupied() || (at != null && at === readFor)) return;
     const sent = writes.sent;
     let now;
     try { now = await req("GET", base); } catch { return; }
     if (occupied() || sent !== writes.sent) return;
     const moved = A.updatedAt !== seenAt, drafts = S.docs.drafts;
     seenAt = A.updatedAt;
+    readFor = at ?? null;
     if (contentOf(now) !== contentOf(S.docs) || (now.seq || 0) > (S.frame?.seq || 0)) {
       take(now);
       if (S.draft && !same(drafts?.[S.draft.id], now.drafts?.[S.draft.id])) showDraft();

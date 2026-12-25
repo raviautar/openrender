@@ -40,7 +40,9 @@ process.env.OPENRENDER_KEPT_MB ??= "5";
 export const BUCKET = "render-assets";
 export const KINDS = ["design", "whiteboard", "doc", "slides", "sheet", "data", "design-system"];
 const TEXT_MAX = 1024 * 1024;          // a file bigger than this, or not UTF-8 text, goes to the bucket
-const RECONNECT_MS = 5000;             // how soon a page asks again for changes made elsewhere
+// How soon an open page asks again for changes made elsewhere: [nothing changed for this long, so long till the next].
+// An agent's sign, the window's focus and the page shown again ask at once, whatever this says (viewer/ui.js onEvents).
+const RECONNECT_MS = 5000, QUIET = [[15 * 60e3, 30000], [2 * 60e3, 15000]];
 const HASH = /^[0-9a-f-]{16,64}$/i;
 const NAMES_AT_ONCE = 200;             // files looked for in one query
 const RETRY_MS = 10000;                // how soon a file that did not come down is asked for again
@@ -1627,7 +1629,24 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     } catch { return r; }
   }
 
-  // A request about one render: load, answer, save; once more if someone else saved in between.
+  // GET /api/events. No live stream across serverless instances: it says hello and closes, and the page's browser asks
+  // again after `retry`. of: the render the page shows. Then the hello says which revision that is at and which other
+  // renders of the person's changed last, so a page with nothing new to read asks for nothing more (viewer/known.js).
+  // The browser sends the last id back by itself: since when all of it has been the same.
+  async function hello(supabase, user, id, last) {
+    const say = (retry, data = {}, mark = "") => ({ status: 200, headers: { "content-type": "text/event-stream", "cache-control": "no-store" }, body: Buffer.from(`retry: ${retry}\n${mark ? `id: ${mark}\n` : ""}event: hello\ndata: ${JSON.stringify(data)}\n\n`) });
+    if (!id || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) return say(RECONNECT_MS);
+    const mine = (cols) => supabase.from("renders").select(cols).eq("owner_id", user.id).is("deleted_at", null);
+    const [here, there] = await Promise.all([mine("rev").eq("id", id).maybeSingle(), mine("id, updated_at").neq("id", id).order("updated_at", { ascending: false }).limit(5)]);
+    if (here.error || there.error) return say(RECONNECT_MS);      // not told, the page reads everything
+    const data = { rev: here.data?.rev ?? null, others: Object.fromEntries(there.data.map((r) => [r.id, r.updated_at])) };
+    const now = Date.now(), same = sha(JSON.stringify(data)).slice(0, 16), was = /^([0-9a-f]{16})-(\d{1,15})$/.exec(last || "");
+    const since = was && was[1] === same && Number(was[2]) <= now ? Number(was[2]) : now;
+    return say(QUIET.find(([ms]) => now - since >= ms)?.[1] ?? RECONNECT_MS, data, `${same}-${since}`);
+  }
+
+  // A request about one render: load, answer, save; once more if someone else saved in between. The answer says which
+  // revision it was made on and which it left (x-openrender-rev), so a page knows its own saves from others'.
   async function forRender(supabase, user, id, method, url, headers, body) {
     const p = await personOf(user);
     if (method === "GET" && HERE_RE.test(url)) await hearPage(supabase, user, id, p);
@@ -1701,12 +1720,13 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         if (light && fileOf(url)) await fetchLater(supabase, user, p, id, fileOf(url), early);
         if (light && pictures?.length) await fetchSome(supabase, user, p, id, pictures);
         if (goBack && alsoFor(p, id, url, body).some((x) => !seen.has(x) || (seen.get(x) && !p.loaded.has(x)))) return null;
-        const r = rowTime(later(await runApp(p.app, method, url, headers, body)), method, url, row);
+        const before = p.loaded.get(id)?.rev, r = rowTime(later(await runApp(p.app, method, url, headers, body)), method, url, row);
         let ok;
         // Said to have failed, so it must not be saved after all by a later request: this copy goes, the row is read again.
         try { ok = await flush(supabase, user, p, id); } catch (e) { drop(p, id); throw e; }
         await adoptNew(supabase, user, p, r);
-        if (ok) return r;
+        const after = p.loaded.get(id)?.rev;
+        if (ok) return before && after ? { ...r, headers: { ...r.headers, "x-openrender-rev": `${before}-${after}` } } : r;
         p.loaded.delete(id);   // stale: read the row again
         if (method === "GET" || method === "HEAD") return r;
         if (attempt >= 1) return jsonOut(409, { error: "This render changed somewhere else meanwhile. Reload to see it.", again: true });
@@ -1826,8 +1846,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       }
       if (!user) return jsonOut(401, { error: "You're signed out. Sign in again to save your changes.", signedOut: true });
       if (p === "/api/events") {
-        // No live stream across serverless instances: say hello and close; the page reads again when it reconnects.
-        return { status: 200, headers: { "content-type": "text/event-stream", "cache-control": "no-store" }, body: Buffer.from(`retry: ${RECONNECT_MS}\nevent: hello\ndata: {}\n\n`) };
+        return await hello(supabase, user, u.searchParams.get("of"), h["last-event-id"]);
       }
       // A file an agent is handed, sent with a pass of its own (upload-pass.mjs, app/api/files): given out,
       // taken by import_file (the bytes, as this person: their own folder), and then left empty, so it is used.

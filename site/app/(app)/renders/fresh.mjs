@@ -11,5 +11,6 @@ export function freshList(list, fresh, gone) {
   return next.length === list.length && next.every((r, i) => r === list[i]) ? list : next;
 }
 
-export const LOOK_EVERY = 12000;   // ms between looks while the page is shown
+// ms till the next look while the page is shown, when nothing has changed for this long.
+export const lookIn = (quiet) => (quiet < 2 * 60e3 ? 5000 : quiet < 15 * 60e3 ? 10000 : 20000);
 export const AFTER_CHANGE = 3000;  // ms after a change made here before a look, so the server has it first

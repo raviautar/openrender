@@ -246,13 +246,16 @@ export function createSaves({ read, write, fresh = () => {}, failed = () => {}, 
       });
     },
     refresh: () => turn(look),
-    // Reads again and shows it only when something else is there and nothing here waits to be saved.
+    // Reads again and shows it only when something else is there and nothing here waits to be saved: then it wasn't looked
+    // at (false).
     refreshIfChanged: () => turn(async () => {
-      if (dirty()) return;
+      if (dirty()) return false;
       const d = await read();
-      if (dirty() || sameSystem(data, d)) return;
+      if (dirty()) return false;
+      if (sameSystem(data, d)) return true;
       take(d);
       fresh(d);
+      return true;
     }),
     // Back online, or back on the page: what couldn't be saved is tried now.
     retry() { if (error) { tries = 0; save(); } },

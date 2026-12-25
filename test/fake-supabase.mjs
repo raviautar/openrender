@@ -131,12 +131,12 @@ export function hosted(t) {
   t.after(async () => { for (const h of hosts) await h.close(); fs.rmSync(tmpRoot, { recursive: true, force: true }); });
   const person = (id) => {
     const ctx = { supabase: db.client(id), user: { id, email: `${id}@example.invalid`, name: id } };
-    const call = async (method, url, body, host = hosts[0]) => {
+    const call = async (method, url, body, host = hosts[0], more = {}) => {
       const bytes = Buffer.isBuffer(body);
-      const r = await host.handle({ method, url, headers: body ? { "content-type": bytes ? "application/octet-stream" : "application/json" } : {}, body: body ? (bytes ? body : Buffer.from(JSON.stringify(body))) : null }, ctx);
+      const r = await host.handle({ method, url, headers: { ...(body ? { "content-type": bytes ? "application/octet-stream" : "application/json" } : {}), ...more }, body: body ? (bytes ? body : Buffer.from(JSON.stringify(body))) : null }, ctx);
       let out = r.body;
       try { out = JSON.parse(r.body.toString()); } catch {}
-      return { status: r.status, body: out };
+      return { status: r.status, headers: r.headers, body: out };
     };
     return {
       ctx, call,
