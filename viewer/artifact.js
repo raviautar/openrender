@@ -242,7 +242,7 @@ async function start() {
     tellSelected(A, () => { const on = design.pickedOn?.(); return on ? pickedIn(on.inside, `on slide ${on.n} (${on.id})`) : []; });
     design.hooks.setThumbnail = (file) => setThumbnail(file, "This slide is the thumbnail now");
     sidePanel(() => design.panelHost(), { onPanel, duplicate, ask: (text) => chat.open(text), systemChanged: () => systemSoon(0) });
-    find = initFind({ search: (q) => design.findIn(q) });
+    find = initFind({ search: (q) => design.findIn(q), replace: A.readOnly ? null : (q, w, all, hit) => design.replaceIn(q, w, all, hit) });
     showBroken(design);
   } else if (A.type === "doc") {
     // The doc's words are fetched while its code loads: the page doesn't wait on one request after another before

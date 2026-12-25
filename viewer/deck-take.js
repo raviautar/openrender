@@ -18,7 +18,7 @@ export function edited(text, changes) {
   const body = B.nodeAt(B.parse(text), []), all = body ? ` ${wordsOf(body, text)} ` : " ";
   const missing = (c) => (c.was && all.includes(c.was) ? apart.push({ ...c, apart: "where" }) : gone.push(c));
   // the same line, or one he changed a little (a word put to it, a figure)
-  const near = (a, b) => (a == null && b == null) || (a != null && b != null && (alike(a, b) >= 0.75 || (Math.min(a.length, b.length) >= 3 && (a.includes(b) || b.includes(a)))));
+  const near = (a, b) => (a == null && b == null) || (a != null && b != null && (alike(a, b) >= 0.75 || (Math.min(a.length, b.length) >= Math.max(3, Math.max(a.length, b.length) / 2) && (a.includes(b) || b.includes(a)))));
   const once = (t) => t == null || U.filter((u) => u.words === t).length === 1;
   const words = (x) => U[x]?.words ?? null;
   // a line between these two (null: the slide's start or end), as it went out
@@ -38,10 +38,14 @@ export function edited(text, changes) {
       at = at.filter((o) => { const r = rowOf(o); return r.col === c.cell.col && JSON.stringify(r.row) === JSON.stringify(c.cell.row); });
     }
     // both lines round it as they were: 2; one of them, a line that stands once on the slide: 1
-    const score = (o) => { const a = near(c.ctx[0], words(o.x - 1)), b = near(c.ctx[1], words(o.x + 1)); return a && b ? 2 : (a && c.ctx[0] != null && once(words(o.x - 1))) || (b && c.ctx[1] != null && once(words(o.x + 1))) ? 1 : 0; };
+    // (a line that was the slide's first with a line over it now: not that one by one of its lines alone)
+    const score = (o) => { const a = near(c.ctx[0], words(o.x - 1)), b = near(c.ctx[1], words(o.x + 1)); return a && b ? 2 : c.ctx[0] == null && o.x > 0 ? 0 : (a && c.ctx[0] != null && once(words(o.x - 1))) || (b && c.ctx[1] != null && once(words(o.x + 1))) ? 1 : 0; };
     if (!c.now) {
       // taken out: in already when none of its words are left and the lines that were round it (each standing once on
       // the slide) are next to each other; fewer than there were: which one isn't sure
+      // (not when a line much like it stands on the slide: he changed it here since, and maybe moved it)
+      const his = U.find((u) => u.words !== c.ctx?.[0] && u.words !== c.ctx?.[1] && alike(u.words, c.was) >= 0.5);
+      if (!at.length && his && known) { apart.push({ ...c, apart: "since", here: 0, his: his.words }); continue; }
       if (!at.length) { if (known && closed(c.ctx)) done.push(c); else missing(c); continue; }
       if (at.length < n && !c.cell) { apart.push({ ...c, apart: c.apart || "many", here: at.length }); continue; }
     } else {
@@ -67,7 +71,9 @@ export function edited(text, changes) {
       // written the same words on another line since); two as good, or none: not sure where. Fewer of its words than
       // there were (one taken out since): only one with both its lines round it will do
       // more of its words than there were (he wrote them on another line since): not sure which
-      const best = Math.max(...at.map(score)), top = at.filter((o) => score(o) === best);
+      // (fewer than there were: its lines round it word for word, a line much like one of them won't do)
+      const sc = at.length < n ? (o) => (c.ctx[0] === words(o.x - 1) && c.ctx[1] === words(o.x + 1) ? 2 : 0) : score;
+      const best = Math.max(...at.map(sc)), top = at.filter((o) => sc(o) === best);
       if (!c.twin && at.length <= n && best >= (n > 1 || at.length !== n ? 2 : 1) && top.length === 1) one = top[0];
       if (!one) { apart.push({ ...c, apart: at.length > 1 || n > 1 ? "many" : "around", here: at.length }); continue; }
     } else {
