@@ -635,7 +635,7 @@ function pumpNow() {
 }
 
 const asks = new Map();        // file -> how often its frame was asked to load (inspect.js shownWhile)
-const frameAsks = (file) => asks.get(file) || 0;
+const frameAsks = (file) => asks.get(file) || 0, asked = (file) => asks.set(file, frameAsks(file) + 1);
 function load(it, token) {
   const frame = document.createElement("iframe");
   frame.setAttribute("sandbox", "allow-scripts");
@@ -663,7 +663,7 @@ function load(it, token) {
   frame.addEventListener("load", () => leftHome(it, frame));
   setTimeout(finish, 8000);
   frame.ours = true;
-  asks.set(it.file, frameAsks(it.file) + 1);
+  asked(it.file);
   frame.src = boardUrl(it.file);
   it.el.append(frame);
   it.frame = frame;
@@ -807,7 +807,7 @@ function reloadFrame(it) {
   comeBack(it);
   if (!it.frame) { scheduleLive(); return; }
   it.frame.ours = true;
-  asks.set(it.file, frameAsks(it.file) + 1);
+  asked(it.file);
   it.frame.src = boardUrl(it.file) + "?r=" + Date.now();
   onItsWay(it);
 }
@@ -834,6 +834,7 @@ function leftHome(it, frame) {
     return;
   }
   frame.ours = true;
+  asked(it.file);
   frame.src = boardUrl(it.file) + "?r=" + Date.now();
 }
 
@@ -899,7 +900,7 @@ function boardFileChanged(path) {
   // Words being typed in it would go with a reload: it waits until they are written (on the board as it is now).
   if (it?.frame && typedIn(file)) S.reloadAfterEdit = file;
   // (Typed or changed in it and still on its way: once that is in, so it doesn't go from the screen and come back.)
-  else if (it?.frame && api.inside?.writing?.(file)) asks.set(file, frameAsks(file) + 1);
+  else if (it?.frame && api.inside?.writing?.(file)) asked(file);
   else if (it?.frame) reloadFrame(it);
   if (P?.file === file) P.reload();
 }
