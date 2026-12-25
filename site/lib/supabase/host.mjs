@@ -123,7 +123,7 @@ export function safePath(rel) {
 }
 
 // Where a render's binary file lives in the bucket: under a name nobody else writes to or takes away (info.key), or,
-// without one, under its path. info.twin: under both, the path being for code from before the names.
+// without one, under its path. info.twin: under both, as big text files were stored for a while; read, and not written.
 // A person writes their own row, so what it names is checked: the name goes into an address, which reads %2e%2e, or a dot,
 // a tab and a dot, as "..", and the file pass asks with the service key. null: no place of this render.
 // STORABLE: what the storage server takes as a name, and the client sends as it is (it cuts one off at a "?").
@@ -391,8 +391,7 @@ export async function purgeExpired(supabase, ownerId = null, { limit = 200, unti
 // hashedFiles: new binary files are stored under a name of their own (blobPath) instead of their path, so two instances
 // saving one file at once can't mix their bytes. Reading such a row always works here, but a version of this code from
 // before it can't, so it's switched on only once that version is no longer what a rollback would bring back. A big text
-// file (a whiteboard, a sheet, a doc past 1 MB) has both names until then: losing one of two people's edits is worse
-// than storing it twice.
+// file (a whiteboard, a sheet, a doc past 1 MB) always has a name of its own: two people's edits of it are both kept.
 // offersExport: what /api/info tells the viewer when exports run somewhere else (another function); default: browser.
 export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openrender-host"), browser = null, offersExport = !!browser, hashedFiles = false } = {}) {
   if (!repoRoot) throw new Error("createHost needs repoRoot: the OpenRender checkout with lib/ and viewer/");
@@ -766,13 +765,11 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const dir = path.join(p.dataDir, "artifacts", id);
     const files = {}, blobs = {}, snap = snapshot(p, id);
     const keys = new Map(Object.values(prevBlobs).filter((b) => b?.key && b.hash).map((b) => [b.hash, b.key]));   // the same bytes again: the same file
-    const up = [], history = [], twins = [], made = [];     // made: new names in the bucket, nobody's until the row has them
+    const up = [], history = [], made = [];     // made: new names in the bucket, nobody's until the row has them
     let aside = 0;
     const store = (rel, buf, h) => {
       const info = (blobs[rel] = { size: buf.length, hash: h });
-      const twin = !hashedFiles && STORABLE.test(rel) && WRITTEN.test(rel) && !rel.startsWith(".kept/");
-      if (hashedFiles || twin || !STORABLE.test(rel)) {
-        if (twin) { info.twin = true; twins.push([`${user.id}/${id}/${rel}`, buf]); }
+      if (hashedFiles || !STORABLE.test(rel) || (WRITTEN.test(rel) && !rel.startsWith(".kept/"))) {
         if (keys.has(h)) { info.key = keys.get(h); return; }
         keys.set(h, (info.key = `.blobs/${h}-${crypto.randomBytes(4).toString("hex")}`));
         made.push(blobPath(user.id, id, rel, info));
@@ -803,21 +800,13 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (no) { await unpacked(supabase, user, made); throw no.reason; }
     let meta = {};
     try { meta = JSON.parse(files["artifact.json"] || "{}") || {}; } catch {}
-    return { content: { files, blobs }, meta, snap, twins, made };
+    return { content: { files, blobs }, meta, snap, made };
   }
   // A save that didn't land: the files it brought are nobody's.
   async function unpacked(supabase, user, made) {
     if (!made.length) return;
     const { error } = await ownBucket(supabase, user.id).remove(made).then((r) => r, (e) => ({ error: e }));
     if (error) console.error("renders: new files stayed", error.message);
-  }
-  // The same files under their paths, for code from before the names: only once the row names the new ones, since for a
-  // row that code wrote the path is the only copy.
-  async function underPaths(supabase, user, twins) {
-    for (const [name, buf] of twins) {
-      const { error } = await ownBucket(supabase, user.id).upload(name, buf, { upsert: true, contentType: "application/octet-stream" }).then((r) => r, (e) => ({ error: e }));
-      if (error) console.error("renders: copy under its path", error.message);
-    }
   }
 
   // A write that got no answer may have arrived all the same: said to have failed, the person does it again and has it
@@ -876,7 +865,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       p.loaded.set(id, { ...have, rev: have.rev + 1, snap: now });
       return true;
     }
-    const { content, meta, snap, twins, made } = await pack(supabase, user, p, id, have.snap, have.blobs);
+    const { content, meta, snap, made } = await pack(supabase, user, p, id, have.snap, have.blobs);
     // Files this instance never fetched (versions it had no need of, one that did not come down) are still the render's: they stay in the row and the bucket.
     const skipped = new Map();
     for (const [rel, info] of have.skipped || []) {
@@ -897,7 +886,6 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     }
     // somebody saved on top of it already: what is here is old, and which files the row names is theirs to say
     if (at !== have.rev + 1) { drop(p, id); return true; }
-    await underPaths(supabase, user, twins);
     // Files the row no longer names leave the bucket.
     const kept = new Set(blobPlaces(user.id, id, content.blobs));
     const gone = blobPlaces(user.id, id, have.blobs).filter((f) => !kept.has(f));
@@ -937,14 +925,13 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const dir = path.join(p.dataDir, "artifacts", id);
     if (!fs.existsSync(path.join(dir, "artifact.json"))) return;
     try {
-      const { content, meta, snap, twins, made } = await pack(supabase, user, p, id, null);
+      const { content, meta, snap, made } = await pack(supabase, user, p, id, null);
       if (!KINDS.includes(meta.type)) { await unpacked(supabase, user, made); throw new HostError(400, `no such kind ${meta.type}`); }
       const mark = marked(content);
       const { data, error } = await supabase.from("renders")
         .insert({ id, kind: meta.type, title: String(meta.title || "").slice(0, 300), content, pinned: !!meta.pinned })
         .select("rev").single();
       if (error && !(await arrived(supabase, id, error, mark))) { if (error.code) await unpacked(supabase, user, made); throw refused(error, "the new render"); }
-      await underPaths(supabase, user, twins);
       p.loaded.set(id, { rev: data?.rev ?? 1, snap, meta: metaKey(dir), skipped: new Map(), blobs: content.blobs, saves: content.saves, retryAt: 0, used: Date.now() });
     } catch (e) { drop(p, id); throw e; }
     await saveCard(supabase, p, id);
