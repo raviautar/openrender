@@ -470,7 +470,7 @@ async function findInDesign(q, D) {
     // The board's own name: found, it is selected and shown.
     const name = b.title || file.replace(/\.dc\.html$/, "");
     if (name.toLowerCase().includes(needle)) {
-      perPage.get(page)?.push({ label: name, file, y: b.y, x: b.x, page, go: () => {
+      perPage.get(page)?.push({ label: name, file, y: b.y, x: b.x, page, name: true, go: () => {
         onPage(page);
         D.inside?.exit();
         D.showBoard(file);
@@ -490,9 +490,12 @@ async function findInDesign(q, D) {
   });
   const nameOf = (pid) => pages.find((p) => p.id === pid)?.name || "";
   const order = [here, ...pages.map((p) => p.id).filter((id) => id !== here)];
-  return order.flatMap((pid) => (perPage.get(pid) || [])
+  const all = order.flatMap((pid) => (perPage.get(pid) || [])
     .sort((a, b) => (Math.abs(a.y - b.y) > 200 ? a.y - b.y : a.x - b.x))
     .map((h) => ({ ...h, pageName: many ? nameOf(pid) : null })));
+  // A board named so first, on whichever page: on forty boards, "Desk" is most likely the board called Desk, not
+  // the words "the library desk" on a board two pages before it.
+  return [...all.filter((h) => h.name), ...all.filter((h) => !h.name)];
 }
 
 document.addEventListener("keydown", (e) => {

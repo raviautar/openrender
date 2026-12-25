@@ -2130,6 +2130,13 @@ export function initEdit(D) {
       nudge(key === "ArrowLeft" ? -step : key === "ArrowRight" ? step : 0, key === "ArrowUp" ? -step : key === "ArrowDown" ? step : 0);
       return;
     }
+    // Nothing selected: the arrows move the view, a tenth of the window a press (with Shift half of it), as a scroll does.
+    if (is.has("nudge") || is.has("nudgeMore")) {
+      e.preventDefault();
+      const f = is.has("nudgeMore") ? 0.5 : 0.1, sx = stage.clientWidth * f, sy = stage.clientHeight * f;
+      D.setView(S.z, S.tx + (key === "ArrowLeft" ? sx : key === "ArrowRight" ? -sx : 0), S.ty + (key === "ArrowUp" ? sy : key === "ArrowDown" ? -sy : 0));
+      return;
+    }
     if (is.has("rename")) { const b = boards(); if (b.length === 1) take(() => rename(keyName(b[0]))); return; }
     if (is.has("in")) { if (note && !D.readOnly && (["sticky", "title1"].includes(kindOf(note)) || isBox(note))) take(() => walk.into()); return; }
     const tool = Object.keys(TOOLS).concat(Object.keys(SHAPES)).find((t) => is.has(t));
