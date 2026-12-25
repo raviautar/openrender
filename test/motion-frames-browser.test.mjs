@@ -1,4 +1,4 @@
-// Export, Frames for a video editor, by hand: a .zip with a PNG for each frame, see-through where only the ground was, and
+// Export, Clear background (PNG frames), by hand: a .zip with a PNG for each frame, see-through where only the ground was, and
 // the animation on the page as it was afterwards. With the ground when asked. A real Chrome (test/journey-kit.mjs).
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -18,13 +18,13 @@ test("frames for a video editor: a PNG each, clear where only the ground was; or
     assert.ok(!put.error, JSON.stringify(put).slice(0, 300));
     await J.open(`/a/${id}`, 1500);
     const out = async (ground) => {
-      await J.click(`document.querySelector("#more-btn")`, "the ··· menu"); await J.click(row("Export"), "Export"); await J.click(row("Frames for a video editor (PNG)"), "Frames for a video editor");
+      await J.click(`document.querySelector("#more-btn")`, "the ··· menu"); await J.click(row("Export"), "Export"); await J.click(row("Clear background (PNG frames)"), "Clear background (PNG frames)");
       await J.until(`document.querySelector("dialog.mo-export[open]")`, "its window");
       if (ground) await J.run(`(() => { const s = document.querySelector("dialog.mo-export select[name=ground]"); s.value = "${ground}"; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
       return J.download(() => J.click(`document.querySelector("dialog.mo-export [data-go]")`, "Make it"), "the frames", 60000);
     };
     const clear = await out();
-    assert.equal(clear.name, "Lower third.zip");
+    assert.equal(clear.name, "Lower third 12 fps.zip", "how many to a second is in its name");
     const files = readZip(clear.bytes);
     assert.deepEqual([files.length, files[0].name, files.at(-1).name], [18, "Lower third_0001.png", "Lower third_0018.png"]);
     assert.deepEqual(await dots(J, files[4].data), [640, 360, [0, 0, 0, 0], [228, 87, 46, 255]], "clear in the corner, the bar in the middle");

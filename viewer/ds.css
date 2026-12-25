@@ -137,6 +137,8 @@ input.bad { box-shadow: inset 0 0 0 1.5px var(--danger) !important; }
 /* components */
 .ds-comps .ds-prev { width: 100%; }
 .ds-frame { display: block; width: 100%; min-width: 260px; border: 0; border-radius: 8px; background: transparent; }
+.ds-fit { position: relative; min-width: 260px; overflow: hidden; border-radius: 8px; }
+.ds-fit.small .ds-frame { position: absolute; left: 0; top: 0; transform-origin: 0 0; border-radius: 0; }
 .ds-err .ds-frame { box-shadow: 0 0 0 1.5px var(--danger); }
 .ds-cname { font-weight: 500; }
 .ds-name small { display: block; color: var(--faint); font-size: 12px; }
@@ -296,7 +298,15 @@ body.hide-pins .ds-pin { display: none; }
   .ds-tw { background: linear-gradient(to right, var(--surface) 30%, transparent) left / 28px 100% no-repeat local, linear-gradient(to left, var(--surface) 30%, transparent) right / 28px 100% no-repeat local, radial-gradient(farthest-side at 0 50%, rgba(21, 32, 56, 0.16), transparent) left / 10px 100% no-repeat scroll, radial-gradient(farthest-side at 100% 50%, rgba(21, 32, 56, 0.16), transparent) right / 10px 100% no-repeat scroll; }
   /* a row's own buttons (note, Comment, Delete) stay at the card's right edge while the rest scrolls under them */
   .ds-table td.ds-end, .ds-table th:last-child { position: sticky; right: 0; z-index: 1; background: var(--surface); box-shadow: -8px 0 8px -8px rgba(21, 32, 56, 0.25); }
-  .ds-frame { min-width: 200px; }
+  /* a component: its name and buttons in one line, its preview under them as wide as the card */
+  .ds-comps, .ds-comps tbody { display: block; }
+  .ds-comps tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-bottom: 1px solid var(--line); }
+  .ds-comps tr:last-child { border-bottom: 0; }
+  .ds-comps tr:has(> th) { display: none; }
+  .ds-comps td { border-bottom: 0; }
+  .ds-comps td.ds-prev { grid-area: 2 / 1 / 3 / 3; padding: 0 0 14px; }
+  .ds-comps td.ds-end { grid-area: 1 / 2; position: static; box-shadow: none; }
+  .ds-frame, .ds-fit { min-width: 0; }
   body.ds-panel-open #ds-stage, body.is-ds.chat-open #ds-stage { right: 0; }
 }
 .ds-filespanel:not([hidden]) ~ .ds-ask { display: none; }

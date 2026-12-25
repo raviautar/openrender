@@ -1,6 +1,6 @@
-// Small pictures over the protocol (the hosted site's way, OPENRENDER_BROWSER_CDP=1; lib/thumbs.mjs): one browser kept
-// running takes them all, each in a browser context of its own, instead of a browser started for every picture (a
-// second or more and a burst of processes each time). Real Chrome.
+// Small pictures over the protocol (the hosted site's way, OPENRENDER_BROWSER_CDP=1; and here whenever the server found
+// the browser itself; lib/thumbs.mjs): one browser kept running takes them all, each in a browser context of its own,
+// instead of a browser started for every picture (a second or more and a burst of processes each time). Real Chrome.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -11,15 +11,17 @@ import { findBrowser } from "../lib/thumbs.mjs";
 
 const chrome = findBrowser({ PATH: process.env.PATH });
 
-test("small pictures over the protocol: three boards, one browser started, a picture of each", { skip: !chrome && "no Chrome here" }, async () => {
-  const was = process.env.OPENRENDER_BROWSER_CDP;
-  process.env.OPENRENDER_BROWSER_CDP = "1";
+const ENV = ["OPENRENDER_BROWSER_CDP", "OPENRENDER_BROWSER"];
+async function threeBoards({ cdp, found }) {
+  const was = Object.fromEntries(ENV.map((k) => [k, process.env[k]]));
+  if (cdp) process.env.OPENRENDER_BROWSER_CDP = cdp; else delete process.env.OPENRENDER_BROWSER_CDP;
   // Chrome itself, behind a script that notes each start.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-warm-"));
   const log = path.join(dir, "starts.log"), wrap = path.join(dir, "chrome.sh");
   fs.writeFileSync(wrap, `#!/bin/sh\necho start >> '${log}'\nexec '${chrome}' "$@"\n`);
   fs.chmodSync(wrap, 0o755);
-  const s = await startServer({ watch: false, browser: wrap });
+  if (found) process.env.OPENRENDER_BROWSER = wrap;
+  const s = await startServer({ watch: false, ...(found ? {} : { browser: wrap }) });
   try {
     const call = async (method, p, body) => { const r = await fetch(s.url + p, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined }); return r.json(); };
     const { id } = await call("POST", "/api/artifacts", { type: "design", title: "Three boards" });
@@ -37,7 +39,10 @@ test("small pictures over the protocol: three boards, one browser started, a pic
     assert.equal(fs.readFileSync(log, "utf8").trim().split("\n").length, 1, "one browser started for the three");
   } finally {
     await s.stop();
-    if (was === undefined) delete process.env.OPENRENDER_BROWSER_CDP; else process.env.OPENRENDER_BROWSER_CDP = was;
+    for (const k of ENV) if (was[k] === undefined) delete process.env[k]; else process.env[k] = was[k];
     fs.rmSync(dir, { recursive: true, force: true });
   }
-});
+}
+
+test("small pictures over the protocol: three boards, one browser started, a picture of each", { skip: !chrome && "no Chrome here" }, () => threeBoards({ cdp: "1" }));
+test("the browser the server found itself takes its pictures that way too, with nothing set", { skip: !chrome && "no Chrome here" }, () => threeBoards({ found: true }));

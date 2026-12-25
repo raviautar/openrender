@@ -43,12 +43,13 @@ export async function journey(fn, opts) {
   const done = await turn();
   try { await walk(fn, opts); } finally { done(); }
 }
-async function walk(fn, { width = 1440, height = 900 } = {}) {
-  const s = await startServer({ watch: false, browser: chrome });      // exports that need a browser (PDF, PNG) are on
+// server: more for startServer; flags: more for Chrome.
+async function walk(fn, { width = 1440, height = 900, server = {}, flags = [] } = {}) {
+  const s = await startServer({ watch: false, browser: chrome, ...server });      // exports that need a browser (PDF, PNG) are on
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-journey-"));
   const downloads = path.join(dir, "downloads");
   fs.mkdirSync(downloads);
-  const b = openCdp(chrome, launchArgs(["--headless", "--disable-gpu", "--enable-unsafe-swiftshader", "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", `--user-data-dir=${path.join(dir, "profile")}`]));
+  const b = openCdp(chrome, launchArgs(["--headless", "--disable-gpu", "--enable-unsafe-swiftshader", "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", ...flags, `--user-data-dir=${path.join(dir, "profile")}`]));
   const errors = [];
   try {
     const { sessionId: S } = await b.page(width, height);

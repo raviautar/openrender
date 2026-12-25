@@ -383,11 +383,11 @@ function trashRow(a) {
   el.className = "row trash-row";
   el.setAttribute("role", "listitem");
   el.dataset.id = a.trashId;
-  // The name and "Slides · Deleted Wednesday" side by side, or one under the other on a narrow screen (home.css), so the
+  // The name and "Slides · Edited Oct 21 · Deleted Wednesday" side by side (the edit tells two of one name apart), or one under the other on a narrow screen (home.css), so the
   // name isn't cut to a few letters there.
   el.innerHTML = `${pickBox(a)}<div class="row-link">${markOf(a, 22, 14)}
       <span class="row-name"><span class="row-title">${esc(a.title)}</span>
-      <span class="row-meta"><span>${esc(TYPES[a.type]?.one || a.type)} · Deleted ${esc(relTime(a.deletedAt))}</span></span></span></div>
+      <span class="row-meta"><span>${esc(TYPES[a.type]?.one || a.type)}${a.updatedAt ? ` · Edited ${esc(relTime(a.updatedAt))}` : ""} · Deleted ${esc(relTime(a.deletedAt))}</span></span></span></div>
     <button type="button" class="btn small restore" aria-label="Restore ${esc(a.title)}">${icon("undo", 14)}<span>Restore</span></button>
     <button type="button" class="icon-btn more" aria-label="More for ${esc(a.title)}" aria-haspopup="menu" aria-expanded="false">${icon("more", 16)}</button>`;
   el.querySelector(".restore").addEventListener("click", () => restore(a));

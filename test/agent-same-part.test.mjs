@@ -66,3 +66,40 @@ test("page keeps it to one page", async () => {
   assert.deepEqual(r.same[0].changed.sort(), ["A.dc.html", "B.dc.html"]);
   assert.match(await file(id, "C"), /logo">Tidepool</);
 });
+
+test("board.same on a board the user changed since: the agent's next whole board from what it knew before is refused, his words stay", async () => {
+  const t = connect("Claude");
+  const { id } = JSON.parse(await t.call("create_artifact", { type: "design", title: "Words" }));
+  await t.call("design_ops", { id, ops: [{ op: "board.add", name: "Home", html: screen("Home"), w: 390, h: 844 }, { op: "board.add", name: "Swim", html: screen("Swim times"), w: 390, h: 844 }] });
+  const mine = await file(id, "Swim");
+  // he changes words on Swim by hand
+  await fetch(`${S.url}/api/artifacts/${id}/canvas/ops`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ops: [{ op: "board.html", file: "Swim.dc.html", html: mine.replace("<p>Swim times</p>", "<p>Lanes open at six</p>") }] }) });
+  const r = JSON.parse(await t.call("design_ops", { id, ops: [{ op: "board.same", file: "Home", find: "header", html: `<header class="bar dark"><span class="logo">Tidepool</span><h1>Home</h1></header>` }] }));
+  assert.ok(r.same[0].changed.includes("Swim.dc.html"));
+  assert.ok(!r.bases["Swim.dc.html"], "no base for a board it changed on words it hasn't read");
+  assert.match(await file(id, "Swim"), /Lanes open at six/);
+  // its whole Swim from before: refused, his words still there
+  await assert.rejects(t.call("design_ops", { id, ops: [{ op: "board.html", file: "Swim", html: mine.replace("Swim times", "Swim") }] }), (e) => e instanceof ToolError);
+  assert.match(await file(id, "Swim"), /Lanes open at six/);
+  // a board it never read, changed by board.same: a whole write without a read is held back too
+  const other = connect("Claude 2");
+  await other.call("design_ops", { id, ops: [{ op: "board.same", file: "Home", find: "header", html: `<header class="bar"><span class="logo">Pool</span><h1>Home</h1></header>` }] });
+  await assert.rejects(other.call("design_ops", { id, ops: [{ op: "board.html", file: "Swim", html: "<p>Over</p>" }] }), /board\.same changed it/);
+  assert.match(await file(id, "Swim"), /Lanes open at six/);
+});
+
+test("a board that would lose something of its own is left alone, said under left; word for word (keep: false) it goes", async () => {
+  const t = connect("Claude");
+  const { id } = JSON.parse(await t.call("create_artifact", { type: "design", title: "Own" }));
+  const add = (name, html) => ({ op: "board.add", name, html, w: 390, h: 844 });
+  const tabs = (more = "") => `<div class="screen"><main><p>x</p></main><nav class="tabs"><a href="Home.dc.html" class="tab">Home</a><a href="Swim.dc.html" class="tab">Swim</a>${more}</nav></div>`;
+  await t.call("design_ops", { id, ops: [add("Home", tabs()), add("Swim", tabs()), add("Me", tabs('<a href="Me.dc.html" class="tab" onclick="out()">Log out</a>'))] });
+  const me = await file(id, "Me");
+  const r = JSON.parse(await t.call("design_ops", { id, ops: [{ op: "board.same", file: "Home", find: "nav.tabs", html: `<nav class="tabs pill"><a href="Home.dc.html" class="tab">Home</a><a href="Swim.dc.html" class="tab">Swim</a></nav>` }] }));
+  assert.deepEqual(r.same[0].changed.sort(), ["Home.dc.html", "Swim.dc.html"]);
+  assert.equal(r.same[0].left.length, 1);
+  assert.match(r.same[0].left[0], /^Me\.dc\.html: its own words “Log out” and what a press on it does \(onclick\) would go; change it on its own if it should$/);
+  assert.equal(await file(id, "Me"), me);
+  const w = JSON.parse(await t.call("design_ops", { id, ops: [{ op: "board.same", file: "Home", find: "nav.tabs", html: `<nav class="tabs pill"><a href="Home.dc.html" class="tab">Home</a><a href="Swim.dc.html" class="tab">Swim</a></nav>`, keep: false }] }));
+  assert.ok(w.same[0].changed.includes("Me.dc.html"), JSON.stringify(w.same[0]));
+});

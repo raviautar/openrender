@@ -77,6 +77,18 @@ test("a table's changes that only make the new table together are one suggestion
   assert.equal(suggestionsForEdits(`${long(30, 1)}\n`, swap(long(30, 1), long(30, 3))).length, 30);
 });
 
+test("a suggestion for a whole table never puts back a figure he changed since, however long the table", () => {
+  const rows = (n, last, left) => `| Item | Budget |${left ? " Left |" : ""}\n| --- | --- |${left ? " --- |" : ""}\n` + Array.from({ length: n }, (_, r) => `| ${left && !r ? "Barn" : `Item ${r}`} | ${r === n - 1 ? last : 100 + r} |${left ? ` ${r} |` : ""}`).join("\n");
+  for (const n of [4, 40]) {
+    const list = suggestionsForEdits(rows(n, 900), swap(rows(n, 900), rows(n, 900, true)));
+    assert.deepEqual(list.map((s) => s.kind), ["group"]);
+    const blocks = parseDoc(rows(n, 777));
+    assert.throws(() => acceptInto(blocks, list[0]), /no longer there/, `${n} rows`);
+    assert.equal(serializeDoc(blocks).trim(), rows(n, 777), "his table as it was");
+    assert.equal(taken(rows(n, 900), list), said(rows(n, 900, true)), "and it goes in where nobody did");
+  }
+});
+
 test("random edits of a table: every suggestion accepted, in order, backwards or shuffled, gives the table proposed", () => {
   let seed = 7;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, int = (n) => Math.floor(rnd() * n), pick = (a) => a[int(a.length)];

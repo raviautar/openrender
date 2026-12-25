@@ -65,6 +65,38 @@ test("boxes brought forward, moved, or their words moved round; a table with equ
   assert.deepEqual(r0.apart.map((e) => [e.was, e.now, e.apart]), [["0", "7", "many"]]);
 });
 
+// A real table come back: its rows paired by what is in them, so a row she put in or took out doesn't shift the cells
+// under it; a row of his with the same words isn't hers; fewer rows alike than went out: only with both rows round it.
+test("tables: a row put in or taken out there, a row of his alike, fewer rows alike than went out", () => {
+  const T = (rows) => `<!doctype html><html><body><section><table>${rows.map((r) => `<tr>${r.map((t) => `<td>${t}</td>`).join("")}</tr>`).join("")}</table></section></body></html>`;
+  const file = (rows) => ({ paras: rows.flat(), keys: rows.flatMap((r, i) => r.map((_, c) => `5:${i}.${c}:0`)) });
+  const sent = (rows) => ({ ...file(rows), dom: rows.flat().map(() => 0) });
+  const said = (r) => [...r.apart, ...r.gone].map((e) => [e.was, e.now, e.apart || "gone"]);
+  // 1. she puts a row in and changes a figure under it: North gets her 7005, the new row waits as a row
+  let rows = [["Rent", "300"], ["Rent", "200"], ["North", "0"]];
+  let r = take(T(rows), slideChanges(sent(rows), file([["Rent", "300"], ["Rent", "200"], ["New", "7004"], ["North", "7005"]])));
+  assert.match(r.html, /<tr><td>North<\/td><td>7005<\/td><\/tr>/);
+  assert.deepEqual(said(r), [["", "New, 7004", "added"]]);
+  // she takes South out and makes Staff's 9% 7001: Staff gets it, South waits as a row taken out, nothing emptied
+  rows = [["South", "0"], ["Staff", "9%"], ["Power", "9%"]];
+  r = take(T(rows), slideChanges(sent(rows), file([["Staff", "7001"], ["Power", "9%"]])));
+  assert.match(r.html, /<tr><td>South<\/td><td>0<\/td><\/tr><tr><td>Staff<\/td><td>7001<\/td><\/tr><tr><td>Power<\/td><td>9%<\/td><\/tr>/);
+  assert.deepEqual(said(r), [["South, 0", "", "row"]]);
+  // 2. he changed her row and put in a new one with its words above it: hers waits
+  rows = [["Costs", "9%"], ["Rent", "1.250"], ["South", "300"]];
+  const ch = slideChanges(sent(rows), file([["Costs", "9%"], ["Hers", "1.250"], ["South", "300"]]));
+  r = take(T([["Costs", "9%"], ["Rent", "1.250"], ["200", "1.250"], ["South", "300"]]), ch);
+  assert.equal(r.edits.length, 0);
+  assert.deepEqual(said(r), [["Rent", "Hers", "around"]]);
+  // ... but after he only sorted the rows it goes in
+  assert.match(take(T([["South", "300"], ["Rent", "1.250"], ["Costs", "9%"]]), ch).html, /<tr><td>Hers<\/td><td>1.250<\/td><\/tr>/);
+  // 3. Power 300 twice, she changed the second, he took the second out: the first isn't hers
+  rows = [["Power", "300"], ["Staff", "0"], ["Power", "300"]];
+  r = take(T([["Power", "300"], ["Staff", "0"]]), slideChanges(sent(rows), file([["Power", "300"], ["Staff", "0"], ["Power", "301"]])));
+  assert.equal(r.edits.length, 0);
+  assert.deepEqual(said(r).map((x) => x[2]), ["many"]);
+});
+
 test("random slides changed in PowerPoint (4,500 with FULL=1): every change taken is in its place, every other one is shown", () => {
   const seen = {};
   for (const mode of ["keyed", "ids lost", "old"]) {

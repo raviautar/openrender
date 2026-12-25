@@ -19,7 +19,7 @@ import { findEl, placeOf, nameOf, saysOf, readCaptions, resolve, THEME_DEFAULT, 
 import { againSpan, splitSpan, setProps, moveOps, toggleKey, newElement, duplicateScene, duplicateElement, copyElements, pasteElements, splitScene, captionOps, saidOps, freshId, snapFrame, clock, readClock, recordedOps, voicesThere, screenPlaces, clearOf } from "./motion-edit.js";
 import { decodeText } from "./dash-page.js";
 import { storeMedia, ACCEPT_PICTURES, ACCEPT_SOUNDS, mimeOf } from "./motion-media.js";
-import { openExport, makeMp4, makeMov, makeGif, makePng, saveBlob, safeName } from "./motion-out.js";
+import { openExport, makeMp4, makeGif, makeFrames, makePng, saveBlob, safeName } from "./motion-out.js";
 import { createRecorder } from "./motion-record.js";
 import { openMusic, makeIt, soundFile } from "./motion-music.js";
 import { openCaptions } from "./motion-captions.js";
@@ -913,10 +913,10 @@ export async function startMotion(A, ctx = {}) {
         if (!S.drawn) return { error: "the page didn't draw it in 20 seconds" };
         await S.fontsIn;
         hold(true);
-        if (as === "mov") post({ type: "load", motion: clearOf(x), vars: sync.info.vars || {}, fonts: S.fonts, k: scale(), out: true });
-        const r = await (as === "gif" ? makeGif({ ...o, fps: 12.5 }) : as === "mov" ? makeMov(o) : makeMp4(o));
+        if (as === "zip") post({ type: "load", motion: clearOf(x), vars: sync.info.vars || {}, fonts: S.fonts, k: scale(), out: true });
+        const r = await (as === "gif" ? makeGif({ ...o, fps: 12.5 }) : as === "zip" ? makeFrames({ ...o, name: safeName(A.title) }) : makeMp4({ ...o, mov: as === "mov" }));
         film = r.blob;
-        return { size: film.size, left: r.notes };
+        return { size: film.size, left: as === "zip" ? r.notes.slice(1) : r.notes, ...(as === "zip" ? { fps: x.fps } : {}) };
       } catch (e) { return { error: String(e?.message || e).slice(0, 300) }; }
     };
   }
@@ -979,8 +979,8 @@ export async function startMotion(A, ctx = {}) {
     } catch (e) { busy.remove(); sheet.remove(); document.body.classList.remove("mo-printing"); toast(`That didn't work: ${e.message}`, { error: true }); } finally { printing = false; }
   }
   const exportItems = () => [
-    { label: "Video (MP4)", icon: "video", onSelect: () => video("mp4") }, { label: "Video with a clear background (MOV)", icon: "video", onSelect: () => video("mov") }, { label: "GIF", icon: "image", onSelect: () => video("gif") },
-    { label: "Frames for a video editor (PNG)", icon: "layers", desc: "With a clear background, in a .zip", onSelect: () => video("frames") },
+    { label: "Video (MP4)", icon: "video", onSelect: () => video("mp4") }, { label: "Video (MOV)", icon: "video", onSelect: () => video("mov") }, { label: "GIF", icon: "image", onSelect: () => video("gif") },
+    { label: "Clear background (PNG frames)", icon: "layers", desc: "For DaVinci Resolve, Premiere, After Effects", onSelect: () => video("frames") },
     { label: "This frame (PNG)", icon: "image", onSelect: async () => { pause(); try { saveBlob(await makePng({ m: m(), t: shownT(), picture }), `${safeName(A.title)} ${clock(S.t, { part: true }).replace(/[:.]/g, "-")}.png`); } catch (e) { toast(`That didn't work: ${e.message}`, { error: true }); } } },
     { label: "Web page that plays by itself (HTML)", icon: "globe", onSelect: () => take("html") },
     ...(m().captions.length ? [{ label: "Captions (SRT)", icon: "caption", onSelect: () => take("srt") }, { label: "Captions (VTT)", icon: "caption", onSelect: () => take("vtt") }] : []),
@@ -998,6 +998,7 @@ export async function startMotion(A, ctx = {}) {
       { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => H.togglePin() },
       ...(A.readOnly ? [] : [{ label: "Rename", icon: "edit", onSelect: () => $("#title-btn")?.click() }]), ...(A.iconItem?.() || []),
       { label: "Duplicate", icon: "copy", onSelect: () => H.duplicate() },
+      ...(H.systemItems || []),
       { label: "Details", icon: "layers", items: detailsItems(A, {
         pins: { hidden: () => body.classList.contains("hide-pins"), set: (v) => body.classList.toggle("hide-pins", v) },
         extra: [{ label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${location.origin}/a/${enc(A.id)}`).then(() => toast("Link copied")) }, { label: "Open chat", icon: "chat", onSelect: () => ctx.chat?.()?.open("") }, ...(small() ? [] : [{ label: "Keyboard shortcuts", hint: K("⌘/"), onSelect: () => openShortcuts("motion", { readOnly: ro() }) }])],

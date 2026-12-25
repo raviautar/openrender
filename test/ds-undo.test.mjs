@@ -99,6 +99,17 @@ test("what somebody else changed since stays, and is counted", () => {
   assert.equal(colour(s.raw, "ink").light, "#123123", "deleted again it would take their change with it");
 });
 
+// A value taken out and put back stands last among its colour's values, which is the same colour all the same.
+test("a new colour whose light value was cleared and brought back: one more Undo takes the colour out, nothing is said to be somebody else's", () => {
+  const p = page();
+  p.edit("wave", (r) => addToken(r, "color", { name: "wave", value: { light: "#101010", dark: "#EFEFEF" }, usage: "" }, "ink"));
+  p.edit("wave, light", (r) => setValue(r, "color", "wave", "light", undefined));
+  assert.equal(p.go(true).kept, 0);
+  assert.deepEqual(colour(p.raw, "wave"), { light: "#101010", dark: "#EFEFEF" });
+  assert.equal(p.go(true).kept, 0);
+  assert.deepEqual(p.raw, START);
+});
+
 test("a name changed and undone: the colours that name it follow both ways", () => {
   const p = page();
   const now = clone(p.raw);

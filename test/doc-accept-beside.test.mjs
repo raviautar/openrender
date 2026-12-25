@@ -1,0 +1,77 @@
+// An agent's suggestion taken after the person wrote right beside it since: the person's words stay. "12 " struck is the
+// figure 12 (not 12 and the word after it, which they changed), and where the suggestion's own words still stand whole
+// among the words they wrote round them, only those change. And still: a figure they changed since is replaced whole by
+// the agent's (9% made 19%, the agent's 21% gives 21%, never 121%), and the 12 they made 14 is the one changed, not the 12
+// further on. Made-up words.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { startServer } from "./helpers.mjs";
+
+let S;
+before(async () => { S = await startServer({ watch: false, browser: null }); });
+after(async () => { await S?.stop(); });
+const j = async (method, p, body, headers = {}) => { const r = await fetch(S.url + p, { method, headers: { ...(body ? { "content-type": "application/json" } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => null) }; };
+const md = async (id) => (await j("GET", `/api/artifacts/${id}/doc/tabs/t1`)).body.markdown;
+
+const cases = [
+  ["Order 12 lamps for the kitchen.", "12 ", "", "Order 12 chandeliers for the kitchen.", "Order chandeliers for the kitchen."],
+  ["The 2025 budget covers rent.", "2025 ", "", "The 2025 forecast covers rent.", "The forecast covers rent."],
+  ["We need 40 new chairs for the hall.", "40 ", "", "We need 40 chairs for the hall.", "We need chairs for the hall."],
+  ["Rent is 900 euro a month.", "900 ", "", "Rent is 900 pounds a month.", "Rent is pounds a month."],
+  ["We open on Monday and close at noon.", "Monday", "Tuesday", "We open on the first Monday after Easter and close at noon.", "We open on the first Tuesday after Easter and close at noon."],
+  ["VAT 9% on all of it.", "9%", "21%", "VAT 19% on all of it.", "VAT 21% on all of it."],
+  ["Order 12 lamps and 12 bulbs.", "12 lamps", "20 lamps", "Order 14 lamps and 12 bulbs.", "Order 20 lamps and 12 bulbs."],
+];
+
+for (const [line, find, replace, his, want] of cases) {
+  test(`agent: “${find.trim()}” to “${replace}”, he wrote “${his}”: taken, ${want}`, async () => {
+    const { body: a } = await j("POST", "/api/artifacts", { type: "doc", title: "Plan" });
+    await j("PUT", `/api/artifacts/${a.id}/doc/tabs/t1`, { markdown: `First line here.\n\n${line}\n` });
+    const r = await j("POST", `/api/artifacts/${a.id}/doc/tabs/t1/edits`, { edits: [{ find, replace }], suggest: true, as: "agent", name: "Claude" }, { "x-openrender-agent": "Claude", "x-openrender-session": "s-beside" });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const { hash } = (await j("GET", `/api/artifacts/${a.id}/doc/tabs/t1`)).body;
+    assert.equal((await j("PUT", `/api/artifacts/${a.id}/doc/tabs/t1`, { markdown: `First line here.\n\n${his}\n`, base: hash })).status, 200);
+    const items = (await j("GET", `/api/artifacts/${a.id}/doc/suggestions`)).body.items;
+    assert.equal(items.length, 1);
+    await j("POST", `/api/artifacts/${a.id}/doc/suggestions/${items[0].id}/accept`, {});
+    assert.equal(await md(a.id), `First line here.\n\n${want}\n`);
+  });
+}
+
+// Random: a line of made-up words and figures; the agent changes or strikes one, the person then changes or strikes
+// another (often the one right beside it); taking the agent's leaves the person's change and makes the agent's.
+test("random: the agent's change taken beside the person's own, both stand (fixed seed)", async () => {
+  let seed = 20261225;
+  const rnd = (n) => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) % n; };
+  const WORDS = ["lamps", "chairs", "budget", "rent", "kitchen", "hall", "garden", "tables", "paint", "doors", "stock", "plan", "costs", "fees", "staff", "rooms"];
+  const FIGS = ["12", "40", "900", "2025", "9%", "1.250", "3,5", "70"];
+  const NEW = ["chandeliers", "forecast", "pounds", "benches", "attic", "porch", "glue", "windows"];
+  const AGENT = ["sofas", "cellar", "wages", "15", "33%", "2.400", "loans", "desks"];
+  const N = process.env.FULL ? 3000 : 300, bad = [];
+  for (let i = 0; i < N; i++) {
+    const pool = [...WORDS, ...FIGS], toks = [];
+    for (let n = 5 + rnd(5); toks.length < n;) { const t = pool.splice(rnd(pool.length), 1)[0]; toks.push(t); }
+    const ai = 1 + rnd(toks.length - 1), d = [-1, 1, -2, 2][rnd(4)], pi = Math.min(toks.length - 1, Math.max(0, ai + d === ai ? ai + 1 : ai + d));
+    if (pi === ai) continue;
+    const aDel = rnd(3) === 0, pDel = rnd(4) === 0, aTo = AGENT[rnd(AGENT.length)], pTo = NEW[rnd(NEW.length)];
+    const line = `${toks.join(" ")}.`;
+    const find = aDel ? `${toks[ai]} ` : toks[ai], replace = aDel ? "" : aTo;
+    if (aDel && ai === toks.length - 1) continue;
+    const hisToks = toks.map((t, k) => (k === pi ? (pDel ? null : pTo) : t)).filter((t) => t != null);
+    const his = `${hisToks.join(" ")}.`;
+    const want = `${toks.map((t, k) => (k === pi ? (pDel ? null : pTo) : k === ai ? (aDel ? null : aTo) : t)).filter((t) => t != null).join(" ")}.`;
+    const { body: a } = await j("POST", "/api/artifacts", { type: "doc", title: "Plan" });
+    await j("PUT", `/api/artifacts/${a.id}/doc/tabs/t1`, { markdown: `First line here.\n\n${line}\n` });
+    const r = await j("POST", `/api/artifacts/${a.id}/doc/tabs/t1/edits`, { edits: [{ find, replace }], suggest: true, as: "agent", name: "Claude" }, { "x-openrender-agent": "Claude", "x-openrender-session": "s-beside" });
+    if (r.status !== 200) continue;
+    const { hash } = (await j("GET", `/api/artifacts/${a.id}/doc/tabs/t1`)).body;
+    await j("PUT", `/api/artifacts/${a.id}/doc/tabs/t1`, { markdown: `First line here.\n\n${his}\n`, base: hash });
+    const items = (await j("GET", `/api/artifacts/${a.id}/doc/suggestions`)).body.items;
+    if (items.length !== 1) { bad.push({ i, line, find, replace, his, items: items.length }); continue; }
+    await j("POST", `/api/artifacts/${a.id}/doc/suggestions/${items[0].id}/accept`, {});
+    const got = (await md(a.id)).replace(/^First line here\.\n\n/, "").trim();
+    // taken as asked, or not taken at all (its place gone): never his word lost or the agent's put in the wrong place
+    if (got !== want && got !== his) bad.push({ i, line, find, replace, his, want, got });
+  }
+  assert.equal(bad.length, 0, JSON.stringify(bad.slice(0, 5), null, 1));
+});

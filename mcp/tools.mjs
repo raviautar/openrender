@@ -752,12 +752,14 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       if (page == null) noteCanvasWords(seen, aid, c.notes);
       const opened = a.readOnly ? {} : await sinceOpened(client, a, when);
       const picked = a.readOnly ? {} : await selectedNow(client, aid);
-      if (page == null) return head + pretty({ versions, ...opened, ...picked, base: seen.note(aid, index, contentHash(raw)), ...c });
+      // where he is looking: the page, and the board in the middle of his view (mcp/user-on.mjs)
+      const on = a.readOnly ? null : await userOn(client, aid), looking = on ? { looking: on } : {};
+      if (page == null) return head + pretty({ versions, ...opened, ...looking, ...picked, base: seen.note(aid, index, contentHash(raw)), ...c });
       const p = pageFor(c, page);
       const boards = Object.fromEntries(Object.entries(c.boards).filter(([, b]) => pageOf(c, b) === p));
       const notes = Object.fromEntries(Object.entries(c.notes).filter(([, n]) => n && pageOf(c, n) === p));
       noteCanvasWords(seen, aid, notes);
-      return head + pretty({ versions, ...opened, ...picked, ...c, boards, notes, order: c.order.filter((f) => boards[f]), noteOrder: c.noteOrder.filter((k) => notes[k]) });
+      return head + pretty({ versions, ...opened, ...looking, ...picked, ...c, boards, notes, order: c.order.filter((f) => boards[f]), noteOrder: c.noteOrder.filter((k) => notes[k]) });
     },
 
     async add_board(args) {
@@ -944,7 +946,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   Object.assign(handlers, makeHomeTools({ when, client, link, agent, ToolError }).handlers);
   Object.assign(handlers, makeFileTools({ client, link, agent, platform, ToolError, sheetMade: sheets.first }).handlers);
   Object.assign(handlers, makeCommentTools({ client, artifactLink, agent, ToolError }).handlers);
-  Object.assign(handlers, makeDsTools({ client, artifactLink, agent, ToolError, platform, seen }).handlers);
+  Object.assign(handlers, makeDsTools({ client, artifactLink, agent, ToolError, platform, seen, olderCharts: slides.deck.olderCharts }).handlers);
   Object.assign(handlers, makeRuntimeTools({ when, client, artifactLink, agent, platform, ToolError }).handlers);
   Object.assign(handlers, makeCodeTools({ when, client, artifactLink, agent, ToolError }).handlers);
   const animations = makeMotionTools({ client, artifactLink, agent, ToolError, seen });
@@ -1000,7 +1002,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
         const p = Array.isArray(v) && v.find((x) => x.author?.kind === "person" && x.changes !== "First version" && lately(x.at) && (!mine || Date.parse(x.at) > Date.parse(mine)));
         if (p) busy.push(`${p.author.name === "You" ? "The user" : p.author.name} changed ${a} ${ago(p.at)} s ago (${p.changes || "something"}): read what you change again first.`);
       }
-      // A deck he has open: the slide in view, which "this one" means.
+      // A deck or a design he has open: the slide or the board in view, which "this one" means.
       for (const a of aid ? [aid] : []) { const on = await userOn(client, a); if (on) busy.push(on); }
       // A whiteboard or a design: what he has picked in it, which "these" and "those two" mean.
       for (const a of aid ? [aid] : []) { const { selected } = await selectedNow(client, a); if (selected) busy.push(`Selected on ${a}: ${selected}`); }
@@ -1096,7 +1098,7 @@ const LIST = unbased(JSON.parse(JSON.stringify(ALL).replaceAll(` ${MEANT}`, "").
 // Each call to the hosted site stands alone, so nothing is remembered of what was read: the base always goes along.
 // And there are no files of the person's computer to take, no code renders and animations, no default design system, and no
 // refusal that a confirm would answer.
-const NOT_HOSTED = [" A web page, React, SVG, Mermaid, 3D part, code file: create_code.", ", code file|svg|png|stl|3mf|step, animation html|mp4|mov|gif|png|srt|vtt.",
+const NOT_HOSTED = [" A web page, React, SVG, Mermaid, 3D part, code file: create_code.", ", code file|svg|png|stl|3mf|step, animation html|mp4|mov|gif|zip|png|srt|vtt.",
  " Give its path on this computer, or the file itself as content or base64 with name.", ", a deck or an animation use", "slide.html {slide, html}"];
 const FOR_HOSTED = ["", ".", " Give name (its path if known) for an address to curl it to once, then upload: that address. Small: content or base64 with name.", " or a deck use", "slide.html {slide, html, base: get_deck's with html and slide}"];
 const HOSTED = JSON.parse(NOT_HOSTED.reduce((s, x, i) => s.replace(x, FOR_HOSTED[i]), JSON.stringify(ALL).replaceAll(MEANT, "Always give it.").replaceAll("Your last reads' when left out.", "Always give them."))).map((t) => {

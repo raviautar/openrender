@@ -1,6 +1,4 @@
 /* OpenRender doc page: the column, the blocks, the bars over them, the margin cards and the doc's panels. */
-@import url("./doc-art.css");
-@import url("https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,500;0,8..60,600;1,8..60,400&display=swap");
 
 :root {
   --doc-serif: var(--serif);
