@@ -18,13 +18,14 @@ const day = (s) => Date.parse(`${s}T00:00:00Z`) / 86400000 + 25569;
 const cell = (c) => (c === "" ? null : /^-?\d+(\.\d+)?$/.test(c) ? Number(c) : /^\d{4}-\d\d-\d\d$/.test(c) ? { v: day(c), fmt: "yyyy-mm-dd" } : c);
 const rowsOf = (s) => s.split(" / ").map((r) => r.split("|").map(cell));
 // f: number formats by range; ops: more of the sheet; later: changes to the sheet after the dashboard was made.
-async function turned(data, { f = {}, ops = [], later = [], params = {} } = {}) {
+async function turned(data, { f = {}, ops = [], later = [], params = {}, lang = "" } = {}) {
   const id = app.store.create({ type: "sheet", title: "Book" }).id;
   app.sheets.ops(id, [{ op: "cells.set", at: "A1", values: typeof data === "string" ? rowsOf(data) : data }, ...Object.entries(f).map(([range, fmt]) => ({ op: "cells.format", range, fmt })), ...ops]);
   const made = T.turnInto(id, "data");
   for (const o of later) app.sheets.ops(id, [o]);
   const d = app.dash.read(made.id), html = d.files["index.html"];
   const dom = makeWindow({ html: html.replace(/<script[\s\S]*?<\/script>|<style>[\s\S]*?<\/style>|<meta[^>]*>/g, ""), init: { datasets: Object.fromEntries(Object.keys(d.datasets).map((k) => [k, { title: k }])), defaults: d.params, params, user: "you", theme: "light", mode: "select", scripts: [] } });
+  if (lang) dom.document.documentElement.setAttribute("lang", lang);
   loadFrame(dom);
   for (const [, src, text] of html.matchAll(/<script(?: src="([^"]+)")?>([\s\S]*?)<\/script>/g)) dom.run(src ? d.files[src] : text);
   await tick();
@@ -362,10 +363,24 @@ test("a Dutch sheet's dates and amounts kept as text are read the Dutch way, whe
   // all of it text, and a few among dates and numbers
   const some = text(rows); for (const [i, d, n] of [[1, "2026-02-03", 1234.5], [3, "2026-02-09", 99.5], [4, "2026-03-04", 2000], [6, "2026-03-11", 1250]]) { some[i][0] = { v: day(d), fmt: "d-m-yyyy" }; some[i][2] = n; }
   for (const data of [text(rows), some]) {
-    const n = (v) => v.toLocaleString("en-US"), p = await turned(data, { ops: [nl] }), q = await turned(data, { ops: [nl], later });
-    assert.match(p.tiles[0], new RegExp(`^Bedrag, total ${n(feb + mar)}(\\.00)? Mar 2026, up to 11-3-2026: ${n(mar)}`));
-    assert.match(q.tiles[0], new RegExp(`^Bedrag, total ${n(feb + mar + 2000)}(\\.00)? Mar 2026, up to 12-3-2026: ${n(mar + 2000)}`));
+    const n = (v) => v.toLocaleString("nl-NL").replaceAll(".", "\\."), p = await turned(data, { ops: [nl] }), q = await turned(data, { ops: [nl], later });
+    assert.match(p.tiles[0], new RegExp(`^Bedrag, total ${n(feb + mar)}(,00)? Mar 2026, up to 11-3-2026: ${n(mar)}`));
+    assert.match(q.tiles[0], new RegExp(`^Bedrag, total ${n(feb + mar + 2000)}(,00)? Mar 2026, up to 12-3-2026: ${n(mar + 2000)}`));
   }
   // in an American sheet 3-2-2026 may be somebody else's: the labels stay as they are
   assert.match((await turned(text(rows))).tiles[0], /Highest: 4-3-2026/);
+});
+
+// ---------- figures in the sheet's own language
+
+test("a Dutch, German or French sheet's dashboard writes its figures as the sheet does, and its own check agrees", async () => {
+  const rows = [["Datum", "Winkel", "Omzet"], ["2026-01-05", "Utrecht", 234.5], ["2026-01-19", "Leiden", 450.25], ["2026-02-03", "Utrecht", 1234], ["2026-02-14", "Leiden", 80.75], ["2026-03-02", "Utrecht", 310], ["2026-03-20", "Leiden", 1.5]];
+  // (lang: the browser and the page are English, as a Dutch person's may be)
+  const say = async (locale) => { const p = await turned(rows, { f: { "C2:C7": "€#,##0.00" }, ops: [{ op: "book.update", locale }], lang: "en" }), plain = (t) => t.replace(/[\u00a0\u202f]/g, " "); return { p, lede: plain(p.lede), all: plain([p.lede, ...p.tiles, ...p.charts, ...p.rows].join(" ")) }; };
+  for (const [l, total, feb, row] of [["nl-NL", "2.311", "1.315", "€80,75"], ["de-DE", "2.311", "1.315", "€80,75"], ["fr-FR", "2 311", "1 315", "€80,75"], ["en-GB", "2,311", "1,315", "€80.75"]]) {
+    const x = await say(l);
+    assert.equal(x.lede, `Omzet comes to €${total} in all. The highest is Feb 2026, with €${feb}.`, l);
+    assert.ok(x.all.includes(row), l);
+    assert.equal(x.p.dom.document.documentElement.dataset.numbers, l);
+  }
 });

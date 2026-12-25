@@ -749,12 +749,12 @@
   // What a text was read as is kept: a table shows the same texts again on every run.
   const kept = (fn) => { const m = new Map(); return (s) => { let v = m.get(s); if (v === undefined) { if (m.size > 20000) m.clear(); m.set(s, (v = fn(s))); } return v; }; };
 
-  // What the page's language and the browser's bring: whether a comma can be the decimal sign, the short words for
+  // What the page's language, the one it writes numbers in (data-numbers) and the browser's bring: whether a comma can be the decimal sign, the short words for
   // thousands and millions, and the names of months and weekdays. A page that names no language leaves the comma open.
   let LANG = null;
   function lang() {
     if (LANG) return LANG;
-    const page = document.documentElement.getAttribute("lang"), list = [...new Set([page, window.navigator && window.navigator.language].filter(Boolean))];
+    const page = document.documentElement.getAttribute("lang"), list = [...new Set([page, document.documentElement.getAttribute("data-numbers"), window.navigator && window.navigator.language].filter(Boolean))];
     LANG = { list, comma: !list.length, scales: new Map(), months: new Map(), days: new Map() };
     const word = (s) => clean(s).toLowerCase().replace(/[.\u0970]$/, "");
     const name = (map, s, i) => { const w = word(s); if (w && !/\d/.test(w) && !map.has(w)) map.set(w, i); };
