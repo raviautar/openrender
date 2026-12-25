@@ -181,8 +181,13 @@ export function createTour(X, { threads, chat = () => null, onDraw, chart, known
   function place() {
     if (!on) return;
     if (G.viewing || !step()) return stop();
+    // the window got wider or narrower, a phone was turned: the card and the cells find their places again
+    const size = grid.viewSize(), was = on.size;
+    on.size = size;
+    if (was && size.w > 0 && was.w !== size.w) return show();
+    if (was && was.h !== size.h) settle();
     draw();
-    const s = step(), v = grid.viewSize(), main = boxes(on.at || s.at), change = on.at ? (s.change?.includes(on.at) ? main : []) : (s.change || []).flatMap(boxes), from = on.at ? (s.from?.includes(on.at) ? main : []) : (s.from || []).flatMap(boxes);
+    const s = step(), v = size, main = boxes(on.at || s.at), change = on.at ? (s.change?.includes(on.at) ? main : []) : (s.change || []).flatMap(boxes), from = on.at ? (s.from?.includes(on.at) ? main : []) : (s.from || []).flatMap(boxes);
     const rect = (b, cls, grow = 0) => `<rect class="${cls}" x="${(b.x - grow).toFixed(1)}" y="${(b.y - grow).toFixed(1)}" width="${Math.max(0, b.w + 2 * grow).toFixed(1)}" height="${Math.max(0, b.h + 2 * grow).toFixed(1)}" rx="3"/>`;
     const lit = [...main, ...change, ...from], elsewhere = !lit.length;
     svg.innerHTML = elsewhere ? "" : `<mask id="sx-tour-m"><rect width="${v.w}" height="${v.h}" fill="#fff"/>${lit.map((b) => rect(b, "hole", 1)).join("")}</mask>

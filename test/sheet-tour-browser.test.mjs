@@ -144,5 +144,11 @@ test("on a phone the card is along the bottom and the step's cells are above it"
       assert.ok(box[1] < card[1] && box[3] <= card[1] + 1 && box[0] >= 0 && box[2] <= w, `step ${i}: ${box} above ${card}`);
       if (i < 4) await J.click(b("next"), "Next");
     }
+    // turned on its side and back: the card goes along
+    const size = (width, height) => J.b.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }, J.S);
+    await size(1100, 700);
+    await J.until(`${T}.dataset.spot !== "phone" && ${T}.offsetWidth < 400`, "a small card beside the cells");
+    await size(390, 780);
+    await J.until(`${T}.dataset.spot === "phone" && ${T}.offsetWidth > 366`, "along the bottom again");
   }, { width: 390, height: 780 });
 });
