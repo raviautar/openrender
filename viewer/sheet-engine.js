@@ -1347,10 +1347,9 @@ export function createEngine(model, opts = {}) {
     arrayAt(sid, r, c) { const rec = sheets.get(sid)?.cells.get(KEY(r, c)); return rec?.arr || null; },
     stamp: () => settled,       // another number once any value was worked out again
     sheetId: (name) => byName.get(String(name).toLowerCase()) || null,
-    // the formulas that read a cell: [{sid, r, c}]; the formula in one; and a number that is another once values were worked out
+    // the formulas that read a cell: [{sid, r, c}]; and the formula in one
     readers(sid, r, c) { const out = new Set(); readersOf(sid, r, c, out); return [...out].map((x) => ({ sid: x.sid, r: x.r, c: x.c })).sort((a, b) => a.r - b.r || a.c - b.c); },
     formulaAt: (sid, r, c) => sheets.get(sid)?.cells.get(KEY(r, c))?.f || null,
-    stamp: () => settled,
     // the formulas that show #ERROR! as there was no time to work them out (opts.budget): {count, first: {sid, r, c}} or null
     late() {
       let count = 0, first = null;
