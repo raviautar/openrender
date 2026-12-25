@@ -4,7 +4,8 @@
 //
 // The moves of a sheet are a list, oldest first (lib/sheets.mjs keeps it), each one as the sheet was right before it:
 //   {seq, client, by?, sheet, axis, at, count}    rows or columns put in, or taken out (count < 0); at counts from 0
-//   {seq, client, by?, sheet, axis, at, count, to}   rows or columns moved, in front of the one at to
+//   {seq, client, by?, sheet, axis, at, count, to, undo?}   rows or columns moved, in front of the one at to. undo: put back
+//                 there by an Undo, next to the ones they were next to (carryRuns)
 //   {seq, client, by?, sheet, from, to}           a tab given another name
 //   {seq, client, by?, sheet, at, count, c1, c2, order}    rows sorted: the one now at at + i was at at + order[i]
 //   {seq, client, by?, sheet, of}                a tab copied from another one, with the rows that one had then
@@ -19,7 +20,7 @@
 // after. also: {batch id: [moves]}, edits of an earlier visit that its page took over, as they are on its sheet: a request
 // for one that was still on its way can come in with the old page's name on it.
 
-import { parseAddr, parseRange, addr, colName, colIndex, rangeText, shiftFormula, moveFormula, renameSheetIn, rewriteRefs, refTokenText, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
+import { inBook, parseAddr, parseRange, addr, colName, colIndex, rangeText, shiftFormula, moveFormula, renameSheetIn, rewriteRefs, refTokenText, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
 import { shiftIndex, shiftRangeText, shiftSteps, carryShift, carrySort, carryHeld, isOrder, widthOf, carryRuns, movedPieces, moveBack, shiftView, takeInRows } from "./sheet-ops.js";
 import { partsOf } from "./save-queue.js";
 
@@ -30,7 +31,7 @@ const MEANWHILE = { rows: "rows", cols: "columns" };
 const isShift = (m) => m.axis != null;
 const isSort = (m) => m.order != null;
 const isRename = (m) => m.axis == null && m.order == null && m.to != null;
-const one = (m) => (m.back ? { sheet: m.sheet, back: true } : m.of != null ? { sheet: m.sheet, of: m.of } : isSort(m) ? { sheet: m.sheet, at: m.at, count: m.count, c1: m.c1, c2: m.c2, order: m.order, ...(m.follow ? { follow: true } : {}) } : m.axis != null ? { sheet: m.sheet, axis: m.axis, at: m.at, count: m.count, ...(m.to != null ? { to: m.to } : {}), ...(m.grew ? { grew: true } : {}) } : { sheet: m.sheet, from: m.from, to: m.to });
+const one = (m) => (m.back ? { sheet: m.sheet, back: true } : m.of != null ? { sheet: m.sheet, of: m.of } : isSort(m) ? { sheet: m.sheet, at: m.at, count: m.count, c1: m.c1, c2: m.c2, order: m.order, ...(m.follow ? { follow: true } : {}) } : m.axis != null ? { sheet: m.sheet, axis: m.axis, at: m.at, count: m.count, ...(m.to != null ? { to: m.to } : {}), ...(m.undo ? { undo: true } : {}), ...(m.grew ? { grew: true } : {}) } : { sheet: m.sheet, from: m.from, to: m.to });
 
 const inverse = (order) => { const to = []; order.forEach((from, i) => { to[from] = i; }); return to; };
 // What takes these moves back.
@@ -69,7 +70,7 @@ function pair(m, o) {
   if (m.sheet === o.sheet && isSort(m) && isShift(o)) { const r = carrySort(o, asUndo(m)); return { own: r.moves, moves: r.ops.map(asSort) }; }
   if (m.sheet === o.sheet && isShift(m) && isSort(o)) { const r = carrySort(m, asUndo(o)); return { own: r.ops.map(asSort), moves: r.moves }; }
   if (!isShift(m) || !isShift(o) || m.sheet !== o.sheet || m.axis !== o.axis) return { own: [o], moves: [m] };
-  const r = m.to == null && o.to == null ? carryShift(m, o) : carryRuns(m, o);
+  const r = m.to == null && o.to == null ? carryShift(m, o) : carryRuns(m, o.undo ? { ...o, op: "undo.move" } : o);          // (as followOps places the op itself)
   return { own: r.ops.map((x) => one({ ...o, to: null, ...x })), moves: r.moves };
 }
 
@@ -107,7 +108,7 @@ const shiftOf = (op, idOf) => {
   const v = /^(rows|cols)\.move$/.exec(op.op);
   if (v || op.op === "undo.move") {
     const axis = v ? v[1] : op.axis, at = v ? placeOf(axis, op.at) : op.at, count = v && op.count == null ? 1 : Number(op.count), to = v ? placeOf(axis, op.to) : op.to;
-    return /^(rows|cols)$/.test(axis) && [at, count, to].every((x) => Number.isInteger(x) && x >= 0) && count && count <= 100000 && (to < at || to > at + count) ? { sheet: idOf(op.sheet), axis, at, count, to } : null;
+    return /^(rows|cols)$/.test(axis) && [at, count, to].every((x) => Number.isInteger(x) && x >= 0) && count && count <= 100000 && (to < at || to > at + count) ? { sheet: idOf(op.sheet), axis, at, count, to, ...(v ? {} : { undo: true }) } : null;
   }
   if ((op.op === "sort" || op.op === "undo.sort") && isOrder(op.order)) { if (![op.at, op.c1, op.c2].every((x) => Number.isInteger(x) && x >= 0)) return null; const s = { ...op, sheet: idOf(op.sheet) }; return op.op === "sort" ? one({ ...s, count: s.order.length }) : asSort(s); }
   if (op.op === "sheet.rename") return { sheet: idOf(op.sheet), to: String(op.name) };
@@ -198,7 +199,9 @@ export function never(refused, batches, book) {
 // ops, made before `moves` (othersSince), as they are after them -> {ops, gone: [the cells whose words have no place any
 // more], moves: the moves as they are after the ops}. book: the workbook as it is now. Throws Lost when an edit can't be told a place.
 export function followOps(ops, moves, book) {
-  if (!moves.length) return { ops, gone: [], moves };
+  return moves.length ? inBook(book, () => followAll(ops, moves, book)) : { ops, gone: [], moves };
+}
+function followAll(ops, moves, book) {
   // what the tabs were called before the moves
   const names = new Map(book.sheets.map((s) => [s.id, s.name]));
   for (const m of moves.slice().reverse()) if (isRename(m)) names.set(m.sheet, m.from);

@@ -198,8 +198,7 @@ async function start() {
 
   if (A.type === "design") {
     design = await import("./design.js");
-    await design.startDesign(A);
-    if (HOSTED) design.boardsWritten();      // what its boards hold as it opens: a board written later is drawn again
+    await design.startDesign(A, { hosted: HOSTED });
     const host = design.commentHost(), D = design.editorApi;
     startTalk(host);
     design.hooks.comment = (key) => talk.then((c) => c.commentOn(key));

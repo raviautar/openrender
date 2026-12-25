@@ -150,7 +150,7 @@ export async function openDesign(base, id, opts = {}) {
   return page;
 }
 
-export async function openDeck(base, id, { storage = memoryStorage(), net = "up", hash = "", media = null, design = false } = {}) {
+export async function openDeck(base, id, { storage = memoryStorage(), net = "up", hash = "", media = null, design = false, hosted = false } = {}) {
   const { document, win } = makeWindow();
   const listeners = {};
   const page = {
@@ -232,7 +232,7 @@ export async function openDeck(base, id, { storage = memoryStorage(), net = "up"
   await page.in(async () => {
     if (design) {
       const mod = await import(`../viewer/design.js?visit=${++visits}`);
-      await mod.startDesign({ id, type: "design" });
+      await mod.startDesign({ id, type: "design" }, { hosted });
       page.design = mod; page.D = mod.editorApi;
       return;
     }

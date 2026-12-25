@@ -77,6 +77,25 @@ test("a row typed under the data counts in =SUM(A2:A), and =A2:A stays as long a
   assert.deepEqual(["E3", "E4", "E5", "E6"].map((a) => at(e, a) ?? null), [1, 2, 7, null]);
 });
 
+test("a column filled from A2:A lower down than its source is as long after every edit as when the sheet is opened, and so is its average", () => {
+  const m = book([["Net"], [100], [200, null, null, "With tax", null, "Twice"], [300, null, null, "=A2:A*1.21", null, null], [null, null, null, null, null, "=A2:A*2"]],
+    [{ op: "cells.set", at: "H1", values: [["=AVERAGE(D4:D)", "=COUNT(D4:D)", "=MIN(D4:D)", "=COUNT(F5:F)", "=COUNTBLANK(A2:A)"]] }]);
+  const e = createEngine(m), now = () => ["H1", "I1", "J1", "K1", "L1"].map((a) => at(e, a)), opened = () => { const f = createEngine(m); return ["H1", "I1", "J1", "K1", "L1"].map((a) => at(f, a)); };
+  const first = now();
+  assert.deepEqual(first.slice(1), [4, 0, 4, 1], "three amounts and the row of the formula under them");
+  for (const v of [110, 100, 110, 100]) { e.follow(applySheetOps(m, [{ op: "cells.set", at: "A2", values: [[v]] }]).changed); assert.deepEqual(now(), opened(), `A2 is ${v}`); }
+  assert.deepEqual(now(), first);
+  // a note further down makes the tab longer, and Undo shorter again
+  const { changed, undo } = applySheetOps(m, [{ op: "cells.set", at: "B9", values: [["note"]] }]);
+  e.follow(changed); assert.deepEqual(now(), opened()); assert.equal(at(e, "I1"), 8);
+  e.follow(applySheetOps(m, undo).changed); assert.deepEqual(now(), first);
+  // the same along a row
+  const r = book([["Net", 100, 200, 300], [], [null, null, null, "=B1:1*2"]], [{ op: "cells.set", at: "A5", values: [["=COUNT(D3:3)"]] }]), g = createEngine(r);
+  const n = at(g, "A5");
+  for (const v of [110, 100]) g.follow(applySheetOps(r, [{ op: "cells.set", at: "B1", values: [[v]] }]).changed);
+  assert.deepEqual([n, at(g, "A5")], [3, 3]);
+});
+
 test("A2:A in an Excel file goes to the last row Excel has", () => {
   assert.equal(fileFormula("=SUM(A2:A)"), "SUM(A2:A$1048576)");
   assert.equal(fileFormula("=SUM($C$2:$C)"), "SUM($C$2:$C$1048576)");
@@ -212,6 +231,21 @@ test("typed or written by an agent in a Dutch sheet: the right figure, kept in t
   assert.deepEqual(["A2", "B2", "C2", "D2", "E2"].map((a) => shown(m, a)), [15, 12, 1.25, 3.33, 2]);
   applySheetOps(m, [{ op: "name.set", name: "Btw", ref: "=ROUND(A1*0,21;2)" }, { op: "cf.add", range: "A1:B2", rule: { kind: "formula", value: "=AND(A1>1,5;A1<11)", fill: "#ffcccc" } }]);
   assert.equal(m.book.names.Btw, "=ROUND(Sheet1!A1*0.21,2)"); assert.equal(m.sheets.s1.cf[0].rule.value, "=AND(A1>1.5,A1<11)");
+});
+
+test("a decimal comma in a function that adds up or takes one number: =SUM(A1*1,21) in a Dutch sheet is a price with its tax, not the price and 21", () => {
+  const nl = (f) => ownForm(f, ",");
+  for (const [f, want] of [
+    ["=SUM(A1*1,21)", "=SUM(A1*1.21)"], ["=SUM(A1/1,21)", "=SUM(A1/1.21)"], ["=SUM(A1:A3)*1,21-SUM(B1* 0,5)", "=SUM(A1:A3)*1.21-SUM(B1* 0.5)"], ["=SUM(A1*(1+0,21))", "=SUM(A1*(1+0.21))"], ["=SUMPRODUCT(A1:A3*B1:B3*1,21)", "=SUMPRODUCT(A1:A3*B1:B3*1.21)"],
+    ["=ABS(A1*-1,21)", "=ABS(A1*-1.21)"], ["=INT(2,5)", "=INT(2.5)"], ["=sqrt(A1*2,25)", "=sqrt(A1*2.25)"], ["=ABS(SUM(A1*1,21))", "=ABS(SUM(A1*1.21))"],
+    // may be either, or commas between arguments elsewhere in it, or a point in a number: as they are
+    ...["=SUM(1,5)", "=SUM(A1,5)", "=SUM(A1:A3,10)", "=MAX(A1-100,0)", "=MIN(A1*2,50)", "=ROUND(A1/12,2)", "=IF(A1>5,SUM(A1*12,500),0)", "=SUM(A1*12,500)+SUM(B1,B2)", "=SUM(A1*12,500)*1.5", "=SUM(A1*1, 21)", "=SUM(A1*2,10,3)", "=SUM({1,2}*3)"].map((x) => [x, x]),
+  ]) { assert.equal(nl(f), want, f); assert.equal(nl(want), want, `${want} again`); }
+  assert.equal(nl("=SUM(A1*2;5)"), "=SUM(A1*2, 5)"); assert.equal(nl("=SUM(A1*2, 5)"), "=SUM(A1*2, 5)", "two arguments stay two when it is saved again");
+  assert.equal(ownForm("=SUM(A1*1,21)", "."), "=SUM(A1*1,21)", "an English sheet");
+  const m = book([[250]], [{ op: "book.update", locale: "nl-NL" }]);
+  applySheetOps(m, [{ op: "cells.set", at: "B1", values: [["=SUM(A1*1,21)", "=ABS(A1*-1,21)", "=INT(A1*0,21)"]] }]);
+  assert.deepEqual(["B1", "C1", "D1"].map((a) => shown(m, a)), [302.5, 302.5, 52]);
 });
 
 // ---------- Excel's A1:.A100, and a table's columns by their name

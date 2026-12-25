@@ -162,7 +162,9 @@ function expandStep(c, op, ctx, { defaultPage, hashOf }) {
         if (o.op === "note.update" && isLine(it)) for (const [end, ...at] of [["from", "x", "y"], ["to", "x2", "y2"]]) {
           if (stay.has(it[end]) && !(end in set) && at.some((f) => f in set)) { for (const f of at) delete set[f]; kept.add(k); }
         }
-        if (Object.keys(set).length) put({ ...o, set }, k);
+        // (what it says its writer saw was for back then: these words are put together with today's already)
+        const { was: _was, ...now } = o;
+        if (Object.keys(set).length) put({ ...now, set }, k);
         take(L, { ...o, set });      // (what stays as someone else has it stays so for the rest of the step)
         break;
       }
@@ -255,5 +257,5 @@ export function withoutGone(canvas, ops) {
 export function applyEdits(canvas, ops, { defaultPage, hashOf } = {}) {
   const r = expandUndo(canvas, ops, { defaultPage, hashOf });
   const plain = followOps(canvas, r.ops);
-  return { ...applyOps(canvas, plain, { defaultPage }), ops: plain, kept: r.kept };
+  return { ...applyOps(canvas, plain, { defaultPage, hashOf }), ops: plain, kept: r.kept };
 }

@@ -80,6 +80,46 @@ test("words written in an artboard while the server is away are put together wit
   assert.equal(await file("b.dc.html"), html("no, theirs", "the agent's"));
 });
 
+test("words typed in an artboard and still on their way are in a copy of it, and in what Undo of its deletion brings back", async () => {
+  const D = page.editorApi;
+  await call(`${at}/ops`, { ops: [{ op: "board.add", file: "way.dc.html", entry: { x: 900, y: 0, w: 390, h: 400, title: "Way" }, html: html("typed") }] });
+  await page.refresh();
+  const was = await D.boardText("way.dc.html");
+  let go;
+  const slow = new Promise((r) => { go = r; });
+  net.gate = async (url, o) => { if (isPost(o)) await slow; return through(o, url); };
+  const sent = D.writeBoard("way.dc.html", html("typed and more"), textHash(was));
+  assert.equal(await file("way.dc.html"), html("typed"), "not there yet");
+  const got = await D.boardHtmls(["way.dc.html"]);
+  assert.equal(got["way.dc.html"], html("typed and more"));
+  assert.ok(D.commit([{ op: "board.remove", file: "way.dc.html", was: { html: textHash(got["way.dc.html"]) } }], { html: got }));
+  go();
+  await sent;
+  await until(async () => !(await there()).boards["way.dc.html"]);
+  await until(() => !D.S.pending.length);
+  assert.ok(!toasts().some((t) => /went with/.test(t)), toasts().join(" | "));
+  D.undo();
+  await until(async () => !!(await there()).boards["way.dc.html"]);
+  assert.equal(await file("way.dc.html"), html("typed and more"));
+  online();
+});
+
+test("on the hosted site, a list of the artboards that couldn't be read as the design opened: those shown are drawn again once it can be", async () => {
+  online();
+  const D = page.editorApi, drawn = [];
+  D.on("boardfile", (f) => drawn.push(f));
+  const was = net.gate;
+  net.gate = (url, o = {}) => (/files\?times=1/.test(url) ? down() : was(url, o));
+  await page.boardsWritten();                                                                              // (artifact.js, as it opens)
+  await call(`${at}/ops`, { as: "agent", ops: [{ op: "board.html", file: "b.dc.html", html: html("late", "the agent's") }] });
+  net.gate = was;
+  await page.refreshIfChanged("d0");
+  assert.ok(drawn.includes("b.dc.html"), "drawn again");
+  drawn.length = 0;
+  await page.refreshIfChanged("d0b");
+  assert.deepEqual(drawn, [], "and not every time after that");
+});
+
 test("read again every few seconds on the hosted site, the canvas is fetched only once the render changed (refreshIfChanged)", async () => {
   online();
   const was = net.gate;

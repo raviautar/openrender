@@ -124,3 +124,14 @@ test("a source's columns whose text isn't all plain numbers are told to the agen
   const rows = [["950", "Ann", "2026-01-02", "12%", "1.234", "01.02.2026", 3], ["1,200", "12", "2026-01-03", "15%", "2.5", "02.02.2026", 4], [null, "Bob", "2026-01-04", "", "3", "03.02.2026", 5], ["(800)", "Eve", "2026-01-05", "9%", "4", "04.02.2026", 6]].map((r) => Object.fromEntries(r.map((v, i) => ["amount", "name", "day", "share", "n", "dotted", "num"].map((k, j) => (i === j ? [k, v] : null)).find(Boolean))));
   assert.deepEqual(oddNumbers(Object.keys(rows[0]), rows), ['amount: 2 of 3 aren\'t plain numbers, like "1,200", so + gives NaN for them', 'share: 3 of 3 aren\'t plain numbers, like "12%", so + gives NaN for them']);
 });
+
+test("a file with a comma for its decimals: a column with 1.234 for a thousand and more is told to the agent too", () => {
+  const rows = [["Bolt", "1.234", "12,50", "52.3702"], ["Nut", "980", "3,75", "4.8952"], ["Rod", "12.500", "1.250,00", "51.9244"]].map(([Artikel, Aantal, Prijs, Lat]) => ({ Artikel, Aantal, Prijs, Lat }));
+  assert.deepEqual(oddNumbers(Object.keys(rows[0]), rows), [
+    'Aantal: 2 of 3 are thousands written with a point, like "1.234", as Prijs has a comma for its decimals ("12,50"): Number() reads them as one and a bit, so take the points out first',
+    'Prijs: 3 of 3 aren\'t plain numbers, like "12,50", so + gives NaN for them',
+  ]);
+  // in one column; and where nothing shows a comma, 1.234 is what it says
+  assert.match(oddNumbers(["n"], [{ n: "1.234" }, { n: "0,5" }]).join(), /1 of 2 is a thousand and more written with a point, like "1\.234": Number\(\) reads it/);
+  assert.deepEqual(oddNumbers(["n"], [{ n: "1.234" }, { n: "980" }]), []);
+});

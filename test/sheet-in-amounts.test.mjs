@@ -35,8 +35,19 @@ test("codes of which one starts with a 0 are all codes, and it is said", () => {
   const x = filled([["Name", "Postcode"], ["a", "07773"], ["b", "89232"], ["c", "91159"]]);
   assert.deepEqual([1, 2, 3].map((r) => x.engine.value("s1", r, 1)), ["07773", "89232", "91159"]);
   assert.match(x.said.join(), /“Postcode” has codes that start with a 0 \(07773\), so all of it stays as written/);
+  // one alone in a column named as codes, in any of the languages; two of them in one with any name
+  for (const name of ["Zip", "ZIP code", "Item no.", "customerId", "ID", "Order #", "Phone number", "Telefoonnummer", "Artikelnr", "PLZ", "Kundennummer", "N° de client", "Numéro", "Code postal"]) assert.equal(filled([["Name", name], ["a", "10"], ["b", "07"], ["c", "12"]]).engine.value("s1", 1, 1), "10", name);
+  assert.equal(filled([["Name", "Slot"], ["a", "10"], ["b", "07"], ["c", "02"]]).engine.value("s1", 1, 1), "10");
   // numbers of any length with one written 05 are no codes: the others count
   assert.equal(sum(filled([["Name", "Pieces"], ["a", "05"], ["b", "7"], ["c", "120"], ["d", "3"]]), "=SUM(B2:B5)"), 130);
+});
+test("one number written 07 leaves a column of numbers a column of numbers: 10, 12, 33 and 54 still count", () => {
+  for (const name of ["Count", "Pieces", "Number of orders", "Aantal", "Anzahl", "Notes", "Paid", "Grid"]) {
+    const x = filled([["Item", name], ["a", "10"], ["b", "07"], ["c", "12"], ["d", "33"], ["e", "54"]]);
+    assert.deepEqual([1, 3, 4, 5].map((r) => x.engine.value("s1", r, 1)), [10, 12, 33, 54], name);
+    assert.equal(sum(x, "=SUM(B2:B6)"), 109, name);
+    assert.deepEqual(x.said, [], name);
+  }
 });
 test("in a sheet already there the line after an import offers them as numbers", () => {
   const model = { book: { v: 1, sheets: [{ id: "s1", name: "Sheet1" }], names: {}, locale: "en-US", timeZone: "UTC" }, sheets: { s1: emptySheet() } };

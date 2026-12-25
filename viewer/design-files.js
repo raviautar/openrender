@@ -5,7 +5,7 @@
 import { icon, esc, toast, confirmDialog } from "./ui.js";
 import { idOf, forget } from "./asked-once.js";
 import { dropped, picked, importMany, backSaid, notOnto } from "./import-many.js";
-import { canImport, isSheetFile, whyNot, MOST_HOSTED, tooBig } from "./import-kinds.js";
+import { canImport, isSheetFile, whyNot, MOST_HOSTED, fitsSite, tooBig } from "./import-kinds.js";
 
 // What the server says could not come along (a header: a file has no other place for it).
 export function leftOut(res) {
@@ -90,8 +90,12 @@ export async function importFile(file, { folder, stay = false, asNew = false, in
   let status = 0;
   let note = toast(`Importing ${file.name}…`, { ms: 300000 });
   try {
-    if (file.size > MOST_HOSTED && (await fetch("/api/info").then((r) => r.json(), () => null))?.hosted) { status = 413; throw new Error(tooBig(file)); }
-    const send = (order) => fetch(`/api/artifacts/import?file=${encodeURIComponent(file.name)}&mid=${idOf(key)}${asNew ? "&new=1" : ""}${folder ? `&folder=${encodeURIComponent(folder)}` : ""}${isSheetFile(file) ? (order ? `&order=${order}` : "&ask=1") : ""}`, { method: "POST", headers: { "content-type": "application/zip" }, body: file });
+    let body = file, zip = {};
+    if (file.size > MOST_HOSTED && (await fetch("/api/info").then((r) => r.json(), () => null))?.hosted) {
+      if (!fitsSite(file)) { status = 413; throw new Error(tooBig(file)); }
+      ({ body, headers: zip } = await (await import("./zip-long.js")).zipLong(file, { hosted: () => true }));
+    }
+    const send = (order) => fetch(`/api/artifacts/import?file=${encodeURIComponent(file.name)}&mid=${idOf(key)}${asNew ? "&new=1" : ""}${folder ? `&folder=${encodeURIComponent(folder)}` : ""}${isSheetFile(file) ? (order ? `&order=${order}` : "&ask=1") : ""}`, { method: "POST", headers: { "content-type": "application/zip", ...zip }, body });
     let res = await send(null);
     status = res.status;
     let r = await res.json().catch(() => null);
@@ -103,7 +107,7 @@ export async function importFile(file, { folder, stay = false, asNew = false, in
       res = await send(order); status = res.status; r = await res.json().catch(() => null);
     }
     if (res.ok ? r : res.status < 500) forget(key);
-    if (!res.ok || !r) throw new Error(r?.error || (res.status === 413 ? "the file is too big" : "something went wrong"));
+    if (!res.ok || !r) throw new Error(r?.error || (res.status === 413 ? tooBig(file) : "something went wrong"));
     if (instead) await notOnto(instead);
     note.remove();
     if (stay) { busy = false; return r; }

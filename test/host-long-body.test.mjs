@@ -1,0 +1,23 @@
+// A long CSV or a big paste comes to the hosted site zipped, to fit one request of 4.5 MB (viewer/zip-long.js): the site
+// unzips it and answers as for any other. The database is the in-memory stand-in.
+import test from "node:test";
+import assert from "node:assert/strict";
+import zlib from "node:zlib";
+import { hosted } from "./fake-supabase.mjs";
+
+test("a CSV and a sheet's cells sent zipped land whole; what can't be unzipped, or is far too long, is refused in words", async (t) => {
+  const w = hosted(t), ann = w.person("ann"), id = await ann.make("sheet", "Till");
+  const send = (url, buf, more) => ann.call("POST", `/api/artifacts/${id}/sheet/${url}`, buf, undefined, { "x-oa-zip": "gzip", ...more });
+  const csv = Array.from({ length: 3000 }, (_, i) => `Loaf ${i},${i}`).join("\n");
+  const up = await send("import?format=csv&name=till.csv&sheet=s1", zlib.gzipSync(csv));
+  assert.equal(up.status, 200, JSON.stringify(up.body).slice(0, 200));
+  const ops = JSON.stringify({ client: "p", ops: [{ op: "cells.set", at: "D1", values: [["zipped"]] }] });
+  const saved = await send("ops", zlib.gzipSync(ops), { "content-type": "application/json" });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body).slice(0, 200));
+  const { cells } = Object.values((await ann.call("GET", `/api/artifacts/${id}/sheet`)).body.sheets)[0];
+  assert.deepEqual([cells.A3000?.v, cells.B3000?.v, cells.D1?.v], ["Loaf 2999", 2999, "zipped"]);
+  const bad = await send("ops", Buffer.from("not zipped"));
+  assert.deepEqual([bad.status, bad.body.error], [400, "What was sent can't be read. Try again."]);
+  const long = await send("ops", zlib.gzipSync(Buffer.alloc(49 << 20, 32)));
+  assert.deepEqual([long.status, long.body.error], [413, "That's too big: at most 48 MB at once here"]);
+});

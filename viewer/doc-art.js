@@ -44,7 +44,8 @@ const KIND_WORDS = {
   horizontal: "column", "horizontal bar": "column", "horizontal-bar": "column", "bars across": "column", "bar across": "column", hbar: "column",
   lines: "line", "line chart": "line", "area chart": "area", "pie chart": "pie", donut: "pie", doughnut: "pie", points: "scatter", "scatter plot": "scatter",
 };
-const SETTINGS = ["type", "title", "line", "caption", "alt", "width", "id", "from"];
+const SETTINGS = ["type", "title", "line", "values", "caption", "alt", "width", "id", "from"];
+const YES_NO = /^(yes|true|on|no|false|off)$/i;
 const one = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 // More than this is not drawn or laid out in a table: a doc from anywhere must not hold up the server or the page.
 const MAX = { rows: 2000, cols: 100, cells: 20000 };
@@ -117,7 +118,7 @@ const csvCell = (v) => { const s = one(v); return /[",\t|]|^\s|\s$/.test(s) ? `"
 // The table as comma-separated text, a row a line.
 export const csvOf = (rows) => rows.map((r) => { const l = r.map(csvCell).join(","); return l.trim() ? l : '""' + l; });
 
-// {type, title, line, caption, alt, width, id, from, more: [other settings as written], rows: [[text]], problem?, big?}. A setting
+// {type, title, line, values?: true (each value written on the chart), caption, alt, width, id, from, more: [other settings as written], rows: [[text]], problem?, big?}. A setting
 // written twice counts the first time, and a width that is no share of the page is kept as written: both are in more.
 // big: too much to draw; its rows are then as long as they were written.
 export function readChart(text) {
@@ -131,8 +132,9 @@ export function readChart(text) {
     begun = true;
     const m = SETTING.exec(l), k = m?.[1].toLowerCase();
     // (The table may start without an empty line above it: its first row is no setting.)
-    if (!m || (!SETTINGS.includes(k) && /,|\t|\|/.test(l))) break;
-    const v = one(m[2]);
+    const v = one(m?.[2]), other = k === "values" && !YES_NO.test(v);      // (a setting of somebody's own by that name)
+    if (!m || ((!SETTINGS.includes(k) || other) && /,|\t|\|/.test(l))) break;
+    if (other) { c.more.push(l.trim()); continue; }
     if (had.has(k) || (k === "width" && !widthOf(v) && !/^(100\s*%?)?$/.test(v))) { c.more.push(l.trim()); continue; }
     if (SETTINGS.includes(k) && v) had.add(k);
     if (k === "type") {
@@ -140,6 +142,7 @@ export function readChart(text) {
       c.type = CHART_KINDS.includes(w) ? w : KIND_WORDS[w] || "bar";
       if (v && c.type === "bar" && w !== "bar" && KIND_WORDS[w] !== "bar") { c.kind = v; c.problem = `“${v}” isn't a kind of chart. Use column (or bar: they stand up), bar across, stacked, line, area, pie or scatter.`; }
     } else if (k === "width") c.width = widthOf(v);
+    else if (k === "values") { if (/^(yes|true|on)$/i.test(v)) c.values = true; }
     else if (SETTINGS.includes(k)) c[k] = v;
     else c.more.push(l.trim());
   }
@@ -209,6 +212,7 @@ export function writeChart(c) {
   // (A kind it doesn't know is kept as written until someone picks another.)
   out.push(`type: ${c.problem && c.kind ? c.kind : c.type || "bar"}`);
   for (const k of ["title", "line", "caption", "alt"]) if (one(c[k])) out.push(`${k}: ${one(c[k])}`);
+  if (c.values) out.push("values: yes");
   if (widthOf(c.width)) out.push(`width: ${widthOf(c.width)}`);
   if (c.id) out.push(`id: ${one(c.id)}`);
   // (where its numbers came from: a sheet's chart, doc-sheet-chart.js)
@@ -568,7 +572,7 @@ export function chartPicture(text, { w = 640, theme = PAPER, font = "Public Sans
   }
   // Bars across need room for every label.
   const plot = c.type === "column" ? Math.max(180, Math.min(640, 60 + d.labels.length * Math.max(26, 14 * d.ys.length + 10))) : Math.round(Math.max(190, Math.min(380, w * 0.52)));
-  const svg = chartSvg({ type: c.type, title: "", legend: false, quiet: true, dashes: true }, d, { w, h: plot, font, ...theme });
+  const svg = chartSvg({ type: c.type, title: "", legend: false, values: c.values, quiet: true, dashes: true }, d, { w, h: plot, font, ...theme });
   out.push(svg.replace("<svg ", `<svg x="0" y="${y}" `));
   y += plot;
   // The key: as many rows as it needs, so nothing is cut off on a phone.
