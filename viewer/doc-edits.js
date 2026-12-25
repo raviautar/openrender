@@ -698,12 +698,13 @@ export function suggestionsFor(oldMd, newMd, { cells = false, apart = false } = 
         // as run → runs, not as an added "s").
         if (pre < po.length || pre < pn.length) while (pre > 0 && isWordCh(po[pre - 1]) && (isWordCh(po[pre]) || isWordCh(pn[pre]))) pre--;
         if (po.length - suf > pre || pn.length - suf > pre) while (suf > 0 && isWordCh(po[po.length - suf]) && (isWordCh(po[po.length - suf - 1]) || isWordCh(pn[pn.length - suf - 1]))) suf--;
-        // And whole numbers: a figure made longer or shorter is that figure changed ("12" to "12.50", "1.250" to
-        // "1.250,50"), not ".50" put in behind it, which put over another figure would read as one longer number.
-        const num = (t, k) => /\d/.test(t[k] || "") || (/[.,]/.test(t[k] || "") && /\d/.test(t[k - 1] || "") && /\d/.test(t[k + 1] || ""));
-        const numStart = (t, k) => num(t, k) || (/[.,]/.test(t[k] || "") && /\d/.test(t[k + 1] || ""));
+        // And whole numbers, times and dates: a figure made longer or shorter is that figure changed ("12" to "12.50",
+        // "1.250" to "1.250,50", 9:30 to 9:45), not ".50" put in behind it, which put over another figure would read as
+        // one longer number, or as a time nobody wrote.
+        const num = (t, k) => /\d/.test(t[k] || "") || (/[.,:/]/.test(t[k] || "") && /\d/.test(t[k - 1] || "") && /\d/.test(t[k + 1] || ""));
+        const numStart = (t, k) => num(t, k) || (/[.,:/]/.test(t[k] || "") && /\d/.test(t[k + 1] || ""));
         if (pre < po.length || pre < pn.length) while (pre > 0 && num(po, pre - 1) && (numStart(po, pre) || numStart(pn, pre))) pre--;
-        if (po.length - suf > pre || pn.length - suf > pre) while (suf > 0 && num(po, po.length - suf) && (num(po, po.length - suf - 1) || num(pn, pn.length - suf - 1) || /[.,]/.test(pn[pn.length - suf - 1] || ""))) suf--;
+        if (po.length - suf > pre || pn.length - suf > pre) while (suf > 0 && num(po, po.length - suf) && (num(po, po.length - suf - 1) || num(pn, pn.length - suf - 1) || /[.,:/]/.test(pn[pn.length - suf - 1] || ""))) suf--;
         // And whole brackets and quotes: the one that closes what opens in the change is in it, and the other way round
         // ("(P6x" to "(P2x" reads as cut off).
         for (const [open, shut] of ["()", "[]", "“”"]) {
@@ -890,9 +891,9 @@ function locateSg(blocks, s, plains = null) {
   const at = locate(blocks, s, false, plains);
   const q = s.quote || "";
   if (!q || at?.cell) return at;
-  // The word or number its words are in, then and now ("1.250", with the point and comma inside a number).
+  // The word or number its words are in, then and now ("1.250", "9:30": with what stands inside a number).
   const tok = (t, i, j) => {
-    const inNum = (k) => /[.,]/.test(t[k]) && /\d/.test(t[k - 1] || "") && /\d/.test(t[k + 1] || "");
+    const inNum = (k) => /[.,:/]/.test(t[k]) && /\d/.test(t[k - 1] || "") && /\d/.test(t[k + 1] || "");
     while (i > 0 && (isWordCh(t[i - 1]) || inNum(i - 1))) i--;
     while (j < t.length && (isWordCh(t[j]) || inNum(j))) j++;
     return [i, j];
