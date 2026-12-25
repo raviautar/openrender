@@ -10,7 +10,7 @@ import { createSaveQueue } from "../viewer/save-queue.js";
 import { applyDeckOps, normalizeDeck, undoOf } from "../viewer/deck-ops.js";
 import { notesOp, notesAgain, unseenChange } from "../viewer/deck-notes.js";
 import * as B from "../viewer/board-source.js";
-import { seeds, wordsOf, same } from "./random-world.mjs";
+import { randomRun, seeds, wordsOf, same } from "./random-world.mjs";
 import { retype } from "./board-random.test.mjs";
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -82,6 +82,7 @@ export const DECK = {
         saidNotes = said === 409 ? (await res.clone().json().catch(() => null))?.notes ?? null : null;
         return res;
       },
+      onSaved: (j, [b]) => { if (b.meta.recovered) reload(); },
       onRefused: (message, [b]) => { b.meta.refused = { message: plain(message), status: said, notes: saidNotes }; if (b.meta.late || b.meta.recovered) lose(b.ops, b.meta.from); if (b.meta.recovered) { saysLost(b.ops); reload(); } },
       onState: (st) => { if (st.state === "waiting") { for (const fn of [...away]) fn(); away.clear(); } },
     });
@@ -570,6 +571,9 @@ if (process.argv[1]?.endsWith("deck-random.test.mjs")) {
   test("a deck with one page at a time and nobody else: nothing is refused, put beside or said to have changed", async () => {
     const { runs, bad } = await seeds(DECK, { count: 4, alone: true });
     assert.equal(bad.length, 0, `${bad.length} of ${runs} went wrong\n${bad[0]}`);
+  });
+  test("what an earlier visit left goes in after the deck was read: the page has it as the server does", async () => {
+    for (const s of [930032, 930043]) await randomRun(DECK, s, {});
   });
   for (const hosted of [false, true]) test(`a deck${hosted ? " on the hosted site, two instances" : ""}: everybody ends up with the same, and nothing typed is gone unsaid`, async () => {
     const { runs, edits, bad } = await seeds(DECK, { count: hosted ? 3 : 12, hosted });
