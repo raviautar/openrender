@@ -11,6 +11,8 @@ npm run build
 - `app/(site)/` marketing pages and sign-in screens; most pages are content in `lib/pages.ts`, rendered by `app/(site)/[slug]`.
 - `app/(app)/`, `app/api/`, `lib/supabase/` the signed-in area and auth.
 - Deploys build on this laptop: `vercel build --prod`, then `node site/scripts/browser-arch.mjs .vercel/output/functions` (a Mac build stamps every function arm64, and the bundled Chromium is x86_64 only), then `vercel deploy --prebuilt --prod` from the repo root.
+- The build keeps the page files of the version that is live, for the pages open while the new one goes up (`site/scripts/copy-viewer.mjs`). It takes `origin/main` for that version; when `main` has moved on already, say which commit is live: `OPENRENDER_BEFORE=<commit> vercel build --prod`. The build's first lines say what it kept.
+- After a step back (Vercel's instant rollback), go forward again with a build whose `viewer/` differs from the one stepped back from, by a comment if by nothing else: a page that stayed open meanwhile may have kept older files under that version's name.
 
 ## Settings on Vercel
 
