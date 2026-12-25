@@ -41,6 +41,7 @@ process.env.OPENRENDER_KEPT_MB ??= "5";
 export const BUCKET = "render-assets";
 export const KINDS = ["design", "whiteboard", "doc", "slides", "sheet", "data", "design-system"];
 const TEXT_MAX = 1024 * 1024;          // a file bigger than this, or not UTF-8 text, goes to the bucket
+const TRIES = 7;                        // a save beaten to it by another instance's is made again on the newest row
 // How soon an open page asks again for changes made elsewhere: [nothing changed for this long, so long till the next].
 // An agent's sign, the window's focus and the page shown again ask at once, whatever this says (viewer/ui.js onEvents).
 const RECONNECT_MS = 5000, QUIET = [[15 * 60e3, 30000], [2 * 60e3, 15000]];
@@ -647,13 +648,13 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       return head;
     }
     for (let tries = 0; ; tries++) {
-      const t0 = Date.now();
+      const t0 = Date.now(), had = fs.existsSync(dir) ? snapshot(p, id) : new Map();      // (what is here already isn't fetched)
       const row = await fetchRow(supabase, user, id);
       if (!row) { drop(p, id); return null; }
       const t1 = Date.now();
       const missing = await hydrate(supabase, user, p, row, { full, light });
       // Where a render's first load in an instance spends its time (a big design's took 4 s): said in the site's log.
-      const b = Object.entries(row.content?.blobs || {}).filter(([rel]) => full || !(ASIDE.test(rel) || (light && waits(rel)))).map(([, x]) => x);
+      const b = Object.entries(row.content?.blobs || {}).filter(([rel, x]) => (full || !(ASIDE.test(rel) || (light && waits(rel)))) && had.get(rel) !== x?.hash).map(([, x]) => x);
       console.log(`renders: loaded ${id} in ${Date.now() - t0} ms: row ${t1 - t0} ms (${row.content?.files ? Object.keys(row.content.files).length : 0} text files), files ${Date.now() - t1} ms (${b.length} from the bucket, ${Math.round(b.reduce((n, x) => n + (x?.size || 0), 0) / 1e5) / 10} MB)${full ? "" : light ? ", versions and pictures aside" : ", versions aside"}`);
       if (!missing) return row;
       // Perhaps a save elsewhere just took it away: its row names the new one.
@@ -1646,7 +1647,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     return say(QUIET.find(([ms]) => now - since >= ms)?.[1] ?? RECONNECT_MS, data, `${same}-${since}`);
   }
 
-  // A request about one render: load, answer, save; once more if someone else saved in between. The answer says which
+  // A request about one render: load, answer, save; again on the newest row when someone else saved in between, a few
+  // times: an agent sends its writes side by side, and each may reach an instance of its own. The answer says which
   // revision it was made on and which it left (x-openrender-rev), so a page knows its own saves from others'.
   async function forRender(supabase, user, id, method, url, headers, body) {
     const p = await personOf(user);
@@ -1730,7 +1732,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         if (ok) return before && after ? { ...r, headers: { ...r.headers, "x-openrender-rev": `${before}-${after}` } } : r;
         p.loaded.delete(id);   // stale: read the row again
         if (method === "GET" || method === "HEAD") return r;
-        if (attempt >= 1) return jsonOut(409, { error: "This render changed somewhere else meanwhile. Reload to see it.", again: true });
+        if (attempt < TRIES) { await pause(Math.random() * 120 * (attempt + 1)); continue; }
+        return jsonOut(409, { error: "This render changed somewhere else meanwhile. Reload to see it.", again: true });
       }
     });
   }
