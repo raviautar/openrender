@@ -625,6 +625,7 @@ export function parseInput(text, locale = reading) {
   if (/^(true|false)$/i.test(t)) return { v: t.toLowerCase() === "true" };
   // digits that start with a 0 (a phone number, a postcode, an id: 0612345678, 01234) stay as typed, the 0 with them
   if (/^0\d+$/.test(t)) return { v: t, text: true };
+  if (t.length > 400) return { v: s };      // no number, date or amount is that long
   const L = loc(locale);
   let n = parseNumber(t, locale);
   if (n != null) {

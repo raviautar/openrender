@@ -6,6 +6,8 @@ import assert from "node:assert/strict";
 import { startServer } from "./helpers.mjs";
 import { headingOf } from "../viewer/doc-md.js";
 import { parseNumber } from "../viewer/sheet-format.js";
+import { readColumns } from "../viewer/sheet-read.js";
+import { applySheetOps, emptySheet } from "../viewer/sheet-ops.js";
 import { sheetTable } from "../mcp/sheet-tools.mjs";
 
 test("a heading is read as before: its words, without the #s that close it", () => {
@@ -29,5 +31,15 @@ test("a long run of one sign, in a doc, on a whiteboard and in a sheet: saved, s
     await took(`a board with ${what}, as a picture`, () => call("GET", `/api/artifacts/${board}/export?format=svg`));
     await took(`a board with ${what}, into a doc`, () => call("POST", `/api/artifacts/${board}/turn-into`, { to: "doc" }));
     await took(`a cell with ${what}`, () => { assert.equal(parseNumber(run), null); assert.equal(parseNumber(`${sign.repeat(30000)}x`), null); sheetTable({ range: "A1", rows: [[run]] }, { full: true }); });
+  }
+});
+
+test("a file with a long run of one sign in a cell comes in at once, the cell as it was written", () => {
+  for (const [what, sign] of [["spaces", " "], ["hard spaces", "\u00a0"], ["dollars", "$"], ["euros", "\u20ac "], ["percent", "%"], ["line breaks", "\n"], ["figures", "1"]]) {
+    const run = `a${sign.repeat(25000 / sign.length)}b`, model = { book: { v: 1, sheets: [{ id: "s1", name: "Sheet1" }], names: {}, locale: "en-US", timeZone: "UTC" }, sheets: { s1: emptySheet() } }, at = performance.now();
+    applySheetOps(model, [{ op: "cells.set", sheet: "s1", at: "A1", values: readColumns([["Name", "Say", "Amount"], ["Ann", run, "\u20ac 5"], ["Cy", run, "\u20ac 1,250"]], "en-US").rows }]);
+    const ms = Math.round(performance.now() - at), c = model.sheets.s1.cells;
+    assert.ok(ms < 700, `${what}: ${ms} ms`);
+    assert.deepEqual([c.B2.v, c.B3.v, c.C2.v, c.C3.v], [run, run, 5, 1250], what);
   }
 });
