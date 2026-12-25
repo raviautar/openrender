@@ -17,7 +17,7 @@ import { pressed as keysOf, modOf, bracketOf } from "./keys.js";
 import { inRows } from "./walk.js";
 import { duplicateSpot, distributeMoves } from "./board-edits.js";
 import { panGesture, rightPress } from "./pan.js";
-import { keepTouchFocus } from "./pinch.js";
+import { keepTouchFocus, touchKeyboard } from "./pinch.js";
 import { isLine, rebind, shownEnds } from "./connectors.js";
 import { claimClipboard, initPictures } from "./pictures.js";
 import { colorPicker } from "./inspect.js";
@@ -1061,6 +1061,22 @@ export function initEdit(D) {
 
   // ---------- text typed in place
 
+  // A double tap on an artboard's words types in them. A phone raises its keyboard only in a tap, and whether there are
+  // words only the artboard's frame knows: it is asked at the first tap, so the second can raise it (pinch.js).
+  let words = null;
+  const near = (e) => words && Math.hypot(e.clientX - words.x, e.clientY - words.y) < 30 && e.timeStamp - words.t < 900;
+  stage.addEventListener("pointerup", (e) => {
+    if (e.pointerType !== "touch" || D.readOnly || E.tool !== "select" || !D.inside || D.inside.state.editing || near(e)) return;
+    const w = D.toWorld(e.clientX, e.clientY), file = hitTest(w)?.content, at = words = file ? { x: e.clientX, y: e.clientY, t: e.timeStamp, yes: false } : null;
+    if (at) D.inside.typesAt(file, w).then((yes) => { at.yes = yes; }, () => {});
+  }, true);
+  // What is being typed in an artboard stays above the keyboard, as a note's words do.
+  const wordsInSight = () => keepInSight({ getBoundingClientRect() {
+    const r = D.inside.screenRect() || { x: 0, y: 0, w: 0, h: 0 }, b = stage.getBoundingClientRect(), top = b.top + r.y;
+    return { top, bottom: top + r.h, height: r.h };
+  } }, () => D.inside.state.editing);
+  const insideReady = () => D.inside.typeByTap(stage, () => E.tool === "select" && !D.playing(), wordsInSight);
+
   stage.addEventListener("dblclick", (e) => {
     // On a board's name: rename it. (The press on a name holds the pointer for a move, so the double-click comes here,
     // not to the name.)
@@ -1083,7 +1099,13 @@ export function initEdit(D) {
       setSel([]);
       const file = hit.content, since = performance.timeOrigin + e.timeStamp;
       if (D.readOnly) { D.inside.enter(file, w); return; }
-      D.inside.editAt(file, w, since).then((ok) => { if (!ok && !D.inside.state?.editing) D.inside.enter(file, w); }).catch(() => {});
+      const keys = lastPointer === "touch" && words?.yes && near(e);
+      if (keys) touchKeyboard.raise(e.clientX, e.clientY);
+      D.inside.editAt(file, w, since).then((ok) => {
+        if (ok) { if (keys) wordsInSight(); return; }
+        touchKeyboard.drop();
+        if (!D.inside.state?.editing) D.inside.enter(file, w);
+      }).catch(() => touchKeyboard.drop());
       return;
     }
     const file = hit?.content || (hit?.key && keyName(hit.key));
@@ -2379,6 +2401,7 @@ export function initEdit(D) {
     },
     rendered() { renderOverlay(); },
     dragging: () => !!E.act,
+    insideReady,
     finishTyping() { if (E.editing) finishEdit(); },
     // What finishing would save of the words being typed, with the typing left open.
     typedOps() {

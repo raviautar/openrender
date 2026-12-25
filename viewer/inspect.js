@@ -1098,6 +1098,40 @@ export function initInspect(D, { readOnly = false } = {}) {
     } finally { if (opening === mine) opening = null; }
   }
 
+  // Typing by a phone's keyboard, which is the page's own box (pinch.js). A tap on the words already picked types in
+  // them: the keyboard is raised in the tap itself, since the board only starts typing after it. What counts is what was
+  // picked when the finger came down (the press itself may pick others by the time it lifts). A tap in the words being
+  // typed moves the caret there and the typing goes on; the board doesn't take that tap (it would take the keyboard and
+  // end the typing). may(): a tap may type now. began(): typing starts by one.
+  function typeByTap(stage, may, began = () => {}) {
+    let at = null, caret = false;
+    const on = (e, m) => { const r = screenRect(), b = stage.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top; return !!r && x >= r.x - m && y >= r.y - m && x <= r.x + r.w + m && y <= r.y + r.h + m; };
+    const world = (e) => D.toWorld(e.clientX, e.clientY);
+    stage.addEventListener("pointerdown", (e) => {
+      at = null; caret = false;
+      if (e.pointerType !== "touch" || !I.active || !may()) return;
+      if (I.editing) {
+        if (!touchKeyboard.holding() || !on(e, 8)) return;
+        caret = true;
+        touchKeyboard.keep();
+        e.stopImmediatePropagation();
+      } else if (readOnly || !api.typable || e.target.closest?.("#el-bar, .pop, #layout-bar, .deck-imported, .deck-from-doc, .in-handle, .tbl-btn, .handle, .board-label") || !on(e, 0)) return;
+      at = { x: e.clientX, y: e.clientY, run: pathKey(I.run), file: I.file };
+    }, true);
+    stage.addEventListener("pointerup", (e) => {
+      const t = at;
+      at = null;
+      if (!t || e.pointerType !== "touch") return;
+      const still = Math.hypot(e.clientX - t.x, e.clientY - t.y) <= 10;
+      if (caret) { e.stopImmediatePropagation(); if (still) api.caretAt(world(e)); return; }
+      if (!still || !api.typable || I.file !== t.file || pathKey(I.run) !== t.run) return;
+      touchKeyboard.raise(e.clientX, e.clientY);
+      api.typeAt(world(e));
+      began();
+    }, true);
+    for (const n of ["pointercancel", "contextmenu"]) stage.addEventListener(n, () => { at = null; }, true);
+  }
+
   // The board stopped typing in an element. Each one is taken in turn, written to the element it came from (the
   // page may still be a step behind: Tab moves on in the board at once).
   let editedChain = Promise.resolve();
@@ -1240,7 +1274,7 @@ export function initInspect(D, { readOnly = false } = {}) {
 
   // ---------- for the side panel and the layer list
 
-  return {
+  const api = {
     get active() { return I.active; },
     get state() { return I; },
     writing: (file) => under.has(file),
@@ -1421,7 +1455,14 @@ export function initInspect(D, { readOnly = false } = {}) {
     model: (file) => model(file),
     onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     pageChanged() { exit(); models.clear(); },
+    typeByTap,
+    // Whether there are words to type in at w (world) of a board, asked at a double tap's first tap (edit.js).
+    async typesAt(file, w) {
+      const b = D.canvas.boards[file], run = b && !b.locked && !readOnly && await ask(file, "hit", { x: w.x - b.x, y: w.y - b.y });
+      return !!run && TEXT_ROLES.has((await model(file)).byRun.get(pathKey(run))?.role);
+    },
   };
+  return api;
 }
 
 // The address typed for a board's or a slide's link: null takes the link off, false is refused (and says so).

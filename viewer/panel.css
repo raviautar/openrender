@@ -120,7 +120,7 @@ body.side-open #comments-panel { right: 306px; }
 .in-box { box-shadow: 0 0 0 1.5px var(--accent); border-radius: 1px; }
 .in-box.made { box-shadow: 0 0 0 1.5px var(--accent); outline: 1px dashed var(--surface); outline-offset: -1px; }
 .in-handle { width: 8px; height: 8px; margin: -4px 0 0 -4px; border: 1.5px solid var(--accent); border-radius: 2px; background: #fff; }
-.board.inspect-editing iframe { pointer-events: auto; }
+.board.inspect-editing:not(.inspect-softkeys) iframe { pointer-events: auto; }
 /* narrower than its buttons (a phone, max-width from inspect.js): a second row, not a cut end */
 #el-bar {
   position: absolute; left: 0; top: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-height: 36px; padding: 4px; z-index: 2;

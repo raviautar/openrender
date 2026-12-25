@@ -1,6 +1,6 @@
 // An artboard on a phone: its own buttons (···, open full window) can be pressed where they are seen, though its name is
-// a larger place to press than it looks (viewer/artifact.css .board-label::after), and with a drawing tool in hand no bar
-// lies over the artboard. Needs Chrome (skipped without it), OPENRENDER_TEST_BROWSER=0 skips it too.
+// a larger place to press than it looks (viewer/artifact.css .board-label::after); a double tap on its words brings the
+// keyboard, a tap in them moves the caret, and their size goes in steps. Needs Chrome (skipped without it), OPENRENDER_TEST_BROWSER=0 skips it too.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -36,14 +36,19 @@ test("an artboard's buttons take the press on a touch screen, and its background
     const quick = async ([x, y]) => { for (let i = 0; i < 2; i++) { await b.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] }, S); await wait(30); await b.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }, S); await wait(80); } await wait(500); };
     const middle = (sel) => `(() => { const r = document.querySelector(${JSON.stringify(sel)})?.getBoundingClientRect(); return r?.width && [r.left + r.width / 2, r.top + r.height / 2]; })()`;
     await quick(words);      // typing in them
-    await until(`!!document.querySelector(".inspect-editing")`, "the typing");
+    await until(`document.activeElement?.className === "kb-catcher" && !!document.querySelector(".inspect-editing")`, "the keyboard, raised in the double tap");
     await wait(300);
+    await run(`document.execCommand("insertText", false, "Picnic")`);
+    await wait(200);
+    await tap([words[0] - 6, words[1]]);      // in the words: the caret goes there and the typing goes on
+    assert.ok(await run(`document.activeElement?.className === "kb-catcher" && !!document.querySelector(".inspect-editing")`), "still typing");
     await run("document.activeElement.blur()");      // the keyboard's Done
     await tap(await until(middle('#el-bar [data-b="textstyle"]'), "the bar of the words"));
     for (let i = 0; i < 2; i++) { await tap(await until(middle('.pop .size-row [data-d="1"]'), "the press for bigger")); await wait(300); }
     const size = async () => /<h1[^>]*font-size: ?(\d+)px/.exec(await (await fetch(`${s.url}/api/artifacts/${d.id}/files/project/a.dc.html`)).text())?.[1];
     for (let i = 0; i < 60 && (await size()) !== "40"; i++) await wait(100);
     assert.equal(await size(), "40", "32, 36, 40");
+    assert.match(await (await fetch(`${s.url}/api/artifacts/${d.id}/files/project/a.dc.html`)).text(), />Picnic</);
     await b.load(S, `${s.url}${d.url}`, { settle: 1200 });
     const label = await until(`(() => { const r = document.querySelector(".board-label").getBoundingClientRect(); return r.width && [r.left + 12, r.top + r.height / 2]; })()`, "the artboard's name");
     await tap(label);
