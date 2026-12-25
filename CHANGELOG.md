@@ -1,225 +1,194 @@
 # Changelog
 
-## Unreleased
+## 0.18.0, 25 December 2026
 
 ### In every render
 
-- In the table of a chart in a doc or on a slide, a click or a tap on a cell picks what it holds, and what you type takes its place; 7 typed on 21 made 721, and a new chart kept its sample names in yours ("BeansA"). A second one puts the caret in it. A double-click repeated while the chart's editor is still loading opens it once.
-- An export of a doc from Share, and a dashboard as HTML, say what came down once it is there, as every other export does.
-- Searching for a month or a day that only stands in the words of a render (April in a list of costs) no longer says it was made, changed or opened then.
-- On a phone the buttons of a comment (Resolve, ··· and Close) are as big as a thumb. They stood 26 pixels apart.
-- On a phone, ··· opens at the first press while the keyboard is up; the first press only closed the keyboard.
 - What an agent makes shows its title and a line on what it will show from the first second, dashboards, design systems and web pages too, in place of "No data yet" or an empty page.
 - Your agent's closing message is short: the link, and what you have to check first. After a small change it is two lines on what is different, without the same questions again.
-- The heading of what your agent makes is the answer: "Under twelve? Take the short course" in place of "Which course is for you?", with the chart under it showing the number the heading names. Fewer pages come out on a pale grey ground, and it offers a file for others once, not after every change.
+- What your agent makes takes its colours and the way it is drawn from the subject. Much of it came out deep green, with a flat drawing under the heading, and fewer pages now stand on a pale grey ground.
+- The heading of what your agent makes is the answer: "Under twelve? Take the short course" in place of "Which course is for you?", with the chart under it showing the number the heading names. A page says each thing once; the date, the price and the promise came back in a strip of facts and at the end. People are shown by their things or as one simple figure, and it offers a file for others once, not after every change.
 - A price page your agent makes shows everything there is to choose at once, on a phone too, each with its price; the small and the medium dog were behind a tap.
 - Ask your agent for a logo and the idea sits in the name itself: one letter that is what you do (the i of a driving school as a learner in a belt), made from the typeface's own outline, in place of a bold word with a coloured full stop.
 - Forms your agent makes for a pen have boxes to tick of 5 mm and room to sign in; the boxes were 3 mm. On its slides the words that explain the picture can be read from the last row.
-- A page your agent makes says each thing once; the date, the price and the promise came back in a strip of facts and at the end. People are shown by their things or as one simple figure.
-- Ask your agent where a render is on your computer and it tells you the folder; it didn't know, and made a copy nobody asked for. ··· > Details > Storage copies the folder's path, and `openrender show` prints it. Only on the computer OpenRender runs on.
 - Ask your agent what changed since yesterday and it says what looks different: "the buttons on 14 screens went from round to square". It said it couldn't tell, and missed a change to a style the screens share.
-- Search finds a render by what your agent said it is about when it made it: "allotment" finds "De Groene Hoek: the club app", though the word stands nowhere on it.
-- What your agent makes takes its colours and the way it is drawn from the subject. Much of it came out deep green, with a flat drawing under the heading.
-- A message at the bottom (“Deleted 3 things. Undo”) no longer lies on what you press or type: it stands above a sheet’s tools, an animation’s bar and a deck’s notes, and goes to the top while you write where it would be. The line over a slide about a PowerPoint that came back keeps off the tool bar of the words you picked.
-- On a phone, the name of the agent at work stays inside its place at the top; a long one ran over the comment button.
-- On a line that goes dead without a word (a tunnel, a hotel's network), what you typed in a design or on a slide is saved a few seconds after OpenRender answers again, and the page says it can't be reached until then. The words waited until the page was opened again.
+- Ask your agent where a render is on your computer and it tells you the folder; it didn't know, and made a copy nobody asked for. ··· > Details > Storage copies the folder's path, and `openrender show` prints it. Only on the computer OpenRender runs on.
+- Search finds a render by what your agent said it is about when it made it: "allotment" finds "De Groene Hoek: the club app", though the word stands nowhere on it. A month or a day that only stands in the words of a render (April in a list of costs) no longer has it said that it was made, changed or opened then.
+- When the line drops or OpenRender doesn't answer, what you do waits and goes in by itself once it is back, and the page says so meanwhile: words typed in a design or on a slide a few seconds after, a picture where you put it, a new title at your next visit too. The words waited until the page was opened again, and a picture was refused or hung without a word. When somebody gave the render another title meanwhile, yours is offered.
+- A page that opens while the line drops stays and opens once it is back; one that had just opened could load itself again under what you were typing, or end on the browser's error page. A menu that can't be loaded without a line says that you're offline, and opens once you're back; it told you to reload the page. The version history says that it can't be read, not that there are no versions.
 - While a design system's changes can't be saved the page keeps saying so, and says when they are in. A dashboard no longer says "Saved" for an edit it gave up, and tries as long as the server is away. A doc says that OpenRender can't be reached, not "signal timed out".
-- A page that opens while the line drops stays and opens once it is back, saying so meanwhile; one that had just opened could load itself again under what you were typing, or end on the browser's error page. A menu that can't be loaded without a line says that you're offline, and opens once you're back; it told you to reload the page.
-- A new title typed without a line is saved at your next visit too; when somebody gave the render another one meanwhile, yours is offered. The version history says that it can't be read, not that there are no versions.
-- A picture you add while the connection is down, or while OpenRender doesn't answer, goes in by itself once it is back, where you put it; the page says so meanwhile. It used to be refused, or to hang without a word.
-- When you type in a heading or a text of a design or a slide and somebody else, or your agent, changes the same words before you are done, both changes are in it afterwards. Where they don't fit together, yours are on an artboard or a slide beside it. Before, your words were lost, with a short note that the element wasn't there any more.
+- A message at the bottom (“Deleted 3 things. Undo”) no longer lies on what you press or type: it stands above a sheet’s tools, an animation’s bar and a deck’s notes, and goes to the top while you write where it would be. The line over a slide about a PowerPoint that came back keeps off the tool bar of the words you picked.
+- When you type in a heading or a text of a design or a slide and somebody else, or your agent, changes the same words before you are done, both changes are in it afterwards. Where they don't fit together, yours are on an artboard or a slide beside it. Your words were lost, with a short note that the element wasn't there any more.
+- In the table of a chart in a doc or on a slide, a click or a tap on a cell picks what it holds, and what you type takes its place; 7 typed on 21 made 721, and a new chart kept its sample names in yours ("BeansA"). A second one puts the caret in it. On a phone the buttons of a slide's chart editor hold their words, which stuck out.
+- An export of a doc from Share, and a dashboard as HTML, say what came down once it is there, as every other export does.
+- On a phone, ··· opens at the first press while the keyboard is up, where that press only closed the keyboard; the buttons of a comment (Resolve, ··· and Close) are as big as a thumb; and the name of the agent at work stays inside its place at the top, where a long one ran over the comment button.
 
 ### Whiteboards
 
-- A picture or a video you add is no wider than what you see of the board, so on a phone all of it shows. It ran off the right side.
 - A click or a tap on the dot at a box's side offers the next box there, joined by an arrow; a second one makes it, ready to type in. Only dragging the dot did something.
-- A picture you add puts the pen away, so dragging it moves it. The pen drew a line across it.
+- A board for a retro or a workshop comes ready to work on: the question on top, what you told as stickies, blank stickies to write on, votes laid out.
 - With the arrow or another tool in hand, the bar of what you picked before is out of the way. On a phone it lay over the next note, and no arrow could start there.
+- A picture you add puts the pen away, so dragging it moves it; the pen drew a line across it. It is no wider than what you see of the board, a video too, so on a phone all of it shows; it ran off the right side.
+- The words on an arrow are about as large as the words it joins.
 - When Undo can't take something back because an agent or somebody else changed it a moment before, the board says so. It just came back.
 - A column or row you add to a table is on the board once. When the board was read again in the same moment it could show twice, until the next change.
-- A board for a retro or a workshop comes ready to work on: the question on top, what you told as stickies, blank stickies to write on, votes laid out.
-- The words on an arrow are about as large as the words it joins.
 
 ### Design systems
 
-- On a phone a colour has its name and buttons on one line and its values under them. A name was cut after seven letters, and the second theme was out of sight.
-- A colour, type style or font family takes a name as you type it: "Moss green" becomes Moss-green. It was refused. On a phone, the window for a type style fits the screen.
-- A name in a logo your agent makes is drawn in its real typeface, from Google Fonts or the kit's own .ttf or .woff, so it looks the same in a picture, in print and on a sign. Only the typeface's name is asked of Google Fonts, never your words.
 - Ask your agent for a brand kit or a house style and it makes a design system, with its page open in a few seconds, and draws the shirts, the van and the sign with it. It sometimes made a loose design, which nothing made later could use.
+- A name in a logo your agent makes is drawn in its real typeface, from Google Fonts or the kit's own .ttf or .woff, so it looks the same in a picture, in print and on a sign. Only the typeface's name is asked of Google Fonts, never your words.
+- A colour, type style or font family takes a name as you type it: "Moss green" becomes Moss-green. It was refused.
+- On a phone a colour has its name and buttons on one line and its values under them; a name was cut after seven letters, and the second theme was out of sight. The window for a type style fits the screen.
 - The contrast shown by a colour counts only the grounds it is said to carry words on, not those it says never to use.
 - ⌘Z pressed right after a file, a component or a set is deleted or added takes that back. Until it was saved, it took back the change before.
-- A colour, size or part you added stays there once when the answer to its save got lost on the way. It could say that the name was used already, and that your change wasn't saved.
 - The same design system open in two tabs without a line, and both closed: what was changed in each is saved at the next visit. The second one's changes took the place of the first's.
+- A colour, size or part you added stays there once when the answer to its save got lost on the way. It could say that the name was used already, and that your change wasn't saved.
 
 ### The hosted site
 
-- The Trash on a phone shows the day each render is gone for good (it was cut off) and the box to pick it with.
+- Connect your agent says when your agent has come in, with something to ask it first right there, and what to do when a line doesn't work; Cursor is named, and where each agent keeps its file. A chat on a render says when no agent is connected to your account yet, with the way to connect one; it said it was waiting for one.
+- An empty Your renders starts with connecting your agent, and takes a file you drop on it or choose. It only said to drop one, which a phone can't.
 - Share starts with Export, its choices open, since a link opens a render only for you; the link is below it.
 - A new sheet takes the name of the file you bring into it, and a new deck its first heading, as on your computer.
-- An empty Your renders lets you choose a file. It only said to drop one, which a phone can't.
-- An artboard cut off in the wrong place (a tag or a style that is never closed) no longer holds the server when the list of changes is asked for: 6 seconds at 120 KB, minutes at a megabyte, for everybody on it. The same for searching and exporting such a page, and for a page that shows one picture thousands of times: up to half a minute, now about a second.
-- A long run of one sign in a text (spaces or tabs pasted from a file, a line of dots) no longer holds the server when that doc, whiteboard or sheet is saved, exported or turned into something else, or when a CSV or design tokens file with it comes in, or a design system's README has it: up to 40 seconds for 30,000 of them, now a moment.
-- A dashboard you only open stays where it is in Your renders, with its date and the agent's name. It said it was edited just now and went to the top, each time.
-- Connect your agent says when your agent has come in, with something to ask it first right there, and what to do when a line doesn't work; Cursor is named, and where each agent keeps its file. An empty Your renders starts with connecting your agent, and takes a file you drop on it.
-- A chat on a render says when no agent is connected to your account yet, with the way to connect one. It said it was waiting for one.
-- An agent that can't run commands tells you where to drop a file from your computer.
 - A render opens about a second sooner on a slow phone, sheets and slides most of all. Menus, side panels and the like come right after: one you press before it is there opens as soon as it is, and when the connection drops the page says so and offers to try again.
-- On the hosted site, search finds a render by the colours it shows ("blue", "plum"), as it does on your computer. A render gets its colours the next time it is saved.
-- A render opened in the minutes the site gets a new version opens by itself. Its page could stay empty until it was reloaded, and so could a dashboard's picture in Your renders.
+- A dashboard you only open stays where it is in Your renders, with its date and the agent's name. It said it was edited just now and went to the top, each time.
+- Search finds a render by the colours it shows ("blue", "plum"), as it does on your computer. A render gets its colours the next time it is saved.
+- The Trash on a phone shows the day each render is gone for good (it was cut off) and the box to pick it with.
 - What you copied in a render (a slide, boards, an element, its look) goes from the browser when you sign out, or when someone else signs in on it, so the next person can't paste it. The sign-in method you used last stays.
-- An agent whose connection breaks in the middle of a call can send the same call again: what it did is there once, and the answer says it was done already.
-- A page whose connection died without a word (another network, a hotel's router) hears again within seconds of what somebody else changed; it could take minutes.
+- An agent that can't run commands tells you where to drop a file from your computer. One whose connection breaks in the middle of a call can send the same call again: what it did is there once, and the answer says it was done already.
+- A page whose connection died without a word (another network, a hotel's router) hears again within seconds of what somebody else changed; it could take minutes. A render opened in the minutes the site gets a new version opens by itself; its page could stay empty until it was reloaded, and so could a dashboard's picture in Your renders.
 - A dashboard that reads from web addresses loads them side by side, three at a time, and typing or arranging in it no longer waits for a slow one. They came one after the other: five slow addresses took five times as long.
+- Some pages and texts no longer hold the server for everybody on it. An artboard cut off in the wrong place (a tag or a style that is never closed), or a page that shows one picture thousands of times, took from 6 seconds to minutes when its changes were listed, searched or exported; a long run of one sign (spaces or tabs pasted from a file, a line of dots) in a doc, whiteboard, sheet, CSV or design tokens file up to 40 seconds. Each is about a second now, or less.
 
 ### Docs
 
-- On a phone or a tablet a table, a picture, a divider and the like go under the line you tapped. They cut that line in two where the tap had put the caret.
-- An equation with one } too many inside a matrix, cases or aligned lines no longer stops the page, and the server when that doc is exported or checked: it shows as typed, in red, with what isn't understood.
-- An equation with a full stop or dots in it (x = 1. or 1, 2, ..., n) is drawn, and its doc exports to Word and HTML again; it failed on the first dot that isn't part of a number.
-- On a phone, the bar at the bottom makes a line a heading (with the lists). Deleting a line, a table or a picture says so, with an Undo beside it.
-- On the hosted site, an agent that replaces a section of a doc is told which lines somebody else wrote there went with it, and how to bring them back. It wasn't told, so words you had just typed could go without a word.
-- Tabs in a Word file stay tabs, in the doc, on paper and back out to Word, so opening hours and other columns made with tabs line up; a tab put in or taken out in a file that comes back is a change. They came in as spaces.
-- A Word file of a doc gives each paragraph its own id. When it comes back, a change to one of two lines that read the same goes to its own line, where the id and the words agree; where they point at different lines, it waits.
-- A Word file's contents list has its page numbers at once (about where Word puts them; Word puts in its own when it updates the file). It had none until then.
-- Pasted from a web page, Word or Google Docs, words keep a colour or a highlight somebody chose; the page's own black, grey, white, link blue, and the one colour a whole page is written in, stay out.
-- The find box in a doc says "Find in the doc" (it said "Find on every page").
-- An agent's suggestion stays on its own line, whatever you do to the lines round it: words changed, lines put in, taken out, moved or swapped, a whole section moved, an earlier version restored, or the doc's file changed outside OpenRender. When it can't be told any more which line that is, the suggestion waits and says so. It could go into another line that read much the same.
-- A long paragraph pasted over a long list, or a list joined into one line, comes in at once also where somebody else has the doc open or commented on it (3,000 lines took 18 seconds), and an agent's rewrite of such a doc is shown and undone at once.
-- A doc's page reloaded while a save was on its way no longer brings words back twice, or says that both of you changed them, when that save lands after all.
-- A column left empty in a doc's table, for names or notes to be filled in, has room for them, in Word too; it was as narrow as its heading. Words an agent holds together with a hard space don't break inside.
-- A doc's table keeps its figures and short words whole when a phone is turned or a window made narrow while it is open; they broke in two ("12, 960") until a reload.
-- A Word file that comes back: when a line was taken out and the one beside it reworded, and you changed one of the two meanwhile, both wait for your look. Your words could end up in the other line.
-- An agent's edit by a heading that is there more than once is refused, with names that tell them apart ("Leiden > Costs"). It changed the first one without a word.
-- An equation or a diagram that couldn't be drawn because the line was down is drawn when it is back, not only after a reload.
+- On a phone, the bar at the bottom makes a line a heading (with the lists), and a table, a picture or a divider goes under the line you tapped; it cut that line in two. Deleting a line, a table or a picture says so, with an Undo beside it.
 - You can go on writing while a picture is still being added: your words stay in one piece and the picture goes where you put it. Before, the caret jumped to the picture and the rest of the sentence went under it.
+- Pasted from a web page, Word or Google Docs, words keep a colour or a highlight somebody chose; the page's own black, grey, white, link blue, and the one colour a whole page is written in, stay out.
+- A long paragraph pasted over a long list, or a list joined into one line, comes in at once also where somebody else has the doc open or commented on it (3,000 lines took 18 seconds), and an agent's rewrite of such a doc is shown and undone at once.
+- An agent's suggestion stays on its own line, whatever you do to the lines round it: words changed, lines put in, taken out, moved or swapped, a whole section moved, an earlier version restored, or the doc's file changed outside OpenRender. When it can't be told any more which line that is, the suggestion waits and says so. It could go into another line that read much the same.
+- An agent's edit by a heading that is there more than once is refused, with names that tell them apart ("Leiden > Costs"). It changed the first one without a word. On the hosted site, an agent that replaces a section is told which lines somebody else wrote there went with it, and how to bring them back.
+- A doc's page reloaded while a save was on its way no longer brings words back twice, or says that both of you changed them, when that save lands after all.
+- A Word file that comes back finds its lines better. Each paragraph goes out with its own id, so a change to one of two lines that read the same goes to its own line; where the id and the words point at different lines, it waits. When a line was taken out and the one beside it reworded, and you changed one of the two meanwhile, both wait for your look; your words could end up in the other line.
+- Tabs in a Word file stay tabs, in the doc, on paper and back out to Word, so opening hours and other columns made with tabs line up; a tab put in or taken out in a file that comes back is a change. They came in as spaces.
+- A Word file's contents list has its page numbers at once (about where Word puts them; Word puts in its own when it updates the file). It had none until then.
+- A column left empty in a doc's table, for names or notes to be filled in, has room for them, in Word too; it was as narrow as its heading. Figures and short words stay whole when a phone is turned or a window made narrow; they broke in two ("12, 960") until a reload. Words an agent holds together with a hard space don't break inside.
 - The line that says a tab was deleted goes once ⌘Z has brought the tab back. It stayed, with an Undo that did nothing.
+- An equation with a full stop or dots in it (x = 1. or 1, 2, ..., n) is drawn, and its doc exports to Word and HTML again. One with one } too many inside a matrix, cases or aligned lines shows as typed, in red, with what isn't understood; it stopped the page, and the server on an export. One that couldn't be drawn because the line was down, or a diagram, is drawn when it is back.
+- The find box in a doc says "Find in the doc" (it said "Find on every page").
 
 ### Designs
 
-- Export of a design whose page has one artboard gives that artboard as a PNG or an HTML file without selecting it first; the two rows were grey.
-- A picture added with nothing selected goes on the artboard when it is the only one in view, as on a phone, and so into its PNG and PDF. It went under the artboard.
-- Picking an empty design's first artboard on a phone brings the keyboard, and what you type replaces its heading.
+- On a phone, a double tap on an artboard's words brings the keyboard, one tap when they are picked already, and a tap in them moves the caret; so do the text tool and an empty design's first artboard, where what you type replaces its heading. The words looked open for typing and no keyboard came. Deleting something says so, with an Undo.
 - On a phone or a tablet, an artboard's own buttons (···, open full window) can be pressed again. The artboard's name lay over them.
-- On a phone, a double tap on an artboard's words brings the keyboard, one tap when they are picked already, and a tap in them moves the caret; the text tool brings it too. The words looked open for typing and no keyboard came. Deleting something says so, with an Undo.
 - A button, a card and whatever else has a fill shows it in its bar, to change with one press; the bar had only the colour of the words. On a phone the colours to choose from no longer run off the screen.
-- The artboard tool pressed on an artboard puts the new one beside it, as large, and brings it into view. It lay over the one there, which on a phone is all there is to press.
 - An artboard's background is in its properties (··· > Size and background…), and Text size has − and + beside the sizes. With the text or a drawing tool in hand, no bar lies over the place you press.
+- A picture added with nothing selected goes on the artboard when it is the only one in view, as on a phone, and so into its PNG and PDF. It went under the artboard.
+- Export of a design whose page has one artboard gives that artboard as a PNG or an HTML file without selecting it first; the two rows were grey.
+- The artboard tool pressed on an artboard puts the new one beside it, as large, and brings it into view. It lay over the one there, which on a phone is all there is to press.
 - Ask for the journeys of an app and its screens stand on the canvas by name before they are drawn, so you can say what is missing. A screen that is merged or moved to another page leaves no hole in its row.
-- A comment on a screen that went to another page is listed there, not on the page it was made on.
-- On an artboard that still shows its picture, the first double-click on its words opens them for typing, as on any other.
-- An agent can name an artboard as you would a screen ("Wrong code"): the name stays its title, and links to it work. A space in a name refused every screen sent with it.
-- On a slow line, words typed right after a double-click on an artboard that is still loading go into it. They went nowhere.
-- Words typed in an artboard while its new version was still on its way (an agent had just changed it, on a slow line) stay; they went with the old one, and nothing could be typed there afterwards. An artboard that finds no connection says so and comes by itself once there is one; it stayed empty.
 - A new design your agent has just drawn fills the screens in view first, on the hosted site eight at a time: with fifteen screens in a row the last one in view was white for 3 to 4 seconds and is there after about 2.
+- An agent can name an artboard as you would a screen ("Wrong code"): the name stays its title, and links to it work. A space in a name refused every screen sent with it.
+- A comment on a screen that went to another page is listed there, not on the page it was made on.
 - Words on an artboard can be edited when the line has dropped, once that artboard was selected. It said only that OpenRender couldn't be reached.
 - An artboard you changed on a slow or broken line doesn't load again once the change is saved.
+- Words typed in an artboard are kept in more places: right after a double-click while it is still loading, while it still shows its picture, and while a new version of it is on its way because an agent had just changed it. They went nowhere, or went with the old one. An artboard that finds no connection says so and comes by itself once there is one; it stayed empty.
 
 ### Slides
 
-- On a phone, the buttons of a chart's editor on a slide are as high as a thumb and keep their words inside; Add row, Add column and From a sheet stuck out of theirs.
-- On a phone the ··· menu of a deck says “Look and properties” where its colours, font, size and layouts are, and a whiteboard's says “Layers”. Both said “Properties”.
+- On a phone, one tap on a new slide's title brings the keyboard, and so do a text box and a table you add; they looked ready to type and nothing came. Text size, colour and alignment have "All 4 lines" for a list, so its points change together.
+- On a phone the ··· menu of a deck says “Look and properties” where its colours, font, size and layouts are, and a whiteboard's says “Layers”; both said “Properties”. A slide's own menu says Move left and Move right, as the slides stand there.
 - A new table's empty rows are as high as filled ones, so it no longer grows over what stands under it, a second table for instance. A column you give no name shows none when you present; it said “Column”.
-- On a phone, one tap on a new slide's title brings the keyboard, and so do a text box and a table you add; they looked ready to type and nothing came. Text size, colour and alignment have "All 4 lines" for a list, so its points change together. A slide's menu says Move left and Move right there, as the slides stand.
-- Changes to a deck that couldn't be saved on your last visit and go in a little after you open it again are on the page as they were saved. Notes or the order of slides could stay as they were until the next change.
-- Find and Replace in a deck read every slide's words in one request: on the site, where each request waits for the one before, a deck of 120 took seven seconds when the server was busy.
 - A PowerPoint you bring in keeps its own masters, layouts and theme: it goes out on them again, a new slide can be made on any of its layouts by name (Section Header, Comparison), and such a slide gets that layout's background, footer and bullets.
 - A chart's legend can stand at the right, top or left, as in PowerPoint and Excel, and comes in and goes out where it was. Bars across go out in PowerPoint's own order, so they read the same way round there.
-- In the presenter window a pen draws on the room's screen too, and E wipes both. The phone remote says the next slide's title.
 - A chart with a few bars draws them narrower, and a target an agent marks as a line stays a line over the bars. Looking at a slide says when a few bars have no numbers on them, or a target is one more bar.
-- A slide opened without a connection says so and comes by itself once there is one; the browser's own error page stayed in its place.
-- You can type on while words you wrote without a connection are being saved. Before, that could close the text under your hands, and the next letter replaced all of it.
+- In the presenter window a pen draws on the room's screen too, and E wipes both. The phone remote says the next slide's title.
+- You can type on while words you wrote without a connection are being saved. That could close the text under your hands, and the next letter replaced all of it.
 - Undo after adding or duplicating a slide no longer says that the slide was deleted somewhere else.
+- Changes to a deck that couldn't be saved on your last visit and go in a little after you open it again are on the page as they were saved. Notes or the order of slides could stay as they were until the next change.
+- A slide opened without a connection says so and comes by itself once there is one; the browser's own error page stayed in its place.
+- Find and Replace in a deck read every slide's words in one request: on the site, where each request waits for the one before, a deck of 120 took seven seconds when the server was busy.
 
 ### Sheets
 
-- On a phone, the note a tap on a cell shows (what a total leaves out, what the cell was in an older version) goes at the next tap anywhere. It stayed over a panel or the list of versions opened after it.
 - Return after a tab's new name no longer empties the cell you had picked: the line it types went into that cell and took the place of what was there. The same after a filter or a chart asked for in words.
-- Pick an empty cell and ask for a chart: it is of the one list on the tab, and stands where you picked. It only said to select the numbers first.
-- A row you put in right under the names of a list is counted by every total that reads those rows. On an invoice the total took it in and the VAT by rate gave a wrong amount or an error.
-- A row typed under a list whose columns are named by a month, a year or a week number (Jan 26, 2026, 1) counts in the totals, the colours and the other tabs. Only the chart took it in; the totals left it out without a word.
-- Sorting a budget whose columns are months or years keeps the names on top. They were sorted in among the rows.
-- Rows pasted with their names on top go into a list whose columns are years or months too, each under its own name. The years on top went in as a row, and the totals added them up.
-- A row you type right under the names gets its own amount, as one in the middle does; it stayed empty, and the total was too low. The same beside a month with nothing in it yet.
-- A sheet with a number under a format that is for words alone ("Nr. "@, from an Excel file) is drawn again: the number shows as it is, as in Excel.
-- Something you typed without a line, in a row that somebody deleted before you were back: the page now says it isn't saved, and where you had typed it, also when it opens while the server is away for a moment. Then it said nothing.
-- A tab for each month: a copy of January's tab adds up its own cells. Its pivot table and its named ranges went on reading January, without a word. A list you empty and fill with more rows than it had is counted to its last row, and a line says which totals, with an Undo; the rows past the old end were left out.
-- New rows pasted over a list's old ones: when there are more of them, it asks whether the Total stays under them, where it was written over without a word; when there are fewer, it says how many old rows are still under them, with a button that clears them.
+
+#### Next month's rows
+
+- Next month's file for a list you have: paste it under the list, over it, or drop the file on the sheet, and it asks once before it adds. Each column goes under its own name, also when one is new, renamed or stands elsewhere; rows that are in the list already, or on last month's tab, aren't added again; a row that now says something else, a customer written a little differently, and an order in your list that the new export no longer has are shown to you. Totals, pivots, charts, colour rules and dashboards take the new rows in, the message says which rows they are and how many your filter hides, and one Undo takes all of it back. The rows went in as they came, with their names once more in the middle and the values a column off, or into a sheet of their own, and the totals stayed last month's without a word.
+- Your agent does the same with a CSV or an Excel file you give it. It could only bring an Excel file in as new tabs.
+- A dropped file goes to the list on the tab you have open first, also when you emptied it. It was offered to the first tab's list.
+- New rows pasted over a list's old ones: when there are more of them, it asks whether the Total stays under them, where it was written over without a word; when there are fewer, it says how many old rows are still under them, with a button that clears them. Rows without their names, a column off, are asked about first.
+- A row you put in or type right under the names of a list is counted by every total and gets its own amount, as one in the middle does. On an invoice the total took it in and the VAT by rate gave a wrong amount or an error.
+- A new row in a list with tick boxes or dropdowns has them too, put in between two others or typed under the last one, and it takes the look the rows above and under it share. Rows with nothing but empty tick boxes no longer count as rows of the list on a dashboard.
+- A column for each month: one put in before the Total is counted by it, and by the average, the chart, the colours, a named range and other tabs that read the months, also when somebody else typed over the months in the same moment. They stopped at the month before. Typing Mar beside Feb takes the chart, the colours and the totals under the months along too. A line says what changed, with an Undo.
+- A tab for each month: a copy of January's tab adds up its own cells. Its pivot table and its named ranges went on reading January, without a word. A list you empty and fill with more rows than it had is counted to its last row, and a line says which totals, with an Undo.
 - A total written as =B2+B3+B4 counts a row or a column you put in between or right before it, as a SUM does. It left it out without a word. Delete one of its rows and it goes on without it; it read #REF!. A row dragged or cut into another part of the list is counted by that part's total, and no longer by the one it left.
+- A list whose columns are months, years or week numbers (Jan 26, 2026, 1) keeps its names. A row typed under it counts in the totals, the colours and the other tabs, where only the chart took it in; sorting leaves the names on top, where they went in among the rows; and rows pasted with their names go in each under its own, where the years went in as a row and were added up.
 - Drag the Total row to the top, right under the names, and what stands under the rows, an average say, doesn't count the total as one of them.
-- A column for each month: one put in before the Total is counted by it, and by the average, the chart, the colours, a named range and other tabs that read the months. They stopped at the month before. Typing Mar beside Feb takes the chart, the colours and the totals under the months along too. A line says what changed, with an Undo.
-- A file dropped on a sheet, or next month's rows, goes to the list on the tab you have open first, also when you emptied it: each column under its own name, told by the same list on another tab. It was offered to the first tab's list. Rows that are on last month's tab already stay out, so nothing counts twice across the tabs; it says how many, and one tick has them here too.
+- A chart over a whole pivot table goes along with it: next month's new product is in the chart, where it drew the first rows only and others fell off the end. One made before says how many rows it leaves out, with a press to take them in. One made from a single cell of a pivot table is of the whole table, without its total.
+
+#### On a phone
+
+- Return goes on to the next cell with the keyboard up, so a whole column can be typed; it closed after every cell. The keys over the number pad (−, =, abc) work under a finger, which they didn't, and stay on the screen in the last column; new there are ↓ and Σ, the total of the numbers above. A deleted row or column says so, with an Undo.
+- Find has a place of its own over the grid; it lay on the first rows, so in a small list the cell it found was under it. On a wide screen it steps aside from the cell. It finds what a pivot table shows as well.
+- On a phone, the note a tap on a cell shows (what a total leaves out, what the cell was in an older version) goes at the next tap anywhere. It stayed over a panel or the list of versions opened after it.
+- Held sideways, the cell you type in stays in sight above the keyboard.
+
+#### On paper
+
 - The PDF and the printout of a tab have its charts, where they stand on the grid, and no page ends in the middle of one. They were left out, and only "See what" said so.
 - The PDF and the CSV of a tab with a pivot table, or a list a formula fills, have all of it. They stopped at the last cell somebody had typed beside it, so the last rows and the figures could be missing.
-- A new row in a list with tick boxes or dropdowns has them too, put in between two others or typed under the last one, and it takes the look the rows above and under it share. Rows with nothing but empty tick boxes no longer count as rows of the list on a dashboard.
-- Find on a phone has a place of its own over the grid; it lay on the first rows, so in a small list the cell it found was under it. On a wide screen it steps aside from the cell. It finds what a pivot table shows as well.
-- A chart made from one cell of a pivot table is of the whole table, without its total. It drew that one cell.
-- Give your agent next month's Excel file and it adds the new rows to the list a tab holds, as it did with a CSV: each column under its own name, without the rows that are there already. It could only bring the file in as new tabs.
-- On a phone, Return goes on to the next cell with the keyboard up, so a whole column can be typed; it closed after every cell. The keys over the number pad (−, =, abc) work under a finger, which they didn't, and stay on the screen in the last column; new there are ↓ and Σ, the total of the numbers above. A deleted row or column says so, with an Undo.
-- Next month's file for a list you have: paste it under the list, over it, or drop the file on the sheet, and it asks once before it adds. Each column goes under its own name, also when one is new, renamed or stands elsewhere; rows that are in the list already aren't added again; a row that now says something else, a customer written a little differently, and an order in your list that the new export no longer has are shown to you. Totals, pivots, charts, colour rules and dashboards take the new rows in, the message says which rows they are and how many your filter hides, and one Undo takes all of it back. The rows went in as they came, with their names once more in the middle and the values a column off, or into a sheet of their own, and the totals stayed last month's without a word. Your agent does the same with a CSV.
-- Rows pasted under a list without their names, a column off (words under Total, a figure past the last column), are asked about first. They went in without a word.
-- A chart over a whole pivot table goes along with it: next month's new product is in the chart, where it drew the first rows only and others fell off the end. One made before says how many rows it leaves out, with a press to take them in.
-- An agent's pivot table is no longer written over a cell that holds something; it could take the place of a column's name.
-- Pasting many rows under a long list no longer stops the page: 300 rows under 1,000 took 6 seconds.
-- Import a file into an open sheet, and the message has an Undo (⌘Z too): its tabs go with their charts, rules and names, the empty tab it replaced comes back, and Redo brings the file in again. An agent’s undo of an import works too when the tabs read each other.
-- A CSV with amounts as India writes them (12,34,567.50, ₹1,00,000, Rs. 950/-) comes in as numbers, shown the way the file writes them; they were left out of every sum.
-- A range filled from a file on this computer reads it in the letters it was saved in (Excel’s plain CSV, Unicode text), so Zoë and Köln arrive whole.
-- In a Dutch, German or French sheet a formula from before this version that counts 1,21 as two numbers (=SUM(B1*1,21) adds 21) has a small ring; its card says what the cell would be with one number, and one press changes it, in the cell or on the whole tab. Nothing changes by itself.
-- "Walk me through this sheet": your agent shows a big sheet on the page step by step, with Back and Next. The cells a step is about are lit up, the ones you type in and where the figures come from each have a colour, a hidden tab is shown for its step, and nothing is written into the sheet. The tour stays in the chat (··· has it too), and its cells go along when rows move.
-- On a phone held sideways the cell you type in stays in sight above the keyboard.
-- SUMPRODUCT on every row, XLOOKUP for the nearest value and lookups with * no longer hold up a long sheet: 20,000 of them are worked out in a second or three; SUMPRODUCT took minutes.
-- A long sheet opens three times as fast the first time after the server starts.
-- In a long sheet that is still opening, what you type in the name box goes there; it went into A1.
-- From Excel, a formula with a comment, a link or a list of choices on its cell comes in as a formula. It came in as its last number, without a word.
-- From Excel and back, a sheet keeps its indents, double lines, turned words (week headings that read upwards), hidden gridlines, and how it prints: the print area, the rows on every page, paper, margins, header and footer. Indent, Turn text and Double are in the menus, Gridlines under View.
 - A print area: only those cells are in the PDF and the print. Select them, then Print area in the title's menu.
-- A PDF of a sheet keeps the line breaks in a cell, draws the lines you gave cells, leaves out rows folded away in a group, and makes a number too long for its cell smaller instead of cutting it off.
-- A colour rule or a filter "over 8:00" no longer takes in a shift of exactly eight hours worked out over midnight.
-- Excel files written by a program (Python's openpyxl) are no longer said to be protected when they aren't.
+- A PDF of a sheet keeps the line breaks in a cell, draws the lines you gave cells on all their sides, leaves out rows folded away in a group, and makes a number too long for its cell smaller instead of cutting it off.
+
+#### From Excel and back
+
+- An Excel file keeps what it used to lose, on the page, in the PDF and back in Excel: words in one cell in several styles (**Due:** in red, m², CO₂), a title centred across cells, shrink to fit, double and accounting underlines, the € of an accounting format at the left edge, pattern fills, slanted lines, justified and spread words, a character that fills the cell, and Excel’s own checkboxes; its indents, turned words (week headings that read upwards) and hidden gridlines; the colours of a table; and its typefaces.
+- It prints as it did: the print area, the rows on every page, paper, margins, header and footer, and page breaks set by hand. The button of a group stands at its total, as in the file.
+- In the menus for these: Indent, Turn text, Double, Double underline, Centre across cells, Shrink to fit, Accounting among the number formats, and Gridlines under View.
+- A formula with a comment, a link or a list of choices on its cell comes in as a formula. It came in as its last number, without a word.
 - A dropdown can take its options from cells, on another tab too: Dropdown, then Take them from cells (or Data validation, One of a list). It offers what stands there now. One from Excel keeps following its cells, with its message and what it refuses, and goes back so; it came in with that day's options as fixed words.
-- An option that is a number or a percentage goes in as one, so a column of them adds up. It went in as text, and a column that holds such texts goes on that way until it is emptied, so nothing in it is counted by half.
-- A colour rule or a check that reads another tab follows it when rows go in there or the tab gets another name.
-- An Excel table keeps its colours, here, in a PDF and back in Excel, and a filter by a condition goes to Excel as one.
-- An Excel file goes back with its own typefaces, its page breaks set by hand (a new page in the PDF too) and its names, also one that belonged to one tab. The button of a group stands at its total, as in the file.
-- An Excel file keeps ten looks it used to lose, on the page, in the PDF and back in Excel: words in one cell in several styles (**Due:** in red, m², CO₂), a title centred across cells, shrink to fit, double and accounting underlines, the € of an accounting format at the left edge, pattern fills, slanted lines, justified and spread words, a character that fills the cell, and Excel’s own checkboxes.
-- New in the menus: Double underline, Centre across cells, Shrink to fit, and Accounting among the number formats.
-- A line around a cell shows on all its sides in the PDF; a dashed or dotted one was missing where the cell beside it had none.
-- A month put in as a column before the totals is counted by what somebody else typed over the months in the same moment too: a sum, a chart, colours by value, and what they take back with Undo.
+- Names go back to Excel, also one that belonged to one tab, and a filter by a condition goes as one. Files written by a program (Python's openpyxl) are no longer said to be protected when they aren't.
+- A sheet with a number under a format that is for words alone ("Nr. "@, from an Excel file) is drawn again: the number shows as it is, as in Excel.
+- A CSV with amounts as India writes them (12,34,567.50, ₹1,00,000, Rs. 950/-) comes in as numbers, shown the way the file writes them; they were left out of every sum. A range filled from a file on this computer reads it in the letters it was saved in (Excel’s plain CSV, Unicode text), so Zoë and Köln arrive whole.
+- Import a file into an open sheet, and the message has an Undo (⌘Z too): its tabs go with their charts, rules and names, the empty tab it replaced comes back, and Redo brings the file in again. An agent’s undo of an import works too when the tabs read each other.
+
+#### More
+
+- "Walk me through this sheet": your agent shows a big sheet on the page step by step, with Back and Next. The cells a step is about are lit up, the ones you type in and where the figures come from each have a colour, a hidden tab is shown for its step, and nothing is written into the sheet. The tour stays in the chat (··· has it too), and its cells go along when rows move.
+- In a Dutch, German or French sheet a formula from before this version that counts 1,21 as two numbers (=SUM(B1*1,21) adds 21) has a small ring; its card says what the cell would be with one number, and one press changes it, in the cell or on the whole tab. Nothing changes by itself.
+- Pick an empty cell and ask for a chart: it is of the one list on the tab, and stands where you picked. It only said to select the numbers first.
+- An option in a dropdown that is a number or a percentage goes in as one, so a column of them adds up. It went in as text, and a column that holds such texts goes on that way until it is emptied, so nothing in it is counted by half.
+- A colour rule or a check that reads another tab follows it when rows go in there or the tab gets another name. A rule or a filter "over 8:00" no longer takes in a shift of exactly eight hours worked out over midnight.
+- An agent's pivot table is no longer written over a cell that holds something; it could take the place of a column's name.
+- Something you typed without a line, in a row that somebody deleted before you were back: the page now says it isn't saved, and where you had typed it, also when it opens while the server is away for a moment. Then it said nothing.
+- Long sheets are quicker: one opens three times as fast the first time after the server starts; 20,000 rows of SUMPRODUCT, of XLOOKUP for the nearest value or of lookups with * are worked out in a second or three, where SUMPRODUCT took minutes; 300 rows pasted under 1,000 no longer stop the page for 6 seconds. What you type in the name box while one is still opening goes there; it went into A1.
 
 ### Dashboards
 
-- A dashboard made from a sheet with a column for each month says when the sheet has the next month, and Make it again puts it on the page: the same link, its colours kept, one Undo. It went on showing the months it was made with, under a total that counted the new one.
-- A chart you add to a dashboard can be shown as bars, columns, a line, an area or a pie from the menu of its card, as the message says; Show as was there only after you had picked the chart inside the card.
-- On a phone, a dashboard's chart of four months names all four; it named every second one. A new dashboard has this.
-- Deleting a part of a dashboard says so once, with Undo; it said it twice.
-- The numbers over a chart's columns have their cents, as the table under it: 5.60 beside 6.15, not 5.6.
-- A dashboard made of a list with one month of dates goes over to months by itself once the list has two: a column for each month, the last one with the day it runs to, and the best month in the first sentence. It went on with a point for every day. For dashboards made from now on.
-- Spending kept as amounts below zero: the first sentence of a dashboard made from a sheet names the lowest ("The lowest is Rent, with -900"), where it named the smallest amount as the highest. The number under a column below zero no longer lies on the month's name.
-- A dashboard your agent makes is shorter and says each figure once: the sentence, the charts with the amounts on their bars, a table only of what you look up or act on, and at the end what is to be settled. It wears the business's own colours, on the page too, and is there to open before the sums are done.
-- Your agent is told when names in a chart run into each other on a phone ("AugSep"), so it leaves some out; before, only when they stood over each other.
-- A dashboard on exactly a whole list (Sheet1!A1:H61) counts the rows added under it later. It stayed at the rows it was made with. One that reads only a part of a list says so under Sources, with a press to count the rest.
 - A new dashboard starts from a file or a sheet without an agent: choose one and the page is there, with its totals and charts; a file becomes a sheet, and the page follows it. It said "No data yet", also after a file was added.
 - The bar over a dashboard says how old its data is: “Updated yesterday” is when the sheet or the file behind it last changed, and pointing at it (··· > Refresh on a phone) gives that time and the last date in the data. It said “Updated now” each time it was opened, also over last month's figures. Print says it too.
-- A dashboard made from a sheet in one currency: when rows in another one turn up later, each has a total of its own and the charts stay in the first, instead of adding them up.
-- A dashboard made from a list of members leaves out who has left, when a column says so (Left, Status, Active), and says how many, with a click to count them too.
 - Press a number on a dashboard and it names the cells it comes from: which rows of which sheet, with “Show in the sheet”. It works on a page an agent wrote too; a number that isn’t tied to any data says so.
+- A dashboard your agent makes is shorter and says each figure once: the sentence, the charts with the amounts on their bars, a table only of what you look up or act on, and at the end what is to be settled. It wears the business's own colours, on the page too, and is there to open before the sums are done.
+- A chart you add can be shown as bars, columns, a line, an area or a pie from the menu of its card, as the message says; Show as was only on the chart inside the card. On a phone a chart of four months names all four, where it named every second one. Deleting a part says so once, with Undo.
+- When two people add words at the same place of a text on a dashboard at the same time, both stay. The second one was asked whose to keep.
+- Your agent hears when a chart it drew can’t be read on a phone, also when names in it run into each other ("AugSep").
 - A dashboard made from a sheet starts with what asks for something, in plain words (10 of 222 orders are still to ship), reads months that stand side by side as months, averages a survey’s marks and the days a ticket took, and says how much was refunded or cancelled, with a click to leave it out. On a phone its cards stand two in a row and its table starts with the columns that matter.
-- Your agent hears when a chart it drew can’t be read on a phone.
-- A dashboard made from a list with times in one month (orders by the minute) adds them up by day.
-- On a dashboard a rate written as =C2/B2*100 is worked out from the totals, as =C2/B2 is, not as the average of the rows.
-- A dashboard made from a Dutch, German or French sheet writes its figures as the sheet does: €1.234,50, not €1,234.50. Its sentences are still English.
-- A dashboard made from a sheet no longer takes the last row for a total when only one of its columns happens to add up, and names the highest only when one row has it.
-- Make a dashboard, with months side by side against a budget: behind a filter the budget is still that of every month there is, and whether it is for one month or for all of them is read again as months are filled in. The first gave a budget too low, the second one month's budget for a whole year.
-- Make a dashboard, from a list with members in it: cancelled bookings count as bookings, with a click that leaves them out, and are no members who left; in a short list the one who left is left out, and said.
-- Make a dashboard: a last row whose one number happens to be the sum of the others is a row when it has fewer of something else than a row above it, with a click for the other reading.
-- While OpenRender can't be reached a dashboard keeps its numbers, says since when they are, and loads them again by itself when it's back. Loading again without a line put "error" in their place and said that nothing changed.
-- Words typed on a dashboard without a line are saved at your next visit when the page was closed meanwhile. They were lost, though the page said they were kept.
-- When two people add words at the same place of a text at the same time, both stay; before, the second one was asked whose to keep.
+- It goes by the time its list covers: a list with times in one month (orders by the minute) adds up by day, and one that starts in a single month goes over to months by itself once it has two, the last one with the day it runs to. It went on with a point for every day.
+- It writes figures as the sheet does: €1.234,50 from a Dutch, German or French one, not €1,234.50 (its sentences are still English), and the numbers over a price's columns have their cents, 5.60 beside 6.15. Another currency that turns up in the list later has a total of its own, and the charts stay in the first, instead of adding them up.
+- It reads a list more carefully. The last row is no longer taken for a total when only one of its columns happens to add up, with a click for the other reading when it may be one. A rate written as =C2/B2*100 is worked out from the totals, not as the average of the rows. The highest is named only when one row has it, and where spending is kept as amounts below zero the lowest is named ("The lowest is Rent, with -900").
+- One made from a list of members leaves out who has left, when a column says so (Left, Status, Active), and says how many, with a click to count them too. A cancelled booking counts as a booking, with a click that leaves it out, and is no member who left.
+- A dashboard made from a sheet with a column for each month says when the sheet has the next month, and Make it again puts it on the page: the same link, its colours kept, one Undo. It went on showing the months it was made with, under a total that counted the new one.
+- Months side by side against a budget: behind a filter the budget is still that of every month there is, and whether it is for one month or for all of them is read again as months are filled in. The first gave a budget too low, the second one month's budget for a whole year.
+- A dashboard on exactly a whole list (Sheet1!A1:H61) counts the rows added under it later. It stayed at the rows it was made with. One that reads only a part of a list says so under Sources, with a press to count the rest.
+- While OpenRender can't be reached a dashboard keeps its numbers, says since when they are, and loads them again by itself when it's back. Loading again without a line put "error" in their place and said that nothing changed. Words typed on a dashboard without a line are saved at your next visit when the page was closed meanwhile; they were lost, though the page said they were kept.
 
 ### Code
 
-- An agent can take a web page out as `html`, as it asks for it; only `file` worked.
-- In the local app a tool server (MCP) that has an address can be added on a render's page: ··· > Details > What this render may do. It is kept once it answers, and a render still asks you before it uses it and before each tool. A tool server that is a program on your computer still goes in the file you write.
 - In the local app a web page (.html), a React component (.jsx, .tsx) and a Mermaid diagram come in as files: dropped on home, picked under New, or by your agent. What Claude's artifacts give as a download runs as it is. Files the page loads from beside it are named. On the hosted site, which keeps no web pages yet, it says what to do instead; it only said no.
+- In the local app a tool server (MCP) that has an address can be added on a render's page: ··· > Details > What this render may do. It is kept once it answers, and a render still asks you before it uses it and before each tool. A tool server that is a program on your computer still goes in the file you write.
+- An agent can take a web page out as `html`, as it asks for it; only `file` worked.
 - 3D parts: ⌘Z pressed right after a size takes that size back. For a moment after each change it did nothing, or took back the change before.
 
 ### For developers
