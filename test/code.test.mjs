@@ -124,6 +124,18 @@ test("a component compiles with its libraries, or says what is wrong and where",
     assert.equal(await put("export default () => <><b title={<i/>}>{1 < 2 ? \"<u>\" : <br />}</b></>;"), undefined, "tags that match, and words that look like tags");
     const lib = await put(`import z from "zod";\nexport default () => null;`);
     assert.match(lib.message, /"zod" isn't included.*recharts/); assert.equal(lib.line, 1);
+    // Plotly's usual kinds load the small file, any other the whole of it, once, before react-plotly.js; three's add-ons after three
+    const files = async () => [...(await s.j("GET", `/a/${a.id}/run/`)).text.matchAll(/\/viewer\/vendor\/code\/([\w.-]+\.js)/g)].map((m) => m[1]);
+    const plot = (t) => put(`import Plot from "react-plotly.js";\nimport Plotly from "plotly.js-dist-min";\nexport default () => <Plot data={[${t.map((x) => `{ type: ${x} }`)}]} v={Plotly.version} />;`);
+    assert.equal(await plot(['"bar"', '"pie"']), undefined);
+    let l = await files(); assert.ok(l.includes("plotly.js") && !l.includes("plotly-all.js"));
+    assert.equal(await plot(['"surface"', "'choropleth'", '"bar"']), undefined);
+    l = await files(); assert.ok(l.includes("plotly-all.js") && !l.includes("plotly.js") && l.indexOf("plotly-all.js") < l.indexOf("react-plotly.js"), l.join(" "));
+    for (const n of ["three/examples/jsm/controls/OrbitControls.js", "three/examples/jsm/controls/OrbitControls", "three/addons/controls/OrbitControls.js", "three/addons/controls/OrbitControls"]) {
+      assert.equal(await put(`import * as THREE from "three";\nimport { OrbitControls } from "${n}";\nexport default () => <i>{typeof OrbitControls + THREE.REVISION}</i>;`), undefined, n);
+      l = await files(); assert.ok(l.indexOf("three.js") >= 0 && l.indexOf("three.js") < l.indexOf("three-addons.js"), n);
+    }
+    assert.match((await put(`import { X } from "three/addons/controls/XControls.js";\nexport default () => X;`)).message, /isn't one of three's add-ons here\. They are: .*controls\/OrbitControls/);
     assert.match((await put(`import x from "./other";\nexport default () => x;`)).message, /one file/);
     assert.match((await put("const A = () => null;")).message, /export default/);
     assert.match((await put(`import x from "__proto__";\nexport default () => x;`)).message, /isn't included/);

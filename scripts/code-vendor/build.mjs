@@ -69,7 +69,6 @@ const CHOSEN = { "(MIT OR GPL-3.0-or-later)": "MIT", "(MPL-2.0 OR Apache-2.0)": 
 const EXTRA = {
   "maplibre-gl": { name: "maplibre-gl", version: "4.7.1", licence: "BSD-3-Clause", note: "its stylesheet, inside plotly.js" },
   "css-loader": { name: "css-loader, style-loader and webpack's runtime", version: "", licence: "MIT", note: "inside plotly.js", file: "webpack-loaders.txt" },
-  "sane-topojson": { name: "sane-topojson", version: "4.0.0", licence: "MIT", note: "its *_110m map outlines, from Natural Earth (public domain)" },
 };
 
 // What we changed in a package (Apache-2.0 asks that it's said).
@@ -286,14 +285,7 @@ for (const lib of LIBS) {
   // A prebuilt file hides its packages: bundle the same library from its modules only to read them.
   if (lib.inside) addInputs(licences.browser, (await bundle({ stdin: { contents: `export * from ${q(lib.inside)}`, resolveDir: dir }, format: "cjs", platform: "browser", external: lib.node || [], logLevel: "error" })).meta, lib.file);
 }
-// plotly-more.mjs makes plotly-gl3d.js and plotly-geo.js: the same Plotly with 3D or map kinds, so what is in plotly.js is in them.
-for (const v of licences.browser.values()) if (v.files.has("plotly.js")) v.files.add("plotly-gl3d.js").add("plotly-geo.js");
-for (const n of ["gl3d", "geo"]) {
-  const c = [...licences.browser.values()].find((v) => v.name === "plotly.js-cartesian-dist-min");
-  licences.browser.set(`plotly.js-${n}-dist-min`, { ...c, name: `plotly.js-${n}-dist-min`, files: new Set([`plotly-${n}.js`]) });
-  manifest.libs[`plotly.js-${n}-dist-min`] = { ...manifest.libs["plotly.js"], file: `plotly-${n}.js` };
-}
-addText(licences.browser, "sane-topojson", "plotly-geo.js");
+// plotly-all.js and three-addons.js are made by more.mjs, run after this: it adds them to the manifest.
 licences.browser.set("shadcn/ui", { name: "shadcn/ui", version: "new-york", licence: "MIT", text: read(path.join(here, "shadcn/LICENSE")).trim(), files: new Set(["shadcn.js", "tailwind.js"]) });
 
 // What a file needs, and what those need, in the order to load them: one specifier per file.
