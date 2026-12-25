@@ -53,6 +53,9 @@ test("emoji: a small list with one name each, found by name and by meaning", () 
   assert.equal(findEmoji("rocket")[0].ch, "🚀");
   assert.equal(emojiNamed("thumbsup").ch, "👍");
   assert.equal(findEmoji("zzzz").length, 0);
+  // by what something is about too, also in the plural (a render's icon is picked by such a word)
+  for (const w of ["garden", "meeting", "meetings", "trip", "recipe", "market", "club", "report", "budget", "contract"]) assert.ok(findEmoji(w).length, w);
+  assert.equal(new Set(EMOJI.map((e) => e.ch)).size, EMOJI.length, "each once");
 });
 
 // What the browser does when a key types: the letter is in the words, then the page hears of it.

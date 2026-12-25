@@ -50,7 +50,11 @@ const LIST = `😀 grinning smile happy|😃 smiley happy joy|😄 smile happy l
 🍫 chocolate|🍿 popcorn film|☕ coffee tea break hot_drink|🍵 tea green_tea|🥤 cup_with_straw drink|🍺 beer drink|🍻 beers cheers drink|🍷 wine_glass drink|🥂 clinking_glasses cheers celebrate|🍾 champagne celebrate
 ⚽ soccer football sport|🏀 basketball sport|🏈 american_football sport|🎾 tennis sport|🏐 volleyball sport|🏓 ping_pong table_tennis|🏸 badminton|🥅 goal_net|🏁 checkered_flag finish done race|🚩 triangular_flag flag milestone
 🏳️ white_flag|🏴 black_flag|🇪🇺 eu europe flag|🇳🇱 netherlands dutch flag nl|🇬🇧 gb uk britain flag|🇺🇸 us usa america flag|🇩🇪 de germany flag|🇫🇷 fr france flag|🇪🇸 es spain flag|🇮🇹 it italy flag
-🇮🇳 india in flag|🇨🇳 cn china flag|🇯🇵 jp japan flag|🇧🇷 br brazil flag|🇨🇦 ca canada flag|🇦🇺 au australia flag`;
+🇮🇳 india in flag|🇨🇳 cn china flag|🇯🇵 jp japan flag|🇧🇷 br brazil flag|🇨🇦 ca canada flag|🇦🇺 au australia flag
+🛒 shopping_cart buy|👨‍🍳 cook chef|👕 shirt clothes|👗 dress clothes fashion|💍 ring jewelry wedding|⛪ church|🗳️ ballot_box vote election|🦷 tooth teeth dentist|🚜 tractor farm|♻️ recycle recycling reuse|🎭 performing_arts theater drama|♟️ chess_pawn chess strategy|🗄️ file_cabinet archive database|🪴 potted_plant plant garden|💼 briefcase business work job|🎟️ ticket event|🧺 basket market laundry|🎓 graduation_cap study graduate school|🕒 clock time hours`;
+
+// What a render is often about, and the emoji for it: found by these too, after the ones that are called so.
+const ABOUT = new Map(`garden 🌱 🌻 🥕 🌳|market 🧺 🏪 🛒|club 👥 🎉|meeting 👥 📅 💬|trip 🧳 ✈️ 🗺️|recipe 👨‍🍳 🥗 🍰|cooking 👨‍🍳 🥗|report 📄 📊|sales 📈 💶 🛒|marketing 📣 📈|homework 📚 ✏️|wedding 💍 💐|moving 📦 🚚|finance 💰 📊|legal ⚖️ 📄|contract 📄 🤝|reading 📚 📖|website 🌐 🖥️|roadmap 🗺️ 🎯|strategy ♟️ 🎯|interview 💬 👤|hiring 🤝 💼|onboarding 👋 📋|training 🎓 📚|workshop 🛠️ 👥|customer 👤 🤝|feedback 💬 ⭐|survey 📋 📊|inventory 📦 📋|warehouse 📦 🏭|bakery 🍞 🍰|farm 🚜 🐮 🌽|forest 🌲 🌳|kids 👶|charity ❤️ 🤝|climate 🌍 ☀️|electricity ⚡ 🔋|solar ☀️ 🔋|language 💬 🌍|translation 💬 🌍|festival 🎉 🎵|concert 🎵 🎟️|invitation 🎉|checklist ✅ 📋|timeline 📅 🕒|newsletter 📰 ✉️|sales_pitch 📣 📈|budget 💰 🧾|holiday 🌴 🧳|house 🏠 🔑|repair 🔧 🛠️|cleaning 🧹 🧺|insurance 🛡️ 📄|health ❤️ 🏥|exercise 💪 🏃|nature 🌳 🌻|animals 🐶 🐦|planning 📅 📋|review 🔎 💬|launch 🚀 🎉|press 📰 📣`.split("|").map((x) => { const [word, ...list] = x.split(" "); return [word, list]; }));
 
 export const EMOJI = LIST.split(/[|\n]/).map((x) => { const [ch, name, ...also] = x.trim().split(" "); return { ch, name, also }; });
 const COMMON = ["👍", "❤️", "😂", "🎉", "🚀", "✅", "👀", "🙏", "🔥", "💡", "⚠️", "❓"];
@@ -60,10 +64,12 @@ export function findEmoji(q, n = 8) {
   q = String(q || "").toLowerCase().replace(/[\s-]+(?!\d)/g, "_");
   if (!q) return COMMON.map((c) => EMOJI.find((e) => e.ch === c)).filter(Boolean).slice(0, n);
   const score = (e) => (e.name === q ? 0 : e.also.includes(q) ? 1 : e.name.startsWith(q) ? 2 : e.also.some((w) => w.startsWith(q)) ? 3 : e.name.includes("_" + q) ? 4 : 9);
-  return EMOJI.map((e, i) => [score(e), i, e]).filter(([s]) => s < 9).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, n).map(([, , e]) => e);
+  const about = [...ABOUT].filter(([w]) => w === q || (q.length > 2 && w.startsWith(q))).flatMap(([, list]) => list);
+  const got = EMOJI.map((e, i) => { const k = score(e), at = about.indexOf(e.ch); return k === 9 && at >= 0 ? [5, at, e] : [k, i, e]; }).filter(([s]) => s < 9).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, n).map(([, , e]) => e);
+  return got.length || q.length < 4 || !q.endsWith("s") ? got : findEmoji(q.slice(0, -1), n);      // (meetings, trips)
 }
 // :name: written out whole.
-export const emojiNamed = (name) => EMOJI.find((e) => e.name === name) || EMOJI.find((e) => e.also.includes(name)) || null;
+export const emojiNamed = (name) => EMOJI.find((e) => e.name === name) || EMOJI.find((e) => e.also.includes(name)) || EMOJI.find((e) => e.ch === ABOUT.get(name)?.[0]) || null;
 // What was typed or asked for as a render's icon: an emoji as it is, a word as ":" knows it as its emoji ("rocket",
 // "chart"); null when it is neither.
 export const iconFrom = (v) => oneEmoji(v) || emojiNamed(String(v ?? "").trim().replace(/^:|:$/g, "").toLowerCase().replace(/[\s-]+/g, "_"))?.ch || null;

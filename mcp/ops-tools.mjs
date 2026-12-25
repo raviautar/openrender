@@ -24,7 +24,7 @@ const inputSchema = { type: "object", properties: { id: { type: "string" }, ops:
 export const OPS_TOOLS = [
   {
     name: "design_ops",
-    description: "Design ops, one batch, all or none: board.add {name, html, w, h, x?, y?, page?} or {name, copy_of}, board.update {file, set: {x, y, w, h, title, page, interactive}}, board.html {file, html}, board.same {file, find, html|set}, board.remove {file}, note.add {note: {kind: sticky|title|arrow|line|rect|oval|pen|image, x, y, text?, fill?}}, note.update {id, set}, note.remove {id}, page.add {page: {name}}, page.update|move, group|ungroup {ids}, order.set {ids, to: front|back}. null in set takes a field off; unlock if asked.",
+    description: "Design ops, one batch, all or none: board.add {name, html, w, h, x?, y?, page?} or {name, copy_of}, board.update {file, set: {x, y, w, h, title, page}}, board.html {file, html}, board.same {file, find, html|set}, board.remove {file}, note.add {note: {kind: sticky|title|arrow|line|rect|oval|pen|image, x, y, text?, fill?}}, note.update {id, set}, note.remove {id}, page.add {page: {name}}, page.update|move, group|ungroup {ids}, order.set {ids, to: front|back}. null in set takes a field off.",
     inputSchema,
   },
   {
