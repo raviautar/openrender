@@ -78,6 +78,16 @@ test("hosted: two calls sent together, the first one's answer lost: it is there 
   assert.equal(times((await read(`/api/artifacts/${id}/board`)).board.items, "Barley"), 1);
 });
 
+test("hosted: a slide whose answer the agent waited for in vain, then its next call, then that slide again: it is there once; one it wants after it worked on the first is made", async (t) => {
+  const { good, make, read, later } = setUp(t), id = await make("slides"), add = { id, layout: "title", text: { title: "Barley" } }, n = async () => { const d = await read(`/api/artifacts/${id}/deck`); return (d.deck || d).slides.length; };
+  await good("add_slide", add); later(40000);                                       // the line hung
+  await good("add_slide", { ...add, text: { title: "Oats" } }); later(5000);
+  const was = await n(), again = await good("add_slide", add);
+  assert.match(again, /was done then/); assert.equal(await n(), was);
+  await good("deck_ops", { id, ops: [{ op: "slide.update", slide: /"added": ?"([^"]+)"/.exec(again)[1], skip: true }] }); later(5000);
+  assert.doesNotMatch(await good("add_slide", add), /was done then/); assert.equal(await n(), was + 1);
+});
+
 test("calls sent again: one still at work is waited for, an old one is done anew, a render worked on since was seen", async () => {
   let at = 1e6, done = 0; const once = openOnce({ now: () => at }), run = (args, work, chat = "c") => once.run({ who: "ann", chat, name: "create_artifact", args }, work);
   const make = (text) => async () => { done++; return { wrote: true, content: [{ type: "text", text }] }; };
