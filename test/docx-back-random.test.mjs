@@ -156,7 +156,7 @@ test(`a Word file back after ${CASES} random sessions: nothing dropped without a
       const at = r.pick([LINES.bread, LINES.open, "- Spelt"]);
       await j("PUT", `/api/artifacts/${a.id}/doc/tabs/t1`, { markdown: at.startsWith("- ") ? md.replace(at, `${at}\n- ${mine}`) : md.replace(at, `${at} ${mine}`) });
     }
-    const res = await j("POST", `/api/artifacts/${a.id}/doc/word`, w.file(), true);
+    const res = await j("POST", `/api/artifacts/${a.id}/doc/word?back=1`, w.file(), true);
     const label = `case ${c}: ${moves.map((m) => `${m.name}${m.from ? ` ${m.from}->${m.to}` : ""}`).join(", ")}${mine ? ` + his "${mine}"` : ""}`;
     assert.equal(res.status, 200, `${label}: ${JSON.stringify(res.body)}`);
     assert.ok(res.body.back, `${label}: back onto its doc (${JSON.stringify(res.body).slice(0, 200)})`);

@@ -81,7 +81,7 @@ It gives you the content, not the story. Look at every page of the result and fi
 ## Tidying
 
 - `search_artifacts`: every word has to be there, anywhere in the artifact; `"words in quotes"` together. Each hit has a link that opens at the spot: give that one.
-- `list_folders`, `edit_folder`, `organize_artifact {id, title, folder, archived, pinned, thumbnail}`, `duplicate_artifact`. Move, archive, pin or delete (`delete_artifact`) only what the user asked you to, or drafts you made yourself.
+- `list_folders`, `edit_folder`, `organize_artifact {id, title, icon, folder, archived, pinned, thumbnail}`, `duplicate_artifact`. `icon` is one emoji (`"🗺️"`, or a word for one, `"map"`), shown on the browser's tab and in every list instead of the mark of its kind; `null` takes it off. Give several artifacts you make together one each, so the user tells them apart. Move, archive, pin or delete (`delete_artifact`) only what the user asked you to, or drafts you made yourself.
 
 ## From a shell
 

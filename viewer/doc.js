@@ -21,6 +21,7 @@ import { initDocArt } from "./doc-art-panel.js";
 import { initDocKeys } from "./doc-keys.js";
 import { initDocAt } from "./doc-at.js";
 import { askText } from "./doc-ask.js";
+import { wordsPicked } from "./tell-selected.js";
 import { K } from "./keys.js";
 import { tellLeft, importItems } from "./design-files.js";
 import { fetchExport, picturesFor, tabTexts } from "./doc-send.js";
@@ -520,7 +521,7 @@ export async function startDoc(A, ctx) {
   async function bringWord(file, where, spot = null) {
     const busy = toast(`Bringing in ${file.name}…`, { ms: 60000 });
     try {
-      const res = await fetch(`${base}/word`, { method: "POST", body: file });
+      const res = await fetch(`${base}/word?back=1`, { method: "POST", body: file });
       const r = await res.json().catch(() => null);
       if (!res.ok) throw new Error(r?.error || res.statusText);
       // This doc's own Word file, come back: its tracked changes are suggestions here, its new comments comments.
@@ -1148,6 +1149,7 @@ export async function startDoc(A, ctx) {
 
   // ---------- asking the agent
 
+  let picked = { key: "", words: [] };
   function askAgent() {
     const sel = E.getSel() || E.lastSel;
     const tab = D.info.tabs.length > 1 ? D.info.tabs.find((t) => t.id === D.tab)?.title || "" : "";
@@ -1195,6 +1197,15 @@ export async function startDoc(A, ctx) {
     onVersions: () => { if (side.panelKind === "history") side.loadHistory(); },
     flush, unsaved: () => sync.dirty,
     tabCount: () => D.info.tabs.length,
+    // The words picked, for his agent (tell-selected.js); worked out again only when others are.
+    selectedWords() {
+      const sel = E.getSel?.(), key = sel && !sel.collapsed ? JSON.stringify([D.tab, sel]) : "";
+      if (key !== picked.key) {
+        const w = key ? E.selMarkdown(sel) : "", t = D.info.tabs.length > 1 && D.info.tabs.find((x) => x.id === D.tab);
+        picked = { key, words: w ? [`the words ${wordsPicked(w)}${t ? ` in the tab “${t.title.slice(0, 30)}” (${t.id})` : ""}`] : [] };
+      }
+      return picked.words;
+    },
     currentTab: () => D.tab,
     refresh,
     // The hosted site asks every few seconds whether anything changed: the doc, its tab and its suggestions are read
@@ -1384,7 +1395,7 @@ export async function startDoc(A, ctx) {
       ] },
       "-",
       { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => H.togglePin() },
-      { label: "Rename", icon: "edit", onSelect: () => { document.body.classList.remove("doc-title-dup"); titleEl.focus(); const r = document.createRange(); r.selectNodeContents(titleEl); getSelection().removeAllRanges(); getSelection().addRange(r); } },
+      { label: "Rename", icon: "edit", onSelect: () => { document.body.classList.remove("doc-title-dup"); titleEl.focus(); const r = document.createRange(); r.selectNodeContents(titleEl); getSelection().removeAllRanges(); getSelection().addRange(r); } }, ...(A.iconItem?.() || []),
       { label: "Duplicate", icon: "copy", onSelect: async () => { await flush(); H.duplicate(); } },
       ...(H.turnItems?.({ info: H.info, before: async () => { await flush(); return !sync.dirty; }, sends: async () => picturesFor(await tabTexts(base)) }) || []),
       // A phone reloads its own way (pull down), as on the other kinds.

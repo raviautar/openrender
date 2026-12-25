@@ -17,7 +17,7 @@ const obj = (properties, required = []) => ({ type: "object", properties, requir
 const id = { type: "string" };
 const scope = { type: "string", enum: ["personal", "shared"], description: "The person's own (default), or everyone's." };
 const SHOW = 60_000;
-const FILES_SHOW = 30_000;                        // of that, for the list of files
+const FILES_SHOW = 30_500;                        // of that, for the list of files
 
 export const RUNTIME_TOOLS = [
   {
@@ -57,7 +57,7 @@ const decode = (b) => new TextDecoder(b[0] === 0xff && b[1] === 0xfe ? "utf-16le
 const entries = (n) => `${n} saved entr${n === 1 ? "y" : "ies"}`;
 const files = (n) => `${n} file${n === 1 ? "" : "s"}`;
 
-export function makeRuntimeTools({ client, artifactLink, agent = () => "Agent", platform, ToolError }) {
+export function makeRuntimeTools({ when = (t) => t, client, artifactLink, agent = () => "Agent", platform, ToolError }) {
   const hosted = platform === "hosted";
   const base = (aid) => `/api/artifacts/${enc(aid)}/runtime`;
   const need = (aid) => { if (typeof aid !== "string" || !aid) throw new ToolError("id is needed"); };
@@ -175,7 +175,7 @@ export function makeRuntimeTools({ client, artifactLink, agent = () => "Agent", 
         const all = (await client.call("GET", `${base(aid)}/files?scope=all`)).files.filter((f) => !s || f.scope === s);
         its = [];
         for (const f of all) {
-          const x = { id: f.id, name: f.name, type: f.type, size: f.size, by: f.byName || f.by, at: f.at, shared: f.shared };
+          const x = { id: f.id, name: f.name, type: f.type, size: f.size, by: f.byName || f.by, at: when(f.at), shared: f.shared };
           if (its.length >= LISTED || say([...its, x]).length > FILES_SHOW) break;
           its.push(x);
           knows(aid, f.id);

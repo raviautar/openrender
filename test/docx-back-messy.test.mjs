@@ -73,7 +73,7 @@ test("the same file brought back twice: its changes wait once, and no copy is ma
   const count = (await j("GET", "/api/artifacts")).length;
   const r1 = await (await fetch(`${S.url}/api/artifacts/import?file=x.docx`, { method: "POST", body: back })).json();
   const r2 = await (await fetch(`${S.url}/api/artifacts/import?file=x.docx`, { method: "POST", body: back })).json();
-  const r3 = await (await fetch(`${S.url}/api/artifacts/${a.id}/doc/word`, { method: "POST", body: back })).json();
+  const r3 = await (await fetch(`${S.url}/api/artifacts/${a.id}/doc/word?back=1`, { method: "POST", body: back })).json();
   assert.deepEqual([r1.suggestions, r1.comments], [1, 1]);
   assert.deepEqual([r2.id, r2.back, r2.suggestions, r2.comments, r2.already], [a.id, true, 0, 0, true]);
   assert.deepEqual([r3.back, r3.already], [true, true], "dropped on the doc again: said, not its words put in");

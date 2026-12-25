@@ -3,6 +3,7 @@
 // else wrote is.
 import test from "node:test";
 import assert from "node:assert/strict";
+import "./fixtures/no-supabase-js.mjs";
 import { hosted } from "./fake-supabase.mjs";
 import { ROOT } from "./helpers.mjs";
 const { createMcp } = await import("../site/lib/supabase/agent.mjs");
