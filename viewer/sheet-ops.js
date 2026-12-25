@@ -1,7 +1,9 @@
 // OpenRender sheets: the workbook as files, and every change to it as an operation. Shared by the page and the
 // server: both apply the same ops, the server to the latest files, in order, all or none.
 //
-//   project/sheet.json        {v: 1, sheets: [{id, name, hidden?, protected?}], locale, timeZone, names: {Name: "Sheet1!A1:B4" | "=a formula"}}
+//   project/sheet.json        {v: 1, sheets: [{id, name, hidden?, protected?}], locale, timeZone, names: {Name: "Sheet1!A1:B4" | "=a formula"}, words?}
+//                             words: the locale whose names of days and months TEXT gives, set with the locale. A sheet that
+//                             got its locale before there was one keeps TEXT's English names, which its formulas may compare.
 //   project/sheets/<id>.json  {cells: {A1: cell}, cols: {A: {w?, hidden?, fit?: w is from cols.fit, look?: {fmt?, s?}}}, rows: {"1": {h?, hidden?: true | "filter"}}, frozen: {rows, cols},
 //                              merges: ["A1:B2"], tables: [table], charts: [chart], cf: [rule], protectedRanges: ["A1:B3"],
 //                              groups: [group], views: [view], sources: [source]}
@@ -230,7 +232,7 @@ function stylesIn(s) {
 }
 const tabColour = (v) => (typeof v === "string" ? hexOf(v) : null);
 export function normalizeBook(b) {
-  const out = { v: 1, sheets: [], locale: typeof b?.locale === "string" ? b.locale : "en-US", timeZone: typeof b?.timeZone === "string" ? b.timeZone : null, names: {} };
+  const out = { v: 1, sheets: [], locale: typeof b?.locale === "string" ? b.locale : "en-US", timeZone: typeof b?.timeZone === "string" ? b.timeZone : null, names: {}, ...(typeof b?.words === "string" ? { words: b.words.slice(0, 20) } : {}) };
   const seen = new Set();
   for (const s of Array.isArray(b?.sheets) ? b.sheets : []) {
     if (!s || !isSheetId(s.id) || seen.has(s.id)) continue;
@@ -2649,7 +2651,7 @@ const OPS = {
 
   "book.update"(model, op, R) {
     R.book();
-    if (op.locale != null) { if (typeof op.locale !== "string" || op.locale.length > 20) fail("locale is like en-US"); model.book.locale = op.locale; }
+    if (op.locale != null) { if (typeof op.locale !== "string" || op.locale.length > 20) fail("locale is like en-US"); if (op.locale !== model.book.locale) model.book.words = op.locale; model.book.locale = op.locale; }
     if (op.timeZone !== undefined) { if (op.timeZone !== null && (typeof op.timeZone !== "string" || op.timeZone.length > 60)) fail("timeZone is like Europe/Amsterdam"); model.book.timeZone = op.timeZone; }
   },
 

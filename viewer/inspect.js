@@ -521,7 +521,6 @@ export function initInspect(D, { readOnly = false } = {}) {
       parts.push(
         btn("lock", icon(locked ? "lock" : "unlock", 16), locked ? "Unlock" : "Lock", ` aria-pressed="${locked}"`),
         btn("comment", icon("comment", 16), "Comment", "", false),
-        ...(D.hooks.ask && !readOnly ? [btn("ask", icon("sparkle", 16), "Ask agent about this", "", false)] : []),
         btn("panel", icon("sliders", 16), "Properties", "", false),
       );
       el.innerHTML = parts.join("");

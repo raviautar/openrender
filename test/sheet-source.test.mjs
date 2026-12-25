@@ -196,6 +196,9 @@ test("the server reads an address, fills the range, and reads it again", async (
   v = await shown();
   assert.equal(v.rows[2][0], "007");
   assert.ok(v.sources[0].at >= r.body.at);
+  // ahead is the hosted site's word inside its own process: in an address it is nothing, the range is written
+  const h = await post(`sources/${r.body.source}/refresh?ahead=read`, {});
+  assert.ok(h.status === 200 && h.body.source && !("held" in h.body), JSON.stringify(h.body));
 });
 
 test("a refresh that finds nothing, an error or someone's cells changes nothing", async () => {

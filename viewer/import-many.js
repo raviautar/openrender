@@ -40,15 +40,15 @@ function styled() {
 }
 // What a file come back onto his render brought: "2 tracked changes as suggestions, 1 new comment".
 const many_ = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
-export function backSaid(r) {
+export function backSaid(r, none = "nothing in it changed") {
   // a deck's: what else is in the file (a slide added or copied there, one taken out) is said too, not "no words changed"
   const notes = r.type === "slides" ? (r.notes || []).slice(0, 2).map((n) => String(n).replace(/\.$/, "")) : [];
   const what = r.type === "slides"
-    ? [r.edits ? `changed words on ${many_(r.slides, "slide")} wait there to take or leave` : notes.length ? "" : "no words changed in it", r.comments ? many_(r.comments, "new comment") : "", ...notes]
+    ? [r.edits ? `changed words on ${many_(r.slides, "slide")}` : notes.length || !none ? "" : "no words changed in it", r.comments ? many_(r.comments, "new comment") : "", ...notes]
     : r.type === "sheet"
-    ? [r.back ? "what they changed waits beside it to take or leave" : "", r.comments ? many_(r.comments, "new comment") : ""]
+    ? [r.back ? "what they changed waits beside it" : "", r.comments ? many_(r.comments, "new comment") : ""]
     : [r.already ? "it came back before, and what it has waits there already" : r.suggestions ? `${many_(r.suggestions, "tracked change")} as suggestions` : r.decided ? "its changes were accepted or rejected there before" : "", r.comments ? many_(r.comments, "new comment") : ""];
-  return what.filter(Boolean).join(", ") || "nothing in it changed";
+  return what.filter(Boolean).join(", ") || none;
 }
 // A sheet's own file made a new one instead: what it had just put on that sheet (the changes waiting, its comments) goes
 // again. (What was there from an earlier time stays.)
@@ -209,7 +209,7 @@ export async function importMany({ files }, { folder = null, done = () => {}, as
   // there, or it can be a render of its own instead (viewer/design-files.js importFile says it the same)
   if ((one?.back || one?.backTo) && one.url) {
     done();
-    line(`${files[0].file.name} came back onto “${one.title}”: ${backSaid(one)}.`, { ms: 15000, action: { label: "Open", onClick: () => { location.href = one.url; } }, also: { label: "Open as a new one instead", onClick: () => importMany({ files: [files[0]] }, { folder, done, asNew: true, instead: one }) } });
+    line(`${files[0].file.name} came back onto “${one.title}”: ${backSaid(one)}`, { ms: 15000, action: { label: "Open", onClick: () => { location.href = one.url; } }, also: { label: "Open as a new one instead", onClick: () => importMany({ files: [files[0]] }, { folder, done, asNew: true, instead: one }) } });
     return;
   }
   if (one && !one.skipped?.length && one.url) {
@@ -279,7 +279,7 @@ function report({ made, left, unkept, whyOff, madeFolders, folders, reused }, af
   };
   const d = dialog(`<h2>${esc(title)}</h2>
     ${made.length ? `<p>${folders || reused ? `In ${[folders ? plural(folders, "new folder") : "", reused ? `${plural(reused, "folder")} you had already` : ""].filter(Boolean).join(" and ")}, as on your computer. ` : ""}Each opens from here or from home:</p>
-    <ul class="ir-made">${made.map((m) => `<li><a href="${esc(m.r.url)}">${esc(m.name)}</a> <span class="ir-kind">${m.also ? `a board in “${esc(m.r.title)}”` : m.r.back ? `came back onto “${esc(m.r.title)}”, to take or leave there` : esc(KIND[m.r.type] || m.r.type)}</span>${without(m.r)}</li>`).join("")}</ul>` : ""}
+    <ul class="ir-made">${made.map((m) => `<li><a href="${esc(m.r.url)}">${esc(m.name)}</a> <span class="ir-kind">${m.also ? `a board in “${esc(m.r.title)}”` : m.r.back ? `came back onto “${esc(m.r.title)}”` : esc(KIND[m.r.type] || m.r.type)}</span>${without(m.r)}</li>`).join("")}</ul>` : ""}
     ${left.length ? `<p>${made.length ? "These didn't come in:" : "None of these could come in:"}</p>
     <ul class="ir-left">${left.map((l) => `<li><b>${esc(l.name)}</b>: ${esc(l.why)}</li>`).join("")}</ul>` : ""}
     ${unkept.length ? `<p class="ir-note">${esc(whyOff)}, so what was in ${unkept.map((u) => `“${esc(u)}”`).join(", ")} came in without its folder.</p>` : ""}

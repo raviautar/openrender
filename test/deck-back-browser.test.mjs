@@ -1,5 +1,5 @@
 // A deck's PowerPoint come back from a colleague, dropped on the deck's page: it lands on this deck (one line says so),
-// the slide in view shows her words to take or keep, Take it puts them in with one Undo, Keep this leaves the slide as it
+// the slide in view shows her words to take or keep, Take it puts them in with one Undo, Keep mine leaves the slide as it
 // is, and the line goes when nothing waits. Real Chrome drops (Input.dispatchDragEvent). Made-up words and people.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -19,7 +19,7 @@ function edited(body, change) {
   return zip(files, { deflate: true });
 }
 
-test("a deck's PowerPoint dropped back on it: her words wait on their slides, Take it (one Undo) or Keep this", { skip, timeout: 180000 }, async () => {
+test("a deck's PowerPoint dropped back on it: her words wait on their slides, Take it (one Undo) or Keep mine", { skip, timeout: 180000 }, async () => {
   const dir = path.resolve(fs.mkdtempSync(path.join(os.tmpdir(), "or-deck-back-")));
   try {
     await journey(async (J) => {
@@ -49,8 +49,9 @@ test("a deck's PowerPoint dropped back on it: her words wait on their slides, Ta
       const data = { items: [], files: [back], dragOperationsMask: 1 };
       for (const type of ["dragEnter", "dragOver", "drop"]) await J.b.send("Input.dispatchDragEvent", { type, x: at[0], y: at[1], data }, J.S);
 
-      // one line says where it went; no second deck; nothing on a slide changed by itself
-      await J.until(`[...document.querySelectorAll('.toast')].some((t) => /came back onto this/.test(t.textContent))`, "the drop says it came back onto this deck");
+      // the line over the slide says whose words came, and nothing says it twice; no second deck; nothing on a slide changed by itself
+      await J.until(`/changes this slide/.test(document.querySelector('.deck-back')?.textContent || "")`, "the line over the slide");
+      assert.ok(!(await J.run(`[...document.querySelectorAll('.toast')].some((t) => /changed words/.test(t.textContent))`)), "no toast with the same words");
       assert.equal(await renders(), had, "no second deck");
       assert.match(await file("one"), /Paying from month 7/);
       await J.until(`/changes this slide/.test(document.querySelector('.deck-back')?.textContent || "")`, "the line over the slide");

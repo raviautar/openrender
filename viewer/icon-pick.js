@@ -9,6 +9,9 @@ import { api, esc, icon, oneOf, toast } from "./ui.js";
 import { EMOJI, findEmoji } from "./emoji.js";
 import { oneEmoji, ownIcon } from "./render-icon.js";
 
+// What a render's icon mostly is, shown before a word is typed; every other one is found by its word.
+const FIRST = new Set([..."📊📈📉📋📝📄📚📖📅⏰💡🎯🚀✅⭐🔥🎉🏆📌📎🔗🔍🔒💬📣📦🛒💰💳🏠🏢🏭🚚✈️🌍🌱🍞☕🎨📷🎬🎵🧪🔧⚙️💻📱🤝👥🧠".matchAll(/\p{Extended_Pictographic}\ufe0f?/gu)].map((m) => m[0]));
+
 export function pickIcon(a) {
   return new Promise((resolve) => {
     const own = ownIcon(a), d = document.createElement("dialog"), kind = oneOf(a).toLowerCase();
@@ -24,7 +27,7 @@ export function pickIcon(a) {
     const done = (v) => { answer = v; d.close(); };
     const draw = () => {
       const q = input.value.trim(), typed = oneEmoji(q);
-      const list = typed ? [{ ch: typed, name: "this one" }] : q ? findEmoji(q, 80) : EMOJI;
+      const list = typed ? [{ ch: typed, name: "this one" }] : q ? findEmoji(q, 80) : EMOJI.filter((e) => FIRST.has(e.ch) || e.ch === own);
       grid.innerHTML = list.map((e, i) => `<button type="button" data-ch="${esc(e.ch)}" tabindex="${i ? -1 : 0}" aria-label="${esc(e.name.replace(/_/g, " "))}" title="${esc(e.name.replace(/_/g, " "))}"${e.ch === own ? ' aria-pressed="true"' : ""}>${esc(e.ch)}</button>`).join("");
       grid.scrollTop = 0;
       grid.hidden = !list.length;
