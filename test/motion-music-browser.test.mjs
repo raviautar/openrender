@@ -1,16 +1,17 @@
 // Music and effects made by code on an animation's page, in a real Chrome with real mouse and keys: picked by ear, changed
-// beside the sound, copied, pasted, doubled and cut on the timeline. And out again: Export, Video with a clear background
-// (MOV) has what stands on the background and nothing of it, also while one scene covers the other.
+// beside the sound, copied, pasted, doubled and cut on the timeline. And out again: Export, Clear background (PNG
+// frames) has what stands on the background and nothing of it, also while one scene covers the other.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { journey, skip } from "./journey-kit.mjs";
-import { readFrame, readMov } from "./prores-read.mjs";
+import { readZip } from "../lib/zip.mjs";
+import { pixels } from "../lib/png.mjs";
 
 const MOTION = { size: [1280, 720], fps: 30, scenes: [
   { id: "a", name: "Dawn", length: 3, elements: [{ id: "title", type: "text", text: "Fresh bread", x: 640, y: 300, size: 90 }] },
   { id: "b", name: "Open", length: 2, elements: [{ id: "end", type: "text", text: "Open at dawn", size: 80 }] }],
   captions: [{ id: "c1", scene: "a", from: 0.5, to: 2.5, text: "Forty loaves" }] };
-test("an animation goes out as a MOV with a clear background", { skip, timeout: 120000 }, async () => {
+test("an animation goes out as frames with a clear background, through a wipe and a dip too", { skip, timeout: 120000 }, async () => {
   await journey(async (J) => {
     const box = (id, x, fill) => ({ id, type: "shape", shape: "rect", x, y: 90, w: 60, h: 60, fill });
     const a = await J.call("/api/artifacts", { type: "motion", title: "Lower third" });
@@ -21,13 +22,13 @@ test("an animation goes out as a MOV with a clear background", { skip, timeout: 
     await J.open(a.url);
     await J.until(`document.querySelectorAll(".mo-time .mt-row").length > 0`, "the timeline is shown");
     const f = await J.download(async () => {
-      await J.menu("Export", "Video with a clear background (MOV)");
-      await J.until(`/background is left out/.test(document.querySelector(".mo-export .mx-say")?.textContent)`, "it says what it leaves out");
+      await J.menu("Export", "Clear background (PNG frames)");
+      await J.until(`/DaVinci Resolve, Premiere and After Effects/.test(document.querySelector(".mo-export .mx-say")?.textContent)`, "it says what opens them");
       await J.click(`document.querySelector(".mo-export [data-go]")`, "Make it");
-    }, "the MOV");
-    assert.equal(f.name, "Lower third.mov");
-    const mov = readMov(new Uint8Array(f.bytes)); assert.deepEqual([mov.w, mov.h, mov.frames.length], [320, 180, 72]);
-    const at = (i) => { const p = readFrame(mov.frames[i]).rgba; return (x, y) => [...p.subarray((y * 320 + x) * 4, (y * 320 + x) * 4 + 4)]; }, near = (c, want) => c[3] === 255 && want.every((v, i) => Math.abs(v - c[i]) <= 3);
+    }, "the frames");
+    assert.equal(f.name, "Lower third 24 fps.zip");
+    const files = readZip(f.bytes); assert.equal(files.length, 72);
+    const at = (i) => { const { px, w, h } = pixels(files[i].data); assert.deepEqual([w, h], [320, 180]); return (x, y) => [...px.subarray((y * w + x) * 4, (y * w + x) * 4 + 4)]; }, near = (c, want) => c[3] === 255 && want.every((v, i) => Math.abs(v - c[i]) <= 3);
     const one = at(12); assert.equal(one(5, 5)[3], 0, "no background"); assert.equal(one(240, 90)[3], 0); assert.ok(near(one(80, 90), [217, 88, 43]), `the shape as it is: ${one(80, 90)}`);
     // a wipe from the right, half way: the second scene's half has nothing of the first
     const wipe = at(30); assert.ok(near(wipe(80, 90), [217, 88, 43])); assert.ok(near(wipe(240, 90), [31, 122, 77])); assert.equal(wipe(200, 20)[3], 0);

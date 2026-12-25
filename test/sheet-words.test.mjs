@@ -332,3 +332,11 @@ test("formats show a value as Excel does", () => {
   [1234.5, "#,##0.00 [$\u20ac-407]", "de-DE", "1.234,50 \u20ac"], [0.65625, "h:mm AM/PM", "en-US", "3:45 PM"],
   ]) assert.equal(formatValue(v, f, l).text, want, `${v} in ${f}, ${l}`);
 });
+
+test("an amount typed in a cell keeps its figures: a rate with a point in a Dutch or German sheet, a printed minus after the sign", () => {
+  const shown = (t, locale) => { const p = parseInput(t, locale); return [p.v, typeof p.v === "number" ? formatValue(p.v, p.fmt, locale).text : null]; };
+  for (const [locale, t, v, text] of [
+    ["nl-NL", "1.0845", 1.0845, "1,0845"], ["de-DE", "1.23456", 1.23456, "1,23456"], ["nl-NL", "1.234", 1234, "1.234"], ["nl-NL", "1.234,5", 1234.5, "1.234,5"], ["de-DE", "1.234.567", 1234567, "1.234.567"], ["en-US", "1,234.5", 1234.5, "1,234.5"],
+    ["nl-NL", "€ \u22125,00", -5, "-€ 5,00"], ["en-US", "$\u22125.25", -5.25, "-$5.25"], ["nl-NL", "\u2212€ 5,00", -5, "-€ 5,00"], ["nl-NL", "€ -5,00", -5, "-€ 5,00"],
+  ]) assert.deepEqual(shown(t, locale), [v, text], `${locale} ${t}`);
+});

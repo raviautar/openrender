@@ -23,7 +23,7 @@ export function createNotes(X) {
   const key = (r, c) => `${G.sid} ${r} ${c}`;
   const link = (r, c) => { const cell = X.cell(r, c); return linkOf(cell, { value: cell?.f ? G.engine.value(G.sid, r, c) : null, evalText: (t) => G.engine.evalText(t, G.sid, r, c) }); };
   const wrong = (r, c) => { const v = G.engine.value(G.sid, r, c); return v && typeof v === "object" && typeof v.error === "string" ? v.error : null; };
-  const has = (r, c) => { const cell = X.cell(r, c); return !!wrong(r, c) || (!!cell && (!!cell.note || !!link(r, c))); };
+  const has = (r, c) => { const cell = X.cell(r, c); if (wrong(r, c) || (cell && (cell.note || link(r, c)))) return true; const k = X.checks?.says(r, c); return !!k && (!k.fits || !!k.ask); };
 
   function close() { clearTimeout(wait); wait = null; if (!card) return; const el = card; card = null; at = null; edits = false; el.remove(); }
   function open(r, c, html, name) {
@@ -67,7 +67,8 @@ export function createNotes(X) {
     const cell = X.cell(r, c), l = link(r, c), ro = G.readOnly;
     const b = (a, label, ic) => `<button type="button" class="icon-btn" data-a="${a}" aria-label="${label}" data-tip="${label}">${icon(ic, 14)}</button>`;
     const w = wrong(r, c) ? whyError(G.engine, G.model, G.sid, r, c, { words: (f, at) => X.said?.formula(f, at, {}) }) : null;
-    const el = open(r, c, `${w ? whyHtml(w, ro, cell?.f) : ""}${l ? `<div class="sx-lk">${icon(l.href.startsWith("#") ? "link" : "globe", 14)}<a class="to" href="${esc(l.href)}" title="${esc(l.href)}">${esc(said(l.href))}</a>${b("copy", "Copy link", "copy")}${ro || !l.own ? "" : b("link", "Edit link", "edit") + b("unlink", "Remove link", "x")}</div>` : ""}
+    const k = X.checks?.says(r, c), check = k && !k.fits ? `<div class="sx-nt no"><div class="tx">${esc([k.own, k.words].filter(Boolean).join("\n"))}</div></div>` : k?.ask ? `<div class="sx-nt"><div class="tx">${esc(k.ask)}</div></div>` : "";
+    const el = open(r, c, `${w ? whyHtml(w, ro, cell?.f) : ""}${check}${l ? `<div class="sx-lk">${icon(l.href.startsWith("#") ? "link" : "globe", 14)}<a class="to" href="${esc(l.href)}" title="${esc(l.href)}">${esc(said(l.href))}</a>${b("copy", "Copy link", "copy")}${ro || !l.own ? "" : b("link", "Edit link", "edit") + b("unlink", "Remove link", "x")}</div>` : ""}
       ${cell?.note ? `<div class="sx-nt"><div class="tx">${esc(cell.note)}</div>${ro ? "" : `<div class="do">${b("note", "Edit note", "edit")}${b("unnote", "Delete note", "trash")}</div>`}</div>` : ""}`, w ? "What's wrong" : cell?.note ? "Note" : "Link");
     el.addEventListener("click", (e) => {
       if (e.target.closest("a.to")) { e.preventDefault(); follow(l.href); return; }

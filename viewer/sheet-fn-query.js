@@ -3,7 +3,7 @@
 // like, is null, is not null), group by, order by (asc, desc), limit, offset, label. A column is its letter in the sheet
 // (B for the second column of A1:D9, C for the second of B2:D9) or ColN by its place (Col2), as Google takes them.
 // Dates as date 'yyyy-mm-dd'. pivot and format aren't read: said with #VALUE!, as a query it can't read is.
-import { def, E, isErr, isRef, toArr, Ref } from "./sheet-values.js";
+import { def, E, sumOf, isErr, isRef, toArr, Ref } from "./sheet-values.js";
 import { toSerial } from "./sheet-format.js";
 import { colIndex } from "./sheet-formula.js";
 
@@ -113,11 +113,16 @@ def("QUERY", "data, query, [headers]", "Google Sheets' query over a range: =QUER
     if (c1 != null && /^[A-Za-z]{1,3}$/.test(id)) { const i = colIndex(id.toUpperCase()) - c1; if (i >= 0 && i < W) return i; }
     throw new QueryError(`no column ${id}`);
   };
+  // A column of numbers with a word in it ("n/a", a number kept as text) is one of numbers: the word is as good as empty
+  // to where, order by and the sums, as Google has it. What is only shown is shown as it stands.
+  const kinds = [];
+  const mostly = (i) => kinds[i] ??= (() => { let n = 0, t = 0; for (const r of rows.slice(heads)) if (typeof r[i] === "number") n++; else if (!blank(r[i])) t++; return { numbers: n > 0 && n >= t, none: !n && t > 0 }; })();
+  const cellIn = (row, i) => { const v = row[i] ?? null; return typeof v === "string" && mostly(i).numbers ? null : v; };
   // value(e, row) for one row; over a group, the sums of the rows in it
   function value(e, row, group) {
     switch (e.t) {
       case "lit": return e.v;
-      case "col": return row ? row[indexOf(e.id)] ?? null : null;
+      case "col": return row ? cellIn(row, indexOf(e.id)) : null;
       case "neg": { const v = value(e.a, row, group); return typeof v === "number" ? -v : null; }
       case "fn": {
         const v = value(e.a, row, group);
@@ -132,8 +137,9 @@ def("QUERY", "data, query, [headers]", "Google Sheets' query over a range: =QUER
         const vs = group.map((r) => value(e.a, r, null)).filter((v) => !blank(v));
         if (e.f === "count") return vs.length;
         const ns = vs.filter((v) => typeof v === "number");
-        if (e.f === "sum") return ns.reduce((s, v) => s + v, 0);
-        if (e.f === "avg") return ns.length ? ns.reduce((s, v) => s + v, 0) / ns.length : null;
+        if ((e.f === "sum" || e.f === "avg") && e.a.t === "col" && mostly(indexOf(e.a.id)).none) throw new QueryError("only numbers can be added up");
+        if (e.f === "sum") return sumOf(ns);
+        if (e.f === "avg") return ns.length ? sumOf(ns) / ns.length : null;
         const all = ns.length ? ns : vs;
         if (!all.length) return null;
         return all.reduce((m, v) => (compare(v, m) * (e.f === "min" ? -1 : 1) > 0 ? v : m));
@@ -184,7 +190,7 @@ def("QUERY", "data, query, [headers]", "Google Sheets' query over a range: =QUER
     } else out = body.map((r) => ({ row: r, group: null }));
     if (Q.order.length) out.sort((x, y) => { for (const { e, desc } of Q.order) { const k = compare(value(e, x.row, x.group), value(e, y.row, y.group)); if (k) return desc ? -k : k; } return 0; });
     out = out.slice(Q.offset, Q.limit == null ? undefined : Q.offset + Q.limit);
-    const data = out.map((o) => select.map((e) => { const v = value(e, o.row, o.group); return v === undefined ? null : v; }));
+    const data = out.map((o) => select.map((e) => { const v = e.t === "col" && !grouped ? o.row[indexOf(e.id)] : value(e, o.row, o.group); return v === undefined ? null : v; }));
     const labels = select.map((e) => Q.labels.find((l) => same(l.e, e))?.as ?? nameOf(e));
     const head = heads > 0 || grouped || Q.labels.length ? [labels.map((l) => l)] : [];
     const all = [...head, ...data];

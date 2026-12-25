@@ -9,7 +9,7 @@ import { textDay, sameName, spellings } from "./sheet-table.js";
 import { isDateFormat, isPercentFormat, dateKind, fromSerial } from "./sheet-format.js";
 import { textWidth } from "./sheet-fit.js";
 import { chartParts, rowSeries, GONE } from "./sheet-chart-range.js";
-import { chartSvg as drawChart, histogramBins, PALETTE } from "./chart-draw.js";
+import { chartSvg as drawChart, histogramBins, monthName, PALETTE } from "./chart-draw.js";
 
 // The drawing itself is shared with docs.
 export { PALETTE, CHART_LABELS, niceScale, withUnit } from "./chart-draw.js";
@@ -94,7 +94,7 @@ export function chartData(engine, sid, range, hidden = null, sheet = null, sheet
     const c1 = Math.min(...vecs.map((v) => v.k)), c2 = Math.max(...vecs.map((v) => v.k));
     const blank = (r) => vecs.every((v) => { const x = engine.value(sid, r, v.k); return x == null || x === ""; });
     // (a waterfall draws its totals: they stand on zero)
-    const keep = vecs[0].at.map((r, i) => i < i0 || !(blank(r) || (chart.type !== "waterfall" && totalsRow(sheet, r, c1, c2))));
+    const keep = vecs[0].at.map((r, i) => i < i0 || !(blank(r) || (chart.type !== "waterfall" && totalsRow(sheet, r, c1, c2, (y, c) => engine.value(sid, y, c)))));
     if (keep.some((k, i) => k && i >= i0)) for (const v of vecs) v.at = v.at.filter((_, i) => keep[i]);
   }
   const n = Math.max(...vecs.map((v) => v.at.length));
@@ -142,7 +142,7 @@ export function chartData(engine, sid, range, hidden = null, sheet = null, sheet
   }
   // a scatter's x values: the first numeric column, when there is no label column
   const xNumbers = !labelCol && series.length > 1 ? series[0].values : null;
-  // each series' unit, as its cells show it: a money sign before ($120K) or a percent (a % that is only words behind the
+  // each series' unit, as its cells show it: a money sign before ($120K) or after it (" €": 120 Tsd. €) or a percent (a % that is only words behind the
   // number, 45"%", is none: 45 is no 4,500%); a bare number among them takes
   // theirs. The axis has one only when every series shares it.
   for (const s of series) {
@@ -150,19 +150,30 @@ export function chartData(engine, sid, range, hidden = null, sheet = null, sheet
     s.values.forEach((v, i) => {
       if (v == null) return;
       const sh = engine.show(s.vec.sid, ...rc(s.vec, rowsIn[i])), t = sh.text.trim();
-      const u = isPercentFormat(sh.fmt) ? "%" : (t.match(/^-?\(?([$€£¥])/) || [])[1];
+      const u = isPercentFormat(sh.fmt) ? "%" : (t.match(/^-?\(?([$€£¥])/) || [])[1] || (/\d\)?\s?([$€£¥])\)?$/.exec(t) || []).slice(1).map((x) => ` ${x}`)[0];
       if (u) units.add(u);
     });
     s.unit = units.size === 1 ? [...units][0] : "";
   }
   const ys = xNumbers ? series.slice(1) : series;
   const unit = ys.length && ys.every((s) => s.unit && s.unit === ys[0].unit) ? ys[0].unit : "";
-  const out = { labels, series, head, labelCol, vecs, byRows, corner: head ? txt(first, 0) : "", xNumbers, ...(xDays ? { xDays } : {}), unit };
-  if (!(chart.group && labelCol && !byRows)) return out;
+  const out = { labels, series, head, labelCol, vecs, byRows, corner: head ? txt(first, 0) : "", xNumbers, ...(xDays ? { xDays } : {}), unit, locale: engine.locale || "en-US" };
+  if (!(chart.group && labelCol && !byRows)) return topOf(chart, out);
   // a date typed as text among the label's dates counts as that day, read the way the column writes its dates
   const dayFmt = rowsIn.map((i) => isDate(first, i) && engine.show(first.sid, ...rc(first, i)).fmt).find(Boolean) || "";
   const dmy = /^\W*d/i.test(dayFmt) ? true : /^\W*m/i.test(dayFmt) ? false : null;
-  return grouped(out, chart.group, (i) => { const v = val(first, rowsIn[i]); return typeof v === "string" ? textDay(v, "en-US", dmy) ?? v : v; });
+  return topOf(chart, grouped(out, chart.group, (i) => { const v = val(first, rowsIn[i]); return typeof v === "string" ? textDay(v, out.locale, dmy) ?? v : v; }));
+}
+
+// The largest ones only (top: 10) or the smallest (top: -10), by the first series, the largest first; a label without a
+// number isn't one of them. What isn't there is said in the title: d.top {n, of, low}.
+const NO_TOP = new Set(["scatter", "histogram", "waterfall"]);
+function topOf(chart, d) {
+  const n = Math.abs(chart.top || 0), s = d.series[0];
+  if (!n || !s || NO_TOP.has(chart.type)) return d;
+  const low = chart.top < 0, at = s.values.map((v, i) => i).filter((i) => s.values[i] != null).sort((a, b) => (low ? s.values[a] - s.values[b] : s.values[b] - s.values[a]) || a - b), of = at.length;
+  at.length = Math.min(n, of);
+  return { ...d, labels: at.map((i) => d.labels[i]), series: d.series.map((x) => ({ ...x, values: at.map((i) => x.values[i]) })), top: { n: at.length, of, low } };
 }
 
 // Thousands of rows as their sums: one bar a label (each region once, in the order they first come), or one point a month
@@ -175,7 +186,7 @@ function grouped(d, by, labelValue) {
     const v = labelValue(i);
     if (typeof v !== "number") return null;
     const t = fromSerial(v);
-    return [t.y * 12 + t.m - 1, `${new Date(Date.UTC(t.y, t.m - 1, 1)).toLocaleString("en-GB", { month: "short", timeZone: "UTC" })} ${t.y}`];
+    return [t.y * 12 + t.m - 1, `${monthName(d.locale, t.m - 1)} ${t.y}`];
   };
   const at = d.labels.map((_, i) => { const k = keyOf(i); if (!k) return -1; if (!keys.has(k[0])) keys.set(k[0], { label: k[1], n: keys.size }); return k[0]; });
   let order = [...keys.keys()];
@@ -198,7 +209,8 @@ export function autoTitle(d) {
   const names = d.series.map((s) => s.name.trim());
   const list = names.length <= 2 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
   const by = d.group === "month" ? "month" : d.labelCol ? d.corner : "";
-  return by ? `${list} by ${by}` : list;
+  const most = d.top && d.top.n < d.top.of ? `, the ${d.top.n} ${d.top.low ? "smallest" : "largest"}` : "";
+  return `${by ? `${list} by ${by}` : list}${most}`;
 }
 
 // Why a chart shows nothing.
@@ -210,7 +222,7 @@ export function chartWords(chart, d) {
   const some = (list, n) => (list.length <= n ? list.join(", ") : `${list.slice(0, n - 1).join(", ")}, … ${list.at(-1)}`);
   const ys = d.xNumbers && chart.type === "scatter" ? d.series.slice(1) : d.series;
   const over = d.labelCol ? `${d.labels.length} label${d.labels.length === 1 ? "" : "s"} (${d.labels.length > 1 ? `${d.labels[0]} … ${d.labels.at(-1)}` : d.labels[0]})` : `${d.labels.length} point${d.labels.length === 1 ? "" : "s"} without labels`;
-  const unnamed = d.series.some((s) => s.unnamed) ? `; to name ${d.series.length > 1 ? "the series" : "it"}, take the ${d.byRows ? "column" : "row"} with the names into the range` : "";
+  const unnamed = (d.top && d.top.n < d.top.of ? `, the ${d.top.n} ${d.top.low ? "smallest" : "largest"} of ${d.top.of} by ${d.series[0].name}` : "") + (d.series.some((s) => s.unnamed) ? `; to name ${d.series.length > 1 ? "the series" : "it"}, take the ${d.byRows ? "column" : "row"} with the names into the range` : "");
   if (chart.type === "waterfall") return `${d.labels.length} steps of ${d.series[0].name} (${some(d.labels, 4)}), each from where the one before ended; a row named Total, Net or End stands on zero${d.series.length > 1 ? `; a waterfall shows one series, so not ${some(d.series.slice(1).map((s) => s.name), 3)}` : ""}${unnamed}`;
   if (chart.type === "histogram") {
     const b = histogramBins(d), not = d.series.length > 1 ? `; a histogram counts one series, so not ${some(d.series.slice(1).map((s) => s.name), 3)}` : "";

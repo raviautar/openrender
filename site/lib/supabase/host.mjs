@@ -157,6 +157,7 @@ const SENT = /^\.sheet-(sent|back)\//, READS_SENT = /^\/api\/artifacts\/[^/?]+\/
 const SENT_WORD = /^doc\/\.sent-history\/[^/]+\.docx$/, SENT_LIST = /^doc\/\.sent-history\/[^/]+\.json$/;
 const SENDS_WORD = /^\/api\/artifacts\/[^/?]+\/doc\/export\?(.*&)?format=docx(&|$)/, BACK_WORD = /^\/api\/artifacts\/(import|[^/?]+\/doc\/word)(\?|$)/;
 const SHEET_PULL = /^\/api\/artifacts\/[^/?]+\/sheet\/pull(\?|$)/;
+const SHEET_FILL = /^\/api\/artifacts\/[^/?]+\/sheet\/sources(\/[^/?]+\/refresh)?(\?|$)/;
 const READS_ASIDE = /\/(versions|v|history|changes)(\/|$|\?)|[?&](kept|restore|version|from)=/;
 // What a render is made of, big or small: without one of these the app would take it for empty and save that.
 const WRITTEN = /\.(json|md|html|css|js)$/;
@@ -355,6 +356,20 @@ export function ownBucket(supabase, owner) {
   };
 }
 
+// A board's picture in the bucket: <owner>/.thumbs/<name>, the name a hash of what it shows. Which render it was taken of
+// is a mark in that render's own folder, <owner>/<render>/.thumbs/<name> (settle), so it goes when the render goes for good.
+const THUMB_NAME = /^[0-9a-f]{16}-\d{1,5}x\d{1,5}\.jpg$/;
+// The pictures of a render, from its marks; not one that is the cover of another of theirs now (a copy looks the same). A
+// picture another one shows on its boards is taken again there when it's looked at.
+async function picturesOnly(supabase, ownerId, id, files) {
+  const at = `${ownerId}/${id}/.thumbs/`, names = files.filter((f) => f.startsWith(at)).map((f) => f.slice(at.length)).filter((n) => THUMB_NAME.test(n));
+  if (!names.length) return [];
+  const { data, error } = await supabase.from("renders").select("id, cover:card->thumbnail->>url").eq("owner_id", ownerId).neq("id", id);
+  if (error) return [];
+  const covers = new Set(data.map((r) => r.cover));
+  return names.filter((n) => !covers.has(`/thumbs/${n}`)).map((n) => `${ownerId}/.thumbs/${n}`);
+}
+
 // A render, its files and then its row. false: it isn't there (or, trashedOnly, not in the trash; before: not trashed
 // before that time, so one restored a moment ago, or restored and deleted again, stays). Once the row is marked going it
 // is out of the Trash for good, so a failure after that says so (gone: true): what's left is finished next time.
@@ -366,7 +381,8 @@ export async function purgeRow(supabase, ownerId, id, { trashedOnly = false, bef
   if (error) throw new HostError(502, error.message);
   if (!data?.length) return false;
   const storage = ownBucket(supabase, ownerId);
-  const all = new Set([...blobPaths(ownerId, id, data[0].blobs), ...(await filesUnder(storage, `${ownerId}/${id}`))]);
+  const under = await filesUnder(storage, `${ownerId}/${id}`);
+  const all = new Set([...(await picturesOnly(supabase, ownerId, id, under)), ...blobPaths(ownerId, id, data[0].blobs), ...under]);
   const list = [...all];
   for (let i = 0; i < list.length; i += 500) {
     const { error: left } = await storage.remove(list.slice(i, i + 500));
@@ -480,13 +496,17 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       const app = createApp({ root: repoRoot, dataDir, secret, uploads: UPLOADS, codeRenders: false, remembers: false, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: browser?.path || null, keep: keepOf(user.id), user: { name: (knows(user) && user.name) || user.email || "You", avatar: (knows(user) && user.avatar) || null } });
       secrets.set(app, secret);
       if (browser) await new Promise((resolve, reject) => { app.server.once("error", reject); app.server.listen(0, "127.0.0.1", resolve); });
-      const made = { id: user.id, app, dataDir, loaded: new Map(), loading: new Set(), memos: new Map(), thumbsSeen: null, thumbsSent: new Set(), picturesDue: new Map(), signs: [], taken: new Set(), cardsSeen: new Set() };
+      const made = { id: user.id, app, dataDir, loaded: new Map(), loading: new Set(), memos: new Map(), thumbsSeen: null, thumbsSent: new Set(), picturesDue: new Map(), signs: [], taken: new Set(), takenOf: new Map(), cardsSeen: new Set() };
       // What the app says to its own pages of an agent at work (lib/http.mjs readSign): kept for the route to send (signs)
       // A picture taken here (lib/thumbs.mjs): the render it is of, so its card can name it once it is in the bucket (settle).
       const tell = app.hub.emit;
       app.hub.emit = (evt) => {
         if (evt?.type === "agent" && SIGN_STATES.has(evt.state) && typeof evt.id === "string" && made.signs.length < 20) made.signs.push({ ...evt, at: Date.now() });
-        if (evt?.type === "thumb" && typeof evt.id === "string" && ID_RE.test(evt.id) && made.taken.size < 200) made.taken.add(evt.id);
+        if (evt?.type === "thumb" && typeof evt.id === "string" && ID_RE.test(evt.id) && made.taken.size < 200) {
+          made.taken.add(evt.id);
+          const name = String(evt.url || "").slice("/thumbs/".length);
+          if (THUMB_NAME.test(name)) made.takenOf.set(name, (made.takenOf.get(name) || new Set()).add(evt.id));
+        }
         return tell(evt);
       };
       people.set(user.id, made);
@@ -498,7 +518,6 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // ---------- board pictures: taken by the browser in this instance, kept in the person's bucket folder
   // (<owner>/.thumbs/<name>, a name being a hash of what the picture shows), so another instance never takes one again.
 
-  const THUMB_NAME = /^[0-9a-f]{16}-\d{1,5}x\d{1,5}\.jpg$/;
   const thumbDir = (p) => path.join(p.dataDir, "cache", "thumbs");
 
   // The pictures the bucket holds, as empty files here: the app then hands out their addresses instead of taking them
@@ -538,7 +557,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       const got = await ownBucket(supabase, user.id).download(`${user.id}/.thumbs/${name}`);
       if (!got.error) data = got.data;
     }
-    if (!data) { if (size === 0) fs.rmSync(f, { force: true }); return; }
+    // not there (gone with the render it was taken of): it is taken again when it's looked at
+    if (!data) { if (size === 0) fs.rmSync(f, { force: true }); p.thumbsSent.delete(name); p.thumbsListed?.delete(name); return; }
     fs.mkdirSync(thumbDir(p), { recursive: true });
     fs.writeFileSync(f, Buffer.from(await data.arrayBuffer()));
   }
@@ -575,7 +595,12 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         try { buf = fs.readFileSync(path.join(thumbDir(p), name)); } catch { continue; }
         if (!buf.length) continue;
         p.thumbsSent.add(name);
-        const { error } = await ownBucket(supabase, user.id).upload(`${user.id}/.thumbs/${name}`, buf, { upsert: true, contentType: "image/jpeg" });
+        const bucket = ownBucket(supabase, user.id), of = [...(p.takenOf.get(name) || [])];
+        const [{ error }] = await Promise.all([
+          bucket.upload(`${user.id}/.thumbs/${name}`, buf, { upsert: true, contentType: "image/jpeg" }),
+          ...of.map((id) => bucket.upload(`${user.id}/${id}/.thumbs/${name}`, Buffer.from("1"), { upsert: true, contentType: "text/plain" })),      // its mark (picturesOnly)
+        ]);
+        p.takenOf.delete(name);
         if (error) { p.thumbsSent.delete(name); console.error("renders: thumb", error.message); }
       }
     };
@@ -1294,9 +1319,10 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // The trash, last deleted first: what can still come back, and the day it goes for good.
   async function trashed(supabase, user) {
     if (user) await purgeOld(supabase, user).catch((e) => console.error("renders: purge", e.message));
-    const { data, error } = await supabase.from("renders").select("id, kind, title, deleted_at").gt("deleted_at", GOING).order("deleted_at", { ascending: false });
+    const { data, error } = await supabase.from("renders").select("id, kind, title, updated_at, deleted_at").gt("deleted_at", GOING).order("deleted_at", { ascending: false });
     if (error) throw new HostError(502, error.message);
-    return data.map((r) => ({ id: r.id, type: r.kind, title: r.title, deletedAt: r.deleted_at, goesAt: new Date(new Date(r.deleted_at).getTime() + TRASH_DAYS * 86400000).toISOString() }));
+    // editedAt: when it was last changed, so two of one name ("Kite day map") are told apart there, as their cards are
+    return data.map((r) => ({ id: r.id, type: r.kind, title: r.title, editedAt: r.updated_at, deletedAt: r.deleted_at, goesAt: new Date(new Date(r.deleted_at).getTime() + TRASH_DAYS * 86400000).toISOString() }));
   }
 
   // Cards not worked out yet (renders made before cards, or brought in by the import): one at a time, within a few
@@ -1451,7 +1477,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // A new render of a kind, made by OpenRender's own store so its files are what the laptop would make.
   // designSystem: the one a design or a deck starts on, null for none; left out, the person's default.
   // madeIn: the agent conversation it is made in (x-openrender-made-in, for its Related list), when an agent makes it.
-  async function create(supabase, user, { kind, title, designSystem, madeIn = null, agent = null, from = null } = {}) {
+  async function create(supabase, user, { kind, title, designSystem, timeZone, madeIn = null, agent = null, from = null } = {}) {
     const p = await personOf(user);
     if (designSystem === undefined && (kind === "design" || kind === "slides")) {
       designSystem = await defaults.get(supabase, user).then((d) => d.designSystem?.id ?? null, (e) => { console.error("renders: default", e.message); return null; });
@@ -1461,7 +1487,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     // person's, or is gone, makes it without.
     if (typeof from !== "string" || !ID_RE.test(from)) from = null;
     else await loadAlso(supabase, user, p, from).catch(() => { from = null; });
-    const r = await runApp(p.app, "POST", "/api/artifacts", { "content-type": "application/json", host: "localhost", ...(typeof madeIn === "string" ? { "x-openrender-made-in": madeIn } : {}), ...(typeof agent === "string" ? { "x-openrender-agent": agent } : {}) }, Buffer.from(JSON.stringify({ type: kind, ...(title ? { title } : {}), ...(designSystem === undefined ? {} : { designSystem }), ...(from ? { from } : {}) })));
+    const r = await runApp(p.app, "POST", "/api/artifacts", { "content-type": "application/json", host: "localhost", ...(typeof madeIn === "string" ? { "x-openrender-made-in": madeIn } : {}), ...(typeof agent === "string" ? { "x-openrender-agent": agent } : {}) }, Buffer.from(JSON.stringify({ type: kind, ...(title ? { title } : {}), ...(designSystem === undefined ? {} : { designSystem }), ...(typeof timeZone === "string" && timeZone ? { timeZone } : {}), ...(from ? { from } : {}) })));
     if (r.status !== 201) throw new HostError(r.status, JSON.parse(r.body.toString() || "{}").error || "Couldn't make it just now. Try again.");
     await adoptNew(supabase, user, p, r);
     return JSON.parse(r.body.toString());
@@ -1762,6 +1788,17 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       const row = await serial(`${user.id}/${id}`, () => ensureLoaded(supabase, user, p, id, { full: true, light: false }));
       if (!row) throw new HostError(404, `no artifact ${id}`, { gone: true });
       return later(await runApp(p.app, method, url, headers, body));
+    }
+    // An agent's refresh of a range that fills from an address, or a new one: the same, and the write takes its turn with
+    // what was read (also when it has to go again because somebody saved in between).
+    if (method === "POST" && SHEET_FILL.test(url)) {
+      const row = await serial(`${user.id}/${id}`, () => ensureLoaded(supabase, user, p, id, { full: true, light: false }));
+      if (!row) throw new HostError(404, `no artifact ${id}`, { gone: true });
+      const by = (v) => `${url}${url.includes("?") ? "&" : "?"}ahead=${v}`, r = later(await runApp(p.app, method, by("read"), headers, body));
+      let held;
+      try { held = JSON.parse(r.body.toString()).held; } catch {}
+      if (held === undefined) return r;      // refused, or read a moment ago by the open page: said as it is
+      if (held) url = by(held);
     }
     if (method === "POST" && /\/turn-into(\?|$)/.test(url)) {
       let mid = null;
@@ -2111,7 +2148,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         if (method === "POST") {
           let b = {};
           try { b = JSON.parse(body?.toString() || "{}"); } catch {}
-          return jsonOut(201, await create(supabase, user, { kind: b.type, title: b.title, designSystem: b.designSystem, madeIn: h["x-openrender-made-in"], agent: h["x-openrender-agent"], from: b.from }));
+          return jsonOut(201, await create(supabase, user, { kind: b.type, title: b.title, designSystem: b.designSystem, timeZone: b.timeZone, madeIn: h["x-openrender-made-in"], agent: h["x-openrender-agent"], from: b.from }));
         }
         return jsonOut(405, { error: "use GET or POST" });
       }
