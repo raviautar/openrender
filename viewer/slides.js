@@ -1395,7 +1395,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       const s = slides()[indexOf(from)];
       if (!s) return null;
       const html = await textNow(s.file);
-      return [{ op: "slide.add", id, html, after: s.id, notes: s.notes, ...(s.notesFrom ? { notesFrom: s.notesFrom } : {}), ...(s.layout ? { layout: s.layout } : {}), ...(s.transition ? { transition: s.transition } : {}), ...(s.section ? { section: s.section } : {}) }];
+      return [{ op: "slide.add", id, html, after: s.id, notes: s.notes, ...(s.notesFrom ? { notesFrom: s.notesFrom } : {}), ...(s.layout ? { layout: s.layout } : {}), ...(s.pptxLayout ? { pptxLayout: s.pptxLayout } : {}), ...(s.transition ? { transition: s.transition } : {}), ...(s.section ? { section: s.section } : {}) }];
     }, "Duplicate slide", { refused: "Couldn't duplicate the slide" });
     if (j) go(indexOf(id));
   }
@@ -1452,6 +1452,10 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     if (!entry) { toast(said, what ? { ms: 12000 } : {}); return; }
     if (S.undo.includes(entry)) entry.toast = toast(said, { action: { label: "Undo", onClick: () => step("undo", "redo", "undo", entry) }, ...(what ? { ms: 12000 } : {}) });
   }
+  // The layout of the deck's PowerPoint file a slide goes out on, by its name, so a slide pasted into a deck from the same
+  // file (or another with a layout of that name) goes out on it too.
+  const fileLayoutOf = (x) => { const l = x.pptxLayout && (S.deck?.pptxLayouts || []).find((y) => y?.part === x.pptxLayout); return l ? { pptxName: l.name } : {}; };
+  const pasteFileLayout = (x) => { const l = x.pptxName && (S.deck?.pptxLayouts || []).find((y) => y?.name === x.pptxName); return l ? { pptxLayout: l.part } : {}; };
   function readClip() { try { return JSON.parse(localStorage.getItem(CLIP) || "null"); } catch { return null; } }
   async function copySlide(i) {
     const many = pickedIds();
@@ -1461,7 +1465,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       for (const id of many) {
         const x = slides().find((y) => y.id === id);
         if (!x) continue;
-        try { list.push({ html: await textNow(x.file), notes: x.notes, layout: x.layout || null }); } catch (e) { toast(`Couldn't copy the slides: ${e.message}`, { error: true }); return; }
+        try { list.push({ html: await textNow(x.file), notes: x.notes, layout: x.layout || null, ...fileLayoutOf(x) }); } catch (e) { toast(`Couldn't copy the slides: ${e.message}`, { error: true }); return; }
       }
       try { localStorage.setItem(CLIP, JSON.stringify({ ...list[0], list })); } catch {}
       try { await navigator.clipboard.writeText(list.map((x) => x.html).join("\n")); } catch {}
@@ -1472,7 +1476,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     let html;
     await finishTyping();
     try { html = await textNow(s.file); } catch (e) { toast(`Couldn't copy the slide: ${e.message}`, { error: true }); return; }
-    try { localStorage.setItem(CLIP, JSON.stringify({ html, notes: s.notes, layout: s.layout || null })); } catch {}
+    try { localStorage.setItem(CLIP, JSON.stringify({ html, notes: s.notes, layout: s.layout || null, ...fileLayoutOf(s) })); } catch {}
     try { await navigator.clipboard.writeText(html); } catch {}
     toast(`Slide ${i + 1} copied`);
   }
@@ -1481,7 +1485,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     if (!c?.html) { toast("Copy a slide first"); return; }
     const list = Array.isArray(c.list) && c.list.length ? c.list : [c];
     let after = slides()[i]?.id;
-    const ops = list.map((x) => { const id = randomId(8), op = { op: "slide.add", id, html: x.html, ...(x.layout ? { layout: x.layout } : {}), notes: x.notes || "", ...(after ? { after } : {}) }; after = id; return op; });
+    const ops = list.map((x) => { const id = randomId(8), op = { op: "slide.add", id, html: x.html, ...(x.layout ? { layout: x.layout } : {}), ...pasteFileLayout(x), notes: x.notes || "", ...(after ? { after } : {}) }; after = id; return op; });
     run(ops, list.length > 1 ? `Paste ${list.length} slides` : "Paste slide", { refused: list.length > 1 ? "Couldn't paste the slides" : "Couldn't paste the slide" }).then((j) => { if (j) { picked.clear(); for (const o of ops) picked.add(o.id); go(indexOf(ops.at(-1).id)); paintPicked(); } });
   }
   function copyLink(i, presents = false) {

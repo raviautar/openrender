@@ -21,8 +21,8 @@ import { rescaleSlide } from "./slide-layouts.js";
 import { dict } from "./own.js";
 
 const SINCE = "it was changed since";
-const FIELDS = ["notes", "notesFrom", "skip", "transition", "section", "layout"];
-export const fieldsOf = (s) => ({ notes: s.notes || "", notesFrom: s.notesFrom ?? null, skip: !!s.skip, transition: s.transition ?? null, section: s.section ?? null, layout: s.layout ?? null });
+const FIELDS = ["notes", "notesFrom", "skip", "transition", "section", "layout", "pptxLayout"];
+export const fieldsOf = (s) => ({ notes: s.notes || "", notesFrom: s.notesFrom ?? null, skip: !!s.skip, transition: s.transition ?? null, section: s.section ?? null, layout: s.layout ?? null, pptxLayout: s.pptxLayout ?? null });
 
 export function placeNear(d, s) {
   const i = d.slides.indexOf(s);
@@ -76,6 +76,7 @@ export function applyUndoOp(d, op, { write, gone, text, used, makeId, slideOf, c
       for (const k of FIELDS) {
         if (!(k in (op.was || {})) || JSON.stringify(cur[k]) !== JSON.stringify(op.now?.[k] ?? null)) continue;
         if (k === "section" && op.was[k] != null && !d.sections.some((x) => x.id === op.was[k])) continue;
+        if (k === "pptxLayout" && op.was[k] != null && !(d.pptxLayouts || []).some((l) => l?.part === op.was[k])) continue;
         set[k] = op.was[k];
       }
       if (!Object.keys(set).length) throw new Error(SINCE);
@@ -100,6 +101,7 @@ export function applyUndoOp(d, op, { write, gone, text, used, makeId, slideOf, c
       const file = used(fields.file) ? `slide-${id}-${makeId().slice(0, 4)}.html` : fields.file;
       const s = { id, file, notes: "" };
       if (fields.section != null && !d.sections.some((x) => x.id === fields.section)) delete fields.section;
+      if (fields.pptxLayout != null && !(d.pptxLayouts || []).some((l) => l?.part === fields.pptxLayout)) delete fields.pptxLayout;
       setFields(d, s, Object.fromEntries(FIELDS.filter((k) => k in fields).map((k) => [k, fields[k]])));
       const index = findPlace(d.slides, op.near || {});
       const html = op.size && op.size !== d.size ? rescaleSlide(op.html, op.size, d.size) : op.html;
