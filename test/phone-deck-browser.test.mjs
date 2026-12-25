@@ -35,7 +35,8 @@ async function phone(fn) {
     const until = async (expression, what, n = 300) => { for (let i = 0; i < n; i++) { const v = await run(expression); if (v) return v; await sleep(50); } assert.fail(`still waiting for ${what}`); };
     const box = (sel) => run(`(() => { const e = ${sel.startsWith("[") || sel.includes("(") ? sel : `document.querySelector(${JSON.stringify(sel)})`}; if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, b: r.bottom, r: r.right }; })()`);
     const tap = async (sel) => { const r = await box(sel); assert.ok(r, `nothing to tap: ${sel}`); const x = r.x + r.w / 2, y = r.y + r.h / 2; await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] }); await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await sleep(250); };
-    const swipe = async (from, to) => { const at = (y) => [{ x: 195, y }]; await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(from) }); for (let i = 1; i <= 8; i++) { await send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(from + ((to - from) * i) / 8) }); await sleep(20); } await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); };
+    // The finger rests before it lifts, so the page stops where it is and doesn't glide on to its end.
+    const swipe = async (from, to) => { const at = (y) => [{ x: 195, y }]; await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(from) }); for (let i = 1; i <= 8; i++) { await send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(from + ((to - from) * i) / 8) }); await sleep(20); } await sleep(200); await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); };
     await fn({ s, post, open: (p) => b.load(sessionId, `${s.url}${p}`, { settle: 300 }), run, until, box, tap, swipe });
   } finally {
     b.close();
