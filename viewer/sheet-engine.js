@@ -31,6 +31,7 @@ import { FUNCS, PIVOT_VALUE_KINDS, Ref, isRef, isErr, E, err, toNum, toStr, scal
 import { criterion } from "./sheet-values.js";
 import { forget } from "./sheet-kept.js";
 import { filteredRows, foldedLines, totalsRow } from "./sheet-ops.js";
+import { blockLeft } from "./sheet-totals.js";
 import { formatValue, nowIn, toSerial, dateKind, elapsedFormat, finer, readAs, isPercentFormat, loc } from "./sheet-format.js";
 
 const KEY = (r, c) => r * MAX_COLS + c;
@@ -559,10 +560,12 @@ export function createEngine(model, opts = {}) {
     totalsIn(refs) {
       const one = refs[0], S = one && model.sheets?.[one.sheet];
       if (!S || refs.some((x) => x.sheet !== one.sheet || x.r1 !== one.r1)) return null;
-      // from the sheet's first column: the word for a total often stands left of the fields a pivot reads
-      const c1 = 0, c2 = Math.max(...refs.map((x) => x.c2)), n = Math.max(...refs.map((x) => X.size(x).rows)) - 1;
-      const out = new Set();
-      for (let i = 0; i < n; i++) if (totalsRow(S, one.r1 + 1 + i, c1, c2)) out.add(i);
+      // from the block's first column: the word for a total often stands left of the fields a pivot reads
+      const c1 = blockLeft(S, { r1: one.r1, r2: one.r1 + X.size(one).rows - 1, c1: Math.min(...refs.map((x) => x.c1)) }), c2 = Math.max(...refs.map((x) => x.c2)), n = Math.max(...refs.map((x) => X.size(x).rows)) - 1;
+      const out = new Set(), read = new Set(refs.flatMap((x) => Array.from({ length: x.c2 - x.c1 + 1 }, (_, k) => x.c1 + k)));
+      // a formula beside the fields isn't worked out for this: the pivot doesn't read it
+      const value = (r, c) => { const k = S.cells[addr(r, c)]; return read.has(c) ? valueAt(one.sheet, r, c) : k?.f != null ? undefined : k?.v; };
+      for (let i = 0; i < n; i++) if (totalsRow(S, one.r1 + 1 + i, c1, c2, value)) out.add(i);
       step(n);
       return out;
     },

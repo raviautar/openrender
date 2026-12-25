@@ -118,7 +118,8 @@ import { readColumns } from "./sheet-read.js";
 import { compareValues, addMonths, FUNCS } from "./sheet-funcs.js";
 import { chartParts, partsText, partsProblem, madeByRows, shiftChart, renameInChart, dropFromChart, moveInChart } from "./sheet-chart-range.js";
 import { fitColumns, quietTable } from "./sheet-fit.js";
-import { rangesWithout, shownCells, headed, TOTAL } from "./sheet-op-parts.js";
+import { rangesWithout, shownCells, headed } from "./sheet-op-parts.js";
+import { totalRow } from "./sheet-totals.js";
 import { linesOf } from "./sheet-lines.js";
 import { readPivot, pivotFormula, PIVOT_VALUE_KINDS, PIVOT_GROUPS } from "./sheet-pivot.js";
 import { diffSheet, diffBook, undoSheet, undoBook, sheetSum } from "./sheet-undo.js";
@@ -669,7 +670,7 @@ function underData(S, cells) {
   const has = (r, c) => hasContent(S.cells[addr(r, c)]);
   const rows = new Map();
   // (right over a row of totals is under the data too: a row typed in over the Total line, or put in there by an agent)
-  const totals = new Map(), overTotals = (r) => (totals.has(r) ? totals.get(r) : totals.set(r, totalsRow(S, r, 0, 200)).get(r));
+  const totals = new Map(), overTotals = (r) => (totals.has(r) ? totals.get(r) : totals.set(r, totalRow(S, r, 0, 200, { typing: true })).get(r));
   for (const [r, c] of cells) if (r >= 1 && has(r - 1, c) && (!has(r + 1, c) || overTotals(r + 1))) rows.set(r, null);
   if (!rows.size) return null;
   return filledIn(S, rows);
@@ -799,20 +800,9 @@ function growUnder(model, sid, rows, R, written = new Set(), reach = null, bare 
     });
     return up && !own;
   };
-  // the sum of a column above, from the top of its block
-  const sumAbove = (r, c) => { let t = 0; for (let k = r - 1; k >= 0 && has(k, c); k--) { const v = S.cells[addr(k, c)]?.v; if (typeof v === "number") t += v; } return t; };
   // a row of totals (or an average, a count...) under the data, in the columns a to b: a formula that sums up the rows
   // above, a word for one alone ("Total", "Average:"), or a word for a total with a number that is the column's sum
-  const summary = (r, a, b) => cols(a, b).some((c) => {
-    const x = S.cells[addr(r, c)];
-    if (!hasContent(x)) return false;
-    if (x.f) return totalFormula(x.f, r);
-    if (typeof x.v !== "string") return false;
-    if (SUMMARY.test(x.v)) return true;
-    if (!TOTAL.test(x.v)) return false;
-    const nums = cols(a, b).filter((k) => typeof S.cells[addr(r, k)]?.v === "number");
-    return !nums.length || nums.some((k) => Math.abs(S.cells[addr(r, k)].v - sumAbove(r, k)) <= Math.max(0.01, Math.abs(sumAbove(r, k)) * 0.005));
-  });
+  const summary = (r, a, b) => cols(a, b).some((c) => { const f = S.cells[addr(r, c)]?.f; return !!f && totalFormula(f, r); }) || totalRow(S, r, a, b, { typing: true });
   // data, not a note under it or the names row of a block under it: one cell that is like the ones above it, or more,
   // and not only words where there are numbers above
   const dataRow = (r, a, b, only = null) => {
@@ -922,23 +912,8 @@ function growUnder(model, sid, rows, R, written = new Set(), reach = null, bare 
   }
   return { grew, rows: [...taken].sort((a, b) => a - b), filled };
 }
-// A row of totals at r in the columns c1 to c2, for what makes a table of a block: a word for a total or a summary in it, or
-// a formula that sums up the rows above it and reads nothing of its own row.
-export function totalsRow(S, r, c1, c2) {
-  for (let c = c1; c <= Math.min(c2, c1 + 200); c++) {
-    const x = S.cells[addr(r, c)];
-    if (!hasContent(x)) continue;
-    if (typeof x.v === "string" && !x.f && (SUMMARY.test(x.v) || TOTAL.test(x.v))) return true;
-    if (x.f) {
-      let up = false, own = false;
-      rewriteRefs(x.f, (t) => { const g = t.sheet == null ? refRange(t) : null; if (g) { if (g.r1 <= r && g.r2 >= r) own = true; else if (g.r2 < r && g.r2 > g.r1) up = true; } return undefined; });
-      if (up && !own) return true;
-    }
-  }
-  return false;
-}
-// a row of a summary under the data, by its word alone: "Total", "Grand total:", "Average", "Gemiddelde"
-const SUMMARY = /^\s*(?:(?:grand|sub|eind|end|gesamt|zwischen)[ -]?)?(?:totals?|totaal|totalen|totale|summen?|sum|som|gesamt|insgesamt|average|avg|mean|median|min|max|minimum|maximum|count|gemiddelde?|mediaan|durchschnitt|mittelwert|overall)\s*:?\s*$/iu;
+// A row of totals at r in the columns c1 to c2 (sheet-totals.js). value(r, c): what a cell gives, where it is known.
+export const totalsRow = (S, r, c1, c2, value = null) => totalRow(S, r, c1, c2, { value });
 // After a write of cells under data: the ranges grow, or (grow: false, from a page that makes the growing a step of its
 // own) what could grow is said, for ranges.grow. rows: under(); written: the rows written.
 function growOrSay(model, sid, op, rows, written, R) {
@@ -3359,21 +3334,18 @@ export function sharedView(t) {
 // that add up the ones above stay. view: {tables}, what is seen of
 // the tables it names instead of what everyone sees; by default the page's own (sheet.mine), null for everyone's.
 // The total rows of a table's rows r0..last: one with a formula that adds up two or more of those rows in its own column,
-// or one whose label is a total ("Total", "Grand total", "North total"; not "Total Wine") with a number in it. A filter
+// or one named a total ("Total", "North total") whose number is the sum of the rows above it (sheet-totals.js; "Total" on a
+// fuel receipt is a row like the others). A filter
 // neither offers them as values nor hides them, as a spreadsheet's own total row. show(sid, r, c).
-const TOTAL_LABEL = /^(?:grand |sub)?totals?:?$|\btotals?:?$|^(?:totaal|eindtotaal|subtotaal|gesamt|summe)$/i;
 export function totalRowsIn(sheet, sid, g, r0, last, show) {
   const out = new Set();
   for (let r = r0; r <= last; r++) {
-    let label = null, number = false, adds = false;
+    let adds = false;
     for (let c = g.c1; c <= g.c2; c++) {
       const cell = sheet.cells[addr(r, c)];
       if (cell?.f && !adds) { try { for (const x of refsIn(cell.f)) { const q = x.range; if (x.sheet == null && q && q.c1 <= c && q.c2 >= c && q.r2 > q.r1 && q.r1 >= r0 && q.r2 <= last && (q.r2 < r || q.r1 > r)) adds = true; } } catch {} }
-      const v = show(sid, r, c).value;
-      if (typeof v === "string" && v.trim() && label == null) label = v.trim();
-      else if (typeof v === "number") number = true;
     }
-    if (adds || (number && label != null && TOTAL_LABEL.test(label))) out.add(r);
+    if (adds || totalRow(sheet, r, g.c1, g.c2, { value: (y, c) => show(sid, y, c).value })) out.add(r);
   }
   return out;
 }

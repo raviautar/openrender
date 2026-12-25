@@ -113,6 +113,8 @@ export class Sum {
   get v() { const t = this.s + this.c; return Number.isFinite(t) ? t : this.s; }
 }
 
+export const sumOf = (list) => { const t = new Sum(); for (const v of list) t.add(v); return t.v; };
+
 // Numbers for SUM and the like: in references only numbers count; typed arguments are coerced.
 export function nums(args, X) { const out = []; return eachNum(args, X, (n) => { out.push(n); }) || out; }
 // fn(number) for each of them, in order; gives the first error there is.

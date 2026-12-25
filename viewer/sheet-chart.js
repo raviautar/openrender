@@ -94,7 +94,7 @@ export function chartData(engine, sid, range, hidden = null, sheet = null, sheet
     const c1 = Math.min(...vecs.map((v) => v.k)), c2 = Math.max(...vecs.map((v) => v.k));
     const blank = (r) => vecs.every((v) => { const x = engine.value(sid, r, v.k); return x == null || x === ""; });
     // (a waterfall draws its totals: they stand on zero)
-    const keep = vecs[0].at.map((r, i) => i < i0 || !(blank(r) || (chart.type !== "waterfall" && totalsRow(sheet, r, c1, c2))));
+    const keep = vecs[0].at.map((r, i) => i < i0 || !(blank(r) || (chart.type !== "waterfall" && totalsRow(sheet, r, c1, c2, (y, c) => engine.value(sid, y, c)))));
     if (keep.some((k, i) => k && i >= i0)) for (const v of vecs) v.at = v.at.filter((_, i) => keep[i]);
   }
   const n = Math.max(...vecs.map((v) => v.at.length));

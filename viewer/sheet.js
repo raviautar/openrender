@@ -27,6 +27,7 @@ import { createMenus, SI } from "./sheet-menus.js";
 import { createSide } from "./sheet-side.js";
 import { createNotes } from "./sheet-notes.js";
 import { createChecks } from "./sheet-checks.js";
+import { totalRow } from "./sheet-totals.js";
 import { createSaid } from "./sheet-saidbox.js";
 import { createPivotPanel } from "./sheet-pivot-panel.js";
 import { createWhose } from "./sheet-whose.js";
@@ -1466,12 +1467,12 @@ export async function startSheet(A, ctx) {
   // What was typed or pasted may make a table: a block with a text first row, or a row typed under a table.
   function afterTyped(sid, r, c, g = null) {
     if (sid !== G.sid) return;
-    const S = G.sheet();
+    const S = G.sheet(), asTyped = { value: (y, x) => G.engine.value(G.sid, y, x), typing: true };
     widen(S, r, c);
     showLines(S, r, c);
     const t = tableAt(S, r, c);
     if (t && !g) return;
-    const under = !g && (S.tables || []).find((x) => { const tg = parseRange(x.range); return tg && tg.r2 === r - 1 && c >= tg.c1 && c <= tg.c2 && !totalsRow(S, r, tg.c1, tg.c2); });
+    const under = !g && (S.tables || []).find((x) => { const tg = parseRange(x.range); return tg && tg.r2 === r - 1 && c >= tg.c1 && c <= tg.c2 && !totalRow(S, r, tg.c1, tg.c2, asTyped); });
     if (under) { const tg = parseRange(under.range); applyMore([{ op: "table.update", table: under.id, grow: true, range: rangeText({ ...tg, r2: r }) }]); return; }
     // A header typed just right of a table's header row: a new column of that table, as in Excel.
     const beside = !g && (S.tables || []).find((x) => { const tg = parseRange(x.range); return tg && x.header !== false && tg.r1 === r && tg.c2 === c - 1; });
@@ -1480,7 +1481,7 @@ export async function startSheet(A, ctx) {
     if ((S.tables || []).some((x) => { const tg = parseRange(x.range); return tg && tg.r2 >= region.r1 && tg.r1 <= region.r2 && tg.c2 >= region.c1 && tg.c1 <= region.c2; })) return;
     const block = headedBlock(S, region, (rr, cc) => G.engine.value(G.sid, rr, cc));
     // a row of totals under the rows stays out of the table: a sort or a filter would take it in among them
-    while (block && block.r2 > block.r1 + 1 && totalsRow(S, block.r2, block.c1, block.c2)) block.r2--;
+    while (block && block.r2 > block.r1 + 1 && totalRow(S, block.r2, block.c1, block.c2, asTyped)) block.r2--;
     if (looksLikeTable(S, block)) applyMore([{ op: "table.add", range: rangeText(block), auto: true }]);
   }
   X.afterTyped = afterTyped;

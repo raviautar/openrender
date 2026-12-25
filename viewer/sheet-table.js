@@ -204,7 +204,7 @@ export function dataRows(engine, sid, sheet, g, from = g.r1) {
   for (let r = from; r <= g.r2; r++) {
     let any = false;
     for (let c = g.c1; c <= g.c2 && !any; c++) { const v = engine.value(sid, r, c); any = v != null && v !== ""; }
-    if (any && !totalsRow(sheet, r, g.c1, g.c2)) out.push(r);
+    if (any && !totalsRow(sheet, r, g.c1, g.c2, (y, c) => engine.value(sid, y, c))) out.push(r);
   }
   return out;
 }

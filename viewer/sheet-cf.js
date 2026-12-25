@@ -16,6 +16,7 @@
 // so one saved here is still a scale to an older page.
 import { parseRange } from "./sheet-formula.js";
 import { ruleLook, ruleHolds, totalsRow } from "./sheet-ops.js";
+import { blockLeft } from "./sheet-totals.js";
 
 const RED = "#e5484d", AMBER = "#f2b01e", GREEN = "#2f9e5b", GRAY = "#8a94a6", BLACK = "#3b4252", PINK = "#f3a6a8", BLUE = "#4472c4";
 const many = (shape, colors) => colors.map((color) => ({ shape, color }));
@@ -58,7 +59,7 @@ export function prepareRules(S, { value, bounds }) {
       // a row that adds up the others (Q1 subtotal, TOTAL: its word may stand left of the coloured column) neither sets
       // the scale nor gets a colour, or the total alone would be dark and every row of data the same pale
       item.sums = new Set();
-      if (g.r2 - g.r1 >= 2) for (let r = g.r1; r <= r2; r++) if (totalsRow(S, r, 0, g.c2)) item.sums.add(r);
+      if (g.r2 - g.r1 >= 2) for (let r = g.r1, left = blockLeft(S, g); r <= r2; r++) if (totalsRow(S, r, left, g.c2, value)) item.sums.add(r);
       for (let r = g.r1; r <= r2; r++) if (!item.sums.has(r)) for (let c = g.c1; c <= c2; c++) { const v = value(r, c); if (typeof v === "number") nums.push(v); }
       let points = Array.isArray(rule.points) ? rule.points : [rule.min ?? "min", rule.max ?? "max"];
       const inOrder = points.some((p) => typeof p === "string" && p !== "min" && p !== "max" && !p.endsWith("%"));
