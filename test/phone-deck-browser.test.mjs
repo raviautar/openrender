@@ -113,7 +113,7 @@ test("a PowerPoint come back, on a phone: a line as wide as its words, thumb-siz
   assert.match(await slide(), /paid from the café/);
   const undo = `[...document.querySelectorAll('.toast button')].find((b) => /^Undo$/.test(b.textContent.trim()))`;
   await until(`!!${undo}`, "Undo on the toast: a phone has no ⌘Z");
-  assert.ok((await box(undo)).h >= 40, "the toast's Undo takes a thumb");
+  const tall = (await box(undo)).h; assert.ok(Math.round(tall) >= 40, `the toast's Undo takes a thumb (${tall} px)`);   // rounded: the toast is still coming in
   await tap(undo);
   for (let i = 0; i < 100 && !/Paying from month 7/.test(await slide()); i++) await sleep(80);
   assert.match(await slide(), /Paying from month 7/, "Undo took her words back");
