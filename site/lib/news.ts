@@ -6,7 +6,7 @@ export const news: News[] = [
   {
     date: "25 December 2026",
     items: [
-      "Renders open faster. On a slow phone you see the title after 0.7 seconds, and a doc's first lines, a sheet's first rows or a deck's cover with it. It was a white page for 3.6 to 5 seconds. (Measured on a copy of this site.)",
+      "Renders open faster. On a slow phone you see the title after 0.7 seconds, with a doc's first lines or a sheet's first rows under it. It was a white page for 3.6 to 5 seconds. (Measured on a copy of this site.)",
       "Big sheets stay quick. In a sheet of 40,000 rows, a cell you type is saved in 1 to 1.4 seconds; it took 5 to 14 (on the same copy). Sorting and filling no longer stop the page. A CSV can have 500,000 cells, an Excel file 200,000.",
       "Send a sheet as Excel or a deck as PowerPoint, let a colleague change it, and drop their file on Your renders. Their changes show up on your own render, and you take them or leave them. A change that could belong in two places is listed apart, for you to decide. It works for files you download from today on. A doc sent as Word comes back the same way, as suggestions and comments.",
       "One design system for designs, whiteboards, docs, decks, sheets and dashboards. Change a colour in the system, and it changes wherever it's used.",

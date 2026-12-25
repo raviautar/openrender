@@ -135,7 +135,7 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 ### The hosted site
 
 - Sign in with Google or a link by email, and open your designs, whiteboards, docs, slides, sheets, dashboards and design systems on any device. They are private to your account. Code renders, animations, folders and the archive are in the local app only.
-- A render shows its title at once, with a doc's first lines and, on a phone, a sheet's first rows or a deck's cover. Opening one takes far fewer requests, and a cell typed in a sheet of 40,000 rows is saved in about a second.
+- A render shows its title at once, with a doc's first lines and, on a phone, a sheet's first rows. A deck's cover follows before the deck itself is there. Opening one takes far fewer requests, and a cell typed in a sheet of 40,000 rows is saved in about a second.
 - Connect an agent with a token of its own and one command. It signs with the token's name, so two of them can be told apart. Its changes show on the open page within a second or two.
 - A long CSV or text file (up to 40 MB) comes in, and a phone photo over 4 MB goes in as a JPEG that fits.
 - On Your renders several can also be opened together or pinned, there is a filter for who made them, and you can download a doc, a deck, a sheet, a design or a design system from its card. Deleted renders stay in the Trash for 30 days.
