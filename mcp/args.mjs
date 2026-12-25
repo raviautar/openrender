@@ -120,6 +120,9 @@ export function readArgs(def, given, ToolError) {
   for (const [k, v] of Object.entries(given)) {
     if (Object.hasOwn(props, k)) args[k] = v; else strange.push(k);
   }
+  // A write's answer names its version beside the base, and a small model sent that one back: a base is hex (lib/base.mjs),
+  // so it says nothing, and what this connection last read counts.
+  if (typeof args.base === "string" && /^v/.test(args.base)) delete args.base;
   if (def.name === "add_slide" && args.html == null && (args.text == null || isObj(args.text))) {
     const words = strange.filter((k) => SLIDE_WORDS.test(k));
     if (words.length) { args.text = { ...Object.fromEntries(words.map((k) => [k, given[k]])), ...args.text }; for (const k of words) strange.splice(strange.indexOf(k), 1); }

@@ -2,6 +2,7 @@
 // viewer/turn-into.js.
 
 import { say } from "./say.mjs";
+import { giveLink } from "./kinds.mjs";
 import { TARGETS, cantTurn, orList, kindWord } from "../viewer/turn-into.js";
 
 const enc = encodeURIComponent;
@@ -34,7 +35,7 @@ export function makeTurnTools({ client, artifactLink, agent, ToolError, made = a
       await made(r.id, r.type).catch(() => {});
       return say({
         id: r.id, type: r.type, title: r.title, url: artifactLink(r.id), ...(r.left?.length ? { left: r.left } : {}),
-        tell: `Give the user this link${r.left?.length ? `, and say what was left out (left: ${r.type === "slides" ? "also on a skipped slide at the end" : "the new one doesn't say it"})` : ""}. The original is unchanged. Look at the new one before you call it done.`,
+        tell: `${giveLink(artifactLink(r.id))}${r.left?.length ? `, and say what was left out (left: ${r.type === "slides" ? "also on a skipped slide at the end" : "the new one doesn't say it"})` : ""}. The original is unchanged. Look at the new one before you call it done.`,
       });
     },
   } };
