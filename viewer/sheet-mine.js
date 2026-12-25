@@ -75,18 +75,19 @@ export function createMine(X, { button, redraw }) {
   function shown({ sort = true } = {}) { redraw({ sort }); save(); draw(); }
   function setOwn(t, x) { const S = sheet(); S.mine = { ...S.mine, tables: { ...S.mine?.tables, [t.id]: x } }; }
   function dropOwn(t) { const S = sheet(); if (!own(t)) return; const { [t.id]: _, ...tables } = S.mine.tables; S.mine = { ...S.mine, tables }; if (!Object.keys(tables).length) delete S.mine.view; }
-  // what: {col: "B", filter: f | null}, {query}, {clear: true} or {sort: [{col, desc}]}; w: "me" or "all"
+  // what: {col: "B", filter: f | null} (filters: [["B", f], ...] for more), {query}, {clear: true} or {sort: [{col, desc}]}; w: "me" or "all"
   // t may be the table as it was when a menu opened
   function set(t, what, w = who(t)) {
     t = now(t);
     if (!t) return false;
     if (G.readOnly) w = "me";
+    const cols = what.filters || (what.col ? [[what.col, what.filter]] : []);
     if (w === "me") {
       if (what.sort?.length) { const no = sortBlocked(sheet(), t); if (no) { toast(`Can't sort this just for you: ${no}`, { error: true }); return false; } }
       const x = clone(seen(t));
       if (what.clear) { delete x.filters; delete x.query; }
       if ("query" in what) { if (what.query) x.query = what.query; else delete x.query; }
-      if (what.col) { x.filters = { ...x.filters }; if (what.filter) x.filters[what.col] = what.filter; else delete x.filters[what.col]; if (!Object.keys(x.filters).length) delete x.filters; }
+      for (const [col, f] of cols) { x.filters = { ...x.filters }; if (f) x.filters[col] = f; else delete x.filters[col]; if (!Object.keys(x.filters).length) delete x.filters; }
       if (what.sort) { if (what.sort.length) x.sort = what.sort.map((s) => ({ col: s.col, ...(s.desc ? { desc: true } : {}) })); else delete x.sort; }
       setOwn(t, x);
       shown({ sort: !!what.sort });
@@ -96,7 +97,7 @@ export function createMine(X, { button, redraw }) {
     const ops = [];
     if (what.clear) ops.push({ op: "filter.clear", table: t.id });
     if ("query" in what) ops.push({ op: "filter.set", table: t.id, query: what.query || null });
-    if (what.col) { const { op, ...f } = what.filter || {}; ops.push(what.filter ? { op: "filter.set", table: t.id, col: what.col, ...f, ...(op ? { test: op } : {}) } : { op: "filter.clear", table: t.id, col: what.col }); }
+    for (const [col, one] of cols) { const { op, ...f } = one || {}; ops.push(one ? { op: "filter.set", table: t.id, col, ...f, ...(op ? { test: op } : {}) } : { op: "filter.clear", table: t.id, col }); }
     if (what.sort?.length) ops.push({ op: "sort", table: t.id, by: what.sort });
     const out = ops.length ? X.apply(ops) : true;
     shown();

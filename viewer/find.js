@@ -186,7 +186,7 @@ export function initFind(source) {
     const c = F.el?.querySelector(".count");
     if (!c) return;
     const hit = F.hits[F.i];
-    c.textContent = text ?? (F.q.trim() ? (F.hits.length ? `${F.i + 1} of ${F.hits.length}${hit?.pageName ? ` · ${hit.pageName}` : ""}` : "No matches") : "");
+    c.textContent = text ?? (F.q.trim() ? (F.hits.length ? `${(F.i + 1).toLocaleString("en-US")} of ${(F.hits.total || F.hits.length).toLocaleString("en-US")}${hit?.pageName ? ` · ${hit.pageName}` : ""}` : "No matches") : "");
     c.title = hit ? `${hit.pageName ? `${hit.pageName}: ` : ""}${hit.label || ""}` : "";
   }
 
