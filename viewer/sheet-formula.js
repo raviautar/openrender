@@ -215,6 +215,43 @@ export function refRange(tok) {
   return { r1: Math.min(a.r, b.r), c1: 0, r2: Math.max(a.r, b.r), c2: MAX_COLS - 1 };
 }
 
+// A formula as a person or an agent wrote it, in the form it is kept in: commas between arguments, points in numbers.
+// dec: the decimal mark of the sheet's language. With a ; between arguments, as where numbers have a decimal comma, a
+// comma between digits is that comma and {1\2;3\4} has \ between columns; without one it is only outside every function
+// (=A1*1,5), as ROUND(1,5) may be either. The marks an Excel file puts before a newer function (_xlfn.XLOOKUP) go. A
+// formula in that form already stays as it is.
+export function ownForm(text, dec = ".") {
+  const s = String(text);
+  if (!s.startsWith("=") || !(s.includes(";") || (dec === "," && s.includes(",")) || /_xl/i.test(s))) return s;
+  // what is in quotes stays; each other piece with the brackets it stands in: "f" a function's, "(" a plain one, "{" an array
+  const parts = [];
+  let i = 0, stack = "", semi = false, last = "";
+  while (i < s.length) {
+    const ch = s[i];
+    if (ch === '"' || ch === "'") { let j = i + 1; while (j < s.length && s[j] !== ch) j++; parts.push({ s: s.slice(i, j + 1) }); i = j + 1; last = ch; continue; }
+    if (ch === "(") stack += /[\p{L}\p{N}_.)]/u.test(last) ? "f" : "(";
+    else if (ch === "{") stack += "{";
+    const word = /^[\p{L}\p{N}_.$]+/u.exec(s.slice(i, i + 300))?.[0] ?? ch;
+    parts.push({ s: word, in: stack, plain: true });
+    if (ch === ";" && !stack.includes("{")) semi = true;
+    if (ch === ")" || ch === "}") stack = stack.slice(0, -1);
+    i += word.length;
+    if (word.trim()) last = word.at(-1);
+  }
+  const digits = (p) => !!p?.plain && /^\d+$/.test(p.s), slashes = semi && parts.some((p) => p.plain && p.s === "\\" && p.in.includes("{"));
+  return parts.map((p, k) => {
+    if (!p.plain) return p.s;
+    const array = p.in.includes("{");
+    if (p.s === ";") return array ? p.s : ",";
+    if (p.s === "\\" && array && semi) return ",";
+    if (p.s === "," && /^\d+(?:[eE]\d*)?$/.test(parts[k + 1]?.plain ? parts[k + 1].s : "")) {
+      const before = parts[k - 1], at = array ? semi && (slashes || dec === ",") : semi || (dec === "," && !p.in.includes("f"));
+      if (at && (digits(before) || (semi && !array && before?.plain && /[-+*/^&=<>;(]/.test(before.s)))) return ".";
+    }
+    return p.s.replace(/^(?:_xlfn\.|_xlws\.|_xludf\.|_xlpm\.|_xleta\.)+(?=.)/i, "");
+  }).join("");
+}
+
 // "A2:A" or "C2:2" as text -> its range, or null.
 export function parseOpen(s) { const [t, more] = tokenize(`=${String(s).trim()}`); return t?.kind === "open" && !more ? refRange(t) : null; }
 

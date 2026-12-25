@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
 import { createEngine } from "../viewer/sheet-engine.js";
-import { moveFormula, shiftFormula, shiftFormulaRun, parseAddr } from "../viewer/sheet-formula.js";
+import { moveFormula, shiftFormula, shiftFormulaRun, parseAddr, ownForm } from "../viewer/sheet-formula.js";
 import { fileFormula } from "../lib/xlsx-formulas.mjs";
 import { readXlsx } from "../lib/xlsx.mjs";
 import { zip } from "../lib/zip.mjs";
@@ -188,4 +188,28 @@ test("a download from Google Sheets: its own formulas come in when they give the
   assert.match(left, /The 2 formulas on “Sheet1” \(D1:E1\): only the last value came in: they use IMPORTRANGE and ISBETWEENZ, which aren't functions here/);
   assert.match(left, /The 2 formulas from Google Sheets on “Sheet1” \(F1, M1\): only the last value came in: here they give another one/);
   assert.doesNotMatch(JSON.stringify(c), /DUMMY|COMPUTED/);
+});
+
+// ---------- formulas as people type them elsewhere: ; between arguments, a decimal comma, Excel's marks on newer functions
+
+test("; between arguments and a decimal comma are kept as , and .", () => {
+  const nl = (f) => ownForm(f, ","), en = (f) => ownForm(f, ".");
+  for (const [f, want] of [
+    ["=ALS(A1>1,5;2,25;\"a;b,1,5\")", "=ALS(A1>1.5,2.25,\"a;b,1,5\")"], ["=A1*1,5", "=A1*1.5"], ["=(A1+1,5)*2,25%", "=(A1+1.5)*2.25%"], ["=1,5+SUM(A1:A3)*0,21", "=1.5+SUM(A1:A3)*0.21"], ["=ROUND(A1*1,21;2)", "=ROUND(A1*1.21,2)"],
+    ["=SUM('Q1; 2,5'!A1;B2)", "=SUM('Q1; 2,5'!A1,B2)"], ["=VLOOKUP(A1;{1\\2,5;3\\4};2;0)", "=VLOOKUP(A1,{1,2.5;3,4},2,0)"], ["=IF(A1;,5;2)", "=IF(A1,.5,2)"], ["=SUM(A1;;3)", "=SUM(A1,,3)"], ["=ROUND(1234,567;2)", "=ROUND(1234.567,2)"],
+    // ours already, or one that may be either: as it is
+    ["=ROUND(1,5)", "=ROUND(1,5)"], ["=SUM(A1,1.5)", "=SUM(A1,1.5)"], ["={1,2;3,4}", "={1,2;3,4}"], ["=SUM({1,2;3,4})", "=SUM({1,2;3,4})"], ["=SUM((A1,B2))", "=SUM((A1,B2))"], ["=A1&\"1,5\"", "=A1&\"1,5\""], ["=IF(A1,(1,5),2)", "=IF(A1,(1,5),2)"],
+  ]) { assert.equal(nl(f), want, f); assert.equal(nl(want), want, `${want} again`); }
+  // a book in English: a ; says as much there, a comma alone doesn't
+  for (const [f, want] of [["=IF(A1>1,5;2;3)", "=IF(A1>1.5,2,3)"], ["=SUM(A1;B1)", "=SUM(A1,B1)"], ["=A1*1,5", "=A1*1,5"], ["=VLOOKUP(A1;{1,2;3,4};2;0)", "=VLOOKUP(A1,{1,2;3,4},2,0)"], ["={1;2}", "={1;2}"]]) assert.equal(en(f), want, f);
+  for (const [f, want] of [["=_xlfn.XLOOKUP(\"_xlfn.\",A:A,B:B)", "=XLOOKUP(\"_xlfn.\",A:A,B:B)"], ["=_xlfn._xlws.SORT(A1:A3)", "=SORT(A1:A3)"], ["=_xlfn.LET(_xlpm.x,1,_xlpm.x)", "=LET(x,1,x)"]]) assert.equal(en(f), want, f);
+});
+
+test("typed or written by an agent in a Dutch sheet: the right figure, kept in the form older versions read", () => {
+  const m = book([[10, 2]], [{ op: "book.update", locale: "nl-NL" }]);
+  applySheetOps(m, [{ op: "cells.set", at: "A2", values: [["=A1*1,5", "=SUM(A1;B1)", { f: "=IF(A1>9,5;1,25;0)" }, "=ROUND(A1/3;2)", "=_xlfn.XLOOKUP(10;A1:A1;B1:B1)"]] }]);
+  assert.deepEqual(["A2", "B2", "C2", "D2", "E2"].map((a) => m.sheets.s1.cells[a].f), ["=A1*1.5", "=SUM(A1,B1)", "=IF(A1>9.5,1.25,0)", "=ROUND(A1/3,2)", "=XLOOKUP(10,A1:A1,B1:B1)"]);
+  assert.deepEqual(["A2", "B2", "C2", "D2", "E2"].map((a) => shown(m, a)), [15, 12, 1.25, 3.33, 2]);
+  applySheetOps(m, [{ op: "name.set", name: "Btw", ref: "=ROUND(A1*0,21;2)" }, { op: "cf.add", range: "A1:B2", rule: { kind: "formula", value: "=AND(A1>1,5;A1<11)", fill: "#ffcccc" } }]);
+  assert.equal(m.book.names.Btw, "=ROUND(Sheet1!A1*0.21,2)"); assert.equal(m.sheets.s1.cf[0].rule.value, "=AND(A1>1.5,A1<11)");
 });

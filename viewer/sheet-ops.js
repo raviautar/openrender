@@ -109,8 +109,8 @@
 // changed and nothing else (sheet-undo.js); opts.undo === false leaves it out. opts.engine (sheet-engine.js, on the same
 // model) gives the values a sort or a pivot's headers go by; without it they are the cells' own.
 
-import { parseAddr, parseRange, inRange, shiftIndex, moveSpan, addr, colName, colIndex, rangeText, parse, moveFormula, shiftFormula, shiftFormulaRun, runIndex, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
-import { parseInput, isDateFormat, dateKind, finer, editText } from "./sheet-format.js";
+import { ownForm, parseAddr, parseRange, inRange, shiftIndex, moveSpan, addr, colName, colIndex, rangeText, parse, moveFormula, shiftFormula, shiftFormulaRun, runIndex, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
+import { parseInput, isDateFormat, dateKind, finer, editText, loc } from "./sheet-format.js";
 import { readColumns } from "./sheet-read.js";
 import { compareValues, FUNCS } from "./sheet-funcs.js";
 import { chartParts, partsText, partsProblem, madeByRows, shiftChart, renameInChart, dropFromChart, moveInChart } from "./sheet-chart-range.js";
@@ -516,14 +516,14 @@ function cellFromValue(old, val, { raw, locale }) {
       if (!["v", "f", "fmt", "s", "type", "options", "protected"].includes(k)) fail(`a cell has v, f, fmt, s, type, options or protected, not ${k}`);
       if (v === null) delete c[k]; else c[k] = clone(v);
     }
-    if (c.f != null) { if (typeof c.f !== "string" || !c.f.startsWith("=")) fail("f is a formula that starts with ="); delete c.v; }
+    if (c.f != null) { if (typeof c.f !== "string" || !c.f.startsWith("=")) fail("f is a formula that starts with ="); c.f = ownForm(c.f, loc(locale).dec); delete c.v; }
     if ("v" in val && val.v !== null) delete c.f;
     return c;
   }
   if (typeof val === "number") { if (!Number.isFinite(val)) fail("a number must be finite"); delete c.f; c.v = val; return c; }
   if (typeof val === "boolean") { delete c.f; c.v = val; return c; }
   if (typeof val !== "string") fail("a value is a number, text, true/false, null or a cell object");
-  if (val.startsWith("=") && val.length > 1) { delete c.v; c.f = val; return c; }
+  if (val.startsWith("=") && val.length > 1) { delete c.v; c.f = ownForm(val, loc(locale).dec); return c; }
   delete c.f;
   if (raw || c.fmt === "@") { c.v = val; return c; }
   if (c.type === "checkbox") { c.v = /^(true|1|yes|x|✓)$/i.test(val.trim()); return c; }
@@ -2365,7 +2365,7 @@ const OPS = {
   "name.set"(model, op, R) {
     const n = String(op.name || "");
     if (!isName(n) || parseAddr(n) || /^(TRUE|FALSE)$/i.test(n)) fail("a name starts with a letter, has letters, digits, _ and ., and is not a cell like B4");
-    const ref = String(op.ref || "").trim();
+    const ref = ownForm(String(op.ref || "").trim(), loc(model.book.locale).dec);
     const put = (text) => { R.book(); for (const k of Object.keys(model.book.names)) if (k.toLowerCase() === n.toLowerCase()) delete model.book.names[k]; model.book.names[n] = text; };
     if (ref.startsWith("=")) {
       if (Object.hasOwn(FUNCS, n.toUpperCase())) fail(`${n} is a function already`);
@@ -2403,8 +2403,9 @@ const OPS = {
     fitRule(clean, fail);
     // a formula, written for the range's first cell: each cell compares with what it gives for that cell ("=B3")
     if (rule.kind !== "contains" && rule.kind !== "scale") for (const k of BOUNDS) if (isFormula(rule[k])) {
-      try { parse(rule[k]); } catch (e) { fail(`the rule's ${k} ${rule[k]} can't be read: ${e.message}`); }
-      clean[k] = rule[k]; clean.at = addr(g.r1, g.c1);
+      clean[k] = ownForm(rule[k], loc(model.book.locale).dec);
+      try { parse(clean[k]); } catch (e) { fail(`the rule's ${k} ${rule[k]} can't be read: ${e.message}`); }
+      clean.at = addr(g.r1, g.c1);
     }
     // a number as typed: "10%", "$500", a date
     if (["gt", "lt", "between"].includes(rule.kind)) for (const k of rule.kind === "between" ? ["value", "value2"] : ["value"]) {
