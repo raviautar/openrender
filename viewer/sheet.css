@@ -130,6 +130,7 @@ body.sx-panel-open .sx-tabs, body.chat-open .sx-tabs { right: 360px; }
   padding: 4px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-pill); white-space: nowrap;
 }
 .sx-dock[hidden] { display: none; }
+body.is-sheet .toasts { bottom: calc(var(--sx-tabs-h) + 62px); }      /* above it: a message lay on its buttons */
 /* a narrow window: borders, table, chart and the kind's buttons are in ···, Ask agent is its icon */
 .sx-dock.narrow { max-width: calc(100vw - 16px); }
 .sx-dock.narrow .sx-ask { font-size: 0; gap: 0; padding: 0 7px; }

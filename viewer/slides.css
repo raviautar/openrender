@@ -22,6 +22,9 @@ body.slides-mode #stage[data-tool="text"] { cursor: text; }
 body.slides-mode .toolbar {
   left: calc(var(--strip-w) + (100vw - var(--strip-w) - var(--right-w)) / 2); bottom: calc(var(--notes-h) + 12px);
 }
+/* a message: above the tool bar, not on the notes */
+body.slides-mode .toasts { left: calc(var(--strip-w) + (100vw - var(--strip-w) - var(--right-w)) / 2); bottom: calc(var(--notes-h) + 64px); }
+body.slides-mode.slides-grid .toasts { bottom: 24px; }
 body.slides-mode.slides-grid .toolbar, body.slides-mode.slides-grid #stage, body.slides-mode.slides-grid #pins { display: none; }
 body.slides-mode .stage-empty { left: var(--strip-w); right: var(--right-w); }
 #view-btn, #add-slide-btn { gap: 4px; padding: 0 8px; font-size: 13.5px; color: var(--ink); }
