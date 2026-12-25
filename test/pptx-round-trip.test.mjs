@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chartPart } from "../lib/pptx-chart-out.mjs";
 import { sectionsOut } from "../lib/slides-export.mjs";
+import { PALETTE } from "../viewer/chart-draw.js";
 
 test("sections made on import from section slides don't go back to PowerPoint, until someone makes or renames one", () => {
   const made = [{ id: "sec-1", name: "Where we stand" }, { id: "sec-2", name: "The new depot" }];
@@ -47,4 +48,14 @@ test("a slide's title for PowerPoint is its top heading, else its top words in a
   assert.equal(placesOf([t("Eyebrow", { y: 40, style: "t-eyebrow" }), display]).title, display, "no heading: the title style");
   assert.deepEqual(placesOf([t("just words", { y: 40 })]), { title: null, body: null });
   assert.equal(placesOf([t("in the master", { y: 10, head: 1, master: "master-1" })]).title, null, "the master's words aren't a slide's title");
+});
+
+test("bars side by side keep the colour each series has on the slide, with fewer colours than series or none of their own", () => {
+  const names = ["Plan", "Real", "Last year", "Best", "Worst"];
+  for (const colours of [undefined, ["#111111", "#222222"], ["#111111", "#222222", "#333333", "#444444", "#555555", "#666666"]]) {
+    const { xml } = chartPart({ type: "column", labels: ["North", "South"], series: names.map((name, i) => ({ name, values: [i + 1, i + 2] })), ...(colours ? { colours } : {}) });
+    const got = Object.fromEntries([...xml.matchAll(/<c:ser>([\s\S]*?)<\/c:ser>/g)].map((m) => [/<c:tx>[\s\S]*?<c:v>([^<]*)/.exec(m[1])[1], `#${/<a:srgbClr val="(\w+)"/.exec(m[1])[1]}`.toLowerCase()]));
+    const all = colours || PALETTE;
+    assert.deepEqual(got, Object.fromEntries(names.map((n, i) => [n, all[i % all.length].toLowerCase()])));
+  }
 });
