@@ -32,6 +32,8 @@ async function older(name) {
   }
   return { s, on };
 }
+// The one line more there is now: where a layer of new boards stands (lib/ds.mjs useCss). No older one has that layer.
+const unlayered = (css) => String(css).replace("@layer draft, components;\n", "");
 const said = (s, v) => JSON.parse(JSON.stringify(v).replaceAll(s, "SYSTEM"));
 const system = (id) => api(`/api/artifacts/${id}/system`);
 const uses = async (id) => !!(await api(`/api/artifacts/${id}`)).uses.before;
@@ -44,7 +46,7 @@ for (const name of Object.keys(WAS)) test(`${name}: what was on it before looks 
     assert.equal(sy.fontFaces, was[type].fontFaces, type);
   }
   const { href } = await system(on.design);
-  assert.equal(said(s, await api(href)), was.css, "what its slides and artboards load");
+  assert.equal(said(s, unlayered(await api(href))), was.css, "what its slides and artboards load");
   assert.deepEqual(said(s, await api(`/api/artifacts/${s}/ds/look?before=1`)), was.look, "a dashboard's look");
   const shim = await api(`/a/${on.design}/files/support.js`).catch(() => "");
   assert.match(shim, /tokens\.css\?before=1/);
@@ -59,7 +61,7 @@ for (const name of Object.keys(WAS)) test(`${name}: what was on it before looks 
 test("a word in its README changes no look; a colour does, everywhere at once; undone, the old look is back", async () => {
   const { s, on } = await older("Quayside"), css = async () => said(s, await api((await system(on.slides)).href));
   await write(s, { "README.md": "Other words." });
-  assert.equal(await css(), WAS.Quayside.css);
+  assert.equal(unlayered(await css()), WAS.Quayside.css);
   const tokens = structuredClone(WAS.Quayside.files["tokens.json"]), was = JSON.stringify(tokens, null, 4);
   tokens.color.tokens.find((c) => c.name === "tide").value.light = "#0a5a9c";
   await write(s, { "tokens.json": JSON.stringify(tokens) });
@@ -67,7 +69,7 @@ test("a word in its README changes no look; a colour does, everywhere at once; u
   assert.equal((await system(on.doc)).vars.line, "#d8cfbd", "a doc has its lines too now");
   for (const id of Object.values(on)) assert.equal(await uses(id), false);
   await write(s, { "tokens.json": was });       // the same, written another way
-  assert.equal(await css(), WAS.Quayside.css);
+  assert.equal(unlayered(await css()), WAS.Quayside.css);
   assert.equal(await uses(on.dashboard), true);
 });
 
@@ -130,13 +132,13 @@ test("on the hosted site the same, on any of its servers: kept, new when the sys
   const two = w.newHost(), three = w.newHost();
   const css = async (host) => { const sy = good(await a.call("GET", `/api/artifacts/${deck}/system`, null, host)), r = await a.call("GET", sy.href, null, host); return String(Buffer.isBuffer(r.body) ? r.body : r.body).replaceAll(s, "SYSTEM"); };
   const before = async (id, host) => !!good(await a.call("GET", `/api/artifacts/${id}`, null, host)).uses?.before;
-  assert.equal(await css(two), was.css);
+  assert.equal(unlayered(await css(two)), was.css);
   assert.deepEqual([await before(deck, two), await before(dash, two)], [true, true]);
   await put({ "tokens.json": tokens.replaceAll("#0f7173", "#0a5a9c") }, three);
   assert.match(await css(two), /googleapis[\s\S]*#0a5a9c/);
   assert.deepEqual([await before(deck, two), await before(dash, two)], [false, false]);
   await put({ "tokens.json": tokens }, two);
-  assert.equal(await css(three), was.css);
+  assert.equal(unlayered(await css(three)), was.css);
   good(await a.call("PATCH", `/api/artifacts/${deck}`, { systemLook: "now" }, three));
   assert.equal(await before(deck, two), false);
   assert.equal(JSON.parse(w.row(deck).content.files["artifact.json"]).systemLook, 2);

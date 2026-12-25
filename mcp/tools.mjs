@@ -944,9 +944,9 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   Object.assign(handlers, sheets.handlers);
   Object.assign(handlers, makeDashTools({ when, platform, client, artifactLink, agent, ToolError, seen }).handlers);
   Object.assign(handlers, makeHomeTools({ when, client, link, agent, ToolError }).handlers);
-  Object.assign(handlers, makeFileTools({ client, link, agent, platform, ToolError, sheetMade: sheets.first }).handlers);
+  Object.assign(handlers, makeFileTools({ client, link, agent, platform, ToolError, sheetMade: sheets.first, seen }).handlers);
   Object.assign(handlers, makeCommentTools({ client, artifactLink, agent, ToolError }).handlers);
-  Object.assign(handlers, makeDsTools({ client, artifactLink, agent, ToolError, platform, seen }).handlers);
+  Object.assign(handlers, makeDsTools({ client, artifactLink, agent, ToolError, platform, seen, olderCharts: slides.deck.olderCharts }).handlers);
   Object.assign(handlers, makeRuntimeTools({ when, client, artifactLink, agent, platform, ToolError }).handlers);
   Object.assign(handlers, makeCodeTools({ when, client, artifactLink, agent, ToolError }).handlers);
   const animations = makeMotionTools({ client, artifactLink, agent, ToolError, seen });

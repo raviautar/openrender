@@ -87,3 +87,15 @@ test("write_design_system takes files from this computer, many in one call; one 
   assert.match(await T.call("get_design_system", { id, path: "assets/Things/kettle.svg" }), /<title>kettle<\/title>/);
   await assert.rejects(T.call("write_design_system", { id, files: { "assets/Things/bike.svg": { from: path.join(dir, "bike.svg") }, "README.md": "# Icons" } }), /^Error: Nothing was written: assets\/Things\/bike\.svg: there is no file/);
 });
+
+test("screenshots put in first don't stand in the way of the first write, also in a chat that remembers nothing", async () => {
+  const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  const { id } = await call("POST", "/api/artifacts", { type: "design-system", title: "From pictures" });
+  await chat().call("upload_design_system_asset", { id, path: "assets/Screens/1.png", base64: PNG });
+  await chat().call("upload_design_system_asset", { id, path: "assets/Screens/2.png", base64: PNG });
+  const index = JSON.stringify({ title: "From pictures", namespace: "pics", groups: ["Actions"] });
+  assert.match(await chat().call("write_design_system", { id, files: { "design-system.json": index, "README.md": "# Pictures\n" } }), /^Wrote/);
+  // written by hand since, it is read first
+  await call("POST", `/api/artifacts/${id}/ds/files`, { files: { "design-system.json": JSON.stringify({ title: "From pictures", namespace: "pics", groups: ["Screens", "Actions"] }) }, client: "page" });
+  await assert.rejects(chat().call("write_design_system", { id, files: { "design-system.json": index } }), /isn't clear which state of it you worked from/);
+});

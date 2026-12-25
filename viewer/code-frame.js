@@ -45,16 +45,18 @@
     // at: when, on the render's own clock, so a check can tell whether it came within the seconds it watches
     say("error", { kind: e.kind || "runtime", message: plain(str(e.message, 2000)) || "The render stopped.", stack: stack, line: at.line, col: at.col, find: e.find, at: Math.round(performance.now()) });
   }
+  // A library is asked for in our own folder (lib/code-libs.mjs); what is said names it where it is on the web.
+  var onWeb = function (url) { return String(url || "").replace(/^https?:\/\/[^/]+\/a\/[^/]+\/run\/libs\//, "https://"); };
   window.addEventListener("error", function (ev) {
     var t = ev.target;
     if (t && t !== window && t.tagName) {
-      var url = t.src || t.href || "";
+      var url = onWeb(t.src || t.href);
       var near = /\/a\/[^/]+\/run\/([^/?#]+)$/.exec(url);
       if (near && (t.tagName === "SCRIPT" || t.tagName === "LINK")) error({ kind: "load", message: near[1] + " isn't beside this page: it loads the code file titled " + near[1] + " in the page's folder, and there is none.", find: near[1] });
       else if (t.tagName === "SCRIPT" && url) error({ kind: "load", message: "A script didn't load: " + str(url, 300) + (navigator.onLine === false ? " (you're offline)" : "") });
       return;
     }
-    var own = /\/run\/|component\.[jt]sx/.test(ev.filename || "");
+    var own = /\/run\/(?!libs\/)|component\.[jt]sx/.test(ev.filename || "");
     error({ message: (ev.error && ev.error.message ? (ev.error.name && ev.error.name !== "Error" ? ev.error.name + ": " : "") + ev.error.message : ev.message), stack: ev.error && ev.error.stack, line: own && ev.lineno || undefined, col: own && R.kind !== "react" && ev.colno || undefined });
   }, true);
   window.addEventListener("unhandledrejection", function (ev) { var r = ev.reason; error({ kind: "promise", message: r && r.message ? r.message : str(r, 500), stack: r && r.stack }); });

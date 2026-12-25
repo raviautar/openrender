@@ -11,6 +11,7 @@ import { agentKind, kindSaid } from "../viewer/chart-kinds.js";
 import { fillFigures, staleFigures, sayFigure, valuesGot } from "../viewer/sheet-figures.js";
 import { lookOf } from "../viewer/slide-chart.js";
 import { systemLook } from "../viewer/chart-system.js";
+import { chartsOnSystem } from "../viewer/deck-looks.js";
 import { liftAside } from "../viewer/deck-ops.js";
 export { liftAside };
 import { contentHash, sameBase } from "../lib/base.mjs";
@@ -109,6 +110,31 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
     try { return valuesGot(await client.call("GET", `${base(sheet)}/sheet/values?${new URLSearchParams({ range, raw: "1", ...(tab ? { sheet: tab } : {}), ...(at ? { since: `${at.run}:${at.seq}` } : {}) })}`)); }
     catch (e) { throw new Error(/^no |not found|404/i.test(e.message) ? `no sheet ${sheet} (from.sheet is a sheet's id)` : e.message); }
   }
+  // What a chart on this deck is drawn with: its theme's colours and font, or its design system's by name.
+  async function chartLook(aid, d) {
+    let css = "", sy = null;
+    try { css = (await client.call("GET", `${base(aid)}/files/${THEME}`, null, { raw: true })).toString("utf8"); } catch {}
+    try { sy = await client.call("GET", `${base(aid)}/system`); } catch {}
+    return systemLook({ ...lookOf(css, d.deck.background), slideW: sizeOf(d.deck.size).w }, sy);
+  }
+  // The deck's charts from before it had its design system's colours (viewer/deck-looks.js chartsOnSystem), drawn in them
+  // when draw is true: what the answer of use_design_system says of them, "" when there are none.
+  async function olderCharts(aid, draw) {
+    const { d } = await deckOf(aid), look = await chartLook(aid, d), found = [];
+    if (!look.system) return "";
+    for (let i = 0; i < d.deck.slides.length; i += 8) await Promise.all(d.deck.slides.slice(i, i + 8).map(async (s, k) => {
+      const text = await readSlide(aid, s.file).catch(() => ""), r = /data-oa-chart/.test(text) ? chartsOnSystem(text, look) : { n: 0 };
+      if (r.n) found.push({ at: i + k, s, n: r.n, html: r.html, base: contentHash(text), read: seen.get(aid, slidePath(s.file)) === contentHash(text) });
+    }));
+    if (!found.length) return "";
+    found.sort((a, b) => a.at - b.at);
+    const n = found.reduce((x, f) => x + f.n, 0), where = `${n} chart${n === 1 ? "" : "s"} on slide${found.length === 1 ? "" : "s"} ${found.map((f) => f.at + 1).join(", ")}`;
+    if (!draw) return ` ${where} ${n === 1 ? "was" : "were"} drawn before and keep${n === 1 ? "s its" : " their"} colours; charts: true draws ${n === 1 ? "it" : "them"} in the system's.`;
+    const r = await ops(aid, found.map((f) => ({ op: "slide.html", slide: f.s.id, html: f.html, base: f.base })));
+    // (a slide it had read as it was counts as read as it is now)
+    for (const f of found) if (f.read) seen.wrote(aid, slidePath(f.s.file), r.bases?.[f.s.file] ?? r.hashes?.[f.s.file]);
+    return ` ${where} ${n === 1 ? "is" : "are"} drawn in its colours now; undo_change takes that back.`;
+  }
   // An empty <svg data-oa-chart> in a slide's html drawn (viewer/chart-from.js), with its numbers or a sheet's.
   // said: a list the kinds of the charts drawn go in, as what the tool answers says they became
   async function withCharts(aid, d, html, said = null) {
@@ -120,11 +146,7 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
       html = f.html;
       if (!/data-oa-chart/.test(html)) return html;
     }
-    let css = "";
-    try { css = (await client.call("GET", `${base(aid)}/files/${THEME}`, null, { raw: true })).toString("utf8"); } catch {}
-    let sy = null;
-    try { sy = await client.call("GET", `${base(aid)}/system`); } catch {}
-    const look = systemLook({ ...lookOf(css, d.deck.background), slideW: sizeOf(d.deck.size).w }, sy);
+    const look = await chartLook(aid, d);
     const r = await drawCharts(html, { get: sheetRows, look });
     if (r.problems.length) throw new ToolError(`Nothing was written: ${r.problems.join("; ")}`);
     if (said) for (const k of r.kinds) said.push(kindSaid(k) || agentKind(k));
@@ -371,5 +393,5 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
       return pretty({ ...out, url: artifactLink(aid) });
     },
   };
-  return { handlers, deck: { deckOf, find, ops, slideBase, notesBase, withCharts, groundOf, addTheme } };
+  return { handlers, deck: { deckOf, find, ops, slideBase, notesBase, withCharts, groundOf, addTheme, olderCharts } };
 }
