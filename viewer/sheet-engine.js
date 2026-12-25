@@ -13,6 +13,7 @@
 //   e.errors() -> [{sid, r, c, error, f, from?}]   the cells that show an error
 //   e.readers(sid, r, c) -> [{sid, r, c, f}]       the formulas that read a cell, down the sheet
 //   e.bounds(sid) -> {rows, cols}       the used part, spills included
+//   e.showsIn(sid, {r1, c1, r2, c2}, left?) whether anything shows there, by the cells there are
 //
 // Every formula cell keeps the cells and ranges it reads. A change finds what reads it (single cells through a map,
 // ranges through buckets of 256 rows per column, tall and wide ranges in their own lists), orders those formulas so
@@ -1587,6 +1588,20 @@ export function createEngine(model, opts = {}) {
     return out;
   }
 
+  // Whether anything shows in a block: by the cells there are, however large the block is. left: {n} cells to look at in
+  // all, for whoever asks about many blocks; once they are used up a block counts as one that shows something.
+  function showsIn(sid, g, left = { n: Infinity }) {
+    const S = sheets.get(sid), seen = (r, c) => { if (--left.n < 0) return true; return valueAt(sid, r, c) != null && show(sid, r, c).text !== ""; };
+    if (!S) return false;
+    const r2 = Math.min(g.r2, S.maxR), c2 = Math.min(g.c2, S.maxC);
+    if ((r2 - g.r1 + 1) * (c2 - g.c1 + 1) <= S.cells.size + S.spills.size) { for (let r = g.r1; r <= r2; r++) for (let c = g.c1; c <= c2; c++) if (seen(r, c)) return true; return false; }
+    for (const map of [S.cells, S.spills]) for (const k of map.keys()) {
+      const r = Math.floor(k / MAX_COLS), c = k % MAX_COLS;
+      if (r >= g.r1 && r <= r2 && c >= g.c1 && c <= c2 ? seen(r, c) : --left.n < 0) return true;
+    }
+    return false;
+  }
+
   function bounds(sid) {
     const S = sheets.get(sid);
     return S ? { rows: S.maxR + 1, cols: S.maxC + 1 } : { rows: 0, cols: 0 };
@@ -1624,7 +1639,7 @@ export function createEngine(model, opts = {}) {
       }
       return out;
     },
-    rebuild, rebuildSheets, newSheets, follow, touch, show, bounds, leftOut: (sid, r, c) => leftOut(sid, r, c), leftOutKnown: (sid, r, c) => (loSeen === settled ? loMemo.get(sid + " " + r + " " + c) : undefined), apart, together, evalText, evalAll: (text, sid, r, c) => evalText(text, sid, r, c, true), fmtOf,
+    rebuild, rebuildSheets, newSheets, follow, touch, show, showsIn, bounds, leftOut: (sid, r, c) => leftOut(sid, r, c), leftOutKnown: (sid, r, c) => (loSeen === settled ? loMemo.get(sid + " " + r + " " + c) : undefined), apart, together, evalText, evalAll: (text, sid, r, c) => evalText(text, sid, r, c, true), fmtOf,
     value: valueAt,
     // the cells with letters larger than a row as it comes holds: Map(row -> [[column, size]]), the same Map until they change
     bigIn(sid) {

@@ -6,8 +6,9 @@ import { MoreKinds } from "./more-kinds";
 
 export type BannerAction = { label: string; kind: string };
 
-export function Banner({ before, italic, after = "", body, primary, chips = [] }: {
-  before: string; italic: string; after?: string; body: string; primary?: BannerAction; chips?: BannerAction[];
+// connect: his agent isn't connected yet, so that is the first button and making something himself comes after it.
+export function Banner({ before, italic, after = "", body, primary, chips = [], connect = false }: {
+  before: string; italic: string; after?: string; body: string; primary?: BannerAction; chips?: BannerAction[]; connect?: boolean;
 }) {
   return (
     <section className="app-banner">
@@ -16,7 +17,8 @@ export function Banner({ before, italic, after = "", body, primary, chips = [] }
         <h1 className="app-banner-h">{before} <em>{italic}</em>{after}</h1>
         <p className="app-banner-body">{body}</p>
         {primary && <div className="app-banner-actions">
-          <NewRender kind={primary.kind} className="app-banner-primary">{primary.label}</NewRender>
+          {connect && <a href="/connect" className="app-banner-primary">Connect your agent</a>}
+          <NewRender kind={primary.kind} className={connect ? "app-banner-chip" : "app-banner-primary"}>{primary.label}</NewRender>
           {chips.map((c) => (
             <NewRender key={c.kind} kind={c.kind} className="app-banner-chip">{c.label}</NewRender>
           ))}

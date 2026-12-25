@@ -43,6 +43,8 @@ async function List({ searchParams }: { searchParams: Query }) {
     : q.error ? "That didn't work. Try again." : null;
   const onward = safeNext(q.next, "");
   const renders = (await theHost().list(supabase, user)) as Render[];
+  // Nothing yet: what comes first is his agent, connected or not.
+  const agent = renders.length ? true : ((await supabase.from("agent_tokens").select("id", { count: "exact", head: true })).count ?? 1) > 0;
   return (
     <>
       {error && <p className="app-error" role="alert">{error}</p>}
@@ -55,11 +57,12 @@ async function List({ searchParams }: { searchParams: Query }) {
       {!renders.length && <Banner
         before="Everything you and your agent"
         italic="make."
-        body="Only you can see these. Open one to go on with it, or start something new."
+        body={agent ? "Only you can see these. Ask your agent for one, or start something yourself." : "Only you can see these. Connect your agent and ask it for one, or start something yourself."}
+        connect={!agent}
         primary={{ label: "New design", kind: "design" }}
         chips={[{ label: "New doc", kind: "doc" }]}
       />}
-      <RendersList initial={renders} now={Date.now()} />
+      <RendersList initial={renders} now={Date.now()} agent={agent} />
     </>
   );
 }

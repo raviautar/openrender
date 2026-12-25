@@ -13,6 +13,7 @@ import { usePicks, PickBox, PickBar, SureButton } from "./pick-bar";
 import { eachOf, many, postFor, said } from "./picks.mjs";
 import { AFTER_CHANGE, freshList, keepPlaces, lookIn, newsOf, STILL_BELOW, type Held } from "./fresh.mjs";
 import { INSIDE_AFTER, lettersToGo, looksInside, searchOn } from "./search-on.mjs";
+import { EXAMPLE } from "../connect/commands";
 import { DropToImport, ImportFile } from "../import-file";
 import { NewRender } from "../new-render";
 import { MadeLine } from "./made-line";
@@ -127,7 +128,8 @@ const NOTHING_FOUND = { q: "", hits: new Map<string, HostFound>(), total: 0, unr
 
 // The list: pinned renders first, find by name or by what's inside, filter and sort, and a ··· menu on each card.
 // Deleting is done at once, with Undo (it goes to the trash first).
-export function RendersList({ initial, now }: { initial: Render[]; now: number }) {
+// agent: one is connected already (it has a token): an empty list says to ask it, else to connect one.
+export function RendersList({ initial, now, agent = true }: { initial: Render[]; now: number; agent?: boolean }) {
   const [items, setItemsNow] = useState(initial);
   // Every change made here counts, so a look at the server that started before one is dropped (fresh.mjs), and the
   // renders just sent to the Trash from here don't come back with a look that beat the server to it.
@@ -630,12 +632,13 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img className="app-empty-art" src={items.length ? "/art/empty/empty-search.svg" : "/art/empty/empty-renders.svg"} alt="" width={160} height={107} />
           <p className="app-empty-title">{!items.length ? "Nothing here yet" : term ? `Nothing matches “${term}”` : "Nothing here matches the filter"}</p>
-          <p className="app-empty-help">{!items.length ? "Make something new above, or connect your agent and ask it."
+          <p className="app-empty-help">{!items.length ? (agent ? <>Ask your agent, for example: “{EXAMPLE}” It shows up here.</> : <><a href="/connect" className="app-side-link">Connect your agent</a> and ask it for something, or make something yourself above.</>)
             : looksInside(term) && !answered ? "No name matches. Looking inside your renders…"
             : on ? `The filter shows only ${inWords(choice, kinds)}.`
             : !looksInside(term) ? `Type ${lettersToGo(term) > 1 ? "two more letters" : "one more letter"} and search looks inside your renders too.`
             : found.failed ? "No name matches, and we couldn't look inside your renders just now. Try again in a moment."
             : "Try another word, or clear the search."}</p>
+          {!items.length && <p className="app-empty-help">Have a file already? Drop it here: Word, PowerPoint, Excel, CSV, Markdown or a picture.</p>}
           {items.length > 0 && <button type="button" className="app-chip" onClick={on ? clearFilters : () => setQ("")}>{on ? "Clear filters" : "Clear search"}</button>}
         </div>
       ) : (

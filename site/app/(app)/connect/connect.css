@@ -40,3 +40,12 @@
   .app-tokens .app-open { flex-wrap: wrap; row-gap: 4px; }
   .app-tokens .app-open .app-when { flex-basis: 100%; font-size: 12px; }
 }
+.app-snippet-note { margin: 6px 0 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.app-snippet-note code, .app-empty-help code { font: 12px/1.5 var(--mono); }
+.app-came { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; font-size: 14px; color: var(--ink-2); }
+.app-came::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
+.app-came[data-came]::before { background: #1f9d61; }
+.app-came[data-came] { font-weight: 600; }
+.app-first { flex-basis: 100%; margin: 0; font-size: 14px; color: var(--ink-2); }
+.app-on-phone { display: none; }
+@media (max-width: 640px) { .app-on-phone { display: block; } }

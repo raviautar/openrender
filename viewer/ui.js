@@ -841,7 +841,7 @@ export function plainError(text) {
   if (s === "this render isn't here any more") s += ". It may be in the Trash.";
   return /^[a-z][a-z']* /.test(s) ? s[0].toUpperCase() + s.slice(1) : s;
 }
-const PLACE = later("./toast-place.js", { last: true, plain: true });      // off what is typed
+const PLACE = later("./toast-place.js", { plain: true });      // off what is typed
 export function toast(text, { error = false, ms = 2600, action = null, also = null } = {}) {
   if (error) text = plainError(text);
   // Signed out on the hosted site (the server says "signed out"): offer to sign in, in a new tab, back to this page.

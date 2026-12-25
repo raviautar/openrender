@@ -87,6 +87,8 @@
   transition: transform 0.2s var(--ease), background-color 0.2s;
 }
 .app-banner-primary { background: #fff; color: var(--ink); border: 0; }
+a.app-banner-primary { display: inline-flex; align-items: center; text-decoration: none; }
+.app-main:has(.app-renders) .app-banner [href="/connect"] { display: none; }      /* the first render came in while the page was open: an agent is connected */
 .app-banner-chip { color: #fff; background: rgba(255, 255, 255, 0.18); border: 1px solid rgba(255, 255, 255, 0.35); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
 .app-banner-primary:hover, .app-banner-chip:hover { transform: scale(0.98); }
 .app-banner-chip:hover { background: rgba(255, 255, 255, 0.28); }
