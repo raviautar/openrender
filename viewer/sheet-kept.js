@@ -208,7 +208,7 @@ export function rowLike(ref, pattern, X, last = false) {
 // where that can be.
 export function lookUp(range, value, mode, X, along = false) {
   const key = value ?? 0;
-  const at = mode ? nearest(range, 0, key, mode, X) : typeof key === "string" && /[*?~]/.test(key) ? rowLike(range, key, X) : rowOf(range, 0, key, X);
+  const at = mode ? nearest(range, 0, key, mode, X) : Array.isArray(range) ? (/[*?~]/.test(key) ? undefined : rowJoined(range, key, X)) : typeof key === "string" && /[*?~]/.test(key) ? rowLike(range, key, X) : rowOf(range, 0, key, X);
   if (at !== undefined) { X.step(8); return at; }
   const t = toArr(range, X);
   return lookupIn(along && t.length < 2 ? t[0] || [] : t.map((r) => r[0]), key, mode);
@@ -376,28 +376,69 @@ export function productOf(node, valueOf, X) {
   for (let i = 0; i < count; i++) s += give(list ? list[i] : i);
   return s;
 }
-// A lookup by conditions: the first row where they all hold, =MATCH(1,(A$2:A$9000=E2)*(B$2:B$9000=F2),0) and the same
-// XLOOKUP, or =FILTER(C$2:C$9000,A$2:A$9000=E2). undefined: work it out as any other.
-export function whereOf(node, valueOf, X) {
-  const [key, by, third, fourth] = node.args, filter = node.name === "FILTER";
-  if (!by || by.t !== "bin" && by.t !== "neg" || node.args.length > (filter ? 3 : node.name === "MATCH" ? 3 : 4)) return undefined;
+// The rows where conditions hold, {rows, q}: all of them, or the first (one: 1) or the last (-1) alone; from: a range that
+// has to be as long. null: work it out as any other. num: they give 1 and 0, multiplied or with -- before them, else TRUE and FALSE.
+function where(node, by, from, num, one, valueOf, X) {
   const plans = plansOf(node, [by], (a) => { const p = planOf(a); return p && asks(p) ? p : null; });
-  if (!plans) return undefined;
-  if (filter ? third && third.t !== "str" && third.t !== "num" : !(plans[0].a || plans[0].plus ? key.t === "num" && key.v === 1 : key.t === "bool" && key.v === true)) return undefined;
-  if (node.name === "MATCH" && !(third?.t === "num" && third.v === 0)) return undefined;
-  const from = node.name === "MATCH" ? null : valueOf(filter ? key : third);
-  if (from !== null && !isRef(from)) return undefined;
+  if (!plans || (num !== null && num !== !!(plans[0].a || plans[0].plus)) || (from && !isRef(from))) return null;
   const q = readPlans(plans, valueOf, X);
-  if (!q || (from && from.rows !== q.tall) || q.tall < 2) return undefined;
-  const k = filter ? keptOf(from, X) : null;
-  if (filter && k?.n !== q.n) return undefined;
-  const [holds] = q.made, out = [];
+  if (!q || (from && from.rows !== q.tall) || q.tall < 2) return null;
+  const [holds] = q.made, rows = [];
   let tried = 0;
-  for (; tried < q.count; tried++) { const r = q.list ? q.list[tried] : tried; if (holds(r)) { out.push(r); if (!filter) break; } }
-  X.step(8 + tried * q.parts + (filter ? out.length * from.cols : 0));
-  if (!out.length) return filter ? (third ? valueOf(third) : E.NA) : fourth && fourth.t !== "blank" ? valueOf(fourth) ?? E.NA : E.NA;
-  if (filter) return out.map((r) => k.cells.rows[r].slice());
-  return from ? X.uses(new Ref(from.sheet, from.r1 + out[0], from.c1, from.r1 + out[0], from.c2)) : out[0] + 1;
+  while (tried < q.count) { const i = one < 0 ? q.count - 1 - tried : tried, r = q.list ? q.list[i] : i; tried++; if (holds(r)) { rows.push(r); if (one) break; } }
+  X.step(8 + tried * q.parts);
+  return { rows, q };
+}
+// ... with the cells of a range in them, as FILTER gives them
+function cellsWhere(node, by, of, valueOf, X) {
+  const from = valueOf(of), got = where(node, by, from, null, 0, valueOf, X), k = got && keptOf(from, X);
+  if (!k || k.n !== got.q.n) return null;
+  X.step(got.rows.length * from.cols);
+  return got.rows.map((r) => k.cells.rows[r].slice());
+}
+const isNum = (n, v) => n?.t === "num" && n.v === v, plainValue = (n) => !n || n.t === "str" || n.t === "num";
+// A lookup by conditions: =MATCH(1,(A$2:A$9000=E2)*(B$2:B$9000=F2),0), the same XLOOKUP, =LOOKUP(2,1/(A$2:A$9000=E2),C$2:C$9000)
+// for the last one, or =FILTER(C$2:C$9000,A$2:A$9000=E2). undefined: work it out as any other.
+export function whereOf(node, valueOf, X) {
+  const { name, args } = node, [key, by, third, fourth] = args, n = args.length;
+  if (name === "FILTER") {
+    const rows = (n === 2 || n === 3) && plainValue(third) ? cellsWhere(node, by, key, valueOf, X) : null;
+    return rows ? (rows.length ? rows : third ? valueOf(third) : E.NA) : undefined;
+  }
+  if (name === "LOOKUP") {
+    const from = n === 3 && key.t === "num" && key.v >= 1 && by.t === "bin" && by.op === "/" && isNum(by.a, 1) ? valueOf(third) : null;
+    const got = isRef(from) && from.cols === 1 ? where(node, by.b, from, null, -1, valueOf, X) : null;
+    return !got ? undefined : got.rows.length ? X.cellOf(new Ref(from.sheet, from.r1 + got.rows[0], from.c1)) : E.NA;
+  }
+  const one = isNum(key, 1), first = (one || (key?.t === "bool" && key.v === true)) && (by?.t === "bin" || by?.t === "neg");
+  if (!first || (name === "MATCH" ? n !== 3 || !isNum(third, 0) : n < 3 || n > 4)) return undefined;
+  const from = name === "MATCH" ? null : valueOf(third), got = where(node, by, from, one, 1, valueOf, X);
+  if (!got) return undefined;
+  const [r] = got.rows;
+  if (r === undefined) return (from && fourth && fourth.t !== "blank" && valueOf(fourth)) ?? E.NA;
+  return from ? X.uses(new Ref(from.sheet, from.r1 + r, from.c1, from.r1 + r, from.c2)) : r + 1;
+}
+// =SUM(IF(A$2:A$9000=E2,C$2:C$9000)): what SUM and its like get of the IF, without the FALSE for every other row. undefined: as any other.
+export function ifOf(node, valueOf, X) {
+  const [is] = node.args, rows = is.t === "fn" && node.args.length === 1 && is.args.length === 2 && is.args[1].t === "range" ? cellsWhere(is, is.args[0], is.args[1], valueOf, X) : null;
+  return rows ? (rows.length ? rows : [[false]]) : undefined;
+}
+
+// Columns joined by &, as =MATCH(E2&F2,A$2:A$9000&B$2:B$9000,0) has them on every row, are joined once (the engine keeps
+// them): the row a text stands in, the first or the last; -1: nowhere, undefined: go through them.
+export const joined = new WeakMap();
+export function rowJoined(list, value, X, last = false) {
+  const j = Array.isArray(list) && typeof value === "string" ? joined.get(list) : null;
+  if (!j) return undefined;
+  const side = last ? "last" : "first";
+  if (!j[side]) {
+    if (!later(j)) return undefined;
+    const at = (j[side] = new Map());
+    X.step(list.length * 4);
+    list.forEach(([v], r) => { if (typeof v === "string") { const key = folded(v); if (last || !at.has(key)) at.set(key, r); } });
+  }
+  X.step(8);
+  return j[side].get(folded(value)) ?? -1;
 }
 
 // ---------- totals so far, and the numbers in order

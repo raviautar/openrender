@@ -7,7 +7,7 @@
 
 import { formatValue, toSerial, fromSerial, dayParts, roundTo, calendarOrder, isDateFormat, textDay, englishCode } from "./sheet-format.js";
 import { F, def, Sum, sumOf, isErr, E, Ref, isRef, toArr, scalar, toNum, toStr, toBool, each, nums, eachNum, resized, least, most, many, lift, spread, firstErr, num1, asRead, finite, power, compareValues, wild, criterion, day, dateArgs, addMonths, lookupIn, longest } from "./sheet-values.js";
-import { soFar, inOrder, lookUp, rowOf, rowLike, rowBeside, countOf, eachMatch, cellsOf } from "./sheet-kept.js";
+import { soFar, inOrder, lookUp, rowOf, rowLike, rowBeside, rowJoined, countOf, eachMatch, cellsOf } from "./sheet-kept.js";
 
 export * from "./sheet-values.js";
 
@@ -207,6 +207,9 @@ def("XLOOKUP", "search_key, lookup_range, result_range, [if_not_found], [match_m
     const at = new Ref(a[2].sheet, a[2].r1 + row, a[2].c1, a[2].r1 + row, a[2].c1 + to.cols - 1);
     return X.uses(at);
   }
+  const beside = mm === 0 && Array.isArray(a[1]) && isRef(a[2]) && a[2].rows > 1 ? rowJoined(a[1], key, X, sm < 0) : undefined;
+  if (beside === -1) return a[3] != null ? a[3] : E.NA;
+  if (beside !== undefined && beside < a[2].rows) return X.uses(new Ref(a[2].sheet, a[2].r1 + beside, a[2].c1, a[2].r1 + beside, a[2].c2));
   const look = toArr(a[1], X), res = toArr(a[2], X);
   const vertical = look.length > 1 || (look[0]?.length || 0) === 1;
   const list = vertical ? look.map((r) => r[0]) : look[0];

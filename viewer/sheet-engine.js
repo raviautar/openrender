@@ -31,7 +31,7 @@
 import { parse, parseAddr, parseRange, parseOpen, addr, inBook, shortNames, readKey, sameNumber, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
 import { FUNCS, PIVOT_VALUE_KINDS, Ref, isRef, isErr, E, err, toNum, toStr, scalar, compareValues, pick, longest, argRange, Lambda, OMITTED, resized, power } from "./sheet-funcs.js";
 import { criterion } from "./sheet-values.js";
-import { forget, productOf, whereOf } from "./sheet-kept.js";
+import { forget, productOf, whereOf, ifOf, joined } from "./sheet-kept.js";
 import { filteredRows, foldedLines, totalsRow } from "./sheet-ops.js";
 import { blockLeft } from "./sheet-totals.js";
 import { formatValue, nowIn, toSerial, dateKind, elapsedFormat, finer, readAs, isPercentFormat, loc } from "./sheet-format.js";
@@ -48,6 +48,7 @@ const PLACE_FNS = new Set(["OFFSET", "ROW", "COLUMN", "ROWS", "COLUMNS", "AREAS"
 const PEEK_FNS = new Set(["INDEX", "ROWS", "COLUMNS", "TYPE", "TAKE", "DROP", "CHOOSEROWS", "CHOOSECOLS"]);
 const DATE_FNS = new Set(["TODAY", "DATE", "EDATE", "EOMONTH"]);      // a date they start from lends its format
 const TIMES_FNS = new Set(["SUMPRODUCT", "PRODUCT"]);
+const WHERE_FNS = new Set(["MATCH", "XLOOKUP", "FILTER", "LOOKUP"]), IF_FNS = new Set(["SUM", "MAX", "MIN", "AVERAGE", "COUNT", "MEDIAN"]);      // by conditions: sheet-kept.js whereOf, ifOf
 const ROWS_OF_FNS = new Set(["SORT", "FILTER", "UNIQUE", "INT"]);
 const KEEP_FMT_FNS = new Set(["SUM", "AVERAGE", "MIN", "MAX", "ROUND", "ROUNDUP", "ROUNDDOWN", "ABS", "MEDIAN", "LARGE", "SMALL", "SUMIF", "SUMIFS", "AVERAGEIF", "AVERAGEIFS", "MAXIFS", "MINIFS", "MODE", "MODE.SNGL", "MODE.MULT", "PERCENTILE", "PERCENTILE.INC", "PERCENTILE.EXC", "QUARTILE", "QUARTILE.INC", "QUARTILE.EXC", "STDEV", "STDEV.S", "STDEV.P", "STDEVP", "TRIMMEAN", "INDEX", "VLOOKUP", "HLOOKUP", "XLOOKUP", "IF", "IFERROR", "IFS", "IFNA", "CHOOSE", "SWITCH", "LOOKUP", "SUBTOTAL", "AGGREGATE"]);
 const WHOLE_MONEY = /^([$€£¥] ?#,##0|#,##0 [€£])$/;      // an amount without cents
@@ -538,7 +539,7 @@ export function createEngine(model, opts = {}) {
   function keeping(fn) {
     const was = reads;
     reads ||= new Map();
-    try { return fn(); } finally { reads = was; if (!was) { kept = 0; answers.clear(); for (const S of sheets.values()) S.news.clear(); } }
+    try { return fn(); } finally { reads = was; if (!was) { kept = 0; answers.clear(); joins.clear(); for (const S of sheets.values()) S.news.clear(); } }
   }
 
   // The last row a whole column has: the tab's last one with a cell of its own, or further where a formula fills cells of
@@ -754,7 +755,7 @@ export function createEngine(model, opts = {}) {
   const eachValue = (a) => (Array.isArray(a) && a.refs ? a.map((row) => row.map((x) => (isRef(x) ? (x.single ? valueAt(x.sheet, x.r1, x.c1) : E.VALUE) : x))) : a);
   function run(name, args) {
     if (!FUNCS[name].fn.refLists) args = args.map(eachValue);
-    if (!PEEK_FNS.has(name)) for (const a of args) if (Array.isArray(a)) step(a.length * (a[0]?.length || 0) / 2);
+    if (!PEEK_FNS.has(name)) for (const a of args) if (Array.isArray(a) && !joined.has(a)) step(a.length * (a[0]?.length || 0) / 2);
     const asks = FUNCS[name].keeps ? question(name, args) : null;
     const had = asks && answers.get(asks);
     if (had) { toEnd ||= had[1]; return had[0]; }
@@ -782,6 +783,25 @@ export function createEngine(model, opts = {}) {
       else { const v = isRef(a) ? valueAt(a.sheet, a.r1, a.c1) : a; text += `|${isRef(a)}${typeof v}${typeof v === "string" ? JSON.stringify(v) : v}`; }
     }
     return many ? text : null;
+  }
+  // Columns joined by & (B$2:B$9000&"|"&C$2:C$9000), as text: where they are and how often they changed; else null.
+  const joins = new Map(), JOINS = new WeakMap();
+  function joinOf(n, rec) {
+    if (!reads || opts.slow) return null;
+    let parts = JOINS.get(n);
+    if (parts === undefined) {
+      const flat = (x) => (x.t === "bin" && x.op === "&" ? [...flat(x.a), ...flat(x.b)] : [x]), l = flat(n);
+      JOINS.set(n, (parts = l.every((x) => x.t === "str" || x.t === "num" || (x.t === "range" && x.sheetTo == null)) && l.some((x) => x.t === "range") ? l : null));
+    }
+    if (!parts) return null;
+    let text = "";
+    for (const x of parts) {
+      if (x.t !== "range") { text += `|${x.t}${JSON.stringify(x.v)}`; continue; }
+      const a = ev(x, rec), key = isRef(a) && a.cols === 1 ? question("&", [a]) : null;
+      if (!key) return null;
+      text += key;
+    }
+    return text;
   }
   const held = (scope, name) => { for (let s = scope; s; s = s.up) if (s.name === name) return s; return null; };
 
@@ -820,7 +840,13 @@ export function createEngine(model, opts = {}) {
       case "arr": return n.rows.map((row) => row.map((x) => ev(x, rec)));
       case "neg": return unary(ev(n.a, rec, scope), (v) => { const x = toNum(v, X.locale); return isErr(x) ? x : -x; });
       case "pct": return unary(ev(n.a, rec, scope), (v) => { const x = toNum(v, X.locale); return isErr(x) ? x : x / 100; });
-      case "bin": return binary(n.op, ev(n.a, rec, scope), ev(n.b, rec, scope));
+      case "bin": {
+        const key = n.op === "&" && scope == null ? joinOf(n, rec) : null, had = key && joins.get(key);
+        if (had) return had;
+        const out = binary(n.op, ev(n.a, rec, scope), ev(n.b, rec, scope));
+        if (key && Array.isArray(out) && out[0]?.length === 1) { if (joins.size > 3) joins.clear(); joins.set(key, out); joined.set(out, {}); }
+        return out;
+      }
       case "fn": {
         const own = held(scope, n.name.toLowerCase()), f = own ? null : FUNCS[n.name];
         const get = (a) => (a.t === "blank" ? f?.gap ?? null : ev(a, rec, scope));
@@ -836,8 +862,8 @@ export function createEngine(model, opts = {}) {
         }
         if (n.name === "ISOMITTED") return n.args[0].t === "name" && held(scope, n.args[0].name.toLowerCase())?.value === OMITTED;
         if (f.lazy) return run(n.name, n.args.map((a) => ({ node: a, get: () => get(a) })));
-        const known = n.name === "SUMPRODUCT" ? productOf : n.name === "MATCH" || n.name === "XLOOKUP" || n.name === "FILTER" ? whereOf : null;
-        if (known) { const v = known(n, (a) => ev(a, rec, scope), X); if (v !== undefined) return v; }
+        const known = n.name === "SUMPRODUCT" ? productOf : WHERE_FNS.has(n.name) ? whereOf : n.args[0]?.name === "IF" && IF_FNS.has(n.name) ? ifOf : null;
+        if (known) { const v = known(n, (a) => ev(a, rec, scope), X); if (v !== undefined) return known === ifOf ? run(n.name, [v]) : v; }
         const args = n.args.map(get);
         // cells of a tab that isn't there are said, whatever the function makes of an error: SUMIFS counted them as no match, so 0
         if (args.includes(E.REF) && !ASKS_ERR.test(n.name) && args.some((v, i) => v === E.REF && (n.args[i].t === "ref" || n.args[i].t === "range" || (n.args[i].t === "err" && !/^COUNTA?$/.test(n.name))))) return E.REF;

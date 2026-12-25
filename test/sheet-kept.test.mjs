@@ -116,6 +116,10 @@ function formula(R, n, hows) {
     (r) => `=IFERROR(MATCH(1,(${at(r, "A")}=${key(r)})*(${at(r, "C")}${R.one(["=", "<>", ">"])}C${r}),0),"none")&"/"&IFERROR(MATCH(TRUE,${at(r, "B")}>B${r},0),"none")&"/"&IFERROR(MATCH(1,--(${at(r, "A")}=A${r}),0),"none")`,
     (r) => `=XLOOKUP(1,(${at(r, "A")}=A${r})*(${at(r, "B")}=B${r}),${at(r, "C")},"none")&"/"&COUNTA(XLOOKUP(TRUE,${at(r, "A")}=${key(r)},${at(r, "A", "C")},7))`,
     (r) => `=SUM(FILTER(${at(r, "B")},${at(r, "A")}=${key(r)},0))&"/"&TEXTJOIN(",",TRUE,FILTER(${at(r, "A", "C")},(${at(r, "A")}=A${r})*(${at(r, "B")}>=B${r}),"none"))`,
+    (r) => `=IFERROR(LOOKUP(2,1/((${at(r, "A")}=${key(r)})*(${at(r, "C")}=C${r})),${at(r, "B")}),"none")&"/"&IFERROR(LOOKUP(2,1/(${at(r, "A")}=A${r}),${at(r, "C")}),"none")`,
+    (r) => `=${R.one(["SUM", "MAX", "MIN", "AVERAGE", "COUNT", "MEDIAN"])}(IF(${at(r, "A")}=${key(r)},${at(r, "B")}))&"/"&SUM(IF((${at(r, "A")}=A${r})*(${at(r, "B")}>B${r}),${at(r, "B")}))`,
+    // by columns joined
+    (r) => `=IFERROR(MATCH(A${r}&C${r},${at(r, "A")}&${at(r, "C")},0),"none")&"/"&XLOOKUP(A${r}&"|"&B${r},${at(r, "A")}&"|"&${at(r, "B")},${at(r, "C")},"none",0,${way})&"/"&COUNTA(XLOOKUP(B${r}&"",${at(r, "B")}&"",${at(r, "A", "C")},7))`,
     // the nearest number, of a list in any order
     (r) => `=XLOOKUP(B${r}+${R.one([0.5, -0.5, 0])},${at(r, "B")},${at(r, "A")},"none",${R.one([1, -1])},${way})`,
     (r) => `=IFERROR(XMATCH(B${r}*1.01,${at(r, "B")},${R.one([1, -1])},${way}),"none")`,
