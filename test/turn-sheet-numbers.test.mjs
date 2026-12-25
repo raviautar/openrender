@@ -127,10 +127,10 @@ test("a typed total is known by its word and its sum, in English, Dutch and Germ
   assert.equal(await lede("Region|Sales / North|100 / South|300 / East|200 / Tutti|=SUM(B2:B4)"), "Sales come to 600 in all. The highest is South, with 300.");
   assert.equal(await lede("Region|Sales / North|100 / South|300 / East|200 / |=SUM(B2:B4)"), "Sales come to 600 in all. The highest is South, with 300.");
   assert.equal(await lede("Region|P|Sales / North|A|100 / North|B|201 / North average||150.5 / South|A|300 / South|B|400 / South average||350"), "Sales come to 1,001 in all. The highest is South, with 700.");
-  assert.equal(await lede("Rating|Votes / Poor|4 / Average|5 / Good|5"), "Votes come to 14 in all. The highest is Average, with 5.");
+  assert.equal(await lede("Rating|Votes / Poor|4 / Average|5 / Good|5"), "Votes come to 14 in all.");
   // an average typed under the rows, and cents that were rounded one by one
   assert.equal(await lede("Region|Sales / North|100 / South|300 / East|200 / Gemiddeld|200"), "Sales come to 600 in all. The highest is South, with 300.");
-  assert.equal(await lede("Region|Share of cost / North|33.33 / South|33.33 / East|33.33 / Total|100"), "Share of cost is 33.33 on average. The highest is North, with 33.33.");
+  assert.equal(await lede("Region|Share of cost / North|33.33 / South|33.33 / East|33.33 / Total|100"), "Share of cost is 33.33 on average.");
 });
 
 test("a total over its rows, quarters among the months, and a total column beside its parts", async () => {
@@ -306,6 +306,14 @@ test("a column is averaged only when its name says it can't be added up, and a t
   // a margin in money adds up, a margin in percent doesn't
   assert.equal(await lede("Shop|Margin / A|10 / B|30 / C|26", { f: { "B2:B4": "€#,##0" } }), "Margin comes to €66 in all. The highest is B, with €30.");
   assert.equal(await lede("Shop|Margin / A|0.1 / B|0.3 / C|0.26", { f: { "B2:B4": "0%" } }), "Margin is 22% on average. The highest is B, with 30%.");
+});
+
+test("the highest is named only when one has it: not one of nine members who all pay 40", async () => {
+  const fees = (list) => turned([["Member", "Fee"], ...list.map((n, i) => [`Person ${i + 1}`, n])], { f: { "B2:B12": "$#,##0.00" } });
+  const same = await fees([40, 40, 40, 40, 40, 40]), two = await fees([40, 25, 40, 10, 5]), one = await fees([40, 25, 45, 10, 5]);
+  assert.deepEqual([same.lede, same.tiles[0]], ["Fee comes to $240.00 in all.", "Fee, total $240.00"]);
+  assert.equal(two.lede, "Fee comes to $120.00 in all.");
+  assert.equal(one.lede, "Fee comes to $125.00 in all. The highest is Person 3, with $45.00.");
 });
 
 test("the headline leads with the money, not the first number column; one click leads with another", async () => {

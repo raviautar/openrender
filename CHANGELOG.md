@@ -67,6 +67,7 @@
 - A dashboard made from a list with times in one month (orders by the minute) adds them up by day.
 - On a dashboard a rate written as =C2/B2*100 is worked out from the totals, as =C2/B2 is, not as the average of the rows.
 - A dashboard made from a Dutch, German or French sheet writes its figures as the sheet does: €1.234,50, not €1,234.50. Its sentences are still English.
+- A dashboard made from a sheet no longer takes the last row for a total when only one of its columns happens to add up, and names the highest only when one row has it.
 
 ## 0.17.0, 25 December 2026
 

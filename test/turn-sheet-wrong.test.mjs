@@ -257,7 +257,7 @@ test("a $ amount that turns up later in a column of € is said, as nothing says
 test("a list that grows by thousands is counted to its end, also by a dashboard made when it stopped 2,000 rows on", async () => {
   const more = [{ op: "cells.set", at: "A5", values: Array.from({ length: 2500 }, (_, i) => [`o${i}`, 1]) }];
   const p = await turned("Order|Amount / a|1 / b|1 / c|1", { later: more });
-  assert.equal(p.lede, "Amount comes to 2,503 in all. The highest is a, with 1.");
+  assert.equal(p.lede, "Amount comes to 2,503 in all.");
   const id = app.store.create({ type: "sheet", title: "Old" }).id;
   app.sheets.ops(id, [{ op: "cells.set", at: "B2", values: [["Order", "Amount"], ["a", 1], ["b", 1], ["c", 1]] }, { op: "cells.set", at: "B6", values: more[0].values }]);
   const read = (range) => placeRows(app.sheets.live(id), (g) => app.sheets.rows(id, g), { sheet: "s1", range, columns: ["Order", "Amount"] }).rows.length;
@@ -292,7 +292,7 @@ test("a rate every row works out from the same two columns is one sum over the o
   // one row typed over, an average under it, or divided by what each row has of its own: as it was
   assert.match((await turned("Product|Revenue|Profit|Margin % / Desk|1000|100|=C2/B2 / Chair|400|40|0.1 / Lamp|100|50|=C4/B4", { f: { "D2:D4": "0.0%" } })).tiles[2], /^Margin %, average 23\.3%/);
   assert.match((await turned("Product|Revenue|Profit|Margin % / Desk|1000|100|=C2/B2 / Chair|400|40|=C3/B3 / Lamp|100|50|=C4/B4 / Total|=SUM(B2:B4)|=SUM(C2:C4)|=AVERAGE(D2:D4)", { f: { "D2:D5": "0.0%" } })).tiles[2], /^Margin %, average 23\.3%/);
-  assert.match((await turned("Product|Pieces|Pack size|Packs / Pen|100|10|=B2/C2 / Ink|60|6|=B3/C3")).tiles[2], /^Packs, total 20 /);
+  assert.match((await turned("Product|Pieces|Pack size|Packs / Pen|100|10|=B2/C2 / Ink|60|6|=B3/C3")).tiles[2], /^Packs, total 20$/);
 });
 test("a rate times 100 is one sum over the other times 100, however it is written", async () => {
   for (const f of ["=C#/B#*100", "=100*C#/B#", "=C#*100/B#", "=(C#/B#)*100", "=ROUND(C#/B#*100,1)", "=IFERROR(C#/B#*100,0)", "=IF(B#=0,0,C#/B#*100)"]) {
