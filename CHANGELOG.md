@@ -122,7 +122,7 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 
 ### Home
 
-- Search looks inside every render: words in docs, cells, slides, artboards, comments and chat. It takes a day ("yesterday", "last week", "3 weeks ago"), a colour the render shows, and a name with a slip in it.
+- Search looks inside every render: words in docs, cells, slides, artboards, comments and chat. It takes a day ("yesterday", "last week", "3 weeks ago") and a name with a slip in it, and on your own computer a colour the render shows.
 - Drop many files or a whole folder: Word, Excel, CSV, PowerPoint, Markdown, text, pictures and design .zips. One report says what came in and what didn't, and one Undo takes it all back.
 - Pick several renders at once to move, archive or delete them. Filter by kind and by when they changed, and sort by last used, opened, edited or name.
 - Folders and an archive, on your own computer. ⌘K jumps to a render, searches or makes one, from anywhere.
