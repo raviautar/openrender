@@ -92,13 +92,13 @@ test("what Excel saves as Unicode Text (UTF-16, tabs, .txt) is a sheet", async (
   assert.deepEqual(await shownIn(r.id), ["商品,数量", "りんご,12", "みかん,7"]);
 });
 
-test("Excel: a function that isn't here keeps its last value and is said, so a total over it is right; Google's own way stays", async () => {
+test("Excel: a function that isn't here keeps its last value and is said, so a total over it is right, and one of Google's its value too", async () => {
   const f = (a, t, v) => `<c r="${a}"><f>${t}</f><v>${v}</v></c>`;
   const r = await send("addin.xlsx", book(`<row r="1">${f("A1", "MYPRICE(3)", 9)}${f("B1", "_xll.BDP(&quot;X&quot;)", 12)}${f("C1", "SUM(A1:B1)", 21)}${f("D1", 'IFERROR(__xludf.DUMMYFUNCTION("QUERY(A1:B9)"),42.0)', 42)}</row><row r="2">${`<c r="A2"><f>MYPRICE(4)</f></c>`}</row>`));
   assert.equal((await shownIn(r.id))[0], "9,12,21,42");
   assert.match(r.skipped.join(" "), /The 2 formulas on “Shop” \(A1:B1\): only the last value came in/);
   const c = await cellsOf(r.id);
-  assert.match(c.D1.f, /DUMMYFUNCTION/);
+  assert.deepEqual([c.D1.v, c.D1.f], [42, undefined], "Google's QUERY over other cells gives something else here: its last value");
   assert.equal(c.A2.f, "=MYPRICE(4)", "without a last value the formula stays");
 });
 
