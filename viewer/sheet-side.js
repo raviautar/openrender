@@ -1021,7 +1021,7 @@ export function createSide(X) {
     if (opts.scope === "sel") { if (!opts.ranges) { const o = openedOn?.sid === G.sid ? openedOn : { ranges: X.selRanges().map(X.clip), sid: G.sid }; opts.ranges = o.ranges; opts.sid = o.sid; } } else delete opts.ranges;
     const fold = (t) => (opts.matchCase ? t : t.toLowerCase()), needle = fold(q);
     const fits = (t) => !!t && (opts.whole ? fold(t) === needle : fold(t).includes(needle));
-    const out = [];
+    const out = []; let total = 0;
     for (const at of scopes(opts)) {
       const sid = at.sheet, S = G.model.sheets[sid], hits = [], skip = new Set(at.skip || []), gs = at.range?.map((g) => parseRange(g));
       for (const [a, cell] of Object.entries(S.cells)) {
@@ -1033,12 +1033,14 @@ export function createSide(X) {
         else if (opts.formulas && cell.f && fits(cell.f)) hits.push({ p, a, t: cell.f });
       }
       hits.sort((x, y) => x.p.r - y.p.r || x.p.c - y.p.c);
-      for (const { a, p, t } of hits.slice(0, 2000)) {
+      total += hits.length;
+      for (const { a, p, t } of hits.slice(0, 20000)) {
         const h = { sid, a, ...p, label: `${a}: ${t}`, pageName: G.model.book.sheets.length > 1 ? X.sheetName(sid) : null, go: () => { if (!h.a) return; if (G.sid !== sid) X.switchSheet(sid); X.setSel(h.r, h.c); X.reveal(h.r, h.c); } };
         out.push(h);
       }
     }
     found = { hits: out, opts };
+    if (total > out.length) out.total = total;      // (the bar counts them all, and steps through the first ones)
     return out;
   }
   // The match that comes after another, tab by tab in the order find goes through them.
@@ -1056,7 +1058,7 @@ export function createSide(X) {
     const out = X.apply(ops.filter((op, i) => found[i].list.length));
     if (!out) return null;
     const n = list.reduce((s, x) => s + x.n, 0);
-    if (all) X.undoToast(`Replaced ${n} in ${list.length} cell${list.length === 1 ? "" : "s"}.${said}`);
+    if (all) X.undoToast(`Replaced ${n.toLocaleString("en-US")} in ${list.length.toLocaleString("en-US")} cell${list.length === 1 ? "" : "s"}.${said}`);
     return n;
   }
 
