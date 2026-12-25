@@ -131,7 +131,7 @@ claude plugin update openrender@openrender
 
 **Motion** is short animations made from a file, not filmed: scenes with moving words, shapes, pictures, counters, captions and sounds, drawn the same every time. An agent writes it and looks at its frames, you change it beside it, record your voice, camera or screen into it, and your browser makes the MP4, the MOV, the GIF, or PNG frames with a clear background to lay over a film; an agent makes them too. Paste what is said and it becomes captions, timed to your voice. Music and effects can be made by code, so a sound file isn't needed.
 
-**Files in and out.** PowerPoint, Word, Markdown, Excel, CSV, TSV and text files, pictures, a design's .zip and Figma tokens come in: drop them on the home page, or give an agent the path. An Excel, PowerPoint or Word file you sent out and somebody changed comes back onto the render it was made from. PDF, PNG, PowerPoint and the pictures an agent checks its work by need Google Chrome or Chromium on the computer, which OpenRender finds by itself. Word, Excel, Markdown, a whiteboard's SVG and a design or a deck as a web page don't.
+**Files in and out.** PowerPoint, Word, Markdown, Excel, CSV, TSV and text files, pictures, a design's .zip, Figma tokens and, in the local app, web pages (.html), React components and Mermaid diagrams come in: drop them on the home page, or give an agent the path. An Excel, PowerPoint or Word file you sent out and somebody changed comes back onto the render it was made from. PDF, PNG, PowerPoint and the pictures an agent checks its work by need Google Chrome or Chromium on the computer, which OpenRender finds by itself. Word, Excel, Markdown, a whiteboard's SVG and a design or a deck as a web page don't.
 
 ## How it works
 

@@ -142,7 +142,7 @@ export function dropped(dt) {
 export const picked = (list) => ({ files: [...list].filter((f) => !NOISE.test(f.name)).map((file) => ({ file, dir: (file.webkitRelativePath || "").split("/").slice(0, -1) })), folders: new Set([...list].map((f) => (f.webkitRelativePath || "").split("/").slice(0, -1).join("/")).filter(Boolean)).size });
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const KIND = { design: "design", slides: "deck", doc: "doc", sheet: "sheet", "design-system": "design system" };
+const KIND = { design: "design", slides: "deck", doc: "doc", sheet: "sheet", "design-system": "design system", html: "web page", react: "React component", mermaid: "diagram" };
 
 let running = false;
 // {files: [{file, dir} | {name, dir, why}]} into the open folder (folder: its id, or null). Resolves when it's done.
@@ -282,7 +282,7 @@ function report({ made, left, unkept, whyOff, madeFolders, folders, reused }, af
   };
   const d = dialog(`<h2>${esc(title)}</h2>
     ${made.length ? `<p>${folders || reused ? `In ${[folders ? plural(folders, "new folder") : "", reused ? `${plural(reused, "folder")} you had already` : ""].filter(Boolean).join(" and ")}, as on your computer. ` : ""}Each opens from here or from home:</p>
-    <ul class="ir-made">${made.map((m) => `<li><a href="${esc(m.r.url)}">${esc(m.name)}</a> <span class="ir-kind">${m.also ? `a board in “${esc(m.r.title)}”` : m.r.back ? `came back onto “${esc(m.r.title)}”` : esc(KIND[m.r.type] || m.r.type)}</span>${without(m.r)}</li>`).join("")}</ul>` : ""}
+    <ul class="ir-made">${made.map((m) => `<li><a href="${esc(m.r.url)}">${esc(m.name)}</a> <span class="ir-kind">${m.also ? `a board in “${esc(m.r.title)}”` : m.r.back ? `came back onto “${esc(m.r.title)}”` : esc(KIND[m.r.type] || KIND[m.r.kind] || m.r.type)}</span>${without(m.r)}</li>`).join("")}</ul>` : ""}
     ${left.length ? `<p>${made.length ? "These didn't come in:" : "None of these could come in:"}</p>
     <ul class="ir-left">${left.map((l) => `<li><b>${esc(l.name)}</b>: ${esc(l.why)}</li>`).join("")}</ul>` : ""}
     ${unkept.length ? `<p class="ir-note">${esc(whyOff)}, so what was in ${unkept.map((u) => `“${esc(u)}”`).join(", ")} came in without its folder.</p>` : ""}

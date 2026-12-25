@@ -104,6 +104,7 @@
 
 - An agent can take a web page out as `html`, as it asks for it; only `file` worked.
 - In the local app a tool server (MCP) that has an address can be added on a render's page: ··· > Details > What this render may do. It is kept once it answers, and a render still asks you before it uses it and before each tool. A tool server that is a program on your computer still goes in the file you write.
+- In the local app a web page (.html), a React component (.jsx, .tsx) and a Mermaid diagram come in as files: dropped on home, picked under New, or by your agent. What Claude's artifacts give as a download runs as it is. Files the page loads from beside it are named. On the hosted site, which keeps no web pages yet, it says what to do instead; it only said no.
 - 3D parts: ⌘Z pressed right after a size takes that size back. For a moment after each change it did nothing, or took back the change before.
 
 ### For developers
