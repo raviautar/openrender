@@ -130,3 +130,25 @@ test("lines he put in above an agent's suggestion since: it finds its own line, 
     assert.deepEqual(now, his.with(3, want), line);
   }
 });
+
+test("an agent's suggestion in a list or beside lines alike: lines put in above, swapped or changed since, it goes to its own line, never the neighbour", async () => {
+  const L3 = ["Rent Leiden 300 a month", "Rent Gouda 300 a month", "Staff"], cases = [
+    [true, L3, "Rent Gouda ", "300", " a month", ["Rent Delft 250 a month", "Rent Leiden 300 a month", "Rent Gouda 300 a month net", "Staff"], 2],
+    [true, L3, "Rent Gouda ", "300", " a month", ["Rent Delft 250 a month", "Rent Leiden 300 a month", "New rent Gouda 300 a month", "Staff"], 2],
+    [true, L3, "Rent Gouda ", "300", " a month", ["Rent Delft 250 a month", "Rent Leiden 300 a month", "Rent Gouda 300 a month", "Staff"], 2],
+    [true, L3, "Rent Gouda ", "300", " a month", ["Rent Gouda 300 a month net", "Rent Leiden 300 a month", "Staff"], 0],
+    [false, L3, "Rent Gouda ", "300", " a month", ["Rent Gouda 300 a month net", "Rent Leiden 300 a month", "Staff"], 0],
+    [false, L3, "Rent Gouda ", "300", " a month", ["Rent Delft 250 a month", "Rent Leiden 300 a month", "Rent Gouda 300 a month net", "Staff"], 2],
+    [true, ["300 Leiden", "300 Gouda", "Staff"], "", "300", " Gouda", ["250 Delft", "300 Leiden", "300 Gouda net", "Staff"], 2],
+  ];
+  for (const [list, L, before, quote, aft, his, at] of cases) {
+    const join = (ls) => (list ? ls.map((x) => `- ${x}`).join("\n") : ls.join("\n\n")) + "\n";
+    const { body: a } = await j("POST", "/api/artifacts", { type: "doc", title: "Plan" }), tab = `/api/artifacts/${a.id}/doc/tabs/t1`;
+    await j("PUT", tab, { markdown: join(L) });
+    const s = (await j("POST", `/api/artifacts/${a.id}/doc/suggestions`, { tab: "t1", kind: "text", before, quote, after: aft, text: "400", hint: 1, blockText: L[1] })).body;
+    await j("PUT", tab, { markdown: join(his), base: (await j("GET", tab)).body.hash });
+    const r = await j("POST", `/api/artifacts/${a.id}/doc/suggestions/${(s.suggestion || s).id}/accept`, {});
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(await md(a.id), join(his.with(at, his[at].replace("300", "400"))), JSON.stringify(his));
+  }
+});
