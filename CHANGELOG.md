@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Docs: a suggestion whose very word or figure you changed since (it says 900 to 950, you made it 870) isn't put in over yours by Accept all: its card says what is there now ("It says “870” here now"), Accept all leaves it and counts it with those waiting for a look, and Accept on its card puts it in over yours. Asked without the page, accept refuses it as before, unless asked with over: true.
 - Docs: taking an agent's suggestion after you wrote right beside it keeps your words: it struck "12 " and you made lamps chandeliers, it gives "Order chandeliers", not "Order lamps"; it made Monday Tuesday and you wrote "the first Monday after Easter" round it, only Monday changes. A figure you changed since to one that doesn't hold the suggestion's (1.250 you made 1.350) is still found when you take the suggestion by hand.
 - Docs: a Word file that comes back with a figure she made longer or shorter (12 to 12.50, 1.250 to 1.250,50) changes that whole figure, so where he changed it since (112) hers waits apart and, taken by hand, reads 12.50, never 112.50. Her change to a line he took out since waits apart, saying the line isn't in the doc any more (with its words), and never goes onto another line that begins the same.
 - An agent reading a doc is told who wrote it (the user, and which agent changed it since) and that the user's own words are changed with suggestions unless they asked for an outright change.

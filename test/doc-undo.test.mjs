@@ -704,6 +704,33 @@ test("page: an agent's write waits until the letters being composed are done", a
   await until(() => S.text.get("t1") === "One, agent. a\u00e9\n\nTwo.\n\nThree.\n");
 });
 
+test("page: a suggestion whose very figure he changed since says what is there now; Accept all leaves it, Accept on its card puts it in over his", async () => {
+  const S = server({ t1: "The rent is 870 a month.\n\nOrder the lamps.\n" });
+  const ag = { name: "Agent", kind: "agent" };
+  S.suggestions = [
+    { id: "s1", tab: "t1", kind: "text", before: "The rent is ", quote: "900", after: " a month.", text: "950", hint: 0, blockText: "The rent is 900 a month.", author: ag, replies: [] },
+    { id: "s2", tab: "t1", kind: "text", before: "Order the ", quote: "lamps", after: ".", text: "chairs", hint: 1, blockText: "Order the lamps.", author: ag, replies: [] },
+  ];
+  const d = await openPage(S);
+  await until(() => document.querySelectorAll(".mcard.sg").length === 2, "both cards");
+  const card = (id) => [...document.querySelectorAll(".mcard.sg")].find((c) => c.textContent.includes(id === "s1" ? "950" : "chairs"));
+  assert.match(card("s1").querySelector(".mc-note")?.textContent || "", /It says “870” here now.*Accept all leaves it/);
+  assert.equal(card("s2").querySelector(".mc-note"), null, "the other has no note");
+  d.page.side.openPanel();
+  await until(() => !!document.querySelector(".dp-acc"), "Accept all");
+  fire(document.querySelector(".dp-acc"), "click");
+  await until(() => d.lines()[1] === "Order the chairs.", "the other is taken");
+  await until(() => /Accepted 1 suggestion\. 1 waits for a look/.test(d.toasts()), "said: one waits");
+  const accepts = () => S.calls.filter((c) => /\/accept$/.test(c.at));
+  assert.deepEqual(accepts().map((c) => c.at), ["/suggestions/s2/accept"], "Accept all left the one over his figure");
+  assert.equal(d.lines()[0], "The rent is 870 a month.");
+  d.page.side.closePanel();
+  await until(() => !!card("s1")?.querySelector(".mc-accept") && !card("s2"), "its card is still there, the other gone");
+  fire(card("s1").querySelector(".mc-accept"), "click");
+  await until(() => accepts().length === 2, "taken from its card");
+  assert.deepEqual(accepts()[1].body, { over: true }, "asked over his, from the card that showed it");
+});
+
 test("page: Accept, Restore this version and Replace all are each one Cmd+Z, which leaves an agent's later words", async () => {
   const S = server({ t1: "One old.\n\nTwo old.\n" });
   S.suggestions = [{ id: "s1", tab: "t1", kind: "text", before: "One ", quote: "old", after: ".", text: "new", hint: 0, blockText: "One old.", author: { name: "Agent", kind: "agent" }, replies: [] }];

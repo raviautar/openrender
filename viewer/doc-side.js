@@ -18,7 +18,7 @@ import { isArt, isWhole } from "./doc-art.js";
 import { tellLeft } from "./design-files.js";
 import { fetchExport } from "./doc-send.js";
 import { acceptSwap, anchorCell, anchorTable } from "./doc-art-edits.js";
-import { locate, locateSpan, anchorIn, anchorSpan, anchorAt, placeOf, linesOf, spotOf, carrySpot, findAgain, diffBlocks, sgParts, suggestSpan, ofTable, lcs } from "./doc-edits.js";
+import { locate, locateSpan, anchorIn, anchorSpan, anchorAt, placeOf, linesOf, spotOf, carrySpot, findAgain, diffBlocks, sgParts, suggestSpan, ofTable, lcs, overWords } from "./doc-edits.js";
 import { rowCells, colCells } from "./doc-table-edits.js";
 
 const enc = encodeURIComponent;
@@ -812,8 +812,13 @@ export function initDocSide(ctx) {
       return here && here !== (s.quote || "").trim() ? `Now here: “${here.length > 120 ? here.slice(0, 120) + "…" : here}”. ` : "";
     } catch { return ""; }
   }
+  // The words there now where the very words a suggestion changes were changed since (870 for its 900), else null.
+  const overNow = (s) => { try { return s.unsure ? null : overWords(E.blocks, s); } catch { return null; } };
+  const clip = (t) => (t.length > 80 ? `${t.slice(0, 80)}…` : t);
   function sgCard(s) {
     const el = document.createElement("div");
+    const over = overNow(s);
+    if (over != null || s.unsure) el.dataset.over = "1";
     el.className = "mcard sg" + (S.active?.id === s.id ? " on" : "");
     const q = (v) => (v.trim() ? `<em>“${esc((v = v.trim()).length > 140 ? v.slice(0, 140) + "…" : v).replace(/\n/g, "<br>")}”</em>` : blank(v));
     const what = sgParts(s).map(([k, v]) => `<span class="k">${k}:</span> ${q(v)}`).join(" · ");
@@ -822,12 +827,12 @@ export function initDocSide(ctx) {
         <button type="button" class="icon-btn mc-reject" aria-label="${s.refused ? "Discard" : "Reject"}" data-tip="${s.refused ? "Discard" : "Reject"}">${icon("x", 15)}</button>
         <button type="button" class="icon-btn mc-more" aria-label="More" aria-haspopup="menu">${icon("more", 15)}</button></div>
       <div class="mc-what">${what}</div>
-      ${s.unsure || s.untracked ? `<div class="mc-note">${s.unsure ? `${esc(nowHere(s))}${s.why ? `${esc(s.why)} Accept all leaves it.` : "It came back from Word, and its words changed here since it went: look before you accept it. Accept all leaves it."}` : "Changed in Word without tracking."}</div>` : ""}
+      ${s.unsure || s.untracked || over != null ? `<div class="mc-note">${s.unsure ? `${esc(nowHere(s))}${s.why ? `${esc(s.why)} Accept all leaves it.` : "It came back from Word, and its words changed here since it went: look before you accept it. Accept all leaves it."}` : over != null ? `It says “${esc(clip(over))}” here now: those words were changed since it was made. Accept puts it in over them. Accept all leaves it.${s.untracked ? " Changed in Word without tracking." : ""}` : "Changed in Word without tracking."}</div>` : ""}
       ${s.refused ? `<div class="mc-lost">Not saved: ${esc(s.refused)} <button type="button" class="dp-reopen mc-again">Try again</button></div>` : ""}
       ${(s.replies || []).map((m) => `<div class="mc-msg reply"><div class="mc-who">${who(m.author, m.at)}</div><div class="mc-text">${words(m.text)}</div></div>`).join("")}
       <div class="mc-reply"><textarea rows="1" placeholder="Reply" aria-label="Reply"></textarea><button type="button" class="c-send" aria-label="Send">${icon("send", 14)}</button></div>`;
     el.addEventListener("click", (e) => {
-      if (e.target.closest(".mc-accept")) { decide(s, "accept"); return; }
+      if (e.target.closest(".mc-accept")) { decide(s, "accept", el.dataset.over === "1"); return; }
       if (e.target.closest(".mc-again")) { sendAgain(s); return; }
       if (e.target.closest(".mc-reject")) { if (s.refused) { removeLocal(s); refresh(); renderPanel(); } else decide(s, "reject"); return; }
       if (e.target.closest(".mc-more")) {
@@ -857,7 +862,7 @@ export function initDocSide(ctx) {
   // Text the server writes because the person asked (a suggestion accepted, a version restored) is theirs to undo.
   const own = ctx.own || ((fn) => fn(() => {}));
 
-  async function decide(s, what) {
+  async function decide(s, what, over = false) {
     // Its card goes with the focus in it: on to the next suggestion, else back to the text.
     const cards = () => [...margin.querySelectorAll(".mcard.sg")], at = cards().findIndex((x) => x.contains(document.activeElement));
     const onward = () => { if (at >= 0) { const left = cards(), to = left[at] || left.at(-1); if (to) to.focus(); else backToDoc(); } };
@@ -867,8 +872,10 @@ export function initDocSide(ctx) {
     if (real.id.startsWith("tmp-") && what === "reject" && mine(real)) { removeLocal(real); refresh(); onward(); toast("Rejected"); return; }
     if (real.id.startsWith("tmp-") || S.sync.has(real.id) || real.refused) { toast("This suggestion isn't saved yet. Try again in a moment", { error: true }); return; }
     await ctx.flush?.();
+    // (its words changed since the card was drawn: shown again, saying what is there now, before it goes in over them)
+    if (what === "accept" && !over && overNow(real) != null) { refresh(); toast("Its words were changed since: look at it again before you accept it"); return; }
     try {
-      await own(async (made) => made((await req("POST", `${base}/suggestions/${enc(real.id)}/${what}`, {}))?.hash));
+      await own(async (made) => made((await req("POST", `${base}/suggestions/${enc(real.id)}/${what}`, what === "accept" && over ? { over: true } : {}))?.hash));
       S.items = S.items.filter((x) => x.id !== real.id);
       if (S.active?.id === real.id) S.active = null;
       refresh();
@@ -890,9 +897,11 @@ export function initDocSide(ctx) {
     await ctx.flush?.();
     // Added words go in before words are taken out: a word added right after a deleted one still finds its place.
     const rank = (x) => (x.kind === "group" ? Math.min(...(x.parts || []).map(rank), 1) : x.kind === "add" || x.kind === "text" && !x.quote ? 0 : x.kind === "text" && x.text ? 1 : 2);
-    // (one from Word whose words changed here since is left for a look: never taken by Accept all)
-    const held = what === "accept" ? S.items.filter((x) => x.tab === ctx.tab() && x.unsure).length : 0;
-    let list = S.items.filter((x) => x.tab === ctx.tab() && !x.id.startsWith("tmp-") && !x.refused && !(what === "accept" && x.unsure)).sort((x, y) => rank(x) - rank(y));
+    // (one whose words changed here since, from Word or one whose very words were changed, is left for a look: never
+    // taken by Accept all)
+    const wait = (x) => x.unsure || overNow(x) != null;
+    const held = what === "accept" ? S.items.filter((x) => x.tab === ctx.tab() && wait(x)).length : 0;
+    let list = S.items.filter((x) => x.tab === ctx.tab() && !x.id.startsWith("tmp-") && !x.refused && !(what === "accept" && wait(x))).sort((x, y) => rank(x) - rank(y));
     let done = 0;
     // A second pass for those that couldn't go yet: another one's change may have made their place again.
     for (let pass = 0; pass < 2 && list.length; pass++) {
@@ -907,7 +916,7 @@ export function initDocSide(ctx) {
     if (S.active?.kind === "sg" && !S.items.some((y) => y.id === S.active.id)) S.active = null;
     refresh(); renderPanel();
     const verb = what === "accept" ? "Accepted" : "Rejected";
-    const look = held ? ` ${held} from Word ${held === 1 ? "waits" : "wait"} for a look: ${held === 1 ? "its" : "their"} words changed here since.` : "";
+    const look = held ? ` ${held} ${held === 1 ? "waits" : "wait"} for a look: ${held === 1 ? "its" : "their"} words changed here since.` : "";
     toast(left ? `${verb} ${done}. ${left} couldn't be: their words changed. Open them to look.${look}` : `${verb} ${done} suggestion${done === 1 ? "" : "s"}.${look}`, left ? { error: true } : {});
   }
 
