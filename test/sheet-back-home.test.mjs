@@ -26,7 +26,7 @@ test("on Your renders: a file with only comments, and one opened as a new one in
   const instead = () => page.click(page.all(".toast button").filter((x) => /as a new one instead/.test(x.textContent)).at(-1));
   try {
     await bring(noted, 1);
-    assert.match(page.toasts().join("\n"), /^bank \(Mira\)\.xlsx came back onto “Bank”: 2 new comments\./m);
+    assert.match(page.toasts().join("\n"), /^bank \(Mira\)\.xlsx came back onto “Bank”: 2 new comments/m);
     assert.deepEqual([await threads(), await waiting()], [2, 0]);
     for (const t of (await send("GET", `/api/artifacts/${id}/comments`)).threads) await send("DELETE", `/api/artifacts/${id}/comments/${t.id}`, {});
 

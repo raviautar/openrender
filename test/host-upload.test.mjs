@@ -37,6 +37,8 @@ test("a doc's Word file come back from a colleague, handed to the agent: an addr
   assert.match(give.text, /curl -sS -T '\/Users\/someone\/Downloads\/Second spot \(Mila\)\.docx' -H 'x-openrender-pass: [^']+' 'https:\/\/site\.example\/api\/files'/);
   assert.doesNotMatch(give.text, /api\/files\/[^']/, "the pass isn't in the address");
   assert.match(give.text, /once, within 10 minutes \(at most 4 MB\)/);
+  // An agent whose network lets nothing out left the site and drew the poster by hand.
+  assert.match(give.text, /If your network doesn't let it out, stay here[^\n]* ask the user to drop [^\n]+ on the open page\.$/);
   // Taken before it was sent: says so.
   assert.match((await agent("import_file", { upload: address })).text, /Nothing was sent with that pass yet: run the curl command first/);
   const sent = await curl(address, inWord(out));

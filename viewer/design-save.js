@@ -170,7 +170,13 @@ export function createDesignSave({ S, id, client, toast, read, reload, commit, d
     if (at) saved([file]);
   }
 
-  // The text this page wrote that the server may not have yet.
-  const unsent = (file) => onTheWay.get(file)?.meta.html ?? null;
+  // The text this page wrote that the server may not have yet: typed in the artboard, or put there with it (a paste, a
+  // copy, an Undo that brings it back).
+  const unsent = (file) => {
+    const at = onTheWay.get(file);
+    if (at) return at.meta.html;
+    const added = (ops) => ops.reduce((html, o) => (o.op === "board.add" && o.file === file ? o.html ?? html : Array.isArray(o.ops) ? added(o.ops) ?? html : html), null);
+    return Q.pending.reduce((html, b) => added(b.ops) ?? html, null);
+  };
   return { Q, start, say, writeBoard, boardText, unsent };
 }

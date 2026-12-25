@@ -29,6 +29,12 @@ const tracked = (x, line, was, now, nth = 0) => {
     return `<w:r>${rp}<w:t xml:space="preserve">${line.slice(0, i)}</w:t></w:r><w:del ${at()}><w:r>${rp}<w:delText>${was}</w:delText></w:r></w:del><w:ins ${at()}><w:r>${rp}<w:t>${now}</w:t></w:r></w:ins><w:r>${rp}<w:t xml:space="preserve">${line.slice(i + was.length)}</w:t></w:r>`;
   });
 };
+// The same, at the kth time `was` stands in the line (0: the first).
+const trackedAt = (x, line, was, now, k) => x.replace(run(line), (m, rp) => {
+  let i = -1;
+  for (let n = 0; n <= k; n++) i = line.indexOf(was, i + 1);
+  return `<w:r>${rp}<w:t xml:space="preserve">${line.slice(0, i)}</w:t></w:r><w:del ${at()}><w:r>${rp}<w:delText>${was}</w:delText></w:r></w:del>${now ? `<w:ins ${at()}><w:r>${rp}<w:t>${now}</w:t></w:r></w:ins>` : ""}<w:r>${rp}<w:t xml:space="preserve">${line.slice(i + was.length)}</w:t></w:r>`;
+});
 const back = async (buf) => (await fetch(`${S.url}/api/artifacts/import?file=back.docx`, { method: "POST", body: buf })).json();
 const doc = async (md) => { const { body: a } = await j("POST", "/api/artifacts", { type: "doc", title: "Plan" }); await j("PUT", `/api/artifacts/${a.id}/doc/tabs/t1`, { markdown: md }); return a.id; };
 const md = async (id) => (await j("GET", `/api/artifacts/${id}/doc/tabs/t1`)).body.markdown;
@@ -109,4 +115,32 @@ test("she changes a line he took out since: it waits apart, saying the line is g
   const items = await acceptAll(id);
   assert.match(items[0].why, /isn't in the doc any more: “Drills, saws and paint in Leiden\.”/);
   assert.equal(await md(id), "Drills, saws and paint in Gouda.\n\nThe shop costs 500 a month.\n\nEnd of plan.\n", "nothing taken");
+});
+
+test("words that stand twice in the line: her change waits, saying where they stand, and Accept all leaves it", async () => {
+  for (const [line, was, now, k, his, many] of [
+    ["We pay 900 for the hall and 900 for the shop.", "900", "950", 0, "We pay 880 for the hall and 900 for the shop.", /“900” stands twice in its line: after “We pay” and after “hall and”/],
+    ["Ask Tom for the keys and Tom for the van.", "Tom", "Mila", 0, "Ask Noor for the keys and Tom for the van.", /“Tom” stands twice/],
+    ["We pay 900 for the hall and 900 for the shop.", "900 ", "", 0, "We pay 880 for the hall and 900 for the shop.", /“900” stands twice/],
+    ["Line1 by the of floor Delft of", "of", "at", 1, "Line1 by the of floor Delft", /“of” stands twice/],
+  ]) {
+    const id = await doc(`First line here.\n\n${line}\n\nLast line here.\n`);
+    const f = edit(await out(id), (x) => trackedAt(x, line, was, now, k));
+    await put(id, `First line here.\n\n${his}\n\nLast line here.\n`);
+    const r = await back(f);
+    assert.equal(r.unsure, 1, `${line}: ${JSON.stringify(r)}`);
+    const items = await acceptAll(id);
+    assert.match(items[0].why, many);
+    assert.equal(await md(id), `First line here.\n\n${his}\n\nLast line here.\n`, `${line}: Accept all leaves it`);
+  }
+});
+
+test("an agent's suggestion on words that stand twice, where he changed the one it changes: refused unasked, left by Accept all", async () => {
+  const id = await doc("Lamps 12, chairs 12, doors 3.\n");
+  const r = await fetch(`${S.url}/api/artifacts/${id}/doc/tabs/t1/edits`, { method: "POST", headers: { "content-type": "application/json", "x-openrender-agent": "Claude", "x-openrender-session": "s-twice" }, body: JSON.stringify({ edits: [{ find: "chairs 12", replace: "chairs 14" }], suggest: true, as: "agent", name: "Claude" }) });
+  assert.equal(r.status, 200);
+  await put(id, "Lamps 12, seats 20, doors 3.\n");
+  const items = (await j("GET", `/api/artifacts/${id}/doc/suggestions`)).body.items;
+  assert.equal((await j("POST", `/api/artifacts/${id}/doc/suggestions/${items[0].id}/accept`, {})).status, 409);
+  assert.equal(await md(id), "Lamps 12, seats 20, doors 3.\n");
 });

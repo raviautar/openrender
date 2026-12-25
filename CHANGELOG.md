@@ -7,7 +7,7 @@ What you made stays where it is and looks as it did. To update the plugin from G
 ### Sheets
 
 - Over 500 functions, up from 89: LET, LAMBDA with MAP, REDUCE and BYROW, OFFSET, INDIRECT, FILTER, PIVOTBY, loans, statistics, dates and text, and formulas you give a name. Each has a line of help while you type, and they go to Excel and back. A name it doesn't know gives #NAME? and keeps what you wrote.
-- Dutch, German, French and British sheets read and write their own way: a decimal comma in a formula (`=SUM(B1*1,21)`), `;` between arguments, "400,-", € 1.250, months and days by name, in charts too. SOM or SVERWEIS says which function it is here.
+- Dutch, German, French and British sheets read and write their own way: a decimal comma in a formula (`=SUM(B1*1,21)`), `;` between arguments, "400,-", € 1.250, months and days by name, in charts too. SOM or SVERWEIS says which function it is here. A sheet you already had keeps the figures it gave.
 - A formula, a filter, a colour rule or a chart can be asked for in plain words ("total of cost where status is paid"). When the words are clear it is made at once, without an agent; when they aren't, your agent gets them with the cells named.
 - Where it comes from, in a cell's right-click menu: what a result is made of, each part by its name with its value and its colour on the grid, down to what was typed. Try other numbers: a slider for the numbers behind a result; nothing in the sheet changes until you keep them.
 - A cell with an error has a button that says what is wrong and where it starts, with the likely fix one press away, or your agent to fix it.
@@ -23,6 +23,7 @@ What you made stays where it is and looks as it did. To update the plugin from G
 - Sheets of 40,000 rows: sorting, typing, filling and inserting no longer stop the page. Thousands of rows pasted in one go take half a second. A CSV of up to a million cells comes in whole (500,000 on the hosted site).
 - TODAY() is today for your agent, in a dashboard and in a file you download. A sheet has the time zone of the person who made it.
 - Two currencies in one column are added up without a sign, 7 typed where the cells are percentages is 7%, `25:30` is a length of time and `(500)` a negative amount.
+- A few results follow Excel now and can differ from before: 0^0 and an XLOOKUP over ranges of different length are errors, SUMIFS over a deleted tab is #REF!, and a date written as text with a year from 30 to 49 is in the 1900s.
 - Rows a filter hides are no longer deleted, cleared or formatted along with the ones around them.
 - A comment can go on a range of cells. It follows them when rows are put in, moved or sorted.
 - On a phone or an iPad: two fingers zoom the grid, Done on the keyboard saves the cell, and the formula bar stays above the keyboard.
@@ -59,7 +60,7 @@ What you made stays where it is and looks as it did. To update the plugin from G
 
 - A PowerPoint file comes in as a deck, with its layouts, pictures, tables, charts with their numbers, sections and theme. One line says what differs. New slides use the file's own layouts and master.
 - A deck goes out to PowerPoint with lists, charts, numbering, links and titles that stay editable. A deck of 120 slides went out in 1.7 s, down from 7.6 s.
-- A PowerPoint of your deck that a colleague changed comes back onto that deck. A line over the slide says what changed and how, with Take it, one Undo, or Keep this. A change whose place isn't certain waits on the line and is never taken for you.
+- A PowerPoint of your deck that a colleague changed comes back onto that deck. A line over the slide says what changed and how, with Take it, one Undo, or Keep mine. A change whose place isn't certain waits on the line and is never taken for you.
 - Export, Web page (.html): the deck as one file that plays in any browser, offline too, without your notes and skipped slides.
 - Charts by hand, from a small table you type or paste in. Charts and numbers can come from a sheet, follow their cells, and say when the sheet changed, with one press for all of them.
 - Two layouts more, Big numbers and Image + caption. A slide with words can change its layout, and Look gives the whole deck its font, colours and background, with one Undo.
