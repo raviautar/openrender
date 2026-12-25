@@ -29,6 +29,7 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 - Rows a filter hides are no longer deleted, cleared or formatted along with the ones around them.
 - A comment can go on a range of cells. It follows them when rows are put in, moved or sorted.
 - On a phone or an iPad: two fingers zoom the grid, Done on the keyboard saves the cell, and the formula bar stays above the keyboard.
+- On a phone, a tap on a cell shows its note, its link, or what its error means.
 - Sheets on a phone: what looks off after a file comes in is said over the width of the screen, and leaves half of the sheet in sight.
 - A range filled from a file no longer offers to refresh every 15 minutes where nothing can read that file again. An agent that asks for it hears why.
 - Make chart on a list of orders draws the amount by month, or by a column of few names; it drew a line through every order number.
