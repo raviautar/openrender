@@ -22,8 +22,12 @@ export function walker({ count, at, show }) {
   async function walk(i, dir) {
     moving = true;
     for (;;) {
+      const from = at;
       at = i;
-      try { await show(i, dir); } catch (e) { console.error(e); }
+      // false: it couldn't go there (the slide can't load), and stays where it was
+      let ok;
+      try { ok = await show(i, dir); } catch (e) { console.error(e); }
+      if (ok === false) { at = want = from; break; }
       if (want === at) break;
       dir = want > at ? 1 : -1;
       i = want;

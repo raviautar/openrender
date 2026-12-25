@@ -38,7 +38,8 @@ test("every key of the list does something in a sheet, and no other key does", a
     await go("A1");
     press("Escape");         // (what was copied is let go, or its moving border keeps the test going)
     same(unlisted, [], "done and not listed");
-    // (Copy, cut and paste come as the browser's own events; the rest are the page's round the sheet.)
-    same(silent, ["copy ⌘C", "cut ⌘X", "paste ⌘V", "pasteValues ⇧⌘V", "find ⌘F", "replace ⇧⌘H", "search ⇧⌘K", "help ⌘/", "toolbar ⌥⌘.", "full ⇧⌘F"], "listed and silent");
+    // (Copy, cut and paste come as the browser's own events; F6 moves the focus, in test/sheet-areas-browser; the rest are
+    // the page's round the sheet.)
+    same(silent, ["area F6", "area ⌘F6", "areaBack ⇧F6", "areaBack ⇧⌘F6", "copy ⌘C", "cut ⌘X", "paste ⌘V", "pasteValues ⇧⌘V", "find ⌘F", "replace ⇧⌘H", "search ⇧⌘K", "help ⌘/", "toolbar ⌥⌘.", "full ⇧⌘F"], "listed and silent");
   } finally { await s.stop(); }
 });

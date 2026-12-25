@@ -4,7 +4,7 @@
 
 import { icon, esc, toast, confirmDialog } from "./ui.js";
 import { idOf, forget } from "./asked-once.js";
-import { dropped, picked, importMany, backSaid, notOnto } from "./import-many.js";
+import { dropped, picked, importMany, backSaid, notOnto, asNewLabel } from "./import-many.js";
 import { canImport, isSheetFile, whyNot, MOST_HOSTED, fitsSite, tooBig } from "./import-kinds.js";
 
 // What the server says could not come along (a header: a file has no other place for it).
@@ -115,7 +115,7 @@ export async function importFile(file, { folder, stay = false, asNew = false, in
     // went onto that render, to take or leave there; Open goes there, and it can still be a render of its own instead
     if (r.back || r.backTo) {
       busy = false;
-      toast(`${file.name} came back onto “${r.title}”: ${backSaid(r)}`, { ms: 15000, action: { label: "Open", onClick: () => { location.href = r.url; } }, also: { label: "Open as a new one instead", onClick: () => importFile(file, { folder, asNew: true, instead: r }) } });
+      toast(`${file.name} came back onto “${r.title}”: ${backSaid(r)}`, { ms: 15000, action: { label: "Open", onClick: () => { location.href = r.url; } }, also: { label: asNewLabel(r), onClick: () => importFile(file, { folder, asNew: true, instead: r }) } });
       return;
     }
     if (r.type === "sheet") try { sessionStorage.setItem(`oa-tidy:${r.id}`, "1"); } catch {}      // the sheet says what's off in the file

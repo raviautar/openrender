@@ -1966,7 +1966,8 @@ function htmlRange(blocks, from, to, base, ctx) {
       }
       case "p": {
         // A caption right above a table stays on its page; one right under a table goes with it (PRINT_BREAKS).
-        const cap = isCaption(b.inl) ? (blocks[i + 1]?.type === "table" ? ' class="cap-next"' : blocks[i - 1]?.type === "table" ? ' class="cap-after"' : "") : "";
+        const cls = [isCaption(b.inl) ? (blocks[i + 1]?.type === "table" ? "cap-next" : blocks[i - 1]?.type === "table" ? "cap-after" : "") : "", PARA_STYLES.includes(b.attrs?.style) ? b.attrs.style : ""].filter(Boolean).join(" ");
+        const cap = cls ? ` class="${cls}"` : "";
         out.push(`<p${cap}${dirOf(b.inl)}${style(b, ind)}>${inlineHtml(b.inl, opt) || "<br>"}</p>`); break;
       }
       case "quote": out.push(`<blockquote${dirOf(b.inl)}${style(b, ind)}>${inlineHtml(b.inl, opt)}</blockquote>`); break;
@@ -1977,7 +1978,7 @@ function htmlRange(blocks, from, to, base, ctx) {
       case "chart": case "diagram": out.push(artHtml(b, ctx.art)); break;
       case "divider": out.push(b.page ? '<hr class="pagebreak">' : "<hr>"); break;
       // On paper, the page each heading is on (pages: {slug: n}, from a first printing), after a line of dots.
-      case "toc": out.push(`<nav class="toc${ctx.pages ? " paged" : ""}" aria-label="Contents"><ul>${tocOf(hs, b).map((h) => `<li class="l${h.level}"><a href="#${escHtml(h.slug)}"><span>${escHtml(h.text)}</span>${ctx.pages?.[h.slug] ? `<span class="toc-pg">${ctx.pages[h.slug]}</span>` : ""}</a></li>`).join("")}</ul></nav>`); break;
+      case "toc": out.push(`<nav class="toc${ctx.pages ? " paged" : ""}" aria-label="Contents">${opt.refs ? '<p class="toc-title">Contents</p>' : ""}<ul>${tocOf(hs, b).map((h) => `<li class="l${h.level}"><a href="#${escHtml(h.slug)}"><span>${escHtml(h.text)}</span>${ctx.pages?.[h.slug] ? `<span class="toc-pg">${ctx.pages[h.slug]}</span>` : ""}</a></li>`).join("")}</ul></nav>`); break;
       case "image": {
         // The line in italics under a picture is its caption: the two stay on one page.
         const cap = blocks[i + 1]?.type === "p" && isCaption(blocks[i + 1].inl) ? ' class="cap"' : "";
@@ -1991,7 +1992,8 @@ function htmlRange(blocks, from, to, base, ctx) {
         i = j - 1;
         break;
       }
-      case "footnote": out.push(`<p class="footnote" id="fn-${escHtml(b.fid)}"${dirOf(b.inl)}><sup>${escHtml(fnNum.get(b.fid) ?? b.fid)}</sup> ${inlineHtml(b.inl, opt)}${opt.refs?.has(b.fid) ? ` <a class="back" href="#fnref-${escHtml(b.fid)}" aria-label="Back to the text">↩</a>` : ""}</p>`); break;
+      case "footnote": if (opt.refs && blocks[i - 1]?.type !== "footnote") out.push('<p class="notes-title">Notes</p>');
+        out.push(`<p class="footnote" id="fn-${escHtml(b.fid)}"${dirOf(b.inl)}><sup>${escHtml(fnNum.get(b.fid) ?? b.fid)}</sup> ${inlineHtml(b.inl, opt)}${opt.refs?.has(b.fid) ? ` <a class="back" href="#fnref-${escHtml(b.fid)}" aria-label="Back to the text">↩</a>` : ""}</p>`); break;
       case "table": {
         const cls = [b.borders && b.borders !== "all" ? `borders-${b.borders}` : "", b.width === "full" ? "full" : "", Math.max(0, ...b.rows.map((r) => r.length)) > MANY_COLUMNS ? "many" : "", Math.max(0, ...b.rows.map((r) => r.length)) > 11 ? "lots" : ""].filter(Boolean).join(" ");
         const rows = b.rows.map((r, ri) => `<tr>${r.map((c, ci) => {
@@ -2023,7 +2025,8 @@ figure img,figure video,figure.art>svg{max-height:85vh;object-fit:contain}
 figure.art.diagram>img{max-height:${100 * PAPER_CAP.most}vh}figure.art.diagram[style]>img{max-height:calc(${100 * PAPER_CAP.asked}vh*var(--w,1))}
 table.many{font-size:8pt}table.lots{font-size:6.5pt}table.many th,table.many td{padding:3px}
 details.nums,.back{display:none}pre{overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere}
-hr.pagebreak{visibility:hidden;height:0;margin:0;border:0;break-after:page}`;
+hr.pagebreak{visibility:hidden;height:0;margin:0;border:0;break-after:page}
+nav.toc{line-height:1.25;border-left:0;padding-left:0}figure img{border-radius:0}p.notes-title{break-after:avoid}`;
 export const DOC_CSS = `.math-in math{font-family:math;font-size:1.05em}.math-in merror{color:#b42318}.math{text-align:center;margin:6px 0;padding:.6em 0;font-size:1.25em;overflow-x:auto;overflow-y:hidden}.math math{font-family:math}.math merror{color:#b42318}.math merror mtext{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.8em}
 
 body{margin:0;background:#fff;color:#1d2433;font:11pt/1.6 "Public Sans",system-ui,-apple-system,"Segoe UI",Arial,sans-serif}
@@ -2044,21 +2047,27 @@ table{border-collapse:collapse;width:100%;margin:12px 0}th,td{border:1px solid #
 .long{overflow-wrap:anywhere}th{background:#f3f5f8;font-weight:600}table.borders-rows th,table.borders-rows td{border-width:0 0 1px}table.borders-none th,table.borders-none td{border:0}
 hr{border:0;border-top:1px solid #d8dde6;margin:18px 0}img,video{max-width:100%;border-radius:6px}figure{margin:12px 0}figure.art{break-inside:avoid;margin:16px auto}figure.art>svg,figure.art>img{display:block;width:100%;height:auto;margin:0 auto;border-radius:0}figure.art.diagram>img{width:auto;max-width:100%}figure.art.diagram[style]>img{width:100%}figcaption{margin-top:6px;color:#5b6472;font-size:9.5pt;text-align:center}a>img,p img,li img,td img,th img{vertical-align:middle}h1,h2,h3,h4,h5,h6,table,pre,hr,blockquote,.callout{clear:both}
 ol.paren>li::marker{content:counter(list-item) ") "}ul.checks{list-style:none;padding-left:4px}ul.checks ul.checks{padding-left:24px}li.done>span{color:#4f5666;text-decoration:line-through}
-ol ol{list-style-type:lower-alpha}ol ol ol{list-style-type:lower-roman}ol ol ol ol{list-style-type:decimal}.footnote{font-size:9.5pt;color:#4a5468}
+ol ol{list-style-type:lower-alpha}ol ol ol{list-style-type:lower-roman}ol ol ol ol{list-style-type:decimal}.footnote{font-size:9.5pt;color:#4a5468}sup{line-height:0}sup.fn-ref a{color:inherit;text-decoration:none}
+p.subtitle{font-size:14pt;color:#4a5468;margin:-10px 0 18px}p.caption{font-size:9.5pt;font-style:italic;color:#4a5468}
+p.toc-title,p.notes-title{font-family:"Source Serif 4",Georgia,"Times New Roman",serif;font-weight:500;font-size:16pt;line-height:1.25;color:#1d2433;margin:22px 0 6px}p.notes-title{border-top:1px solid #d8dde6;padding-top:12px}
 nav.toc{margin:10px 0;padding:4px 0 4px 12px;border-left:2px solid #e3e7ee}nav.toc ul{list-style:none;padding:0;margin:0}nav.toc .l2{padding-left:16px}nav.toc .l3{padding-left:32px}nav.toc .l4,nav.toc .l5,nav.toc .l6{padding-left:48px}nav.toc a{color:#4a5468;text-decoration:none}nav.toc.paged a{display:flex;align-items:baseline}nav.toc.paged a::after{content:"";flex:1;order:1;border-bottom:1px dotted #aab1bd;margin:0 6px}nav.toc .toc-pg{order:2;font-variant-numeric:tabular-nums}
 details{margin:6px 0}summary{cursor:pointer}a{color:#2a52c2}.back{text-decoration:none}details.nums{margin:6px 0 0;font-size:10pt}details.nums summary{color:#4a5468}details.nums table{width:auto;min-width:50%;margin:6px 0}time,.select{background:#eef1f6;border-radius:4px;padding:0 4px}
 hr.pagebreak{border-top-style:dashed}
 @media print{main,main.wide{margin:0 auto}main.wide{max-width:none;padding:0 1px}${PRINT_BREAKS}}
 `;
 
+// On paper the fonts the doc shows on screen (viewer/artifact.html loads the same): without them Chrome prints in
+// whatever the server has (Georgia and the system font on a Mac, there drawn as Type 3, which copies and searches badly).
+const PRINT_FONTS = '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,500;0,8..60,600;1,8..60,400&display=block">';
+
 // (No language is named: nobody says which one a doc is in, and a wrong one is read in the wrong voice.)
 // paper: for print, "a4" or "letter": the page's size, and its number at the foot of each page.
 export function docPage(title, blocks, { assetUrl, art = {}, wide = false, head = "", math = null, paper = null, pages = null } = {}) {
-  const sheet = paper ? `<style>@page{size:${paper === "a4" ? "A4" : "letter"};margin:10mm 10mm 14mm;@bottom-center{content:counter(page);font:9pt system-ui,-apple-system,"Segoe UI",Arial,sans-serif;color:#6b7280}}</style>` : "";
+  const sheet = paper ? `<style>@page{size:${paper === "a4" ? "A4" : "letter"};margin:20mm 15mm 18mm;@bottom-center{content:counter(page);font:9pt system-ui,-apple-system,"Segoe UI",Arial,sans-serif;color:#6b7280}}</style>` : "";
   return `<!doctype html>
 <html><head><meta charset="utf-8"><title>${escHtml(title)}</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<style>${DOC_CSS}</style>${sheet}${head}</head>
+<style>${DOC_CSS}</style>${sheet}${paper ? PRINT_FONTS : ""}${head}</head>
 <body><main${wide ? ' class="wide"' : ""}><h1 class="doc-title">${escHtml(title)}</h1>
 ${docHtml(blocks, { assetUrl, page: true, math, pages, art: { pageWidth: wide ? 1040 : 640, ...art } })}
 </main></body></html>
