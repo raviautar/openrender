@@ -72,6 +72,8 @@
 //   sheet.print {sheet, landscape?: true | false | null, fit?: "page" | "width" | null}   how its PDF and print go (null: as
 //                                       fits best): on its side or upright, on one page or as wide as the page; kept as
 //                                       the sheet's entry's print: {side?, fit?}, and in Excel's page setup
+//                                       area?: "A1:F26" | null, the only cells that print
+//   sheet.gridlines {sheet, on}         the thin lines between the cells, on the screen and in a PDF (bare: true without)
 //   freeze {sheet, rows?, cols?}; merge | unmerge {sheet, range}
 //   table.add {sheet, range, name?, id?, auto?: made by the sheet itself, own?: a person asked for it}, table.update {sheet, table, range?, grow?, name?, header?}, table.remove {sheet, table}
 //   sort {sheet, range | table, by: [{col: "B" | 1-based, desc?}], header?}   last rows that add up the rows above
@@ -114,7 +116,7 @@
 // changed and nothing else (sheet-undo.js); opts.undo === false leaves it out. opts.engine (sheet-engine.js, on the same
 // model) gives the values a sort or a pivot's headers go by; without it they are the cells' own. opts.agent: the ops are an agent's.
 
-import { inBook, bracketNames, ownForm, tableRefs, parseAddr, parseRange, inRange, shiftIndex, moveSpan, addr, colName, colIndex, rangeText, parse, tokenize, moveFormula, shiftFormula, shiftFormulaRun, runIndex, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
+import { inBook, bracketNames, ownForm, tableRefs, parseAddr, parseRange, inRange, shiftIndex, moveSpan, addr, colName, colIndex, rangeText, parse, tokenize, moveFormula, shiftFormula, shiftFormulaRun, runIndex, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef, sameNumber } from "./sheet-formula.js";
 import { parseInput, isDateFormat, isPercentFormat, dateKind, finer, editText, loc, fromSerial, dayAndMonthNames } from "./sheet-format.js";
 import { readColumns } from "./sheet-read.js";
 import { compareValues, addMonths, FUNCS } from "./sheet-funcs.js";
@@ -128,7 +130,7 @@ import { readPivot, pivotFormula, PIVOT_VALUE_KINDS, PIVOT_GROUPS } from "./shee
 import { diffSheet, diffBook, undoSheet, undoBook, sheetSum } from "./sheet-undo.js";
 import { own } from "./own.js";
 import { cleanCheck } from "./sheet-check.js";
-import { CELL_TYPES, CHART_TYPES, chartSaved, fitCell, fitOptions, fitSizes, fitFrozen, fitTable, fitChart, fitRule, fitLink, MAX_NOTE } from "./sheet-shape.js";
+import { CELL_TYPES, CHART_TYPES, chartSaved, fitCell, fitOptions, fitSizes, fitFrozen, fitTable, fitChart, fitRule, fitLink, MAX_NOTE, MAX_INDENT, isTurn } from "./sheet-shape.js";
 
 export class SheetOpError extends Error {}
 const fail = (m) => { throw new SheetOpError(m); };
@@ -169,13 +171,16 @@ export function ruleBound(rule, k, r, c, evalAt) {
 // how many steps Excel's icon sets have: the first figure of their name (viewer/sheet-cf.js draws them)
 const ICON_NAMES = "3Arrows, 3ArrowsGray, 3TrafficLights1, 3Signs, 3Symbols, 3Flags, 3Triangles, 3Stars, 4Arrows, 4ArrowsGray, 4TrafficLights, 4RedToBlack, 4Rating, 5Arrows, 5ArrowsGray, 5Rating, 5Quarters, 5Boxes";
 const ICON_STEPS = (s) => (typeof s === "string" && (`${ICON_NAMES}, 3TrafficLights2, 3Symbols2`).split(", ").includes(s) ? Number(s[0]) : 0);
+// More and less as a formula has them, to the 15 digits a spreadsheet counts: eight hours worked over midnight, a hair
+// over 8:00 in the machine, are not over 8:00.
+const over = (v, x) => typeof v === "number" && v > x && !sameNumber(v, x), under = (v, x) => typeof v === "number" && v < x && !sameNumber(v, x);
 // Whether a rule (not a scale) holds for v, the value of cell r, c. text(): what the cell shows (contains).
 export function ruleHolds(rule, v, r, c, { evalAt, text }) {
   const n = (k) => { const x = ruleBound(rule, k, r, c, evalAt); return typeof x === "number" ? x : x == null || x === "" || typeof x === "object" ? NaN : Number(x); };
-  if (rule.kind === "gt") return typeof v === "number" && v > n("value");
-  if (rule.kind === "lt") return typeof v === "number" && v < n("value");
-  if (rule.kind === "between") { const a = n("value"), b = n("value2"); return typeof v === "number" && v >= Math.min(a, b) && v <= Math.max(a, b); }
-  if (rule.kind === "eq") { const x = ruleBound(rule, "value", r, c, evalAt); return typeof v === "number" ? v === n("value") : String(v ?? "").toLowerCase() === String(typeof x === "object" ? "" : x ?? "").toLowerCase(); }
+  if (rule.kind === "gt") return over(v, n("value"));
+  if (rule.kind === "lt") return under(v, n("value"));
+  if (rule.kind === "between") { const a = n("value"), b = n("value2"); return typeof v === "number" && !Number.isNaN(a + b) && !under(v, Math.min(a, b)) && !over(v, Math.max(a, b)); }
+  if (rule.kind === "eq") { const x = ruleBound(rule, "value", r, c, evalAt); return typeof v === "number" ? sameNumber(v, n("value")) : String(v ?? "").toLowerCase() === String(typeof x === "object" ? "" : x ?? "").toLowerCase(); }
   if (rule.kind === "contains") return v != null && String(text()).toLowerCase().includes(String(rule.value ?? "").toLowerCase());
   // a formula of one's own, as in Sheets and Excel: true (or a number not 0) where it colours; =$G2="No" a whole row
   if (rule.kind === "formula") { const x = ruleBound(rule, "value", r, c, evalAt); return x === true || (typeof x === "number" && x !== 0); }
@@ -202,8 +207,9 @@ function shiftRule(f, name, axis, at, count, to) {
   return { ...f, rule };
 }
 // The words format_cells has for a style, and how a cell keeps it.
-const STYLE_WORDS = { bold: "b", italic: "i", underline: "u", strike: "st", strikethrough: "st", align: "al", valign: "va" };
-const STYLE_KEYS = ["b", "i", "u", "st", "al", "va", "color", "fill", "size", "wrap", "font", "bt", "bb", "bl", "br"];
+const STYLE_WORDS = { bold: "b", italic: "i", underline: "u", strike: "st", strikethrough: "st", align: "al", valign: "va", indent: "in", rotate: "ro" };
+const STYLE_KEYS = ["b", "i", "u", "st", "al", "va", "color", "fill", "size", "wrap", "font", "in", "ro", "bt", "bb", "bl", "br"];
+const LINE_STYLES = ["thin", "medium", "thick", "double", "dashed", "dotted"];
 const clone = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
 // A cell the same way, most of them a value and a format: 480,000 through JSON took a second of every sort.
 const cloneCell = (c) => { if (c == null) return c; const out = { ...c }; for (const k in out) if (typeof out[k] === "object" && out[k]) out[k] = clone(out[k]); else if (out[k] === undefined) delete out[k]; return out; };
@@ -216,10 +222,19 @@ const isName = (n) => /^[A-Za-z_][A-Za-z0-9_.]{0,60}$/.test(n) && n !== "__proto
 export function emptyBook(name = "Sheet1") { return { v: 1, sheets: [{ id: "s1", name }], locale: "en-US", timeZone: null, names: {} }; }
 export function emptySheet() { return { cells: {}, cols: {}, rows: {}, frozen: { rows: 0, cols: 0 }, merges: [], tables: [], charts: [], cf: [], protectedRanges: [], groups: [], views: [], sources: [] }; }
 
-// A tab's print settings, {side?: landscape | portrait, fit?: page | width}, or null.
+// A tab's print settings, or null: {side?: landscape | portrait, fit?: page | width, area?: "A1:F26", the only cells that
+// print (more with a comma between: as Excel had them)}, and what only its Excel file uses: rows? and cols? on every page
+// ("1:1", "A:A"; the rows on a PDF's too), paper?, margins?, center?, head? and foot?.
+const areaOf = (t) => { const l = typeof t === "string" ? t.split(",").map((x) => parseRange(x.trim())) : []; return l.length && l.length < 50 && l.every(Boolean) ? l.map(rangeText).join() : null; };
 export function printOf(p) {
   if (!p || typeof p !== "object") return null;
   const out = { ...(["landscape", "portrait"].includes(p.side) ? { side: p.side } : {}), ...(["page", "width"].includes(p.fit) ? { fit: p.fit } : {}) };
+  const area = areaOf(p.area); if (area) out.area = area;
+  for (const k of ["rows", "cols"]) if (typeof p[k] === "string" && (k === "rows" ? /^\d{1,7}:\d{1,7}$/ : /^[A-Z]{1,3}:[A-Z]{1,3}$/).test(p[k])) out[k] = p[k];
+  if (Number.isInteger(p.paper) && p.paper > 0 && p.paper < 200) out.paper = p.paper;
+  if (Array.isArray(p.margins) && p.margins.length === 6 && p.margins.every((n) => typeof n === "number" && n >= 0 && n < 50)) out.margins = p.margins;
+  if (["h", "v", "hv"].includes(p.center)) out.center = p.center;
+  for (const k of ["head", "foot"]) if (typeof p[k] === "string" && p[k].trim()) out[k] = p[k].slice(0, 255);
   return Object.keys(out).length ? out : null;
 }
 // A colour as it is kept, for Excel and the PDF as well as the screen: #rrggbb, also for one said by its name.
@@ -240,7 +255,7 @@ export function normalizeBook(b) {
     if (!s || !isSheetId(s.id) || seen.has(s.id)) continue;
     seen.add(s.id);
     const pr = printOf(s.print), color = tabColour(s.color);
-    out.sheets.push({ id: s.id, name: String(typeof s.name === "object" ? s.id : s.name || s.id).slice(0, 100), ...(s.hidden ? { hidden: true } : {}), ...(s.protected ? { protected: true } : {}), ...(pr ? { print: pr } : {}), ...(color ? { color } : {}) });
+    out.sheets.push({ id: s.id, name: String(typeof s.name === "object" ? s.id : s.name || s.id).slice(0, 100), ...(s.hidden ? { hidden: true } : {}), ...(s.protected ? { protected: true } : {}), ...(pr ? { print: pr } : {}), ...(color ? { color } : {}), ...(s.bare === true ? { bare: true } : {}) });
   }
   if (!out.sheets.length) out.sheets.push({ id: "s1", name: "Sheet1" });
   if (out.sheets.every((s) => s.hidden)) delete out.sheets[0].hidden;      // a workbook keeps at least one sheet shown
@@ -1162,6 +1177,10 @@ function shiftRest(model, sid, axis, at, count, to, R) {
   });
   // the cells each chart plots, on any sheet: a chart with none left says so ("#REF!") and stays
   eachChart(model, R, (ch, s) => shiftChart(ch, (x) => (x ?? s.name).toLowerCase() === name.toLowerCase(), axis, at, count, (t) => shiftRangeText(t, axis, at, count, to), to));
+  // the cells that print, and the rows and columns on every page
+  const tab = model.book.sheets.find((s) => s.id === sid), pr = tab.print && { ...tab.print };
+  if (pr) for (const k of ["area", "rows", "cols"]) if (pr[k]) { const x = pr[k].split(",").map((t) => shiftRangeText(t, axis, at, count, to)).filter(Boolean).join(); if (x) pr[k] = x; else delete pr[k]; }
+  if (pr && JSON.stringify(pr) !== JSON.stringify(tab.print)) { R.book(); if (Object.keys(pr).length) tab.print = pr; else delete tab.print; }
   // named ranges
   const names = {};
   for (const [n, ref] of Object.entries(model.book.names || {})) { const r = shiftName(ref, model, name, (t) => shiftRangeText(t, axis, at, count, to), (f) => shiftFormula(f, { sheet: name, axis, at, count, to, here: "" })); if (r) names[n] = r; }
@@ -1888,7 +1907,7 @@ const OPS = {
     if (op.style != null && (typeof op.style !== "object" || Array.isArray(op.style))) fail("style is an object: {b: true, fill: \"#fde68a\", ...}");
     // in style or beside it, in either spelling
     const style = {};
-    for (const [k, v] of Object.entries(op.style || {})) { const key = STYLE_WORDS[k] || k; if (!STYLE_KEYS.includes(key)) fail(`cells.format has no style ${k}: bold, italic, underline, strike, color, fill, size, align, valign or wrap`); style[key] = v; }
+    for (const [k, v] of Object.entries(op.style || {})) { const key = STYLE_WORDS[k] || k; if (!STYLE_KEYS.includes(key)) fail(`cells.format has no style ${k}: bold, italic, underline, strike, color, fill, size, align, valign, wrap, indent or rotate`); style[key] = v; }
     for (const k of [...Object.keys(STYLE_WORDS), ...STYLE_KEYS]) if (op[k] !== undefined) style[STYLE_WORDS[k] || k] ??= op[k];
     if (op.fmt !== undefined && op.fmt !== null && typeof op.fmt !== "string") fail("fmt is a number format like 0.00 or yyyy-mm-dd, or null");
     fmtWord(op.fmt);
@@ -1899,6 +1918,9 @@ const OPS = {
     if (style.va === "center") style.va = "middle";
     for (const [k, word, all] of [["al", "align", ["left", "center", "right"]], ["va", "valign", ["top", "middle", "bottom"]], ["wrap", "wrap", ["wrap", "overflow", "clip"]]])
       if (style[k] && !all.includes(style[k])) fail(`${word} is ${all[0]}, ${all[1]} or ${all[2]}, not ${JSON.stringify(style[k])}`);
+    if (style.in != null && style.in !== false && !(Number.isInteger(style.in) && style.in >= 0 && style.in <= MAX_INDENT)) fail(`indent is 0 to ${MAX_INDENT} steps, not ${JSON.stringify(style.in)}`);
+    if (style.ro != null && style.ro !== false && !isTurn(style.ro)) fail(`rotate is -90 to 90 degrees (90 reads upwards), not ${JSON.stringify(style.ro)}`);
+    for (const k of ["in", "ro"]) if (style[k] === 0) style[k] = null;
     if (op.note != null && typeof op.note !== "string") fail("note is text, or null");
     const note = op.note ? op.note.trim().slice(0, MAX_NOTE) : null, link = op.link ? fitLink(op.link, fail) : null;
     const each = (r, c, a) => {
@@ -1961,7 +1983,7 @@ const OPS = {
     const kind = op.kind || "all";
     if (!["all", "outer", "inner", "top", "bottom", "left", "right", "none", "horizontal", "vertical"].includes(kind)) fail("kind is all, outer, inner, top, bottom, left, right, horizontal, vertical or none");
     if (op.color != null && typeof op.color !== "string") fail("color is text");
-    const line = `${["thin", "medium", "thick", "dashed", "dotted"].includes(op.style) ? op.style : "thin"} ${op.color ? colourIn(op.color, "color") : "#1f2937"}`;
+    const line = `${LINE_STYLES.includes(op.style) ? op.style : "thin"} ${op.color ? colourIn(op.color, "color") : "#1f2937"}`;
     forRange(g, (r, c, a) => {
       const old = S.cells[a];
       const st = { ...(old?.s || {}) };
@@ -2177,7 +2199,7 @@ const OPS = {
     const at = op.at == null ? model.book.sheets.length : Math.max(0, Math.min(model.book.sheets.length, Number(op.at) || 0));
     R.sheet(id);
     model.sheets[id] = op.data ? normalizeSheet(op.data) : emptySheet();
-    model.book.sheets.splice(at, 0, { id, name, ...(printOf(op.print) ? { print: printOf(op.print) } : {}), ...(tabColour(op.color) ? { color: tabColour(op.color) } : {}) });
+    model.book.sheets.splice(at, 0, { id, name, ...(printOf(op.print) ? { print: printOf(op.print) } : {}), ...(tabColour(op.color) ? { color: tabColour(op.color) } : {}), ...(op.bare === true ? { bare: true } : {}) });
     R.undoWith({ op: "undo.added", sheet: id });
     return { id, name };
   },
@@ -2225,7 +2247,7 @@ const OPS = {
     const own = (x) => `${x}-${id}`.slice(0, 40);
     for (const v of data.views || []) v.tables = Object.fromEntries(Object.entries(v.tables).map(([t, x]) => [own(t), x]));
     for (const t of [...(data.tables || []), ...(data.sources || [])]) t.id = own(t.id);
-    const made = OPS["sheet.add"](model, { name: op.name || `${s.name} copy`, at, data, id, print: s.print, color: s.color }, R);
+    const made = OPS["sheet.add"](model, { name: op.name || `${s.name} copy`, at, data, id, print: s.print, color: s.color, bare: s.bare }, R);
     R.moved({ sheet: id, of: s.id });
     return made;
   },
@@ -2239,12 +2261,20 @@ const OPS = {
     const s = sheetOf(model, op.sheet);
     if (op.landscape != null && typeof op.landscape !== "boolean") fail("landscape is true (on its side), false (upright) or null (as fits best)");
     if (op.fit != null && !["page", "width"].includes(op.fit)) fail("fit is page (all on one page), width (as wide as the page, over more pages) or null (as fits best)");
+    const area = op.area ? areaOf(op.area) : null;
+    if (op.area && !area) fail("area is the cells that print, like A1:F26, or null for all of them");
     R.book();
     const pr = { ...(s.print || {}) };
+    if (op.area !== undefined) { if (area) pr.area = area; else delete pr.area; }
     if (op.landscape !== undefined) { if (op.landscape == null) delete pr.side; else pr.side = op.landscape ? "landscape" : "portrait"; }
     if (op.fit !== undefined) { if (op.fit == null) delete pr.fit; else pr.fit = op.fit; }
     if (Object.keys(pr).length) s.print = pr; else delete s.print;
     return { sheet: s.id, print: s.print || null };
+  },
+  "sheet.gridlines"(model, op, R) {
+    const s = sheetOf(model, op.sheet);
+    R.book();
+    if (op.on === false) s.bare = true; else delete s.bare;
   },
   "sheet.color"(model, op, R) {
     const s = sheetOf(model, op.sheet), color = tabColour(op.color);
@@ -2775,7 +2805,7 @@ const OPS = {
     const prev = model.book.sheets.findIndex((x) => x.id === op.after);
     const at = prev >= 0 ? prev + 1 : Math.max(0, Math.min(model.book.sheets.length, Number(op.at) || 0));
     model.sheets[id] = normalizeSheet(clone(op.data));
-    model.book.sheets.splice(at, 0, { id, name: uniqueName(model, cleanName(entry?.name)), ...(entry?.hidden ? { hidden: true } : {}), ...(entry?.protected ? { protected: true } : {}), ...(printOf(entry?.print) ? { print: printOf(entry.print) } : {}), ...(tabColour(entry?.color) ? { color: tabColour(entry.color) } : {}) });
+    model.book.sheets.splice(at, 0, { id, name: uniqueName(model, cleanName(entry?.name)), ...(entry?.hidden ? { hidden: true } : {}), ...(entry?.protected ? { protected: true } : {}), ...(printOf(entry?.print) ? { print: printOf(entry.print) } : {}), ...(tabColour(entry?.color) ? { color: tabColour(entry.color) } : {}), ...(entry?.bare === true ? { bare: true } : {}) });
     R.moved({ sheet: id, back: true });
     R.undoWith({ op: "undo.added", sheet: id });
     return { id, name: model.book.sheets[at].name };
@@ -3404,13 +3434,13 @@ export function filterTest(f) {
         case "empty": return empty;
         case "notEmpty": return !empty;
         case "contains": return String(text ?? "").toLowerCase().includes(String(f.value ?? "").toLowerCase());
-        case "eq": return typeof v === "number" ? v === n(f.value) : String(text ?? "").toLowerCase() === String(f.value ?? "").toLowerCase();
-        case "ne": return typeof v === "number" ? v !== n(f.value) : String(text ?? "").toLowerCase() !== String(f.value ?? "").toLowerCase();
-        case "gt": return typeof v === "number" && v > n(f.value);
-        case "lt": return typeof v === "number" && v < n(f.value);
-        case "gte": return typeof v === "number" && v >= n(f.value);
-        case "lte": return typeof v === "number" && v <= n(f.value);
-        case "between": return typeof v === "number" && v >= Math.min(n(f.value), n(f.value2)) && v <= Math.max(n(f.value), n(f.value2));
+        case "eq": return typeof v === "number" ? sameNumber(v, n(f.value)) : String(text ?? "").toLowerCase() === String(f.value ?? "").toLowerCase();
+        case "ne": return typeof v === "number" ? !sameNumber(v, n(f.value)) : String(text ?? "").toLowerCase() !== String(f.value ?? "").toLowerCase();
+        case "gt": return over(v, n(f.value));
+        case "lt": return under(v, n(f.value));
+        case "gte": return typeof v === "number" && (v >= n(f.value) || sameNumber(v, n(f.value)));
+        case "lte": return typeof v === "number" && (v <= n(f.value) || sameNumber(v, n(f.value)));
+        case "between": { const a = n(f.value), b = n(f.value2); return typeof v === "number" && !Number.isNaN(a + b) && !under(v, Math.min(a, b)) && !over(v, Math.max(a, b)); }
       }
       return true;
     });

@@ -16,6 +16,7 @@
 // none gets narrower.
 
 import { addr, colName, parseRange } from "./sheet-formula.js";
+import { INDENT, STACKED } from "./sheet-shape.js";
 
 export const FIT_MAX = 280;
 
@@ -47,12 +48,12 @@ function sizesOf({ S, engine, sid, box = null }) {
   const taken = (r, c) => { const x = S.cells[addr(r, c)]; return !!(engine.show(sid, r, c).text || x?.s?.fill || x?.type) || merged(r, c); };
   const need = (r, c, wide) => {
     const shown = engine.show(sid, r, c), cell = S.cells[addr(r, c)], st = cell?.s || {};
-    if (!shown.text || cell?.type === "checkbox" || st.wrap === "wrap" || merged(r, c)) return null;
+    if (!shown.text || cell?.type === "checkbox" || st.wrap === "wrap" || st.ro || merged(r, c)) return null;
     const chip = cell?.type === "dropdown" || cell?.type === "person", num = typeof shown.value === "number";
     let text = shown.text, room = wide(c), why = num ? "number" : "cell";
     // without a format a number loses decimals to fit, so only its whole part has to
     if (num && !chip && (!shown.fmt || shown.fmt === "General")) text = text.replace(/[.,]\d+$/, "");
-    const need = Math.ceil(textWidth(text, ((Number(st.size) || 10) * 4) / 3, st.b || shown.bold)) + (chip ? 34 : PAD);
+    const need = Math.ceil(textWidth(text, ((Number(st.size) || 10) * 4) / 3, st.b || shown.bold)) + (chip ? 34 : PAD) + (st.al === "center" ? 0 : (Number(st.in) || 0) * INDENT);
     if (!num && !chip && !shown.error && typeof shown.value === "string" && (st.al || "left") === "left" && st.wrap !== "clip") {
       const edge = edgeOf(r, c);
       for (let k = c + 1; k <= c + 10 && room < need; k++) {
@@ -90,11 +91,22 @@ export function letterRows({ S, engine, sid }) {
   for (const [r, cells] of engine.bigIn(sid)) {
     if (S.rows?.[r + 1]?.h) continue;
     let size = 0;
-    for (const [c, n] of cells) if (n > size && !merges.some((m) => r >= m.r1 && r <= m.r2 && c >= m.c1 && c <= m.c2)) size = n;
-    if (size) out.set(r, lineHigh(size));
+    let high = 0;
+    for (const [c, n] of cells) {
+      if (merges.some((m) => r >= m.r1 && r <= m.r2 && c >= m.c1 && c <= m.c2)) continue;
+      const st = S.cells[addr(r, c)]?.s;
+      if (st?.ro) high = Math.max(high, turnedHigh(engine.show(sid, r, c).text, st, n)); else if (n > size) size = n;
+    }
+    if (size || high) out.set(r, Math.max(size ? lineHigh(size) : 0, high));
   }
   return out;
 }
+// ... and as words turned in their cell need (viewer/sheet-grid.js drawTurned), a long text no higher than a dozen rows
+const turnedHigh = (text, st, size) => {
+  const px = (size * 4) / 3, lines = String(text ?? "").split("\n"), a = Math.abs((st.ro * Math.PI) / 180);
+  const n = st.ro === STACKED ? [...String(text ?? "")].length * px * 1.25 : Math.sin(a) * Math.max(...lines.map((l) => textWidth(l, px, st.b))) + Math.cos(a) * lines.length * px * 1.25;
+  return Math.min(280, Math.ceil(n + 9));
+};
 export const lineHigh = (size, lines = 1) => Math.min(2000, Math.ceil(lines * ((size * 4) / 3) * 1.3 + 8));
 
 export function cutTexts({ S, g, engine, sid, hidden = new Set() }) {

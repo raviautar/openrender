@@ -61,6 +61,12 @@
 - SUMPRODUCT on every row, XLOOKUP for the nearest value and lookups with * no longer hold up a long sheet: 20,000 of them are worked out in a second or three; SUMPRODUCT took minutes.
 - A long sheet opens three times as fast the first time after the server starts.
 - In a long sheet that is still opening, what you type in the name box goes there; it went into A1.
+- From Excel, a formula with a comment, a link or a list of choices on its cell comes in as a formula. It came in as its last number, without a word.
+- From Excel and back, a sheet keeps its indents, double lines, turned words (week headings that read upwards), hidden gridlines, and how it prints: the print area, the rows on every page, paper, margins, header and footer. Indent, Turn text and Double are in the menus, Gridlines under View.
+- A print area: only those cells are in the PDF and the print. Select them, then Print area in the title's menu.
+- A PDF of a sheet keeps the line breaks in a cell, draws the lines you gave cells, leaves out rows folded away in a group, and makes a number too long for its cell smaller instead of cutting it off.
+- A colour rule or a filter "over 8:00" no longer takes in a shift of exactly eight hours worked out over midnight.
+- Excel files written by a program (Python's openpyxl) are no longer said to be protected when they aren't.
 
 ### Dashboards
 
