@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Sheets in Dutch, German and French: a sum with a decimal comma in it counts as it is written. =SUM(B1*1,21) added 21 instead of taking 1.21 times; a formula saved that way before stays as it was until you type it again. € 10 and € 5,50 together show € 15,50, not € 16, and "400,-" in a file is 400, not minus 400.
+- Sheets: TODAY() is today for your agent, in a dashboard and in a file you download too; it stood still at the sheet's last change. A new sheet goes by the time zone of the person who makes it.
+- Sheets: two currencies in one column are added up without a sign, not under the first one's. A condition written half (SUMIFS with a range and nothing to look for) says #VALUE!, not a figure. Long numbers kept as text are told apart to their last digit.
+- Sheets: Data validation, as in Excel and Google Sheets: whole numbers, amounts, dates, lengths of text, a list or a formula, with your own message. What doesn't fit is refused or gets a red corner, whichever you choose. An Excel file's own checks come in and go out again.
+- Sheets: a chart can show the 10 largest (or smallest) only, writes its months and amounts in the sheet's language, and is changed by saying it in its settings: "by month", "the 5 largest", "as a line".
+- Sheets: "or" in a filter (over 800 or under 100), in its window and in words.
+- Sheets: a formula, a colour rule, a filter or a chart asked for in plain words ("total of cost where status is paid") is made at once, without an agent, when the words are clear. When they aren't, your agent gets them with the cells named.
+- Sheets: an error in a cell says what is wrong and where it starts, with the likely fix one press away.
+- Sheets: after a file comes in, a line says what looks off (amounts that are text, rows that stand there twice, totals between the rows) and puts it right in one press, with Undo.
+- Sheets of 40,000 rows: sorting, typing, filling and inserting no longer stop the page. Sort, Remove duplicates and a table take in all rows of an export with an empty row now and then; they stopped at the first one.
+- Sheets on a phone: a tap on the filter button of a selected heading opens the filter, the name box is as wide as the names in it, and sorting says A to Z or Oldest first.
+- Dashboards from a sheet: totals between the rows, dates written as text and two currencies are read as a person would; how many and how much never share an axis; the leading figure has the first chart, and what is open or unpaid says what it comes to. A dashboard you already have keeps its page as it is.
 - Slides: several slides picked in the strip (a click, then Shift or ⌘ and a click) and dragged go together, in their order, with one Undo; before, only the one under the pointer moved. Their menu has Move N slides to…. Find (⌘F) has Replace, as docs and sheets have: in the words every slide shows and in the notes, not in a style or a script, every slide in one step with one Undo; 440 words in a deck of 120 slides in 2 s.
 - Slides, a PowerPoint file that comes back: a line she took out that was changed here since, and maybe moved, is shown with the words it has here now, not let go; a line that stands fewer times than when it went out is only taken where both lines round it are word for word what they were; a line that was the slide's first and has a line over it now waits for you.
 - On the site, an artboard an agent writes in while the design is still opening shows the new words within seconds; it kept the old ones until you reloaded the page.
