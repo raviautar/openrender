@@ -7,8 +7,10 @@
 //     rows   what was pasted or read: lists of texts or {v, fmt}, the names first; pasted without names: at says where
 //     at     {r, c}: where it was pasted, so only the list there counts; left out: the list anywhere in the workbook
 //     more   [[key, words]]: the other buttons; note: a line said first
+//   asked(X, rows, {r, c}, sel)            for a paste there -> true when nothing is left to paste
+//   offerSplit(X, rows, sel)               lines pasted in one column: a split offered
 //   offerFile(X, tabs, {name, more})        the same for a file's tabs [{name, rows}], its names maybe under a title
-import { esc } from "./ui.js";
+import { confirmDialog, esc, toast } from "./ui.js";
 import { addr, parseAddr } from "./sheet-formula.js";
 import { listFor, namesRow, planAdd } from "./sheet-add-rows.js";
 import { valueChanges } from "./sheet-sort.js";
@@ -33,7 +35,13 @@ export async function offerAdd(X, rows, { at = null, more = [], note = "" } = {}
   const to = {}, same = {};
   let take = false, plan = planAdd(G.model, G.engine, list, given);
   // rows without their names go in as they are, unless some of them would count twice
-  if (!headed && plan.there + plan.differ.length < 2) return null;
+  if (!headed && plan.there + plan.differ.length < 2) {
+    // (or stand a column off: words under a column of numbers, or a value past the last name with numbers under one of words)
+    const off = plan.crossed.filter((x) => x.has !== "text"), over = plan.cols.some((x) => x.how === "out" && !x.empty), l = off.length || over ? [...off, ...plan.crossed.filter((x) => x.has === "text")] : [];
+    if (!l.length) return null;
+    const kind = { number: "numbers", date: "dates", text: "words" }, x = l[0], word = typeof x.v === "string" ? `“${x.v.slice(0, 30)}”` : kind[x.gets];
+    return (await confirmDialog({ title: "Paste a column off?", body: `${word[0].toUpperCase()}${word.slice(1)} would stand under “${x.name}”, where the list has ${kind[x.has]}${l.length > 1 ? `, and ${l.length - 1} more column${l.length > 2 ? "s are" : " is"} off too` : ""}. Copy the rows with their names on top, and each column goes under its own.`, confirm: "Paste as it is" })) ? "as" : "none";
+  }
   if (!plan.rows) return null;
   const still = X.still(), d = document.createElement("dialog");
   d.className = "oa-dialog sx-cf sx-add";
@@ -102,6 +110,7 @@ export async function offerAdd(X, rows, { at = null, more = [], note = "" } = {}
       if (p.ops.length && (await X.guard([g])) && X.apply(p.ops, { tell: false })) {
         if (p.add) X.setSel(p.at, list.g.c1, { range: g });
         let hid = 0; for (let r = g.r1; r <= g.r2 && p.add; r++) if (G.hiddenRows?.has(r)) hid++;
+        if (p.add) { let r = g.r1; while (r < g.r2 && G.hiddenRows?.has(r)) r++; X.reveal(r, g.c1); }
         X.undoToast(p.add ? `${rowsOf(p.add)} added, row${p.add > 1 ? "s" : ""} ${count(p.at + 1)}${p.add > 1 ? ` to ${count(p.at + p.add)}` : ""}${hid ? `. The filter hides ${count(hid)} of them` : p.there ? `. ${count(p.there)} ${p.there > 1 ? "were" : "was"} there already` : ""}` : `${rowsOf(p.differ.length)} changed to what the new ones say`);
         done("added");
       } else done("none");
@@ -109,6 +118,13 @@ export async function offerAdd(X, rows, { at = null, more = [], note = "" } = {}
     d.showModal();
     (d.querySelector('[value="add"]') || d.querySelector('[value="none"]')).focus();
   });
+}
+
+// Rows being pasted at p (sheet.js): true when they are dealt with, or another cell was picked while this file came.
+export async function asked(X, rows, { r, c }, was) {
+  if (X.G.sel !== was) return true;
+  const said = await offerAdd(X, rows, { at: { r, c }, more: [["as", "Paste as it is"]] });
+  return !!said && said !== "as";
 }
 
 export async function offerFile(X, tabs, { name = "", more = [] } = {}) {
@@ -119,6 +135,17 @@ export async function offerFile(X, tabs, { name = "", more = [] } = {}) {
     return offerAdd(X, rows, { more, note: rest.length ? `From the tab “${t.name}” of ${name}. ${quoted(rest)} ${rest.length > 1 ? "stay" : "stays"} out.` : "" });
   }
   return null;
+}
+
+// Lines with commas (or semicolons) in them, pasted in one column (at sel): a split offered, as a spreadsheet does.
+export function offerSplit(X, rows, sel) {
+  const { G } = X, sep = [",", ";"].find((x) => rows.filter((r) => String(r[0] ?? "").includes(x)).length >= Math.max(2, rows.length * 0.8)), sid = G.sid, top = X.undoTop();
+  if (!sep || G.sel !== sel) return;
+  toast(`Pasted in one column. Split it at the ${sep === "," ? "commas" : "semicolons"}?`, { ms: 12000, action: { label: "Split into columns", onClick: () => {
+    if (G.sid !== sid || X.undoTop() !== top) return;
+    X.setSel(sel.r, sel.c, { ranges: sel.ranges });
+    X.menus.splitColumn(sep);
+  } } });
 }
 
 // The names of the list right over a cell: the first row, going up, of the block there.

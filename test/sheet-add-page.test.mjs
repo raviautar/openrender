@@ -54,3 +54,25 @@ test("no question for rows that are no next rows of a list: another table, rows 
   assert.deepEqual([f("A6"), val("H1")], [undefined, 251]);
   await r.stop();
 });
+
+test("rows copied from another tab: asked too, with their figures as they are and not as they show", async () => {
+  const p = await openSheet([{ op: "cells.set", at: "A1", values: JAN }, { op: "cells.set", at: "H1", values: [["=SUM(D2:D4)"]] }, { op: "sheet.add", id: "s2", name: "February" }, { op: "cells.set", sheet: "s2", at: "A1", values: [["Order", "Customer", "Total", "Product"], ["O-3", "Ada Brook", 135, "Bowl"], ["O-4", "Ben Castell", 7.126, "Mug"]] }, { op: "cells.format", sheet: "s2", range: "C2:C3", fmt: "0.0" }]);
+  X().switchSheet("s2"); await until(() => X().G.model.sheets.s2.cells.C3); X().setSel(0, 0, { range: { r1: 0, c1: 0, r2: 2, c2: 3 } }); document.activeElement = $(".sx-sink");
+  let text = ""; for (const fn of document._listeners.get("copy")) fn({ preventDefault() {}, clipboardData: { setData(t, v) { if (t === "text/plain") text = v; }, getData: () => "" } });
+  assert.match(text, /7\.1/);
+  X().switchSheet("s1"); $(".sx-name").value = "A5"; key($(".sx-name"), "Enter"); document.activeElement = $(".sx-sink");
+  for (const fn of document._listeners.get("paste")) fn({ preventDefault() {}, clipboardData: { setData() {}, getData: (t) => (t === "text/plain" ? text : "") } });
+  await until(() => box()); press("add"); await until(() => f("A5") === "O-4");
+  assert.deepEqual([f("C5"), f("D5"), f("A6"), val("H1")], ["Mug", 7.126, undefined, 246.126]);
+  await p.stop();
+});
+
+test("rows without their names that stand a column off: said before they go in, and in as they are when he says so", async () => {
+  const p = await open(), off = [["O-4", "5", "Ben Castell", "Mug", "12"], ["O-5", "0", "Ada Brook", "Vase", "80"]], ask = () => [...document.querySelectorAll("dialog")].at(-1);
+  paste("A5", off); await until(() => ask()?.innerHTML.includes("a column off"));
+  assert.match(ask().innerHTML, /“Mug” would stand under “Total”, where the list has numbers, and 1 more column is off too/);
+  click(ask().querySelector('[value="no"]')); await sleep(30); assert.equal(f("A5"), undefined);
+  paste("A5", off); await until(() => ask()?.innerHTML.includes("a column off")); click(ask().querySelector('[value="yes"]'));
+  await until(() => f("D5") === "Mug"); assert.equal(f("E6"), 80);
+  await p.stop();
+});

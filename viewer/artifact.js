@@ -595,10 +595,11 @@ function tabIcon(own) {
   if (el) { el.type = own ? "image/svg+xml" : "image/png"; el.href = own ? ownIconUrl(own) : `/viewer/icons/${A.type}-192.png`; }
   tabs?.again(A);
 }
+const ICONS = later("./icon-pick.js", { rare: true });
 const pickItsIcon = async () => {
   if (A.readOnly) return;
   let P;
-  try { P = await whenUsed(import("./icon-pick.js")); } catch (e) { toast(e.message, { error: true }); return; }
+  try { P = await whenUsed(ICONS()); } catch (e) { toast(e.message, { error: true }); return; }
   P.changeIcon(A, (a) => { Object.assign(A, { icon: undefined }, a); renderBar(); });
 };
 

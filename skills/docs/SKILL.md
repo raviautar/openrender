@@ -36,7 +36,7 @@ A letter, notes, a proposal or a report stays plain: the words do it, and the fi
 - `set_doc_page {id, fonts: {headings, body}}`: serif, sans, mono, Arial, Courier New, Georgia, Helvetica, Times New Roman or Verdana. On a design system (`create_artifact` with `design_system`) it takes that one's faces and colours.
 - One drawing or picture at the top, wide and low: an SVG of their actual thing you draw (`write_file {path: "assets/top.svg"}`, then `![what it shows](assets/top.svg)`), 1200 by about 260.
 - One colour, used for a word or two and the callout, not for every heading. Two tables that belong together have the same columns.
-- Something to fill in by pen has a line long enough to write on: an empty table row or cell, not a row of underscores.
+- Something to fill in by pen has room for a hand: an empty table cell, not a row of underscores. A bare row is 9 mm high, enough for a word; a cell where somebody signs or describes something gets a `<br>` (15 mm). A box to tick is `[☐]{size=18}`, 5 mm: in letter size it is 3 mm.
 
 ## Edits
 

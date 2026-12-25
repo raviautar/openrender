@@ -100,6 +100,28 @@ test("on an interval the sources load again by themselves, but not over what is 
   assert.equal(await p.st_fresh(), false);
 });
 
+test("while nobody answers the numbers stay as they were, the page says so, and they load by themselves once the line is back", async () => {
+  const d = await board([...(await sales()), html(REGION)]);
+  const p = await openPage(d);
+  await until(() => p.text("#k") === "100", "the first number");
+  const stamp = () => p.q(".dx-updated").textContent, said = () => p.all(".toast").map((t) => t.textContent).join(" ");
+  net.fault = (m, u) => { if (/source\/sales/.test(u)) throw new TypeError("Failed to fetch"); return null; };
+  p.q(".dx-updated").click();
+  await until(() => /^Not refreshed since \d/.test(stamp()), "the stamp says it isn't from now");
+  assert.match(said(), /OpenRender can't be reached\. The numbers stay as they were/);
+  assert.equal(p.text("#k"), "100", "the number is still there");
+  // the same on its interval
+  await d.write([{ op: "update", path: "dash/settings", data: { refresh: { minutes: 5 } } }]);
+  p.st.refreshedAt -= 6 * 60000;
+  await until(() => p.st_fresh(), "a load by itself");
+  await until(() => p.text("#k") === "100", "still there");
+  assert.match(stamp(), /^Not refreshed since/);
+  net.fault = (m, u) => (/source\/sales/.test(u) ? { status: 200, body: { status: "ok", columns: ["amount"], rows: [{ amount: 101 }] } } : null);
+  p.fire("online", {});
+  await until(() => p.text("#k") === "101", "the new number, nothing pressed");
+  await until(() => /^Refreshed \d/.test(stamp()), "and the stamp again");
+});
+
 test("an older answer never replaces a newer one for the same filters", async () => {
   const d = await board([...ROWS, html(REGION)]);
   const p = await openPage(d);
@@ -709,4 +731,18 @@ test("a script that throws, and what a source that loaded has to say, are in Sou
   assert.match(p.q(".dx-off").textContent, /Row 3 has more cells than the header\./);
   assert.equal(sourceNote({ status: "error", message: "x" }), null);
   assert.equal(sourceNote({ status: "ok", message: null }), null);
+});
+
+test("the bar says how old the data is, not when it was read: the sheet's last change, and its last date up to today", async () => {
+  const sh = await api("POST", "/api/artifacts", { type: "sheet", title: "Fees" });
+  await api("POST", `/api/artifacts/${sh.id}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["Day", "amount", "Due"], ["31-01-2026", 40, "2099-01-01"], ["28-02-2026", 60, "2099-01-01"]] }] });
+  const d = await board([{ op: "set", path: "datasets/sales", data: { title: "Fees", source: { kind: "sheet", artifact: sh.id } } }, html(REGION)]);
+  const p = await openPage(d);
+  await until(() => p.st.results.get("sales")?.status === "ok", "the rows");
+  const r = p.st.results.get("sales"), changed = (await api("GET", `/api/artifacts/${sh.id}`)).updatedAt;
+  assert.deepEqual([r.came, r.place.to], [changed, "2026-02-28"]); assert.ok(r.at > r.came);
+  await until(() => /^Updated/.test(p.q(".dx-updated").textContent), "the bar");
+  assert.match(p.q(".dx-updated").dataset.tip, /^The data last changed today at [\d:]+ [AP]M\. Its last date is Feb 28, 2026\. Load every source again$/);
+  p.q("#dx-refresh-more").click();
+  assert.ok(p.all(".menu .head, .menu [class*=head]").some((x) => /^The data last changed today/.test(x.textContent)), "and its menu, which a phone has in ···");
 });
