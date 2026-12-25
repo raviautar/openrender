@@ -126,6 +126,7 @@
 ### Dashboards
 
 - A dashboard your agent makes is shorter and says each figure once: the sentence, the charts with the amounts on their bars, a table only of what you look up or act on, and at the end what is to be settled. It wears the business's own colours, on the page too, and is there to open before the sums are done.
+- Your agent is told when names in a chart run into each other on a phone ("AugSep"), so it leaves some out; before, only when they stood over each other.
 - A dashboard on exactly a whole list (Sheet1!A1:H61) counts the rows added under it later. It stayed at the rows it was made with. One that reads only a part of a list says so under Sources, with a press to count the rest.
 - A new dashboard starts from a file or a sheet without an agent: choose one and the page is there, with its totals and charts; a file becomes a sheet, and the page follows it. It said "No data yet", also after a file was added.
 - The bar over a dashboard says how old its data is: “Updated yesterday” is when the sheet or the file behind it last changed, and pointing at it (··· > Refresh on a phone) gives that time and the last date in the data. It said “Updated now” each time it was opened, also over last month's figures. Print says it too.
