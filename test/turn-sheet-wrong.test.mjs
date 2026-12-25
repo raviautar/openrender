@@ -165,3 +165,16 @@ test("a rate every row works out from the same two columns is one sum over the o
   assert.match((await turned("Product|Revenue|Profit|Margin % / Desk|1000|100|=C2/B2 / Chair|400|40|=C3/B3 / Lamp|100|50|=C4/B4 / Total|=SUM(B2:B4)|=SUM(C2:C4)|=AVERAGE(D2:D4)", { f: { "D2:D5": "0.0%" } })).tiles[2], /^Margin %, average 23\.3%/);
   assert.match((await turned("Product|Pieces|Pack size|Packs / Pen|100|10|=B2/C2 / Ink|60|6|=B3/C3")).tiles[2], /^Packs, total 20 /);
 });
+
+// ---------- hours
+
+test("hours kept as times are a number of hours, and the page says so; times of the day stay times", async () => {
+  const p = await turned([["Who", "Hours"], ["Ann", { v: 7.5 / 24, fmt: "hh:mm" }], ["Bo", { v: 8.25 / 24, fmt: "hh:mm" }], ["Cy", { v: 31.75 / 24, fmt: "[h]:mm" }], ["Total", "=SUM(B2:B4)"]], { f: { B5: "[h]:mm" } });
+  assert.equal(p.lede, "Hours comes to 47.50 in all. The highest is Cy, with 31.75.");
+  assert.ok(p.notes.includes("“Hours” is counted in hours: 7:30 in the sheet is 7.5 here."), p.notes.join());
+  assert.equal(p.rows[0], "Ann|7.50 / Bo|8.25 / Cy|31.75");
+  assert.equal(p.counted, "3 rows counted; left out as total: “Total”.");
+  const q = await turned([["Start", "End", "Who", "Break"], [9 / 24, 17 / 24, "Ann", 0.5 / 24], [8 / 24, 17.5 / 24, "Bo", 1 / 24]], { f: { "A2:B3": "h:mm", "D2:D3": "h:mm" } });
+  assert.equal(q.lede, "Break comes to 1.5 in all. The highest is Bo, with 1.");
+  assert.equal(q.rows[0], "9:00|17:00|Ann|0.5 / 8:00|17:30|Bo|1");
+});
