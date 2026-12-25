@@ -278,13 +278,13 @@ test("a PowerPoint deck turned into a doc or a design keeps what couldn't be dra
   const a = await r.json(), A = { id: a.id, at: `/api/artifacts/${a.id}` };
   assert.ok(r.status < 300, JSON.stringify(a));
   const md = await docText(await turn(A, "doc"));
-  assert.match(md, /Radar chart: OpenRender has no radar chart/);
+  assert.match(md, /Surface chart: OpenRender has no surface chart/);
   assert.match(md, /\| North \| 12\.5 \| 14 \|/);
   const row = md.split("\n").find((l) => /^\| \**All/.test(l)).split("|").slice(1, -1).map((x) => x.replace(/\*/g, "").trim());
   assert.equal(row.length, 4);
   assert.equal(row[1], "", JSON.stringify(row));
   const D = await turn(A, "design");
-  assert.match(file(D, "project/Slide-6.dc.html"), />Radar chart: OpenRender has no radar chart<\/div>/);
+  assert.match(file(D, "project/Slide-6.dc.html"), />Surface chart: OpenRender has no surface chart<\/div>/);
 });
 
 test("undoing the sync that made a design system takes its mark too, so the next sync brings everything back", async (t) => {

@@ -43,8 +43,11 @@ const MEANT = { AVG: "AVERAGE", MEAN: "AVERAGE", GEM: "AVERAGE", GEMIDDELDE: "AV
 
 // A tree as a formula's text again, to work out one part of it; null for a kind that isn't written here.
 const PREC = { "=": 1, "<>": 1, "<": 1, ">": 1, "<=": 1, ">=": 1, "&": 2, "+": 3, "-": 3, "*": 4, "/": 4, "^": 5 };
-export function textOf(n) {
+// A reference stays as it was typed (parse's written), its $ signs too: the fix goes for the cells beside it as well.
+// plain: without them, for a sentence.
+export function textOf(n, { plain = false } = {}) {
   const at = (s) => (s != null ? `${sheetRef(s)}!` : "");
+  const typed = (as) => { const k = plain ? as.lastIndexOf("!") + 1 : as.length; return as.slice(0, k) + as.slice(k).replace(/\$/g, ""); };
   const go = (n, p = 0) => {
     switch (n?.t) {
       case "num": return String(n.v);
@@ -52,8 +55,8 @@ export function textOf(n) {
       case "bool": return n.v ? "TRUE" : "FALSE";
       case "err": return n.v?.error || String(n.v);
       case "blank": return "";
-      case "ref": return at(n.sheet) + addr(n.r, n.c);
-      case "range": return at(n.sheet) + rangeText(n);
+      case "ref": return n.as ? typed(n.as) : at(n.sheet) + addr(n.r, n.c);
+      case "range": return n.as ? typed(n.as) : at(n.sheet) + rangeText(n);
       case "name": return n.name;
       case "group": return `(${go(n.a)})`;
       case "neg": return `-${go(n.a, 6)}`;
@@ -197,7 +200,7 @@ function explain(X, f) {
   const x = /^#(ERROR!|NAME\?|NULL!)$/.test(code) ? X.words?.(f, at) : null;
   if (x) return { say: `These are words. As a formula it is ${x.say[0].toLowerCase()}${x.say.slice(1)}.`, fixes: [setF(`Use ${/^=[A-Z]+/.exec(x.f)?.[0] || "="}(…)`, x.f, false)] };
   let ast;
-  try { ast = parse(f); } catch (e) { return unreadable(X, f, e, setF); }
+  try { ast = parse(f, { written: true }); } catch (e) { return unreadable(X, f, e, setF); }
   if (code === "#SPILL!") return inTheWay(X, f, ast);
   if (code === "#CYCLE!") return roundAndRound(X, f, ast, setF);
   if (code === "#ERROR!") return { say: "It takes too long to work out." };
@@ -215,7 +218,7 @@ function explain(X, f) {
   while (n.t === "group") n = n.a;
   const cellOf = (x) => { while (x?.t === "group") x = x.a; if (x?.t !== "ref") return null; const id = x.sheet == null ? at.sid : engine.sheetId(x.sheet); return id ? { sid: id, r: x.r, c: x.c } : null; };
   const typed = (p) => { const cell = p && model.sheets[p.sid]?.cells[addr(p.r, p.c)]; return !!cell && !cell.f && !engine.isSpill(p.sid, p.r, p.c); };
-  const said = (x) => { const p = cellOf(x); return p ? X.where(p) : textOf(x); };
+  const said = (x) => { const p = cellOf(x); return p ? X.where(p) : textOf(x, { plain: true }); };
   // nothing in the cell, with 0 to fall back on (what breaks() asks for)
   const blank = (say, wrap) => ({ ...setF(`Show nothing ${say}`, wrap('""')), zero: setF(`Show 0 ${say}`, wrap("0")) });
   const orNothing = (say) => [blank(say, (v) => `=IFERROR(${body},${v})`)];
@@ -395,7 +398,7 @@ function pointsNowhere(X, f, ast, n, { ev, setF }) {
     const t = n.args[n.name === "INDEX" ? 0 : 1], k = ev(n.args[n.name === "INDEX" ? 1 : 2]);
     if (t?.t === "range" && typeof k === "number") {
       const cols = t.c2 - t.c1 + 1, rows = t.r2 - t.r1 + 1, what = n.name === "VLOOKUP" ? ["column", cols] : ["row", rows];
-      if (k > what[1]) return { say: `It asks for ${what[0]} ${k} of ${textOf(t)}, which has ${what[1]}.` };
+      if (k > what[1]) return { say: `It asks for ${what[0]} ${k} of ${textOf(t, { plain: true })}, which has ${what[1]}.` };
     }
   }
   return null;

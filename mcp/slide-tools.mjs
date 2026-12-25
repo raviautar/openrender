@@ -16,7 +16,7 @@ import { liftAside } from "../viewer/deck-ops.js";
 export { liftAside };
 import { contentHash, sameBase } from "../lib/base.mjs";
 import { makeCopier } from "./copy.mjs";
-import { themeWith, topCss } from "./theme-css.mjs";
+import { themeWith, topCss, rootValue } from "./theme-css.mjs";
 import { makeSeen, baseArg, isStale, staleText, unreadText, whoChanged } from "./seen.mjs";
 import { say } from "./say.mjs";
 
@@ -160,7 +160,7 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
   // (var(--name)) is read from the same text. Answers {background}, or {} when the theme says nothing new of it.
   async function groundOf(aid, was, now) {
     // (what it says for the dark or for print, in an @media, isn't the deck's)
-    const said = (css, name) => new RegExp(`(?:^|[\\s;{])--${name}\\s*:\\s*([^;}]+)`).exec(css)?.[1].trim();
+    const said = (css, name) => rootValue(css, `--${name}`) ?? new RegExp(`(?:^|[\\s;{])--${name}\\s*:\\s*([^;}]+)`).exec(css)?.[1].trim();
     const read = (all) => { const css = topCss(all); let v = said(css, "slide-bg"); for (let k = 0, m; k < 4 && (m = /^var\(\s*--([\w-]+)\s*\)$/.exec(v || "")); k++) v = said(css, m[1]) || (k = 4, v); return v; };
     const to = read(now);
     if (!to || to === read(was)) return {};
@@ -170,12 +170,24 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
     return { background: to };
   }
   const STYLES = /\.t-(?:display|h1|h2|h3|body)\b/;
+  // The words of the deck's other files, where a font of the theme's may be named: its slides, a component, a stylesheet
+  // or a script of its own. Null when they can't all be read.
+  async function otherWords(aid) {
+    try {
+      const list = (await client.call("GET", `${base(aid)}/files`)).map((f) => f.path).filter((p) => p.startsWith("project/") && p !== THEME && /\.(html?|css|m?js|jsx?|json|svg)$/i.test(p));
+      let out = "";
+      for (const p of list) out += (await client.call("GET", `${base(aid)}/files/${p.split("/").map(enc).join("/")}`, null, { raw: true })).toString("utf8");
+      return out;
+    } catch { return null; }
+  }
   // css put into the deck's theme. Nothing else in it changes, so it needs no reading first; ground: --slide-bg becomes
   // the deck's background, unless one was given.
   async function addTheme(aid, css, ground = true) {
     for (let again = false; ; again = true) {
       const cur = await client.call("GET", `${base(aid)}/files/${THEME}`, null, { raw: true }).catch((e) => { if (/^no file/.test(e.message)) return null; throw e; });
-      const was = cur?.toString("utf8") ?? "", now = themeWith(was, css), from = contentHash(cur);
+      const was = cur?.toString("utf8") ?? "", from = contentHash(cur);
+      let now = themeWith(was, css);
+      if (themeWith(was, css, "") !== now) now = themeWith(was, css, await otherWords(aid));      // (a font may go: only then are they read)
       try { await client.call("PUT", `${base(aid)}/files/${THEME}?${new URLSearchParams({ as: "agent", name: agent() || "Agent", base: from })}`, now, { raw: true, type: "text/css" }); } catch (e) { if (isStale(e) && !again) continue; throw e; }
       if (was === themeCss() || seen.get(aid, THEME) === from) seen.wrote(aid, THEME, contentHash(now));
       return { theme: "written, the rest of the theme kept", ...(ground ? await groundOf(aid, was, now) : {}) };

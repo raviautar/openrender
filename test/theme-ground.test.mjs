@@ -93,5 +93,53 @@ test("a theme's variables in their place: a picture's address with a semicolon, 
   // no :root of its own there yet, only one for print: it gets one, after what must come first
   assert.equal(themeWith('@import "a.css";\n@media print { :root { --ink: #000; } }\n', ":root{--ink:#333}"), '@import "a.css";\n:root {\n  --ink: #333;\n}\n@media print { :root { --ink: #000; } }\n');
   assert.match(themeWith("", ":root{--ink:#333}"), /^:root \{\n {2}--ink: #333;\n\}\n$/);
-  assert.match(themeWith(":root { --ink: #111; ", ":root{--ink:#333}"), /^:root \{\n {2}--ink: #333;/, "one that was never closed");
+  assert.equal(themeWith(":root { --ink: #111; ", ":root{--ink:#333}"), ":root { --ink: #333; }", "one that was never closed: a browser closes it at the end");
+});
+
+test("a variable goes where it counts: the last :root that sets it, or one after a rule for more than :root", () => {
+  assert.equal(themeWith(":root { --ink: #111; --gap: 1px }\n.a { color: red }\n:root { --ink: #222; }\n", ":root { --ink: #c00; --gap: 2px; --new: 1 }"), ":root { --ink: #111; --gap: 2px;\n  --new: 1;\n}\n.a { color: red }\n:root { --ink: #c00; }\n");
+  assert.equal(themeWith(":root, .light { --ink: #111; }\n.dark { --ink: #eee; }\n", ":root{--ink:#c00}"), ":root, .light { --ink: #111; }\n:root {\n  --ink: #c00;\n}\n.dark { --ink: #eee; }\n");
+  assert.equal(themeWith(".dark { --ink: #eee; }\n", ":root{--ink:#c00}"), ":root {\n  --ink: #c00;\n}\n.dark { --ink: #eee; }\n");
+});
+
+test("the deck's background is the one of the :root that counts", async () => {
+  const id = await deck(), css = await T.call("read_file", { id, path: "project/theme.css" });
+  await T.call("write_file", { id, path: "project/theme.css", content: `${css.replace(":root {", ":root {\n  --slide-bg: #dddddd;")}\n:root { --slide-bg: #eeeeee; }\n.dark { --slide-bg: #000000; }\n` });
+  assert.equal(await ground(id), "#eeeeee");
+  const r = JSON.parse(await T.call("deck_ops", { id, ops: [{ op: "deck.update", theme_css: ":root{--slide-bg:#ffc82e}" }] }));
+  assert.equal(r.background, "#ffc82e");
+  assert.equal(await ground(id), "#ffc82e");
+});
+
+// A slide made of a PowerPoint names its fonts itself; theme.css only loads them.
+const LOBSTER = '@import url("https://fonts.googleapis.com/css2?family=Lobster&display=swap");', loads = (css, name) => css.includes(`family=${name}`);
+test("a font a slide, or another file of the deck, names stays loaded when an agent changes the theme", async () => {
+  const id = await deck(), read = () => T.call("read_file", { id, path: "project/theme.css" }), give = (theme_css) => T.call("deck_ops", { id, ops: [{ op: "deck.update", theme_css }] });
+  const slide = JSON.parse(await T.call("add_slide", { id, html: `<h2 class="t-h2" style="font-family: 'Lobster', cursive">Fresh every day</h2>` })).added;
+  const css = await read();
+  await T.call("write_file", { id, path: "project/theme.css", content: `${LOBSTER}\n${css}` });
+  await give(":root { --accent: #c2410c }");
+  assert.ok(loads(await read(), "Lobster"), "a colour alone");
+  await give(':root { --font: "Lobster", cursive }');
+  await give(":root { --font: Arial, sans-serif }");
+  assert.ok(loads(await read(), "Lobster"), "the variable that named it too, as the slide still does");
+  assert.ok(!loads(await read(), "Public+Sans"), "the one nothing names goes with the variable that named it");
+  // named by nothing the theme's variables said: whatever it is for, it stays
+  await T.call("write_slide", { id, slide, html: `<h2 class="t-h2">Fresh every day</h2>` }).catch(() => T.call("deck_ops", { id, ops: [{ op: "slide.html", slide, html: `<h2 class="t-h2">Fresh every day</h2>` }] }));
+  await give(":root { --accent: #1b7f5c }");
+  assert.ok(loads(await read(), "Lobster"));
+  // named in a stylesheet of the deck's own
+  await give(':root { --font: "Lobster", cursive }');
+  await T.call("write_file", { id, path: "project/extra.css", content: '.hand { font-family: "Lobster" }' });
+  await give(":root { --font: Georgia, serif }");
+  assert.ok(loads(await read(), "Lobster"), "named in another file");
+});
+
+test("a font file goes only when what is given takes away the variable that named it and nothing else names it", () => {
+  const cur = `${LOBSTER}\n:root { --font: "Lobster", cursive; --ink: #111; }\n`, given = ":root { --font: Arial }";
+  assert.ok(loads(themeWith(cur, given), "Lobster"), "not known what the slides name");
+  assert.ok(!loads(themeWith(cur, given, "<p>Hello</p>"), "Lobster"));
+  assert.ok(loads(themeWith(cur, given, "<p style=\"font-family:Lobster\">Hello</p>"), "Lobster"));
+  assert.ok(loads(themeWith(cur, ":root { --ink: #222 }", ""), "Lobster"));
+  assert.ok(loads(themeWith(`${LOBSTER}\n:root { --ink: #111; }\n`, ":root { --ink: #222 }", ""), "Lobster"), "no variable named it");
 });

@@ -118,5 +118,17 @@ test("a try closed without keeping it is still there when the panel opens again;
     await J.click(back, "the last try");
     await J.until(`${out}[0][1] === "42" && !${back}`, "it is back");
     assert.equal((await kept(J, id)).B4.v, 60);
+    // a row put in over it, then a reload: it is still that number's; the number itself changed: it isn't offered
+    await J.click(`document.querySelector(".sx-try [data-do=close]")`, "close");
+    await J.call(`/api/artifacts/${id}/sheet/ops`, { ops: [{ op: "rows.insert", at: 2, n: 1 }] });
+    await J.wait(600);
+    await J.open(`/a/${id}`, 1500);
+    await tried(J, "B5");
+    assert.equal(await J.run(`${back}?.textContent.trim()`), "Your last try: 90");
+    await J.key("Escape");
+    await J.call(`/api/artifacts/${id}/sheet/ops`, { ops: [{ op: "cells.set", at: "B5", values: [[61]] }] });
+    await J.open(`/a/${id}`, 1500);
+    await tried(J, "B5");
+    assert.equal(await J.run(`!!${back}`), false, "it was tried on another number");
   });
 });

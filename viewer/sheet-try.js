@@ -11,6 +11,7 @@
 
 import { addr, parseAddr, sheetRef } from "./sheet-formula.js";
 import { formatValue, isDateFormat, isPercentFormat, parseInput } from "./sheet-format.js";
+import { percentTyped } from "./sheet-ops.js";
 import { isErr } from "./sheet-values.js";
 import { createNames } from "./sheet-trace.js";
 import { confirmDialog, esc, icon, toast } from "./ui.js";
@@ -76,11 +77,16 @@ const tidy = (v, step) => { const d = Math.max(0, Math.min(10, -Math.floor(Math.
 export function createTryout(X) {
   const { G, grid } = X;
   let el = null, ins = [], outs = [], rest = [], names = null;      // rest: numbers behind the result that have no slider yet
-  // What was tried last and not kept: {ins, outs, rest}, in this tab also over a reload; and the message that offers it.
+  // What was tried last and not kept: {ins, outs, rest}, each cell pinned: rows are put in and sorted after it as well. In
+  // this tab it is there after a reload too (stored), each number with its name and what it was: one whose cell says
+  // something else by then isn't offered.
   const KEY = `oa-try-${X.A.id}`;
-  let last = null, offered = null;
-  try { const v = JSON.parse(sessionStorage.getItem(KEY)); if (Array.isArray(v?.ins) && Array.isArray(v.outs) && Array.isArray(v.rest)) last = v; } catch {}
-  const remember = (v) => { last = v; try { if (v) sessionStorage.setItem(KEY, JSON.stringify(v)); else sessionStorage.removeItem(KEY); } catch {} };
+  let last = null, offered = null, stored = null;                   // offered: the message with "Try them again"
+  try { const v = JSON.parse(sessionStorage.getItem(KEY)); if (Array.isArray(v)) stored = v.filter((x) => typeof x?.sid === "string" && Number.isInteger(x.r) && Number.isInteger(x.c) && typeof x.v === "number"); } catch {}
+  const store = () => { try { const l = last?.ins.filter((x) => x.tried && !x.gone).map(({ sid, r, c, v, was, name }) => ({ sid, r, c, v, was, name })); if (l?.length) sessionStorage.setItem(KEY, JSON.stringify(l)); else sessionStorage.removeItem(KEY); } catch {} };
+  addEventListener("pagehide", () => { if (last) store(); });
+  const forget = () => { for (const x of last ? [...last.ins, ...last.outs, ...last.rest] : []) X.unpin(x); last = null; stored = null; store(); };
+  const keepLast = (had) => { forget(); last = had; for (const x of [...had.ins, ...had.outs, ...had.rest]) X.pin(x); store(); };
   const on = () => !!el;
   const model = () => G.viewing?.liveModel || G.model;
   const nameOf = (x) => names.of(x.sid, x.r, x.c) || refOf(x);
@@ -106,11 +112,21 @@ export function createTryout(X) {
     X.trace?.close(); X.pivot?.close?.();
     offered?.remove(); offered = null;
     names = createNames(G.engine);
+    if (!last && stored) {
+      const ins = stored.filter((x) => plain(G.engine, G.model, x) && value(x) === x.was && nameOf(x) === x.name).map((x) => ({ ...x, tried: true, own: true }));
+      stored = null;
+      if (ins.length) keepLast({ ins, outs: [], rest: [] });
+    }
     const M = G.model, sheets = { ...M.sheets };
     for (const sid of Object.keys(sheets)) sheets[sid] = { ...sheets[sid], cells: { ...sheets[sid].cells } };
     X.swapIn({ book: M.book, sheets }, { trying: true });
     // the cells that show a tried number, or what comes of one, in the colour of a change
-    const live = G.viewing.liveEngine, differs = (sid) => (a) => { const p = parseAddr(a), cell = G.model.sheets[sid]?.cells[a]; return !!cell && !!(cell.f || ins.some((x) => x.sid === sid && x.r === p.r && x.c === p.c)) && G.engine.value(sid, p.r, p.c) !== live.value(sid, p.r, p.c); };
+    const live = G.viewing.liveEngine, differs = (sid) => (a) => {
+      const p = parseAddr(a), cell = G.model.sheets[sid]?.cells[a];
+      if (!cell || !(cell.f || ins.some((x) => x.sid === sid && x.r === p.r && x.c === p.c))) return false;
+      const now = X.placeNow({ sid, r: p.r, c: p.c });
+      return !now.gone && G.engine.value(sid, p.r, p.c) !== live.value(sid, now.r, now.c);
+    };
     G.versionMarks = new Map(M.book.sheets.map((s) => [s.id, { rows: new Map(), cols: new Map(), gapRows: new Map(), gapCols: new Map(), cells: { size: 0, has: differs(s.id) } }]));
     ins = from.map(input);
     outs = to.map(watched);
@@ -133,7 +149,7 @@ export function createTryout(X) {
     el.addEventListener("input", (e) => {
       const x = ins[+e.target.dataset.i];
       if (e.target.type === "range") set(x, +e.target.value, { from: "slider" });
-      else if (x) { const p = parseInput(e.target.value.trim(), G.model.book.locale); if (typeof p?.v === "number") set(x, p.v); }
+      else if (x) { const v = numberIn(e.target, x); if (v != null) set(x, v); }
     });
     el.addEventListener("change", (e) => { if (e.target.type === "text") typed(e.target); });
     el.addEventListener("click", clicked);
@@ -155,40 +171,55 @@ export function createTryout(X) {
     grid.schedule();
     figures();
   }
+  // The number a field says: 25 where the cell says 21% is 25%, as it is typed in the cell itself.
+  function numberIn(field, x) {
+    const said = field.value.trim(), { locale } = G.model.book, p = percentTyped(said, G.model.sheets[x.sid], x.r, x.c, locale) || parseInput(said, locale);
+    return typeof p?.v === "number" ? p.v : null;
+  }
   function typed(field) {
-    const x = ins[+field.dataset.i], p = parseInput(field.value.trim(), G.model.book.locale);
-    if (typeof p?.v === "number") set(x, p.v); else { set(x, before.x === x ? before.v : x.v); toast("Type a number"); }
+    const x = ins[+field.dataset.i], v = numberIn(field, x);
+    if (v != null) set(x, v); else { set(x, before.x === x ? before.v : x.v); toast("Type a number"); }
     figures(true);
     keepBefore(field);
   }
   // kept: the numbers go into the sheet. Closed without that, what was tried is one press away.
   function close(kept = false) {
     if (!el) return;
-    const had = { ins: ins.map((x) => ({ sid: x.sid, r: x.r, c: x.c, v: x.v, tried: x.v !== x.was })), outs: outs.map((x) => ({ sid: x.sid, r: x.r, c: x.c })), rest };
+    const held = (x) => ({ ...X.placeNow(x), own: true });
+    const had = { ins: ins.map((x) => ({ ...held(x), v: x.v, was: x.was, name: x.name, tried: x.v !== x.was })), outs: outs.map(held), rest: rest.map(held) };
     el.remove(); el = null; ins = []; outs = []; rest = [];
     X.swapBack();
     X.focusSink?.();
-    if (kept === true) remember(null); else if (had.ins.some((x) => x.tried)) remember(had);
+    if (kept === true) forget(); else if (had.ins.some((x) => x.tried)) keepLast(had);
     if (kept !== true && had.ins.some((x) => x.tried)) offered = toast("The sheet is as it was", { ms: 7000, action: { label: "Try them again", onClick: () => again(had) } });
   }
   function again(had) {
     if (el) return;
     if (G.viewing) { toast("Go back to the current version first"); return; }
-    const there = had.ins.filter((x) => plain(G.engine, G.model, x));
-    begin(there, had.outs, had.rest);
+    const there = had.ins.filter((x) => !x.gone && plain(G.engine, G.model, x)), now = (list) => list.filter((x) => !x.gone && G.model.sheets[x.sid]).map(({ sid, r, c }) => ({ sid, r, c }));
+    if (!there.length) { toast("Those numbers aren't in the sheet any more"); return; }
+    begin(now(there), now(had.outs), now(had.rest));
     there.forEach((x, i) => { if (x.tried && ins[i]) set(ins[i], x.v); });
     figures(true);
   }
-  // The tried numbers into the sheet, one step. A number somebody changed meanwhile is asked about first.
+  // The tried numbers into the sheet, one step: each where its cell is by now (at), when rows were put in or sorted. A
+  // number somebody changed meanwhile is asked about first; one whose row was deleted has nowhere to go, and that is said.
   async function keep() {
-    const put = ins.filter((x) => x.v !== x.was), live = model();
+    const put = ins.filter((x) => x.v !== x.was).map((x) => ({ ...x, at: X.pin(X.placeNow(x)) }));
     if (!put.length) { close(true); return; }
-    const other = put.filter((x) => live.sheets[x.sid]?.cells[addr(x.r, x.c)]?.f || live.sheets[x.sid]?.cells[addr(x.r, x.c)]?.v !== x.was);
-    if (other.length && !(await confirmDialog({ title: "Changed while you tried numbers", body: `${other.map((x) => `${addr(x.r, x.c)} (${x.name})`).join(", ")} ${other.length === 1 ? "is" : "are"} not what ${other.length === 1 ? "it was" : "they were"} when you started. Put your number${other.length === 1 ? "" : "s"} in anyway?`, confirm: "Put mine in" }))) return;
+    try { await putIn(put); } finally { for (const x of put) X.unpin(x.at); }
+  }
+  async function putIn(all) {
+    const live = model(), there = (x) => !x.at.gone && !!live.sheets[x.at.sid], cell = (x) => live.sheets[x.at.sid].cells[addr(x.at.r, x.at.c)];
+    const other = all.filter((x) => there(x) && (cell(x)?.f || cell(x)?.v !== x.was));
+    if (other.length && !(await confirmDialog({ title: "Changed while you tried numbers", body: `${other.map((x) => `${addr(x.at.r, x.at.c)} (${x.name})`).join(", ")} ${other.length === 1 ? "is" : "are"} not what ${other.length === 1 ? "it was" : "they were"} when you started. Put your number${other.length === 1 ? "" : "s"} in anyway?`, confirm: "Put mine in" }))) return;
+    const gone = all.filter((x) => !there(x)), lost = gone.length ? `${gone.map((x) => x.name).join(" and ")} ${gone.length === 1 ? "was" : "were"} deleted from the sheet meanwhile` : "";
+    if (gone.length === all.length) { toast(`Nothing put in: ${lost}`, { error: true }); return; }
     close(true);
-    const here = put.filter((x) => x.sid === G.sid).map((x) => ({ r1: x.r, c1: x.c, r2: x.r, c2: x.c }));
+    const here = all.filter((x) => there(x) && x.at.sid === G.sid).map(({ at }) => ({ r1: at.r, c1: at.c, r2: at.r, c2: at.c }));
     if (here.length && !(await X.guard(here))) return;
-    if (X.apply(put.map((x) => ({ op: "cells.set", sheet: x.sid, at: addr(x.r, x.c), values: [[{ v: x.v }]] })))) X.undoToast(put.length === 1 ? `${put[0].name} is ${text(put[0])} now` : `${put.length} numbers put in`);
+    const put = all.filter(there);
+    if (X.apply(put.map((x) => ({ op: "cells.set", sheet: x.at.sid, at: addr(x.at.r, x.at.c), values: [[{ v: x.v }]] })))) X.undoToast((put.length === 1 ? `${put[0].name} is ${text(put[0].at)} now` : `${put.length} numbers put in`) + (lost ? `. ${lost}` : ""));
   }
   function clicked(e) {
     const b = e.target.closest("button");
@@ -197,7 +228,7 @@ export function createTryout(X) {
     if (d.do === "close") return close();
     if (d.do === "keep") return keep();
     if (d.do === "reset") { for (const x of ins) set(x, x.was); figures(true); return; }
-    if (d.do === "last") { const had = last; for (const x of had.ins) { const i = x.tried ? ins.find((y) => same(y, x)) : null; if (i) set(i, x.v); } remember(null); render(); return; }
+    if (d.do === "last") { const now = ins.map(X.placeNow); for (const x of last.ins) { const i = x.tried && !x.gone ? now.findIndex((y) => same(y, x)) : -1; if (i >= 0) set(ins[i], x.v); } forget(); render(); return; }
     if (d.do === "slider") { ins.push(input(at)); rest = rest.filter((x) => !same(x, at)); render(); el.querySelector(`input[type=range][data-i="${ins.length - 1}"]`)?.focus(); return; }
     if (d.do === "rest") { const at = ins.length; ins.push(...rest.splice(0, MOST_IN).map(input)); render(); el.querySelector(`input[type=range][data-i="${at}"]`)?.focus(); return; }
     if (d.do === "watch") { outs.push(watched(at)); render(); return; }
@@ -227,13 +258,14 @@ export function createTryout(X) {
     const at = { sid: G.sid, r: G.sel.r, c: G.sel.c }, isIn = ins.some((x) => same(x, at)), isOut = outs.some((x) => same(x, at));
     pickedKey = `${at.sid} ${at.r} ${at.c}`;
     const canIn = !isIn && ins.length < MOST_ALL && plain(G.engine, G.model, at), canOut = !isOut && outs.length < 20 && !!X.cell(at.r, at.c)?.f;
-    const tried = ins.every((x) => x.v === x.was) ? (last?.ins || []).filter((x) => x.tried && ins.some((y) => same(x, y) && x.v !== y.was)) : [];       // tried before, and not in here now
+    const now = last && ins.every((x) => x.v === x.was) ? ins.map(X.placeNow) : [];
+    const tried = now.flatMap((p, i) => (last.ins.some((x) => x.tried && !x.gone && same(x, p) && x.v !== ins[i].was) ? [{ x: ins[i], v: last.ins.find((x) => same(x, p)).v }] : []));       // tried before, and not in here now
     const drop = (k) => `<button type="button" class="icon-btn sm" data-off="${k}" aria-label="Remove" data-tip="Remove">${icon("x", 13)}</button>`;
     const top = el.querySelector(".tr-body")?.scrollTop || 0;
     el.innerHTML = `<div class="dp-head"><span class="title">Try other numbers</span><span class="grow"></span><button type="button" class="icon-btn" data-do="close" aria-label="Close, the sheet stays as it was">${icon("x", 16)}</button></div>
       <div class="pv-body tr-body" tabindex="-1"><p class="tr-said">The cells they change are marked. The sheet stays as it was${X.A.readOnly ? "" : " until you keep them"}.</p>
       <section class="ty-outs"><h3>${outs.length > 1 ? "Results" : "Result"}</h3>${outs.map((x, i) => `<div class="tr-row ty-out"><button type="button" class="tr-what" data-go="out ${i}"><b>${esc(x.name)}</b><small data-diff="${i}"></small></button><strong class="tr-val" data-now="${i}" role="status"></strong>${drop(`out ${i}`)}</div>`).join("") || `<p class="tr-said">Pick a cell with a formula to watch it here.</p>`}</section>
-      ${tried.length ? `<button type="button" class="text-btn ty-more" data-do="last">${icon("undo", 14)}<span>Your last try: ${esc(tried.slice(0, 3).map((x) => `${ins.length > 1 ? `${nameOf(x)} ` : ""}${written(x.v, x)}`).join("; "))}${tried.length > 3 ? "; …" : ""}</span></button>` : ""}
+      ${tried.length ? `<button type="button" class="text-btn ty-more" data-do="last">${icon("undo", 14)}<span>Your last try: ${esc(tried.slice(0, 3).map(({ x, v }) => `${ins.length > 1 ? `${x.name} ` : ""}${written(v, x)}`).join("; "))}${tried.length > 3 ? "; …" : ""}</span></button>` : ""}
       ${ins.length + rest.length > 1 ? `<h3>${rest.length ? `${ins.length} of the ${ins.length + rest.length} numbers` : `${ins.length} numbers`} behind it</h3>` : ""}
       ${ins.map((x, i) => `<div class="ty-in"><div class="ty-line"><button type="button" class="tr-what" data-go="in ${i}"><b>${esc(x.name)}</b><small>${esc(refOf(x))}<span data-was="${i}" hidden></span></small></button><input type="text" inputmode="decimal" data-i="${i}" aria-label="${esc(x.name)}">${ins.length > 1 ? drop(`in ${i}`) : ""}</div><input type="range" data-i="${i}" min="${x.min}" max="${x.max}" step="${x.step}" value="${x.v}" aria-label="${esc(x.name)}"></div>`).join("")}
       ${rest.length ? `<button type="button" class="text-btn ty-more" data-do="rest">${icon("plus", 14)}<span>${rest.length === 1 ? "1 more number" : `${rest.length} more numbers`}: ${esc(rest.slice(0, 3).map(nameOf).join("; "))}${rest.length > 3 ? "; …" : ""}</span></button>` : ""}
