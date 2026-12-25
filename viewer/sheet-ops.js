@@ -1673,14 +1673,19 @@ const OPS = {
     if (rows && rows.length !== op.values.length) fail("rows names one row for each row of values");
     const under = !file && op.values.length <= 5000 ? underData(S, op.values.flatMap((row, i) => row.map((v, j) => (v == null || v === "" ? null : [rows ? rows[i] : p.r + i, p.c + j])).filter(Boolean))) : null;
     const before = op.values.length <= 5000 && !op.raw && !file ? rowsBefore(S, op.values.flatMap((row, i) => (row.some((v) => v != null && v !== "") ? [rows ? rows[i] : p.r + i] : []))) : new Map();
+    // (cells of this write whose words say their own format: 12%. One under them that says none is as it stands: a pasted
+    // 7 under 12%, 5% and 3% is 7, not 700%)
+    const said = new Set();
     op.values.forEach((row, i) => row.forEach((val, j) => {
       const r = rows ? rows[i] : p.r + i, c = p.c + j;
       if (r >= MAX_ROWS || c >= MAX_COLS) fail("the values run off the sheet");
       const a = addr(r, c);
       if (val === undefined) return;
       let nc = cellFromValue(S.cells[a], val, { raw: !!op.raw, locale: model.book.locale });
+      const words = typeof val === "string";
+      if (words && !S.cells[a] && nc?.fmt) said.add(`${i} ${j}`);
       if (!op.raw && !S.cells[a] && nc && (nc.v != null || nc.f)) nc = withLook(nc, colLook(S, c));
-      if (!op.raw && !file && !S.cells[a] && typeof nc?.v === "number" && !nc.fmt && !nc.f) { const fmt = formatAbove(S, r, c); if (fmt) nc = { ...nc, fmt }; }
+      if (!op.raw && !file && !(words && said.has(`${i - 1} ${j}`)) && !S.cells[a] && typeof nc?.v === "number" && !nc.fmt && !nc.f) { const fmt = formatAbove(S, r, c); if (fmt) nc = { ...nc, fmt }; }
       if (nc !== S.cells[a]) setCell(model, s.id, a, nc, R);
     }));
     const filled = fillWritten(model, s.id, before, R);

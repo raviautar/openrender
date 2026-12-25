@@ -13,6 +13,7 @@
 import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle, shownBottom, barLeft, onPanels } from "./ui.js";
 import { randomId, FILLS, INKS, SHAPES, TURNS, ordered, STICKY_SIZE, PAGECARD, pasteOps, pastedWords, TABLE_COL, TABLE_ROW, TABLE_MAX, FIELDS } from "./board-ops.js";
 import { keepAside } from "./design-files.js";
+import { wordsBeside } from "./doc-pictures.js";
 import { distributeMoves } from "./board-edits.js";
 import { nearestSide, sidePoint, sectionAt, union, contains, defaultSize, titleRoom, clearSpot } from "./board-geom.js";
 import { drawItem, shapeIcon, TEXT_SIZES, PEN, SHAPE_LABELS, fillOf, inkOf, svgEl, fitText } from "./wb-draw.js";
@@ -2029,7 +2030,7 @@ export function initBoardEdit(D) {
   document.addEventListener("paste", (e) => {
     if (e.target.closest?.("input, textarea, [contenteditable]") || document.body.classList.contains("play-open")) return;
     const files = [...(e.clipboardData?.files || [])];
-    if (files.some((f) => /^image\//.test(f.type))) { e.preventDefault(); addImages(files, E.hover && D.toWorld(E.hover.x, E.hover.y)); return; }
+    if (files.some((f) => /^image\//.test(f.type)) && !wordsBeside(e.clipboardData)) { e.preventDefault(); addImages(files, E.hover && D.toWorld(E.hover.x, E.hover.y)); return; }
     if (files.some((f) => /^video\//.test(f.type))) { e.preventDefault(); more.addVideos(files); return; }
     e.preventDefault();
     const plain = e.clipboardData?.getData("text/plain") || "", own = readClip();

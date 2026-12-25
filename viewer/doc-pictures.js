@@ -2,6 +2,7 @@
 // so where the browser can open it, it goes in as a JPEG or a PNG; where it can't, it isn't added and the person is told,
 // instead of a broken picture saved in it. A photo that is more than the server takes goes in as a JPEG that fits.
 //
+// wordsBeside(clipboardData): a paste of words or cells that has a picture of them too.
 // isMedia(file): a picture or a video, also one the computer gives no type for (a HEIC on Windows).
 // webPicture(file) -> the file to upload: itself, or the same picture in a format every browser shows. Throws an Error
 //   that says what to do when the browser can't open it. most: the bytes this server takes (import-kinds.js mostFor).
@@ -12,6 +13,14 @@ const ending = (f) => (/\.([a-z0-9]+)$/i.exec(f.name || "")?.[1] || "").toLowerC
 const MOST = 16e6;       // pixels: what a canvas takes on every phone
 
 export const isMedia = (f) => /^(image|video)\//.test(f.type) || (!f.type && ending(f) in OTHER);
+
+// Whether what is pasted has words or cells beside its picture: Excel, PowerPoint and Word put a picture of what was copied
+// next to it, and the words win. A picture copied on a web page comes with its <img> alone. data: the paste's clipboardData.
+export function wordsBeside(data) {
+  const html = data?.getData?.("text/html") || "";
+  const body = html.replace(/<!--[\s\S]*?-->/g, "").replace(/^[\s\S]*<body[^>]*>|<\/body>[\s\S]*$/gi, "").replace(/<(style|script|title)\b[\s\S]*?<\/\1>/gi, "");
+  return /<(td|th|p|li|span|div|h[1-6])\b/i.test(body) && /[^\s]/.test(body.replace(/<[^>]*>/g, "").replace(/&nbsp;/g, ""));
+}
 
 function openPicture(file) {
   return new Promise((resolve, reject) => {

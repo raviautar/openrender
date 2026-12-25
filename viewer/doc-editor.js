@@ -20,7 +20,7 @@ import { createHistory } from "./doc-history.js";
 import { withoutPending } from "./doc-pending.js";
 import { icon, glide, say } from "./ui.js";
 import { safeHref, runsScript } from "./links.js";
-import { isMedia } from "./doc-pictures.js";
+import { isMedia, wordsBeside } from "./doc-pictures.js";
 import { isArt, freshArt } from "./doc-art.js";
 import { drawArt } from "./doc-art-view.js";
 
@@ -2064,7 +2064,7 @@ export function createEditor(root, opts = {}) {
     if (!sel) return;
     if (opts.suggesting?.()) { opts.onToast?.("Switch to Editing to paste"); return; }
     const files = [...(cd.files || [])].filter(isMedia);
-    if (files.length && opts.uploadFile) { insertMediaAll(files); return; }
+    if (files.length && opts.uploadFile && !wordsBeside(cd)) { insertMediaAll(files); return; }
     const b = byId(sel.a.bid);
     const plain = cd.getData("text/plain");
     // A web address alone into a table's cell: a link there too (over words picked in the cell, it links them).
@@ -2099,7 +2099,8 @@ export function createEditor(root, opts = {}) {
       if (!md && html && !/^\s*$/.test(html)) {
         md = htmlToMarkdown(html);
         // Pictures on a web page (or in Google Docs) are addresses elsewhere, not fetched: said, not dropped unseen.
-        away = (html.match(/<img\b[^>]*\bsrc\s*=\s*["']?(https?:|\/\/)/gi) || []).length;
+        // (Word's are files on its own computer. The picture beside an equation is the equation.)
+        away = (html.match(/<img\b(?![^>]*\bmwe-math)[^>]*\bsrc\s*=\s*["']?(https?:|\/\/|file:|data:image)/gi) || []).length;
       }
       // Plain text that isn't Markdown goes in as it is written, a paragraph a line (2*3*4 keeps its asterisks).
       if (!md) md = looksLikeMarkdown(plain) ? plain : plainBlocks(plain);
@@ -2655,6 +2656,15 @@ export function htmlToMarkdown(html) {
   // Word's footnotes: the mark in the text and the note at the end, as the doc's own.
   const noteId = (href) => /^#_?ftn(\d+)$/i.exec(href || "")?.[1];
   const BLOCKY = /^(P|DIV|LI|H[1-6]|BLOCKQUOTE|PRE|UL|OL|TR|DL|DT|DD|SECTION|ARTICLE)$/;
+  // An equation (ChatGPT, Wikipedia, a page with KaTeX) has its letters two or three times over, for the eye and for a
+  // screen reader, and the TeX it was written in: that, once.
+  const isMath = (c) => c.nodeName.toLowerCase() === "math" || c.matches(".katex, .mwe-math-element, mjx-container");
+  const mathIn = (c) => {
+    const said = c.querySelector('annotation[encoding="application/x-tex"]')?.textContent.replace(/\s+/g, " ").trim(), tex = said && (/^\{\\(?:display|text)style\s([\s\S]*)\}$/.exec(said)?.[1].trim() || said);
+    if (tex) return { atom: "math", tex };
+    const text = (c.querySelector("math") || c).textContent.replace(/\s+/g, " ");
+    return text.trim() ? { text } : null;
+  };
   const inline = (node, m = {}) => {
     const out = [];
     const walk = (n, mk) => {
@@ -2681,6 +2691,7 @@ export function htmlToMarkdown(html) {
         if (tag === "CODE") k.code = true;
         if (tag === "A" && c.getAttribute("href")?.trim() && !runsScript(c.getAttribute("href"))) k.link = c.getAttribute("href");
         if (tag === "BR") { out.push({ ...mk, text: "\n" }); continue; }
+        if (isMath(c)) { const x = mathIn(c); if (x) out.push({ ...mk, ...x }); continue; }
         if (tag === "IMG" || tag === "SCRIPT" || tag === "STYLE") continue;
         if (c.matches?.("input[type=checkbox]")) continue;
         walk(c, k);
@@ -2700,6 +2711,7 @@ export function htmlToMarkdown(html) {
       if (c.nodeType !== 1) continue;
       const tag = c.nodeName;
       if (/^(STYLE|SCRIPT|META|TITLE|LINK|TEMPLATE)$/.test(tag)) continue;
+      if (isMath(c)) { const x = mathIn(c); if (x) blocks.push({ type: "p", inl: [x], indent, attrs: {} }); continue; }
       const word = (c.getAttribute("style") || "").match(/mso-list:\s*l\d+\s+level(\d+)/);
       const fn = /mso-element:\s*footnote(?!-)/.test(c.getAttribute("style") || "") && /^_?ftn(\d+)$/i.exec(c.id || "")?.[1];
       if (fn) { const inl = inline(c); if (inl[0] && !inl[0].atom) inl[0].text = inl[0].text.replace(/^\s+/, ""); blocks.push({ type: "footnote", fid: `w${fn}`, inl, indent: 0, attrs: {} }); }
@@ -2738,8 +2750,22 @@ export function htmlToMarkdown(html) {
           for (const sub of li.querySelectorAll(":scope > ul, :scope > ol")) { const w = document.createElement("div"); w.append(sub.cloneNode(true)); block(w, indent + 1); }
         }
       } else if (tag === "TABLE") {
-        const rows = [...c.querySelectorAll("tr")].map((tr) => [...tr.children].map((td) => inline(td)));
-        if (rows.length) { const n = Math.max(...rows.map((r) => r.length)); blocks.push({ type: "table", rows: rows.map((r) => Array.from({ length: n }, (_, k) => r[k] || [])), aligns: Array(n).fill(""), header: true, borders: "all", width: "" }); }
+        // Its own rows (a table inside a cell is that cell's words); a cell over several columns or rows has empty ones beside
+        // and under it, as a sheet pastes it, so what is under a heading stays under it.
+        const rows = [], own = [...c.querySelectorAll("tr")].filter((tr) => tr.closest("table") === c);
+        own.forEach((tr, i) => {
+          const row = (rows[i] ||= []);
+          let k = 0;
+          for (const td of tr.children) {
+            while (row[k]) k++;
+            const span = (n, most) => Math.min(most, Math.max(1, Number(td.getAttribute(n)) || 1)), w = span("colspan", 100), h = span("rowspan", 1000);
+            for (let a = 0; a < h; a++) for (let z = 0; z < w; z++) if (a || z) (rows[i + a] ||= [])[k + z] ||= [];
+            row[k] = inline(td);
+            k += w;
+          }
+        });
+        rows.length = own.length;
+        if (rows.length) { const n = Math.max(...rows.map((r) => r.length)); blocks.push({ type: "table", rows: Array.from(rows, (r) => Array.from({ length: n }, (_, k) => r[k] || [])), aligns: Array(n).fill(""), header: true, borders: "all", width: "" }); }
       } else if (tag === "IMG") { /* pictures from elsewhere are not fetched */ }
       // Any wrapper around blocks is opened: a div, Google Docs' <b> around everything it copies, Google Sheets'
       // <google-sheets-html-origin> around its table.

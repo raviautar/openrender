@@ -35,6 +35,13 @@ test("a picture the browser can't open isn't added, and says what to do", async 
   await assert.rejects(webPicture(file("a.tiff", "image/tiff"), { open: opens, draw: async () => null }), /TIFF/);
 });
 
+test("a paste of Excel's cells or Word's words with a picture of them beside is the words; a picture copied alone is the picture", async () => {
+  const { wordsBeside } = await import("../viewer/doc-pictures.js"), of = (html, plain = "") => ({ getData: (t) => (t === "text/html" ? html : plain) });
+  assert.ok(wordsBeside(of("<html><head><style>td{color:red}</style></head><body><table><!--StartFragment--><tr><td>5</td></tr></table></body></html>", "5")));
+  assert.ok(wordsBeside(of('<p class="MsoNormal">Words</p>', "Words")));
+  for (const alone of ['<meta charset="utf-8"><img src="https://example.com/a.png" alt="A tree">', '<html><body>\n<!--StartFragment--><img src="a.png"/><!--EndFragment-->\n</body></html>', ""]) assert.ok(!wordsBeside(of(alone, "photo.png")), alone);
+});
+
 test("every picture a doc uploads is checked first", () => {
   const js = fs.readFileSync(new URL("../viewer/doc.js", import.meta.url), "utf8");
   assert.match(js, /async function upload\(file\) \{\s+file = await webPicture\(file, /);
