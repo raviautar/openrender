@@ -101,8 +101,8 @@ async function newerApp(gap = 20000) {
 }
 
 // The hosted site: nothing goes away there, and a page left open comes by every few seconds (viewer/artifact.js); a new
-// version put up since it was opened is offered as a reload all the same, looked for once in ten minutes.
-export const lookForNewer = () => newerApp(10 * 60e3);
+// version put up since it was opened is offered as a reload all the same, looked for once in ten minutes, not as it opens.
+export const lookForNewer = () => { lookedNewer ||= Date.now(); return newerApp(10 * 60e3); };
 
 // ---------- in the app's own window
 
