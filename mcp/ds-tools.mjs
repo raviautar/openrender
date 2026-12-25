@@ -66,7 +66,7 @@ function untouchedIndex(text) {
 }
 
 // What a dashboard on a system has of it.
-export const DASH_ON = "its page takes the system's colours, fonts and corners, and the system's own names work in it: write var(--name), never a value copied from it, so the page follows the system. The names: get_design_system with path api/tokens.md.";
+export const DASH_ON = "its page takes the system's colours, fonts and corners, and the system's own names work in it: write var(--name), never a value copied from it, and its type styles' and components' classes, so the page follows the system. The names: get_design_system with path api/tokens.md.";
 // What an agent needs of the system a sheet is on: its colours as the sheet takes them. "" when it is on none.
 export async function sheetSystemLine(client, aid) {
   let s = null;

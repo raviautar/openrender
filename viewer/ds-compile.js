@@ -566,6 +566,25 @@ export function colorIn(model, name, theme, depth = 0) {
 
 // ---------- tokens.css
 
+// The type styles as classes: ".headline { font-family: ...; font-size: ... }", one line each, an old name beside the new one.
+export function typeClasses(model) {
+  const L = [];
+  for (const g of model.type.groups) for (const s of g.styles) {
+    const d = [];
+    if (s.familyCss) d.push(`font-family: ${s.familyCss}`);
+    d.push(`font-size: ${s.fontSize}`);
+    if (s.lineHeight) d.push(`line-height: ${s.lineHeight}`);
+    if (s.fontWeight) d.push(`font-weight: ${s.fontWeight}`);
+    if (s.letterSpacing) d.push(`letter-spacing: ${s.letterSpacing}`);
+    if (s.fontStyle) d.push(`font-style: ${s.fontStyle}`);
+    if (s.textTransform) d.push(`text-transform: ${s.textTransform}`);
+    if (s.opticalSize != null) d.push(`font-variation-settings: 'opsz' ${s.opticalSize}`);
+    const names = [s.name, ...(model.olds || []).filter((o) => o.kind === "style" && o.to === s.name).map((o) => o.name)];
+    L.push(`${names.map((n) => `.${cssIdent(n)}`).join(", ")} { ${d.join("; ")}; }`);
+  }
+  return L;
+}
+
 const FONT_FORMAT = { woff2: "woff2", woff: "woff", ttf: "truetype", otf: "opentype", ttc: "collection" };
 export function compileCss(model, { title = "", fontBase = "" } = {}) {
   const th = model.themes, first = th[0].id;
@@ -598,19 +617,7 @@ export function compileCss(model, { title = "", fontBase = "" } = {}) {
   for (const [k, v] of Object.entries(model.type.families)) root.push(`  --font-${k.replace(/\./g, "\\.")}: ${v};`);
   root.push(...olds("plain"));
   if (root.length) L.push(":root {", ...root, "}");
-  for (const g of model.type.groups) for (const s of g.styles) {
-    const d = [];
-    if (s.familyCss) d.push(`font-family: ${s.familyCss}`);
-    d.push(`font-size: ${s.fontSize}`);
-    if (s.lineHeight) d.push(`line-height: ${s.lineHeight}`);
-    if (s.fontWeight) d.push(`font-weight: ${s.fontWeight}`);
-    if (s.letterSpacing) d.push(`letter-spacing: ${s.letterSpacing}`);
-    if (s.fontStyle) d.push(`font-style: ${s.fontStyle}`);
-    if (s.textTransform) d.push(`text-transform: ${s.textTransform}`);
-    if (s.opticalSize != null) d.push(`font-variation-settings: 'opsz' ${s.opticalSize}`);
-    const names = [s.name, ...(model.olds || []).filter((o) => o.kind === "style" && o.to === s.name).map((o) => o.name)];
-    L.push(`${names.map((n) => `.${cssIdent(n)}`).join(", ")} { ${d.join("; ")}; }`);
-  }
+  L.push(...typeClasses(model));
   for (const f of model.type.fonts) {
     const ext = (f.file.split(".").pop() || "").toLowerCase();
     const fmt = FONT_FORMAT[ext];

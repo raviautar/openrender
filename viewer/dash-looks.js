@@ -87,7 +87,7 @@ export function namedLook(value, given = value) {
   }
   if (typeof want !== "string" || given.light || given.dark || value.system?.designSystem) return { value };
   const w = want.trim().toLowerCase(), look = LOOKS.find((l) => l.system.name.toLowerCase() === w);
-  const { light, dark, fonts, corners, fontFaces, names: _, note, ...rest } = value;
+  const { light, dark, fonts, corners, fontFaces, names: _, classes: __, note, ...rest } = value;
   if (look) return { value: { ...rest, system: { name: look.system.name } } };
   if (w === "default look" || w === "default") return { value: { ...rest, system: { name: DEFAULT_LOOK.system.name } } };
   return { problem: `there is no look ${JSON.stringify(want)}: it is ${names.join(", ")} or Default look, {system: {designSystem: "<id>"}} for a design system's, or one of your own with light and dark, each {ground, card, text, muted, border, good, warning, bad, charts: [8 colours]}` };
@@ -155,7 +155,9 @@ export function lookCss(look) {
     `--cds-radius:${r.corners}px`, "--cds-dur-slow:420ms", "--cds-dur-fast:140ms", "--cds-ease-out:cubic-bezier(.2,.8,.2,1)",
   ].join(";");
   const own = look?.system?.designSystem ? look.names : null;
-  return `${r.fontFaces ? r.fontFaces + "\n" : ""}:root{${common};${tokens(r.light, false)}${ownNames(own?.light)}}\n:root[data-theme="dark"]{${tokens(r.dark, true)}${ownNames(own?.dark)}}\n`;
+  // Its type styles and components, as classes under everything the page writes itself.
+  const classes = look?.system?.designSystem && typeof look.classes === "string" && !/<\//.test(look.classes) ? `@layer components {\n${look.classes}\n}\n` : "";
+  return `${r.fontFaces ? r.fontFaces + "\n" : ""}:root{${common};${tokens(r.light, false)}${ownNames(own?.light)}}\n:root[data-theme="dark"]{${tokens(r.dark, true)}${ownNames(own?.dark)}}\n${classes}`;
 }
 
 // What the frame always has: the gutter, plain text defaults, skeletons, the select's look, and the marks Sources and
