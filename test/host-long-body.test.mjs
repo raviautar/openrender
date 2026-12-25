@@ -1,4 +1,4 @@
-// A long CSV or a big paste comes to the hosted site zipped, to fit one request of 4.5 MB (viewer/site-size.js): the site
+// A long CSV or a big paste comes to the hosted site zipped, to fit one request of 4.5 MB (viewer/zip-long.js): the site
 // unzips it and answers as for any other. The database is the in-memory stand-in.
 import test from "node:test";
 import assert from "node:assert/strict";

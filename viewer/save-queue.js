@@ -99,7 +99,7 @@ export function createSaveQueue({
     const t = setTimeout(() => ctl.abort(), Math.min(FOREVER, ms));
     try {
       // (a paste of 400,000 cells is more than the hosted site takes at once: zipped it fits)
-      const { body, headers } = text.length > 1e6 ? await (await import("./site-size.js")).zipLong(text) : { body: text };
+      const { body, headers } = text.length > 1e6 ? await (await import("./zip-long.js")).zipLong(text) : { body: text };
       const res = await send(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body, signal: ctl.signal });
       const j = await res.json().catch(() => null);
       if (res.ok && j) return { answer: j };

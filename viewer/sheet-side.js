@@ -4,6 +4,7 @@
 
 import { tellLeft, askDateOrder, isSheetFile, keepAside } from "./design-files.js";
 import { icon, esc, openMenu, closeMenu, toast, confirmDialog, shownBottom, touchOnly } from "./ui.js";
+import { fitsHere, tooBig } from "./import-kinds.js";
 import { askName, nameLine, nameNow } from "./version-name.js";
 import { K } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText } from "./sheet-formula.js";
@@ -14,7 +15,6 @@ import { avatarColor, initial, face, shown, shortTime, statusOf } from "./thread
 import { CHART_TYPES, followAnchor, replacements, shiftRangeText, quietTable } from "./sheet-ops.js";
 import { sameName } from "./sheet-table.js";
 import { serverInfo } from "./share.js";
-import { fitsSite, tooBig } from "./import-kinds.js";
 import { createEngine } from "./sheet-engine.js";
 import { asViewed } from "./sheet-order.js";
 import { editText, dateKind } from "./sheet-format.js";
@@ -331,7 +331,7 @@ export function createSide(X) {
     return { range, group, d: d2.series.length ? d2 : d };
   }
   // the chart's settings: type, range, title, legend, stacked, hidden rows
-  const STACKS = ["bar", "column", "stacked", "area"];
+  const STACKS = ["bar", "column", "stacked", "area"], NO_VALUES = ["scatter", "radar"];
   function chartSettings(id) {
     const ch = chartsOf().find((c) => c.id === id);
     if (!ch) return;
@@ -344,17 +344,19 @@ export function createSide(X) {
       <label>Title<input name="title" value="${esc(ch.title || "")}" placeholder="No title"></label>
       <label>Rows<select name="group"><option value="" ${!ch.group ? "selected" : ""}>Each row</option><option value="label" ${ch.group === "label" ? "selected" : ""}>Summed by label</option><option value="month" ${ch.group === "month" ? "selected" : ""}>Summed by month</option></select></label>
       <label class="ck"><input type="checkbox" name="legend" ${ch.legend !== false ? "checked" : ""}>Legend</label>
+      <label class="ck"><input type="checkbox" name="values" ${ch.values ? "checked" : ""} ${NO_VALUES.includes(ch.type) ? "disabled" : ""}>Values on the chart</label>
       <label class="ck"><input type="checkbox" name="stacked" ${ch.stacked || ch.type === "stacked" ? "checked" : ""} ${STACKS.includes(ch.type) ? "" : "disabled"}>Stacked</label>
       <label class="ck"><input type="checkbox" name="hidden" ${ch.hidden ? "checked" : ""}>Show hidden rows and columns</label>`;
     document.body.append(p);
     const set = (patch) => { if (G.readOnly) return; apply([{ op: "chart.update", chart: id, ...patch }]); };
     p.addEventListener("change", (e) => {
       const n = e.target.name;
-      if (n === "type") { set({ type: e.target.value }); p.querySelector('[name="stacked"]').disabled = !STACKS.includes(e.target.value); }
+      if (n === "type") { set({ type: e.target.value }); p.querySelector('[name="stacked"]').disabled = !STACKS.includes(e.target.value); p.querySelector('[name="values"]').disabled = NO_VALUES.includes(e.target.value); }
       if (n === "range") { if (chartParts(e.target.value)) set({ range: e.target.value }); else toast("The data is a range like A1:C9, A1:A9,C1:C9 or Data!A1:C9", { error: true }); }
       if (n === "title") set({ title: e.target.value.trim() || null });
       if (n === "group") set({ group: e.target.value || null });
       if (n === "legend") set({ legend: e.target.checked });
+      if (n === "values") set({ values: e.target.checked });
       if (n === "stacked") set(ch.type === "stacked" && !e.target.checked ? { type: "bar", stacked: false } : { stacked: e.target.checked });
       if (n === "hidden") set({ hidden: e.target.checked });
     });
@@ -856,9 +858,8 @@ export function createSide(X) {
     const fmt = /\.xlsx$/i.test(f.name) ? "xlsx" : /\.tsv$/i.test(f.name) ? "tsv" : "csv";
     let busy = toast("Importing…", { ms: 60000 });
     try {
-      const { zipLong } = await import("./site-size.js"), site = !!(await serverInfo()).hosted;
-      if (site && !fitsSite(f)) throw new Error(tooBig(f));
-      const { body, headers } = await zipLong(await f.arrayBuffer(), { hosted: () => site });
+      await fitsHere(f);
+      const { body, headers } = await (await import("./zip-long.js")).zipLong(await f.arrayBuffer());      // a long CSV, on the hosted site
       const send = async (order) => {
         const res = await fetch(`${X.base}/import?format=${fmt}&name=${enc(f.name)}&sheet=${enc(G.sid)}${order ? `&order=${order}` : "&ask=1"}`, { method: "POST", headers, body });
         const r = await res.json().catch(() => null);

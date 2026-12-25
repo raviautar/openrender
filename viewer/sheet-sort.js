@@ -19,7 +19,7 @@
 //              (gaps: how many; not when a total, a heading or a range's edge parts the rows too)
 import { applySheetOps, sortedRows } from "./sheet-ops.js";
 import { createEngine } from "./sheet-engine.js";
-import { addr, parseAddr, refsIn, rangeText, colName, colIndex } from "./sheet-formula.js";
+import { inBook, addr, parseAddr, refsIn, rangeText, colName, colIndex } from "./sheet-formula.js";
 import { headed, TOTAL } from "./sheet-op-parts.js";
 
 const empty = (v) => v == null || v === "";
@@ -43,7 +43,8 @@ function oneList([r1, r2], none, g, by, value, follow) {
 
 // follow: a formula elsewhere reading a cell of one row follows its row (the sort ops carry follow), and one reading a
 // part of the list as a range stops the sort (blocked: {by, range}) unless force.
-export function planSort(model, sid, g, c, desc, { value, include = false, over = false, engine = null, follow = false, force = false } = {}) {
+export function planSort(model, ...how) { return inBook(model.book, () => planOf(model, ...how)); }
+function planOf(model, sid, g, c, desc, { value, include = false, over = false, engine = null, follow = false, force = false } = {}) {
   const S = model.sheets[sid], name = model.book.sheets.find((s) => s.id === sid)?.name;
   const filled = (r) => { let n = 0; for (let k = g.c1; k <= g.c2; k++) if (!empty(value(r, k))) n++; return n; };
   const words = (r) => { const t = []; for (let k = g.c1; k <= g.c2; k++) { const v = value(r, k); if (empty(v)) continue; if (typeof v !== "string") return null; t.push(v); } return t; };
@@ -242,8 +243,9 @@ export function valueChanges(model, ops, live = null) {
   let n = 0;
   const at = new Map();
   // and what it shows, as the sheet does (€ 584,220, not 584220)
+  // (the mark goes on a cell of its own: a tab no op touches shares its cells with the book itself, copyFor)
   const shows = (e, s, a) => { const p = parseAddr(a); return e.show(s, p.r, p.c).text; };
-  for (const s of copy.book.sheets) for (const [a, cell] of Object.entries(copy.sheets[s.id]?.cells || {})) if (cell?.f) { cell.__k = ++n; was.set(n, val(before, s.id, a)); wasText.set(n, shows(before, s.id, a)); at.set(n, a); }
+  for (const s of copy.book.sheets) for (const [a, cell] of Object.entries(copy.sheets[s.id]?.cells || {})) if (cell?.f) { copy.sheets[s.id].cells[a] = { ...cell, __k: ++n }; was.set(n, val(before, s.id, a)); wasText.set(n, shows(before, s.id, a)); at.set(n, a); }
   let changed;
   try { ({ changed } = applySheetOps(copy, ops, { engine: before, undo: false })); } catch (e) { return [{ sheet: "", at: "", label: null, was: "", now: e.message }]; }
   const after = upTo(before, changed), out = [];

@@ -93,7 +93,7 @@ export async function importFile(file, { folder, stay = false, asNew = false, in
     let body = file, zip = {};
     if (file.size > MOST_HOSTED && (await fetch("/api/info").then((r) => r.json(), () => null))?.hosted) {
       if (!fitsSite(file)) { status = 413; throw new Error(tooBig(file)); }
-      ({ body, headers: zip } = await (await import("./site-size.js")).zipLong(file, { hosted: () => true }));
+      ({ body, headers: zip } = await (await import("./zip-long.js")).zipLong(file, { hosted: () => true }));
     }
     const send = (order) => fetch(`/api/artifacts/import?file=${encodeURIComponent(file.name)}&mid=${idOf(key)}${asNew ? "&new=1" : ""}${folder ? `&folder=${encodeURIComponent(folder)}` : ""}${isSheetFile(file) ? (order ? `&order=${order}` : "&ask=1") : ""}`, { method: "POST", headers: { "content-type": "application/zip", ...zip }, body });
     let res = await send(null);

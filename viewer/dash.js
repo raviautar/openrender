@@ -49,7 +49,7 @@ async function req(method, url, body, type, limit) {
 const sentAs = async (body, type) => {
   if (body == null) return { headers: {} };
   let sent = type ? body : JSON.stringify(body), zip = {};
-  if ((sent.size ?? sent.length) > 1e6) ({ body: sent, headers: zip } = await (await import("./site-size.js")).zipLong(sent));    // a long CSV, on the hosted site
+  if ((sent.size ?? sent.length) > 1e6) ({ body: sent, headers: zip } = await (await import("./zip-long.js")).zipLong(sent));    // a long CSV, on the hosted site
   return { headers: { "content-type": type || "application/json", ...zip }, body: sent };
 };
 // a source takes as long as where it reads from; everything else has a time limit

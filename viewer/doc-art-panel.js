@@ -252,7 +252,7 @@ export function initDocArt(ctx) {
     const done = `<button type="button" class="btn primary ap-done">Done</button>`;
     if (b.type === "chart") {
       el.innerHTML = `<div class="ap-head"><div class="ap-kinds" role="radiogroup" aria-label="Kind of chart">${CHART_KINDS.map((k) => `<button type="button" role="radio" data-kind="${k}" aria-label="${kindName(k)}" data-tip="${kindName(k)}" title="${kindName(k)}">${KIND_ICONS[k]}</button>`).join("")}</div><span class="grow"></span>${done}</div>
-        <div class="ap-data"></div><p class="ap-note" role="status" hidden></p>${fields(true)}`;
+        <div class="ap-data"></div><p class="ap-note" role="status" hidden></p><label class="ap-check"><input type="checkbox" data-check="values"${a.values ? " checked" : ""}> Values on the chart</label>${fields(true)}`;
     } else {
       el.innerHTML = `<div class="ap-head"><span class="ap-title">Mermaid code</span><button type="button" class="text-btn ap-ex" aria-haspopup="menu">Examples${icon("down", 12)}</button><span class="grow"></span>${done}</div>
         <textarea class="ap-code" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="The diagram's code"></textarea><p class="ap-note" role="status" hidden></p>${fields(false)}`;
@@ -361,6 +361,7 @@ export function initDocArt(ctx) {
     el.addEventListener("input", (e) => {
       const t = e.target;
       if (t.dataset.f) edit((a) => { a[t.dataset.f] = t.value; });
+      else if (t.dataset.check) edit((a) => { a[t.dataset.check] = t.checked; }, { now: true });
       else if (t.matches(".ap-code")) edit((a) => { a.code = t.value; });
       else if (t.matches(".ap-csv")) edit((a) => { a.rows = readChart(`type: bar\n\n${t.value}`).rows; });
       else if (t.dataset.r) { edit((a) => { if (!a.rows.length) a.rows = [["", ""], ["", ""]]; a.rows[t.dataset.r][t.dataset.c] = t.value; }); fit(); }
@@ -613,7 +614,7 @@ export function initDocArt(ctx) {
     if (E.held("add a chart")) return;
     const k = readChart(`type: ${now.type}`), type = k.problem ? "bar" : k.type;
     sheetNow.set(from, now); asked.add(from);
-    E.insertBlocks([{ type: "chart", text: writeArt("chart", { ...readChart(""), type, title: now.title, id: newArtId(), from, rows: now.rows }), indent: 0, dirty: true }]);
+    E.insertBlocks([{ type: "chart", text: writeArt("chart", { ...readChart(""), type, title: now.title, values: now.values, id: newArtId(), from, rows: now.rows }), indent: 0, dirty: true }]);
     toast(`Chart from ${c.name}: when the sheet changes, Update takes the new numbers`);
   }
 

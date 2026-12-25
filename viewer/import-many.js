@@ -230,7 +230,7 @@ async function sendOne(file, folder, title = null, asNew = false, hosted = false
   let body = file, zip = {};
   const send = (order) => fetch(`/api/artifacts/import?file=${enc(file.name)}&mid=${idOf(key)}${asNew ? "&new=1" : ""}${title ? `&title=${enc(title)}` : ""}${folder ? `&folder=${enc(folder)}` : ""}${sheet ? (order ? `&order=${order}` : "&ask=1") : ""}`, { method: "POST", headers: { "content-type": "application/zip", ...zip }, body });
   try {
-    if (hosted && file.size > MOST_HOSTED) ({ body, headers: zip } = await (await import("./site-size.js")).zipLong(file, { hosted: () => true }));
+    if (hosted && file.size > MOST_HOSTED) ({ body, headers: zip } = await (await import("./zip-long.js")).zipLong(file, { hosted: () => true }));
     let res = await send(null), r = await res.json().catch(() => null);
     if (res.ok && r?.ask) {
       const order = await askDateOrder(r.ask.dates, file.name);
@@ -249,7 +249,7 @@ async function addPicture(design, file) {
     const res = await fetch(`/api/artifacts/${enc(design.id)}/canvas/picture?file=${enc(file.name)}`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: file });
     const r = await res.json().catch(() => null);
     if (!res.ok || !r) return { error: lower(r?.error || (res.status === 413 ? "the file is too big" : "something went wrong on the server")) };
-    return { r: { ...design, id: design.id, url: `${design.url}#artboard-${enc(r.board)}`, skipped: [], notes: [], made: [] } };
+    return { r: { ...design, id: design.id, url: `${design.url}#artboard-${enc(r.board)}`, skipped: [], notes: r.notes || [], made: [] } };
   } catch { return { error: "OpenRender didn't answer. Bring it in again", again: true }; }
 }
 const lower = (s) => String(s).replace(/\.$/, "").replace(/^[A-Z](?=[a-z ])/, (c) => c.toLowerCase());

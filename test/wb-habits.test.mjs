@@ -10,6 +10,8 @@ import { pressKey } from "./fake-dom.mjs";
 
 after(() => setTimeout(() => process.exit(), 50));       // (a test that fails leaves the page waiting)
 
+// A picture that opens, 320 x 240: one that doesn't isn't put on the board.
+globalThis.Image = class { naturalWidth = 320; naturalHeight = 240; set src(_) { setTimeout(() => this.onload?.()); } };
 // The import of a file as a render of its own, as the server answers it.
 const imported = [];
 const plain = globalThis.fetch;

@@ -1,9 +1,9 @@
-// The hosted site takes 4.5 MB in one request: what the pages do about a long CSV, a big paste, a photo and a video
-// before they send it (viewer/site-size.js, viewer/import-kinds.js, viewer/save-queue.js).
+// The hosted site takes 4.5 MB in one request: a long CSV or a big paste goes zipped, and what is still too much is said
+// in words (viewer/zip-long.js, viewer/import-kinds.js, viewer/save-queue.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import zlib from "node:zlib";
-import { zipLong, fitMedia, refusal } from "../viewer/site-size.js";
+import { zipLong } from "../viewer/zip-long.js";
 import { whyNot, MOST_HOSTED } from "../viewer/import-kinds.js";
 import { createSaveQueue } from "../viewer/save-queue.js";
 
@@ -28,17 +28,6 @@ test("which files come in: long text does, an Excel file of the same size doesn'
   assert.match(whyNot(f("till.csv", 60), { hosted: true }), /^the hosted site takes files of up to 4 MB/);
   assert.match(whyNot(f("till.xlsx", 12), { hosted: true }), /takes files of up to 4 MB, and this one is 12 MB/);
   assert.equal(whyNot(f("till.xlsx", 12)), null, "on his own computer it comes in");
-});
-
-test("a video or a moving picture that is too big is refused in words, before it is sent", async () => {
-  const big = (name, type) => Object.defineProperty(new File(["x"], name, { type }), "size", { value: 23 << 20 });
-  await assert.rejects(fitMedia(big("clip.mp4", "video/mp4"), site), /^Error: “clip\.mp4” is 23 MB, and the hosted site takes files of up to 4 MB\. A shorter or smaller one goes in$/);
-  await assert.rejects(fitMedia(big("dance.gif", "image/gif"), site), /“dance\.gif” is 23 MB/);
-  const v = big("clip.mp4", "video/mp4"), small = new File(["x"], "a.png", { type: "image/png" });
-  assert.equal(await fitMedia(v, own), v);
-  assert.equal(await fitMedia(small, { hosted: () => assert.fail("not asked for what fits") }), small);
-  assert.equal(refusal({ status: 413 }, null), "it's more than the hosted site takes at once (4 MB)");
-  assert.equal(refusal({ status: 413 }, { error: "its own words" }), "its own words");
 });
 
 test("a save the site refuses for its size says so in words, not as a number", async () => {

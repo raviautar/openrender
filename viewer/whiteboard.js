@@ -8,7 +8,7 @@
 
 import { icon, typeMark, esc, decoded, toast, confirmDialog, openMenu, artifactFileUrl, artifactReadUrl, SHOWN_VERSION } from "./ui.js";
 import { wheelZoom, recentred } from "./view.js";
-import { applyBoardOps, ordered, pageOfItem, randomId, duplicatePageOps, FILLS } from "./board-ops.js";
+import { applyBoardOps, ordered, pageOfItem, randomId, duplicatePageOps, wordsOfItem, FILLS } from "./board-ops.js";
 import { createBoardSync } from "./wb-sync.js";
 import { bindSaveQueue, saveNotice } from "./save-queue.js";
 import { initPageList } from "./page-list.js";
@@ -20,6 +20,8 @@ import { pinchGesture, noPageZoom } from "./pinch.js";
 import { initKeyboard } from "./keyboard.js";
 import { pressed } from "./keys.js";
 import { inRows } from "./walk.js";
+import { webPicture } from "./doc-pictures.js";
+import { mostFor, fitsHere } from "./import-kinds.js";
 import { votesOn, voteItems, initTotals, totalText, stickersOn } from "./votes.js";
 
 const $ = (s) => document.querySelector(s);
@@ -603,6 +605,8 @@ function pageList() {
       const set = new Set(ids);
       return { items: Object.values(S.shown.items).filter((it) => set.has(pageOf(it))).length };
     },
+    // What the pages hold as shown here: what somebody put there since is said when they are deleted (board-ops.js).
+    saw: (ids) => Object.fromEntries(Object.entries(S.data.items).filter(([, it]) => ids.includes(pageOf(it))).map(([id, it]) => [id, wordsOfItem(it)])),
     commit: (ops, opts) => sync.commit(ops, opts),
     go: (id) => go(id),
     // On a phone the page's named sections are in the list too, top to bottom, a tap centres one.
@@ -739,14 +743,13 @@ const api = {
     if (el && S.shown.items[id]?.kind === "text") S.measured.set(id, { w: el.offsetWidth, h: el.offsetHeight });
   },
   async upload(file, ext = null) {
-    const { fitMedia, refusal } = await import("./site-size.js"), fits = await fitMedia(file, { told: (t) => toast(t, { ms: 7000 }) });
-    if (fits !== file) { file = fits; ext = null; }
+    try { file = await webPicture(file, { most: await mostFor(file) }); await fitsHere(file); } catch (e) { throw new Error(`Couldn't add ${file.name || "it"}: ${e.message}`); }
     const buf = await file.arrayBuffer();
     const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", buf))].slice(0, 16).map((b) => b.toString(16).padStart(2, "0")).join("");
     ext ||= ({ "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov", "video/ogg": "ogv", "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp", "image/svg+xml": "svg", "image/avif": "avif" })[file.type] || "png";
     const rel = `assets/${hash}.${ext}`;
     const res = await fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/files/${rel}`, { method: "PUT", body: buf, headers: { "content-type": "application/octet-stream" } });
-    if (!res.ok) throw new Error(refusal(res, await res.json().catch(() => null), "Couldn't save the file. Try again."));
+    if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || "Couldn't save the file. Try again.");
     return rel;
   },
 };

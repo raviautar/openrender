@@ -14,7 +14,7 @@ import { spliceRuns } from "./doc-edits.js";
 import { createEditor, withIds } from "./doc-editor.js";
 import { createSync } from "./doc-sync.js";
 import { webPicture, isMedia } from "./doc-pictures.js";
-import { tooBig } from "./import-kinds.js";
+import { mostFor, fitsHere } from "./import-kinds.js";
 import { initDocBars, DI } from "./doc-bars.js";
 import { initDocSide, wordsAtPress } from "./doc-side.js";
 import { initBeside } from "./doc-beside.js";
@@ -354,7 +354,7 @@ export async function startDoc(A, ctx) {
   }
   async function lookAgain() {
     for (const t of D.info.tabs) titles.set(t.id, t.title);
-    try { D.info = await req("GET", base); } catch { return; }
+    try { D.info = await req("GET", base); } catch { return false; }
     D.info.tabs = D.info.tabs.map((t) => withName(tabAt(t.id), t));
     applyFonts(); applyWide();
     const was = D.tab;
@@ -368,7 +368,7 @@ export async function startDoc(A, ctx) {
     for (const tid of went) saidGone.add(tid);
     for (const t of D.info.tabs) saidGone.delete(t.id);
     const g = (D.info.gone || []).filter((x) => went.includes(x.id)).pop();
-    if (open) deletedHere.delete(open);
+    if (open && D.tab !== open) deletedHere.delete(open);
     if (g) {
       const by = g.by?.kind === "agent" ? ` by ${g.by.name || "an agent"}` : " in another window";
       offerTabBack({ tid: g.id, title: g.title, open: g.id === open }, `“${g.title}” was deleted${by}`);
@@ -522,9 +522,10 @@ export async function startDoc(A, ctx) {
   async function bringWord(file, where, spot = null) {
     const busy = toast(`Bringing in ${file.name}…`, { ms: 60000 });
     try {
+      await fitsHere(file);
       const res = await fetch(`${base}/word?back=1`, { method: "POST", body: file });
       const r = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(r?.error || (res.status === 413 ? tooBig(file) : "something went wrong"));
+      if (!res.ok) throw new Error(r?.error || res.statusText);
       // This doc's own Word file, come back: its tracked changes are suggestions here, its new comments comments.
       if (r.back) {
         busy.remove();
@@ -554,20 +555,8 @@ export async function startDoc(A, ctx) {
   //   a picture or a video: itself; a Word file: its words; a .csv or .tsv: a table; a .md or .txt: its words.
   const ending = (f) => (/\.([a-z0-9]+)$/i.exec(f.name || "")?.[1] || "").toLowerCase();
   const CSV_ROWS = 500;
-  function csvRows(text, sep) {
-    const rows = [];
-    let row = [], cell = "", q = false;
-    for (let i = 0; i < text.length; i++) {
-      const c = text[i];
-      if (q) { if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') q = false; else cell += c; continue; }
-      if (c === '"' && !cell) q = true;
-      else if (c === sep) { row.push(cell); cell = ""; }
-      else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(cell); rows.push(row); row = []; cell = ""; }
-      else cell += c;
-    }
-    if (cell || row.length) { row.push(cell); rows.push(row); }
-    return rows.filter((r) => r.some((x) => x.trim()));
-  }
+  // A file's words in the letters it was saved in: Excel's plain CSV and old text files are not in UTF-8.
+  const wordsOf = async (f) => (await import("./dash-page.js")).decodeText(await f.arrayBuffer()).replace(/^\uFEFF/, "");
   // Pictures at an address elsewhere in a dropped .md or .txt don't stay, as on a pasted web page: the doc would load them
   // from there each time anybody opens it. {list, away: how many went}.
   function homeOnly(list) {
@@ -596,9 +585,8 @@ export async function startDoc(A, ctx) {
       const k = ending(f);
       if (/^(docx|docm|dotx)$/.test(k)) { await bringWord(f, "here", spot); continue; }
       if (k === "csv" || k === "tsv") {
-        // (A list made with a comma for the decimals, as in much of Europe, separates with ;)
-        const text = (await f.text()).replace(/^\uFEFF/, ""), head = text.split("\n", 1)[0];
-        const all = csvRows(text, k === "tsv" ? "\t" : head.includes(";") && !head.includes(",") ? ";" : ",");
+        const text = await wordsOf(f), { parseDelimited } = await import("./sheet-io.js");      // as a sheet reads one
+        const all = parseDelimited(text, k === "tsv" ? "\t" : null, {}).filter((r) => r.some((x) => x.trim()));
         if (!all.length) { toast(`${f.name} has nothing in it`); continue; }
         const rows = all.slice(0, CSV_ROWS + 1), w = Math.max(...rows.map((r) => r.length));
         const cell = (v) => String(v ?? "").trim().replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\s*\n\s*/g, " ");
@@ -611,7 +599,7 @@ export async function startDoc(A, ctx) {
         continue;
       }
       if (/^(md|markdown|txt|text)$/.test(k)) {
-        const { list, away } = homeOnly(parseDoc((await f.text()).replace(/^\uFEFF/, "")));
+        const { list, away } = homeOnly(parseDoc(await wordsOf(f)));
         if (!list.length) { toast(`${f.name} has no words to bring in`); continue; }
         atSpot(spot);
         E.insertBlocks(list);
@@ -632,13 +620,12 @@ export async function startDoc(A, ctx) {
     input.click();
   }
   async function upload(file) {
-    file = await webPicture(file);
-    const { fitMedia, refusal } = await import("./site-size.js");
-    file = await fitMedia(file, { told: (t) => toast(t, { ms: 7000 }) });
+    file = await webPicture(file, { most: await mostFor(file) });
+    await fitsHere(file);
     const ext = (file.name.match(/\.[A-Za-z0-9]{1,5}$/) || [file.type.startsWith("video/") ? ".mp4" : ".png"])[0].toLowerCase();
     const name = `${Date.now().toString(36)}-${(file.name.replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9_-]+/g, "-").slice(0, 40) || "file")}${ext}`;
     const res = await fetch(`/api/artifacts/${enc(A.id)}/files/assets/${enc(name)}`, { method: "PUT", body: file });
-    if (!res.ok) throw new Error(refusal(res, await res.json().catch(() => null)));
+    if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || res.statusText);
     return `assets/${name}`;
   }
 
@@ -844,9 +831,24 @@ export async function startDoc(A, ctx) {
     if (D.info.tabs.length < 2) { toast("A doc keeps at least one tab"); return; }
     if (E.held("delete a tab")) return;
     const title = D.info.tabs.find((x) => x.id === tid)?.title || "The tab", open = D.tab === tid;
+    // The tab on screen goes as it was seen here: with words in it that came in since, it stays and shows them.
+    const here = sync.tab === tid ? E.markdown() : null;
+    const go = async (again) => {
+      if (here != null) { sync.deleting(tid); await sync.save(); }          // (a save on its way first: its answer has the hash)
+      const shown = here != null && sync.tab === tid, same = () => sync.tab === tid && E.markdown() === here;
+      if (!shown || same()) try { return await req("DELETE", `${base}/tabs/${enc(tid)}${shown ? `?base=${enc(sync.baseHash)}` : ""}`); } catch (e) {
+        if (e.status !== 409 || !shown) throw e;
+        sync.deleting(tid, false);
+        await sync.pull(tid);
+        // (What the server had more of was my own: a save whose answer got lost.)
+        if (!again && same()) return go(true);
+      }
+      throw Object.assign(new Error("Someone wrote in this tab a moment ago, so it's still here. Delete it again if it can go."), { stays: true });
+    };
     sync.deleting(tid);
     deletedHere.add(tid);
-    try { await req("DELETE", `${base}/tabs/${enc(tid)}`); await reloadInfo(); deletedHere.delete(tid); offerTabBack({ tid, title, open }, `“${title}” deleted`); } catch (e) { sync.deleting(tid, false); toast(e.message, { error: true }); }
+    // (Still on screen, as no other could be opened: what is written in it from here on is kept, for Undo or a new tab.)
+    try { await go(); await reloadInfo(); if (D.tab === tid) sync.deleting(tid, false); else deletedHere.delete(tid); offerTabBack({ tid, title, open }, `“${title}” deleted`); } catch (e) { sync.deleting(tid, false); deletedHere.delete(tid); toast(e.message, e.stays ? { ms: 8000 } : { error: true }); }
   }
   // The tab deleted last, here, in another window or by an agent: ⌘Z (while nothing was done here since: mark is the
   // editor's last step then) and the Undo on its line bring it back where it was. {tid, title, open, mark}
@@ -866,6 +868,7 @@ export async function startDoc(A, ctx) {
     if (D.info.tabs.some((t) => t.id === g.tid)) return;
     try {
       const r = await req("POST", `${base}/tabs?restore=${enc(g.tid)}`, {});
+      deletedHere.delete(g.tid);
       await reloadInfo();
       if (g.open && D.info.tabs.some((t) => t.id === g.tid)) await openTab(g.tid, { restore: true });
       toast(`“${r.title || g.title}” is back`);
@@ -1192,7 +1195,8 @@ export async function startDoc(A, ctx) {
 
   // ---------- what the artifact page asks of a doc
 
-  async function refresh() { await reloadInfo(); if (D.tab) await sync.pull(D.tab); await side.loadSuggestions(); art.checkSheets(true); }
+  // False when the doc or its tab couldn't be read.
+  async function refresh() { let ok = await reloadInfo() !== false; if (D.tab && await sync.pull(D.tab) === false) ok = false; await side.loadSuggestions(); art.checkSheets(true); return ok; }
   let refreshedAt = A.updatedAt ?? null;          // the doc was read at its opening
 
   return {
@@ -1214,8 +1218,8 @@ export async function startDoc(A, ctx) {
     refresh,
     // The hosted site asks every few seconds whether anything changed: the doc, its tab and its suggestions are read
     // again only once the render's updatedAt moved on from the one they were last read at (any change to them moves
-    // it). at: that updatedAt (artifact.js); without it, read.
-    refreshIfChanged: async (at) => { if (at != null && at === refreshedAt) return; await refresh(); refreshedAt = at ?? null; },
+    // it). at: that updatedAt (artifact.js); without it, read. One that couldn't be read is read at the next look.
+    refreshIfChanged: async (at) => { if (at != null && at === refreshedAt) return; if (await refresh()) refreshedAt = at ?? null; },
     history: { get canUndo() { return E.canUndo; }, get canRedo() { return E.canRedo; }, undo: () => E.undo(), redo: () => E.redo() },
     closePanels() { side.closePanel(); syncCommentsBtn(); },
     openExport: () => side.openExport(ctx.info || {}),

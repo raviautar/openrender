@@ -8,6 +8,7 @@ import { inWord, MD } from "./fixtures/in-word.mjs";
 import { bookkeeper } from "./fixtures/bookkeeper.mjs";
 import { readXlsx, xlsx } from "../lib/xlsx.mjs";
 import { readBack } from "../lib/xlsx-back.mjs";
+import { readZip, zip } from "../lib/zip.mjs";
 
 test("hosted: a doc's Word file come back, brought in on another instance, lands on the doc and is kept in its row", async (t) => {
   const w = setup(t), ann = w.person("ann");
@@ -72,6 +73,33 @@ test("hosted: a sheet sent as Excel keeps one copy of itself as it went out, als
   const before = w.row(id).rev;
   await out(C);
   assert.equal(w.row(id).rev, before, "and an instance that never had it knows the last copy is the same");
+});
+
+test("hosted: a doc sent as Word keeps the last eight copies, whatever instance sent them; an ordinary save brings none of them down, and sent again as it was nothing is written", async (t) => {
+  const w = setup(t), ann = w.person("ann"), id = await ann.doc("Second spot", MD), tab = `/api/artifacts/${id}/doc/tabs/t1`;
+  const write = async (line, host) => { const d = (await ann.call("GET", tab, null, host)).body; assert.equal((await ann.call("PUT", tab, { markdown: `${d.markdown}\n${line}\n`, base: d.hash }, host)).status, 200); };
+  const send = async (host) => (await ann.call("GET", `/api/artifacts/${id}/doc/export?format=docx`, null, host)).body;
+  const kept = (kind) => ["files", "blobs"].flatMap((k) => Object.keys(w.row(id).content[k])).filter((f) => f.startsWith("doc/.sent-history/") && f.endsWith(kind)).map((f) => f.split("/").pop().split(".")[0]).sort();
+  const sent = [];
+  for (let k = 0; k < 11; k++) { await write(`Line ${k}.`, w.newHost()); sent.push(await send(w.newHost())); }
+  assert.equal(kept(".docx").length, 8);
+  assert.deepEqual(kept(".docx"), kept(".json"));
+  assert.equal([...w.db.files.keys()].length, 8, "and no more than those in the bucket");
+  const rev = w.row(id).rev;
+  await send(w.newHost());
+  assert.equal(w.row(id).rev, rev, "sent again as it was: nothing written");
+  let down = 0;
+  w.db.H.before = (q) => { if (q.op === "download") down++; return null; };
+  await write("One more.", w.newHost());
+  assert.equal(down, 0, "an ordinary save needs none of them");
+  w.db.H.before = null;
+  assert.equal(kept(".docx").length, 8, "and keeps them all");
+  // two of those sent come back, changed without tracking: the ninth is still known, the first of all isn't
+  const inIt = (buf) => { const files = readZip(buf), d = files.find((f) => f.name === "word/document.xml"), x = d.data.toString("utf8"); d.data = Buffer.from(x.replace("a discount on drills", "a big discount on drills")); assert.notEqual(d.data.toString("utf8"), x); return zip(files); };
+  const back = async (buf, host) => (await ann.call("POST", "/api/artifacts/import?file=plan.docx", inIt(buf), host)).body;
+  const r = await back(sent[8], w.newHost());
+  assert.deepEqual([r.id, r.back, r.suggestions, r.untracked], [id, true, 1, 1], JSON.stringify(r).slice(0, 300));
+  assert.notEqual((await back(sent[0], w.newHost())).id, id, "a new doc to compare");
 });
 
 test("hosted: a file naming somebody else's render comes in as a new one of the person's own", async (t) => {
