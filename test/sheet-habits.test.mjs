@@ -310,8 +310,8 @@ test("renaming a tab another tab deleted that same moment: one line in words, no
     await X().settled();
     await p.agent([{ op: "sheet.delete", sheet: "s2" }]);          // not heard here yet
     X().apply([{ op: "sheet.rename", sheet: "s2", name: "Costs" }]);
-    await until(() => [...document.querySelectorAll(".toast")].some((t) => /^Not saved/.test(t.textContent)));
-    const said = [...document.querySelectorAll(".toast")].map((t) => t.textContent).find((t) => /^Not saved/.test(t));
+    await until(() => [...document.querySelectorAll(".toast")].some((t) => /^Not saved \(/.test(t.textContent)));
+    const said = [...document.querySelectorAll(".toast")].map((t) => t.textContent).find((t) => /^Not saved \(/.test(t));
     assert.match(said, /^Not saved \([^)]*\): that tab was deleted meanwhile$/);
   } finally { await p.stop(); }
 });
