@@ -65,5 +65,13 @@ test("comments on picked words in a page's files: in a row, marked, counted once
     await until(`document.querySelector(".c-for-agent")?.textContent === "3 for your agent"`, "three for the agent on the page");
     assert.equal(await run(`document.querySelector(".c-for-agent").dataset.words`), "Answer my comments on ‘Tip splitter’ and ‘style.css’ in OpenRender.");
     assert.deepEqual(await run(`[...document.querySelectorAll(".cv-files a")].map((a) => a.textContent)`), ["style.css", "app.js"]);
+    // On a phone the count is a number, and Comment, Share and the ··· menu stay on the screen beside it.
+    const phone = (await b.page(390, 844)).sessionId, there = async (expression) => (await b.send("Runtime.evaluate", { expression, returnByValue: true }, phone)).result?.value;
+    await b.load(phone, `${s.url}/a/${css}`, { settle: 1200 });
+    for (let i = 0; i < 60 && !(await there(`document.querySelector(".c-for-agent")?.hidden === false`)); i++) await wait(100);
+    const bar = await there(`(() => { const r = (x) => { const b = document.querySelector(x).getBoundingClientRect(); return [Math.round(b.left), Math.round(b.right)]; }; return { count: document.querySelector(".c-for-agent").innerText.trim(), comment: r("#comments-btn"), share: r("#share-btn"), wide: document.documentElement.scrollWidth, name: document.querySelector(".c-for-agent").getAttribute("aria-label") }; })()`);
+    assert.equal(bar.count, "2");
+    assert.match(bar.name, /^2 for your agent/);
+    assert.ok(bar.comment[1] <= 390 && bar.share[1] <= 390 && bar.wide <= 390, JSON.stringify(bar));
   } finally { b.close(); await s.stop(); fs.rm(dir, { recursive: true, force: true }, () => {}); }
 });

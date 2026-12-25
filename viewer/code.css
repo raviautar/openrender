@@ -122,7 +122,7 @@ body.cv-filled #code-stage { inset: 0 !important; z-index: 60; }
 /* ---------- a phone */
 @media (max-width: 640px) {
   body.is-code.chat-open #code-stage, body.is-code.vh-open #code-stage { right: 0; }
-  #cv-copy, #cv-download, #cv-full { display: none; }      /* in the ··· menu */
+  #cv-copy, #cv-download, #cv-full, .cv-lang { display: none; }      /* in the ··· menu */
   /* Saving and Saved as a dot: the words don't fit beside Undo, Redo, Comment and Share */
   .cv-state { flex: none; width: 8px; height: 8px; margin: 0 4px; overflow: hidden; border-radius: 50%; font-size: 0; background: var(--line-strong); }
   .cv-state[data-s=""] { display: none; }

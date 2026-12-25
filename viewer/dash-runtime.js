@@ -472,7 +472,9 @@
     }
     for (const td of root.querySelectorAll("td[data-oa-field]")) td.classList.add("oa-cell");
     if (sel) {
-      // what is picked says what it says now, without asking for the panel again
+      // what is picked says what it says now, without asking for the panel again; drawn anew (the panel that opens beside
+      // the page makes it narrower), it is the same cell or figure in the new drawing
+      if (!sel.el.isConnected) sel.el = drawnAgain(sel.info) || sel.el;
       const info = sel.el.isConnected ? infoOf(sel.el) : null;
       if (!info || ["value", "shown", "row", "off"].some((k) => info[k] !== sel.info[k])) { if (info) sel.info = info; post({ t: "repick", info }); }
     }
@@ -1282,6 +1284,14 @@
     if (box) return box;
     const idEl = t.closest("[id]");
     if (idEl && idEl !== root) return idEl;
+    return null;
+  }
+
+  // The cell or the figure a new drawing has in place of the one that was picked.
+  function drawnAgain(was) {
+    const same = (el) => { const now = infoOf(el); return now.kind === was.kind && now.elId === was.elId && now.source === was.source && now.field === was.field && JSON.stringify(now.key ?? null) === JSON.stringify(was.key ?? null) && (was.key?.length || now.row === was.row); };
+    if (was.kind === "cell") return [...rootEl().querySelectorAll("td[data-oa-field]")].find((el) => tableCells.has(el) && tableCells.get(el).field === was.field && same(el)) || null;
+    if (was.kind === "figure") return [...rootEl().querySelectorAll(".oa-fig")].find((el) => sourceOf(el) === was.source && same(el)) || null;
     return null;
   }
 

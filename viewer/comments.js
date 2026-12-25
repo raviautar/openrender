@@ -415,15 +415,16 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     const label = `${n} for your agent`;
     if (forAgent.dataset.label !== label || was !== forAgent.dataset.words) {
       forAgent.dataset.label = label;
-      forAgent.innerHTML = `${icon("copy", 14)}<span>${label}</span>`;
+      forAgent.innerHTML = `${icon("copy", 14)}<span>${n}<i> for your agent</i></span>`;      // (on a phone the number alone)
       forAgent.dataset.tip = `Copy the line to give your agent: ${forAgent.dataset.words}`;
       forAgent.setAttribute("aria-label", `${label}. Copy the line to give it`);
     }
   }
   forAgent.addEventListener("click", () => {
-    const words = forAgent.dataset.words, span = forAgent.querySelector("span");
+    const words = forAgent.dataset.words, span = forAgent.querySelector("span"), narrow = matchMedia("(max-width: 640px)").matches;
     Promise.resolve(navigator.clipboard?.writeText(words)).then(() => {
-      if (span) { span.textContent = "Copied: paste it to your agent"; setTimeout(() => { forAgent.dataset.label = ""; markAgent(); }, 2500); }
+      if (narrow) toast("Copied: paste it to your agent");
+      else if (span) { span.textContent = "Copied: paste it to your agent"; setTimeout(() => { forAgent.dataset.label = ""; markAgent(); }, 2500); }
     }, () => toast(words, { ms: 10000 }));
   });
   document.addEventListener("or-recount", () => readOthers());
