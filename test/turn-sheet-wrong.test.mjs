@@ -384,3 +384,15 @@ test("a Dutch, German or French sheet's dashboard writes its figures as the shee
     assert.equal(x.p.dom.document.documentElement.dataset.numbers, l);
   }
 });
+
+// ---------- under a budget
+
+test("a sheet that is under its budget says how far, and the page's own check finds nothing wrong with it", async () => {
+  // (turned() asks that the check passed: €2,800 stood there with a red mark, as its number was -2,800)
+  const p = await turned([["Category", "Budget", "Spent"], ["Travel", 1700, 400], ["Rent", 800, 650], ["Food", 1600, 450], ["Ads", 1700, 1500]], { f: { "B2:C5": "€#,##0" } });
+  assert.equal(p.lede, "Spent comes to €3,000, €2,800 under the budget of €5,800.");
+  // months side by side, against what was planned for each; by hand 90 + 80 + 95 + 70 = 335 of 4 × 100, and 40 + 45 + 50 + 30 = 165 of 4 × 50
+  const q = await turned([["Category", "Budget per month", "Jan", "Feb", "Mar", "Apr"], ["Food", 100, 90, 80, 95, 70], ["Energy", 50, 40, 45, 50, 30], ["Clothes", 30, 10, 25, 30, 15]], { f: { "B2:F4": "€#,##0" } });
+  assert.match(q.lede, /^Jan to Apr comes to €580, €140 under the budget of €720\./);
+  assert.match(q.tiles[0], /€140 under the budget so far/);
+});
