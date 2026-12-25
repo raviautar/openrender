@@ -135,6 +135,16 @@ test("the same when lines around it changed here since: what belongs together is
   }
 });
 
+test("the same with paragraphs of more than 200 and more than 300 characters", async () => {
+  const long = (n, w) => `${w} ${Array.from({ length: n }, (_, i) => `${w.toLowerCase()}${i}`).join(" ")}.`, moved = long(60, "Harbour"), kept = long(45, "Orchard"), was = long(40, "Lantern"), now0 = was.replace("lantern2 ", "copper ");
+  const lines = ["Costs", "TBD", kept, moved, was, "End."], hers = ["Costs", "TBD", kept, now0, moved, "End."];
+  for (const tracked of [false, true]) for (const his of [lines, lines.with(1, "Noor does it"), ["Costs", kept, "His own line.", moved, "TBD", was, "End."]]) {
+    const { now } = await session(lines, hers, { tracked, his });
+    assert.equal(now.filter((t) => t === moved).length, 1, `the moved one once (tracked ${tracked}): ${JSON.stringify(now.map((t) => t.slice(0, 20)))}`);
+    assert.equal(now.filter((t) => t === was || t === now0).length, 1, `the reworded one once (tracked ${tracked}): ${JSON.stringify(now.map((t) => t.slice(0, 20)))}`);
+  }
+});
+
 test("two lines that differ in a figure change places: both figures stay, or it waits", async () => {
   const lines = ["Intro.", "The shop in Delft costs 900 a month.", "The shop in Gouda costs 1.250 a month.", "Paint.", "The shop in Gouda costs 1.250 a month.", "The shop in Gouda costs 500 a month."], hers = [lines[0], lines[1], lines[5], lines[3], lines[4], lines[2]];
   for (const tracked of [false, true]) {
