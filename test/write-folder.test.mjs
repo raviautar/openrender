@@ -97,3 +97,24 @@ test("one folder of a design system: with write_design_system, and as an asset",
   await assert.rejects(t.call("write_design_system", { id, files: { "assets/Flags/": { from: put("empty", {}) } } }), /empty holds nothing/);
   await assert.rejects(connect("hosted").call("write_design_system", { id, files: { "assets/Flags/": { from: at } } }), /can't be read from here/);
 });
+
+test("a design's boards drafted as files go in by folder; one that is on no canvas is said, and board.add without html takes it as it is", async () => {
+  const t = connect(), { id } = JSON.parse(await t.call("create_artifact", { type: "design", title: "Club app" }));
+  const page = (w) => `<!doctype html><html><head><script src="./support.js"></script></head><body><x-dc><h1>${w}</h1></x-dc></body></html>`;
+  await t.call("design_ops", { id, ops: [{ op: "board.add", name: "Join", title: "1.1 Join", w: 390, h: 844 }] });
+  assert.match(await file(id, "project/Join.dc.html"), /Not drawn yet/);
+  const r = JSON.parse(await t.call("write_file", { id, path: "project/", from: put("boards", { "Join.dc.html": page("Join"), "Wait.dc.html": page("Wait"), "gen.py": "1" }) }));
+  assert.deepEqual([r.written, r.files], [2, ["Join.dc.html", "Wait.dc.html"]]);
+  assert.match(r.not_on_the_canvas, /^Wait\.dc\.html: .*board\.add/);
+  assert.equal(await file(id, "project/Join.dc.html"), page("Join"));
+  await assert.rejects(t.call("design_ops", { id, ops: [{ op: "board.add", name: "Wait", w: 390, h: 844, html: "<p>other</p>" }] }), /leave html out and the board shows that file/);
+  await t.call("design_ops", { id, ops: [{ op: "board.add", name: "Wait", title: "1.2 Wait", w: 390, h: 844 }] });
+  assert.equal(await file(id, "project/Wait.dc.html"), page("Wait"));
+  // boards somebody changed since stay, as one written by itself does
+  await fetch(`${S.url}/api/artifacts/${id}/files/project/Join.dc.html`, { method: "PUT", headers: { "content-type": "text/html" }, body: page("By hand") });
+  const again = JSON.parse(await t.call("write_file", { id, path: "project/", from: put("boards", { "Join.dc.html": page("Join 2"), "Wait.dc.html": page("Wait 2") }) }));
+  assert.deepEqual(again.files, ["Wait.dc.html"]);
+  assert.equal(await file(id, "project/Join.dc.html"), page("By hand"));
+  // elsewhere than a design's project/ nothing is different
+  await assert.rejects(t.call("write_file", { id, path: "assets/", from: put("only", { "A.dc.html": page("A") }) }), /holds no picture/);
+});

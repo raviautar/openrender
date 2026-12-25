@@ -16,6 +16,16 @@ Follow the loop in the openrender skill. Read with `get_canvas` and `read_file`;
 1. One page per flow or topic. The design starts with "Page 1"; `add_page` adds more, `rename_page {id, page, name}` renames one, with `at` it goes to another place (from 0), and `board.add` and `note.add` take a `page` id.
 2. Add boards left to right in the order a person goes through them, the first in a `design_ops` of its own as soon as it is written, so the user watches the flow fill in instead of an empty page. Of a web page that is its first screen, as good as it will be, with the styles the rest will use; the other sections go under it with `edit_file`, and `board.update` makes it taller. A web page gets a phone board beside it (390 wide) when it is done. Leave `x` and `y` out and `board.add` puts each one 80 px right of the last board on the page. Make room in free space, never by moving what the user put down, and never over their open comments on the canvas: put a board a comment asks for beside its pin. A write that does either is refused.
 
+## A whole product, before it is built
+
+Asked for the journeys, a flow, all the screens of an app:
+
+1. **The plan first, on the canvas**, as soon as you know it and before you choose how it looks: one `design_ops`, written straight in the call, with a title for each row and a `board.add {name, title, w, h}` without html for each screen, in the order people go through them. Names only: the notes come with the screens, and a name can still change. Each stands there with "Not drawn yet" under it, so they see at once what is coming, and can say what is missing.
+2. **What the screens share in one file.** Colours, type, buttons, rows, bars go into `assets/app.css`, which every board loads in its `<helmet>`: `<link rel="stylesheet" href="../assets/app.css">`. Asked for "the button in all of them", you change it once. With a design system, that is its `components/bundle.css`.
+3. **Then the screens**: the one that carries the idea by itself, as soon as it is drawn, then a row at a time, never all of them at the end. `board.html` takes several in one call; drafted as files on this computer they go in by folder: `write_file {id, path: "project/", from: "<their folder>"}`.
+4. One example runs through all of them: the same person, date, number and price, so a row reads as a story.
+5. A screen that goes (two made one, dropped, moved to another page) leaves no hole: in the same call the rest of its row moves up with its notes, the numbers in the titles follow, and links to it go to what took its place. On a page of what is agreed, a question that is still open stands beside its screen.
+
 ## Boards
 
 | Kind | Size |

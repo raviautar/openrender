@@ -6,8 +6,10 @@
 
 - What an agent makes shows its title and a line on what it will show from the first second, dashboards, design systems and web pages too, in place of "No data yet" or an empty page.
 - Your agent's closing message is short: the link, and what you have to check first. After a small change it is two lines on what is different, without the same questions again.
+- The heading of what your agent makes is the answer: "Under twelve? Take the short course" in place of "Which course is for you?", with the chart under it showing the number the heading names. Fewer pages come out on a pale grey ground, and it offers a file for others once, not after every change.
 - A page your agent makes says each thing once; the date, the price and the promise came back in a strip of facts and at the end. People are shown by their things or as one simple figure.
 - Ask your agent where a render is on your computer and it tells you the folder; it didn't know, and made a copy nobody asked for. ··· > Details > Storage copies the folder's path, and `openrender show` prints it. Only on the computer OpenRender runs on.
+- Ask your agent what changed since yesterday and it says what looks different: "the buttons on 14 screens went from round to square". It said it couldn't tell, and missed a change to a style the screens share.
 - What your agent makes takes its colours and the way it is drawn from the subject. Much of it came out deep green, with a flat drawing under the heading.
 - A message at the bottom (“Deleted 3 things. Undo”) no longer lies on what you press or type: it stands above a sheet’s tools, an animation’s bar and a deck’s notes, and goes to the top while you write where it would be. The line over a slide about a PowerPoint that came back keeps off the tool bar of the words you picked.
 - On a phone, the name of the agent at work stays inside its place at the top; a long one ran over the comment button.
@@ -58,6 +60,8 @@
 
 ### Designs
 
+- Ask for the journeys of an app and its screens stand on the canvas by name before they are drawn, so you can say what is missing. A screen that is merged or moved to another page leaves no hole in its row.
+- A comment on a screen that went to another page is listed there, not on the page it was made on.
 - On an artboard that still shows its picture, the first double-click on its words opens them for typing, as on any other.
 - An agent can name an artboard as you would a screen ("Wrong code"): the name stays its title, and links to it work. A space in a name refused every screen sent with it.
 
@@ -72,6 +76,8 @@
 
 ### Sheets
 
+- Next month's file for a list you have: paste it under the list, over it, or drop the file on the sheet, and it asks once before it adds. Each column goes under its own name, also when one is new, renamed or stands elsewhere; rows that are in the list already aren't added again; a row that now says something else and a customer written a little differently are shown to you. Totals, pivots, charts, colour rules and dashboards take the new rows in, the message says which rows they are and how many your filter hides, and one Undo takes all of it back. The rows went in as they came, with their names once more in the middle and the values a column off, or into a sheet of their own, and the totals stayed last month's without a word. Your agent does the same with a CSV.
+- Pasting many rows under a long list no longer stops the page: 300 rows under 1,000 took 6 seconds.
 - Import a file into an open sheet, and the message has an Undo (⌘Z too): its tabs go with their charts, rules and names, the empty tab it replaced comes back, and Redo brings the file in again. An agent’s undo of an import works too when the tabs read each other.
 - A CSV with amounts as India writes them (12,34,567.50, ₹1,00,000, Rs. 950/-) comes in as numbers, shown the way the file writes them; they were left out of every sum.
 - A range filled from a file on this computer reads it in the letters it was saved in (Excel’s plain CSV, Unicode text), so Zoë and Köln arrive whole.

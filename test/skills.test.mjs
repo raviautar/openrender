@@ -170,3 +170,20 @@ test("the guide every agent reads says that a logo's name is set in its typeface
   assert.match(fs.readFileSync(path.join(ROOT, "skills/design-system/SKILL.md"), "utf8"), /^1\. `create_artifact \{type: "design-system", title, about\}` before you gather, decide or look for anything, and give the link/m);
   for (const f of ["mcp/server.mjs", "site/lib/supabase/agent.mjs"]) assert.match(fs.readFileSync(path.join(ROOT, f), "utf8"), /design systems \(a brand kit is one\)/, f);
 });
+
+test("a whole product: the plan stands on the canvas first, what screens share is one file; a comments round ends in two lines", () => {
+  const read = (n) => fs.readFileSync(path.join(ROOT, `skills/${n}/SKILL.md`), "utf8"), design = read("design");
+  assert.match(design, /The plan first, on the canvas.*`board\.add \{name, title, w, h\}` without html.*Not drawn yet/);
+  assert.match(design, /What the screens share in one file.*assets\/app\.css/);
+  assert.match(design, /leaves no hole/);
+  assert.match(read("comments"), /two lines in the chat, 40 words at most.*isn't said again/);
+});
+
+// A price page headed "Which course is for you?", a chart whose bars didn't show the number in its heading, and pale grey under all of it: the older version was liked better in 9 of 10.
+test("the general guide: the heading is the answer and the chart shows its number; no pale grey ground; the file for others is offered once", () => {
+  const guide = fs.readFileSync(path.join(ROOT, "skills/openrender/SKILL.md"), "utf8");
+  assert.match(guide, /\*\*The heading is the answer\*\*, true and whole when somebody reads only that/);
+  assert.match(guide, /the chart shows the very number the heading names/);
+  assert.match(guide, /a pale grey, grey-green or grey-blue ground .* One colour on it is full and bright/);
+  assert.match(guide, /not again after every change, unless they ask/);
+});

@@ -2,7 +2,7 @@
 // names, the empty tab it took the place of, the tab it filled.
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { openSheet, $, until } from "./sheet-page.mjs";
+import { openSheet, $, until, click } from "./sheet-page.mjs";
 import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { xlsx } from "../lib/xlsx.mjs";
@@ -120,6 +120,9 @@ test("a CSV that fills the empty tab: Undo empties it, in the language it had; a
   await until(async () => (await held(p)).book.locale === "nl-NL");
   assert.deepEqual(await held(p), full);
   bring("more.csv", csv);
+  // (the same rows: they are in the list already, and a tab of their own is one of the answers)
+  await until(() => $("dialog.sx-add"));
+  const own = $('dialog.sx-add [value="tab"]'); assert.equal(own.textContent, "New tab here"); click(own);
   await until(async () => (await held(p)).book.sheets.length === 2 && said().some((t) => t.startsWith("Imported 3 rows")));
   press("Undo");
   await until(async () => (await held(p)).book.sheets.length === 1);
