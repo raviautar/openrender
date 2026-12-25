@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { openSheet, until, sleep, click, key, type, $ } from "./sheet-page.mjs";
 import { HW, HH } from "../viewer/sheet-grid.js";
 import { hooks } from "../viewer/sheet.js";
+import { openCheck } from "../viewer/sheet-check-window.js";
 
 after(() => setTimeout(() => process.exit(), 50));
 const X = () => hooks.X;
@@ -45,7 +46,7 @@ test("a dropdown over cells of another tab: typed in the window, picked, refused
   const p = await openSheet([{ op: "sheet.add", name: "Lists", id: "l" }, { op: "cells.set", sheet: "l", at: "A1", values: [["Kind"], ["Food"], ["Rent"], ["2026"]] }, { op: "cells.set", at: "A1", values: [["Kind"], ["Food"]] }]);
   try {
     X().setSel(1, 0, { range: { r1: 1, c1: 0, r2: 9, c2: 0 } });
-    X().checks.open("list"); await sleep(10);
+    openCheck(X(), "list"); await sleep(10);
     const d = $("dialog.sx-check");
     d.querySelector(".holds").value = "list"; d.querySelector(".no").checked = true; d.querySelector(".v1").value = "Lists!A2:A4";
     press([...d.querySelectorAll("button")].find((b) => b.textContent === "Save")); await sleep(20);

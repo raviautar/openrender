@@ -146,6 +146,30 @@ test("a sheet's menus come before its charts, comments and the rest: they open w
   });
 });
 
+test("⌥= pressed before its part is in: the sum comes with it, with what was typed meanwhile", { skip, timeout: 60000 }, async () => {
+  await journey(async (J) => {
+    const a = await J.call("/api/artifacts", { type: "sheet", title: "Bread week" }), held = [];
+    await J.call(`/api/artifacts/${a.id}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["Bread", "Sold"], ["Rye", 12], ["Spelt", 9]] }] });
+    const off = J.b.on((e) => { if (e.method === "Fetch.requestPaused" && e.sessionId === J.S) held.push(e.params.requestId); });
+    const cells = async () => (await J.call(`/api/artifacts/${a.id}/sheet`)).sheets.s1.cells, go = (cell) => J.click(`document.querySelector(".sx-name")`, "the box with the cell's name").then(async () => { await J.key("meta+a"); await J.type(`${cell}\n`); await J.wait(80); });
+    await J.b.send("Network.setCacheDisabled", { cacheDisabled: true }, J.S);
+    await J.b.send("Fetch.enable", { patterns: [{ urlPattern: "*/viewer/sheet-autosum.js*" }] }, J.S);
+    try {
+      J.b.send("Page.navigate", { url: new URL(a.url, J.s.url).href }, J.S).catch(() => {});
+      await J.until(`!!document.body && !document.body.classList.contains("opening") && ${KINDS.sheet.there}`, "it can be read", 20000);
+      const editor = `(() => { const t = document.querySelector(".sx-editor:not([hidden]) textarea"); return t && t.offsetWidth ? t.value : null; })()`;
+      await go("B4");
+      await J.key("alt+=");
+      await J.toast(/One moment, this is still loading/, "it says so", 4000);
+      assert.equal(await J.run(editor), null, "nothing in the cell yet");
+      await J.type("+1\n");
+      assert.ok(held.length, "its part is still held back");
+      await J.b.send("Fetch.disable", {}, J.S);
+      await J.server(async () => (await cells()).B4?.f, (f) => f === "=SUM(B2:B3)+1", "the sum, with what was typed after it");
+    } finally { off(); await J.b.send("Fetch.disable", {}, J.S); }
+  });
+});
+
 test("the app's files are others since the page was asked for, and what comes later is gone: a press offers the reload, not to try again", { skip, timeout: 60000 }, async () => {
   await journey(async (J) => {
     const a = await J.call("/api/artifacts", { type: "doc", title: "Bread week" }), info = await J.call("/api/info");
