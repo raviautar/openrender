@@ -140,7 +140,7 @@
 
 ### Slides
 
-- A PowerPoint that comes back from a colleague says on which slides they changed the speaker notes, with what the notes say now; until now that change was lost without a word.
+- Speaker notes a colleague changed in the PowerPoint come back as a change on their slide, with Take it and Keep mine as for the words; until now that change was lost without a word.
 - On a phone, one tap on a new slide's title brings the keyboard, and so do a text box and a table you add; they looked ready to type and nothing came. Text size, colour and alignment have "All 4 lines" for a list, so its points change together.
 - On a phone the ··· menu of a deck says “Look and properties” where its colours, font, size and layouts are, and a whiteboard's says “Layers”; both said “Properties”. A slide's own menu says Move left and Move right, as the slides stand there.
 - A new table's empty rows are as high as filled ones, so it no longer grows over what stands under it, a second table for instance. A column you give no name shows none when you present; it said “Column”.

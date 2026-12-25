@@ -151,13 +151,19 @@ test("sent from Your renders (with the page's retry mark) a PowerPoint still com
   assert.ok(!fresh.j.back);
 });
 
-// Speaker notes changed in her copy: not brought in, but said with what they say now (25 Dec 2026: lost without a word).
-test("speaker notes changed in her copy are said, with what they say now", async () => {
+// Speaker notes changed in her copy wait on their slide as a change, like its words (25 Dec 2026: lost without a word).
+test("speaker notes changed in her copy wait on the slide as a change to take", async () => {
   const { id, body } = await sendOut();
   const back = edited(body, (name, s) => (/notesSlide2\.xml$/.test(name) ? s.replace("Name the builder we asked.", "Name the builder we asked. Say he starts in May.") : s));
   const r = await post("/api/artifacts/import?file=x.pptx", back, "application/octet-stream");
-  assert.deepEqual([r.j.id, r.j.edits], [id, 0]);
-  assert.ok(r.j.notes.some((n) => n === `Slide 2's speaker notes were changed in the file (now "…Say he starts in May."): notes don't come in by themselves, so put that in by hand if it should be here.`), JSON.stringify(r.j.notes));
+  assert.deepEqual([r.j.id, r.j.edits], [id, 1]);
+  assert.deepEqual(r.j.list, [{ slide: 2, edits: [{ notes: true, was: "Name the builder we asked.", now: "Name the builder we asked. Say he starts in May." }] }]);
+  const w = (await (await fetch(`${S.url}/api/artifacts/${id}/pptx-back`)).json()).waiting;
+  assert.equal(w.length, 1);
+  // taken here (the notes say it now): it goes from the list
+  await post(`/api/artifacts/${id}/deck/ops`, { ops: [{ op: "slide.update", slide: "two", notes: "Name the builder we asked.  Say he starts in May." }] });
+  assert.deepEqual((await (await fetch(`${S.url}/api/artifacts/${id}/pptx-back`)).json()).waiting, []);
+  // the file as it went out has none
   const same = await post("/api/artifacts/import?file=y.pptx", body, "application/octet-stream");
-  assert.ok(!(same.j.notes || []).some((n) => /speaker notes/.test(n)));
+  assert.equal(same.j.edits, 0);
 });
