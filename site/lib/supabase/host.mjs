@@ -123,7 +123,7 @@ export function safePath(rel) {
 }
 
 // Where a render's binary file lives in the bucket: under a name nobody else writes to or takes away (info.key), or,
-// without one, under its path. info.twin: under both, the path being for code from before the names.
+// without one, under its path. info.twin: under both, as big text files were stored for a while; read, and not written.
 // A person writes their own row, so what it names is checked: the name goes into an address, which reads %2e%2e, or a dot,
 // a tab and a dot, as "..", and the file pass asks with the service key. null: no place of this render.
 // STORABLE: what the storage server takes as a name, and the client sends as it is (it cuts one off at a "?").
@@ -293,6 +293,8 @@ const SECRET_HEADER = "x-openrender-secret";
 const secrets = new WeakMap();
 const newSecret = () => crypto.randomBytes(32).toString("base64url");
 
+const HEAD = Symbol("a render's head, read for this request already");
+
 async function runApp(app, method, url, headers, body) {
   const req = nodeRequest(method, url, { ...headers, [SECRET_HEADER]: secrets.get(app) }, body);
   const res = new CapturedResponse();
@@ -391,8 +393,7 @@ export async function purgeExpired(supabase, ownerId = null, { limit = 200, unti
 // hashedFiles: new binary files are stored under a name of their own (blobPath) instead of their path, so two instances
 // saving one file at once can't mix their bytes. Reading such a row always works here, but a version of this code from
 // before it can't, so it's switched on only once that version is no longer what a rollback would bring back. A big text
-// file (a whiteboard, a sheet, a doc past 1 MB) has both names until then: losing one of two people's edits is worse
-// than storing it twice.
+// file (a whiteboard, a sheet, a doc past 1 MB) always has a name of its own: two people's edits of it are both kept.
 // offersExport: what /api/info tells the viewer when exports run somewhere else (another function); default: browser.
 export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openrender-host"), browser = null, offersExport = !!browser, hashedFiles = false } = {}) {
   if (!repoRoot) throw new Error("createHost needs repoRoot: the OpenRender checkout with lib/ and viewer/");
@@ -588,7 +589,9 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
 
   // Just the rev: enough to know this instance's copy is current, without moving the whole content (a big design's
   // row is megabytes) on every request.
+  // (one just read for the same page counts: firstAnswers)
   async function fetchHead(supabase, user, id, cols = "id, rev, kind, updated_at") {
+    if (user[HEAD]?.id === id) return user[HEAD];
     const read = (c) => supabase.from("renders").select(c).eq("id", id).eq("owner_id", user.id).is("deleted_at", null).maybeSingle();
     let { data, error } = await read(cardsOff ? cols.replace(ICON, "") : cols);
     if (error && cols.includes(ICON) && noCards(error)) { cardsOff = true; ({ data, error } = await read(cols.replace(ICON, ""))); }
@@ -772,13 +775,11 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const dir = path.join(p.dataDir, "artifacts", id);
     const files = {}, blobs = {}, snap = snapshot(p, id);
     const keys = new Map(Object.values(prevBlobs).filter((b) => b?.key && b.hash).map((b) => [b.hash, b.key]));   // the same bytes again: the same file
-    const up = [], history = [], twins = [], made = [];     // made: new names in the bucket, nobody's until the row has them
+    const up = [], history = [], made = [];     // made: new names in the bucket, nobody's until the row has them
     let aside = 0;
     const store = (rel, buf, h) => {
       const info = (blobs[rel] = { size: buf.length, hash: h });
-      const twin = !hashedFiles && STORABLE.test(rel) && WRITTEN.test(rel) && !rel.startsWith(".kept/");
-      if (hashedFiles || twin || !STORABLE.test(rel)) {
-        if (twin) { info.twin = true; twins.push([`${user.id}/${id}/${rel}`, buf]); }
+      if (hashedFiles || !STORABLE.test(rel) || (WRITTEN.test(rel) && !rel.startsWith(".kept/"))) {
         if (keys.has(h)) { info.key = keys.get(h); return; }
         keys.set(h, (info.key = `.blobs/${h}-${crypto.randomBytes(4).toString("hex")}`));
         made.push(blobPath(user.id, id, rel, info));
@@ -809,21 +810,13 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (no) { await unpacked(supabase, user, made); throw no.reason; }
     let meta = {};
     try { meta = JSON.parse(files["artifact.json"] || "{}") || {}; } catch {}
-    return { content: { files, blobs }, meta, snap, twins, made };
+    return { content: { files, blobs }, meta, snap, made };
   }
   // A save that didn't land: the files it brought are nobody's.
   async function unpacked(supabase, user, made) {
     if (!made.length) return;
     const { error } = await ownBucket(supabase, user.id).remove(made).then((r) => r, (e) => ({ error: e }));
     if (error) console.error("renders: new files stayed", error.message);
-  }
-  // The same files under their paths, for code from before the names: only once the row names the new ones, since for a
-  // row that code wrote the path is the only copy.
-  async function underPaths(supabase, user, twins) {
-    for (const [name, buf] of twins) {
-      const { error } = await ownBucket(supabase, user.id).upload(name, buf, { upsert: true, contentType: "application/octet-stream" }).then((r) => r, (e) => ({ error: e }));
-      if (error) console.error("renders: copy under its path", error.message);
-    }
   }
 
   // A write that got no answer may have arrived all the same: said to have failed, the person does it again and has it
@@ -882,7 +875,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       p.loaded.set(id, { ...have, rev: have.rev + 1, snap: now });
       return true;
     }
-    const { content, meta, snap, twins, made } = await pack(supabase, user, p, id, have.snap, have.blobs);
+    const { content, meta, snap, made } = await pack(supabase, user, p, id, have.snap, have.blobs);
     // Files this instance never fetched (versions it had no need of, one that did not come down) are still the render's: they stay in the row and the bucket.
     const skipped = new Map();
     for (const [rel, info] of have.skipped || []) {
@@ -903,7 +896,6 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     }
     // somebody saved on top of it already: what is here is old, and which files the row names is theirs to say
     if (at !== have.rev + 1) { drop(p, id); return true; }
-    await underPaths(supabase, user, twins);
     // Files the row no longer names leave the bucket.
     const kept = new Set(blobPlaces(user.id, id, content.blobs));
     const gone = blobPlaces(user.id, id, have.blobs).filter((f) => !kept.has(f));
@@ -943,14 +935,13 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const dir = path.join(p.dataDir, "artifacts", id);
     if (!fs.existsSync(path.join(dir, "artifact.json"))) return;
     try {
-      const { content, meta, snap, twins, made } = await pack(supabase, user, p, id, null);
+      const { content, meta, snap, made } = await pack(supabase, user, p, id, null);
       if (!KINDS.includes(meta.type)) { await unpacked(supabase, user, made); throw new HostError(400, `no such kind ${meta.type}`); }
       const mark = marked(content);
       const { data, error } = await supabase.from("renders")
         .insert({ id, kind: meta.type, title: String(meta.title || "").slice(0, 300), content, pinned: !!meta.pinned })
         .select("rev").single();
       if (error && !(await arrived(supabase, id, error, mark))) { if (error.code) await unpacked(supabase, user, made); throw refused(error, "the new render"); }
-      await underPaths(supabase, user, twins);
       p.loaded.set(id, { rev: data?.rev ?? 1, snap, meta: metaKey(dir), skipped: new Map(), blobs: content.blobs, saves: content.saves, retryAt: 0, used: Date.now() });
     } catch (e) { drop(p, id); throw e; }
     await saveCard(supabase, p, id);
@@ -1786,8 +1777,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   }
 
   // ---------- a render's page gets going at once: its scripts preloaded (the kind's whole module graph, instead of
-  // one import after another) and its first reads already on their way (window.__orPre, taken by the viewer). Its
-  // scripts and styles come from /v/<the viewer's version>/viewer/, kept by the browser for good (site/next.config.ts):
+  // one import after another) and, at its end, the answers to its first reads (firstAnswers below). Its scripts and
+  // styles come from /v/<the viewer's version>/viewer/, kept by the browser for good (site/next.config.ts):
   // the next open asks for none of them. A module imports the others by ./name, so they all come from there.
 
   const graphs = new Map();   // entry -> the /viewer/ modules it imports, itself included
@@ -1809,12 +1800,9 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   }
   const KIND_MODULE = { design: "design.js", whiteboard: "whiteboard.js", slides: "slides.js", doc: "doc.js", sheet: "sheet.js", data: "dash.js", "design-system": "ds.js" };
 
-  function withHeadStart(r, id, kind, q) {
+  function withHeadStart(r, kind, q, more) {
     if (q.has("version") || q.has("export") || q.has("embed")) return r;
     const mods = [...new Set([...moduleGraph("artifact.js"), ...(KIND_MODULE[kind] ? moduleGraph(KIND_MODULE[kind]) : [])])];
-    const base = `/api/artifacts/${encodeURIComponent(id)}`;
-    const reads = { meta: base, ...(kind === "design" ? { canvas: `${base}/canvas`, backgrounds: `${base}/canvas/backgrounds` } : {}) };
-    const start = `<script>window.__orPre=(function(u){var o={},k;for(k in u){o[k]=fetch(u[k]).then(function(r){if(!r.ok)throw new Error(String(r.status));return r.json()});o[k].catch(function(){})}return o})(${JSON.stringify(reads).replace(/</g, "\\u003c")})</script>`;
     let kept = null;
     try { kept = `/v/${viewerVersion(path.join(repoRoot, "viewer"))}/viewer/`; } catch (e) { console.error("viewer version:", e.message); }
     const fromKept = (m) => (kept ? kept + m.slice("/viewer/".length) : m);
@@ -1823,10 +1811,71 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (kept) html = html.replace(/(<script\b[^>]*?\ssrc="|<link rel="stylesheet" href=")\/viewer\//g, `$1${kept}`);
     const at = html.indexOf("</head>");
     if (at < 0) return r;
-    const body = Buffer.from(html.slice(0, at) + start + links + html.slice(at));
-    const headers = { ...r.headers, "content-length": body.length };
+    html = html.slice(0, at) + links + html.slice(at);
+    const headers = { ...r.headers };
     delete headers.etag;
-    return { ...r, headers, body };
+    delete headers["content-length"];
+    const end = html.lastIndexOf("</body>");
+    if (end < 0) return { ...r, headers, body: Buffer.from(html) };
+    return { ...r, headers, body: Buffer.from(html.slice(0, end)), more: more().then((x) => Buffer.from(x + html.slice(end)), (e) => { console.error("renders: first answers", e.message); return Buffer.from(html.slice(end)); }) };
+  }
+
+  // What a render's page asks as it opens, one after the other and some of it more than once, is answered here and sent
+  // along at the page's end (viewer/first-answers.js hands it out): one request in place of a dozen, and on a phone's
+  // line a trip less for each that waited for another. The page itself doesn't wait for it: it goes ahead, and this when
+  // it is there, at most FIRST_MS later. What isn't in it (too big, too late, not found) the page asks for as anywhere, and
+  // what says the server's time or who is at work (a whiteboard's timer, agent) always: this is read a while later.
+  const FIRST = { design: ["/canvas", "/canvas/backgrounds", "/files?times=1", "/tweaks"], whiteboard: ["/board"], doc: ["/doc", "/doc/suggestions"], slides: ["/deck", "/deck/doc", "/pptx-back", "/thumbs"], sheet: ["/sheet", "/sheet/back"], data: ["/dash"], "design-system": ["/ds"] };
+  const FIRST_MS = 1200, FIRST_EACH = 3e5, FIRST_ALL = 8e5, BIG = 1e6;
+  async function firstAnswers(ctx, id, head, headers) {
+    const base = `/api/artifacts/${encodeURIComponent(id)}`, answers = {}, end = Date.now() + FIRST_MS;
+    // All of it is read as of the one look at the row the page took.
+    const as = { supabase: ctx.supabase, user: { ...ctx.user, [HEAD]: head } };
+    const h = Object.fromEntries(Object.entries(headers).filter(([k]) => !/^(if-|range$|accept|sec-|content-)/.test(k)));
+    let room = FIRST_ALL, rev = null, closed = false;
+    const get = async (url) => {
+      if (closed || room <= 0) return null;
+      return keep(url, await handle({ method: "GET", url, headers: h }, as).catch(() => null));
+    };
+    const keep = (url, r) => {
+      if (closed || r?.status !== 200) return null;
+      const text = r.body.toString("utf8"), type = String(r.headers["content-type"] || "");
+      if (r.body.length > FIRST_EACH || r.body.length > room) return null;
+      // A page's pictures still to be taken: the page's own question gets that going.
+      if (/\/thumbs$/.test(url) && JSON.parse(text).pending) return null;
+      room -= r.body.length;
+      const was = Number(/^(\d+)-/.exec(r.headers["x-openrender-rev"] || "")?.[1]);
+      if (was) rev = rev == null ? was : Math.min(rev, was);
+      answers[url] = { type, body: text };
+      return text;
+    };
+    const all = (async () => {
+      await get(base);
+      const main = FIRST[head.kind]?.[0], p = await personOf(ctx.user), dir = path.join(p.dataDir, "artifacts", id);
+      // A sheet of thousands of rows is megabytes: not put together here only to be left out.
+      const size = (d) => { try { return fs.readdirSync(d, { recursive: true }).reduce((n, f) => n + fs.statSync(path.join(d, f)).size, 0); } catch { return 0; } };
+      const big = head.kind === "sheet" && size(path.join(dir, "project")) > BIG;
+      const got = main && !big ? await get(base + main) : null;
+      let then = [], slides = [];
+      try {
+        const j = JSON.parse(got || "null");
+        if (head.kind === "doc") then = (j.tabs || []).slice(0, 1).map((t) => `/doc/tabs/${encodeURIComponent(t.id)}`);
+        if (head.kind === "slides") slides = j.deck.slides.map((s) => `${base}/files/project/${s.file.split("/").map(encodeURIComponent).join("/")}`);
+      } catch {}
+      const rest = ["/comments", ...(FIRST[head.kind] || []).slice(1), "/storage", "/related", "/signs"];
+      for (const x of then) await get(base + x);
+      await Promise.all([...rest.map((x) => base + x), "/api/info"].map((x) => get(x)));
+      // A deck's slides, in one turn: they are only files of a render that is here, and there can be a hundred.
+      if (slides.length) await serial(`${ctx.user.id}/${id}`, async () => {
+        for (const url of slides) if (p.loaded.get(id)?.rev === rev) keep(url, await runApp(p.app, "GET", url, h, null));
+      });
+    })();
+    let timer = null;
+    await Promise.race([all.catch((e) => console.error("renders: first answers", e.message)), new Promise((next) => { timer = setTimeout(next, end - Date.now()); })]);
+    clearTimeout(timer);
+    closed = true;
+    const js = (x) => JSON.stringify(x).replace(/</g, "\\u003c");
+    return `<script>window.__orFirst={rev:${js(rev)},answers:${js(answers)}}</script>`;
   }
 
   // One open of a render's page: a view in its activity and opened_at, in one statement (public.record_view), without
@@ -2028,10 +2077,10 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         // The page itself is the same for every render: say it's there and send it, the render loads while its
         // scripts do.
         if (p.startsWith("/a/") && (!m[2] || m[2] === "/") && (method === "GET" || method === "HEAD")) {
-          const head = await fetchHead(supabase, user, id, `id, rev, kind, title${ICON}`);
+          const head = await fetchHead(supabase, user, id, `id, rev, kind, title, updated_at${ICON}`);
           if (!head) return jsonOut(404, { error: `no artifact ${id}` });
           const r = await titled(await runApp((await personOf(user)).app, method, pathAndQuery, h, body), head, url);
-          return method === "GET" && r.status === 200 ? withHeadStart(r, id, head.kind, u.searchParams) : r;
+          return method === "GET" && r.status === 200 ? withHeadStart(r, head.kind, u.searchParams, () => firstAnswers({ supabase, user }, id, head, h)) : r;
         }
         if (p.startsWith("/api/") && m[2] === "/opened") return await opened(supabase, user, id, method, body);
         if (p.startsWith("/api/") && m[2] === "/activity" && method === "GET") {

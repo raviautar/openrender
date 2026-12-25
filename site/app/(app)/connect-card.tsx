@@ -15,7 +15,7 @@ export async function ConnectCard() {
     <div className="app-side-card">
       <strong>Connect your agent</strong>
       <span>Give it a token and it works right here, just like OpenRender on your own computer.</span>
-      <Link href="/local" className="app-side-link">Or run it locally →</Link>
+      <Link href="/local" prefetch={false} className="app-side-link">Or run it locally →</Link>
     </div>
   );
 }

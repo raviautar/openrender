@@ -59,7 +59,8 @@
 /* what changed: two lines before it is cut ("27 notes changed, 11 artboards changed, 8 notes added and more") */
 .al-t span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; margin-top: 2px; color: var(--muted); overflow: hidden; overflow-wrap: anywhere; }
 .al-x { width: 24px; height: 24px; margin: -4px -4px 0 0; }
-.al-b { grid-column: 1 / -1; display: flex; align-items: center; gap: 4px; margin-top: 4px; }
+.al-b { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; margin-top: 4px; }
+.al-b > * { white-space: nowrap; }
 .al-b:empty { display: none; }
 .al-b .btn { height: 28px; padding: 0 12px; font-size: 13px; }
 .al-more { margin-left: auto; }

@@ -21,8 +21,11 @@ export async function POST(request: Request) {
     return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32000, message: (e as Error).message } }, { status: 503, headers: { "retry-after": "5" } });
   }
   if (!ctx.user) {
+    const at = `${siteUrl(request)}/connect`;
     return Response.json(
-      { jsonrpc: "2.0", id: null, error: { code: -32001, message: "Add your OpenRender agent token: Authorization: Bearer ort_... (make one at /connect)" } },
+      { jsonrpc: "2.0", id: null, error: { code: -32001, message: request.headers.get("authorization")
+        ? `The token in the Authorization header doesn't work: it was deleted, or not copied whole. The person makes a new one at ${at}; the header is Authorization: Bearer ort_...`
+        : `Add your OpenRender agent token: Authorization: Bearer ort_... (the person makes one at ${at})` } },
       { status: 401 },
     );
   }

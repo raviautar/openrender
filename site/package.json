@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "node scripts/copy-viewer.mjs && next dev",
-    "prebuild": "node scripts/copy-viewer.mjs",
+    "prebuild": "node scripts/copy-viewer.mjs --small",
     "build": "next build",
     "start": "next start"
   },
