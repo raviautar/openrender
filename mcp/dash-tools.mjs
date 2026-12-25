@@ -93,7 +93,7 @@ export function oddNumbers(columns = [], rows = []) {
   return out;
 }
 
-export function makeDashTools({ platform, client, artifactLink, agent, ToolError, seen = makeSeen() }) {
+export function makeDashTools({ when = (t) => t, platform, client, artifactLink, agent, ToolError, seen = makeSeen() }) {
   const as = () => ({ as: "agent", name: agent() || "Agent" });
   const base = (aid) => `/api/artifacts/${enc(aid)}/dash`;
   const pretty = say;
@@ -111,12 +111,12 @@ export function makeDashTools({ platform, client, artifactLink, agent, ToolError
     // a check of the page as it was before the last write says nothing of the page now
     if (c && !r.fresh) {
       const why = r.open ? "the page is open and still working" : r.running ? "OpenRender's own browser is still running it" : "nobody has the page open";
-      return `check: not checked since your last write (${why}). Call get_dashboard with report: true${r.seen ? "" : " again"}.${["passed", "failed"].includes(c.state) ? ` The check before that write${c.at ? `, at ${c.at},` : ""} ${c.state}.` : ""}${c.showing && c.showing !== "published" ? `\nshowing: ${c.showing}` : ""}`;
+      return `check: not checked since your last write (${why}). Call get_dashboard with report: true${r.seen ? "" : " again"}.${["passed", "failed"].includes(c.state) ? ` The check before that write${c.at ? `, at ${when(c.at)},` : ""} ${c.state}.` : ""}${c.showing && c.showing !== "published" ? `\nshowing: ${c.showing}` : ""}`;
     }
     if (!c) out.push(r.open ? "No report yet: the page is open but hasn't finished a check." : "No report: nobody has the page open, and OpenRender has no browser of its own here to run it. Ask the person to open the link, then call get_dashboard_report again.");
     else {
       out.push(`showing: ${c.showing && c.showing !== "published" ? c.showing : "the dashboard itself"}`);
-      out.push(`check${r.draft ? ` of drafts/${r.draft}` : ""}: ${c.state}${c.at ? ` at ${c.at}` : ""}${r.draft && !r.params ? ", run in OpenRender's own browser" : r.params ? `, with ${JSON.stringify(r.params)}, run in OpenRender's own browser` : c.by === "server" ? ", run in OpenRender's own browser (nobody has the page open)" : ""}`);
+      out.push(`check${r.draft ? ` of drafts/${r.draft}` : ""}: ${c.state}${c.at ? ` at ${when(c.at)}` : ""}${r.draft && !r.params ? ", run in OpenRender's own browser" : r.params ? `, with ${JSON.stringify(r.params)}, run in OpenRender's own browser` : c.by === "server" ? ", run in OpenRender's own browser (nobody has the page open)" : ""}`);
       for (const e of c.page || []) out.push(`  - ${e.what}${e.where ? ` (where: ${e.where})` : ""}`);
       if (c.loading?.length) out.push(`  still loading: ${c.loading.join(", ")}`);
       if (c.hints?.length) out.push("hints (the check doesn't fail on these; they are for whoever can't see the page):", ...c.hints.map((h) => `  - ${h.what}${h.where ? ` (where: ${h.where})` : ""}`));

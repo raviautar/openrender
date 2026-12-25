@@ -26,7 +26,6 @@
 //   outerOf(text, path) -> the element's text, as the file has it
 
 import { safeHref, runsScript } from "./links.js";
-import { own } from "./own.js";
 
 export class ChangeError extends Error {}
 
@@ -166,14 +165,26 @@ function lastOpenAny(stack, tags, stops) {
   return -1;
 }
 
-const ENT = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", "#39": "'" };
+// The names HTML has for signs, as agents write them (&mdash; &rarr; &copy;): HTML 4's all, and the usual ones of later.
+const NAMED = Object.create(null);
+"nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml"
+  .split(" ").forEach((n, i) => { NAMED[n] = 160 + i; });
+"Alpha Beta Gamma Delta Epsilon Zeta Eta Theta Iota Kappa Lambda Mu Nu Xi Omicron Pi Rho - Sigma Tau Upsilon Phi Chi Psi Omega".split(" ").forEach((n, i) => { if (n !== "-") NAMED[n] = 913 + i; });
+"alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigmaf sigma tau upsilon phi chi psi omega".split(" ").forEach((n, i) => { NAMED[n] = 945 + i; });
+Object.assign(NAMED, {
+  amp: 38, lt: 60, gt: 62, quot: 34, apos: 39, excl: 33, num: 35, dollar: 36, percnt: 37, lpar: 40, rpar: 41, ast: 42, plus: 43, comma: 44, period: 46, sol: 47, colon: 58, semi: 59, equals: 61, quest: 63, commat: 64,
+  lbrack: 91, lsqb: 91, bsol: 92, rbrack: 93, rsqb: 93, lowbar: 95, grave: 96, lbrace: 123, lcub: 123, vert: 124, rbrace: 125, rcub: 125, half: 189, OElig: 338, oelig: 339, Scaron: 352, scaron: 353, Yuml: 376, fnof: 402, circ: 710, tilde: 732,
+  ensp: 8194, emsp: 8195, numsp: 8199, puncsp: 8200, thinsp: 8201, hairsp: 8202, zwnj: 8204, zwj: 8205, lrm: 8206, rlm: 8207, hyphen: 8208, ndash: 8211, mdash: 8212, horbar: 8213, lsquo: 8216, rsquo: 8217, sbquo: 8218, ldquo: 8220, rdquo: 8221, bdquo: 8222,
+  dagger: 8224, Dagger: 8225, bull: 8226, bullet: 8226, hellip: 8230, permil: 8240, prime: 8242, Prime: 8243, lsaquo: 8249, rsaquo: 8250, oline: 8254, frasl: 8260, euro: 8364, image: 8465, ell: 8467, numero: 8470, weierp: 8472, real: 8476, trade: 8482, alefsym: 8501,
+  frac13: 8531, frac23: 8532, frac15: 8533, frac18: 8539, frac38: 8540, frac58: 8541, frac78: 8542, larr: 8592, uarr: 8593, rarr: 8594, darr: 8595, harr: 8596, varr: 8597, nwarr: 8598, nearr: 8599, searr: 8600, swarr: 8601, crarr: 8629,
+  lArr: 8656, uArr: 8657, rArr: 8658, dArr: 8659, hArr: 8660, forall: 8704, part: 8706, exist: 8707, empty: 8709, nabla: 8711, isin: 8712, notin: 8713, ni: 8715, prod: 8719, sum: 8721, minus: 8722, lowast: 8727, radic: 8730, prop: 8733, infin: 8734, ang: 8736,
+  and: 8743, or: 8744, cap: 8745, cup: 8746, int: 8747, there4: 8756, sim: 8764, cong: 8773, asymp: 8776, approx: 8776, ne: 8800, equiv: 8801, le: 8804, ge: 8805, sub: 8834, sup: 8835, nsub: 8836, sube: 8838, supe: 8839, oplus: 8853, otimes: 8855, perp: 8869, sdot: 8901, vellip: 8942,
+  lceil: 8968, rceil: 8969, lfloor: 8970, rfloor: 8971, lang: 10216, rang: 10217, squ: 9633, square: 9633, starf: 9733, bigstar: 9733, star: 9734, phone: 9742, female: 9792, male: 9794, loz: 9674, spades: 9824, clubs: 9827, hearts: 9829, diams: 9830, sung: 9834, check: 10003, checkmark: 10003, cross: 10007,
+});
 export function decode(v) {
   return String(v).replace(/&(#x[0-9a-f]+|#\d+|[a-z]+[0-9]*);/gi, (m, e) => {
-    if (e[0] === "#") {
-      const n = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
-      return Number.isFinite(n) && n > 0 && n < 0x110000 ? String.fromCodePoint(n) : m;
-    }
-    return own(ENT, e.toLowerCase()) ?? m;
+    const n = e[0] !== "#" ? NAMED[e] ?? NAMED[e.toLowerCase()] : /^#x/i.test(e) ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+    return Number.isFinite(n) && n > 0 && n < 0x110000 ? String.fromCodePoint(n) : m;
   });
 }
 const escText = (v) => String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/ /g, "&nbsp;");
@@ -292,17 +303,46 @@ export function parseStyle(text) {
 export const styleText = (decls) => decls.map(([p, v]) => `${p}: ${v}`).join("; ");
 export const styleOf = (node) => parseStyle(attrOf(node, "style") || "");
 
-// Set or remove declarations, keeping the order of the others; a new one goes at the end.
+// Set or remove declarations, keeping the order of the others; a new one goes at the end. Of one that is there twice
+// (height:100vh;height:100dvh) the last counts: that one is set, and none stays when it is removed.
 export function patchStyle(decls, patch) {
-  const out = decls.map((d) => [...d]);
+  let out = decls.map((d) => [...d]);
   for (const [p0, v] of Object.entries(patch)) {
     const p = p0.toLowerCase();
-    const i = out.findIndex((d) => d[0] === p);
-    if (v == null || v === "") { if (i >= 0) out.splice(i, 1); }
+    const i = out.findLastIndex((d) => d[0] === p);
+    if (v == null || v === "") out = out.filter((d) => d[0] !== p);
     else if (i >= 0) out[i][1] = String(v);
     else out.push([p, String(v)]);
   }
   return out;
+}
+
+// A style attribute's source with new values for properties it has, and the rest of it as it is written. Of one that is
+// there twice, the last, as patchStyle.
+export function restyled(source, patch) {
+  const last = new Map();        // property -> [from, to] of its value in source
+  let from = 0, colon = -1, depth = 0, q = "";
+  const end = (at) => {
+    if (colon > from) {
+      const p = decode(source.slice(from, colon)).trim().toLowerCase(), raw = source.slice(colon + 1, at), v = raw.trim();
+      if (p && v) { const a = colon + 1 + raw.indexOf(v); last.set(p, [a, a + v.length]); }
+    }
+    from = at + 1; colon = -1;
+  };
+  const sign = /&(?:#x?[0-9a-f]+|[a-z]+[0-9]*);|[^]/gi;
+  for (let m; (m = sign.exec(source));) {
+    const ch = decode(m[0]);
+    if (q) { if (ch === q) q = ""; continue; }
+    if (ch === '"' || ch === "'") { q = ch; continue; }
+    if (ch === "(") depth++;
+    if (ch === ")") depth = Math.max(0, depth - 1);
+    if (ch === ":" && colon < 0) colon = m.index;
+    if (ch === ";" && !depth) { end(m.index); from = m.index + m[0].length; }
+  }
+  end(source.length);
+  const puts = Object.entries(patch).map(([p, v]) => [last.get(p.toLowerCase()), v]).filter(([at]) => at).sort((x, y) => y[0][0] - x[0][0]);
+  for (const [[a, b], v] of puts) source = source.slice(0, a) + escAttr(v) + source.slice(b);
+  return source;
 }
 
 // ---------- changes
@@ -371,6 +411,27 @@ export function applyChange(s, change) {
     if (attrs[name] != null && badUrl(name, attrs[name])) throw new ChangeError(`${name} must be a web address or a page, not a script`);
     s = withAttr(s, node, name, attrs[name]);
   }
+  return isObj(change.raw) ? asItWas(s, change) : s;
+}
+const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+
+// An undo gives the file back byte for byte, not only the same values written our way (style="a:b" stays without its
+// spaces, &mdash; stays a name, words stay on the lines they were on): an earlier step, or an agent's hash of the file,
+// must find it as it was. raw: {tag: the element's start tag, inner: what was in it}, as the file had them; each goes in
+// only where it says what is there now, so it never brings back what someone changed since.
+const rawOf = (s, node, e) => ({ tag: s.slice(node.start, node.openEnd), ...(e.text != null && node.innerEnd != null ? { inner: s.slice(node.openEnd, node.innerEnd) } : {}) });
+const attrsSig = (n) => n.attrs.map((a) => `${a.name}=${a.name === "style" ? styleSig(a.value) : a.value}`).filter((a) => a !== "style=").sort().join("\n");
+function asItWas(s, change) {
+  const { tag, inner } = change.raw;
+  let node = target(parse(s), change);
+  if (typeof inner === "string" && change.text != null) {
+    const was = parse(`<div>${inner}</div>`).children;
+    if (was.length === 1 && isLeaf(was[0]) && textOf(was[0]) === textOf(node, s)) { s = splice(s, node.openEnd, node.innerEnd, inner); node = target(parse(s), change); }
+  }
+  if (typeof tag === "string") {
+    const was = parse(tag).children;
+    if (was.length === 1 && was[0].tag === node.tag && was[0].openEnd === tag.length && attrsSig(was[0]) === attrsSig(node)) s = splice(s, node.start, node.openEnd, tag);
+  }
   return s;
 }
 const posOf = (node, name) => node.attrs.find((a) => a.name === name)?.start ?? Infinity;
@@ -405,6 +466,13 @@ function parentAt(root, path) {
   return p;
 }
 
+// The words between an element and the next one (or its parent's end), when there are any: an icon taken out of
+// <button><svg/> Save</button> goes back in front of its word.
+function restOf(s, n) {
+  const k = kids(n.parent), next = k[k.indexOf(n) + 1], rest = s.slice(n.end, next ? next.start : n.parent.innerEnd ?? n.parent.end);
+  return rest.trim() ? { rest } : {};
+}
+
 // The number of elements a fragment of HTML makes (the ones that count for paths).
 export function countElements(html) {
   return kids(parse(String(html))).length;
@@ -423,17 +491,21 @@ export function innerOf(s, path) {
   return s.slice(n.openEnd, n.innerEnd ?? n.end);
 }
 
-function insertAt(s, root, parentPath, index, html, lead) {
+// rest: the words that came right after it where it was taken out (an undo's): it goes back in front of them.
+function insertAt(s, root, parentPath, index, html, lead, rest) {
   const p = parentAt(root, parentPath);
   const k = kids(p);
   const i = index == null || index > k.length ? k.length : Math.max(0, index);
+  const end = i < k.length ? k[i].start : p.innerEnd ?? p.end;
   let at, ws;
-  if (i < k.length) {
+  if (typeof rest === "string" && rest && s.slice(i ? k[i - 1].end : p.openEnd, end).endsWith(rest)) {
+    at = end - rest.length;
+    ws = lead ?? "";
+  } else if (i < k.length) {
     ws = wsBefore(s, k[i].start);
     at = k[i].start - ws.length;
     if (at < p.openEnd) { at = p.openEnd; ws = ""; }
   } else {
-    const end = p.innerEnd ?? p.end;
     const trail = wsBefore(s, end);
     at = Math.max(p.openEnd, end - trail.length);
     ws = k.length ? wsBefore(s, k[k.length - 1].start) : "";
@@ -450,7 +522,7 @@ function insertAt(s, root, parentPath, index, html, lead) {
 // written its own way (style spacing, entities, line breaks).
 const GONE = "that element isn't there any more";
 const words = (t) => String(t ?? "").replace(/\s+/g, " ").trim();
-const styleSig = (css) => parseStyle(css || "").map(([p, v]) => p + ":" + v).sort().join(";");
+const styleSig = (css) => [...new Map(parseStyle(css || ""))].map(([p, v]) => p + ":" + v).sort().join(";");
 // The element and everything in it (a picture in a figure counts), so a look-alike neighbour isn't taken for it.
 function shapeOf(k) {
   const attrs = k.attrs.filter((a) => a.name !== "style").map((a) => a.name + "=" + (a.value ?? "")).sort().join(",");
@@ -522,7 +594,7 @@ export function applyEdit(s, e) {
 
 function applyEditNow(s, e) {
   if (!e.op) {
-    const inverse = inverseChange(s, e);
+    const inverse = { ...inverseChange(s, e), raw: rawOf(s, target(parse(s), e), e) };
     return { text: applyChange(s, e), inverse, path: e.path };
   }
   const root = parse(s);
@@ -531,7 +603,7 @@ function applyEditNow(s, e) {
       if (!Array.isArray(e.parent)) throw new ChangeError("insert needs a parent path");
       const html = String(e.html ?? "");
       if (!countElements(html)) throw new ChangeError("nothing to put in");
-      const r = insertAt(s, root, e.parent, e.index, html, e.lead);
+      const r = insertAt(s, root, e.parent, e.index, html, e.lead, e.rest);
       return { text: r.text, path: r.path, inverse: { op: "replace", path: r.path, html: "", count: r.n, lead: r.lead } };
     }
     case "remove": {
@@ -541,7 +613,7 @@ function applyEditNow(s, e) {
       const from = Math.max(n.parent ? n.parent.openEnd : 0, n.start - ws.length);
       const lead = s.slice(from, n.start);
       const out = splice(s, from, n.end, "");
-      return { text: out, path: e.path, inverse: { op: "insert", parent: e.path.slice(0, -1), index: e.path[e.path.length - 1], html: s.slice(n.start, n.end), lead } };
+      return { text: out, path: e.path, inverse: { op: "insert", parent: e.path.slice(0, -1), index: e.path[e.path.length - 1], html: s.slice(n.start, n.end), lead, ...restOf(s, n) } };
     }
     case "move": {
       const n = target(root, e);
@@ -550,8 +622,8 @@ function applyEditNow(s, e) {
       const to = Math.max(0, Math.min(count - 1, Number(e.index) | 0));
       if (to === from) return { text: s, path: e.path, inverse: { op: "move", path: e.path, index: from } };
       const rm = applyEdit(s, { op: "remove", path: e.path });
-      const ins = insertAt(rm.text, parse(rm.text), parent, to, s.slice(n.start, n.end), rm.inverse.lead);
-      return { text: ins.text, path: ins.path, inverse: { op: "move", path: ins.path, index: from } };
+      const ins = insertAt(rm.text, parse(rm.text), parent, to, s.slice(n.start, n.end), e.lead ?? rm.inverse.lead, e.rest);
+      return { text: ins.text, path: ins.path, inverse: { op: "move", path: ins.path, index: from, lead: rm.inverse.lead, ...restOf(s, n) } };
     }
     case "replace": {
       if (!Array.isArray(e.path) || !e.path.length) throw new ChangeError("replace needs a path");
@@ -577,7 +649,7 @@ function applyEditNow(s, e) {
       const n = countElements(html);
       const inverse = n
         ? { op: "replace", path: e.path, html: old, count: n, ...(e.lead != null ? { lead } : {}) }
-        : { op: "insert", parent: e.path.slice(0, -1), index: i, html: old, lead };
+        : { op: "insert", parent: e.path.slice(0, -1), index: i, html: old, lead, ...restOf(s, k[i + count - 1]) };
       return { text: out, path: e.path, inverse };
     }
     default: throw new ChangeError(`unknown edit ${e.op}`);

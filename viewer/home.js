@@ -229,7 +229,8 @@ function renderResults() {
     const day = document.createElement("p");
     day.className = "found-rest found-near found-day";
     const on = /^(today|yesterday|last week|this week)$/.test(S.found.day) ? S.found.day : `on ${S.found.day}`;
-    day.textContent = S.found.results?.[0]?.day ? `Made, changed or opened ${on}:` : `With those words, in what was made, changed or opened ${on}:`;
+    const all = S.found.results?.some((r) => r.day), so = S.found.named;   // named: called what was typed ("Friday menu"), first
+    day.textContent = `${so ? `Named “${S.query.trim()}” first, then ${all ? "" : "those words in what was "}made` : all ? "Made" : "With those words, in what was made"}, changed or opened ${on}:`;
     box.prepend(day);
   }
   // Nothing had the words as typed: what came are names close to them, and that is said above them.
