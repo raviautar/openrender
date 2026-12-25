@@ -4,17 +4,20 @@
 
 ### The hosted site
 
-- An agent that reads a design, a whiteboard or a deck no longer waits for all its old versions to come out of storage, only to say how many there are. With many versions of a big one that was several megabytes a time.
-- Your agent's first look at a render with many versions is quicker: asking your open page what you have selected brought every old version out of storage first. The same went for the first thing you picked on a page.
-- Your agent knows which artboards you have in view on a design, whichever of the site's servers it reaches; "make this one blue" could leave it asking which one you mean.
+- An agent reads a design, a whiteboard or a deck with many versions sooner. Every old version was loaded first, only to count them; for a big one that was several megabytes each time.
+- Your agent sees sooner what you have selected in a render with many versions; every old version was loaded first there too, and once more at the first thing you picked on a page.
+- Your agent no longer loses which artboards you have in view on a design; "make this one blue" could leave it asking which one you mean.
+- A dashboard with many versions shows its numbers sooner when it is opened; every old version was loaded first, and twice.
+- Your renders by keyboard: after Return or Esc in Rename the arrows go on from that render; they did nothing there. From a render's ··· button they go to the next one's, and from its box to the next box. Press somewhere else while you rename, the search field for instance, and you go on there. A link dropped on the page says to copy and paste it.
 
 ### Docs
 
-- Words you typed while the line was away are there once when it is back, also when the doc was open in two windows. They could stand there twice, and an agent's words beside them too.
+- Words you typed without a connection are there once when it is back, also when the doc was open in two windows. They could stand there twice, and an agent's words beside them too.
 - A tab you delete right after picking another one stays when your agent wrote in it in that moment, and so do words of yours in it that weren't saved yet. They went with it.
 - Two people, or you and your agent, in one line at the same moment: both changes go in where it is certain what each meant. One rewrites a word and the other splits the line there, takes out the words beside it, or takes out the same word: before, the whole line stood there twice. Where both wrote in the same place, both versions stay, with the note that says so. The same holds for words on a slide or an artboard and for slide notes.
 - A line one of you splits while the other writes in it or moves something beside it keeps its two halves in order, and leaves no empty line or stray space behind.
 - Put this back, as in sheets: in an older version, one part of it (a table, a list, a paragraph, a picture) back where it stood, the rest as it is now, one Undo. Your agent does the same with one call (restore_version with part).
+- A doc's Word file dropped on Your renders goes back onto that doc, its changes waiting as suggestions, as a sheet's Excel and a deck's PowerPoint do; the line says which doc, and Open as a new one instead makes a doc of its own and takes those suggestions off the old one. A doc in the Trash gets a new one.
 
 ### Dashboards
 

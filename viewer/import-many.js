@@ -50,15 +50,16 @@ export function backSaid(r, none = "nothing in it changed") {
     : [r.already ? "it came back before, and what it has waits there already" : r.suggestions ? `${many_(r.suggestions, "tracked change")} as suggestions` : r.decided ? "its changes were accepted or rejected there before" : "", r.comments ? many_(r.comments, "new comment") : ""];
   return what.filter(Boolean).join(", ") || none;
 }
-// A render of its own for it all the same: a sheet's takes back what it put beside that sheet; a doc's suggestions and a
-// deck's changed words stay there as well, to take or leave.
-export const asNewLabel = (r) => (r.type === "sheet" ? "Open as a new one instead" : "Open as a new one too");
-// A sheet's own file made a new one instead: what it had just put on that sheet (the changes waiting, its comments) goes
-// again. (What was there from an earlier time stays.)
+// A render of its own for it all the same: a sheet's and a doc's take back what they put on that one; a deck's changed
+// words stay there as well, to take or leave.
+export const asNewLabel = (r) => (r.type === "sheet" || r.type === "doc" ? "Open as a new one instead" : "Open as a new one too");
+// A sheet's or a doc's own file made a new one instead: what it had just put on that one (the changes waiting, the
+// suggestions, its comments) goes again. (What was there from an earlier time stays.)
 export async function notOnto(r) {
-  if (r?.type !== "sheet") return;
-  const at = `/api/artifacts/${enc(r.id)}`, away = [...(r.back && !r.again ? [`${at}/sheet/back/${enc(r.back)}`] : []), ...(r.threads || []).map((t) => `${at}/comments/${enc(t)}`)];
-  await Promise.all(away.map((u) => fetch(u, { method: "DELETE", headers: { "content-type": "application/json" }, body: "{}" }).catch(() => {})));
+  if (r?.type !== "sheet" && r?.type !== "doc") return;
+  const at = `/api/artifacts/${enc(r.id)}`, send = (u, method) => fetch(u, { method, headers: { "content-type": "application/json" }, body: "{}" }).catch(() => {});
+  const away = [...(r.type === "sheet" && r.back && !r.again ? [`${at}/sheet/back/${enc(r.back)}`] : []), ...(r.threads || []).map((t) => `${at}/comments/${enc(t)}`)];
+  await Promise.all([...away.map((u) => send(u, "DELETE")), ...(r.type === "doc" ? (r.sgIds || []).map((s) => send(`${at}/doc/suggestions/${enc(s)}/reject`, "POST")) : [])]);
 }
 // A line at the bottom (how far it is, or what was done with an Undo): {text(t), remove()}.
 function line(text, { ms = 0, action = null, also = null, error = false } = {}) {
