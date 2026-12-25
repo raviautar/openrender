@@ -466,7 +466,8 @@ function drawn(chart, d, look) {
     const combo = type === "combo" && d.series.length > 1 ? d.series.at(-1) : null;
     const over = (s) => (!!s.line || s === combo) && !horizontal, bars = d.series.filter((s) => !over(s));
     const k = stacked ? 1 : Math.max(1, bars.length);
-    const inner = band * (type === "histogram" ? 1 : 0.72), bw = inner / k;
+    // (a few bars aren't each a third of the chart wide: at most a fifth of it, a group side by side a third, as Excel's)
+    const inner = type === "histogram" ? band : Math.min(band * 0.72, (horizontal ? B - T : R - L) * (k > 1 ? 0.34 : 0.2)), bw = inner / k;
     const pos = new Array(n).fill(0), neg = new Array(n).fill(0);
     // More bars than pixels (thousands of rows): one bar per pixel, from the lowest to the highest value it stands for,
     // with the rows it covers in its tip. It looks the same and draws in a moment instead of a sixth of a second.
