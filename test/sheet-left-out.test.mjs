@@ -70,6 +70,17 @@ test("on the page: a ring at the total, its tip says what, and a click on it goe
   assert.equal(hooks.X.grid.hit(pt(60, 12).clientX, pt(60, 12).clientY).area, "cell");
   sc.dispatchEvent({ type: "pointermove", ...pt(60, 12) });
   assert.match(document.querySelector(".sx-errtip")?.textContent || "", /1 cell isn't a number and is left out of this: B2 “85 cash”/);
+  // a finger's tap shows it too, until the next tap, wherever that is (a button above the grid: it stayed there)
+  sc.dispatchEvent({ type: "pointerleave", ...pt(60, 12) });
+  assert.equal(document.querySelector(".sx-errtip"), null);
+  const at = pt(60, 12), finger = { ...at, pointerType: "touch", pointerId: 7, offsetX: at.clientX, offsetY: at.clientY };
+  sc.dispatchEvent({ type: "pointerdown", ...finger, timeStamp: 100 });
+  sc.dispatchEvent({ type: "pointerup", ...finger, timeStamp: 180 });
+  await sleep(50);
+  assert.ok(document.querySelector(".sx-errtip"), "shown by a tap");
+  fire("pointerdown", { pointerType: "touch", pointerId: 8, target: document.body, clientX: 10, clientY: 10, stopPropagation() {} });
+  assert.equal(document.querySelector(".sx-errtip"), null, "gone at the next tap");
+  sc.dispatchEvent({ type: "pointermove", ...pt(60, 12) });
   sc.dispatchEvent({ type: "pointerdown", ...pt(4, 4) });
   fire("pointerup", pt(4, 4));
   await sleep(50);

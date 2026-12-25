@@ -26,7 +26,8 @@ export const MIN_ZOOM = 0.5, MAX_ZOOM = 3;
 // An older version's marks (G.versionMarks): changed cells amber, rows and columns put in green, taken out red.
 const MARK = { chg: "rgba(232, 166, 20, 0.26)", new: "rgba(22, 160, 96, 0.18)", gone: "rgba(214, 64, 64, 0.16)" };
 const MARK_LINE = { new: "#16a060", gone: "#d64040" };
-export const HH = 24, HW = 46;          // header height, row-number width
+// header height, row-number width
+export const HH = 24, HW = 46;
 // The zoom a phone opens a sheet at: the block at the top left whole when it only just misses the width (to 82%), so
 // its last column isn't cut at the screen's edge (a short number there, right-aligned, would not show at all); a wider
 // sheet stays at 100%, to be scrolled. viewW: the grid's width; need: how far the block's last column reaches.
@@ -65,16 +66,22 @@ export function createGrid(G, stage) {
   stage.append(canvas, scroller, over);
   const ctx = canvas.getContext("2d");
 
-  let L = null;            // layout of the shown sheet
+  // layout of the shown sheet
+  let L = null;
   let theme = null;
-  let W = 0, H = 0, dpr = 1;  // W, H: the view in the sheet's own pixels (the screen's divided by the zoom)
-  let Z = 1;                   // the zoom: two fingers make the sheet bigger or smaller (1 = as it is)
-  let cssW = 1, cssH = 1;      // the view in screen pixels
+  // W, H: the view in the sheet's own pixels (the screen's divided by the zoom)
+  let W = 0, H = 0, dpr = 1;
+  // the zoom: two fingers make the sheet bigger or smaller (1 = as it is)
+  let Z = 1;
+  // the view in screen pixels
+  let cssW = 1, cssH = 1;
   const scrolled = () => ({ sx: scroller.scrollLeft / Z, sy: scroller.scrollTop / Z });
   let queued = false;
-  const loWait = [];       // formulas in view whose leftOut() isn't known yet
+  // formulas in view whose leftOut() isn't known yet
+  const loWait = [];
   let loTimer = 0;
-  let folded = { rows: new Set(), cols: new Set() };      // in closed groups
+  // in closed groups
+  let folded = { rows: new Set(), cols: new Set() };
 
   function readTheme() {
     theme = {
@@ -174,7 +181,8 @@ export function createGrid(G, stage) {
     const { sx, sy } = scrolled();
     const toC = (x) => { const lx = x - HW; return lx < L.fcW ? find(L.colX, L.nCols, lx) : find(L.colX, L.nCols, lx + sx); };
     const toR = (y) => { const ly = y - HH; return ly < L.frH ? find(L.rowY, L.nRows, ly) : find(L.rowY, L.nRows, ly + sy); };
-    const out = { vx: vx * Z, vy: vy * Z };      // in screen pixels, as boxes are
+    // in screen pixels, as boxes are
+    const out = { vx: vx * Z, vy: vy * Z };
     if (vx < HW && vy < HH) return { ...out, area: "corner" };
     if (vy < HH) {
       const c = toC(vx);
@@ -251,7 +259,8 @@ export function createGrid(G, stage) {
     cssW = Math.max(1, Math.floor(b.width)); cssH = Math.max(1, Math.floor(b.height));
     const wasW = W;
     W = cssW / Z; H = cssH / Z;
-    if (L && wasW !== W) layout();      // a column that stays when the tab is wider than the view
+    // a column that stays when the tab is wider than the view
+    if (L && wasW !== W) layout();
     canvas.width = Math.floor(cssW * dpr); canvas.height = Math.floor(cssH * dpr);
     canvas.style.width = cssW + "px"; canvas.style.height = cssH + "px";
     schedule();
@@ -281,7 +290,8 @@ export function createGrid(G, stage) {
   }
 
   const fontOf = (s) => `${s?.i ? "italic " : ""}${s?.b ? "600" : "400"} ${Math.round(((Number(s?.size) || 10) * 4) / 3 * 10) / 10}px ${G.system?.font || '"Public Sans", system-ui, sans-serif'}`;
-  const hue = (c) => G.system?.hue(c) || c;      // a colour of the design system the sheet is on, as it is now
+  // a colour of the design system the sheet is on, as it is now
+  const hue = (c) => G.system?.hue(c) || c;
 
   // what the colour rules of the cells in view all read is worked out once for a paint
   function draw() { if (L && theme) G.engine.together(paint); }
@@ -552,7 +562,8 @@ export function createGrid(G, stage) {
   function fillOf(S, cell, r, c, cfs, tables) {
     const cf = cfs.length ? cfOf(cfs, r, c) : null;
     if (cf?.fill) return hue(cf.fill);
-    const f = cell ? cell.s?.fill : S.cols?.[colName(c)]?.look?.s?.fill;      // an empty cell: its column's look
+    // an empty cell: its column's look
+    const f = cell ? cell.s?.fill : S.cols?.[colName(c)]?.look?.s?.fill;
     if (f) return hue(f);
     for (const { t, g } of tables) {
       if (c < g.c1 || c > g.c2 || r < g.r1 || r > g.r2) continue;
@@ -618,7 +629,8 @@ export function createGrid(G, stage) {
     const inHead = tables.find(({ t, g }) => t.header !== false && r === g.r1 && c >= g.c1 && c <= g.c2)?.t, inTableHead = !st.color && inHead;
     ctx.font = fontOf((shown.bold || inHead?.look) && !st.b ? { ...st, b: true } : st);
     const given = hue(cf?.color || shown.color || st.color) || (inTableHead && inHead.look?.ink) || null, plain = shown.error ? theme.danger : inTableHead && !inHead.look ? theme.muted : theme.ink;
-    const under = theme.dark ? fillOf(S, cell, r, c, cfs, tables) : null;      // (a workbook's colours are picked for white paper: viewer/sheet-ink.js)
+    // (a workbook's colours are picked for white paper: viewer/sheet-ink.js)
+    const under = theme.dark ? fillOf(S, cell, r, c, cfs, tables) : null;
     ctx.fillStyle = theme.dark ? inkOn(given, plain, under, theme.bg) : given || plain;
     if (type === "dropdown" || type === "person") {
       // an empty one: its arrow, so it shows it has a list (a click on it opens the list)
@@ -629,7 +641,8 @@ export function createGrid(G, stage) {
       const cw = Math.max(18, tw), side = st.al || (typeof shown.value === "number" ? "right" : "left");
       const cx = side === "right" ? x + w - cw - pad + 1 : side === "center" ? x + (w - cw) / 2 : x + pad - 1, cy = st.va === "top" ? y + Math.min(3, (h - 18) / 2) : y + (h - 18) / 2;
       roundRect(cx, cy, cw, 18, 9);
-      const pale = under && inkOn(null, theme.ink, under, theme.bg) !== theme.ink;       // on a light fill: a pill as on a light page
+      // on a light fill: a pill as on a light page
+      const pale = under && inkOn(null, theme.ink, under, theme.bg) !== theme.ink;
       ctx.fillStyle = pale ? hexA(color || "#1b2333", color ? 0.22 : 0.08) : color ? chipBg(color) : theme.tint;
       ctx.fill();
       if (type === "person") {
@@ -647,7 +660,8 @@ export function createGrid(G, stage) {
     }
     const isNum = typeof shown.value === "number" && !shown.error;
     const align = st.al || (shown.error || typeof shown.value === "boolean" ? "center" : isNum ? "right" : "left");
-    if (cf?.icon && align === "left") pad = 20;       // beside its icon
+    // beside its icon
+    if (cf?.icon && align === "left") pad = 20;
     const va = st.va || "bottom";
     ctx.textBaseline = "alphabetic";
     const size = ((Number(st.size) || 10) * 4) / 3;
@@ -993,7 +1007,8 @@ export function createGrid(G, stage) {
     z = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z));
     if (!L || Math.abs(z - Z) < 0.001) return;
     const { sx, sy } = scrolled();
-    const cx = px / Z - HW + sx, cy = py / Z - HH + sy;      // the sheet's point under it
+    // the sheet's point under it
+    const cx = px / Z - HW + sx, cy = py / Z - HH + sy;
     Z = z; W = cssW / Z; H = cssH / Z;
     over.style.clipPath = Z === 1 ? "" : `inset(${HH * Z}px 0 0 ${HW * Z}px)`;      // what lies over the cells ends at the headers, however big they are (sheet.css: at 1)
     spacer.style.width = (HW + L.colX[L.nCols] + 200) * Z + "px";

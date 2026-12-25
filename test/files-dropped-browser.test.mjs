@@ -24,11 +24,13 @@ test("old letters, a HEIC and a big photo dropped on a doc, a deck and a whitebo
     await journey(async (J) => {
       const drop = async (p, [x, y]) => { const data = { items: [], files: [p], dragOperationsMask: 1 }; for (const type of ["dragEnter", "dragOver", "drop"]) await J.b.send("Input.dispatchDragEvent", { type, x, y, data }, J.S); await J.wait(300); };
       const middle = (sel) => J.run(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + Math.min(r.height / 2, 200)]; })()`);
-      // the page is told it is the hosted site's: its server takes 4.5 MB at most
-      const hosted = () => J.run(`(() => { const f = window.fetch; window.fetch = async (u, o) => { if (u === "/api/info") { const j = await (await f(u, o)).json(); return new Response(JSON.stringify({ ...j, hosted: true })); } if (/\\/files\\/assets\\//.test(u)) (window.sent ||= []).push((o.body.size ?? o.body.byteLength)); return f(u, o); }; return 1; })()`);
+      // the page is told it is the hosted site's: its server takes 4.5 MB at most. (A picture passes here twice: as the
+      // page asks, and with its end as it goes out, viewer/patience.js. The second one counts.)
+      const hosted = () => J.run(`(() => { const f = window.fetch; window.fetch = async (u, o) => { if (u === "/api/info") { const j = await (await f(u, o)).json(); return new Response(JSON.stringify({ ...j, hosted: true })); } if (/\\/files\\/assets\\//.test(u) && o.signal) (window.sent ||= []).push((o.body.size ?? o.body.byteLength)); return f(u, o); }; return 1; })()`);
       const clear = () => J.run(`document.querySelectorAll(".toast").forEach((t) => t.remove()), 1`);
       const noHeic = async (what) => { await J.toast(/can't open HEIC pictures\. Save it as a JPEG or PNG/, `${what}: says why the HEIC doesn't go in`); await clear(); };
-      const small = async (what) => { const s = await J.run(`window.sent`); assert.ok(s?.length === 1 && s[0] < 4.4 * 1048576, `${what}: ${s}`); };
+      const wire = () => J.run(`performance.getEntriesByType("resource").filter((e) => e.initiatorType === "fetch" && /\\/api\\/.*\\/files\\/assets\\//.test(e.name)).length`);
+      const small = async (what) => { const s = await J.run(`window.sent`), n = await wire(); assert.ok(s?.length === 1 && s[0] < 4.4 * 1048576, `${what}: ${s}`); assert.equal(n, 1, `${what}: sent once`); };
 
       const doc = await J.call("/api/artifacts", { type: "doc", title: "Prices" });
       await J.open(`/a/${doc.id}`);
