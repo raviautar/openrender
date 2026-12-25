@@ -908,7 +908,16 @@ const MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|jul
 const SPACED = new RegExp(`(?<![\\d.,])\\d{1,3}(?:[ \u00a0\u2009\u202f]\\d{3})+(?!\\d)(?:[.,]\\d+)?|\\b\\d{1,2}(?:[:.]\\d{2})?[ \u00a0]?[ap]\\.?m\\b|\\b${DAY} (?:\\p{L}{3,12}\\.? \\d{4}\\b|${MONTH})|\\b(?:\\p{L}{3,12}\\.? ${DAY}, \\d{4}\\b|${MONTH} ${DAY}(?!\\d))`, "giu");
 const spaced = (t, i, j) => { const o = Math.max(0, i - 40); for (const m of t.slice(o, j + 40).matchAll(SPACED)) { const a = o + m.index, z = a + m[0].length; if (a < j && z > i) return [Math.min(i, a), Math.max(j, z)]; } return [i, j]; };
 function locateSg(blocks, s, plains = null) {
-  const at = locate(blocks, s, false, plains);
+  let at = locate(blocks, s, false, plains);
+  // Found on another line by the words its own line had whole ("Rent 1.250 a month" also starts "Rent 1.250 a month
+  // without heating"): while its own line still reads much like it did, and more so than that one, it is on its own line,
+  // the words there now or none, never the other line's.
+  const h = s.hint, bt = typeof s.blockText === "string" ? s.blockText : null;
+  let onHint = false;
+  if (at && !at.cell && bt && Number.isInteger(h) && at.bi !== h && blocks[h] && isText(blocks[h])) {
+    const pl = (bi) => (plains ? plains[bi] ?? plainOf(blocks[bi]) : plainOf(blocks[bi])), k = alike(pl(h), bt);
+    if (k >= 0.6 && k > alike(pl(at.bi), bt)) { onHint = true; at = locate(blocks, s, false, blocks.map((_, bi) => (bi === h ? pl(h) : ""))); }
+  }
   const q = s.quote || "";
   if (!q || at?.cell) return at;
   // The word or number its words are in, then and now ("1.250", "9:30": with what stands inside a number).
@@ -943,7 +952,7 @@ function locateSg(blocks, s, plains = null) {
     };
     const own = Number.isInteger(s.hint) && blocks[s.hint] ? find(s.hint) : [];
     if (own.length === 1) return own[0];
-    if (own.length > 1) return null;
+    if (own.length > 1 || onHint) return null;
     const all = blocks.flatMap((_, bi) => (bi === s.hint ? [] : find(bi)));
     return all.length === 1 ? all[0] : null;
   }

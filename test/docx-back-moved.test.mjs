@@ -4,6 +4,8 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { startServer } from "./helpers.mjs";
 import { readZip, zip } from "../lib/zip.mjs";
+import { parseDoc } from "../viewer/doc-md.js";
+import { keyFor } from "../viewer/doc-edits.js";
 
 let S;
 before(async () => { S = await startServer({ watch: false, browser: null }); });
@@ -82,7 +84,9 @@ async function session(lines, hers, { tracked = false, his = lines } = {}) {
   const r = await (await fetch(`${S.url}/api/artifacts/import?file=back.docx`, { method: "POST", body: zip(files) })).json();
   assert.equal(r.id, a.id, JSON.stringify(r));
   const items = (await j("GET", `/api/artifacts/${a.id}/doc/suggestions`)).body.items;
-  for (const s of items) if (!s.unsure) assert.equal((await j("POST", `/api/artifacts/${a.id}/doc/suggestions/${s.id}/accept`, {})).status, 200);
+  // (as the page does: what puts a line in first, viewer/doc-side.js decideAllNow)
+  const rank = (x) => (x.kind === "group" ? Math.min(...x.parts.map(rank), 1) : x.kind === "add" || (x.kind === "text" && !x.quote) ? 0 : x.kind === "text" && x.text ? 1 : 2);
+  for (const s of items.filter((x) => !x.unsure).sort((x, y) => rank(x) - rank(y))) assert.equal((await j("POST", `/api/artifacts/${a.id}/doc/suggestions/${s.id}/accept`, {})).status, 200);
   return { now: (await j("GET", tab)).body.markdown.trim().split("\n\n"), waits: items.filter((s) => s.unsure).length };
 }
 const safe = ({ now, waits }, lines, hers, label) => {
@@ -143,6 +147,93 @@ test("the same with paragraphs of more than 200 and more than 300 characters", a
     assert.equal(now.filter((t) => t === moved).length, 1, `the moved one once (tracked ${tracked}): ${JSON.stringify(now.map((t) => t.slice(0, 20)))}`);
     assert.equal(now.filter((t) => t === was || t === now0).length, 1, `the reworded one once (tracked ${tracked}): ${JSON.stringify(now.map((t) => t.slice(0, 20)))}`);
   }
+});
+
+test("two paragraphs of more than 200 characters, both moved, one to where the other stood: neither is out of the text while its new place waits", async () => {
+  const PAIRS = {
+    shops: ["The shop in Leiden opened in 2019 and has four people. Most customers come for paint and drills, and on Saturdays the queue runs out of the door. Rent is 2.400 euro a month and goes up in May. We want a second till there before the summer.", "The shop in Gouda opened in 2022 and has two people. Most customers come for garden tools and seeds, and on Mondays it is closed. Rent is 1.250 euro a month and stays the same until 2028. We want a bigger window there before the winter."],
+    people: ["Femke runs the shop in Leiden and orders the paint. She is there from Tuesday to Saturday, and on Mondays she does the books at home. Ask her about colours, about the supplier in Delft and about the alarm, because she has the only spare key of the back door.", "Joris drives the van and brings the orders round. He is there on Monday and Thursday, and on Fridays he helps in Gouda with the timber. Ask him about the route, about parking in the centre and about the lift, because he knows the man who comes to mend it."],
+    unlike: ["Paint sells best in spring. People do up a room, change their mind about the colour and come back for a second tin, so we keep the mixing machine free on Saturdays and put the brushes next to the till, where everybody sees them while they wait for their turn.", "Our van broke down twice in November. The garage wants 1.900 euro for a new gearbox, which is more than it is worth, and leasing one costs 340 a month with insurance. I'd rather lease until we know whether the second shop stays open after the summer."],
+  };
+  for (const [name, [a, b]] of Object.entries(PAIRS)) {
+    const lines = ["Intro.", "Paint and drills.", "We hire three people.", a, "Rent goes up in May.", "Open from nine.", b, "Ask Noor.", "End."], hers = ["Intro.", "Paint and drills.", b, "We hire three people.", "Rent goes up in May.", "Open from nine.", a, "Ask Noor.", "End."];
+    for (const tracked of [false, true]) for (const his of [lines, [...lines.filter((v) => v !== b), b], lines.with(5, "Open from ten.")]) {
+      const { now } = await session(lines, hers, { tracked, his });
+      for (const t of [a, b]) assert.equal(now.filter((v) => v === t).length, 1, `${name}, tracked ${tracked}: ${t.slice(0, 20)} once in ${JSON.stringify(now.map((v) => v.slice(0, 20)))}`);
+      assert.equal(now.length, his.length, `${name}, tracked ${tracked}: no line more or less`);
+    }
+  }
+});
+
+test("a paragraph she moved to where she took another one out, with a word changed in it, and he changed it here too: it stands once", async () => {
+  const PAIRS = [["The shop in Leiden costs 500 euro a month.", "The shop in Gouda costs 1.250 euro a month.", "costs", "asks", "month", "week"],
+    ["The shop in Leiden opened in 2019 and has four people. Most customers come for paint and drills, and on Saturdays the queue runs out of the door. Rent is 2.400 euro a month and goes up in May. We want a second till there before the summer.", "The shop in Gouda opened in 2022 and has two people. Most customers come for garden tools and seeds, and on Mondays it is closed. Rent is 1.250 euro a month and stays the same until 2028. We want a bigger window there before the winter.", "seeds", "plants", "bigger", "wider"]];
+  for (const [a, b, was, hersWord, his1, his2] of PAIRS) {
+    const lines = ["Intro.", "Paint and drills.", a, "Rent goes up in May.", "Open from nine.", b, "End."], moved = b.replace(was, hersWord), hers = ["Intro.", "Paint and drills.", moved, "Rent goes up in May.", "Open from nine.", "End."], here = b.replace(his1, his2);
+    for (const tracked of [false, true]) {
+      const { now } = await session(lines, hers, { tracked, his: lines.with(5, here) }), said = `tracked ${tracked}: ${JSON.stringify(now.map((v) => v.slice(0, 44)))}`;
+      assert.equal(now.filter((v) => v === here || v === moved || v === moved.replace(his1, his2)).length, 1, said);
+      assert.ok(now.some((v) => v.includes(his2)), `his word stays, ${said}`);
+    }
+  }
+});
+
+test("she takes a line out and rewords the one beside it into much what it said, and he changed one of the two here: nothing nobody wrote, both wait", async () => {
+  const CASES = [
+    [["Monday open nine to five.", "Tuesday open nine to five.", "Wednesday closed all day."], ["Monday open nine to five.", "Wednesday open nine to five."], ["Tuesday open nine to six.", "Wednesday closed this week."]],
+    [["Ask Noor about the permit.", "Femke orders the paint in May.", "Joris drives the van."], ["Ask Noor about the permit.", "Joris orders the paint in May."], ["Femke orders the paint in June.", "Joris drives the new van."]],
+    // (a word that is in both lines, and the line over it)
+    [["Paint and drills.", "Ask Joris about the permit. It takes 9 weeks.", "The shop in Gouda costs 1.250 euro a month."], ["Paint and drills.", "The Joris about the permit. It takes 9 weeks."], ["Ask Joris about the permit. It takes 4 weeks."]],
+  ];
+  for (const [[a, one, two], [, reworded], [one2, two2]] of CASES) for (const tracked of [false, true]) {
+    const lines = ["Intro.", a, one, two, "End."], hers = ["Intro.", a, reworded, "End."];
+    for (const his of [lines.with(2, one2), ...(two2 ? [lines.with(3, two2)] : [])]) {
+      const { now, waits } = await session(lines, hers, { tracked, his });
+      assert.deepEqual(now, his, `${reworded} (tracked ${tracked})`);
+      assert.ok(waits >= 1);
+    }
+    const { now, waits } = await session(lines, hers, { tracked });
+    assert.deepEqual([now, waits], [hers, 0], "nothing changed here: hers, without a question");
+  }
+  // figures of a price list: her new price goes in, only the line she took out waits
+  const lines = ["Paint costs 20 euro.", "The drill costs 45 euro.", "The saw costs 30 euro.", "End."];
+  const { now, waits } = await session(lines, [lines[0], "The saw costs 45 euro.", lines[3]], { his: lines.with(1, "The drill costs 50 euro.") });
+  assert.ok(now.includes("The drill costs 50 euro.") && !now.some((v) => /saw costs 50/.test(v)), JSON.stringify(now));
+  assert.ok(waits >= 1);
+  // two lines that only begin with the same short word: hers goes in
+  const shop = ["Intro.", "The shop opens at nine.", "A bakery sells bread.", "End."], r = await session(shop, ["Intro.", "The bakery sells bread.", "End."], { his: shop.with(1, "The shop opens at ten.") });
+  assert.deepEqual([r.now, r.waits], [["Intro.", "The shop opens at ten.", "The bakery sells bread.", "End."], 1]);
+});
+
+test("a line she made into another one by adding words, that other one taken out, where which line is meant can't be told: nothing is gone while the new waits", async () => {
+  const lines = ["Intro.", "Rent", "Paint and drills.", "Rent", "We hire three people.", "Rent in Delft", "End."];
+  for (const tracked of [false, true]) for (const hers of [["Intro.", "Rent in Delft", "Paint and drills.", "Rent", "We hire three people.", "End."], ["Intro.", "Rent", "Paint and drills.", "Rent in Delft", "We hire three people.", "End."]]) {
+    const { now } = await session(lines, hers, { tracked });
+    assert.equal(now.filter((v) => v === "Rent in Delft").length, 1, `tracked ${tracked}: ${JSON.stringify(now)}`);
+  }
+  // and beside it: the line taken out waits when her new words for the other do
+  const two = ["Intro.", "Rent 1.250 a month", "Paint and drills.", "Ask Femke about the permit.", "Rent 1.250 a month", "End."], r = await session(two, ["Intro.", "Rent 1.250 a month", "Paint and drills.", "Ask 1.250 a month", "End."]);
+  assert.ok(r.waits >= 2 ? r.now.includes("Ask Femke about the permit.") : r.waits === 0, JSON.stringify(r));
+});
+
+test("a figure she changed in a line he changed too: it waits, and never goes into another line that begins the same", async () => {
+  const lines = ["Intro.", "Rent 1.250 a month", "Staff.", "Rent 1.250 a month without heating", "End."], hers = lines.with(1, "Rent 1.400 a month");
+  for (const tracked of [false, true]) for (const his of ["Rent 1.2500 a month", "Rent is 1.250 a month"]) {
+    const { now } = await session(lines, hers, { tracked, his: lines.with(1, his) });
+    assert.equal(now[3], lines[3], `his ${his}, tracked ${tracked}: ${JSON.stringify(now)}`);
+  }
+});
+
+test("a line Accept moves past another: what waits on that other one goes along with it, not onto the line that came there", async () => {
+  const three = "Ask Joris about the permit. It takes 3 weeks.", one = "Ask Joris about the permit. It takes 1 weeks.", docs = S.app.docs, key = (t) => keyFor(parseDoc(t)[0]);
+  const { body: a } = await j("POST", "/api/artifacts", { type: "doc", title: "Plan" }), tab = `/api/artifacts/${a.id}/doc/tabs/t1`, sg = `/api/artifacts/${a.id}/doc/suggestions`;
+  await j("PUT", tab, { markdown: `Intro.\n\n${three}\n\n${one}\n\nEnd.\n` });
+  // (as they come from a Word file: lib/docx-in.mjs)
+  assert.equal(docs.importSuggestions(a.id, "t1", [
+    { kind: "group", parts: [{ kind: "del", key: key(three), blockText: three, hint: 1 }, { kind: "add", after: { key: key(one), text: one, hint: 2 }, markdown: `${three}\n` }] },
+    { kind: "text", before: "", quote: "Ask", after: " Joris about the permit. It takes ", text: "Call", hint: 2, blockText: one }]), 2);
+  for (const s of (await j("GET", sg)).body.items) assert.equal((await j("POST", `${sg}/${s.id}/accept`, {})).status, 200);
+  assert.deepEqual((await j("GET", tab)).body.markdown.trim().split("\n\n"), ["Intro.", one.replace("Ask", "Call"), three, "End."]);
 });
 
 test("two lines that differ in a figure change places: both figures stay, or it waits", async () => {
