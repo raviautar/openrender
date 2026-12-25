@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Files in: a file that is cut off, locked, empty or not what its name says is refused in words that say what to do; a damaged or missing picture, words an Excel file lost or a tab it doesn't hold are said, and the rest comes in. An Excel file with 5,000 names no longer holds the server for 23 s.
+- Text and CSV files from before UTF-8 in Japanese, Chinese, Korean, Russian and Western European letters come in as what they say; 's-Hertogenbosch keeps its apostrophe and +31 its plus; a quote never closed is said and no longer swallows the rows after it.
+- Pasting: a table with merged cells keeps its figures under their headings in a doc, Excel's cells are a table in a doc and on a whiteboard, not a picture, and an equation from ChatGPT or Wikipedia comes in once.
+- Pictures: AVIF and BMP come in, a PNG named .svg is drawn, a picture cut off halfway says so. On the site a phone photo over 4 MB goes into an open doc, deck, whiteboard or animation as a JPEG that fits.
+- Sheets: 7 typed where the cells are percentages is 7%, as in Excel and Google Sheets, no longer 700%.
+- Docs: 20,000 toggles in a file are read in a fifth of a second; it took 18 and everybody on the server waited.
 - On the site, a render opens with far fewer questions: its page brings the first answers with it (its words, canvas or slides, its comments). Opened again on a slow phone, a doc of 80 pages is there in 1.4 s (it took 3.6), a deck of 60 slides in 0.8 s (2.0). A deck asked for each of its slides by itself, 97 requests; now 14.
 - On the site, a first visit loads a quarter less script, and a dashboard's own files are kept by the browser.
 - New: a 3D part, a kind of code render. An agent writes it with replicad (exact geometry), you turn it, read its sizes, click a face or an edge to measure it, and change its sizes with sliders beside it: each change goes into the code and takes one ⌘Z. It comes out as STL and 3MF for printing and as STEP for a CAD program. A gap in its surface that a printer would trip over is said, with the line it comes from. On your own computer only; the site doesn't keep code renders.

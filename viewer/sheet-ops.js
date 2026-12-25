@@ -113,7 +113,7 @@
 // model) gives the values a sort or a pivot's headers go by; without it they are the cells' own.
 
 import { ownForm, tableRefs, parseAddr, parseRange, inRange, shiftIndex, moveSpan, addr, colName, colIndex, rangeText, parse, moveFormula, shiftFormula, shiftFormulaRun, runIndex, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
-import { parseInput, isDateFormat, dateKind, finer, editText, loc, fromSerial, dayAndMonthNames } from "./sheet-format.js";
+import { parseInput, isDateFormat, isPercentFormat, dateKind, finer, editText, loc, fromSerial, dayAndMonthNames } from "./sheet-format.js";
 import { readColumns } from "./sheet-read.js";
 import { compareValues, addMonths, FUNCS } from "./sheet-funcs.js";
 import { chartParts, partsText, partsProblem, madeByRows, shiftChart, renameInChart, dropFromChart, moveInChart } from "./sheet-chart-range.js";
@@ -645,6 +645,15 @@ export function formatAbove(S, r, c) {
   const fmt = up[0]?.fmt;
   if (!fmt || fmt === "General" || fmt === "@" || isDateFormat(fmt)) return null;
   return up.every((x) => x && x.fmt === fmt && (typeof x.v === "number" || !!x.f)) ? fmt : null;
+}
+
+// 7 typed by hand where the cell shows percentages is 7%, not 700%, as in Excel and Google Sheets: the cell to put, or
+// null. Less than one is as it stands there: 0.07 is 7% too. Only for the page: an agent's or a file's 7 is 7.
+export function percentTyped(text, S, r, c, locale) {
+  const cell = S.cells[addr(r, c)], fmt = cell ? cell.fmt : colLook(S, c)?.fmt || formatAbove(S, r, c);
+  if (cell?.type || !fmt || !isPercentFormat(fmt)) return null;
+  const p = parseInput(text, locale);
+  return typeof p.v === "number" && !p.fmt && Math.abs(p.v) >= 1 ? { v: parseInput(`${text.trim()}%`, locale).v, fmt } : null;
 }
 
 // Table1[Amount] and [@Amount] in a formula typed at (r, c) of the sheet s, as the cells they are now.
