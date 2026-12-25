@@ -513,7 +513,7 @@ export async function startDoc(A, ctx) {
   async function bringWord(file, where, spot = null) {
     const busy = toast(`Bringing in ${file.name}…`, { ms: 60000 });
     try {
-      const res = await fetch(`${base}/word`, { method: "POST", body: file });
+      const res = await fetch(`${base}/word?back=1`, { method: "POST", body: file });
       const r = await res.json().catch(() => null);
       if (!res.ok) throw new Error(r?.error || res.statusText);
       // This doc's own Word file, come back: its tracked changes are suggestions here, its new comments comments.
