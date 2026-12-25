@@ -77,7 +77,7 @@ test("Ask agent by what is picked starts the chat with it, and the agent's read 
 
     // an animation: right-click a thing
     const film = await make({ type: "motion", title: "Sprout" });
-    await agent.call("write_motion", { id: film, title: "Sprout", motion: { size: [1280, 720], scenes: [{ id: "one", name: "Opening", length: 3, elements: [{ id: "hi", type: "text", text: "Hello beans", size: 160 }] }] } }).catch(async () => agent.call("write_motion", { id: film, size: [1280, 720], scenes: [{ id: "one", name: "Opening", length: 3, elements: [{ id: "hi", type: "text", text: "Hello beans", size: 160 }] }] }));
+    await agent.call("write_motion", { id: film, motion: { size: [1280, 720], scenes: [{ id: "one", name: "Opening", length: 3, elements: [{ id: "hi", type: "text", text: "Hello beans", size: 160 }] }] } });
     await J.open(`/a/${film}`, 1500);
     await J.click(`document.querySelector('.mt-el[data-el="hi"]')`, "its name on the timeline", { button: "right" });
     await J.click(row("Ask agent"), "its menu has Ask agent");
