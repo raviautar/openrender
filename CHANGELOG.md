@@ -31,6 +31,7 @@
 
 ### Whiteboards
 
+- A picture or a video you add is no wider than what you see of the board, so on a phone all of it shows. It ran off the right side.
 - A click or a tap on the dot at a box's side offers the next box there, joined by an arrow; a second one makes it, ready to type in. Only dragging the dot did something.
 - A picture you add puts the pen away, so dragging it moves it. The pen drew a line across it.
 - With the arrow or another tool in hand, the bar of what you picked before is out of the way. On a phone it lay over the next note, and no arrow could start there.
@@ -94,6 +95,7 @@
 
 ### Designs
 
+- A picture added with nothing selected goes on the artboard when it is the only one in view, as on a phone, and so into its PNG and PDF. It went under the artboard.
 - Picking an empty design's first artboard on a phone brings the keyboard, and what you type replaces its heading.
 - On a phone or a tablet, an artboard's own buttons (···, open full window) can be pressed again. The artboard's name lay over them.
 - On a phone, a double tap on an artboard's words brings the keyboard, one tap when they are picked already, and a tap in them moves the caret; the text tool brings it too. The words looked open for typing and no keyboard came. Deleting something says so, with an Undo.

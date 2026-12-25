@@ -93,3 +93,18 @@ test("a picture put on the board puts the pen down, so a drag on it moves it", a
   assert.equal(stage.dataset.tool, "select");
   assert.equal(tray(), null);
 });
+
+test("a picture put on a board is whole in view: on a phone, and close by", async () => {
+  Object.defineProperties(stage, { clientWidth: { value: 390 }, clientHeight: { value: 740 } });
+  const put = async (z) => {
+    S.z = z;
+    const n = commits.length;
+    fire(stage, "drop", { clientX: 195, clientY: 370, dataTransfer: { files: [{ type: "image/png" }], types: ["Files"] } });
+    for (let i = 0; i < 100 && commits.length === n; i++) await new Promise((r) => setTimeout(r, 10));
+    return commits.at(-1)[0].item;
+  };
+  const far = await put(1), near = await put(1.6);      // (nothing measures a picture here: it is 320 by 240)
+  assert.deepEqual([far.w, far.h], [320, 240], "one that fits keeps its size");
+  assert.ok(near.w * 1.6 <= 390 - 48 && Math.abs(near.w / near.h - 4 / 3) < 0.02, `${near.w} by ${near.h}, in its own shape`);
+  S.z = 1;
+});

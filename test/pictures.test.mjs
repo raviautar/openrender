@@ -83,6 +83,17 @@ test("dropped on an artboard it goes inside it (and what else was selected is le
       assert.deepEqual(Object.values(next.notes).map((n) => [n.kind, n.w, n.h, n.y]), [["image", 600, 300, 150], ["image", 600, 300, 150]]);
       assert.deepEqual({ ...applyOps(next, invertOps(canvas, ops)).canvas.notes }, {});
 
+      // From the button with nothing selected: into the only artboard in view (as on a phone); with two, on the design.
+      D.sel = [];
+      const only = [{ file: "A.dc.html", b: canvas.boards["A.dc.html"] }], ins = edits.length;
+      D.S = { boardsOnPage: only };
+      await pics.add([file("three.png")]);
+      assert.equal(edits.length, ins + 1, "it went into the artboard");
+      D.S.boardsOnPage = [...only, { file: "B.dc.html", b: { x: 500, y: 0, w: 400, h: 800 } }];
+      await pics.add([file("four.png")]);
+      assert.equal(edits.length, ins + 1);
+      assert.equal(commits.pop()[1], "Add picture", "on the design, beside them");
+
       globalThis.broken = true;
       await pics.add([file("notes.txt", Buffer.from("hello"))], { x: 700, y: 300 });
       assert.equal(commits.length, 1, "what isn't a picture adds nothing");
