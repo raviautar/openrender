@@ -23,12 +23,16 @@ test("frames for a video editor: a PNG each, clear where only the ground was; or
       if (ground) await J.run(`(() => { const s = document.querySelector("dialog.mo-export select[name=ground]"); s.value = "${ground}"; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
       return J.download(() => J.click(`document.querySelector("dialog.mo-export [data-go]")`, "Make it"), "the frames", 60000);
     };
+    // Meanwhile the picture on the page stays as it stood: what covers the frame, read at the corner while it is made.
+    await J.run(`(() => { globalThis.stood = []; const n = new MutationObserver(() => { const c = document.querySelector(".mo-still"); if (c) stood.push([...c.getContext("2d").getImageData(4, 4, 1, 1).data].join()); }); n.observe(document.querySelector(".mo-paper"), { childList: true }); })()`);
     const clear = await out();
     assert.equal(clear.name, "Lower third.zip");
     const files = readZip(clear.bytes);
     assert.deepEqual([files.length, files[0].name, files.at(-1).name], [18, "Lower third_0001.png", "Lower third_0018.png"]);
     assert.deepEqual(await dots(J, files[4].data), [640, 360, [0, 0, 0, 0], [228, 87, 46, 255]], "clear in the corner, the bar in the middle");
     await J.until(`!document.querySelector("dialog.mo-export")`, "the window closes");
+    assert.deepEqual(await J.run(`stood`), ["10,61,44,255"], "the ground stayed on the page");
+    await J.until(`!document.querySelector(".mo-still")`, "and what stood over it goes");
     const own = readZip((await out("own")).bytes);
     assert.deepEqual((await dots(J, own[4].data)).slice(2), [[10, 61, 44, 255], [228, 87, 46, 255]], "with its ground when asked");
     assert.equal((await J.call(`/api/artifacts/${id}/motion`)).motion?.background ?? "#fdf3d8", "#fdf3d8", "the animation has its ground");

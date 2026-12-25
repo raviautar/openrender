@@ -92,6 +92,7 @@ export function createProps({ root, get, act }) {
         pick("font", "Font", e.font ?? "body", withOwn(fontList(get().vars), e.font), plain("font")), pick("weight", "Weight", e.weight ?? 600, withOwn([[300, "Light"], [400, "Regular"], [500, "Medium"], [600, "Semibold"], [700, "Bold"], [900, "Black"]], e.weight), (v) => plain("weight")(Number(v))),
         pick("align", "Lines", e.align ?? "", [["", "As it stands"], ["left", "Left"], ["center", "Middle"], ["right", "Right"]], plain("align"))] : []),
       ...(e.type === "shape" ? [...(e.shape === "line" ? [] : [c("fill", "Fill", { none: "None" })]), c("stroke", "Line", { none: "None" }), n("strokeWidth", "Line width", { min: 0, max: 2000 }), ...((e.shape ?? "rect") === "rect" ? [n("radius", "Corners", { min: 0 })] : [])] : []),
+      ...(["image", "video"].includes(e.type) ? [n("radius", "Corners", { min: 0 })] : []),
       ...(e.keys?.value || e.value != null ? [n("value", "Number")] : []),
       "Place",
       n("x", "Across"), n("y", "Down"), ...(e.type === "group" ? [] : [n("w", e.type === "text" ? "Wraps at" : "Width", { min: 0 }), ...(e.type === "text" ? [] : [n("h", "Height", { min: 0 })])]),
@@ -131,8 +132,8 @@ export function createProps({ root, get, act }) {
     const own = !r ? [] : ["How it is made", ...(r.effect ? [pick("mk-effect", "Effect", r.effect, Object.entries(EFFECTS), anew("effect")), num("mk-pitch", "Higher, lower", r.pitch ?? 0, anew("pitch"), { min: -24, max: 24 })]
       : r.mood ? [pick("mk-mood", "Mood", r.mood, Object.entries(MOODS), anew("mood")), num("mk-length", "How long", r.length, anew("length"), { min: 1, max: 300, unit: "s" }), { key: "mk-acts", type: "acts", list: [["tune", "Another tune"], ["fit", "Until the end"]] }]
       : [num("mk-bpm", "Beats a minute", r.bpm, anew("bpm"), { min: 30, max: 300 })])];
-    return ["Sound", { key: "name", label: "Name", type: "text", value: x.name || "", set: set("name") }, num("at", "Starts at", x.at ?? 0, set("at"), { min: 0, step: 0.1 }), num("start", "From in the file", x.start ?? 0, set("start"), { min: 0, step: 0.1 }),
-      num("volume", "Volume", (x.volume ?? 1) * 100, set("volume", 100), { min: 0, max: 200, unit: "%" }), num("fadeIn", "Fades in", x.fadeIn ?? 0, set("fadeIn"), { min: 0, step: 0.1 }), num("fadeOut", "Fades out", x.fadeOut ?? 0, set("fadeOut"), { min: 0, step: 0.1 }), check("loop", "Again and again", x.loop, set("loop")),
+    return ["Sound", { key: "name", label: "Name", type: "text", value: x.name || "", set: set("name") }, num("at", "Starts at", x.at ?? 0, set("at"), { min: 0, step: 0.1 }), num("start", "Start in the file", x.start ?? 0, set("start"), { min: 0, step: 0.1 }),
+      num("volume", "Volume", (x.volume ?? 1) * 100, set("volume", 100), { min: 0, max: 200, unit: "%" }), num("fadeIn", "Fades in", x.fadeIn ?? 0, set("fadeIn"), { min: 0, step: 0.1 }), num("fadeOut", "Fades out", x.fadeOut ?? 0, set("fadeOut"), { min: 0, step: 0.1 }), check("loop", "Repeat", x.loop, set("loop")),
       ...(others.length ? [pick("duck", "Quieter under", x.duck?.under ?? "", [["", "Nothing"], ...others.map((o) => [o.id, o.name || o.id])], (v) => set("duck")(v ? { under: v, to: x.duck?.to ?? 0.25 } : null))] : []),
       ...own, { key: "acts", type: "acts", list: [["duplicate", "Duplicate"], ["remove", "Delete"]] }];
   }
