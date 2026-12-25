@@ -66,3 +66,24 @@ test("page keeps it to one page", async () => {
   assert.deepEqual(r.same[0].changed.sort(), ["A.dc.html", "B.dc.html"]);
   assert.match(await file(id, "C"), /logo">Tidepool</);
 });
+
+test("board.same on a board the user changed since: the agent's next whole board from what it knew before is refused, his words stay", async () => {
+  const t = connect("Claude");
+  const { id } = JSON.parse(await t.call("create_artifact", { type: "design", title: "Words" }));
+  await t.call("design_ops", { id, ops: [{ op: "board.add", name: "Home", html: screen("Home"), w: 390, h: 844 }, { op: "board.add", name: "Swim", html: screen("Swim times"), w: 390, h: 844 }] });
+  const mine = await file(id, "Swim");
+  // he changes words on Swim by hand
+  await fetch(`${S.url}/api/artifacts/${id}/canvas/ops`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ops: [{ op: "board.html", file: "Swim.dc.html", html: mine.replace("<p>Swim times</p>", "<p>Lanes open at six</p>") }] }) });
+  const r = JSON.parse(await t.call("design_ops", { id, ops: [{ op: "board.same", file: "Home", find: "header", html: `<header class="bar dark"><span class="logo">Tidepool</span><h1>Home</h1></header>` }] }));
+  assert.ok(r.same[0].changed.includes("Swim.dc.html"));
+  assert.ok(!r.bases["Swim.dc.html"], "no base for a board it changed on words it hasn't read");
+  assert.match(await file(id, "Swim"), /Lanes open at six/);
+  // its whole Swim from before: refused, his words still there
+  await assert.rejects(t.call("design_ops", { id, ops: [{ op: "board.html", file: "Swim", html: mine.replace("Swim times", "Swim") }] }), (e) => e instanceof ToolError);
+  assert.match(await file(id, "Swim"), /Lanes open at six/);
+  // a board it never read, changed by board.same: a whole write without a read is held back too
+  const other = connect("Claude 2");
+  await other.call("design_ops", { id, ops: [{ op: "board.same", file: "Home", find: "header", html: `<header class="bar"><span class="logo">Pool</span><h1>Home</h1></header>` }] });
+  await assert.rejects(other.call("design_ops", { id, ops: [{ op: "board.html", file: "Swim", html: "<p>Over</p>" }] }), /board\.same changed it/);
+  assert.match(await file(id, "Swim"), /Lanes open at six/);
+});
