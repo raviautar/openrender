@@ -1,16 +1,18 @@
-// OpenRender motion: an animation out of the page: MP4 (H.264, with its sound) and GIF, made in this browser frame by
-// frame, and a frame as PNG. Nothing is sent anywhere. Every frame is drawn at its own time, so a slow computer makes the
+// OpenRender motion: an animation out of the page: MP4 (H.264, with its sound), MOV with a clear background and GIF, made
+// in this browser frame by frame, and a frame as PNG. Nothing is sent anywhere. Every frame is drawn at its own time, so a slow computer makes the
 // same file, later.
 //
-//   openExport({kind: "mp4" | "gif", m, name, scene, picture, sound, show}) -> its window
+//   openExport({kind: "mp4" | "mov" | "gif", m, name, scene, picture, sound, show}) -> its window
 //     show(m): what the pictures are drawn from now on
 //     scene: the one shown, {id, name, start, length}; picture(t, {w, h}) -> a promise of an ImageBitmap
 //   makeMp4({m, from, to, w, h, picture, sound, onProgress, signal}) -> {blob, notes}
+//   makeMov({the same}) -> {blob, notes}: the pictures come from an animation shown with clear: true (motion-draw.js)
 //   makeGif({m, from, to, w, h, fps, picture, onProgress, signal}) -> {blob, notes}
 
 import { esc, icon, toast } from "./ui.js";
 import { createMp4 } from "./motion-mp4.js";
 import { createGif } from "./motion-gif.js";
+import { createMov } from "./motion-mov.js";
 import { soundsOf, layoutOf } from "./motion-time.js";
 import { clock, gifWidths } from "./motion-edit.js";
 import { sizeText } from "./details.js";
@@ -125,6 +127,54 @@ export async function makeMp4({ m, from, to, w, h, picture, sound, onProgress = 
 }
 const bytes = (d) => (ArrayBuffer.isView(d) ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength).slice() : new Uint8Array(d).slice());
 
+// The pictures are made several at a time, each in a thread of its own, and put in the file in their order.
+export async function makeMov({ m, from, to, w, h, picture, sound, onProgress = () => {}, signal }) {
+  const fps = m.fps, first = Math.round(from * fps), n = Math.max(1, Math.round((to - from) * fps)), notes = [];
+  let pcm = null;
+  if (sound && soundsOf(m).length) {
+    onProgress(0, "Its sound");
+    const mix = await sound.mix(m, { from, to, rate: 48000 });
+    if (!mix) notes.push("None of its sounds could be read, so it is silent");
+    else {
+      const L = mix.getChannelData(0), R = mix.numberOfChannels > 1 ? mix.getChannelData(1) : L, data = new Int16Array(L.length * 2), whole = (v) => Math.round(Math.max(-1, Math.min(1, v)) * 32767);
+      for (let i = 0; i < L.length; i++) { data[i * 2] = whole(L[i]); data[i * 2 + 1] = whole(R[i]); }
+      pcm = { rate: 48000, channels: 2, data };
+    }
+  }
+  const file = createMov({ w, h, fps, sound: pcm, hold: (parts) => Object.assign(new Blob(parts), { length: parts.reduce((s, p) => s + p.length, 0) }) });
+  const threads = typeof OffscreenCanvas === "undefined" ? [] : Array.from({ length: Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 4) - 2)) }, () => new Worker(new URL("./motion-prores.js", import.meta.url), { type: "module" }));
+  const waits = new Map(), done = new Map();
+  let next = 0, broken = null, wake = () => {};
+  const took = (i, data) => { waits.delete(i); done.set(i, data); while (done.has(next)) { file.frame(done.get(next)); done.delete(next++); } onProgress(0.02 + (next / n) * 0.97, `Frame ${next} of ${n}`); wake(); };
+  for (const t of threads) {
+    t.onmessage = (e) => { if (e.data.error) broken = new Error(e.data.error); else took(e.data.n, e.data.data); wake(); };
+    t.onerror = (e) => { e.preventDefault?.(); broken = new Error(e.message || "a thread of this browser stopped"); wake(); };
+  }
+  try {
+    const own = threads.length ? null : (await import("./motion-prores.js")).encodeFrame, c = own && document.createElement("canvas");
+    for (let i = 0; i < n; i++) {
+      stopped(signal);
+      if (broken) throw broken;
+      const bitmap = await picture((first + i) / fps, { w, h });
+      if (own) {
+        c.width = w; c.height = h;
+        const g = c.getContext("2d", { willReadFrequently: true });
+        g.drawImage(bitmap, 0, 0, w, h); bitmap.close();
+        took(i, own(g.getImageData(0, 0, w, h).data, w, h));
+        await pause();
+        continue;
+      }
+      waits.set(i, true);
+      threads[i % threads.length].postMessage({ n: i, w, h, bitmap }, [bitmap]);
+      while (waits.size >= threads.length * 2 && !broken) { stopped(signal); await Promise.race([new Promise((r) => { wake = r; }), pause(200)]); }
+    }
+    while (waits.size && !broken) { stopped(signal); await Promise.race([new Promise((r) => { wake = r; }), pause(200)]); }
+    if (broken) throw broken;
+  } finally { for (const t of threads) t.terminate(); }
+  onProgress(1, "Done");
+  return { blob: new Blob(file.finish(), { type: "video/quicktime" }), notes };
+}
+
 export async function makeGif({ m, from, to, w, h, fps, picture, onProgress = () => {}, signal }) {
   const gif = createGif({ w, h }), n = Math.max(1, Math.round((to - from) * fps)), c = document.createElement("canvas");
   c.width = w; c.height = h;
@@ -160,11 +210,11 @@ export function saveBlob(blob, name) {
 // The window: what goes out and how big, then how far it is, with a way to stop.
 export function openExport({ kind, m, name, scene, picture, sound, show = () => {} }) {
   document.querySelector(".mo-export")?.close();
-  const L = layoutOf(m), [W, H] = m.size, gif = kind === "gif", d = document.createElement("dialog");
+  const L = layoutOf(m), [W, H] = m.size, gif = kind === "gif", mov = kind === "mov", title = `Export as ${kind.toUpperCase()}`, d = document.createElement("dialog");
   const sizes = gif ? gifWidths(W).map((x) => [x, `${x} × ${even((x * H) / W)}`]) : [[W, `${W} × ${H}`], ...(Math.max(W, H) > 1000 ? [[even(W / 2), `${even(W / 2)} × ${even(H / 2)}`]] : [])];
   d.className = "oa-dialog mo-export";
-  d.setAttribute("aria-label", gif ? "Export as GIF" : "Export as MP4");
-  d.innerHTML = `<form method="dialog"><h2>${gif ? "Export as GIF" : "Export as MP4"}</h2>
+  d.setAttribute("aria-label", title);
+  d.innerHTML = `<form method="dialog"><h2>${title}</h2>
     <div class="mx-set"><label>What<select name="what"><option value="all">All of it, ${clock(L.total)}</option>${scene && L.scenes.length > 1 ? `<option value="scene">${esc(scene.name)}, ${clock(scene.length)}</option>` : ""}</select></label>
     <label>Size<select name="size">${sizes.map(([v, l]) => `<option value="${v}"${gif && v === 480 ? " selected" : ""}>${l}</option>`).join("")}</select></label>
     ${gif ? '<label>Frames a second<select name="fps"><option value="10">10</option><option value="12.5" selected>12.5</option><option value="20">20</option><option value="25">25</option></select></label>' : ""}</div>
@@ -173,7 +223,7 @@ export function openExport({ kind, m, name, scene, picture, sound, show = () => 
   document.body.append(d);
   const say = d.querySelector(".mx-say"), bar = d.querySelector("progress"), go = d.querySelector("[data-go]"), form = d.querySelector("form");
   let ctl = null;
-  const hint = () => { const long = form.what.value === "scene" ? scene.length : L.total; say.textContent = gif ? (long > 20 ? "A GIF this long gets big. One scene, or an MP4, is smaller." : "A GIF has no sound and at most 256 colours a frame.") : "Made here in your browser. Keep this page open while it works."; };
+  const hint = () => { const long = form.what.value === "scene" ? scene.length : L.total; say.textContent = mov ? "The background is left out, the rest stays as it is: to lay over a film in Final Cut, Premiere, DaVinci Resolve or Keynote. The file is big." : gif ? (long > 20 ? "A GIF this long gets big. One scene, or an MP4, is smaller." : "A GIF has no sound and at most 256 colours a frame.") : "Made here in your browser. Keep this page open while it works."; };
   hint();
   form.what.addEventListener("change", hint);
   d.addEventListener("close", () => { ctl?.abort(); d.remove(); });
@@ -187,10 +237,10 @@ export function openExport({ kind, m, name, scene, picture, sound, show = () => 
     go.disabled = true;
     bar.hidden = false;
     // One scene by itself starts with its own first frame, not with the end of the one before.
-    show(one ? { ...m, scenes: m.scenes.map((s) => (s.id === scene.id ? { ...s, transition: undefined } : s)) } : m);
+    show({ ...(one ? { ...m, scenes: m.scenes.map((s) => (s.id === scene.id ? { ...s, transition: undefined } : s)) } : m), ...(mov ? { clear: true } : {}) });
     const t0 = performance.now(), onProgress = (p, words) => { bar.value = p; const left = p > 0.04 && p < 1 ? ((performance.now() - t0) / p) * (1 - p) / 1000 : 0; say.textContent = left > 3 ? `${words}, about ${left > 90 ? `${Math.round(left / 60)} minutes` : `${Math.ceil(left / 5) * 5} seconds`} left` : words; };
     try {
-      const o = { m, from, to, w, h, picture, sound, onProgress, signal: ctl.signal }, r = gif ? await makeGif({ ...o, fps: Number(form.fps.value) }) : await makeMp4(o);
+      const o = { m, from, to, w, h, picture, sound, onProgress, signal: ctl.signal }, r = gif ? await makeGif({ ...o, fps: Number(form.fps.value) }) : mov ? await makeMov(o) : await makeMp4(o);
       const file = `${safeName(one ? `${name} - ${scene.name}` : name)}.${kind}`;
       saveBlob(r.blob, file);
       d.close();
@@ -208,7 +258,7 @@ export function openExport({ kind, m, name, scene, picture, sound, show = () => 
   });
   d.showModal();
   // Said before anything is tried, where it can't work, or not with its sound.
-  if (!gif) whyNotMp4(W, H, m.fps).then(async (why) => {
+  if (!gif && !mov) whyNotMp4(W, H, m.fps).then(async (why) => {
     if (why && d.open) { say.textContent = why; say.classList.add("bad"); go.disabled = true; return; }
     if (soundsOf(m).length && !(await audioConfig(48000, 2)) && d.open && !ctl) say.textContent = "This browser can't put sound in an MP4, so it will be silent. Chrome, Edge and newer Safari can.";
   });

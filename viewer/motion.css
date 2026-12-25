@@ -136,6 +136,25 @@ body.motion-playing #pins > .pin { display: none; }
 .mp-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 .mp-hidden { position: fixed; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 
+/* ---------- recording */
+.mo-rec { position: absolute; left: 50%; top: 14px; z-index: 8; transform: translateX(-50%); width: min(360px, calc(100% - 24px)); padding: 8px 12px 12px; border-radius: 14px; background: var(--surface); box-shadow: var(--shadow-menu); font-size: 13px; }
+.mo-rec.low { top: auto; bottom: 14px; }
+.mo-rec header { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.mo-rec header b { font-weight: 600; } .mr-at { flex: 1; color: var(--muted); font-variant-numeric: tabular-nums; }
+.mr-see { display: block; width: 100%; aspect-ratio: 16 / 9; margin: 4px 0 8px; border-radius: 9px; background: #10131a; object-fit: cover; transform: scaleX(-1); }
+.mr-level { height: 5px; margin: 6px 0 8px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+.mr-level i { display: block; height: 100%; border-radius: 3px; background: var(--accent); transform: scaleX(0); transform-origin: 0 50%; }
+.mo-rec.on .mr-level i { background: var(--danger); }
+.mr-say { margin: 0 0 10px; color: var(--muted); line-height: 1.4; font-variant-numeric: tabular-nums; } .mr-say.bad { color: var(--danger); }
+.mr-mic { display: flex; align-items: center; gap: 7px; margin: 4px 0 8px; } .mo-rec.on .mr-mic { display: none; }
+.mr-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; } .mr-row > span { flex: 1; }
+.mr-row select { flex: 0 1 190px; min-width: 0; height: 30px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--ink); font-size: 12.5px; }
+.mr-row .btn.stop { background: var(--danger); border-color: var(--danger); color: #fff; }
+.mo-count { position: absolute; inset: 0; z-index: 7; display: grid; place-items: center; background: rgba(12, 17, 30, 0.28); color: #fff; font: 700 clamp(80px, 22vh, 180px)/1 var(--sans); text-shadow: 0 4px 24px rgba(0, 0, 0, 0.35); pointer-events: none; }
+/* Nothing else is pressed while it records */
+#motion-stage.recording .mo-bar, #motion-stage.recording .mo-time, #motion-stage.recording .mo-props, #motion-stage.recording .mo-paper, #motion-stage.recording .mo-over { pointer-events: none; }
+#motion-stage.recording .mo-bar > :not(.mo-clock), #motion-stage.recording .mo-props { opacity: 0.45; }
+
 /* ---------- the export window */
 dialog.mo-export { width: min(400px, calc(100vw - 32px)); }
 .mx-set { display: grid; gap: 10px; margin: 10px 0 14px; }

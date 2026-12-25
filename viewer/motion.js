@@ -19,6 +19,7 @@ import { findEl, placeOf, nameOf, saysOf, readCaptions, resolve, THEME_DEFAULT, 
 import { setProps, moveOps, toggleKey, newElement, duplicateScene, duplicateElement, copyElements, pasteElements, splitScene, captionOps, freshId, snapFrame, clock, readClock } from "./motion-edit.js";
 import { storeMedia, ACCEPT_PICTURES, ACCEPT_SOUNDS, mimeOf } from "./motion-media.js";
 import { openExport, makePng, saveBlob, safeName } from "./motion-out.js";
+import { canRecord, openRecorder } from "./motion-record.js";
 
 const enc = encodeURIComponent, $ = (s, root = document) => root.querySelector(s);
 const PHONE = matchMedia("(max-width: 640px)");
@@ -179,14 +180,15 @@ export async function startMotion(A, ctx = {}) {
   async function hear() { if (soundsOf(m()).length) { S.bad = await sound.load(m()); tl.render(); } }
 
   let run = 0;
-  async function play() {
+  // silent: without its sound and once through, for a recording made beside it.
+  async function play({ silent = false } = {}) {
     if (S.playing) return;
     S.text?.done(true);
     if (S.t >= L.total - 1.5 / m().fps) S.t = 0;
     S.playing = true;
     const me = ++run;
     playing();
-    if (!S.muted && soundsOf(m()).length) {
+    if (!S.muted && !silent && soundsOf(m()).length) {
       sound.unlock();
       // The sound and the picture start together, if its files come soon.
       await Promise.race([sound.load(m()).catch(() => {}), new Promise((r) => setTimeout(r, 2500))]);
@@ -200,7 +202,7 @@ export async function startMotion(A, ctx = {}) {
       if (me !== run || !S.playing) return;
       let t = sound.now() ?? S.clock.t + (performance.now() - S.clock.at) / 1000;
       if (t >= L.total) {
-        if (!S.loop) { S.t = L.total; pause(); return; }
+        if (!S.loop || silent) { S.t = L.total; pause(); return; }
         t = 0;
         S.clock = { at: performance.now(), t: 0 };
         if (sound.now() != null) sound.play(m(), 0).catch(() => {});
@@ -612,7 +614,8 @@ export async function startMotion(A, ctx = {}) {
   }
   const addItems = () => [
     { label: "Text", icon: "text", hint: "T", onSelect: () => add("text") }, { label: "Rectangle", icon: "rect", onSelect: () => add("rect") }, { label: "Ellipse", icon: "ellipse", onSelect: () => add("ellipse") }, { label: "Line", icon: "line", onSelect: () => add("line") },
-    { label: "Picture or video…", icon: "image", onSelect: () => pick(ACCEPT_PICTURES, (f) => bring(f)) }, { label: "Sound…", icon: "sound", onSelect: () => pick(ACCEPT_SOUNDS, (f) => bring(f, { sound: true })) }, "-",
+    { label: "Picture or video…", icon: "image", onSelect: () => pick(ACCEPT_PICTURES, (f) => bring(f)) }, { label: "Sound…", icon: "sound", onSelect: () => pick(ACCEPT_SOUNDS, (f) => bring(f, { sound: true })) },
+    ...(RECORDS.some(([k]) => canRecord(k)) ? [{ label: "Record", icon: "mic", items: RECORDS.filter(([k]) => canRecord(k)).map(([k, label, ic]) => ({ label, icon: ic, onSelect: () => record(k) })) }] : []), "-",
     { label: "Scene", icon: "plus", onSelect: addScene }, { label: "Caption", icon: "caption", onSelect: addCaption }, { label: "Captions from a file…", icon: "caption", onSelect: pickCaptions },
   ];
   function pick(accept, then) { const i = document.createElement("input"); i.type = "file"; i.accept = accept; i.className = "mp-hidden"; document.body.append(i); i.addEventListener("change", () => { const f = i.files[0]; i.remove(); if (f) then(f); }); i.addEventListener("cancel", () => i.remove()); i.click(); }
@@ -625,6 +628,39 @@ export async function startMotion(A, ctx = {}) {
       const id = freshId(m(), "sound"), room = L.total - (r.seconds || 0);
       if (edit([{ op: "sound.add", sound: { id, name: r.name || "Sound", src: r.src, at: 0, ...(room < 0 ? { fadeOut: 1 } : {}) } }])) { select({ kind: "sound", id }); if (room < -0.5) toast(`It is ${Math.round(-room)} s longer than the animation, so it fades out at the end`); }
     } catch (e) { toast(e.message, { error: true, ms: 6000 }); } finally { busy?.remove?.(); }
+  }
+  // A recording goes where the time stood when it began. A voice is a sound; a camera or a screen is a video in the
+  // scene shown there, which gets as long as the recording when that is longer.
+  const RECORDS = [["voice", "Your voice", "mic"], ["camera", "The camera", "video"], ["screen", "The screen", "monitor"]];
+  function record(kind) {
+    pause();
+    if (S.t >= L.total - 1.5 / m().fps) seek(0);
+    const from = S.t;
+    select(null);
+    openRecorder({ kind, root: view, from, end: L.total, low: m().captionStyle?.position === "top", play: () => { seek(from); play({ silent: true }); }, stop: () => pause(), save: (r) => keepRecording(kind, from, r) });
+  }
+  async function keepRecording(kind, from, { file, seconds, skip, over }) {
+    const r = await storeMedia(A.id, file, { sound: kind === "voice" }), start = skip > 0.02 ? { start: Math.round(skip * 1000) / 1000 } : {}, long = Math.max(0.1, (r.seconds || seconds) - (start.start || 0)), said = over ? [over] : [];
+    files.delete(r.src);
+    if (kind === "voice") {
+      const id = freshId(m(), "voice"), past = from + long - L.total, last = m().scenes.at(-1), n = m().sounds.filter((s) => /^Voice( \d+)?$/.test(s.name || "")).length;
+      if (!edit([{ op: "sound.add", sound: { id, name: n ? `Voice ${n + 1}` : "Voice", src: r.src, at: from, ...start } }])) throw new Error("the animation can't be changed just now");
+      select({ kind: "sound", id });
+      seek(from);
+      if (past > 0.3) said.push(`It runs ${Math.round(past * 10) / 10} s past the end`);
+      toast(said.join(". ") || "Voice added", { ms: said.length ? 9000 : 2600, ...(past > 0.3 && L.total + past <= 300 ? { action: { label: "Make it longer", onClick: () => edit([{ op: "scene.set", scene: last.id, set: { length: Math.ceil((last.length + past) * 10) / 10 } }]) } } : {}) });
+      return;
+    }
+    const s = momentAt(m(), Math.min(from, L.total - 0.01), L).at, lt = Math.max(0, from - s.start), [W, H] = m().size, el = newElement(m(), "video", { lt, media: { ...r, name: file.name.replace(/\.\w+$/, "") } });
+    // A screen fills the frame; a camera beside other things stands in the corner.
+    const k = kind === "screen" ? Math.min(W / r.w, H / r.h) : s.scene.elements.length ? Math.min((W * 0.28) / r.w, (H * 0.36) / r.h) : null, gap = Math.round(Math.min(W, H) * 0.04);
+    if (k) { el.w = Math.round(r.w * k); el.h = Math.round(r.h * k); if (kind === "camera") { el.x = Math.round(W - gap - el.w / 2); el.y = Math.round(H - gap - el.h / 2); el.radius = Math.round(Math.min(el.w, el.h) * 0.08); } }
+    const need = Math.min(Math.ceil((lt + long) * 10) / 10, s.scene.length + 300 - L.total), grow = need > s.scene.length + 0.05;
+    if (!edit([{ op: "el.add", scene: s.scene.id, el: { ...el, ...start } }, ...(grow ? [{ op: "scene.set", scene: s.scene.id, set: { length: need } }] : [])])) throw new Error("the animation can't be changed just now");
+    select({ kind: "el", id: el.id });
+    seek(from);
+    if (grow) said.push(`${s.scene.name || "The scene"} is ${need} s long now, as long as the recording`);
+    toast(said.join(". ") || (kind === "camera" ? "Camera added" : "Screen added"), { ms: said.length ? 7000 : 2600 });
   }
   function pickCaptions() {
     pick(".srt,.vtt,text/vtt,application/x-subrip", async (f) => {
@@ -836,7 +872,7 @@ export async function startMotion(A, ctx = {}) {
     } catch (e) { busy.remove(); sheet.remove(); document.body.classList.remove("mo-printing"); toast(`That didn't work: ${e.message}`, { error: true }); } finally { printing = false; }
   }
   const exportItems = () => [
-    { label: "Video (MP4)", icon: "video", onSelect: () => video("mp4") }, { label: "GIF", icon: "image", onSelect: () => video("gif") },
+    { label: "Video (MP4)", icon: "video", onSelect: () => video("mp4") }, { label: "Video with a clear background (MOV)", icon: "video", onSelect: () => video("mov") }, { label: "GIF", icon: "image", onSelect: () => video("gif") },
     { label: "This frame (PNG)", icon: "image", onSelect: async () => { pause(); try { saveBlob(await makePng({ m: m(), t: shownT(), picture }), `${safeName(A.title)} ${clock(S.t, { part: true }).replace(/[:.]/g, "-")}.png`); } catch (e) { toast(`That didn't work: ${e.message}`, { error: true }); } } },
     { label: "Web page that plays by itself (HTML)", icon: "globe", onSelect: () => take("html") },
     ...(m().captions.length ? [{ label: "Captions (SRT)", icon: "caption", onSelect: () => take("srt") }, { label: "Captions (VTT)", icon: "caption", onSelect: () => take("vtt") }] : []),
