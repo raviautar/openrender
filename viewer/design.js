@@ -150,6 +150,7 @@ export async function startDesign(artifact, { hosted = false } = {}) {
   if (S.openAt) setTimeout(() => { S.openAt = null; }, 8000);      // (the fonts' second look keeps it; later opens don't)
   E = initEdit(api);
   api.inside = initInspect(api, { readOnly: S.readOnly });
+  E.insideReady();
   arrows = initLinkArrows(api, on);
   api.E = E;
   // After the editor's own (inspect.js): the words being typed in an artboard are in the queue by then.

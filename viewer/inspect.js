@@ -491,22 +491,25 @@ export function initInspect(D, { readOnly = false } = {}) {
       const btn = (b, inner, label, extra = "", style = true) => `<button type="button" class="icon-btn" data-b="${b}" aria-label="${esc(label)}" data-tip="${esc(style && off ? off : label)}"${style && off ? ' aria-disabled="true"' : ""}${extra}>${inner}</button>`;
       const dis = off ? ` aria-disabled="true" data-tip="${esc(off)}"` : "";
       const parts = [];
+      // What has a fill of its own (a button, a card), a cell and a shape: its fill, beside the colour of its words.
+      const c = cs(), bg = c["background-color"] || "transparent", bare = toHex(bg) === "transparent";
+      const fill = cellish || (!bare && I.info?.tag !== "img") ? btn("fill", `<span class="swatch${bare ? " none" : ""}" style="background:${esc(bg)}"></span>`, "Fill", ' aria-haspopup="menu"') : "";
       if (textual()) {
-        const ts = textStyleNow(), c = cs();
+        const ts = textStyleNow();
         const bold = Number(c["font-weight"]) >= 600, italic = c["font-style"] === "italic", under = /underline/.test(c["text-decoration-line"] || "");
         parts.push(
           `<button type="button" class="text-btn size-btn" data-b="textstyle" aria-haspopup="menu" aria-label="Text style"${dis}><span>${esc(ts.name)}</span><span class="num">${ts.size}</span>${icon("down", 12)}</button>`,
           btn("bold", icon("bold", 16), `Bold  ${K("⌘B")}`, ` aria-pressed="${bold}"`),
           btn("italic", icon("italic", 16), `Italic  ${K("⌘I")}`, ` aria-pressed="${italic}"`),
           `<span class="split">${btn("underline", icon("underline", 16), `Underline  ${K("⌘U")}`, ` aria-pressed="${under}"`)}<button type="button" class="icon-btn caret" data-b="decoration" aria-label="Text decoration" aria-haspopup="menu"${dis}>${icon("down", 11)}</button></span>`,
-          btn("color", `<span class="swatch" style="background:${esc(c.color || "#000")}"></span>`, "Text colour", ' aria-haspopup="menu"'),
-          ...(cellish ? [btn("fill", `<span class="swatch${toHex(c["background-color"]) === "transparent" ? " none" : ""}" style="background:${esc(c["background-color"] || "transparent")}"></span>`, "Fill", ' aria-haspopup="menu"')] : []),
+          btn("color", fill && !bare ? `<span class="swatch" style="background:${esc(bg)};color:${esc(c.color || "#000")}">A</span>` : `<span class="swatch" style="background:${esc(c.color || "#000")}"></span>`, "Text colour", ' aria-haspopup="menu"'),
+          fill,
           `<button type="button" class="icon-btn wide" data-b="list" aria-label="List" data-tip="${esc(off || "List")}" aria-haspopup="menu"${off ? ' aria-disabled="true"' : ""}>${icon("list", 16)}${icon("down", 11)}</button>`,
           `<button type="button" class="icon-btn wide" data-b="align" aria-label="Align" data-tip="${esc(off || "Align")}" aria-haspopup="menu"${off ? ' aria-disabled="true"' : ""}>${icon(alignIcon(c["text-align"]), 16)}${icon("down", 11)}</button>`,
           btn("link", icon("link", 16), `Link  ${K("⇧⌘U")}`, ' aria-haspopup="dialog"'),
           '<span class="sep"></span>',
         );
-      }
+      } else if (fill) parts.push(fill);
       // A layout's empty picture: fill it from the computer.
       // A picture: another in its place.
       const pic = I.info?.attrs && "data-oa-image" in I.info.attrs ? "Add picture" : I.info?.tag === "img" && I.src ? "Replace picture" : null;
@@ -592,7 +595,7 @@ export function initInspect(D, { readOnly = false } = {}) {
         el.classList.add("list");
         for (const [name, v] of [["Left", "left"], ["Centre", "center"], ["Right", "right"], ["Justify", "justify"]]) el.append(popItem(`${icon(alignIcon(v), 15)}${name}`, (c["text-align"] === v || (v === "left" && c["text-align"] === "start")), () => commit({ style: { "text-align": v } }, "Align")));
       }); break;
-      case "link": if (D.kind === "slides") more.linkPop(anchor); else linkPop(anchor); break;
+      case "link": if (D.kind === "slides") more.linkPop(anchor); else TEXT().then((m) => m.linkPop({ I, D, E, textual, commit, commitEdits, closePop, pop, popItem, linkTyped }, anchor)); break;
       case "lock": commit({ attrs: { "data-oa-locked": I.node?.locked ? null : "" } }, I.node?.locked ? "Unlock" : "Lock", { lockToggle: true }); break;
       case "comment": comment(); break;
       case "ask": askAgent(); break;
@@ -622,38 +625,6 @@ export function initInspect(D, { readOnly = false } = {}) {
     return true;
   }
   const whereOf = (file) => (D.whereOf ? D.whereOf(file) : `in ${D.canvas.boards[file]?.title || file.replace(/\.dc\.html$/, "")}`);
-
-  // Where a link goes: another artboard (Play goes there when it is clicked, as a prototype's link in Figma) or an
-  // address. Words that are no link yet become one as a whole (E.linkWords); a box or a picture goes inside one, so all
-  // of it takes the click (E.linkWhole).
-  function linkPop(anchor) {
-    if (!I.src) { toast("A script made this element: ask your agent to change it"); return; }
-    const file = I.file, src = I.src, isA = I.info.tag === "a", words = !isA && textual() && !!I.node?.words;
-    const go = (to, label = "Link") => {
-      closePop();
-      if (isA) return commit({ attrs: { href: to } }, label);
-      const plain = { plain: /^#play-/.test(to || "") };      // a link to an artboard keeps the look (a prototype's)
-      return commitEdits(file, (text) => (words ? E.linkWords(text, src, to || "", plain) : E.linkWhole(text, src, to || "", plain)), to ? label : "Remove link");
-    };
-    pop(anchor, (el) => {
-      el.classList.add("form", "list");
-      const now = I.info.attrs?.href || "", boards = Object.entries(D.canvas.boards).filter(([f, b]) => f !== file && b.page === D.canvas.boards[file]?.page);
-      if (boards.length) {
-        const note = document.createElement("p");
-        note.className = "pop-note";
-        note.textContent = "Goes to, when played";
-        el.append(note);
-        for (const [f, b] of boards) el.append(popItem(`${icon("frame", 15)} ${esc(b.title || f.replace(/\.dc\.html$/, ""))}`, now === `#play-${f}`, () => go(`#play-${f}`, "Link to artboard")));
-      }
-      el.insertAdjacentHTML("beforeend", `<label class="pop-field"><span>${boards.length ? "Or an address" : "Destination"}</span><input type="url" placeholder="https://…" value="${esc(/^#play-/.test(now) ? "" : now)}"></label>`);
-      const input = el.querySelector("input");
-      input.addEventListener("keydown", (e) => {
-        e.stopPropagation();
-        if (e.key === "Enter") { const to = linkTyped(input.value); if (to === false) return; go(to); }
-        if (e.key === "Escape") closePop();
-      });
-    });
-  }
 
   // ---------- pop-overs under the bar's buttons
 
@@ -1101,6 +1072,40 @@ export function initInspect(D, { readOnly = false } = {}) {
     } finally { if (opening === mine) opening = null; }
   }
 
+  // Typing by a phone's keyboard, which is the page's own box (pinch.js). A tap on the words already picked types in
+  // them: the keyboard is raised in the tap itself, since the board only starts typing after it. What counts is what was
+  // picked when the finger came down (the press itself may pick others by the time it lifts). A tap in the words being
+  // typed moves the caret there and the typing goes on; the board doesn't take that tap (it would take the keyboard and
+  // end the typing). may(): a tap may type now. began(): typing starts by one.
+  function typeByTap(stage, may, began = () => {}) {
+    let at = null, caret = false;
+    const on = (e, m) => { const r = screenRect(), b = stage.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top; return !!r && x >= r.x - m && y >= r.y - m && x <= r.x + r.w + m && y <= r.y + r.h + m; };
+    const world = (e) => D.toWorld(e.clientX, e.clientY);
+    stage.addEventListener("pointerdown", (e) => {
+      at = null; caret = false;
+      if (e.pointerType !== "touch" || !I.active || !may()) return;
+      if (I.editing) {
+        if (!touchKeyboard.holding() || !on(e, 8)) return;
+        caret = true;
+        touchKeyboard.keep();
+        e.stopImmediatePropagation();
+      } else if (readOnly || !api.typable || e.target.closest?.("#el-bar, .pop, #layout-bar, .deck-imported, .deck-from-doc, .in-handle, .tbl-btn, .handle, .board-label") || !on(e, 0)) return;
+      at = { x: e.clientX, y: e.clientY, run: pathKey(I.run), file: I.file };
+    }, true);
+    stage.addEventListener("pointerup", (e) => {
+      const t = at;
+      at = null;
+      if (!t || e.pointerType !== "touch") return;
+      const still = Math.hypot(e.clientX - t.x, e.clientY - t.y) <= 10;
+      if (caret) { e.stopImmediatePropagation(); if (still) api.caretAt(world(e)); return; }
+      if (!still || !api.typable || I.file !== t.file || pathKey(I.run) !== t.run) return;
+      touchKeyboard.raise(e.clientX, e.clientY);
+      api.typeAt(world(e));
+      began();
+    }, true);
+    for (const n of ["pointercancel", "contextmenu"]) stage.addEventListener(n, () => { at = null; }, true);
+  }
+
   // The board stopped typing in an element. Each one is taken in turn, written to the element it came from (the
   // page may still be a step behind: Tab moves on in the board at once).
   let editedChain = Promise.resolve();
@@ -1243,7 +1248,7 @@ export function initInspect(D, { readOnly = false } = {}) {
 
   // ---------- for the side panel and the layer list
 
-  return {
+  const api = {
     get active() { return I.active; },
     get state() { return I; },
     writing: (file) => under.has(file),
@@ -1424,7 +1429,14 @@ export function initInspect(D, { readOnly = false } = {}) {
     model: (file) => model(file),
     onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     pageChanged() { exit(); models.clear(); },
+    typeByTap,
+    // Whether there are words to type in at w (world) of a board, asked at a double tap's first tap (edit.js).
+    async typesAt(file, w) {
+      const b = D.canvas.boards[file], run = b && !b.locked && !readOnly && await ask(file, "hit", { x: w.x - b.x, y: w.y - b.y });
+      return !!run && TEXT_ROLES.has((await model(file)).byRun.get(pathKey(run))?.role);
+    },
   };
+  return api;
 }
 
 // The address typed for a board's or a slide's link: null takes the link off, false is refused (and says so).
