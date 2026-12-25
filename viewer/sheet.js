@@ -36,13 +36,14 @@ import { createGroups } from "./sheet-groups.js";
 import { orderOf, shiftSegments, keepSegments } from "./sheet-order.js";
 import { createSaveQueue, bindSaveQueue, saveNotice } from "./save-queue.js";
 import { shown } from "./threads.js";
-import { compareSelect, startWith, changesButton, setChanges, wireChanges, legend } from "./versions.js";
 import { askName, nameButton, verLabel as called } from "./version-name.js";
 
 // Two versions compared, and an Excel file that came back taken in: read when one is looked at.
 let compareBooks, compareValues, tabChanged, marksFor, cellText, takeOps, writtenIn, apartLine, comparing = null;
-const loadCompare = () => (comparing ||= whenUsed(Promise.all([import("./sheet-compare.js"), import("./sheet-back.js")])).then(([c, b]) => {
+let compareSelect, startWith, changesButton, setChanges, wireChanges, legend;
+const loadCompare = () => (comparing ||= whenUsed(Promise.all([import("./sheet-compare.js"), import("./sheet-back.js"), import("./versions.js")])).then(([c, b, v]) => {
   ({ compareBooks, compareValues, tabChanged, marksFor, cellText } = c); ({ takeOps, writtenIn, apartLine } = b);
+  ({ compareSelect, startWith, changesButton, setChanges, wireChanges, legend } = v);
 }, (e) => { comparing = null; throw e; }));
 
 const enc = encodeURIComponent;
@@ -2590,6 +2591,7 @@ export async function startSheet(A, ctx) {
 
   // list: the versions, newest first, so it can be compared with the one before, now, or another.
   async function showVersion(v, data, list = []) {
+    try { await loadCompare(); } catch (e) { toast(e.message, { error: true }); return; }
     if (G.editing) commitEdit();
     X.tryout.close();
     if (!G.viewing) G.viewing = { liveModel: G.model, liveEngine: G.engine, cache: new Map() };
