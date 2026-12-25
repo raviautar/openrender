@@ -81,6 +81,7 @@ body.side-open #comments-panel { right: 306px; }
 .sp-four { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
 .sp-color { display: flex; align-items: center; gap: 4px; height: 26px; padding-left: 4px; border-radius: 6px; background: var(--surface-2); }
 .sp-color .swatch-btn { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 5px; background: none; }
+.sp-color .sp-input.named { color: var(--accent); }
 .sp-color .sp-input { background: none; padding-left: 2px; font-variant-numeric: tabular-nums; }
 .sp-banner { display: flex; align-items: center; gap: 8px; margin: 8px 10px 4px; padding: 7px 8px 7px 10px; border-radius: 8px; background: var(--surface-2); color: var(--ink-2); line-height: 1.35; }
 .sp-banner span { flex: 1; }
@@ -142,6 +143,10 @@ body.side-open #comments-panel { right: 306px; }
 .pop.colors { width: 208px; padding: 8px; }
 .pop .sw-grid { display: grid; grid-template-columns: repeat(7, 22px); gap: 6px; }
 .pop .sw-grid .sw { width: 22px; height: 22px; border-radius: 6px; }
+.pop .sw-system { padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
+.pop .sw-system .pop-note { max-width: 190px; margin-bottom: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pop .sw-system .sw-grid { max-height: 164px; margin: -4px; padding: 4px; overflow-y: auto; }
+.pop .sw-system .sw { border: 1px solid var(--line); }
 .pop .hex-row { display: flex; gap: 6px; margin-top: 8px; }
 .pop .hex-row .hex { flex: 1; min-width: 0; height: 26px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); color: var(--ink); font-variant-numeric: tabular-nums; }
 .pop .hex-row .none-btn { height: 26px; padding: 0 8px; font-size: 12.5px; }
@@ -160,6 +165,8 @@ body.chat-open #find-bar { right: 372px; }
 #find-bar .fic { display: grid; color: var(--faint); }
 #find-bar input { width: 200px; height: 28px; padding: 0 6px; border: 0; background: none; color: var(--ink); font: 13px var(--sans); outline: 0; }
 #find-bar input::-webkit-search-cancel-button { display: none; }
+/* the box alone would have its ring over the row under it */
+#find-bar input:focus-visible { box-shadow: inset 0 0 0 1.5px var(--accent); border-radius: 7px; }
 /* A fixed width, so the bar doesn't jump sideways as the count changes ("1 of 4 · 3 · Comments", "No matches"). */
 #find-bar .count { flex: none; width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: 12px; text-align: right; padding-right: 4px; font-variant-numeric: tabular-nums; }
 #find-bar .icon-btn { width: 26px; height: 26px; }

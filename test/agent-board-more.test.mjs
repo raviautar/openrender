@@ -281,7 +281,9 @@ test("post-its typed up for people: by puts the writer's name on a sticky's tag,
   let b = await board(id);
   const [a, mine] = [b.items[ids[0]], b.items[ids[1]]];
   assert.equal(a.author, "Bo");
-  assert.equal(mine.author, "Tester", "without by: the agent's own name, as before");
+  assert.equal(mine.author, "Tester", "among notes with names on them: the agent's own");
+  const alone = await make(), one = (await ok("add_items", { id: alone, items: [{ kind: "sticky", text: "Route Canal" }] })).added[0].id;
+  assert.equal((await board(alone)).items[one].author, undefined, "on a board it makes for someone no note carries the agent's name");
   await ok("update_items", { id, items: [{ id: ids[0], by: "Ama" }, { id: ids[1], by: null }] });
   b = await board(id);
   assert.equal(b.items[ids[0]].author, "Ama");

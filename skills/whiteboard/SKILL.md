@@ -1,6 +1,6 @@
 ---
 name: whiteboard
-description: Make or change an OpenRender whiteboard (stickies, shapes, sections, connectors, tables, pages). Use for a whiteboard, brainstorm, flow chart, process map, retro, affinity map, mind map or diagram in OpenRender.
+description: Make or change an OpenRender whiteboard (stickies, shapes, sections, connectors, tables, pages). Use for a whiteboard, brainstorm, flow chart, process map, retro, affinity map, mind map or diagram.
 ---
 
 # Whiteboards in OpenRender
@@ -13,7 +13,7 @@ Follow the loop in the openrender skill. Read with `get_whiteboard` before each 
 
 `add_items {id, page?, layout?, items: [...]}`, all of a step in one call. The tool's description lists each kind's fields; a field the kind doesn't have is refused, with the ones there are.
 
-- Make room in free space, never by moving what the user put down. Leave `x` and `y` out: items are placed clear of the user's work, as `layout` says: `row` (default), `column`, `grid`, or `flow`, which lays out what the call's connectors join, left to right, one column per step.
+- Make room in free space, never by moving what the user put down, and never over their open comments: beside the pin. Leave `x` and `y` out: items are placed clear of the user's work, as `layout` says: `row` (default), `column`, `grid`, or `flow`, which lays out what the call's connectors join, left to right, one column per step.
 - `ref` names an item inside the call, so a connector or a `section` can point at it.
 - `section` puts an item in a section, in a grid under what it holds. A section fits what it holds; leave its `w` and `h` out unless you want room to spare. Its title stands above its box, so with your own `x` and `y` leave 1.3 × the title's `size` + 10 px free there and none inside. One given `x`, `y`, `w` and `h` round things that are there takes them in, as when a person draws it.
 - A picture (`src: "assets/x.png"`, put there with `write_file` first) keeps its own shape, 480 px at most; `w` or `h` alone makes it another size. `alt` says what it shows. A drawing's `d` gets its box by itself.

@@ -51,6 +51,11 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
   display: flex; align-items: center; gap: 6px; padding: 0 10px; background: var(--surface); border-bottom: 1px solid var(--line);
 }
 .topbar .type-ink { display: grid; margin: 0 2px 0 4px; }
+/* the mark beside the title is a button: a click picks an icon for the render (icon-pick.js) */
+#type-mark { place-items: center; width: 26px; height: 26px; margin: 0 -1px 0 0; padding: 0; border: 0; border-radius: 6px; background: none; color: inherit; cursor: pointer; }
+#type-mark:hover, #type-mark[aria-expanded="true"] { background: var(--hover); }
+#type-mark:disabled { cursor: default; background: none; }
+#type-mark[hidden] { display: none; }
 .title-wrap { min-width: 0; display: flex; }
 .title-btn, .title-text {
   max-width: 46vw; height: 26px; padding: 0 6px; border: 0; border-radius: 6px; background: none; color: var(--ink);
@@ -182,6 +187,7 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
   pointer-events: auto; display: flex; flex-direction: column; align-items: center; gap: 4px; width: 88px; padding: 10px 6px 8px;
   border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: 500 12.5px/1.2 var(--sans); cursor: pointer;
 }
+@media (max-width: 480px) { .stage-empty .first-boards { display: grid; grid-template-columns: repeat(2, 104px); } .stage-empty .first-boards button { width: auto; } }      /* four in a row ran off a phone's edge */
 .stage-empty .first-boards button:hover { border-color: var(--accent); background: var(--hover); }
 .stage-empty .first-boards button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .stage-empty .fb-shape { display: block; margin: 0 0 4px; border: 1.5px solid currentColor; border-radius: 2px; opacity: 0.55; }
@@ -548,6 +554,7 @@ body.version-view .board-label .more, body.version-view .board-label [data-act="
 @media (max-width: 640px) and (hover: none) and (pointer: coarse) {
   .toolbar [data-tool="select"], .toolbar [data-tool="hand"], .toolbar [data-tool="hand"] + .sep { display: none; }
   .toolbar .icon-btn { width: 40px; height: 40px; }
+  .toolbar .ask { height: 40px; min-width: 40px; justify-content: center; }      /* as big as the tools beside it (it was 29 x 30 on a dashboard) */
   .toolbar .shape-more { width: 22px; }
   .toolbar.has-toggle .tools-toggle { display: inline-grid; }
   .toolbar.has-toggle:not(.tools-open) > :not(.ask):not(.tools-toggle):not(.c-thumb) { display: none; }

@@ -17,7 +17,7 @@ const obj = (properties, required = []) => ({ type: "object", properties, requir
 const id = { type: "string" };
 const scope = { type: "string", enum: ["personal", "shared"], description: "The person's own (default), or everyone's." };
 const SHOW = 60_000;
-const FILES_SHOW = 30_000;                        // of that, for the list of files
+const FILES_SHOW = 30_500;                        // of that, for the list of files
 
 export const RUNTIME_TOOLS = [
   {
@@ -57,7 +57,7 @@ const decode = (b) => new TextDecoder(b[0] === 0xff && b[1] === 0xfe ? "utf-16le
 const entries = (n) => `${n} saved entr${n === 1 ? "y" : "ies"}`;
 const files = (n) => `${n} file${n === 1 ? "" : "s"}`;
 
-export function makeRuntimeTools({ client, artifactLink, agent = () => "Agent", platform, ToolError }) {
+export function makeRuntimeTools({ when = (t) => t, client, artifactLink, agent = () => "Agent", platform, ToolError }) {
   const hosted = platform === "hosted";
   const base = (aid) => `/api/artifacts/${enc(aid)}/runtime`;
   const need = (aid) => { if (typeof aid !== "string" || !aid) throw new ToolError("id is needed"); };
@@ -164,7 +164,7 @@ export function makeRuntimeTools({ client, artifactLink, agent = () => "Agent", 
       if (file != null) return readFile(aid, file, to);
       if (to != null) throw new ToolError("to saves a file: give file, its id");
       if (key != null) {
-        const r = await client.call("GET", `${base(aid)}/storage?scope=${s || "personal"}&key=${enc(key)}`);
+        const r = await client.call("GET", `${base(aid)}/storage?scope=${s || "personal"}&key=${enc(key)}`).catch((e) => { throw e.data?.code === "no_key" ? new ToolError(`nothing ${s || "personal"} is saved under ${key}; render_storage {id: "${aid}"} lists the keys, personal and shared`) : e; });
         note(aid, s || "personal", key, r.hash);
         return r.value;
       }
@@ -175,7 +175,7 @@ export function makeRuntimeTools({ client, artifactLink, agent = () => "Agent", 
         const all = (await client.call("GET", `${base(aid)}/files?scope=all`)).files.filter((f) => !s || f.scope === s);
         its = [];
         for (const f of all) {
-          const x = { id: f.id, name: f.name, type: f.type, size: f.size, by: f.byName || f.by, at: f.at, shared: f.shared };
+          const x = { id: f.id, name: f.name, type: f.type, size: f.size, by: f.byName || f.by, at: when(f.at), shared: f.shared };
           if (its.length >= LISTED || say([...its, x]).length > FILES_SHOW) break;
           its.push(x);
           knows(aid, f.id);
@@ -193,7 +193,7 @@ export function makeRuntimeTools({ client, artifactLink, agent = () => "Agent", 
       if (entries == null && list == null) throw new ToolError("set (entries) or files is needed");
       const set = token();
       if (entries == null) return changeFiles(aid, list, s, set);
-      if (!entries || typeof entries !== "object" || Array.isArray(entries) || !Object.keys(entries).length) throw new ToolError('entries is {"key": "text"}');
+      if (!entries || typeof entries !== "object" || Array.isArray(entries) || !Object.keys(entries).length) throw new ToolError('set is {"<key>": "<text>"}, with at least one key');
       for (const [k, v] of Object.entries(entries)) if (v !== null && typeof v !== "string") throw new ToolError(`${k} isn't text: pass JSON as a string`);
       const done = [], removed = [];
       for (const [k, v] of Object.entries(entries)) {

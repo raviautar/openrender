@@ -43,9 +43,12 @@ const COMMENT = (slide) => (name, s) => {
 };
 
 test("the words of each paragraph that changed, one put in and one taken out", () => {
-  assert.deepEqual(parasChanged(["A", "B", "C"], ["A", "B2", "C"]), [{ was: "B", now: "B2" }]);
-  assert.deepEqual(parasChanged(["A", "C"], ["A", "B", "C"]), [{ was: "", now: "B", after: "A" }]);
-  assert.deepEqual(parasChanged(["A", "B", "C"], ["A", "C"]), [{ was: "B", now: "" }]);
+  const said = (l) => l.map(({ was, now, after }) => ({ was, now, ...(after != null ? { after } : {}) }));
+  assert.deepEqual(said(parasChanged(["A", "B", "C"], ["A", "B2", "C"])), [{ was: "B", now: "B2" }]);
+  assert.deepEqual(said(parasChanged(["A", "C"], ["A", "B", "C"])), [{ was: "", now: "B", after: "A" }]);
+  assert.deepEqual(said(parasChanged(["A", "B", "C"], ["A", "C"])), [{ was: "B", now: "" }]);
+  // each with its place: paragraph i of the one, j of the other
+  assert.deepEqual(parasChanged(["A", "B", "C"], ["A", "B2", "C"]).map((e) => [e.i, e.j]), [[1, 1]]);
 });
 
 test("a deck's PowerPoint come back with changed words and a comment lands on its own deck, waiting for him", async () => {
@@ -75,8 +78,8 @@ test("a deck's PowerPoint come back with changed words and a comment lands on it
   // what waits, slide by slide
   const w = (await (await fetch(`${S.url}/api/artifacts/${id}/pptx-back`)).json()).waiting;
   assert.deepEqual(w.map((x) => [x.slide, x.by, x.file, x.edits]), [
-    ["one", "Femke Jansen", "Shed plan FJ.pptx", [{ was: "Paying from month 7", now: "First repayment in month 7" }]],
-    ["two", "Femke Jansen", "Shed plan FJ.pptx", [{ was: "A builder is hard to find", now: "We are talking to one already" }]],
+    ["one", "Femke Jansen", "Shed plan FJ.pptx", [{ was: "Paying from month 7", now: "First repayment in month 7", n: 1, k: 0 }]],
+    ["two", "Femke Jansen", "Shed plan FJ.pptx", [{ was: "A builder is hard to find", now: "We are talking to one already", n: 1, k: 0 }]],
   ]);
   // her comment, on slide three
   const threads = (await (await fetch(`${S.url}/api/artifacts/${id}/comments`)).json()).threads;

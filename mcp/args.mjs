@@ -28,8 +28,25 @@ const ALSO = {
   motion: ["file", "animation", "json", "content"], scenes: ["scene", "scene_id"], times: ["time", "t", "at", "seconds"],
   layout: ["template"], theme_css: ["css", "theme"],
   resolve: ["resolved"],
+  format: ["type"], type: ["kind"], kind: ["type"], at: ["cell"],
 };
 // Where such a name means something else: a board's title isn't its file's name, and the wrong board would go.
+// Where a tool's fields go that it takes one level down, said when they came beside id.
+const INSIDE = {
+  design_ops: 'Each op goes in ops: [{"op": "board.update", "file": "Home", "set": {"w": 390}}]',
+  deck_ops: 'Each op goes in ops: [{"op": "slide.update", "slide": 2, "notes": "…"}]',
+  whiteboard_ops: 'Each op goes in ops: [{"op": "item.update", "id": "…", "set": {"text": "…"}}]',
+  edit_sheet: 'Each op goes in ops: [{"op": "rows.insert", "at": 5}]',
+  edit_motion: 'Each op goes in ops: [{"op": "el.set", "el": "title", "set": {"text": "…"}}]',
+  update_items: 'Each item goes in items, its fields beside its id: [{"id": "…", "text": "…"}]',
+  edit_dashboard: 'Each write goes in writes: [{"op": "set", "path": "dash/meta", "data": {"title": "…"}}]',
+  write_design_system: 'The files go in files, each as its text: {"README.md": "…"}',
+  add_comment: 'Where it sits goes in on: {"on": {"board": "Home", "x": 40, "y": 60}}',
+  render_storage: 'What to save goes in set: {"set": {"<key>": "<text>"}}',
+  write_file: 'The bytes go in content with encoding: "base64", or give from, the file\'s path',
+};
+// A slide's words given beside its layout, where they go in text (viewer/slide-layouts.js has each layout's keys).
+const SLIDE_WORDS = /^(title|subtitle|eyebrow|body|points|bullets|table|quote|by|caption|image|(left|right)(_title)?|(figure|label)[1-4])$/;
 const NOT_ALSO = { remove_board: ["title"] };
 const plain = (k) => String(k).replace(/[^A-Za-z0-9]/g, "").toLowerCase();
 const isObj = (v) => v != null && typeof v === "object" && !Array.isArray(v);
@@ -103,6 +120,13 @@ export function readArgs(def, given, ToolError) {
   for (const [k, v] of Object.entries(given)) {
     if (Object.hasOwn(props, k)) args[k] = v; else strange.push(k);
   }
+  // A write's answer names its version beside the base, and a small model sent that one back: a base is hex (lib/base.mjs),
+  // so it says nothing, and what this connection last read counts.
+  if (typeof args.base === "string" && /^v/.test(args.base)) delete args.base;
+  if (def.name === "add_slide" && args.html == null && (args.text == null || isObj(args.text))) {
+    const words = strange.filter((k) => SLIDE_WORDS.test(k));
+    if (words.length) { args.text = { ...Object.fromEntries(words.map((k) => [k, given[k]])), ...args.text }; for (const k of words) strange.splice(strange.indexOf(k), 1); }
+  }
   const left = [], also = (n, k) => !NOT_ALSO[def.name]?.includes(k) && ALSO[n]?.some((x) => plain(x) === plain(k));
   // One edit's own fields beside id, where a list of edits goes.
   for (const list of ["edits", "items", "ops"]) {
@@ -119,7 +143,8 @@ export function readArgs(def, given, ToolError) {
   }
   const bad = left.map(([k, to]) => {
     if (to) return `both ${to} and ${k} were given; ${k} is not an argument`;
-    const near = nearest(k, names);
+    let near = nearest(k, names);
+    if (near && plain(k).length < 6 && apart(plain(k), plain(near)) > 1 && !plain(near).includes(plain(k))) near = null;      // a short word two letters off is another word
     return `${k} is not an argument${near ? ` (did you mean ${near}?)` : ""}`;
   });
   for (const k of names) {
@@ -137,6 +162,6 @@ export function readArgs(def, given, ToolError) {
   if (!bad.length) return args;
   const need = (s.required || []).filter((k) => args[k] == null || args[k] === "");
   if (need.length) bad.push(`${need.join(", ")} ${need.length === 1 ? "is" : "are"} needed`);
-  const takes = names.map((k) => ((s.required || []).includes(k) ? `${k} (needed)` : k)).join(", ");
-  throw new ToolError(`Nothing was done: ${bad.join("; ")}. ${def.name} takes ${takes || "no arguments"}.`);
+  const takes = names.filter((k) => k !== "confirm").map((k) => ((s.required || []).includes(k) ? `${k} (needed)` : k)).join(", ");
+  throw new ToolError(`Nothing was done: ${bad.join("; ")}. ${left.length && INSIDE[def.name] ? `${INSIDE[def.name]}. ` : ""}${def.name} takes ${takes || "no arguments"}.`);
 }

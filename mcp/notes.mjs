@@ -88,9 +88,9 @@ export function checkNote(kind, n, fail) {
 export function ends(set, c, fail) {
   for (const k of ["from", "to"]) {
     if (set[k] == null) continue;
-    const [, what, name] = /^([nb]):(.+)$/.exec(String(set[k])) || fail(`${k} is "n:<note id>" or "b:<board file>"`);
+    const [, what, name] = /^([nb]):(.+)$/.exec(String(set[k])) || fail(`${k} is "b:<board>" or "n:<note id>", like "b:Home", not ${JSON.stringify(set[k])}`);
     const file = what === "b" && (Object.hasOwn(c.boards, name) ? name : `${name}.dc.html`);
-    if (file ? !Object.hasOwn(c.boards, file) : !Object.hasOwn(c.notes, name)) fail(`no ${file ? "board" : "note"} ${name} for ${k}`);
+    if (file ? !Object.hasOwn(c.boards, file) : !Object.hasOwn(c.notes, name)) fail(`${k}: no ${file ? "board" : "note"} ${name}; add it in an op before this one, or name one that is there (get_canvas shows them)`);
     set[k] = `${what}:${file || name}`;
   }
   return set;

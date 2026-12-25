@@ -23,6 +23,7 @@ import { safeHref, runsScript } from "./links.js";
 import { isMedia, wordsBeside } from "./doc-pictures.js";
 import { isArt, freshArt } from "./doc-art.js";
 import { drawArt } from "./doc-art-view.js";
+import { columnShares } from "./doc-columns.js";
 
 // Equations are drawn by doc-math.js, loaded the first time a doc shows one.
 let MATH = null, mathLoad = null;
@@ -321,18 +322,24 @@ export function createEditor(root, opts = {}) {
         // A row a comment is on: marked like commented words; a click in it opens the comment.
         const rowMark = new Map((deco?.marks || []).filter((m) => Number.isInteger(m.row)).map((m) => [m.row, m]));
         // Words a comment is on in a cell: marked as in a paragraph.
-        const cellMarks = (r, c) => { const marks = (deco?.marks || []).filter((m) => m.cell && m.cell[0] === r && m.cell[1] === c); return marks.length ? { marks } : null; };
+        const inCell = (m, r, c) => m.cell && m.cell[0] === r && m.cell[1] === c;
+        const cellMarks = (r, c) => { const marks = (deco?.marks || []).filter((m) => inCell(m, r, c)), inserts = (deco?.inserts || []).filter((m) => inCell(m, r, c)); return marks.length || inserts.length ? { marks, inserts } : null; };
+        // Suggested on the table: a column struck, rows and columns put in (shown, not typed in; a click opens the card).
+        const colDel = new Map((deco?.cols || []).map((m) => [m.col, m])), colsIn = deco?.colsIn || [], rowsIn = deco?.rowsIn || [];
+        const sgAttrs = (m) => Object.entries(m.data || {}).map(([k, v]) => `data-${k}="${escHtml(v)}"`).join(" ");
+        const newCols = (ri, after, tag) => colsIn.filter((m) => m.after === after).map((m) => m.cols.map((cells) => `<${tag} class="sg-colin ${escHtml(m.cls)}" ${sgAttrs(m)} title="${escHtml(m.label || "Suggested")}"><div class="tx">${inlineHtml(cells[ri] || [])}</div></${tag}>`).join("")).join("");
+        const newRows = (after) => rowsIn.filter((m) => m.after === after).map((m) => m.rows.map((cells) => `<tr class="sg-rowin ${escHtml(m.cls)}" ${sgAttrs(m)} title="${escHtml(m.label || "Suggested")}">${newCols(-1, -1, "td")}${Array.from({ length: n }, (_, ci) => `<td><div class="tx">${inlineHtml(cells[ci] || [])}</div></td>${newCols(-1, ci, "td")}`).join("")}</tr>`).join("")).join("");
         // A column of amounts (every cell under the header a number, with a unit or a % at most) lines up on the right.
         const NUM = /^[-+−(]?[€$£¥]?\s?\d[\d.,\s]*\s?(%|€|\$|£|euros?|eur|usd|dollars?|pounds?|gbp|k|m|bn|x)?\)?$/i;
         const numCols = Array.from({ length: n }, (_, ci) => { const body = b.rows.slice(b.header === false ? 0 : 1).map((r) => plainRuns(r[ci] || []).trim()).filter(Boolean); return body.length > 0 && body.every((t) => NUM.test(t)); });
         // A total row (the table's menu): its added-up cells follow the cells above them, and aren't typed in.
         if (b.total) sumRow(b);
         const sums = new Set(sumCols(b)), totalAt = b.total && b.rows.length > 1 ? b.rows.length - 1 : -1;
-        const rows = b.rows.map((row, ri) => `<tr${rowMark.has(ri) ? ` class="dm ${escHtml(rowMark.get(ri).cls || "")}${ri === totalAt ? " total" : ""}" ${Object.entries(rowMark.get(ri).data || {}).map(([k, v]) => `data-${k}="${escHtml(v)}"`).join(" ")}` : ri === totalAt ? ' class="total"' : ""}>${Array.from({ length: n }, (_, ci) => {
-          const head = ri === 0 && b.header !== false, sum = ri === totalAt && sums.has(ci), edit = !E.readOnly && !sum;
-          const al = b.aligns?.[ci] ? ` style="text-align:${b.aligns[ci]}"` : numCols[ci] || sum ? ' class="num"' : "";
-          return `<${head ? 'th scope="col"' : "td"}${al}><div class="tx cell${sum ? " sum" : ""}" contenteditable="${edit}"${edit ? ' role="textbox" aria-multiline="true"' : ""}${sum ? ' title="The total of the column: it follows its cells"' : ""} data-r="${ri}" data-c="${ci}">${inlineHtml(row[ci] || [], cellMarks(ri, ci))}</div></${head ? "th" : "td"}>`;
-        }).join("")}</tr>`).join("");
+        const rows = newRows(-1) + b.rows.map((row, ri) => `<tr${rowMark.has(ri) ? ` class="dm ${escHtml(rowMark.get(ri).cls || "")}${ri === totalAt ? " total" : ""}" ${Object.entries(rowMark.get(ri).data || {}).map(([k, v]) => `data-${k}="${escHtml(v)}"`).join(" ")}` : ri === totalAt ? ' class="total"' : ""}>${newCols(ri, -1, ri === 0 && b.header !== false ? "th" : "td")}${Array.from({ length: n }, (_, ci) => {
+          const head = ri === 0 && b.header !== false, sum = ri === totalAt && sums.has(ci), edit = !E.readOnly && !sum, gone = colDel.get(ci);
+          const al = (b.aligns?.[ci] ? ` style="text-align:${b.aligns[ci]}"` : "") + ((numCols[ci] || sum) && !b.aligns?.[ci] || gone ? ` class="${numCols[ci] || sum ? "num" : ""}${gone ? ` dm ${escHtml(gone.cls)}` : ""}"${gone ? ` ${sgAttrs(gone)}` : ""}` : "");
+          return `<${head ? 'th scope="col"' : "td"}${al}><div class="tx cell${sum ? " sum" : ""}" contenteditable="${edit}"${edit ? ' role="textbox" aria-multiline="true"' : ""}${sum ? ' title="The total of the column: it follows its cells"' : ""} data-r="${ri}" data-c="${ci}">${inlineHtml(row[ci] || [], cellMarks(ri, ci))}</div></${head ? "th" : "td"}>${newCols(ri, ci, head ? "th" : "td")}`;
+        }).join("")}</tr>${newRows(ri)}`).join("");
         el.innerHTML = `<div class="tbl-wrap"><table class="borders-${b.borders || "all"}${b.header === false ? " no-head" : ""}">${colsHtml(b, n)}<tbody>${rows}</tbody></table></div>`
           + (E.readOnly ? "" : `<button type="button" class="tbl-add col" tabindex="-1" aria-label="Add a column" title="Add a column">${icon("plus", 12)}</button><button type="button" class="tbl-add row" tabindex="-1" aria-label="Add a row" title="Add a row">${icon("plus", 12)}</button>`);
         if (!E.readOnly) nameCells(el, b);
@@ -720,6 +727,8 @@ export function createEditor(root, opts = {}) {
   function aside(fn) { const was = snapshot(); fn(); E.hist.absorb(was, snapshot()); }
   function step(which) {
     if (E.composing || E.readOnly) return false;
+    // Something done on the page since the last step here (a tab deleted) is undone first.
+    if (which === "undo" && opts.undoFirst?.()) return true;
     clearTimeout(histTimer);
     const now = snapshot(), live = new Map(now.blocks.map((b, i) => [b, E.blocks[i]]));
     const to = E.hist[which](now);
@@ -1668,19 +1677,8 @@ export function createEditor(root, opts = {}) {
     return chNow;
   };
   function colWidths(b, n) {
-    const PAGE_CH = pageCh();
-    const want = [], least = [];
-    for (let c = 0; c < n; c++) {
-      let long = 0, w = 0;
-      for (const row of b.rows) { const t = plainRuns(row[c] || []); long = Math.max(long, t.length); for (const x of t.split(/\s+/)) w = Math.max(w, x.length); }
-      least.push(Math.min(w, 24) + 3); want.push(Math.max(Math.min(long, 36), Math.min(w, 24), 3));
-    }
-    if (least.reduce((a, x) => a + x, 0) > PAGE_CH) return "";
-    const sum = want.reduce((a, x) => a + x, 0);
-    let pct = want.map((x, c) => Math.max(100 * x / sum, 100 * least[c] / PAGE_CH));
-    const tot = pct.reduce((a, x) => a + x, 0);
-    pct = pct.map((x) => (100 * x / tot).toFixed(2) + "%");
-    return pct.join(" ");
+    const w = columnShares(Array.from({ length: n }, (_, c) => b.rows.map((row) => plainRuns(row[c] || []))), pageCh());
+    return w ? w.map((x) => x.toFixed(2) + "%").join(" ") : "";
   }
   function colsHtml(b, n) {
     const inIt = !E.still && E.lastSel?.a.bid === b.id && E.lastSel.a.cell && heldCols.has(b.id);
@@ -2362,6 +2360,22 @@ export function createEditor(root, opts = {}) {
     E.els.get(id)?.scrollIntoView({ block: "nearest" });
     return true;
   }
+  // Blocks put in at an index, or over the block with id over (a part of an older version put back): one Undo step, the
+  // caret at its end. Returns the first one's id.
+  function putBlocks(list, { at = E.blocks.length, over = null } = {}) {
+    if (!list.length) return null;
+    sealTyping();
+    remember(true);
+    withIds(list);
+    const i = over ? indexOf(over) : -1;
+    if (over && i < 0) return null;
+    if (i >= 0) E.blocks.splice(i, 1, ...list); else E.blocks.splice(Math.max(0, Math.min(at, E.blocks.length)), 0, ...list);
+    reconcile();
+    const last = list[list.length - 1];
+    caret(last.id, isText(last) ? textOf(last).length : last.type === "code" ? (last.text || "").length : 0);
+    changed("shape");
+    return list[0].id;
+  }
   function removeBlock(id) {
     const i = indexOf(id);
     if (i < 0) return;
@@ -2459,8 +2473,10 @@ export function createEditor(root, opts = {}) {
     }
   }
   // The words right before the caret, gone from its line to one near it (a paragraph made into a list, cut in two): the
-  // caret goes after them there. Matched without case, as an edit may put a capital on them.
-  function movedWords(from, off, b, gone = false) {
+  // caret goes after them there. Matched without case, as an edit may put a capital on them. While its line is still
+  // there (by its id), only to a line made by this change: a line that was there already and ends the same way ("Milk
+  // from the market" under "Bread from the market") is someone else's line, and what he types stays in his.
+  function movedWords(from, off, b, gone = false, had = null) {
     const low = (t) => String(t || "").toLowerCase(), to = low(plainOf(b));
     for (const n of [24, 12]) {
       const ctx = low(from.slice(Math.max(0, off - n), off));
@@ -2469,6 +2485,8 @@ export function createEditor(root, opts = {}) {
       for (let k = Math.max(0, i - 8); k < Math.min(E.blocks.length, i + 9); k++) {
         const x = E.blocks[k];
         if ((k === i && !gone) || !(isText(x) || x.type === "code")) continue;
+        // (his line cut in two: the new half is beside it, new blocks only between, and its words came out of his line)
+        if (!gone && had && (had.has(x.id) || !E.blocks.slice(Math.min(i, k) + 1, Math.max(i, k)).every((y) => !had.has(y.id)) || !low(from).includes(low(plainOf(x)).trim().slice(0, 20)))) continue;
         const at = low(plainOf(x)).indexOf(ctx);
         if (at >= 0) return { bid: x.id, off: at + ctx.length };
       }
@@ -2478,7 +2496,7 @@ export function createEditor(root, opts = {}) {
   function replaceKeeping(blocks, { own = false } = {}) {
     const hadFocus = root.contains(document.activeElement) || document.activeElement === root, shown = hadFocus && getSel();
     const sel = shown || E.lastSel;          // (out of the doc, the place to go back to)
-    const was = snapshot(), order = E.blocks.map((b) => b.id);
+    const was = snapshot(), order = E.blocks.map((b) => b.id), had = new Set(order);
     if (own) { clearTimeout(histTimer); E.hist.settle(was); E.hist.begin(snapshot, sel); }
     const cellText = (b, c) => { const runs = b?.rows?.[c[0]]?.[c[1]]; return runs ? plainRuns(runs) : null; };
     const text = (b, p) => (p.cell ? cellText(b, p.cell) : plainOf(b));
@@ -2520,7 +2538,7 @@ export function createEditor(root, opts = {}) {
       const from = before.get(p.bid), to = plainOf(b);
       // (ins, insOff: its place among words only suggested, which nobody else writes in.)
       if (from === to) return p;
-      return movedWords(from, p.off, b) || { ...p, bid: b.id, off: mapOffset(from, to, p.off) };
+      return movedWords(from, p.off, b, false, had) || { ...p, bid: b.id, off: mapOffset(from, to, p.off) };
     };
     const a = move(sel.a), f = move(sel.f);
     if (!a || !f) { if (!shown) E.lastSel = null; } else if (shown) setSel(a, f); else E.lastSel = { a, f };
@@ -2590,13 +2608,15 @@ export function createEditor(root, opts = {}) {
     get readOnly() { return E.readOnly; },
     get lastSel() { return E.lastSel; }, get lastTable() { return E.lastTable || null; },
     get canUndo() { return E.hist.canUndo; }, get canRedo() { return E.hist.canRedo; },
+    get lastStep() { return E.hist.last; },          // the step an Undo now takes back (the same object until it changes)
+    get depth() { return E.hist.depth; },      // how many steps it can undo (the design system page's one list, ds-undo.js)
     // For a toast's Undo, made right after the change it is about: it takes back that step only, and is false (doing
     // nothing) once another step came after it (words typed since would be taken back instead).
     // (Its Undo goes through api.undo, held while suggesting as ⌘Z is.)
     undoOnly() { const step = E.hist.last; return () => { if (!step || E.hist.last !== step) return false; api.undo(); return true; }; },
     root, byId, indexOf, els: E.els, setBlocks, leave, replaceKeepingCaret, get composing() { return E.composing; }, renderAll, reconcile, draw, numberAll,
     markdown: () => serializeDoc(E.blocks), toEnd, dropSpot, getSel, setSel, caret, caretRect, restoreSel, plainLen, readRuns, txOf,
-    undo, redo, remember, sealTyping, moveBy, toggleMark, setMark, state, setType, setAttr, indent, toggleList, insertBlocks, insertInline,
+    undo, redo, remember, sealTyping, moveBy, putBlocks, toggleMark, setMark, state, setType, setAttr, indent, toggleList, insertBlocks, insertInline,
     insertMedia, insertMediaAll, replaceMedia, pasteMarkdown, moveBlock, removeBlock, updateBlock, tableAct, span, setDecorations, renameMark, setGhosts, selectText,
     selectedBlocks, selMarkdown, ranges, deleteSelection, insertTextAt, setOpen, fold, words: () => wordCount(E.blocks), changed, held,
     renderStatic: (blocks, cls) => staticHtml(blocks, cls),
@@ -2608,7 +2628,7 @@ export function createEditor(root, opts = {}) {
     undo: UNDO, redo: UNDO, toggleMark: "change the style", setMark: "change the style", setAttr: "change the style",
     setType: "change the kind of line", toggleList: "make a list", indent: "indent", insertBlocks: "add or change blocks",
     insertInline: "add or change blocks", updateBlock: "change it", tableAct: "add or delete rows and columns", moveBlock: "move it", moveBy: "move it", removeBlock: "delete it",
-    insertMedia: "add pictures", insertMediaAll: "add pictures", replaceMedia: "replace the picture", pasteMarkdown: "paste", deleteSelection: "delete words", insertTextAt: "change words",
+    insertMedia: "add pictures", insertMediaAll: "add pictures", replaceMedia: "replace the picture", pasteMarkdown: "paste", deleteSelection: "delete words", insertTextAt: "change words", putBlocks: "put it back",
   };
   for (const [name, what] of Object.entries(COMMANDS)) { const run = api[name]; api[name] = (...a) => (held(what) ? null : run(...a)); }
 

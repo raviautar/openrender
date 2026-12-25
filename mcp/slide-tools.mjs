@@ -3,12 +3,14 @@
 // as small operations on the latest deck, so a person editing the same deck keeps their work and sees each change.
 
 import { userOn } from "./user-on.mjs";
+import { selectedNow } from "./selected.mjs";
 import crypto from "node:crypto";
 import { LAYOUTS, LAYOUT_IDS, rescaleSlide, layoutKeys, slideParts, bodyClass, layoutHtml, themeCss, TEXT_STYLES, sizeOf } from "../viewer/slide-layouts.js";
 import { drawCharts, staleCharts } from "../viewer/chart-from.js";
 import { agentKind, kindSaid } from "../viewer/chart-kinds.js";
 import { fillFigures, staleFigures, sayFigure, valuesGot } from "../viewer/sheet-figures.js";
 import { lookOf } from "../viewer/slide-chart.js";
+import { systemLook } from "../viewer/chart-system.js";
 import { liftAside } from "../viewer/deck-ops.js";
 export { liftAside };
 import { contentHash, sameBase } from "../lib/base.mjs";
@@ -69,7 +71,7 @@ export const SLIDE_TOOLS = [
   },
   {
     name: "set_deck", also: "deck_ops",
-    description: "Set a deck's size (what is placed by position scales with it), background, or whole theme.css: the fonts, colours and text styles of every slide (part of it: edit_file).",
+    description: "Set a deck's size (what is placed by position scales with it), background, or theme.css: the fonts, colours and text styles of every slide (its :root alone: rest kept).",
     inputSchema: obj({ id, size: str("16:9, 4:3, or one with 1080 as its short side, like 1728x1080."), background: str("A CSS colour."), theme_css: { type: "string" }, theme_base: baseArg("project/theme.css", "read_file") }, ["id"]),
   },
 ];
@@ -90,7 +92,7 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
     if (ref == null || ref === "") throw new ToolError(`${what} is needed`);
     const list = d.deck.slides;
     const s = list.find((x) => x.id === String(ref) || x.file === String(ref)) || (/^\d+$/.test(String(ref)) ? list[Number(ref) - 1] : null);
-    if (!s) throw new ToolError(`no slide ${JSON.stringify(ref)}; the deck has ${list.length} slide${list.length === 1 ? "" : "s"}${list.length ? `: ${list.map((x, i) => `${i + 1} ${x.id}`).join(", ")}` : ""}`);
+    if (!s) throw new ToolError(`no slide ${JSON.stringify(ref)}; the deck has ${list.length} slide${list.length === 1 ? "" : "s"}${list.length ? `: ${list.slice(0, 30).map((x, i) => `${i + 1} ${x.id}`).join(", ")}${list.length > 30 ? ", ..." : ""}` : ""}`);
     return s;
   }
   const afterOf = (d, ref) => {
@@ -119,7 +121,9 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
     }
     let css = "";
     try { css = (await client.call("GET", `${base(aid)}/files/${THEME}`, null, { raw: true })).toString("utf8"); } catch {}
-    const look = { ...lookOf(css, d.deck.background), slideW: sizeOf(d.deck.size).w };
+    let sy = null;
+    try { sy = await client.call("GET", `${base(aid)}/system`); } catch {}
+    const look = systemLook({ ...lookOf(css, d.deck.background), slideW: sizeOf(d.deck.size).w }, sy);
     const r = await drawCharts(html, { get: sheetRows, look });
     if (r.problems.length) throw new ToolError(`Nothing was written: ${r.problems.join("; ")}`);
     if (said) for (const k of r.kinds) said.push(kindSaid(k) || agentKind(k));
@@ -127,6 +131,48 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
   }
   async function ops(aid, list, extra = {}) {
     return client.call("POST", `${base(aid)}/deck/ops`, { ops: list, client: "mcp", as: "agent", name: agent() || "Agent", ...extra });
+  }
+  // --slide-bg in theme.css is only a fallback: the deck's own background is set over it. Written there anew by an agent
+  // giving the theme its colours, it becomes the deck's background, or it would never show. A colour of the theme's own
+  // (var(--name)) is read from the same text. Answers {background}, or {} when the theme says nothing new of it.
+  async function groundOf(aid, was, now) {
+    const said = (css, name) => new RegExp(`(?:^|[\\s;{])--${name}\\s*:\\s*([^;}]+)`).exec(String(css).replace(/\/\*[\s\S]*?\*\//g, " "))?.[1].trim();
+    const read = (css) => { let v = said(css, "slide-bg"); for (let k = 0, m; k < 4 && (m = /^var\(\s*--([\w-]+)\s*\)$/.exec(v || "")); k++) v = said(css, m[1]) || (k = 4, v); return v; };
+    const to = read(now);
+    if (!to || to === read(was)) return {};
+    const { d } = await deckOf(aid);
+    if (d.deck.background === to) return {};
+    await ops(aid, [{ op: "deck.update", background: to }]);
+    return { background: to };
+  }
+  // Changes to the theme that is there: a :root's variables in their place, imports first, other rules at the end. A font
+  // file of Google's that no style names any more is left out.
+  const STYLES = /\.t-(?:display|h1|h2|h3|body)\b/, IMPORT = /@import\s+(?:url\(\s*(?:"[^"]*"|'[^']*'|[^)]*)\s*\)|"[^"]*"|'[^']*')[^;]*;/g;
+  function themeWith(cur, given) {
+    let css = given.replace(/\/\*[\s\S]*?\*\//g, ""), out = cur;
+    const imports = (css.match(IMPORT) || []).filter((x) => !cur.includes(x));
+    css = css.replace(IMPORT, "").replace(/:root\s*\{([^{}]*)\}/g, (all, vars) => {
+      for (const [, name, value] of vars.matchAll(/(--[\w-]+)\s*:\s*((?:"[^"]*"|'[^']*'|[^;"'])+)/g)) out = out.replace(/:root\s*\{([^{}]*)\}/, (root, body) => {
+        const has = new RegExp(`(^|[\\s;])${name}\\s*:\\s*(?:"[^"]*"|'[^']*'|[^;"'])+;?`);
+        return `:root {${has.test(body) ? body.replace(has, (m, before) => `${before}${name}: ${value.trim()};`) : `${body.trimEnd().replace(/([^;{}\s])$/, "$1;")}\n  ${name}: ${value.trim()};\n`}}`;
+      });
+      return "";
+    });
+    if (imports.length) out = out.replace(/(?=@import|:root)/, () => imports.join("\n") + "\n");
+    out = css.trim() ? `${out.trimEnd()}\n\n${css.trim()}\n` : out;
+    const words = out.replace(IMPORT, "").toLowerCase();
+    return out.replace(IMPORT, (x) => { const names = /fonts\.googleapis\.com/.test(x) && !imports.includes(x) ? [...x.matchAll(/family=([^:&"')]+)/g)].map((m) => decodeURIComponent(m[1].replace(/\+/g, " ")).toLowerCase()) : []; return names.length && !names.some((n) => words.includes(n)) ? "" : x; }).replace(/^\s*\n(?=@import|:root)/m, "");
+  }
+  // css put into the deck's theme. Nothing else in it changes, so it needs no reading first; ground: --slide-bg becomes
+  // the deck's background, unless one was given.
+  async function addTheme(aid, css, ground = true) {
+    for (let again = false; ; again = true) {
+      const cur = await client.call("GET", `${base(aid)}/files/${THEME}`, null, { raw: true }).catch((e) => { if (/^no file/.test(e.message)) return null; throw e; });
+      const was = cur?.toString("utf8") ?? "", now = themeWith(/:root\s*\{[^{}]*\}/.test(was) ? was : `${was}\n:root {\n}\n`.trimStart(), css), from = contentHash(cur);
+      try { await client.call("PUT", `${base(aid)}/files/${THEME}?${new URLSearchParams({ as: "agent", name: agent() || "Agent", base: from })}`, now, { raw: true, type: "text/css" }); } catch (e) { if (isStale(e) && !again) continue; throw e; }
+      if (was === themeCss() || seen.get(aid, THEME) === from) seen.wrote(aid, THEME, contentHash(now));
+      return { theme: "written, the rest of the theme kept", ...(ground ? await groundOf(aid, was, now) : {}) };
+    }
   }
   // What a slide's whole html, or all of its notes, is written over: the base given, else the last read, else what is
   // there when there is nothing in it to lose.
@@ -181,9 +227,9 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
           ...(html ? { base: hash, html: text } : {}),
         });
       }
-      const on = await userOn(client, aid);
+      const on = await userOn(client, aid), picked = a.readOnly ? {} : await selectedNow(client, aid);
       return pretty({
-        ...(on ? { the_user: on } : {}),
+        ...(on ? { the_user: on } : {}), ...picked,
         deck: `${a.title} (${aid})`, url: artifactLink(aid), size: `${deck.size} (${d.w} × ${d.h})`, background: deck.background,
         versions: await versionCount(client, aid),
         ...(a.designSystem ? { designSystem: { id: a.designSystem, url: artifactLink(a.designSystem), note: `Every slide loads this design system's tokens.css first and takes its ground, ink, accent, lines and body font: use var(--name) and its type classes. Read it with get_design_system ${a.designSystem}.` } } : {}),
@@ -210,7 +256,9 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
       const made = r.results[0];
       const s = r.deck.slides.find((x) => x.id === made.id);
       if (s) { seen.wrote(aid, slidePath(s.file), r.bases?.[s.file]); seen.wrote(aid, notesPath(s.id), contentHash(s.notes || "")); }
-      return pretty({ added: made.id, number: made.index + 1, of: r.deck.slides.length, ...(charts.length ? { charts_drawn_as: charts } : {}), ...(copy?.said.length ? { notes: copy.said } : {}), url: `${artifactLink(aid)}#slide-${made.id}` });
+      // The first slide from a layout, on the look every new deck has: a small model left ten decks in it.
+      const plain = layout != null && html == null && !d.deck.slides.length && !at.a.designSystem && (await client.call("GET", `${base(aid)}/files/${THEME}`, null, { raw: true }).catch(() => "")).toString("utf8") === themeCss();
+      return pretty({ added: made.id, number: made.index + 1, of: r.deck.slides.length, ...(plain ? { next: 'The deck still has the plain theme, dark on white like any other. Give it this talk\'s look now, taken from its subject: deck_ops deck.update {theme_css: ":root { --font: ...; --ink: ...; --ink-2: ...; --accent: ...; --slide-bg: ... }"}, with an @import for a web font; the rest of the theme is kept.' } : {}), ...(charts.length ? { charts_drawn_as: charts } : {}), ...(copy?.said.length ? { notes: copy.said } : {}), url: `${artifactLink(aid)}#slide-${made.id}` });
     },
 
     async write_slide({ id: aid, slide: ref, html, base: given }) {
@@ -301,17 +349,19 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
       await deckOf(aid);
       const out = {};
       const how = "Read it with read_file (path: \"project/theme.css\")";
-      let from = null;
+      let from = null, was = null, part = false;
       if (theme_css != null) {
         if (typeof theme_css !== "string" || !theme_css.trim()) throw new ToolError("theme_css is the whole theme.css as text");
         const cur = await client.call("GET", `${base(aid)}/files/${THEME}`, null, { raw: true }).catch((e) => { if (/^no file/.test(e.message)) return null; throw e; });
+        was = cur?.toString("utf8") ?? "";
+        part = !STYLES.test(theme_css) && STYLES.test(was) && /:root\s*\{[^{}]*\}/.test(was);
         from = given ?? seen.get(aid, THEME);
-        if (from == null) {
+        if (from == null && !part) {
           if (cur != null && cur.toString("utf8").trim() && cur.toString("utf8") !== themeCss()) throw new ToolError(unreadText("the deck's theme.css", how, "set_deck"));
           from = contentHash(cur);
         }
         // Refused before anything else changes.
-        if (!sameBase(from, cur)) throw new ToolError(staleText("the deck's theme.css", how, "set_deck"));
+        if (!part && !sameBase(from, cur)) throw new ToolError(staleText("the deck's theme.css", how, "set_deck"));
       }
       if (size != null || background != null) {
         const op = { op: "deck.update" };
@@ -320,7 +370,8 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
         const r = await ops(aid, [op]);
         Object.assign(out, { size: r.deck.size, background: r.deck.background });
       }
-      if (theme_css != null) {
+      if (part) Object.assign(out, await addTheme(aid, theme_css, background == null));
+      else if (theme_css != null) {
         const q = new URLSearchParams({ as: "agent", name: agent() || "Agent", base: from });
         try { await client.call("PUT", `${base(aid)}/files/${THEME}?${q}`, theme_css, { raw: true, type: "text/css" }); } catch (e) {
           const said = Object.keys(out).length ? " (The size and background were set.)" : "";
@@ -329,10 +380,11 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
         }
         out.theme = "written";
         out.theme_base = seen.wrote(aid, THEME, contentHash(theme_css));
+        if (background == null) Object.assign(out, await groundOf(aid, was, theme_css));
       }
       if (!Object.keys(out).length) throw new ToolError("give size, background or theme_css");
       return pretty({ ...out, url: artifactLink(aid) });
     },
   };
-  return { handlers, deck: { deckOf, find, ops, slideBase, notesBase, withCharts } };
+  return { handlers, deck: { deckOf, find, ops, slideBase, notesBase, withCharts, groundOf, addTheme } };
 }

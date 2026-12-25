@@ -22,8 +22,24 @@ import { LOCALES, loc, parseInput, parseDate, isDateFormat } from "./sheet-forma
 import { colName } from "./sheet-formula.js";
 import { linesOf } from "./sheet-lines.js";
 
-// The figures of a cell without what stands around them: $, %, brackets and a sign.
-export const bare = (t) => t.replace(/^[($€£¥\s+\u2212-]+|[)%$€£¥\s]+$/g, "").replace(/(\d)\s(?=\d{3}(\D|$))/g, "$1");
+// An amount written with its currency's code, EUR 306.00 or 306,00 EUR, and one with its minus at the end, 1.234,50- as SAP
+// writes them. A cell by itself keeps such words; in a column of numbers they are amounts like the others.
+const CODE = "(?:EUR|USD|GBP|CHF|SEK|NOK|DKK|PLN|CZK|HUF|RON|TRY|JPY|CNY|INR|CAD|AUD|NZD|SGD|HKD|ZAR|BRL|MXN|AED|kr|z\u0142)";
+const BEFORE = new RegExp(`^([-\u2212+(]?)\\s*(${CODE})\\s?([-\u2212]?[\\d.,\\s]+)(\\)?)$`), AFTER = new RegExp(`^([-\u2212+(]?[\\d.,\\s]+?)(\\s?)(${CODE})(\\)?)$`), LATE = /^(\D{0,2}\d[\d.,]*)\s?[-\u2212]$/;
+export function amountIn(text, locale) {
+  const t = String(text).trim();
+  let m;
+  if ((m = LATE.exec(t))) { const p = parseInput(m[1], locale); return typeof p.v === "number" && p.v >= 0 && !isDateFormat(p.fmt) ? { ...p, v: p.v && -p.v } : null; }
+  const code = (m = BEFORE.exec(t)) ? m[2] : (m = AFTER.exec(t)) ? m[3] : null;
+  if (!code) return null;
+  const front = m[2] === code, body = (front ? m[1] + m[3] + (m[4] || "") : m[1] + (m[4] || "")).replace(/\s+(?=\)?$)/, ""), p = parseInput(body, locale);
+  if (typeof p.v !== "number" || isDateFormat(p.fmt)) return null;
+  const digits = /\.0+$/.exec(p.fmt || "")?.[0] || (Number.isInteger(p.v) && !/[.,]\d{1,2}\)?$/.test(body) ? "" : ".00");
+  return { v: p.v, fmt: front ? `"${code}" #,##0${digits}` : `#,##0${digits} "${code}"` };
+}
+// The figures of a cell without what stands around them: $, %, brackets, a sign and a currency's code.
+const AROUND = new RegExp(`^([-\u2212+(]?)\\s*${CODE}\\s?(?=[-\u2212]?\\d)|(?<=\\d)\\s?${CODE}(?=\\)?$)`, "g");
+export const bare = (t) => /^\d+(?:[.,]\d+)?$/.test(t) ? t : t.replace(AROUND, "$1").replace(/(?<=\d)\s?[-\u2212]$/, "").replace(/^[($€£¥\s+\u2212-]+|[)%$€£¥\s]+$/g, "").replace(/(\d)\s(?=\d{3}(\D|$))/g, "$1");
 export const NUMBER = /^(?:\d+[.,]?\d*|\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d{1,3}(?:,\d{3})+(?:\.\d+)?)$/;       // in one way of writing or the other: no 10.0.0.1
 // what a cell's figures prove about the mark before the decimals: "," or ".", "" when either could be, null when neither
 export function proof(b) {
@@ -48,7 +64,34 @@ function ownFormat(t, dmy) {
 // 03.04.2026: with points it is the day first everywhere, and shows as 03.04.2026, not as 4/3/2026 in an English sheet
 const POINTS = /^\d{1,2}\.\d{1,2}\.\d{4}(?=$|[T\s])/;
 
-export function readColumns(rows, locale = "en-US", { order: asked = null } = {}) {
+// A column whose every number is written with as many decimals (3.20, 131.20, 12.50) shows them so, not as 3.2 and 131.2.
+const TAIL = /[.,](\d{1,6})$/, WRITTEN = /^[-+]?(?:\d+|\d{1,3}(?:[.,\s\u00a0\u202f']\d{3})+)[.,]\d{1,6}$/;
+function keepPlaces(rows, out, top, width, locale) {
+  for (let c = 0; c < width; c++) {
+    let n = 0, d = 0, nil = false;
+    for (let r = top; r < rows.length; r++) {
+      const v = rows[r][c];
+      if (typeof v === "number") { d = -1; break; }
+      if (typeof v !== "string") continue;
+      const t = v.trim();
+      if (!t || !/\d$/.test(t) || !WRITTEN.test(t)) { if (/^[-+]?\d+$/.test(t)) { d = -1; break; } continue; }      // (words, a code or money between them don't count)
+      const k = TAIL.exec(t)[1].length;
+      if (d && k !== d) { d = -1; break; }
+      d = k; n++; if (t.endsWith("0")) nil = true;
+    }
+    if (d < 1 || n < 2 || !nil) continue;
+    const fmt = "0." + "0".repeat(d);
+    for (let r = top; r < rows.length; r++) {
+      const v = rows[r][c], got = out[r][c];
+      if (typeof v !== "string" || !WRITTEN.test(v.trim()) || got?.fmt) continue;
+      const x = typeof got === "object" && got ? got.v : parseInput(v.trim(), locale).v;
+      // (1,234 may be a thousand and more: only where its last figures were read as decimals)
+      if (typeof x === "number" && Math.round(Math.abs(x) * 10 ** d) === Number(v.replace(/\D/g, "")) && !(typeof got !== "object" && parseInput(v.trim(), locale).fmt)) out[r][c] = { v: x, fmt };
+    }
+  }
+}
+
+export function readColumns(rows, locale = "en-US", { order: asked = null, places = false } = {}) {
   const L = loc(locale), said = [], unsure = [], out = rows.map((r) => r.slice());
   const width = rows.reduce((n, r) => Math.max(n, r.length), 0);
   // the title lines and the row of names over the data, read as sort and Make table read them: a cell that reads as a
@@ -86,12 +129,13 @@ export function readColumns(rows, locale = "en-US", { order: asked = null } = {}
   for (let c = 0; c < width; c++) {
     const named = head != null && typeof rows[head][c] === "string" && rows[head][c].trim();
     const name = named ? `“${rows[head][c].trim()}”` : `Column ${colName(c)}`, dec = { ",": 0, ".": 0, "": null }, day = { dmy: 0, mdy: 0, "": null };
-    let texts = 0, figures = 0, dates = 0, plain = 0, minus = null;
+    let texts = 0, figures = 0, dates = 0, plain = 0, digits = 0, minus = null, zeros = null, zeroed = 0, whole = 0, long = new Map();
     for (let r = 0; r < rows.length; r++) {
       const v = rows[r][c];
-      if (typeof v === "number") { plain++; continue; }
+      if (typeof v === "number") { plain++; if (r >= top && Number.isInteger(v) && v >= 0) { whole++; const n = String(v).length; long.set(n, (long.get(n) || 0) + 1); } continue; }
       if (typeof v !== "string" || !v.trim()) continue;
-      const t = v.trim(), m = DAY.exec(t);
+      // ('07773: a code, with the mark that keeps it as written: viewer/sheet-io.js)
+      const t = v.trim().replace(/^'(?=0\d+$)/, ""), m = DAY.exec(t);
       if (r < top) continue;                           // a title over the table, the names
       texts++;
       if (m) {
@@ -100,14 +144,25 @@ export function readColumns(rows, locale = "en-US", { order: asked = null } = {}
         dates++;
         continue;
       }
+      if (/^\d+$/.test(t)) { digits++; long.set(t.length, (long.get(t.length) || 0) + 1); if (/^0\d/.test(t)) { zeros ??= t; zeroed++; } }
       const b = bare(t);
-      if (!NUMBER.test(b)) { if (/^\d[\d.,]*-$/.test(t)) minus ??= t; continue; }
+      if (!NUMBER.test(b)) continue;
+      if (LATE.test(t)) minus ??= t;
       figures++;
       if (!/^\(/.test(t)) plain++;
       const p = proof(b);
       if (p === "") dec[""] ??= b; else if (p) dec[p]++;
     }
     const mostly = (n) => n > 0 && n * 5 >= texts * 4;       // a list of notes with "2,5" in it proves nothing
+    // whole numbers as long as each other, and one that starts with a 0: codes (a postcode, an item), all of them kept as
+    // written, or 07773 is a word and 89232 a number, and they sort and match apart (89232 may be a number here already)
+    const codes = digits + whole;
+    if (zeros && codes > 1 && digits === figures && plain === digits + whole && codes * 5 >= (texts + whole) * 4 && long.get(zeros.length) * 5 >= codes * 4 && (zeroed > 1 || codes < 20)) {
+      let others = false;
+      for (let r = top; r < rows.length; r++) { const w = rows[r][c], v = typeof w === "number" ? String(w) : typeof w === "string" ? w.trim().replace(/^'(?=0\d+$)/, "") : w; if (typeof v === "string" && /^\d+$/.test(v.trim())) { if (!/^0\d/.test(v.trim())) others = true; out[r][c] = { v: v.trim() }; } }
+      if (others) said.push(`${name} has codes that start with a 0 (${zeros}), so all of it stays as written`);
+      continue;
+    }
 
     // the numbers
     const both = dec[","] && dec["."], mark = !mostly(figures) ? null : both ? "both" : dec[","] ? "," : dec["."] ? "." : dec[""] && fileMark ? fileMark : "";
@@ -115,7 +170,8 @@ export function readColumns(rows, locale = "en-US", { order: asked = null } = {}
     if (!dec[","] && !dec["."] && dec[""] && fileMark && mostly(figures)) said.push(`${name}: ${dec[""]} was read the way the file's other columns write numbers, with a decimal ${fileMark === "," ? "comma" : "point"}`);
     else if (mark === "both" && dec[""]) said.push(`${name} has both 1,5 and 1.5, so ${dec[""]} could be read two ways and stays text`);
     else if (mark === "" && dec[""]) { const p = parseInput(dec[""], locale); if (typeof p.v === "number") said.push(`${name}: the ${dec[""].includes(",") ? "comma" : "point"} in ${dec[""]} was read as the ${dec[""].includes(L.dec) ? "decimal" : "thousands"} mark. Nothing in the column says which it is`); }
-    if (minus) said.push(`${name}: ${minus} stays text, with its minus sign at the end`);
+
+    if (minus && mostly(figures)) said.push(`${name}: ${minus} was read as a negative number, for the minus at its end`);
 
     // the dates
     let order = day.dmy && day.mdy ? "both" : day.dmy ? true : day.mdy ? false : null;
@@ -142,10 +198,13 @@ export function readColumns(rows, locale = "en-US", { order: asked = null } = {}
       if (!NUMBER.test(b)) continue;
       const p = proof(b), by = mark === "both" ? (p === "" ? "text" : p && p !== L.dec ? Object.keys(LOCALES).find((l) => loc(l).dec === p) : null) : other;
       if (by === "text") { out[r][c] = { v }; continue; }
+      const money = mostly(figures) ? amountIn(t, by || locale) : null;
+      if (money) { out[r][c] = money; continue; }
       if (!by) continue;
       const x = parseInput(t, loc(by).dec === "," && /\d\s\d{3}/.test(t) ? "fr-FR" : by);
       out[r][c] = typeof x.v === "number" && !isDateFormat(x.fmt) ? { v: x.v, ...(x.fmt ? { fmt: x.fmt } : {}) } : { v };
     }
   }
+  if (places) keepPlaces(rows, out, top, width, locale);
   return { rows: out, said, unsure, ...(lang ? { lang } : {}) };
 }

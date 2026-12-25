@@ -38,7 +38,7 @@
 /plugin install openrender@openrender
 ```
 
-That adds OpenRender's MCP server and its skills, and two hooks: once a Claude session has used OpenRender, they tell the OpenRender on your computer when you send that session a message and when it stops, so its pages show it at work at once. Only that a session is at work, nothing of what you type, and only to your own computer; `OPENRENDER_AT_WORK=off` in the environment you start Claude Code from turns them off. Then ask for something: *"Make a sign-up flow for a running app in OpenRender."* The agent answers with a link like `http://localhost:4321/a/5fKq2...`. The MCP server starts OpenRender on port 4321 when none is running. That OpenRender stops when Claude Code does, and its links with it; to keep them open, run `node server.mjs` from a clone.
+That adds OpenRender's MCP server and its skills, and two hooks: once a Claude session has used OpenRender, they tell the OpenRender on your computer when you send that session a message and when it stops, so its pages show it at work at once, and with your message they hand the agent which slide you have in view on a deck it worked on. Only that a session is at work, nothing of what you type, and only to your own computer; `OPENRENDER_AT_WORK=off` in the environment you start Claude Code from turns them off. Then ask for something: *"Make a sign-up flow for a running app in OpenRender."* The agent answers with a link like `http://localhost:4321/a/5fKq2...`. The MCP server starts OpenRender on port 4321 when none is running. That OpenRender stops when Claude Code does, and its links with it; to keep them open, run `node server.mjs` from a clone.
 
 **From a clone**
 
@@ -127,7 +127,7 @@ claude plugin update openrender@openrender
 
 **Designs** (at the top) are pages of boards, each a real HTML page, with stickies, arrows and shapes around them, a Play mode, tweaks, and export to a single HTML file, PowerPoint, PDF or PNG.
 
-**Code** runs live in a sandbox: a web page, a React component (Tailwind, shadcn/ui, charts and more, all offline), an SVG or a Mermaid diagram. A file in any language is shown with its colours. Edit it beside the agent, compare versions, and hand an error back to it.
+**Code** runs live in a sandbox: a web page, a React component (Tailwind, shadcn/ui, charts and more, all offline), an SVG, a Mermaid diagram, or a 3D part you turn, measure and take out as STL, 3MF or STEP. A file in any language is shown with its colours. Edit it beside the agent, compare versions, and hand an error back to it.
 
 **Motion** is short animations made from a file, not filmed: scenes with moving words, shapes, pictures, counters, captions and your own sounds, drawn the same every time. An agent writes it and looks at its frames, you change it beside it, and your browser makes the MP4 or GIF.
 

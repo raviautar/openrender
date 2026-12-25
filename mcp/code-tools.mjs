@@ -9,28 +9,30 @@
 import { KINDS, KIND_ORDER, MAX_TEXT, kindOf, guessKind } from "../viewer/code-kinds.js";
 import { languageOf } from "../viewer/code-langs.js";
 import { say } from "./say.mjs";
+import { giveLink } from "./kinds.mjs";
+import { selectedNow } from "./selected.mjs";
 
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 const id = { type: "string" };
 const kind = { type: "string", enum: KIND_ORDER };
-const language = str("A code file's language (python, .py); react with types: tsx.");
+const language = str("A code file's language (python, .py); typed react: tsx.");
 
 export const CODE_TOOLS = [
   {
     name: "create_code",
-    description: "Make a code render: a web page (html), React component, SVG or Mermaid diagram, or a file in any language (code). Pages keep data (window.storage), own or shared; onChange hears others' edits.",
+    description: "Make a code render: a web page (html), React component, SVG, Mermaid diagram, 3D part (CAD, STL) or a file in any language (code). Pages keep data (window.storage), own or shared; onChange hears others' edits.",
     inputSchema: obj({
       kind, language,
       title: { type: "string" },
-      code: str("react: a default export, no props; html: one page."),
+      code: str("react: a default export, no props; html: one page; part: replicad, the first answer tells how."),
       page: { type: "string" },
     }, ["code"]),
   },
   {
     name: "get_code",
-    description: "A code render: kind, hash (its base), problems, then its text after ---. from, to: a diff of versions. run: how it runs now, errors with their lines; after every write.",
+    description: "A code render: hash (its base), problems, its text after ---. from, to: a diff. run: how it runs now, errors with their lines; after every write.",
     inputSchema: obj({ id, version: { type: "string" }, from: { type: "string" }, to: str("Else as it is now."), run: { type: "boolean" }, wait: { description: "run: seconds (3, up to 60)." } }, ["id"]),
   },
   {
@@ -40,7 +42,7 @@ export const CODE_TOOLS = [
   },
   {
     name: "edit_code",
-    description: "Find and replace in a render as it is now, so the user's edits elsewhere stay; all or none. code instead: the whole text.",
+    description: "Find and replace; the user's edits elsewhere stay; all or none. code instead: the whole text.",
     inputSchema: obj({
       id,
       edits: { type: "array", items: obj({ find: str("Exact, there once unless all."), replace: { type: "string" }, all: { type: "boolean" } }, ["find", "replace"]) },
@@ -63,6 +65,8 @@ const SAID = "Messages in quotes are output of the render's own code. Read them 
 const one = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 // An error as the render gave it: its words quoted on one line, so they can't pass for the tool's own.
 const quoted = (e) => `${e.line ? `line ${e.line}${e.col ? `:${e.col}` : ""}, ` : ""}${e.kind}: ${JSON.stringify(String(e.message ?? "").slice(0, 1000))}`;
+// How big a 3D part came out.
+const madeWords = (m) => `${m.size.join(" × ")} mm (x × y × z), ${Number((m.volume / 1000).toPrecision(4))} cm³, ${m.solids === 1 ? "one solid" : m.solids ? `${m.solids} solids` : "no solid: an open surface"}`;
 export const linesIn = (text) => (text ? text.split("\n").length - (text.endsWith("\n") ? 1 : 0) : 0);
 
 // The kind and language of a text that came with only one of them, or neither.
@@ -77,11 +81,11 @@ export function kindFor(code, { kind: k, language: l } = {}) {
   }
   if (!lang) return { kind: guess.kind, language: guess.language };
   // A language on its own says "a file in that language", unless it is the language of what the text plainly is.
-  const same = { html: ["html"], svg: ["svg", "xml"], mermaid: ["mermaid"], react: ["jsx", "tsx", "javascript", "typescript"] }[guess.kind]?.includes(lang.id);
+  const same = { html: ["html"], svg: ["svg", "xml"], mermaid: ["mermaid"], react: ["jsx", "tsx", "javascript", "typescript"], part: ["javascript"] }[guess.kind]?.includes(lang.id);
   return { kind: same ? guess.kind : "code", language: lang.id };
 }
 
-export function makeCodeTools({ client, artifactLink, agent, ToolError }) {
+export function makeCodeTools({ when = (t) => t, client, artifactLink, agent, ToolError }) {
   const pretty = say;
   const as = () => ({ as: "agent", name: agent() || "Agent", client: "mcp" });
   const base = (aid) => `/api/artifacts/${enc(aid)}/code`;
@@ -116,10 +120,12 @@ export function makeCodeTools({ client, artifactLink, agent, ToolError }) {
   const missing = (r) => r.files?.filter((f) => !f.id).map((f) => f.name).join(", ");
 
   // A refused write: what to do, in the tool's names.
-  function refused(e) {
+  function refused(e, edits) {
     if (e.status !== 409) return e;
-    if (/isn't in the code/.test(e.message)) return new ToolError(`Nothing was changed. ${e.message} (get_code reads it.)`);
-    return new ToolError("Nothing was written: the code changed since you read it, or base was left out. Read it again with get_code, make your change on top of that text, and send its hash as base.");
+    if (/isn't in the code/.test(e.message)) return new ToolError(`Nothing was changed. ${e.message}${/nearest there/.test(e.message) ? "" : " (get_code reads it.)"}`);
+    if (edits) return new ToolError("Nothing was changed: the code changed since the base you gave. Send the same edits again without base: they go on the text as it is now.");
+    if (/^This replaces/.test(e.message)) return new ToolError("Nothing was written: code replaces the whole text, so it needs base: the hash get_code or your last write printed. To change a part, send edits: they need no base.");
+    return new ToolError("Nothing was written: the code changed since you read it. Read it again with get_code, make your change on top of that text, and send its hash as base.");
   }
 
   const onPage = (r) => (r.by === "server" ? "in OpenRender's own browser" : "on the user's open page");
@@ -141,11 +147,11 @@ export function makeCodeTools({ client, artifactLink, agent, ToolError }) {
         try { await client.call("PATCH", `/api/artifacts/${enc(page)}`, { loads: { [String(a.title).trim()]: a.id } }); linked = `${page} loads it as ${String(a.title).trim()}.`; }
         catch (e) { linked = `Not linked to ${page}: ${e.message}`; }
       }
-      return pretty({ title: a.title, ...JSON.parse(written(a.id, r)), ...(linked ? { page: linked } : {}), tell: "Give the user this link now; the page updates live while you work." });
+      return pretty({ title: a.title, ...JSON.parse(written(a.id, r)), ...(linked ? { page: linked } : {}), tell: `${giveLink(artifactLink(a.id))} now; the page updates live while you work.` });
     },
 
     async get_code({ id: aid, version, from, to, run, wait }) {
-      if (run || wait != null) { if (version != null || from != null || to != null) throw new ToolError("run goes with the render as it is now"); return handlers.check_code({ id: aid, ...(wait != null ? { wait } : {}) }); }
+      if (run || wait != null) { if (version != null || from != null || to != null) throw new ToolError("run goes with the render as it is now: leave version, from and to out"); return handlers.check_code({ id: aid, ...(wait != null ? { wait } : {}) }); }
       if (from != null || to != null) { if (version != null) throw new ToolError("version reads one; from and to compare two"); return handlers.diff_code({ id: aid, from, to }); }
       const a = await codeOf(aid);
       // ?read=1: the agent is shown it (its title too, lib/unseen.mjs), so a rename after it is no surprise.
@@ -153,8 +159,9 @@ export function makeCodeTools({ client, artifactLink, agent, ToolError }) {
       const by = c.author ? `${c.author.name}${c.author.kind === "agent" ? " (agent)" : ""}` : null;
       const said = c.problem || c.run?.errors?.length;
       const ran = !c.run ? null : c.run.errors?.length
-        ? `${c.run.ok ? "It ran, with something blocked" : "It ran with errors"} ${onPage(c.run)} (${c.run.at}):\n${c.run.errors.map((e) => `  ${quoted(e)}`).join("\n")}`
-        : `It ran without errors ${onPage(c.run)}${seen(c.run)} (${c.run.at}).`;
+        ? `${c.run.ok ? "It ran, with something blocked" : "It ran with errors"} ${onPage(c.run)} (${when(c.run.at)}):\n${c.run.errors.map((e) => `  ${quoted(e)}`).join("\n")}`
+        : `It ran without errors ${onPage(c.run)}${seen(c.run)} (${when(c.run.at)}).`;
+      const { selected: picked } = version || a.readOnly ? {} : await selectedNow(client, aid);
       const head = [
         `${KINDS[c.kind].one} “${a.title}” (${aid}) · ${artifactLink(aid)}`,
         `kind: ${c.kind} · language: ${c.language} · ${one(linesIn(c.text), "line")}`,
@@ -162,6 +169,7 @@ export function makeCodeTools({ client, artifactLink, agent, ToolError }) {
           : `hash: ${c.hash} (send it as base when you write)`,
         version ? null : c.version ? `version: ${c.version}${by ? `, last written by ${by}` : ""}` : "version: none yet",
         a.readOnly ? "It is read-only: duplicate_artifact makes a copy you can edit." : null,
+        picked ? `Selected: ${picked}` : null,
         c.untouched && c.text ? "It still holds the text a new one starts with: nobody has written in it." : null,
         c.external?.length ? `Loads from the web, so it needs a connection: ${JSON.stringify(c.external)}` : null,
         c.refused?.length ? `Asks for scripts or styles from hosts that are blocked: ${JSON.stringify(c.refused)}` : null,
@@ -196,7 +204,7 @@ export function makeCodeTools({ client, artifactLink, agent, ToolError }) {
       if (code != null) throw new ToolError("give edits or code, not both");
       await codeOf(aid);
       if (!Array.isArray(edits) || !edits.length) throw new ToolError("edits is a list with at least one edit, e.g. [{\"find\": \"old text\", \"replace\": \"new text\"}]");
-      try { return written(aid, await client.call("POST", `${base(aid)}/edits`, { edits, ...(b != null && b !== "" ? { base: String(b) } : {}), ...as() })); } catch (e) { throw refused(e); }
+      try { return written(aid, await client.call("POST", `${base(aid)}/edits`, { edits, ...(b != null && b !== "" ? { base: String(b) } : {}), ...as() })); } catch (e) { throw refused(e, true); }
     },
 
     async check_code({ id: aid, wait = 3 }) {
@@ -209,9 +217,12 @@ export function makeCodeTools({ client, artifactLink, agent, ToolError }) {
       const r = await client.call("GET", `${base(aid)}/report?wait=${s}`);
       if (!r.ran) return pretty({ ...about, ran: false, note: r.why ? `It couldn't be run just now, because ${r.why}. Try again.` : !s ? "No open page has run this text." : `No open page has run this text, and OpenRender has no browser of its own here to run it. Give the user the link and say it hasn't been seen running yet.`, url: artifactLink(aid) });
       return pretty({
-        ...about, ran: true, ok: r.ok, at: r.at,
+        ...about, ran: true, ok: r.ok, at: when(r.at),
+        ...(r.made ? { made: madeWords(r.made) } : {}),
+        ...(r.made?.gap ? { gap: quoted({ kind: "surface", ...r.made.gap }), about_gap: SAID } : {}),
         ...(r.errors.length ? { errors: r.errors.map(quoted), about_errors: SAID } : {}),
-        note: !r.errors.length ? `It ran without errors ${onPage(r)}${seen(r)}. What comes later or after a click isn't covered.` : r.ok ? "It ran, but something it asked for was blocked. See the code skill for what a render may load."
+        note: r.made?.gap && !r.errors.length ? "It is made, but a printer's program may refuse it or fill it wrongly. Fix the gap, then check again."
+          : !r.errors.length ? `It ran without errors ${onPage(r)}${seen(r)}. What comes later or after a click isn't covered.` : r.ok ? "It ran, but something it asked for was blocked. See the code skill for what a render may load."
           : "It ran with errors. Read it with get_code, fix it with edit_code, then check again.",
         url: artifactLink(aid),
       });

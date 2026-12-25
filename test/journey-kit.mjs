@@ -48,7 +48,7 @@ async function walk(fn, { width = 1440, height = 900 } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-journey-"));
   const downloads = path.join(dir, "downloads");
   fs.mkdirSync(downloads);
-  const b = openCdp(chrome, launchArgs(["--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", `--user-data-dir=${path.join(dir, "profile")}`]));
+  const b = openCdp(chrome, launchArgs(["--headless", "--disable-gpu", "--enable-unsafe-swiftshader", "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", `--user-data-dir=${path.join(dir, "profile")}`]));
   const errors = [];
   try {
     const { sessionId: S } = await b.page(width, height);

@@ -24,7 +24,7 @@ export default function AppLayout({ children }: Readonly<{ children: React.React
     <div className={`app-shell ${serif.variable}`}>
       <header className="app-top">
         <AppBack />
-        <Link href="/" className="brand app-brand"><Mark /> OpenRender</Link>
+        <Link href="/" prefetch={false} className="brand app-brand"><Mark /> OpenRender</Link>
         <div className="app-top-right">
           <Suspense fallback={<span className="app-avatar app-avatar-ghost" aria-hidden="true" />}>
             <Account />

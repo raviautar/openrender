@@ -21,9 +21,9 @@
 //
 // The list's rules are plain functions (land, beside, join, close, move, fit) the tests run without a page.
 
-import { api, esc, icon, openMenu, oneOf, TYPES } from "./ui.js";
+import { api, esc, icon, inkOf, openMenu, oneOf } from "./ui.js";
 
-const KEY = "or-tabs";                 // sessionStorage: {list: [{id, type, title, session?, kind?}], cur}
+const KEY = "or-tabs";                 // sessionStorage: {list: [{id, type, title, session?, kind?, icon?}], cur}
 const SINCE = "or-made-since";         // sessionStorage: the server's "now" of the last look at what agents made
 const SAID = "or-made-said";           // sessionStorage: the ids already said (a few seconds are read twice)
 const AUTO = "or-tabs-auto";           // localStorage: "1" = new ones open in the row by themselves
@@ -35,7 +35,7 @@ const enc = encodeURIComponent;
 
 // ---------- the list, without a page
 
-const card = (a) => ({ id: a.id, type: a.type, title: String(a.title || "Untitled"), ...(a.kind ? { kind: a.kind } : {}), ...(a.session ? { session: a.session } : {}) });
+const card = (a) => ({ id: a.id, type: a.type, title: String(a.title || "Untitled"), ...(a.kind ? { kind: a.kind } : {}), ...(a.icon ? { icon: a.icon } : {}), ...(a.session ? { session: a.session } : {}) });
 const at = (s, id) => s.list.findIndex((t) => t.id === id);
 const trim = (s) => { while (s.list.length > MOST) s.list.splice(s.list[0].id === s.cur ? 1 : 0, 1); return s; };
 
@@ -45,7 +45,7 @@ const trim = (s) => { while (s.list.length > MOST) s.list.splice(s.list[0].id ==
 export function land(s, a, how = "navigate") {
   s = { list: [...(s?.list || [])], cur: s?.cur ?? null, jobs: [...(s?.jobs || [])] };
   const i = at(s, a.id);
-  if (i >= 0) { s.list[i] = { ...s.list[i], ...card(a) }; s.cur = a.id; }
+  if (i >= 0) { const { icon: _, ...was } = s.list[i]; s.list[i] = { ...was, ...card(a) }; s.cur = a.id; }
   else if (s.list.length <= 1) { s.list = [card(a)]; s.cur = a.id; }
   else if (how === "navigate") { const c = at(s, s.cur); s.list.splice(c >= 0 ? c + 1 : s.list.length, 0, card(a)); s.cur = a.id; }
   return trim(s);
@@ -220,7 +220,7 @@ function initLine({ here = null, hereType = null, where = "float", onMade = () =
     // put in tabs by themselves only where there is a row: on the home page they wait for Open
     const auto = autoOpen() && rowHere(), last = j.made.at(-1), says = lineOf(j.made, here ? { id: here, type: hereType } : null);
     const fromHere = !!here && j.made.some((a) => a.from === here);
-    el.innerHTML = `<span class="type-ink" data-type="${esc(last.type)}">${icon(TYPES[last.type] ? last.type : "copy", 14)}</span>
+    el.innerHTML = `${inkOf(last, 14)}
       <span class="made-says" title="${esc(says)}">${esc(says)}${auto ? `<span class="made-where">, in a tab</span>` : ""}</span>
       ${auto ? "" : `<button type="button" class="made-open">Open</button>`}
       <button type="button" class="made-more icon-btn" aria-label="More" aria-haspopup="menu">${icon("more", 14)}</button>
@@ -248,7 +248,7 @@ function initLine({ here = null, hereType = null, where = "float", onMade = () =
         if (autoOpen() && rowHere()) { save(beside(inTabs(load()), j.made.filter((a) => a.url))); draw(); }
         for (const [kk, jj] of jobs) show(kk, jj);
       } },
-      ...j.made.filter((a) => a.url).map((a) => ({ label: a.title, iconHtml: `<span class="type-ink" data-type="${esc(a.type)}">${icon(TYPES[a.type] ? a.type : "copy", 16)}</span>`, hint: oneOf(a), onSelect: () => openRender(a) })),
+      ...j.made.filter((a) => a.url).map((a) => ({ label: a.title, iconHtml: inkOf(a, 16), hint: oneOf(a), onSelect: () => openRender(a) })),
     ], { align: "right" }));
     // it goes by itself a while after the job's last new one (the time it waits for its turn not counted)
     // what was made from this page stays until he opens it or says no more
@@ -312,7 +312,7 @@ function draw() {
   const tab = (t, i) => {
     const prev = S.list[i - 1], cur = t.id === S.cur;
     return `<a class="tab${cur ? " cur" : ""}${prev && t.session && prev.session === t.session ? " joined" : ""}" href="/a/${enc(t.id)}" data-id="${esc(t.id)}"${cur ? ' aria-current="page"' : ""} title="${esc(t.title)}">
-      <span class="type-ink" data-type="${esc(t.type)}">${icon(TYPES[t.type] ? t.type : "copy", 13)}</span><span class="tab-t">${esc(t.title)}</span>
+      ${inkOf(t, 13)}<span class="tab-t">${esc(t.title)}</span>
       <button type="button" class="tab-x" aria-label="Close ${esc(t.title)}" tabindex="-1">${icon("x", 10)}</button></a>`;
   };
   row.innerHTML = S.list.map((t, i) => (shown.includes(t.id) ? tab(t, i) : "")).join("") + (rest.length ? `<button type="button" class="tabs-more" aria-haspopup="menu">${rest.length} more</button>` : "");
@@ -323,7 +323,7 @@ function draw() {
   curTab?.addEventListener("click", (e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) e.preventDefault(); });     // here already
   curTab?.addEventListener("dblclick", (e) => { e.preventDefault(); document.querySelector("#title-btn")?.click(); });
   row.querySelector(".tabs-more")?.addEventListener("click", (e) => openMenu(e.currentTarget, rest.map((id) => S.list.find((t) => t.id === id)).map((t) => ({
-    label: t.title, iconHtml: `<span class="type-ink" data-type="${esc(t.type)}">${icon(TYPES[t.type] ? t.type : "copy", 16)}</span>`, hint: oneOf(t), onSelect: () => { location.href = `/a/${enc(t.id)}`; },
+    label: t.title, iconHtml: inkOf(t, 16), hint: oneOf(t), onSelect: () => { location.href = `/a/${enc(t.id)}`; },
   })), { align: "right", label: "More open renders" }));
 }
 
@@ -385,7 +385,7 @@ function drawMore() {
     moreBtn.addEventListener("click", () => {
       const s2 = load(), open2 = new Set(s2.list.map((t) => t.id)), job2 = mates.filter((t) => !open2.has(t.id));
       const tabs2 = phone() && s2.list.some((t) => t.id === A?.id) ? s2.list.filter((t) => t.id !== A.id) : [];
-      const item = (t) => ({ label: t.title, iconHtml: `<span class="type-ink" data-type="${esc(t.type)}">${icon(TYPES[t.type] ? t.type : "copy", 16)}</span>`, hint: oneOf(t), onSelect: () => openRender({ ...t, url: t.url || `/a/${enc(t.id)}` }) });
+      const item = (t) => ({ label: t.title, iconHtml: inkOf(t, 16), hint: oneOf(t), onSelect: () => openRender({ ...t, url: t.url || `/a/${enc(t.id)}` }) });
       openMenu(moreBtn, [
         ...tabs2.map(item),
         ...(tabs2.length && job2.length ? ["-"] : []),
@@ -446,6 +446,7 @@ export function initTabs(a) {
       else if (evt.type === "deleted" && evt.id !== A.id) { save(close(s, evt.id).s); draw(); }
     },
     check: () => line.check(),
+    again(a) { save(land(load(), a, "reload")); draw(); },      // its icon is another one
   };
 }
 
@@ -474,7 +475,7 @@ export function initMaking(a) {
     el.className = "making-note";
     el.setAttribute("role", "status");
     const what = ({ slides: "deck", motion: "animation" })[a.type] || a.type;
-    el.innerHTML = `<div class="card"><span class="type-ink" data-type="${esc(a.type)}">${icon(TYPES[a.type] ? a.type : "copy", 22)}</span><p class="mk-says">${esc(a.agent || "Your agent")} is making this ${esc(what)}</p><p class="mk-sub">It shows here as it comes.</p></div>`;
+    el.innerHTML = `<div class="card">${inkOf(a, 22)}<p class="mk-says">${esc(a.agent || "Your agent")} is making this ${esc(what)}</p><p class="mk-sub">It shows here as it comes.</p></div>`;
     document.body.append(el);
     document.body.classList.add("oa-making");
   };

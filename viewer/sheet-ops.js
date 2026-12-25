@@ -29,7 +29,8 @@
 //
 // The ops (sheet is a sheet's id or name; leave it out for the first sheet):
 //   cells.set {sheet, at, values: [[...]], raw?, rows?: the row of each}   a block from at: "=..." is a formula, text is read as typed ("12%",
-//                                                  "2026-12-10") unless raw, null clears, an object sets the cell's fields; rows written right
+//                                                  "2026-12-10") unless raw, null clears, an object sets the cell's fields and
+//                                                  leaves the ones it doesn't name ({fmt, s}: only the look); rows written right
 //                                                  under the data grow the ranges over all of it (grow: false: says what
 //                                                  could grow, for a ranges.grow of its own; cells.fill down and
 //                                                  cells.copy too)
@@ -57,13 +58,15 @@
 //                                                  every formula, merge, chart, table, rule, size and frozen line goes along
 //   rows.resize | cols.resize {sheet, at, count?, size | null}; rows.hide | cols.hide {sheet, at, count?, hidden}
 //   cols.fit {sheet, ranges: ["A1:C9"]}            columns nobody sized, made as wide as the cells there need: a
-//                                                  number that shows ###, text cut off by the next cell (sheet-fit.js)
+//                                                  number that shows ###, text cut off by the next cell (sheet-fit.js);
+//                                                  edge: text stops at the ranges' edge too (a file brought in)
 //   rows.group | cols.group {sheet, at, count?, id?}   a group to fold, a level deeper where there is one already;
 //   rows.ungroup | cols.ungroup {sheet, at, count?}   a level less; rows.fold | cols.fold {sheet, group? | at?, count?, closed}
 //                                                  close or open that group, the innermost at that line, the ones those
 //                                                  lines touch, or with neither every one
 //   sheet.add {name?, at?, id?}, sheet.rename {sheet, name}, sheet.move {sheet, to}, sheet.duplicate {sheet, name?, id?},
 //   sheet.hide {sheet, hidden}, sheet.protect {sheet, on}, sheet.delete {sheet}
+//   sheet.color {sheet, color: "#e5484d" | null}   the colour of its tab
 //   sheet.print {sheet, landscape?: true | false | null, fit?: "page" | "width" | null}   how its PDF and print go (null: as
 //                                       fits best): on its side or upright, on one page or as wide as the page; kept as
 //                                       the sheet's entry's print: {side?, fit?}, and in Excel's page setup
@@ -109,10 +112,10 @@
 // changed and nothing else (sheet-undo.js); opts.undo === false leaves it out. opts.engine (sheet-engine.js, on the same
 // model) gives the values a sort or a pivot's headers go by; without it they are the cells' own.
 
-import { parseAddr, parseRange, inRange, shiftIndex, moveSpan, addr, colName, colIndex, rangeText, parse, moveFormula, shiftFormula, shiftFormulaRun, runIndex, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
-import { parseInput, isDateFormat, dateKind, finer, editText } from "./sheet-format.js";
+import { ownForm, tableRefs, parseAddr, parseRange, inRange, shiftIndex, moveSpan, addr, colName, colIndex, rangeText, parse, moveFormula, shiftFormula, shiftFormulaRun, runIndex, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
+import { parseInput, isDateFormat, dateKind, finer, editText, loc, fromSerial, dayAndMonthNames } from "./sheet-format.js";
 import { readColumns } from "./sheet-read.js";
-import { compareValues, FUNCS } from "./sheet-funcs.js";
+import { compareValues, addMonths, FUNCS } from "./sheet-funcs.js";
 import { chartParts, partsText, partsProblem, madeByRows, shiftChart, renameInChart, dropFromChart, moveInChart } from "./sheet-chart-range.js";
 import { fitColumns, quietTable } from "./sheet-fit.js";
 import { rangesWithout, shownCells, headed, TOTAL } from "./sheet-op-parts.js";
@@ -120,10 +123,18 @@ import { linesOf } from "./sheet-lines.js";
 import { readPivot, pivotFormula, PIVOT_VALUE_KINDS, PIVOT_GROUPS } from "./sheet-pivot.js";
 import { diffSheet, diffBook, undoSheet, undoBook, sheetSum } from "./sheet-undo.js";
 import { own } from "./own.js";
-import { CELL_TYPES, CHART_TYPES, chartSaved, fitCell, fitOptions, fitSizes, fitFrozen, fitTable, fitChart, fitRule } from "./sheet-shape.js";
+import { CELL_TYPES, CHART_TYPES, chartSaved, fitCell, fitOptions, fitSizes, fitFrozen, fitTable, fitChart, fitRule, fitLink, MAX_NOTE } from "./sheet-shape.js";
 
 export class SheetOpError extends Error {}
 const fail = (m) => { throw new SheetOpError(m); };
+// The ops nearest to a name there isn't: chart.create -> there are chart.add, chart.update, chart.remove.
+const INNER = /^(undo\.|cells\.put$|ranges\.grow$|cols\.fit$|source\.(add|fill)$)/;      // the page's and the server's own
+export const opNames = () => Object.keys(OPS).filter((k) => !INNER.test(k));
+function opsLike(name) {
+  const all = opNames(), [head, tail = ""] = String(name).toLowerCase().split(/[._]/), one = (x) => x.replace(/s$/, "");
+  const group = all.filter((k) => one(k.split(".")[0]) === one(head)), list = group.length ? group : all.filter((k) => tail && k.endsWith(`.${tail}`));
+  return list.length ? `there ${list.length > 1 ? "are" : "is"} ${list.join(", ")}` : `there are ${[...new Set(all.map((k) => (k.includes(".") ? `${k.split(".")[0]}.*` : k)))].join(", ")}`;
+}
 
 export const DEFAULT_W = 92;
 export const DEFAULT_H = 23;
@@ -135,9 +146,10 @@ const NONE = /^(none|transparent)$/i;
 // A table the sheet made by itself from headers typed or pasted, that nobody has filtered or sorted: it works (totals,
 // growing, an agent's reading) but shows nothing, no outline, no filter marks, no button, until somebody asks for it.
 export { quietTable };
+export const RULE_FLAGS = ["b", "i", "u", "st"];       // bold, italic, underline, strikethrough, as a cell's style has them
 export function ruleLook(rule) {
-  const color = rule.color || null;
-  return { fill: rule.fill ? (NONE.test(rule.fill) ? null : rule.fill) : color ? null : RULE_FILL[rule.kind] || RULE_FILL_ELSE, color };
+  const color = rule.color || null, flags = Object.fromEntries(RULE_FLAGS.filter((k) => rule[k]).map((k) => [k, true]));
+  return { fill: rule.fill ? (NONE.test(rule.fill) ? null : rule.fill) : color || Object.keys(flags).length ? null : RULE_FILL[rule.kind] || RULE_FILL_ELSE, color, ...flags };
 }
 // A rule may compare with a formula instead of a number: "=B3", written for its cell at (its range's first when it was
 // made), so each cell compares with its own row's B, as in Excel ("Spent is more than Budget").
@@ -149,6 +161,9 @@ export function ruleBound(rule, k, r, c, evalAt) {
   const x = rule[k], a = isFormula(x) && rule.at && parseAddr(rule.at);
   return a ? evalAt(moveFormula(x, r - a.r, c - a.c), r, c) : x;
 }
+// how many steps Excel's icon sets have: the first figure of their name (viewer/sheet-cf.js draws them)
+const ICON_NAMES = "3Arrows, 3ArrowsGray, 3TrafficLights1, 3Signs, 3Symbols, 3Flags, 3Triangles, 3Stars, 4Arrows, 4ArrowsGray, 4TrafficLights, 4RedToBlack, 4Rating, 5Arrows, 5ArrowsGray, 5Rating, 5Quarters, 5Boxes";
+const ICON_STEPS = (s) => (typeof s === "string" && (`${ICON_NAMES}, 3TrafficLights2, 3Symbols2`).split(", ").includes(s) ? Number(s[0]) : 0);
 // Whether a rule (not a scale) holds for v, the value of cell r, c. text(): what the cell shows (contains).
 export function ruleHolds(rule, v, r, c, { evalAt, text }) {
   const n = (k) => { const x = ruleBound(rule, k, r, c, evalAt); return typeof x === "number" ? x : x == null || x === "" || typeof x === "object" ? NaN : Number(x); };
@@ -185,6 +200,8 @@ function shiftRule(f, name, axis, at, count, to) {
 const STYLE_WORDS = { bold: "b", italic: "i", underline: "u", strike: "st", strikethrough: "st", align: "al", valign: "va" };
 const STYLE_KEYS = ["b", "i", "u", "st", "al", "va", "color", "fill", "size", "wrap", "font", "bt", "bb", "bl", "br"];
 const clone = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
+// A cell the same way, most of them a value and a format: 480,000 through JSON took a second of every sort.
+const cloneCell = (c) => { if (c == null) return c; const out = { ...c }; for (const k in out) if (typeof out[k] === "object" && out[k]) out[k] = clone(out[k]); else if (out[k] === undefined) delete out[k]; return out; };
 
 // A sheet's id: a word that is not one every object has (constructor, __proto__).
 export const isSheetId = (id) => typeof id === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(id) && !(id in {});
@@ -200,24 +217,40 @@ export function printOf(p) {
   const out = { ...(["landscape", "portrait"].includes(p.side) ? { side: p.side } : {}), ...(["page", "width"].includes(p.fit) ? { fit: p.fit } : {}) };
   return Object.keys(out).length ? out : null;
 }
+const tabColour = (v) => (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : null);
 export function normalizeBook(b) {
   const out = { v: 1, sheets: [], locale: typeof b?.locale === "string" ? b.locale : "en-US", timeZone: typeof b?.timeZone === "string" ? b.timeZone : null, names: {} };
   const seen = new Set();
   for (const s of Array.isArray(b?.sheets) ? b.sheets : []) {
     if (!s || !isSheetId(s.id) || seen.has(s.id)) continue;
     seen.add(s.id);
-    const pr = printOf(s.print);
-    out.sheets.push({ id: s.id, name: String(typeof s.name === "object" ? s.id : s.name || s.id).slice(0, 100), ...(s.hidden ? { hidden: true } : {}), ...(s.protected ? { protected: true } : {}), ...(pr ? { print: pr } : {}) });
+    const pr = printOf(s.print), color = tabColour(s.color);
+    out.sheets.push({ id: s.id, name: String(typeof s.name === "object" ? s.id : s.name || s.id).slice(0, 100), ...(s.hidden ? { hidden: true } : {}), ...(s.protected ? { protected: true } : {}), ...(pr ? { print: pr } : {}), ...(color ? { color } : {}) });
   }
   if (!out.sheets.length) out.sheets.push({ id: "s1", name: "Sheet1" });
   if (out.sheets.every((s) => s.hidden)) delete out.sheets[0].hidden;      // a workbook keeps at least one sheet shown
   if (b?.names && typeof b.names === "object") for (const [k, v] of Object.entries(b.names)) if (typeof v === "string" && isName(k)) out.names[k] = v;
   return out;
 }
-export function normalizeSheet(s) {
+// own: s is nobody else's (just read from its file), so its cells are taken as they are when none of them needs fitting:
+// putting 480,000 of them in an object once more took longer than reading the file.
+const NAMED = /^[A-Z]{1,2}[1-9]\d{0,5}$/;       // (a name further out goes the long way)
+function fine(cells) {
+  for (const a in cells) {
+    const c = cells[a];
+    if (!NAMED.test(a) || !c || typeof c !== "object" || Array.isArray(c)) return false;
+    for (const k in c) {
+      const v = c[k], t = typeof v;
+      if (k === "v" ? !(t === "string" || t === "boolean" || (t === "number" && Number.isFinite(v))) : k === "fmt" ? t !== "string" : k === "f" ? t !== "string" || v.length < 2 || v[0] !== "=" : fitCell(c) !== c) return false;
+    }
+  }
+  return true;
+}
+export function normalizeSheet(s, { own = false } = {}) {
   const out = emptySheet();
   if (!s || typeof s !== "object") return out;
-  if (s.cells && typeof s.cells === "object") for (const [a, c] of Object.entries(s.cells)) { const p = parseAddr(a), fit = p && fitCell(c); if (fit) out.cells[addr(p.r, p.c)] = fit; }
+  if (own && s.cells && typeof s.cells === "object" && !Array.isArray(s.cells) && fine(s.cells)) out.cells = s.cells;
+  else if (s.cells && typeof s.cells === "object") for (const [a, c] of Object.entries(s.cells)) { const p = parseAddr(a), fit = p && fitCell(c); if (fit) out.cells[addr(p.r, p.c)] = fit; }
   out.cols = fitSizes(s.cols, "cols");
   out.rows = fitSizes(s.rows, "rows");
   out.frozen = fitFrozen(s.frozen);
@@ -242,7 +275,7 @@ function wrongPart(kind, k, x) {
     case "cols": case "rows":
       if (kind === "cols" ? !(colIndex(k) >= 0 && colIndex(k) < MAX_COLS) : !(/^\d{1,7}$/.test(k) && Number(k) >= 1 && Number(k) <= MAX_ROWS)) return `${JSON.stringify(k)} is not one of the ${kind}`;
       return obj(x) && num(x.w) && num(x.h) ? null : `${k}'s size is a number`;
-    case "frozen": return (k === "rows" || k === "cols") && Number.isInteger(x) && x >= 0 && x < MAX_ROWS ? null : "frozen is {rows, cols}, whole numbers";
+    case "frozen": return k === "colsSet" ? (x === true ? null : "colsSet is true or left out") : (k === "rows" || k === "cols") && Number.isInteger(x) && x >= 0 && x < MAX_ROWS ? null : "frozen is {rows, cols}, whole numbers";
     case "merges": case "protectedRanges": return x === true && range(k) ? null : `${JSON.stringify(k)} is not a range like A1:C3`;
     case "cf": return obj(x) && range(x.range) && obj(x.rule) ? null : "a conditional format has a range like A1:C3 and a rule";
     case "tables":
@@ -267,7 +300,10 @@ function wrongPart(kind, k, x) {
 // A sheet's file, one cell per line, so a person or an agent can read it and a diff shows what changed.
 export function sheetText(s) {
   const lines = ["{", '  "cells": {'];
-  const keys = Object.keys(s.cells || {}).sort((a, b) => { const x = parseAddr(a), y = parseAddr(b); return x.r - y.r || x.c - y.c; });
+  let keys = Object.keys(s.cells || {});
+  // Row by row. Each address is read once, and mostly they are in order: a long sheet is written out with every edit.
+  const at = keys.map((k) => { const p = parseAddr(k); return p.r * 1e5 + p.c; });
+  if (at.some((x, i) => i && x < at[i - 1])) keys = keys.map((_, i) => i).sort((a, b) => at[a] - at[b]).map((i) => keys[i]);
   keys.forEach((k, i) => lines.push(`    ${JSON.stringify(k)}: ${JSON.stringify(s.cells[k])}${i < keys.length - 1 ? "," : ""}`));
   lines.push("  },");
   const rest = ["cols", "rows", "frozen", "merges", "tables", "charts", "cf", "protectedRanges", ...["groups", "views", "sources"].filter((k) => s[k]?.length)];
@@ -288,19 +324,18 @@ export function sheetOf(model, ref) {
 function rangeOf(v, what = "range") {
   if (v && typeof v === "object" && Number.isInteger(v.r1)) return v;
   const g = parseRange(v);
-  if (!g) fail(`${what} ${JSON.stringify(v)} is not a range like A1:C3, B:B or 2:5`);
+  if (!g) fail(v == null || v === "" ? `${what} is needed: a range like A1:C3, B:B or 2:5` : `${what} ${JSON.stringify(v)} is not a range like A1:C3, B:B or 2:5${/!/.test(v) ? "; the tab goes in sheet" : ""}`);
   return g;
 }
 function addrOf(v, what = "at") {
   const p = parseAddr(v);
-  if (!p) fail(`${what} ${JSON.stringify(v)} is not a cell like B4`);
+  if (!p) fail(v == null || v === "" ? `${what} is needed: a cell like B4` : `${what} ${JSON.stringify(v)} is not a cell like B4${/!/.test(v) ? "; the tab goes in sheet" : ""}`);
   return p;
 }
 function colOf(v, what = "at") {
   if (typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= MAX_COLS) return v - 1;
-  if (typeof v === "string" && /^\d+$/.test(v)) return Number(v) - 1;
-  const c = colIndex(String(v || ""));
-  if (c < 0 || c >= MAX_COLS) fail(`${what} ${JSON.stringify(v)} is not a column like C or 3`);
+  const c = typeof v === "string" && /^\d+$/.test(v) ? Number(v) - 1 : colIndex(String(v ?? ""));
+  if (c < 0 || c >= MAX_COLS) fail(v == null || v === "" ? `${what} is needed: a column like C or 3` : `${what} is one column, like C or 3${what === "at" ? " (more: add count)" : ""}, not ${JSON.stringify(v)}`);
   return c;
 }
 // A column of g (a table's or a range's) by its letter or number, else by its header in g's first row, as a person says
@@ -322,7 +357,7 @@ function colIn(model, sid, g, v, what = "col", where = rangeText(g)) {
 }
 function rowOf(v, what = "at") {
   const n = Number(v);
-  if (!Number.isInteger(n) || n < 1 || n > MAX_ROWS) fail(`${what} ${JSON.stringify(v)} is not a row number`);
+  if (!Number.isInteger(n) || n < 1 || n > MAX_ROWS) fail(v == null ? `${what} is needed: a row number like 5` : `${what} is one row number, like 5${what === "at" ? " (more rows: add count)" : ""}, not ${JSON.stringify(v)}`);
   return n - 1;
 }
 // rows named one by one (1-based) -> indexes, or null when none are
@@ -346,7 +381,7 @@ const rid = (p) => p + Math.random().toString(36).slice(2, 9);
 export const widthOf = (rows) => rows.reduce((n, r) => Math.max(n, r.length), 0);
 // The id an op gives for something new, else one made here.
 const idOr = (id, p) => (isSheetId(id) ? id : rid(p));
-const isEmptyCell = (c) => !c || (c.v == null && !c.f && !c.fmt && !c.s && !c.type && !c.options && !c.protected);
+const isEmptyCell = (c) => !c || (c.v == null && !c.f && !c.fmt && !c.s && !c.type && !c.options && !c.protected && !c.note && !c.link);
 const hasContent = (c) => !!c && (c.v != null && c.v !== "" || !!c.f);
 
 // ---------- applying
@@ -376,9 +411,10 @@ export function applySheetOps(model, ops, opts = {}) {
     while (String(ops[end]?.op).startsWith("undo.")) end++;
     ops = [...ops.slice(0, i + 1), ...carry([{ sheet: op.sheet, from: op.entry.name, to }], ops.slice(i + 1, end), namesIn(model)).ops, ...ops.slice(end)];
   };
-  const close = () => { if (R && opts.undo !== false) undo.unshift(...undoOf(model, R)); R = null; };
+  const close = () => { if (R && opts.undo !== false) undo.unshift(...undoOf(model, R, opts.whole)); R = null; };
+  let i = 0;
   try {
-    for (let i = 0; i < ops.length; i++) {
+    for (; i < ops.length; i++) {
       const op = ops[i];
       if (!op || typeof op !== "object" || typeof op.op !== "string") fail("each op is an object with op, e.g. {op: \"cells.set\", at: \"A1\", values: [[1]]}");
       const run = runOf(ops, i);
@@ -391,7 +427,7 @@ export function applySheetOps(model, ops, opts = {}) {
         continue;
       }
       const fn = Object.hasOwn(OPS, op.op) ? OPS[op.op] : null;
-      if (!fn) fail(`unknown op ${JSON.stringify(op.op)}; the ops are ${Object.keys(OPS).filter((k) => !k.startsWith("undo.")).join(", ")}`);
+      if (!fn) fail(`unknown op ${JSON.stringify(op.op)}; ${opsLike(op.op)}`);
       const moves = MOVES.test(op.op);
       if (R && (moves || moving)) close();
       if (!R) { R = recorder(model, changed); steps.push(R); }
@@ -405,6 +441,7 @@ export function applySheetOps(model, ops, opts = {}) {
     // all or none: put back what the batch changed so far
     for (const step of steps.reverse()) step.putBack();
     if (ahead) opts.engine.rebuild();
+    if (e instanceof SheetOpError) e.at = i;      // which of the ops it was
     throw e;
   }
   return { results, undo, changed };
@@ -416,10 +453,21 @@ function recorder(model, changed) {
   const snaps = new Map();   // sid -> the sheet before: whole, or without its cells; null when it was not there
   const R = {
     cells, snaps, book0: null, back: [],
+    // sheets whose cells only moved along with their rows or columns (moveCells): sid -> {lost: the cells that went, as
+    // addresses before; wrote: the ones written since, as addresses after}
+    slid: new Map(),
     book() { R.book0 ||= clone(model.book); changed.book = true; },
     sheet(sid) {
       const S = model.sheets[sid];
-      if (!snaps.has(sid)) snaps.set(sid, S ? { ...clone(restOf(S)), cells: { ...S.cells } } : null);
+      if (!snaps.has(sid)) snaps.set(sid, S ? { ...clone(restOf(S)), cells: { ...S.cells } } : null); else R.slid.delete(sid);
+      changed.sheets.add(sid); changed.structure.add(sid);
+    },
+    // the same for a step that gives the sheet new cells and leaves the old ones as they are
+    slides(sid) {
+      const S = model.sheets[sid];
+      if (snaps.has(sid)) { R.sheet(sid); return; }
+      snaps.set(sid, { ...clone(restOf(S)), cells: S.cells });
+      R.slid.set(sid, { lost: new Set(), wrote: new Set() });
       changed.sheets.add(sid); changed.structure.add(sid);
     },
     cell(sid, a) {
@@ -427,10 +475,11 @@ function recorder(model, changed) {
       let m = changed.cells.get(sid);
       if (!m) changed.cells.set(sid, (m = new Set()));
       m.add(a);
+      R.slid.get(sid)?.wrote.add(a);
       if (snaps.has(sid) && (!snaps.get(sid) || snaps.get(sid).cells)) return;
       let u = cells.get(sid);
       if (!u) cells.set(sid, (u = new Map()));
-      if (!u.has(a)) u.set(a, clone(model.sheets[sid].cells[a] ?? null));
+      if (!u.has(a)) u.set(a, cloneCell(model.sheets[sid].cells[a] ?? null));
     },
     // sizes, frozen panes, merges, tables, charts, formats by rule: the sheet changes, no formula does
     meta(sid) { if (!snaps.has(sid)) snaps.set(sid, clone(restOf(model.sheets[sid]))); changed.sheets.add(sid); changed.layout.add(sid); },
@@ -443,7 +492,7 @@ function recorder(model, changed) {
     undoWith(op) { R.back.unshift(op); },
     putBack() {
       for (const [sid, S] of snaps) { if (!S) delete model.sheets[sid]; else if (S.cells) model.sheets[sid] = S; else Object.assign(model.sheets[sid], S); }
-      for (const [sid, m] of cells) for (const [a, c] of m) { if (c == null) delete model.sheets[sid].cells[a]; else model.sheets[sid].cells[a] = c; }
+      for (const [sid, m] of cells) for (const [a, c] of m) putCell(model.sheets[sid].cells, a, c);
       if (R.book0) model.book = R.book0;
     },
   };
@@ -452,17 +501,26 @@ function recorder(model, changed) {
 
 // The undo list of a run just applied: the moves back, then whatever they leave different from before (a formula that
 // had lost its reference, the cells of a deleted row).
-function undoOf(model, R) {
+// Rows put into a sheet of 40,000 and out again leave each cell the very one it was, so only the cells that could differ
+// are tried: the formulas, the ones that went, the ones written since. whole: all of them (a test holds the two alike).
+function undoOf(model, R, whole = false) {
+  if (R.exact && R.back.length === 1 && R.back[0].op === "undo.sort" && !R.snaps.size && !R.book0) return [...R.back];
   for (const op of R.back) if (op.op === "undo.added") {
     const S = model.sheets[op.sheet];
     op.sum = sheetSum(S); op.entry = entryOf(model, op.sheet);
     // What it holds, when that can change by itself: formulas and charts follow the rows of the sheets they read.
     if (S.charts?.length || Object.values(S.cells).some((c) => c.f)) op.data = clone(S);
   }
-  let now = model, R2 = null;
+  let now = model, R2 = null, light = false;
   if (R.back.some((op) => op.op !== "undo.added")) {
     now = { book: clone(model.book), sheets: {} };
-    for (const [sid, S] of Object.entries(model.sheets)) now.sheets[sid] = { ...clone(restOf(S)), cells: { ...S.cells } };
+    const slid = !whole && R.back.every((op) => op.op === "undo.shift" || op.op === "undo.move") && [...R.snaps].every(([sid, S]) => S && (!S.cells || (R.slid.has(sid) && [...R.slid.get(sid).wrote].every((a) => model.sheets[sid].cells[a]))));
+    for (const [sid, S] of Object.entries(model.sheets)) {
+      const cells = {};
+      if (slid) for (const a of [...knownOf(S.cells).formulas, ...(R.slid.get(sid)?.wrote || []), ...(R.cells.get(sid)?.keys() || [])]) { if (S.cells[a]) cells[a] = S.cells[a]; }
+      now.sheets[sid] = { ...clone(restOf(S)), cells: slid ? cells : { ...S.cells } };
+    }
+    light = slid;
     R2 = recorder(now, { cells: new Map(), sheets: new Set(), structure: new Set(), layout: new Set(), shifts: [], renames: [], sorts: [] });
     for (let i = 0; i < R.back.length; i++) {
       const n = runOf(R.back, i);
@@ -475,7 +533,7 @@ function undoOf(model, R) {
     if (snap === null || !S) continue;
     const u = R.cells.get(sid);
     const was = { ...(snap || {}), cells: snap?.cells || {} };
-    const addrs = snap?.cells ? new Set([...Object.keys(snap.cells), ...Object.keys(S.cells)]) : new Set([...(u ? u.keys() : []), ...(R2?.cells.get(sid)?.keys() || [])]);
+    const addrs = snap?.cells ? new Set([...(light ? [...knownOf(snap.cells).formulas, ...R.slid.get(sid).lost] : Object.keys(snap.cells)), ...Object.keys(S.cells)]) : new Set([...(u ? u.keys() : []), ...(R2?.cells.get(sid)?.keys() || [])]);
     if (!snap?.cells) for (const a of addrs) was.cells[a] = u?.has(a) ? u.get(a) : model.sheets[sid]?.cells[a] ?? null;
     const d = diffSheet(was, S, { cells: addrs, meta: !!snap });
     if (d) out.push({ op: "undo.sheet", sheet: sid, ...d });
@@ -488,9 +546,31 @@ const entryOf = (model, sid) => { const { id, ...entry } = model.book.sheets.fin
 function setCell(model, sid, a, cell, R) {
   if (cell) cell = fitCell(cell, (why) => fail(`${a}: ${why}`));
   R.cell(sid, a);
-  const cells = model.sheets[sid].cells;
-  if (cell == null || isEmptyCell(cell)) delete cells[a];
-  else cells[a] = cell;
+  putCell(model.sheets[sid].cells, a, cell == null || isEmptyCell(cell) ? null : cell);
+}
+
+// What is looked up for every cell written, kept beside a sheet's cells so that a cell typed in a sheet of 40,000 rows
+// doesn't walk them all: a column none is right of, and the cells with a formula. Made at the first look, and kept
+// right by putCell, which every write to a sheet that is in use goes through (a new cells object starts anew).
+const KNOWN = new WeakMap();
+const knownOf = (cells) => {
+  let k = KNOWN.get(cells);
+  if (!k) { k = { wide: -1, formulas: new Set() }; for (const a in cells) { const p = parseAddr(a); if (p && p.c > k.wide) k.wide = p.c; if (cells[a]?.f) k.formulas.add(a); } KNOWN.set(cells, k); }
+  return k;
+};
+export function putCell(cells, a, cell) {
+  if (cell == null) delete cells[a]; else cells[a] = cell;
+  const k = KNOWN.get(cells);
+  if (!k) return;
+  if (cell?.f) k.formulas.add(a); else k.formulas.delete(a);
+  if (cell) { const p = parseAddr(a); if (p.c > k.wide) k.wide = p.c; }
+}
+// the columns of each of these rows that have something in them, into out (row -> Set, or null for none yet)
+function filledIn(S, out, none = () => new Set()) {
+  if (out.size > 2000) { for (const a in S.cells) { const p = parseAddr(a); if (out.has(p.r) && hasContent(S.cells[a])) (out.get(p.r) || out.set(p.r, none()).get(p.r)).add(p.c); } return out; }
+  const { wide } = knownOf(S.cells);
+  for (const r of out.keys()) for (let c = 0; c <= wide; c++) if (hasContent(S.cells[addr(r, c)])) (out.get(r) || out.set(r, none()).get(r)).add(c);
+  return out;
 }
 
 function forRange(g, fn, limit = 2000000) {
@@ -503,6 +583,12 @@ function forUsed(sheet, g, fn) {
   for (const a of Object.keys(sheet.cells)) { const p = parseAddr(a); if (p.r >= g.r1 && p.r <= g.r2 && p.c >= g.c1 && p.c <= g.c2) fn(p.r, p.c, a); }
 }
 
+// A number format is a pattern: a word would be read letter by letter ("currency" for every figure, "date" as 18ate).
+const FMT_WORDS = { currency: "$#,##0.00", money: "$#,##0.00", accounting: "$#,##0.00", usd: "$#,##0.00", eur: "€#,##0.00", euro: "€#,##0.00", gbp: "£#,##0.00", percent: "0%", percentage: "0%", number: "#,##0.00", decimal: "0.00", integer: "0", date: "yyyy-mm-dd", time: "hh:mm", datetime: "yyyy-mm-dd hh:mm", text: "@", string: "@" };
+function fmtWord(v) {
+  const w = typeof v === "string" ? v.trim().toLowerCase() : "";
+  if (Object.hasOwn(FMT_WORDS, w)) fail(`fmt is a pattern, not a word: for ${v} give ${JSON.stringify(FMT_WORDS[w])}`);
+}
 // A value given for a cell -> the cell's new fields.
 function cellFromValue(old, val, { raw, locale }) {
   const c = { ...(old || {}) };
@@ -510,17 +596,18 @@ function cellFromValue(old, val, { raw, locale }) {
   if (val === null || val === "") { delete c.v; delete c.f; return c; }
   if (typeof val === "object" && !Array.isArray(val)) {
     for (const [k, v] of Object.entries(val)) {
-      if (!["v", "f", "fmt", "s", "type", "options", "protected"].includes(k)) fail(`a cell has v, f, fmt, s, type, options or protected, not ${k}`);
+      if (!["v", "f", "fmt", "s", "type", "options", "protected", "note", "link"].includes(k)) fail(`a value is 3.5, "Tea" or "=A1*2"; a cell object is {v or f, fmt, s: {b, i, color, fill}, type, options, note, link}, not ${k}`);
+      if (k === "fmt") fmtWord(v);
       if (v === null) delete c[k]; else c[k] = clone(v);
     }
-    if (c.f != null) { if (typeof c.f !== "string" || !c.f.startsWith("=")) fail("f is a formula that starts with ="); delete c.v; }
+    if (c.f != null) { if (typeof c.f !== "string" || !c.f.startsWith("=")) fail("f is a formula that starts with ="); c.f = ownForm(c.f, loc(locale).dec); delete c.v; }
     if ("v" in val && val.v !== null) delete c.f;
     return c;
   }
   if (typeof val === "number") { if (!Number.isFinite(val)) fail("a number must be finite"); delete c.f; c.v = val; return c; }
   if (typeof val === "boolean") { delete c.f; c.v = val; return c; }
   if (typeof val !== "string") fail("a value is a number, text, true/false, null or a cell object");
-  if (val.startsWith("=") && val.length > 1) { delete c.v; c.f = val; return c; }
+  if (val.startsWith("=") && val.length > 1) { delete c.v; c.f = ownForm(val, loc(locale).dec); return c; }
   delete c.f;
   if (raw || c.fmt === "@") { c.v = val; return c; }
   if (c.type === "checkbox") { c.v = /^(true|1|yes|x|✓)$/i.test(val.trim()); return c; }
@@ -560,6 +647,16 @@ export function formatAbove(S, r, c) {
   return up.every((x) => x && x.fmt === fmt && (typeof x.v === "number" || !!x.f)) ? fmt : null;
 }
 
+// Table1[Amount] and [@Amount] in a formula typed at (r, c) of the sheet s, as the cells they are now.
+function tableNames(model, s, r, c, f) {
+  const all = [];
+  for (const { id, name } of model.book.sheets) for (const t of model.sheets[id]?.tables || []) {
+    const S = model.sheets[id], g = parseRange(t.range), header = t.header === false ? 0 : 1;
+    all.push({ id, sheet: name, name: String(t.name || "").toLowerCase(), g, header, totals: g.r2 > g.r1 + header && totalsRow(S, g.r2, g.c1, g.c2) ? 1 : 0, cols: Array.from({ length: Math.min(g.c2 - g.c1 + 1, 1000) }, (_, i) => String(S.cells[addr(g.r1, g.c1 + i)]?.v ?? "").trim()) });
+  }
+  return tableRefs(f, (name) => all.find((t) => t.name === name), { sheet: s.name, r }, all.find((t) => t.id === s.id && inRange(t.g, r, c)));
+}
+
 // ---------- a row written right under the data
 
 // What names a whole block of rows, from its top (or the row under its names) down to its last row, names a row
@@ -574,8 +671,7 @@ function underData(S, cells) {
   const totals = new Map(), overTotals = (r) => (totals.has(r) ? totals.get(r) : totals.set(r, totalsRow(S, r, 0, 200)).get(r));
   for (const [r, c] of cells) if (r >= 1 && has(r - 1, c) && (!has(r + 1, c) || overTotals(r + 1))) rows.set(r, null);
   if (!rows.size) return null;
-  for (const a of Object.keys(S.cells)) { const p = parseAddr(a); if (rows.has(p.r) && hasContent(S.cells[a])) (rows.get(p.r) || rows.set(p.r, new Set()).get(p.r)).add(p.c); }
-  return rows;
+  return filledIn(S, rows);
 }
 // ---------- a column's formula in a new row
 // The formula of column c that rows r1 to r2 (new ones) take, as a spreadsheet fills a table's column: the one most of
@@ -633,12 +729,10 @@ function fillRows(model, sid, rows, c1, c2, lo, hi, plain, R) {
   }
   return out;
 }
-// Before a write: for each row it writes, the columns that had something then.
+// For each of these rows, the columns that have something: asked before a write of the rows it writes.
 function rowsBefore(S, rows) {
   const out = new Map(rows.map((r) => [r, new Set()]));
-  if (!out.size) return out;
-  for (const a of Object.keys(S.cells)) { const p = parseAddr(a); if (out.has(p.r) && hasContent(S.cells[a])) out.get(p.r).add(p.c); }
-  return out;
+  return out.size ? filledIn(S, out) : out;
 }
 // After a write: a row inside a table that had nothing in it, or a row put in the middle of a block, gets the formula
 // of its columns (a row right under the data gets them with the growing: growUnder).
@@ -656,10 +750,12 @@ function fillWritten(model, sid, before, R) {
     rows.forEach((r) => done.add(r));
     out.push(...fillRows(model, sid, rows, g.c1, g.c2, lo, g.r2, false, R));
   }
-  // a plain block: a row that was empty, between two rows of it
-  for (const [r, cols] of before) {
-    if (done.has(r) || cols.size || r < 1) continue;
-    const mine = Object.keys(S.cells).map(parseAddr).filter((p) => p.r === r && has(r, p.c)).map((p) => p.c);
+  // a plain block: a row that was empty, between two rows of it. What those rows hold now is read off the sheet once:
+  // each of 5,000 rows written going through all of its cells took 40 s.
+  const empty = [...before].filter(([r, cols]) => !done.has(r) && !cols.size && r >= 1).map(([r]) => r);
+  const held = rowsBefore(S, empty);
+  for (const r of empty) {
+    const mine = [...held.get(r)];
     if (!mine.length || !mine.some((c) => has(r - 1, c) && has(r + 1, c))) continue;
     let a = Math.min(...mine), b = Math.max(...mine);
     while (a > 0 && has(r - 1, a - 1) && has(r + 1, a - 1)) a--;
@@ -799,8 +895,9 @@ function growUnder(model, sid, rows, R, written = new Set(), reach = null, bare 
     for (const x of model.book.sheets) {
       const T = model.sheets[x.id];
       if (!T) continue;
-      for (const [a, cell] of Object.entries(T.cells)) {
-        if (!cell.f || (mark && !cell.f.includes(mark))) continue;
+      for (const a of [...knownOf(T.cells).formulas]) {
+        const cell = T.cells[a];
+        if (!cell?.f || (mark && !cell.f.includes(mark))) continue;
         const p = x.id === sid ? parseAddr(a) : null;
         if (p && p.r >= r && p.r <= (reach ?? r)) continue;
         read = false;
@@ -944,30 +1041,44 @@ export function shiftView(v, { axis, at, count, to = null }) {
   return { ...v, tables };
 }
 
+// The cells of a sheet with each row (or column) i at index(i), or gone (null), in a new object; the formulas through
+// formula(f). Only the figures (or the letters) of an address change, so it isn't read and written whole.
+function moveCells(S, sid, axis, index, formula, keep, R) {
+  const rows = axis === "rows", last = (rows ? MAX_ROWS : MAX_COLS) - 1, was = S.cells, cells = {}, lost = R.slid.get(sid)?.lost, to = [], names = new Map();
+  const known = { wide: -1, formulas: new Set() };
+  for (const a in was) {
+    const cell = was[a];
+    let k = 0, col = 0, n = 0;
+    for (let ch; (ch = a.charCodeAt(k)) > 64; k++) col = col * 26 + ch - 64;
+    col--;
+    if (rows) { for (let j = k, ch; j < a.length; j++) { ch = a.charCodeAt(j); n = n * 10 + ch - 48; } n--; } else n = col;
+    let i = to[n];
+    if (i === undefined) i = to[n] = index(n) ?? -1;
+    if (keep && i > last && hasContent(cell)) fail(`that would push ${a} off the sheet`);
+    if (i < 0 || i > last) { lost?.add(a); continue; }
+    let b = a;
+    if (i !== n) { let name = names.get(i); if (name === undefined) names.set(i, (name = rows ? String(i + 1) : colName(i))); b = rows ? a.slice(0, k) + name : name + a.slice(k); }
+    if (cell.f) { cells[b] = { ...cell, f: formula(cell.f) }; known.formulas.add(b); } else cells[b] = cell;
+    const c = rows ? col : i;
+    if (c > known.wide) known.wide = c;
+  }
+  S.cells = cells;
+  KNOWN.set(cells, known);
+}
+
 // Rows or columns put in, taken out or (to) moved, and all that names them.
 // id: a shift that takes lines out has one, which its undo has too: what was on those lines elsewhere (a comment) finds
 // its way back by it.
 function shiftSheet(model, sid, axis, at, count, R, { to = null, back = false, id = null } = {}) {
   const S = model.sheets[sid];
   if (to != null) canMove(S, axis, at, count, to, back);
-  R.sheet(sid);
+  R.slides(sid);
   if (to == null && count < 0 && typeof id !== "string") id = rid("d");
   const mine = to == null && typeof id === "string" ? { id: id.slice(0, 40) } : {};
   R.shifted({ sheet: sid, axis, at, count, ...(to != null ? { to } : {}), ...mine });
   const name = model.book.sheets.find((s) => s.id === sid).name;
   const held = count < 0 ? rangeTexts(model, sid, axis, at, at - count) : [];
-  const last = (axis === "rows" ? MAX_ROWS : MAX_COLS) - 1;
-  if (count > 0 && to == null) for (const [a, cell] of Object.entries(S.cells)) { const i = parseAddr(a)[axis === "rows" ? "r" : "c"]; if (i >= at && i + count > last && hasContent(cell)) fail(`that would push ${a} off the sheet`); }
-  const cells = {};
-  for (const [a, cell] of Object.entries(S.cells)) {
-    const p = parseAddr(a);
-    const r = axis === "rows" ? shiftIndex(p.r, at, count, to) : p.r;
-    const c = axis === "cols" ? shiftIndex(p.c, at, count, to) : p.c;
-    if (r == null || c == null || r >= MAX_ROWS || c >= MAX_COLS) continue;
-    const nc = cell.f ? { ...cell, f: shiftFormula(cell.f, { sheet: name, axis, at, count, to, here: name }) } : cell;
-    cells[addr(r, c)] = nc;
-  }
-  S.cells = cells;
+  moveCells(S, sid, axis, (i) => shiftIndex(i, at, count, to), (f) => shiftFormula(f, { sheet: name, axis, at, count, to, here: name }), count > 0 && to == null, R);
   // sizes and hidden rows or columns
   const key = axis === "rows" ? "rows" : "cols";
   const sizes = {};
@@ -982,8 +1093,9 @@ function shiftSheet(model, sid, axis, at, count, R, { to = null, back = false, i
   // formulas on other sheets that name this one
   for (const s of model.book.sheets) {
     if (s.id === sid || !model.sheets[s.id]) continue;
-    for (const [a, cell] of Object.entries(model.sheets[s.id].cells)) {
-      if (!cell.f || !cell.f.toLowerCase().includes(name.toLowerCase().replace(/'/g, "''"))) continue;
+    for (const a of [...knownOf(model.sheets[s.id].cells).formulas]) {
+      const cell = model.sheets[s.id].cells[a];
+      if (!cell?.f || !cell.f.toLowerCase().includes(name.toLowerCase().replace(/'/g, "''"))) continue;
       const f = shiftFormula(cell.f, { sheet: name, axis, at, count, to, here: s.name });
       if (f !== cell.f) setCell(model, s.id, a, { ...cell, f }, R);
     }
@@ -1065,29 +1177,23 @@ function runAt(model, ops, i, n, R) {
   shiftRun(model, sid, "rows", steps, R);
 }
 function shiftRun(model, sid, axis, steps, R) {
-  const S = model.sheets[sid], name = model.book.sheets.find((s) => s.id === sid).name, k = axis === "rows" ? "r" : "c";
-  const put = steps[0].count > 0, last = (axis === "rows" ? MAX_ROWS : MAX_COLS) - 1, marks = [];
+  const S = model.sheets[sid], name = model.book.sheets.find((s) => s.id === sid).name;
+  const put = steps[0].count > 0, marks = [];
   for (const st of steps) for (let x = 0; x < Math.abs(st.count); x++) marks.push(st.at + x);
   marks.sort((a, b) => a - b);
   const index = runIndex(marks, put);
-  R.sheet(sid);
+  R.slides(sid);
   for (const st of steps) { if (!put && typeof st.id !== "string") st.id = rid("d"); R.shifted({ sheet: sid, axis, at: st.at, count: st.count, ...(typeof st.id === "string" ? { id: st.id.slice(0, 40) } : {}) }); }
-  const cells = {};
-  for (const [a, cell] of Object.entries(S.cells)) {
-    const p = parseAddr(a), i = index(p[k]);
-    if (put && i > last && hasContent(cell)) fail(`that would push ${a} off the sheet`);
-    if (i == null || i > last) continue;
-    cells[k === "r" ? addr(i, p.c) : addr(p.r, i)] = cell.f ? { ...cell, f: shiftFormulaRun(cell.f, { sheet: name, axis, here: name, marks, put, index }) } : cell;
-  }
-  S.cells = cells;
+  moveCells(S, sid, axis, index, (f) => shiftFormulaRun(f, { sheet: name, axis, here: name, marks, put, index }), put, R);
   const key = axis === "rows" ? "rows" : "cols", sizes = {};
   for (const [x, v] of Object.entries(S[key] || {})) { const i = index(axis === "rows" ? Number(x) - 1 : colIndex(x)); if (i != null && i >= 0) sizes[axis === "rows" ? String(i + 1) : colName(i)] = v; }
   S[key] = sizes;
   for (const st of steps) shiftRest(model, sid, axis, st.at, st.count, null, R);
   for (const s of model.book.sheets) {
     if (s.id === sid || !model.sheets[s.id]) continue;
-    for (const [a, cell] of Object.entries(model.sheets[s.id].cells)) {
-      if (!cell.f || !cell.f.toLowerCase().includes(name.toLowerCase().replace(/'/g, "''"))) continue;
+    for (const a of [...knownOf(model.sheets[s.id].cells).formulas]) {
+      const cell = model.sheets[s.id].cells[a];
+      if (!cell?.f || !cell.f.toLowerCase().includes(name.toLowerCase().replace(/'/g, "''"))) continue;
       const f = shiftFormulaRun(cell.f, { sheet: name, axis, here: s.name, marks, put, index });
       if (f !== cell.f) setCell(model, s.id, a, { ...cell, f }, R);
     }
@@ -1110,7 +1216,7 @@ function rangeTexts(model, sid, axis, from, to) {
   const put = (sheet, kind, k, was, parts) => { if (parts.some((p) => (p.sheet ?? sheetOf(model, sheet).name).toLowerCase() === name && cut(p.g))) out.push({ sheet, kind, k, was }); };
   for (const { id } of model.book.sheets) {
     const S = model.sheets[id];
-    for (const [a, c] of Object.entries(S?.cells || {})) if (c.f?.includes(":") && (id === sid || c.f.toLowerCase().includes(name.replace(/'/g, "''")))) put(id, "cells", a, c.f, refsIn(c.f).map((x) => ({ sheet: x.sheet, g: x.range })));
+    for (const a of S ? knownOf(S.cells).formulas : []) { const c = S.cells[a]; if (c?.f?.includes(":") && (id === sid || c.f.toLowerCase().includes(name.replace(/'/g, "''")))) put(id, "cells", a, c.f, refsIn(c.f).map((x) => ({ sheet: x.sheet, g: x.range }))); }
     for (const ch of S?.charts || []) put(id, "charts", ch.id, ch.range, chartParts(ch.range) || []);
   }
   const S = model.sheets[sid];
@@ -1283,7 +1389,7 @@ export function followAnchor(anchor, moves) {
   return out;
 }
 
-const lastColumn = (S) => { let c = 0; for (const a of Object.keys(S.cells)) { const p = parseAddr(a); if (p && p.c > c) c = p.c; } return c; };
+const lastColumn = (S) => { let c = 0; for (const a in S.cells) { let n = 0; for (let i = 0; i < a.length; i++) { const x = a.charCodeAt(i); if (x < 65 || x > 90) break; n = n * 26 + x - 64; } if (n - 1 > c) c = n - 1; } return c; };
 function fitsSort(at, c1, c2, rows) { if (c2 >= MAX_COLS || at + rows > MAX_ROWS) fail("that range is too big to sort"); }
 // Every row once: [2, 0, 1].
 export const isOrder = (o) => Array.isArray(o) && o.length > 0 && !o.slice().sort((a, b) => a - b).some((x, i) => x !== i);
@@ -1294,11 +1400,17 @@ function orderRows(model, sid, at, c1, c2, order, R, back = false, follow = fals
   if (order.every((from, i) => from === i)) return;
   const S = model.sheets[sid], end = Math.min(c2, lastColumn(S));      // no cells after it
   const old = order.map((_, i) => { const row = []; for (let c = c1; c <= end; c++) row.push(S.cells[addr(at + i, c)] || null); return row; });
-  order.forEach((from, i) => old[from].forEach((was, k) => {
-    const a = addr(at + i, c1 + k), f = was?.f && moveFormula(was.f, i - from, 0), off = back && f && f.split("#REF!").length > was.f.split("#REF!").length;
-    const cell = f && !off ? { ...was, f } : was;
-    if (JSON.stringify(cell) !== JSON.stringify(S.cells[a] || null)) setCell(model, sid, a, clone(cell), R);
-  }));
+  let formulas = false;
+  order.forEach((from, i) => {
+    if (from === i) return;
+    old[from].forEach((was, k) => {
+      const a = addr(at + i, c1 + k), f = was?.f && moveFormula(was.f, i - from, 0), off = back && f && f.split("#REF!").length > was.f.split("#REF!").length;
+      if (f) formulas = true;
+      const cell = f && !off ? { ...was, f } : was, here = old[i][k];
+      if (cell !== here && JSON.stringify(cell) !== JSON.stringify(here)) setCell(model, sid, a, cloneCell(cell), R);
+    });
+  });
+  if (formulas) R.exact = false; else R.exact ??= true;      // rows of typed cells only: the undo puts back all there was
   R.undoWith({ op: "undo.sort", sheet: sid, at, c1, c2, order, ...(follow ? { follow: true } : {}) });
   R.sorted({ sheet: sid, at, count: order.length, c1, c2, order, ...(follow ? { follow: true } : {}) });
 }
@@ -1308,7 +1420,8 @@ function orderRows(model, sid, at, c1, c2, order, R, back = false, follow = fals
 function followSorted(model, sid, at, c1, c2, order, R) {
   const low = String(model.book.sheets.find((x) => x.id === sid)?.name).toLowerCase(), n = order.length, to = [];
   order.forEach((from, i) => { to[from] = i; });
-  for (const s of model.book.sheets) for (const [a, cell] of Object.entries(model.sheets[s.id]?.cells || {})) {
+  for (const s of model.book.sheets) for (const a in model.sheets[s.id]?.cells) {
+    const cell = model.sheets[s.id].cells[a];
     if (!cell?.f) continue;
     if (s.id !== sid && !cell.f.toLowerCase().includes(low)) continue;
     const p = parseAddr(a);
@@ -1320,7 +1433,7 @@ function followSorted(model, sid, at, c1, c2, order, R) {
       const nr = at + to[r - at];
       return nr === r ? undefined : refTokenText({ ...t, parts: ps.map((q) => ({ ...q, r: nr })) });
     });
-    if (f !== cell.f) setCell(model, s.id, a, { ...cell, f }, R);
+    if (f !== cell.f) { setCell(model, s.id, a, { ...cell, f }, R); R.exact = false; }
   }
 }
 
@@ -1614,38 +1727,44 @@ export function carryRuns(move, op) {
 
 // ---------- series for the fill handle
 
-const WEEKDAYS = [["sun", "mon", "tue", "wed", "thu", "fri", "sat"], ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]];
-const MONTHS = [["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"]];
 function caseLike(sample, word) {
   if (sample === sample.toUpperCase()) return word.toUpperCase();
   if (sample[0] === sample[0].toUpperCase()) return word[0].toUpperCase() + word.slice(1);
   return word;
 }
-function cycleOf(s) {
-  const t = s.trim().toLowerCase();
-  for (const lists of [WEEKDAYS, MONTHS]) for (const list of lists) { const i = list.indexOf(t); if (i >= 0) return { list, i }; }
-  return null;
+// the days or months, in the workbook's language or in English, that all of these are
+function cycleOf(src, locale) {
+  const words = src.map((c) => (c && !c.f && typeof c.v === "string" ? c.v.trim().toLowerCase() : null));
+  const list = words.length && !words.includes(null) ? dayAndMonthNames(locale).find((l) => words.every((w) => l.includes(w))) : null;
+  return list && { list, at: words.map((w) => list.indexOf(w)) };
 }
 
+// Days that are the same one of their months, or the last one, as far apart in months each time -> the day k steps on:
+// after 1 January and 1 February comes 1 March, not the 4th, which is 31 days on.
+function byMonths(days) {
+  if (days.length < 2 || !days.every(Number.isInteger)) return null;
+  const at = days.map(fromSerial), nth = at.map((t) => t.y * 12 + t.m), step = nth[1] - nth[0];
+  if (!step || nth.some((m, i) => i && m - nth[i - 1] !== step)) return null;
+  const last = days[days.length - 1], same = at.every((t) => t.d === at[0].d), ends = days.every((v) => fromSerial(v + 1).d === 1);
+  return same ? (k) => addMonths(last, step * k) : ends ? (k) => addMonths(last + 1, step * k) - 1 : null;
+}
 // The values that continue src (raw cells in fill order) for n more cells. Each output: a cell, with its offset from
 // the source cell it came from (for moving formulas).
-export function seriesFrom(src, n) {
+export function seriesFrom(src, n, locale = "en-US") {
   const k = src.length;
   const vals = src.map((c) => c?.v);
   const out = [];
   const allNum = k >= 1 && src.every((c) => c && !c.f && typeof c.v === "number");
   const dates = allNum && src.every((c) => c.fmt && isDateFormat(c.fmt));
   if (allNum && (k >= 2 || dates)) {
-    let step;
-    if (k === 1) step = 1;
-    else step = (vals[k - 1] - vals[0]) / (k - 1);
-    for (let i = 0; i < n; i++) out.push({ cell: { ...src[(k + i) % k], v: Number((vals[k - 1] + step * (i + 1)).toPrecision(15)) }, from: (k + i) % k });
+    const step = k === 1 ? 1 : (vals[k - 1] - vals[0]) / (k - 1), on = (dates && byMonths(vals)) || ((i) => Number((vals[k - 1] + step * i).toPrecision(15)));
+    for (let i = 0; i < n; i++) out.push({ cell: { ...src[(k + i) % k], v: on(i + 1) }, from: (k + i) % k });
     return out;
   }
-  if (k >= 1 && src.every((c) => c && !c.f && typeof c.v === "string" && cycleOf(c.v))) {
-    const cy = cycleOf(src[k - 1].v);
-    const step = k >= 2 ? ((cycleOf(src[k - 1].v).i - cycleOf(src[k - 2].v).i) + cy.list.length) % cy.list.length || 1 : 1;
-    for (let i = 0; i < n; i++) out.push({ cell: { ...src[(k + i) % k], v: caseLike(src[k - 1].v, cy.list[(cy.i + step * (i + 1)) % cy.list.length]) }, from: (k + i) % k });
+  const names = cycleOf(src, locale);
+  if (names) {
+    const { list, at } = names, step = k >= 2 ? (at[k - 1] - at[k - 2] + list.length) % list.length || 1 : 1;
+    for (let i = 0; i < n; i++) out.push({ cell: { ...src[(k + i) % k], v: caseLike(src[k - 1].v, list[(at[k - 1] + step * (i + 1)) % list.length]) }, from: (k + i) % k });
     return out;
   }
   if (k >= 1 && src.every((c) => c && !c.f && typeof c.v === "string" && /^(.*?)(\d+)$/.test(c.v))) {
@@ -1671,11 +1790,13 @@ const OPS = {
     // 3% is 7, not 700%; a cell the file leaves empty stays so)
     const S = model.sheets[s.id], rows = rowList(op.rows, "rows"), file = op.file === true;
     if (rows && rows.length !== op.values.length) fail("rows names one row for each row of values");
-    const under = !file && op.values.length <= 5000 ? underData(S, op.values.flatMap((row, i) => row.map((v, j) => (v == null || v === "" ? null : [rows ? rows[i] : p.r + i, p.c + j])).filter(Boolean))) : null;
-    const before = op.values.length <= 5000 && !op.raw && !file ? rowsBefore(S, op.values.flatMap((row, i) => (row.some((v) => v != null && v !== "") ? [rows ? rows[i] : p.r + i] : []))) : new Map();
     // (cells of this write whose words say their own format: 12%. One under them that says none is as it stands: a pasted
     // 7 under 12%, 5% and 3% is 7, not 700%)
     const said = new Set();
+    // (a cell given only a look, or nothing at all, is not written under the data)
+    const puts = (v) => v != null && v !== "" && (typeof v !== "object" || v.v != null || v.f != null);
+    const under = !file && op.values.length <= 5000 ? underData(S, op.values.flatMap((row, i) => row.map((v, j) => (puts(v) ? [rows ? rows[i] : p.r + i, p.c + j] : null)).filter(Boolean))) : null;
+    const before = op.values.length <= 5000 && !op.raw && !file ? rowsBefore(S, op.values.flatMap((row, i) => (row.some(puts) ? [rows ? rows[i] : p.r + i] : []))) : new Map();
     op.values.forEach((row, i) => row.forEach((val, j) => {
       const r = rows ? rows[i] : p.r + i, c = p.c + j;
       if (r >= MAX_ROWS || c >= MAX_COLS) fail("the values run off the sheet");
@@ -1684,12 +1805,13 @@ const OPS = {
       let nc = cellFromValue(S.cells[a], val, { raw: !!op.raw, locale: model.book.locale });
       const words = typeof val === "string";
       if (words && !S.cells[a] && nc?.fmt) said.add(`${i} ${j}`);
+      if (nc?.f?.includes("[") && nc.f !== S.cells[a]?.f) nc = { ...nc, f: tableNames(model, s, r, c, nc.f) };
       if (!op.raw && !S.cells[a] && nc && (nc.v != null || nc.f)) nc = withLook(nc, colLook(S, c));
       if (!op.raw && !file && !(words && said.has(`${i - 1} ${j}`)) && !S.cells[a] && typeof nc?.v === "number" && !nc.fmt && !nc.f) { const fmt = formatAbove(S, r, c); if (fmt) nc = { ...nc, fmt }; }
       if (nc !== S.cells[a]) setCell(model, s.id, a, nc, R);
     }));
     const filled = fillWritten(model, s.id, before, R);
-    const more = growOrSay(model, s.id, op, under, new Set(op.values.flatMap((row, i) => (row.some((v) => v != null && v !== "") ? [rows ? rows[i] : p.r + i] : []))), R);
+    const more = growOrSay(model, s.id, op, under, new Set(op.values.flatMap((row, i) => (row.some(puts) ? [rows ? rows[i] : p.r + i] : []))), R);
     if (filled.length) more.filled = [...filled, ...(more.filled || [])];
     return { sheet: s.id, range: rangeText({ r1: p.r, c1: p.c, r2: p.r + op.values.length - 1, c2: p.c + Math.max(1, widthOf(op.values)) - 1 }), ...more };
   },
@@ -1716,8 +1838,9 @@ const OPS = {
       if (!old) return;
       let nc;
       if (what === "all") nc = null;
-      else if (what === "contents") { nc = { ...old }; delete nc.v; delete nc.f; if (nc.type === "checkbox") nc.v = false; }
-      else { nc = {}; if (old.v != null) nc.v = old.v; if (old.f) nc.f = old.f; }
+      // a link goes with the words it is on, a note stays with the cell
+      else if (what === "contents") { nc = { ...old }; delete nc.v; delete nc.f; delete nc.link; if (nc.type === "checkbox") nc.v = false; }
+      else { nc = {}; for (const k of ["v", "f", "note", "link"]) if (old[k] != null) nc[k] = old[k]; }
       setCell(model, s.id, a, nc, R);
     });
   },
@@ -1730,12 +1853,22 @@ const OPS = {
     if (op.style != null && (typeof op.style !== "object" || Array.isArray(op.style))) fail("style is an object: {b: true, fill: \"#fde68a\", ...}");
     // in style or beside it, in either spelling
     const style = {};
-    for (const [k, v] of Object.entries(op.style || {})) { const key = STYLE_WORDS[k] || k; if (!STYLE_KEYS.includes(key)) fail(`style has no ${k}; its keys are ${STYLE_KEYS.join(", ")}, or ${Object.keys(STYLE_WORDS).join(", ")}`); style[key] = v; }
+    for (const [k, v] of Object.entries(op.style || {})) { const key = STYLE_WORDS[k] || k; if (!STYLE_KEYS.includes(key)) fail(`cells.format has no style ${k}: bold, italic, underline, strike, color, fill, size, align, valign or wrap`); style[key] = v; }
     for (const k of [...Object.keys(STYLE_WORDS), ...STYLE_KEYS]) if (op[k] !== undefined) style[STYLE_WORDS[k] || k] ??= op[k];
     if (op.fmt !== undefined && op.fmt !== null && typeof op.fmt !== "string") fail("fmt is a number format like 0.00 or yyyy-mm-dd, or null");
+    fmtWord(op.fmt);
+    // meant, though said otherwise; a word that would do nothing is refused
+    if (style.wrap === true) style.wrap = "wrap";
+    if (style.al === "middle") style.al = "center";
+    if (style.va === "center") style.va = "middle";
+    for (const [k, word, all] of [["al", "align", ["left", "center", "right"]], ["va", "valign", ["top", "middle", "bottom"]], ["wrap", "wrap", ["wrap", "overflow", "clip"]]])
+      if (style[k] && !all.includes(style[k])) fail(`${word} is ${all[0]}, ${all[1]} or ${all[2]}, not ${JSON.stringify(style[k])}`);
+    if (op.note != null && typeof op.note !== "string") fail("note is text, or null");
+    const note = op.note ? op.note.trim().slice(0, MAX_NOTE) : null, link = op.link ? fitLink(op.link, fail) : null;
     const each = (r, c, a) => {
       const old = S.cells[a];
       const nc = { ...(old || {}) };
+      if (op.link !== undefined) { if (link) nc.link = link; else delete nc.link; }
       if (op.fmt !== undefined) { if (op.fmt === null || op.fmt === "General") delete nc.fmt; else nc.fmt = op.fmt; }
       if (Object.keys(style).length) {
         const st = { ...(nc.s || {}) };
@@ -1764,6 +1897,10 @@ const OPS = {
     // there later takes, however far down (colLook)
     if (op.type !== undefined || (g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1) <= 200000) forRange(g, each);
     else forUsed(S, g, each);
+    // a note stands on one cell, the range's first; taken off, it goes from each
+    const annotate = (a, text) => { const nc = { ...(S.cells[a] || {}) }; if (text) nc.note = text; else delete nc.note; setCell(model, s.id, a, nc, R); };
+    if (note) annotate(addr(g.r1, g.c1), note);
+    else if (op.note !== undefined) forUsed(S, g, (r, c, a) => { if (S.cells[a]?.note) annotate(a, null); });
     if (g.r1 === 0 && g.r2 >= MAX_ROWS - 1 && (op.fmt !== undefined || Object.keys(style).length)) {
       R.meta(s.id);
       S.cols ||= {};
@@ -1835,7 +1972,7 @@ const OPS = {
       else if (dir === "down") for (let r = f.r2 + 1; r <= t.r2; r++) { if (!skip.has(r)) rows.push(r); }
       else if (dir === "up") for (let r = f.r1 - 1; r >= t.r1; r--) { if (!skip.has(r)) rows.push(r); }
       const n = vertical ? rows.length : (t.c2 - t.c1) - (f.c2 - f.c1);
-      const seq = src.some((x) => x && (x.v != null || x.f)) ? seriesFrom(src, n) : Array.from({ length: n }, (_, i) => ({ cell: src[i % src.length] ? { ...src[i % src.length] } : null, from: i % src.length }));
+      const seq = src.some((x) => x && (x.v != null || x.f)) ? seriesFrom(src, n, model.book?.locale) : Array.from({ length: n }, (_, i) => ({ cell: src[i % src.length] ? { ...src[i % src.length] } : null, from: i % src.length }));
       seq.forEach((o, i) => {
         const step = i + 1;
         const [r0, c0] = srcPos[srcPos.length - 1];
@@ -1978,7 +2115,7 @@ const OPS = {
     for (const text of op.ranges) {
       const g = { ...rangeOf(text) };
       for (const spill of spillsOf(opts.engine, s.id, S, g)) { g.r2 = Math.max(g.r2, spill.r2); g.c2 = Math.max(g.c2, spill.c2); }
-      const wide = fitColumns({ S, g, engine: opts.engine, sid: s.id });
+      const wide = fitColumns({ S, g, engine: opts.engine, sid: s.id, box: op.edge === true ? g : null });
       if (!wide.size) continue;
       R.meta(s.id);
       S.cols ||= {};
@@ -2004,7 +2141,7 @@ const OPS = {
     const at = op.at == null ? model.book.sheets.length : Math.max(0, Math.min(model.book.sheets.length, Number(op.at) || 0));
     R.sheet(id);
     model.sheets[id] = op.data ? normalizeSheet(op.data) : emptySheet();
-    model.book.sheets.splice(at, 0, { id, name });
+    model.book.sheets.splice(at, 0, { id, name, ...(printOf(op.print) ? { print: printOf(op.print) } : {}), ...(tabColour(op.color) ? { color: tabColour(op.color) } : {}) });
     R.undoWith({ op: "undo.added", sheet: id });
     return { id, name };
   },
@@ -2019,9 +2156,9 @@ const OPS = {
     R.renamed({ sheet: s.id, from, to: name });
     s.name = name;
     for (const x of model.book.sheets) for (const [a, cell] of Object.entries(model.sheets[x.id]?.cells || {})) {
-      if (!cell.f) continue;
-      const f = renameSheetIn(cell.f, from, name);
-      if (f !== cell.f) setCell(model, x.id, a, { ...cell, f }, R);
+      if (!cell.f && !cell.link?.startsWith("#")) continue;
+      const f = cell.f && renameSheetIn(cell.f, from, name), link = cell.link?.startsWith("#") ? `#${renameSheetIn(`=${cell.link.slice(1)}`, from, name).slice(1)}` : cell.link;
+      if (f !== cell.f || link !== cell.link) setCell(model, x.id, a, { ...cell, ...(f ? { f } : {}), ...(link ? { link } : {}) }, R);
     }
     eachChart(model, R, (ch) => renameInChart(ch, from, name));
     for (const [n, ref] of Object.entries(model.book.names)) model.book.names[n] = renameInName(ref, from, name);
@@ -2052,7 +2189,7 @@ const OPS = {
     const own = (x) => `${x}-${id}`.slice(0, 40);
     for (const v of data.views || []) v.tables = Object.fromEntries(Object.entries(v.tables).map(([t, x]) => [own(t), x]));
     for (const t of [...(data.tables || []), ...(data.sources || [])]) t.id = own(t.id);
-    const made = OPS["sheet.add"](model, { name: op.name || `${s.name} copy`, at, data, id }, R);
+    const made = OPS["sheet.add"](model, { name: op.name || `${s.name} copy`, at, data, id, print: s.print, color: s.color }, R);
     R.moved({ sheet: id, of: s.id });
     return made;
   },
@@ -2072,6 +2209,12 @@ const OPS = {
     if (op.fit !== undefined) { if (op.fit == null) delete pr.fit; else pr.fit = op.fit; }
     if (Object.keys(pr).length) s.print = pr; else delete s.print;
     return { sheet: s.id, print: s.print || null };
+  },
+  "sheet.color"(model, op, R) {
+    const s = sheetOf(model, op.sheet), color = tabColour(op.color);
+    if (op.color != null && !color) fail('color is like "#e5484d", or null for none');
+    R.book();
+    if (color) s.color = color; else delete s.color;
   },
   "sheet.protect"(model, op, R) {
     const s = sheetOf(model, op.sheet);
@@ -2290,7 +2433,7 @@ const OPS = {
     const s = sheetOf(model, op.sheet);
     const S = model.sheets[s.id];
     const type = op.type || "bar";
-    if (!CHART_TYPES.includes(type)) fail(`type is one of ${CHART_TYPES.join(", ")}`);
+    if (!CHART_TYPES.includes(type)) fail(`type is column, bar across, stacked, line, area, pie, donut, combo, waterfall, histogram, radar or scatter, not ${JSON.stringify(op.type)}`);
     const parts = chartRangeOf(model, s, op.range);
     // what it plots on its own sheet, else the cells there are: the chart goes beside them
     const here = parts.filter((p) => p.sheet == null).map((p) => p.g);
@@ -2337,9 +2480,9 @@ const OPS = {
     const s = sheetOf(model, op.sheet);
     const S = model.sheets[s.id];
     const ch = S.charts.find((c) => c.id === op.chart);
-    if (!ch) fail(`no chart ${JSON.stringify(op.chart)}`);
+    if (!ch) fail(notHere(model, s, "chart", "charts", op.chart, chartsOf(S)));
     R.meta(s.id);
-    if (op.type != null) { if (!CHART_TYPES.includes(op.type)) fail(`type is one of ${CHART_TYPES.join(", ")}`); ch.type = op.type; }
+    if (op.type != null) { if (!CHART_TYPES.includes(op.type)) fail(`type is column, bar across, stacked, line, area, pie, donut, combo, waterfall, histogram, radar or scatter, not ${JSON.stringify(op.type)}`); ch.type = op.type; }
     const parts = op.range != null ? chartRangeOf(model, s, op.range) : null;
     if (parts) { ch.range = partsText(parts); delete ch.head; delete ch.labels; delete ch.byRows; }
     chartFlags(ch, op, parts);
@@ -2354,15 +2497,15 @@ const OPS = {
   "chart.remove"(model, op, R) {
     const s = sheetOf(model, op.sheet);
     const S = model.sheets[s.id];
-    if (!S.charts.some((c) => c.id === op.chart)) fail(`no chart ${JSON.stringify(op.chart)}`);
+    if (!S.charts.some((c) => c.id === op.chart)) fail(notHere(model, s, "chart", "charts", op.chart, chartsOf(S)));
     R.meta(s.id);
     S.charts = S.charts.filter((c) => c.id !== op.chart);
   },
 
   "name.set"(model, op, R) {
     const n = String(op.name || "");
-    if (!isName(n) || parseAddr(n) || /^(TRUE|FALSE)$/i.test(n)) fail("a name starts with a letter, has letters, digits, _ and ., and is not a cell like B4");
-    const ref = String(op.ref || "").trim();
+    if (!isName(n) || parseAddr(n) || /^(TRUE|FALSE)$/i.test(n)) fail(parseAddr(n) ? `${n} can't be a name, it is a cell: ${n}_total would do` : `${JSON.stringify(n)} can't be a name: letters, digits, _ and . only, and a letter first`);
+    const ref = ownForm(String(op.ref || "").trim(), loc(model.book.locale).dec);
     const low = n.toLowerCase();
     const put = (text) => { R.book(); for (const k in model.book.names) if (k.length === n.length && k.toLowerCase() === low) delete model.book.names[k]; model.book.names[n] = text; };
     if (ref.startsWith("=")) {
@@ -2388,21 +2531,30 @@ const OPS = {
   "cf.add"(model, op, R) {
     const s = sheetOf(model, op.sheet);
     const g = rangeOf(op.range);
-    const rule = op.rule;
-    if (!rule || typeof rule !== "object" || !["scale", "gt", "lt", "between", "contains", "eq", "formula"].includes(rule.kind)) fail("rule is {kind: scale | gt | lt | between | contains | eq | formula, value?, value2?, fill?, color?}; value may be a formula written for the range's first cell, as =B3");
-    if (rule.kind !== "scale" && rule.value == null) fail("the rule needs value");
+    let rule = op.rule;
+    // said short: {kind: "bars", color} and {kind: "icons", icons: "3Arrows"} are scales that show so
+    if (rule && typeof rule === "object" && (rule.kind === "bars" || rule.kind === "icons")) rule = { ...rule, kind: "scale", show: rule.kind };
+    if (!rule || typeof rule !== "object" || !["scale", "gt", "lt", "between", "contains", "eq", "formula"].includes(rule.kind)) fail("rule is {kind: scale | bars | icons | gt | lt | between | contains | eq | formula, value?, value2?, fill?, color?, bold?}; value may be a formula written for the range's first cell, as =B3");
+    if (rule.kind !== "scale" && rule.value == null) fail(`a ${rule.kind} rule needs value: {kind: "${rule.kind}", value: 100, fill: "#fde68a"}`);
     if (rule.kind === "formula" && !isFormula(rule.value)) fail(`formula colours where its value, a formula written for ${addr(g.r1, g.c1)}, is true: =$G${g.r1 + 1}="No" for each row whose G says No`);
     if (rule.kind === "between" && rule.value2 == null) fail("between needs value and value2");
     const id = idOr(op.id, "f");
     if (model.sheets[s.id].cf.some((x) => x.id === id)) fail(`there is a rule ${id} already`);
     R.meta(s.id);
     const clean = { kind: rule.kind };
-    for (const k of ["value", "value2", "fill", "color", "min", "max", "mid"]) if (rule[k] != null && rule[k] !== false) clean[k] = rule[k];
+    for (const k of ["value", "value2", "fill", "color", "min", "max", "mid", "name", "colors", "points", "show", "icons", "reverse", "bare", "stop", ...RULE_FLAGS]) if (rule[k] != null && rule[k] !== false) clean[k] = rule[k];
+    for (const [k, w] of [["b", "bold"], ["i", "italic"], ["u", "underline"], ["st", "strike"]]) if (rule[w]) clean[k] = true;
+    if (rule.kind === "scale") {
+      if (clean.show === "icons") { clean.icons ||= "3Arrows"; const n = ICON_STEPS(clean.icons); if (!n) fail(`icons is one of ${ICON_NAMES}`); clean.points ||= Array.from({ length: n }, (_, i) => (i ? `${Math.round((100 * i) / n)}%` : "min")); if (clean.points.length !== n) fail(`${clean.icons} has ${n} steps, so points has ${n}`); }
+      if (clean.colors && clean.colors.length === 3) clean.points ||= [clean.min ?? "min", clean.mid ?? "p50", clean.max ?? "max"];
+      if (clean.colors && clean.points && clean.points.length !== clean.colors.length) fail("a scale has a point for each colour");
+    }
     fitRule(clean, fail);
     // a formula, written for the range's first cell: each cell compares with what it gives for that cell ("=B3")
     if (rule.kind !== "contains" && rule.kind !== "scale") for (const k of BOUNDS) if (isFormula(rule[k])) {
-      try { parse(rule[k]); } catch (e) { fail(`the rule's ${k} ${rule[k]} can't be read: ${e.message}`); }
-      clean[k] = rule[k]; clean.at = addr(g.r1, g.c1);
+      clean[k] = ownForm(rule[k], loc(model.book.locale).dec);
+      try { parse(clean[k]); } catch (e) { fail(`the rule's ${k} ${rule[k]} can't be read: ${e.message}`); }
+      clean.at = addr(g.r1, g.c1);
     }
     // a number as typed: "10%", "$500", a date
     if (["gt", "lt", "between"].includes(rule.kind)) for (const k of rule.kind === "between" ? ["value", "value2"] : ["value"]) {
@@ -2414,19 +2566,22 @@ const OPS = {
     let look = "white to blue, lowest to highest";
     if (rule.kind !== "scale") {
       if (rule.fill === null || rule.fill === false) clean.fill = "none";
-      const { fill, color } = ruleLook(clean);
-      if (!fill && !color) fail("the rule changes nothing: give a fill or a color");
+      const { fill, color, ...flags } = ruleLook(clean), said = Object.keys(flags).map((k) => ({ b: "bold", i: "italic", u: "underlined", st: "struck through" })[k]);
+      if (!fill && !color && !said.length) fail("the rule changes nothing: give a fill or a color");
       if (fill && !clean.fill) clean.fill = fill;
       else if (!fill) delete clean.fill;
-      look = [fill && `fill ${fill}${rule.fill ? "" : " (none was given)"}`, color && `text ${color}`].filter(Boolean).join(", ");
-    } else if (rule.fill || rule.color) look += " (a scale has no colours of its own)";
+      look = [fill && `fill ${fill}${rule.fill ? "" : " (none was given)"}`, color && `text ${color}`, ...said].filter(Boolean).join(", ");
+    } else if (clean.show === "bars") look = `bars as long as the number${clean.color ? `, ${clean.color}` : ""}`;
+    else if (clean.show === "icons") look = `icons ${clean.icons}, a third of the way up each, unless points says where`;
+    else if (clean.colors) look = `${clean.colors.join(" to ")}, lowest to highest`;
+    else if (rule.fill || rule.color) look += " (its colours go in colors: two or three, lowest to highest)";
     model.sheets[s.id].cf.push({ id, range: rangeText(g), rule: clean });
     return { id, sheet: s.id, range: rangeText(g), look };
   },
   "cf.remove"(model, op, R) {
     const s = sheetOf(model, op.sheet);
     const S = model.sheets[s.id];
-    if (!S.cf.some((f) => f.id === op.id)) fail(`no conditional format ${JSON.stringify(op.id)}`);
+    if (!S.cf.some((f) => f.id === op.id)) fail(notHere(model, s, "conditional format", "cf", op.id, S.cf.map((f) => `${f.id} (${f.range})`)));
     R.meta(s.id);
     S.cf = S.cf.filter((f) => f.id !== op.id);
   },
@@ -2481,7 +2636,7 @@ const OPS = {
     const a = addr(p.r, p.c);
     const cell = model.sheets[s.id].cells[a];
     const old = readPivot(cell?.f);
-    if (!old) fail(`${a} on ${s.name} holds no pivot table; pivot.add makes one`);
+    if (!old) fail(`${a} on “${s.name}” holds no pivot table; get_sheet lists each with its tab and first cell: give those as sheet and at, or make one with pivot.add`);
     const was = pivotSource(model, old, s);
     const before = pivotFields(old, pivotNames(model, opts, was.s.id, was.g), was.g);
     const src = op.from != null || op.range != null ? pivotFromText(model, op.from ?? op.range, was.s.name) : was;
@@ -2577,7 +2732,7 @@ const OPS = {
     const prev = model.book.sheets.findIndex((x) => x.id === op.after);
     const at = prev >= 0 ? prev + 1 : Math.max(0, Math.min(model.book.sheets.length, Number(op.at) || 0));
     model.sheets[id] = normalizeSheet(clone(op.data));
-    model.book.sheets.splice(at, 0, { id, name: uniqueName(model, cleanName(entry?.name)), ...(entry?.hidden ? { hidden: true } : {}), ...(entry?.protected ? { protected: true } : {}), ...(printOf(entry?.print) ? { print: printOf(entry.print) } : {}) });
+    model.book.sheets.splice(at, 0, { id, name: uniqueName(model, cleanName(entry?.name)), ...(entry?.hidden ? { hidden: true } : {}), ...(entry?.protected ? { protected: true } : {}), ...(printOf(entry?.print) ? { print: printOf(entry.print) } : {}), ...(tabColour(entry?.color) ? { color: tabColour(entry.color) } : {}) });
     R.moved({ sheet: id, back: true });
     R.undoWith({ op: "undo.added", sheet: id });
     return { id, name: model.book.sheets[at].name };
@@ -2700,7 +2855,7 @@ function pivotSpecFromFields(op, names, src, before) {
   const col = colsIn.length ? { c: colFor(colsIn[0], "cols"), ...(desc(colsIn[0].order) ? { order: "desc" } : {}), ...group(colsIn[0]) } : null;
   const values = list(pick("values"), "values").map((x) => {
     const by = String(x.by || x.summarize || "sum").toLowerCase();
-    if (!PIVOT_VALUE_KINDS.includes(by)) fail(`by is one of ${PIVOT_VALUE_KINDS.join(", ")}`);
+    if (!PIVOT_VALUE_KINDS.includes(by)) fail(`by is one of ${PIVOT_VALUE_KINDS.join(", ")}, not ${JSON.stringify(by)}`);
     if (x.sort != null && !["asc", "desc", "none", ""].includes(x.sort)) fail("sort is asc, desc or none");
     return { c: colFor(x, "each value"), by, ...(x.sort === "asc" || x.sort === "desc" ? { sort: x.sort } : {}), ...(x.heading ? { heading: String(x.heading) } : {}) };
   });
@@ -2731,12 +2886,20 @@ function filterFrom(op) {
   }
   return f;
 }
+const chartsOf = (S) => S.charts.map((c) => `${c.id}${c.title ? ` (${c.title})` : ""}`);
+// "no chart "c1" on “Plan”", and where it is when another tab has it: sheet left out means the first one.
+function notHere(model, s, what, key, id, list) {
+  const hit = (y) => id == null || y.id === id || (y.name && String(y.name).toLowerCase() === String(id).toLowerCase());
+  const other = model.book.sheets.find((x) => x !== s && (model.sheets[x.id]?.[key] || []).some(hit));
+  return `no ${what}${id == null ? "" : ` ${JSON.stringify(id)}`} on “${s.name}”; ${other ? `${id == null ? "there is one" : "it is"} on “${other.name}”: add sheet: ${JSON.stringify(other.name)}` : list.length ? `there ${list.length > 1 ? "are" : "is"} ${list.slice(0, 12).join(", ")}` : "there is none"}`;
+}
+
 // ---------- ranges that fill from a web address or a file
 
 function sourceOp(model, op) {
   const s = sheetOf(model, op.sheet), S = model.sheets[s.id], list = S.sources || [];
   const x = list.find((y) => y.id === op.source || y.range === op.source) || (op.source == null && list.length === 1 ? list[0] : null);
-  if (!x) fail(`no source ${JSON.stringify(op.source)}; the ranges that fill from somewhere are ${list.map((y) => `${y.id} (${y.range})`).join(", ") || "none"}`);
+  if (!x) fail(notHere(model, s, "source", "sources", op.source, list.map((y) => `${y.id} (${y.range})`)));
   return { s, S, x };
 }
 function originOf(op, was) {
@@ -2839,8 +3002,8 @@ function fillOp(model, s, op, x, R, was = null) {
   if (op.auto && was) { const changed = changedSince(S, was, values); if (changed.length) fail(changedText(changed)); }
   const g = parseRange(x.range), own = was ? g : { ...g, r2: g.r1 - 1 }, { to, hit } = fillOver(S, values, own);
   if (to.r2 >= MAX_ROWS || to.c2 >= MAX_COLS) fail("that runs off the sheet");
-  if (hit.length && !op.over) fail(`${hit.length === 1 ? `cell ${hit[0]} holds` : `${hit.length} cells (${hit.slice(0, 6).join(", ")}${hit.length > 6 ? "..." : ""}) hold`} something where this would go; add over: true to write over ${hit.length === 1 ? "it" : "them"}`);
-  if (was && !op.over && sourceGrew(was)) fail(`rows or columns were added inside ${was.range} since it was filled, and filling it again would write over them; add over: true to do that`);
+  if (hit.length && !op.over) fail(`${hit.length === 1 ? `cell ${hit[0]} holds` : `${hit.length} cells (${hit.slice(0, 6).join(", ")}${hit.length > 6 ? "..." : ""}) hold`} something where this would go. Give another at, or, when the user agrees, send it again with over: true`);
+  if (was && !op.over && sourceGrew(was)) fail(`rows or columns were added inside ${was.range} since it was filled, and filling it again would write over them. When the user agrees, send it again with over: true`);
   for (const y of S.sources || []) if (y.id !== x.id) { const h = parseRange(y.range); if (h.r1 <= to.r2 && h.r2 >= to.r1 && h.c1 <= to.c2 && h.c2 >= to.c1) fail(`it would run into ${y.range}, which fills from ${y.url || y.name}`); }
   const merge = (S.merges || []).find((m) => { const h = parseRange(m); return h.r1 <= to.r2 && h.r2 >= to.r1 && h.c1 <= to.c2 && h.c2 >= to.c1; });
   if (merge) fail(`the merged cells ${merge} are in the way; unmerge them first`);
@@ -2867,7 +3030,7 @@ const bareCell = (c) => { const { f, ...rest } = c || {}; return rest; };
 function viewOp(model, op) {
   const s = sheetOf(model, op.sheet), S = model.sheets[s.id], list = S.views || [], k = String(op.view ?? "").toLowerCase();
   const v = list.find((x) => x.id === op.view) || list.find((x) => x.name.toLowerCase() === k);
-  if (!v) fail(`no view ${JSON.stringify(op.view)}; the views are ${list.map((x) => `${x.id} (${x.name})`).join(", ") || "none"}`);
+  if (!v) fail(notHere(model, s, "view", "views", op.view, list.map((x) => `${x.id} (${x.name})`)));
   return { s, S, v };
 }
 function viewName(S, name, own) {
@@ -3022,7 +3185,7 @@ function tableOp(model, op, filters = false) {
   let t = S.tables.find((x) => x.id === op.table || (x.name && op.table && x.name.toLowerCase() === String(op.table).toLowerCase()));
   if (!t && op.table == null && op.at) { const p = addrOf(op.at); t = tableAt(S, p.r, p.c); }
   if (!t && op.table == null && S.tables.length === 1) t = S.tables[0];
-  if (!t) fail(`no table ${JSON.stringify(op.table)}; the tables are ${S.tables.map((x) => `${x.id} (${x.range})`).join(", ") || "none"}${filters ? "; a filter works on a table: table.add makes one" : ""}`);
+  if (!t) fail(`${notHere(model, s, "table", "tables", op.table, S.tables.map((x) => `${x.id} (${x.range})`))}${filters && !model.book.sheets.some((x) => model.sheets[x.id]?.tables?.length) ? "; a filter works on a table: table.add makes one" : ""}`);
   return { s, S, t, g: parseRange(t.range) };
 }
 
@@ -3234,7 +3397,7 @@ export function filteredRows(sheet, sid, show, view = sheet.mine) {
 
 // rows in the order of their values in the columns keys ([{c, desc}]), the first first: empty ones last either way, and
 // equal ones as they were. value(r, c).
-function sortedRows(rows, keys, value) {
+export function sortedRows(rows, keys, value) {
   return rows.map((r, i) => ({ r, i, keys: keys.map((k) => value(r, k.c)) })).sort((a, b) => {
     for (let i = 0; i < keys.length; i++) {
       const x = a.keys[i], y = b.keys[i], ex = x == null || x === "", ey = y == null || y === "";

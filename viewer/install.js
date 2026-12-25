@@ -1,7 +1,8 @@
 // A render as an app of its own: a window with its name and the icon of its kind, opening on it (lib/app-manifest.mjs).
 // Install as an app, under Details in the ··· menu, asks the browser where it lets a page ask (Chrome, Edge), and says
-// where the browser's own command is elsewhere. The app is the same page: no notifications, nothing on the computer, nothing
-// running while it is closed. An open page whose server stops answering says so until it is back.
+// where the browser's own command is elsewhere. The app is the same page: nothing on the computer, nothing
+// running while it is closed, and no notices unless they are turned on in it (notices.js). An open page whose server stops
+// answering says so until it is back.
 
 import { esc, toast } from "./ui.js";
 
@@ -101,8 +102,8 @@ async function newerApp(gap = 20000) {
 }
 
 // The hosted site: nothing goes away there, and a page left open comes by every few seconds (viewer/artifact.js); a new
-// version put up since it was opened is offered as a reload all the same, looked for once in ten minutes.
-export const lookForNewer = () => newerApp(10 * 60e3);
+// version put up since it was opened is offered as a reload all the same, looked for once in ten minutes, not as it opens.
+export const lookForNewer = () => { lookedNewer ||= Date.now(); return newerApp(10 * 60e3); };
 
 // ---------- in the app's own window
 

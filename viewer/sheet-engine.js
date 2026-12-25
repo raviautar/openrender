@@ -25,9 +25,10 @@
 // LAMBDA or deep in names that name each other, and a cell made out of nothing that has to be kept. Calls of a LAMBDA
 // go DEPTH deep, then #NUM!. Counting steps, not time, the page and the server give up at the same formula.
 
-import { parse, parseAddr, parseRange, addr, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
-import { FUNCS, Ref, isRef, isErr, E, err, toNum, toStr, scalar, compareValues, pick, longest, argRange, Lambda, OMITTED } from "./sheet-funcs.js";
+import { parse, parseAddr, parseRange, parseOpen, addr, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
+import { FUNCS, PIVOT_VALUE_KINDS, Ref, isRef, isErr, E, err, toNum, toStr, scalar, compareValues, pick, longest, argRange, Lambda, OMITTED, resized, power } from "./sheet-funcs.js";
 import { criterion } from "./sheet-values.js";
+import { forget } from "./sheet-kept.js";
 import { filteredRows, foldedLines, totalsRow } from "./sheet-ops.js";
 import { formatValue, nowIn, toSerial, dateKind, elapsedFormat, finer, readAs, isPercentFormat, loc } from "./sheet-format.js";
 
@@ -37,13 +38,14 @@ const LOOP = 100, MOST = 1e8, FEW_STEPS = 2e5, DEPTH = 200, KEEP_CELLS = 1e7;
 // A formula out of steps, or a server out of time: no function may take it for an error of its own.
 class Stop extends Error {}
 // Functions that ask where a reference is, not what is in it: =ROW(A5) in A5 is no loop.
+const ASKS_ERR = /^(IS[A-Z]+|ERROR\.TYPE|TYPE)$/;      // what is asked about an error
 const PLACE_FNS = new Set(["OFFSET", "ROW", "COLUMN", "ROWS", "COLUMNS", "AREAS", "ISREF", "SHEET", "FORMULATEXT", "ISFORMULA"]);
 // Functions that take an array without going through it.
 const PEEK_FNS = new Set(["INDEX", "ROWS", "COLUMNS", "TYPE", "TAKE", "DROP", "CHOOSEROWS", "CHOOSECOLS"]);
 const DATE_FNS = new Set(["TODAY", "DATE", "EDATE", "EOMONTH"]);      // a date they start from lends its format
 const TIMES_FNS = new Set(["SUMPRODUCT", "PRODUCT"]);
 const ROWS_OF_FNS = new Set(["SORT", "FILTER", "UNIQUE", "INT"]);
-const KEEP_FMT_FNS = new Set(["SUM", "AVERAGE", "MIN", "MAX", "ROUND", "ROUNDUP", "ROUNDDOWN", "ABS", "MEDIAN", "LARGE", "SMALL", "SUMIF", "SUMIFS", "AVERAGEIF", "AVERAGEIFS", "MAXIFS", "MINIFS", "MODE", "MODE.SNGL", "MODE.MULT", "PERCENTILE", "PERCENTILE.INC", "PERCENTILE.EXC", "QUARTILE", "QUARTILE.INC", "QUARTILE.EXC", "STDEV", "STDEV.S", "STDEV.P", "STDEVP", "TRIMMEAN", "INDEX", "VLOOKUP", "HLOOKUP", "XLOOKUP", "IF", "IFERROR", "IFS", "IFNA", "CHOOSE"]);
+const KEEP_FMT_FNS = new Set(["SUM", "AVERAGE", "MIN", "MAX", "ROUND", "ROUNDUP", "ROUNDDOWN", "ABS", "MEDIAN", "LARGE", "SMALL", "SUMIF", "SUMIFS", "AVERAGEIF", "AVERAGEIFS", "MAXIFS", "MINIFS", "MODE", "MODE.SNGL", "MODE.MULT", "PERCENTILE", "PERCENTILE.INC", "PERCENTILE.EXC", "QUARTILE", "QUARTILE.INC", "QUARTILE.EXC", "STDEV", "STDEV.S", "STDEV.P", "STDEVP", "TRIMMEAN", "INDEX", "VLOOKUP", "HLOOKUP", "XLOOKUP", "IF", "IFERROR", "IFS", "IFNA", "CHOOSE", "SWITCH", "LOOKUP", "SUBTOTAL", "AGGREGATE"]);
 const WHOLE_MONEY = /^([$€£¥]#,##0|#,##0 [€£])$/;      // an amount without cents
 // the arguments a result's format comes from, where not all count
 const pickArgs = (...at) => (a) => at.map((i) => a[i]);
@@ -69,7 +71,9 @@ function times(list) {
 // Divided: money by money (or a percent by a percent) is a plain number, money by a number is money.
 const divided = (a, b) => (b && (isMoney(b) || isPercentFormat(b)) && !(isMoney(a) && isPercentFormat(b)) ? null : times([a, b]));
 const summed = (a) => [a[2] && a[2].t !== "blank" ? a[2] : a[0]];
-const FMT_ARGS = { SUMIF: summed, AVERAGEIF: summed, SUMIFS: pickArgs(0), AVERAGEIFS: pickArgs(0), MAXIFS: pickArgs(0), MINIFS: pickArgs(0), PERCENTILE: pickArgs(0), "PERCENTILE.INC": pickArgs(0), "PERCENTILE.EXC": pickArgs(0), QUARTILE: pickArgs(0), "QUARTILE.INC": pickArgs(0), "QUARTILE.EXC": pickArgs(0), TRIMMEAN: pickArgs(0), IF: pickArgs(1, 2), IFERROR: pickArgs(0, 1), IFNA: pickArgs(0, 1), IFS: (a) => a.filter((_, i) => i % 2), CHOOSE: (a) => a.slice(1),
+// SUBTOTAL and AGGREGATE say by a number what they do: 2 and 3 count
+const byNumber = (from) => (a) => (a[0]?.t === "num" && [2, 3].includes(a[0].v % 100) ? [] : a.slice(from));
+const FMT_ARGS = { SWITCH: (a) => a.filter((_, i) => i > 1 && (i % 2 === 0 || i === a.length - 1)), LOOKUP: pickArgs(2), SUBTOTAL: byNumber(1), AGGREGATE: byNumber(2), SUMIF: summed, AVERAGEIF: summed, SUMIFS: pickArgs(0), AVERAGEIFS: pickArgs(0), MAXIFS: pickArgs(0), MINIFS: pickArgs(0), PERCENTILE: pickArgs(0), "PERCENTILE.INC": pickArgs(0), "PERCENTILE.EXC": pickArgs(0), QUARTILE: pickArgs(0), "QUARTILE.INC": pickArgs(0), "QUARTILE.EXC": pickArgs(0), TRIMMEAN: pickArgs(0), IF: pickArgs(1, 2), IFERROR: pickArgs(0, 1), IFNA: pickArgs(0, 1), IFS: (a) => a.filter((_, i) => i % 2), CHOOSE: (a) => a.slice(1),
   XLOOKUP: pickArgs(2, 3), INDEX: pickArgs(0), VLOOKUP: () => [], HLOOKUP: () => [], LARGE: pickArgs(0), SMALL: pickArgs(0), ROUND: pickArgs(0), ROUNDUP: pickArgs(0), ROUNDDOWN: pickArgs(0),
   PMT: pickArgs(2, 3), IPMT: pickArgs(3, 4), PPMT: pickArgs(3, 4), PV: pickArgs(2, 3), FV: pickArgs(2, 3), NPV: (a) => a.slice(1) };
 
@@ -86,6 +90,8 @@ function parsed(f) {
   return ast;
 }
 
+// letters up to this size (in points) fit a row as it comes (sheet-ops.js DEFAULT_H)
+const BIG = 13, NO_BIG = new Map();
 export function createEngine(model, opts = {}) {
   // opts.budget: the ms one recalculation may take; the formulas not worked out by then show #ERROR! (late()), for a server
   // that has others waiting. Finding which formulas a change reaches goes on past it: that is quick, and without it a
@@ -110,13 +116,15 @@ export function createEngine(model, opts = {}) {
   // ---------- reading the model
 
   function newSheet(id, name) {
-    return { id, name, cells: new Map(), maxR: -1, maxC: -1, spills: new Map(), anchors: new Map(), news: new Map(), single: new Map(), blocks: new Map(), tall: new Map(), wide: new Set() };
+    return { id, name, cells: new Map(), maxR: -1, maxC: -1, slack: false, end: "", spills: new Map(), anchors: new Map(), news: new Map(), single: new Map(), blocks: new Map(), tall: new Map(), wide: new Set(), big: new Map() };
   }
   let vols = new Set();              // the formulas worked out on every change
+  let blanks = new Set();            // what counted the empty cells of a whole column, which end with the tab's last row
   let totals = new Set();            // SUBTOTAL and AGGREGATE, which go by what is hidden
   let mix = null;                    // what RAND goes by: the content of the book, as a number
   let folds = new Map();             // sid -> the rows in closed groups, the same while
   let hides = new Map();             // sid -> the rows its filters hide, while SUBTOTAL asks
+  const wentBy = new Map();          // and those it went by when it was last worked out
   let lens = null;                   // sid -> what someone sees of it ({tables, folds}), while apart() asks; else what everyone sees
 
   function loadNames() {
@@ -142,7 +150,7 @@ export function createEngine(model, opts = {}) {
   const bookNow = () => JSON.stringify({ ...(model.book || {}), sheets: null });
   function rebuild() {
     sheets.clear();
-    vols = new Set(); totals = new Set(); mix = null;
+    vols = new Set(); totals = new Set(); blanks = new Set(); mix = null;
     bookSeen = bookNow();
     loadNames();
     for (const s of model.book?.sheets || []) sheets.set(s.id, newSheet(s.id, s.name));
@@ -176,6 +184,7 @@ export function createEngine(model, opts = {}) {
       for (const rec of S.cells.values()) { if (rec.f) unregister(rec); unanchor(S, rec); }
       for (const k of S.spills.keys()) positions.push([sid, Math.floor(k / MAX_COLS), k % MAX_COLS]);
       S.cells.clear(); S.spills.clear(); S.anchors.clear();
+      S.big = null;
       const was = { r: S.maxR, c: S.maxC };
       S.maxR = -1; S.maxC = -1;
       for (const [a, raw] of Object.entries(model.sheets[sid].cells || {})) {
@@ -187,7 +196,7 @@ export function createEngine(model, opts = {}) {
         if (rec.f) { register(rec); dirty.add(rec); }
       }
       // every cell of it may have moved: what reads any of it is worked out again
-      turned(S, 0, Math.max(0, was.c, S.maxC));
+      turned(S, 0, 0, Math.max(0, was.c, S.maxC));
       for (const other of sheets.values()) if (!ids.has(other.id)) for (const rec of other.cells.values()) if (rec.f && [...rec.deps, ...(rec.dyn || [])].some((d) => d.sid === sid)) dirty.add(rec);
     }
     // formulas elsewhere whose text the move rewrote (=Mar!C7 is =Mar!C8 now)
@@ -202,6 +211,7 @@ export function createEngine(model, opts = {}) {
   // A cell's formula read again from what the model holds now (its text, or the tabs it names, may be another now).
   function remake(S, old, raw, dirty, positions) {
     unregister(old); unanchor(S, old); S.cells.delete(old.key); dirty.delete(old);
+    if (old.big) S.big = null;
     if (old.area) for (let r = old.r; r <= old.area.r2; r++) for (let c = old.c; c <= old.area.c2; c++) if (S.spills.get(KEY(r, c)) === old) { S.spills.delete(KEY(r, c)); positions.push([S.id, r, c]); }
     if (!raw) return;
     const rec = makeRec(S, old.r, old.c, raw);
@@ -264,6 +274,23 @@ export function createEngine(model, opts = {}) {
   function anchor(S, rec, g) { rec.spans = [rec.r >> 8, g.r2 >> 8]; for (let b = rec.r >> 8; b <= g.r2 >> 8; b++) { const set = S.anchors.get(b); if (set) set.add(rec); else S.anchors.set(b, new Set([rec])); } }
   function unanchor(S, rec) { if (!rec.spans) return; for (let b = rec.spans[0]; b <= rec.spans[1]; b++) { const set = S.anchors.get(b); if (set?.delete(rec) && !set.size) S.anchors.delete(b); } rec.spans = null; }
   const over = (a, r1, c1, r2, c2) => { const g = a.area || a.want; return !!g && a.r <= r2 && g.r2 >= r1 && a.c <= c2 && g.c2 >= c1; };
+  // Once cells at the end of a tab went, or came, it ends at another row or column: -> the formulas that count its empty
+  // cells down to there. (They went on counting rows filled once and undone, until the sheet was opened again.)
+  function ended() {
+    const out = new Set();
+    for (const S of sheets.values()) {
+      if (S.slack) {
+        S.slack = false; S.maxR = -1; S.maxC = -1;
+        for (const rec of S.cells.values()) grow(S, rec.r, rec.c);
+        for (const k of S.spills.keys()) grow(S, Math.floor(k / MAX_COLS), k % MAX_COLS);
+      }
+      const end = `${S.maxR} ${S.maxC}`;
+      if (S.end === end) continue;
+      S.end = end;
+      for (const rec of blanks) if ((rec.dyn ? [...rec.deps, ...rec.dyn] : rec.deps).some((d) => d.sid === S.id && (tall(d) || broad(d)))) out.add(rec);
+    }
+    return out;
+  }
   function grow(S, r, c) { if (r > S.maxR) S.maxR = r; if (c > S.maxC) S.maxC = c; }
 
   function makeRec(S, r, c, raw) {
@@ -272,6 +299,9 @@ export function createEngine(model, opts = {}) {
       rec.f = raw.f;
       rec.ast = parsed(raw.f);
     } else rec.lit = raw.v === undefined ? null : raw.v;
+    // letters that need a higher row: which cells have them is looked up when it is asked for (bigIn)
+    rec.big = Number(raw.s?.size) > BIG ? Number(raw.s.size) : 0;
+    if (rec.big) S.big = null;
     return rec;
   }
 
@@ -382,7 +412,7 @@ export function createEngine(model, opts = {}) {
   }
 
   function unregister(rec) {
-    vols.delete(rec); totals.delete(rec);
+    vols.delete(rec); totals.delete(rec); blanks.delete(rec);
     const deps = [...rec.deps, ...(rec.dyn || [])];
     rec.deps = []; rec.dyn = null;
     leave(rec, deps);
@@ -429,55 +459,99 @@ export function createEngine(model, opts = {}) {
 
   // A range many formulas read is read once, until a cell in one of its columns changes. Who gets one never writes in it.
   const READS = 2e6;
-  let reads = null, kept = 0;        // while formulas are worked out: "sid r1 c1 c2" -> {at, rows, text}; kept: the cells in them
-  const fresh = (S, c1, c2) => { let n = 0; for (let c = c1; c <= c2; c++) n += S.news.get(c) || 0; return n; };
-  const turned = (S, c1, c2 = c1) => { for (let c = c1; c <= c2; c++) S.news.set(c, (S.news.get(c) || 0) + 1); };
-  function keeping(fn) { const was = reads; reads ||= new Map(); try { return fn(); } finally { reads = was; if (!was) kept = 0; } }
+  let reads = null, kept = 0;        // while formulas are worked out: "sid r1 c1 c2" -> {at, rows, text, out: the rows were handed out}; kept: the cells in them
+  const answers = new Map();         // and what a function gave for a range (opts.keeps): name and arguments -> [value, toEnd]
+  let toEnd = false;                 // the formula at work counted empty cells down to the end of a tab
+  // S.news: a column -> the rows from which on something in it changed, one after the other, since reads began
+  const fresh = (S, c1, c2) => { let n = 0; for (let c = c1; c <= c2; c++) n += S.news.get(c)?.length || 0; return n; };
+  const turned = (S, r, c1, c2 = c1) => { if (reads) for (let c = c1; c <= c2; c++) { const list = S.news.get(c); if (list) list.push(r); else S.news.set(c, [r]); } };
+  function keeping(fn) {
+    const was = reads;
+    reads ||= new Map();
+    try { return fn(); } finally { reads = was; if (!was) { kept = 0; answers.clear(); for (const S of sheets.values()) S.news.clear(); } }
+  }
 
-  // A whole column or row, or most of one, goes as far as the sheet is filled.
-  function filled({ r1, c1, r2, c2 }, S) {
-    if (r2 === MAX_ROWS - 1 || r2 - r1 > 200000) r2 = Math.min(r2, Math.max(r1, S.maxR));
-    if (c2 === MAX_COLS - 1 || c2 - c1 > 2000) c2 = Math.min(c2, Math.max(c1, S.maxC));
-    return { r2, c2 };
+  // A whole column or row, or most of one, goes as far as the sheet is filled; in a formula that reads those of several
+  // tabs, as far as the longest of them, so (Orders!A:A="x")*Prices!B:B puts row beside row to the end of both.
+  // far: how far that is in the formula at work. again: a tab longer than the ones read before it came up.
+  let far = { r: -1, c: -1, again: false };
+  const tall = (g) => g.r2 === MAX_ROWS - 1 || g.r2 - g.r1 > 200000, broad = (g) => g.c2 === MAX_COLS - 1 || g.c2 - g.c1 > 2000;
+  function reach(g, S) {
+    for (const [is, k, max] of [[tall, "r", S.maxR], [broad, "c", S.maxC]]) if (is(g) && max > far[k]) { far.again ||= far[k] >= 0; far[k] = max; }
+  }
+  function filled(g, S) {
+    reach(g, S);
+    return { r2: tall(g) ? Math.min(g.r2, Math.max(g.r1, far.r)) : g.r2, c2: broad(g) ? Math.min(g.c2, Math.max(g.c1, far.c)) : g.c2 };
+  }
+  // The cells from (r1, c1), H rows of W, kept by where they start, so A$1:A9 is the first part of A$1:A10, and A$1:A10 is it
+  // and one row more: there may be more rows than asked for. null: too few to keep, or too many.
+  function keep(S, r1, c1, W, H) {
+    if (!reads || H * W <= 32 || H * W > READS) return null;
+    const c2 = c1 + W - 1, key = `${S.id} ${r1} ${c1} ${c2}`, at = fresh(S, c1, c2);
+    let had = reads.get(key);
+    if (had && had.at !== at) {
+      // the rows above the first that changed stand: =MAX(B$1:B9)+1 in B10 reads what it said a row higher up, and that row
+      let from = Infinity;
+      for (let c = c1; c <= c2; c++) { const list = S.news.get(c); if (list) for (let i = had.seen[c - c1]; i < list.length; i++) from = Math.min(from, list[i]); }
+      if (from <= r1) had = null; else { forget(had, from - r1); had.at = at; }
+    }
+    if (!had) had = { at, rows: [], text: 0, out: false };
+    if (had.seen?.at !== at) { had.seen = Int32Array.from({ length: W }, (_, i) => S.news.get(c1 + i)?.length || 0); had.seen.at = at; }
+    const from = had.rows.length;
+    if (from >= H) return had;
+    step((H - from) * W * 4);
+    if (had.out) { had.rows = had.rows.slice(); had.out = false; }
+    for (let r = from; r < H; r++) had.rows.push(rowAt(S, r1 + r, c1, c2, had));
+    kept += (H - from) * W;
+    if (kept > READS) { reads.clear(); kept = H * W; }
+    reads.set(key, had);
+    return had;
+  }
+  // text: what its long texts take to go through, as many cells
+  function rowAt(S, r, c1, c2, to) {
+    const row = new Array(c2 - c1 + 1);
+    for (let c = c1; c <= c2; c++) { const v = valueAt(S.id, r, c); if (typeof v === "string" && v.length > 64) to.text += v.length >> 5; row[c - c1] = v; }
+    return row;
   }
   function read(ref) {
     const S = sheets.get(ref.sheet);
     if (!S) return [[E.REF]];
     const { r1, c1 } = ref, { r2, c2 } = filled(ref, S), W = c2 - c1 + 1, H = r2 - r1 + 1;
-    // kept by where it starts, so A$1:A9 is the first part of A$1:A10, or A$1:A10 is it and one row more
-    const key = reads && H * W > 32 && `${ref.sheet} ${r1} ${c1} ${c2}`, at = key && fresh(S, c1, c2);
-    let had = key && reads.get(key);
-    if (had && had.at !== at) had = null;
     step(H * Math.min(W, 2) / 2);      // to go through them
-    if (had && had.rows.length >= H) { step(had.text * H / had.rows.length); return had.rows.length === H ? had.rows : had.rows.slice(0, H); }
-    const out = had ? had.rows.slice() : [];
-    let text = had ? had.text : 0;
-    step((H - out.length) * W * 4);
-    for (let r = r1 + out.length; r <= r2; r++) {
-      const row = new Array(W);
-      for (let c = c1; c <= c2; c++) { const v = valueAt(ref.sheet, r, c); if (typeof v === "string" && v.length > 64) text += v.length >> 5; row[c - c1] = v; }
-      out.push(row);
+    const had = keep(S, r1, c1, W, H);
+    if (had) {
+      step(had.text * H / had.rows.length);
+      if (had.rows.length > H) return had.rows.slice(0, H);
+      had.out = true;
+      return had.rows;
     }
-    step(text);      // a long text takes as long as many cells
-    if (key) {
-      kept += (H - (had ? had.rows.length : 0)) * W;
-      if (kept > READS) { reads.clear(); kept = H * W; }
-      if (H * W <= READS) reads.set(key, { at, rows: out, text });
-    }
+    const to = { text: 0 }, out = [];
+    step(H * W * 4);
+    for (let r = r1; r <= r2; r++) out.push(rowAt(S, r, c1, c2, to));
+    step(to.text);
     return out;
   }
 
   let reading = null;        // the cells the formula at work reads that its text does not show
   const X = {
     read, step,
+    // the cells of a range many formulas read, for sheet-kept.js, or null; opts.slow: a test's, everything the long way
+    kept(ref) {
+      const S = opts.slow || broad(ref) ? null : sheets.get(ref.sheet), H = S && filled(ref, S).r2 - ref.r1 + 1, cells = S && keep(S, ref.r1, ref.c1, ref.cols, H);
+      return cells && { cells, n: H };
+    },
     // the rows and columns a reference gives when it is read
     size(ref) { const S = sheets.get(ref.sheet), { r2, c2 } = S ? filled(ref, S) : ref; return { rows: r2 - ref.r1 + 1, cols: c2 - ref.c1 + 1 }; },
+    // the empty cells of a range were counted
+    ends(ref) { toEnd ||= tall(ref) || broad(ref); },
+    // the same reference as far as its own tab is filled, for what counts empty cells
+    own(ref) { const S = sheets.get(ref.sheet); return S && (tall(ref) || broad(ref)) ? new Ref(ref.sheet, ref.r1, ref.c1, tall(ref) ? Math.min(ref.r2, Math.max(ref.r1, S.maxR)) : ref.r2, broad(ref) ? Math.min(ref.c2, Math.max(ref.c1, S.maxC)) : ref.c2) : ref; },
     cellOf: (ref) => valueAt(ref.sheet, ref.r1, ref.c1),
     now: () => { const t = nowIn(model.book?.timeZone, clock()); return toSerial(t.y, t.m, t.d, t.H, t.M, t.S); },
     get locale() { return model.book?.locale || "en-US"; },
     // the cell whose formula is worked out: text in it reads in this workbook's locale
     get here() { return standing; },
-    set here(v) { standing = v; readAs(X.locale); },
+    set here(v) { standing = v; readAs(X.locale, X.now); },
     // the rows of a pivot table's source (its fields, on one sheet, names in their first row) that add up the others: a
     // "Q1 subtotal", a TOTAL, a SUM of the rows above (sheet-ops.js totalsRow, as charts and dashboards read them).
     // -> Set of indexes into the data under the names, or null
@@ -496,6 +570,13 @@ export function createEngine(model, opts = {}) {
     // a cell's own format
     fmtOf: (sid, r, c) => fmtOf(sid, r, c),
     formulaAt: (sid, r, c) => sheets.get(sid)?.cells.get(KEY(r, c))?.f || null,
+    // two values by an operator, as a formula has them: + - * / ^ = <> < > <= >=
+    op: (o, x, y) => op(o, x, y),
+    // the formula that fills a cell, with all it fills: {f, r1, c1, r2, c2, v: its rows}, or null
+    filledBy(ref) {
+      const S = sheets.get(ref.sheet), k = KEY(ref.r1, ref.c1), own = S?.cells.get(k), rec = own?.f ? own : S?.spills.get(k);
+      return rec ? { f: rec.f, r1: rec.r, c1: rec.c, r2: rec.area?.r2 ?? rec.r, c2: rec.area?.c2 ?? rec.c, v: rec.arr || [[rec.v]] } : null;
+    },
     // a reference worked out, not written: what is in it is read from now on
     uses(ref) { if (reading) reading.push({ sid: ref.sheet, r1: ref.r1, c1: ref.c1, r2: ref.r2, c2: ref.c2 }); return ref; },
     sheets: () => (model.book?.sheets || []).map((s) => ({ id: s.id, name: s.name })),
@@ -504,7 +585,7 @@ export function createEngine(model, opts = {}) {
       const t = String(text).trim(), hash = t.endsWith("#"), is = names.get(t.toLowerCase());
       if (is) return is.ast ? null : new Ref(is.sid, is.r1, is.c1, is.r2, is.c2);
       const m = /^(?:'((?:[^']|'')+)'|([^!']+))!(.+)$/.exec(t), own = m ? byName.get((m[1] != null ? m[1].replace(/''/g, "'") : m[2]).toLowerCase()) : sid;
-      const g = own && parseRange((m ? m[3] : t).replace(/#$/, ""));
+      const g = own && (parseRange((m ? m[3] : t).replace(/#$/, "")) || parseOpen(m ? m[3] : t));
       return g ? (hash ? spillOf(new Ref(own, g.r1, g.c1)) : new Ref(own, g.r1, g.c1, g.r2, g.c2)) : null;
     },
     // 0 shown, 1 hidden by a filter everyone sees, whatever else hides it too, 2 hidden by hand or in a closed group
@@ -525,7 +606,7 @@ export function createEngine(model, opts = {}) {
   // be, on: the sheets where they do}]. of(sid): what they see of a sheet, as in its own `mine` ({tables, folds}), or null.
   function apart(of) {
     const out = [], was = [hides, folds, lens];
-    hides = new Map(); folds = new Map(); lens = of; all = Math.max(all, STEPS);
+    hides = new Map(); folds = new Map(); lens = of; answers.clear(); all = Math.max(all, STEPS);
     try {
       keeping(() => {
         for (const rec of totals) {
@@ -576,11 +657,38 @@ export function createEngine(model, opts = {}) {
     depth++; calls++;
     try { return ev(fn.body, fn.rec, scope); } finally { depth--; calls--; }
   }
+  // a list of references (INDIRECT of several texts, OFFSET to several places) to what takes no such list: the value of each one
+  const eachValue = (a) => (Array.isArray(a) && a.refs ? a.map((row) => row.map((x) => (isRef(x) ? (x.single ? valueAt(x.sheet, x.r1, x.c1) : E.VALUE) : x))) : a);
   function run(name, args) {
-    // a list of references (INDIRECT of several texts) to a function that takes no such list: the value of each one
-    if (!FUNCS[name].fn.refLists) args = args.map((a) => (Array.isArray(a) && a.refs ? a.map((row) => row.map((x) => (isRef(x) ? (x.single ? valueAt(x.sheet, x.r1, x.c1) : E.VALUE) : x))) : a));
+    if (!FUNCS[name].fn.refLists) args = args.map(eachValue);
     if (!PEEK_FNS.has(name)) for (const a of args) if (Array.isArray(a)) step(a.length * (a[0]?.length || 0) / 2);
-    try { return FUNCS[name].fn(args, X); } catch (e) { if (e instanceof Stop || e instanceof RangeError) throw e; return E.VALUE; }
+    const asks = FUNCS[name].keeps ? question(name, args) : null;
+    const had = asks && answers.get(asks);
+    if (had) { toEnd ||= had[1]; return had[0]; }
+    const was = toEnd;
+    toEnd = false;
+    let out;
+    try { out = FUNCS[name].fn(args, X); } catch (e) { if (e instanceof Stop || e instanceof RangeError) throw e; out = E.VALUE; }
+    if (asks && !Array.isArray(out) && !isRef(out)) { if (answers.size > 5000) answers.clear(); answers.set(asks, [out, toEnd]); }
+    toEnd ||= was;
+    return out;
+  }
+  // A function with its arguments, as text: the ranges by where they are and how often their columns changed, the rest by
+  // value. null: nothing in it is worth keeping the answer for.
+  function question(name, args) {
+    if (!reads || opts.slow) return null;
+    let text = name, many = false;
+    for (let i = 0; i < args.length; i++) {
+      const adds = i === 2 && (name === "SUMIF" || name === "AVERAGEIF"), a = adds ? resized(args[i], args[0]) : args[i];
+      if (isRef(a) && (adds || !a.single)) {
+        const S = sheets.get(a.sheet); if (!S) return null;
+        const { r2, c2 } = filled(a, S);
+        many ||= (r2 - a.r1 + 1) * (c2 - a.c1 + 1) > 32;
+        text += `|${a.sheet} ${a.r1} ${a.c1} ${a.r2} ${a.c2} ${r2} ${c2} ${fresh(S, a.c1, c2)}`;
+      } else if (Array.isArray(a) || a instanceof Lambda) return null;
+      else { const v = isRef(a) ? valueAt(a.sheet, a.r1, a.c1) : a; text += `|${isRef(a)}${typeof v}${typeof v === "string" ? JSON.stringify(v) : v}`; }
+    }
+    return many ? text : null;
   }
   const held = (scope, name) => { for (let s = scope; s; s = s.up) if (s.name === name) return s; return null; };
 
@@ -622,7 +730,7 @@ export function createEngine(model, opts = {}) {
       case "bin": return binary(n.op, ev(n.a, rec, scope), ev(n.b, rec, scope));
       case "fn": {
         const own = held(scope, n.name.toLowerCase()), f = own ? null : FUNCS[n.name];
-        const get = (a) => (a.t === "blank" ? null : ev(a, rec, scope));
+        const get = (a) => (a.t === "blank" ? f?.gap ?? null : ev(a, rec, scope));
         if (!f) { const g = own ? own.value : names.get(n.name.toLowerCase()); return !g ? E.NAME : call(own ? g : g.ast ? ev(g.ast, rec) : E.NAME, n.args.map(get)); }
         const [min, max] = argRange(f);
         if (!f.loose && (n.args.length < min || n.args.length > max)) return E.VALUE;
@@ -634,7 +742,11 @@ export function createEngine(model, opts = {}) {
           return new Set(list.map((p) => p.name)).size < list.length ? E.VALUE : new Lambda(list, n.args.at(-1), scope, rec);
         }
         if (n.name === "ISOMITTED") return n.args[0].t === "name" && held(scope, n.args[0].name.toLowerCase())?.value === OMITTED;
-        return run(n.name, f.lazy ? n.args.map((a) => ({ node: a, get: () => get(a) })) : n.args.map(get));
+        if (f.lazy) return run(n.name, n.args.map((a) => ({ node: a, get: () => get(a) })));
+        const args = n.args.map(get);
+        // cells of a tab that isn't there are said, whatever the function makes of an error: SUMIFS counted them as no match, so 0
+        if (args.includes(E.REF) && !ASKS_ERR.test(n.name) && args.some((v, i) => v === E.REF && (n.args[i].t === "ref" || n.args[i].t === "range" || (n.args[i].t === "err" && !/^COUNTA?$/.test(n.name))))) return E.REF;
+        return run(n.name, args);
       }
       case "call": return call(ev(n.f, rec, scope), n.args.map((a) => (a.t === "blank" ? null : ev(a, rec, scope))));
       case "spill": { const a = ev(n.a, rec, scope); return isRef(a) && a.single ? spillOf(a) || E.REF : isErr(a) ? a : E.REF; }
@@ -673,7 +785,7 @@ export function createEngine(model, opts = {}) {
   }
   const asRows = (v) => (isRef(v) ? read(v) : Array.isArray(v) ? v : [[v]]);
 
-  const asOperand = (v) => (isRef(v) ? (v.single ? valueAt(v.sheet, v.r1, v.c1) : read(v)) : v);
+  const asOperand = (v) => (isRef(v) ? (v.single ? valueAt(v.sheet, v.r1, v.c1) : read(v)) : eachValue(v));
   function unary(v, fn) {
     v = asOperand(v);
     if (!Array.isArray(v)) return fn(v);
@@ -697,10 +809,11 @@ export function createEngine(model, opts = {}) {
     if (o === "-") return sameNumber(a, b) ? 0 : a - b;
     if (o === "*") return a * b;
     if (o === "/") return b === 0 ? E.DIV0 : a / b;
-    if (o === "^") { const p = Math.pow(a, b); return Number.isFinite(p) ? p : E.NUM; }
+    if (o === "^") return power(a, b);
     return E.ERROR;
   }
   function binary(o, x, y) {
+    if (o === "=" || o === "<>") for (const v of [x, y]) if (isRef(v)) X.ends(v);
     x = asOperand(x); y = asOperand(y);
     const ax = Array.isArray(x), ay = Array.isArray(y);
     if (!ax && !ay) return op(o, x, y);
@@ -711,19 +824,22 @@ export function createEngine(model, opts = {}) {
     return out;
   }
 
+  // IFERROR(x) with nothing for the error leaves the cell empty; anything else that comes to nothing is 0.
+  const maybeEmpty = (n) => n.t === "fn" && (((n.name === "IFERROR" || n.name === "IFNA") && n.args.length === 1) || n.args.some(maybeEmpty));
+  const none = (ast) => (maybeEmpty(ast) ? null : 0);
   // A formula's result: a value, or an array that spills.
-  function result(v) {
+  function result(v, ast) {
     if (isRef(v)) v = v.single ? valueAt(v.sheet, v.r1, v.c1) : read(v);
     if (Array.isArray(v)) {
       const meta = v.meta;
       v = v.map((row) => row.map((x) => (isRef(x) ? (x.single ? valueAt(x.sheet, x.r1, x.c1) : E.CALC) : Array.isArray(x) || x instanceof Lambda ? E.CALC : x)));
       if (!v.length || !v[0].length) return { v: E.CALC };
       step(v.length * (v[0].length * 2 + 4));
-      if (v.length === 1 && v[0].length === 1) return { v: v[0][0] ?? 0 };
+      if (v.length === 1 && v[0].length === 1) return { v: v[0][0] ?? none(ast) };
       if (meta) v.meta = meta;
-      return { v: v[0][0] ?? 0, arr: v };
+      return { v: v[0][0] ?? none(ast), arr: v };
     }
-    if (v == null) return { v: 0 };
+    if (v == null) return { v: none(ast) };
     if (v instanceof Lambda) return { v: v.native ? E.NAME : E.CALC };
     if (typeof v === "number" && !Number.isFinite(v)) return { v: E.NUM };
     return { v };
@@ -733,8 +849,15 @@ export function createEngine(model, opts = {}) {
   function workOut(ast, rec, uses = null) {
     const had = begin(), was = reading;
     X.here = { sheet: rec.sid, r: rec.r, c: rec.c };
-    reading = uses; roll = 0;
-    try { return result(ev(ast, rec)); } catch (e) {
+    reading = uses; roll = 0; toEnd = false;
+    far = { r: -1, c: -1, again: false };
+    for (const d of rec.dyn ? [...rec.deps, ...rec.dyn] : rec.deps || []) { const S = sheets.get(d.sid); if (S) reach(d, S); }
+    far.again = false;
+    try {
+      let out = ev(ast, rec);
+      if (far.again) { far.again = false; roll = 0; if (uses) uses.length = 0; out = ev(ast, rec); }
+      return result(out, ast);
+    } catch (e) {
       if (e instanceof Stop && left >= 0) throw e;         // the server's own time
       return { v: e instanceof Stop ? E.ERROR : e instanceof RangeError ? E.NUM : E.VALUE };
     } finally { reading = was; all -= had - Math.max(0, left); }
@@ -771,7 +894,7 @@ export function createEngine(model, opts = {}) {
     if (rec.late === "now") out = { v: E.ERROR };
     else if ((rec.late = false), rec.cyc) out = { v: E.CYCLE };
     else if (!rec.ast) out = { v: E.ERROR };
-    else { const uses = []; out = workOut(rec.ast, rec, uses); rec.costs = STEPS - left; learn(rec, uses); }
+    else { const uses = []; out = workOut(rec.ast, rec, uses); rec.costs = STEPS - left; learn(rec, uses); if (toEnd) blanks.add(rec); else blanks.delete(rec); }
     const old = rec.area;
     const oldArr = rec.arr, oldV = rec.v;
     // what stays in memory: the cells it fills, above all those that are no cells it names listed again, and their text
@@ -780,6 +903,7 @@ export function createEngine(model, opts = {}) {
     for (const row of out.arr || [[out.v]]) for (const v of row) if (typeof v === "string" && v.length > 64) cost += v.length * LOOP / 4;
     if ((cost > all && cost > FEW_STEPS) || fills + S.spills.size > KEEP_CELLS) out = { v: E.ERROR }; else all -= cost;
     // take back the old spill
+    if (old && (old.r2 === S.maxR || old.c2 === S.maxC) && !(out.arr && rec.r + out.arr.length > old.r2 && rec.c + out.arr[0].length > old.c2)) S.slack = true;
     if (old) { for (let r = rec.r; r <= old.r2; r++) for (let c = rec.c; c <= old.c2; c++) if (r !== rec.r || c !== rec.c) { if (S.spills.get(KEY(r, c)) === rec) S.spills.delete(KEY(r, c)); } }
     unanchor(S, rec);
     rec.area = null; rec.arr = null; rec.want = null;
@@ -793,14 +917,14 @@ export function createEngine(model, opts = {}) {
       }
       if (blocked) { rec.v = E.SPILL; rec.want = { r2, c2 }; anchor(S, rec, rec.want); }
       else {
-        rec.v = out.arr[0][0] ?? 0;
+        rec.v = out.v;
         rec.arr = out.arr; rec.area = { r2, c2 };
         for (let r = rec.r; r <= r2; r++) for (let c = rec.c; c <= c2; c++) if (r !== rec.r || c !== rec.c) S.spills.set(KEY(r, c), rec);
         anchor(S, rec, rec.area);
         grow(S, r2, c2);
       }
     } else rec.v = out.v;
-    if (old || rec.area) turned(S, rec.c, Math.max(old?.c2 ?? rec.c, rec.area?.c2 ?? rec.c)); else if (rec.v !== oldV) turned(S, rec.c);
+    if (old || rec.area) turned(S, rec.r, rec.c, Math.max(old?.c2 ?? rec.c, rec.area?.c2 ?? rec.c)); else if (rec.v !== oldV) turned(S, rec.r, rec.c);
     // cells whose spilled value changed
     if (changed && (old || rec.area)) {
       const R2 = Math.max(old?.r2 ?? rec.r, rec.area?.r2 ?? rec.r), C2 = Math.max(old?.c2 ?? rec.c, rec.area?.c2 ?? rec.c);
@@ -914,20 +1038,29 @@ export function createEngine(model, opts = {}) {
   // dirty: formula cells to work out; positions: [sid, r, c] whose values changed.
   const recalc = (dirty, positions) => keeping(() => {
     if (!opts.budget) return settle(dirty, positions);
-    until = Date.now() + opts.budget; pend = null; doneNow = new Set();
-    try { settle(dirty, positions); } catch (e) { if (!(e instanceof Stop)) throw e; giveUp(); } finally { until = opts.until || 0; gathering = false; }
+    if (!within(opts.budget, dirty, positions)) return;
+    // the sheet may be lighter now: a few that were never reached get another try (they kept #ERROR! for as long as nothing they read changed)
+    missed = missed.filter((rec) => rec.late === true && sheets.get(rec.sid)?.cells.get(rec.key) === rec);
+    if (missed.length && missed.length <= 100) within(opts.budget / 4, new Set(missed), []);
   });
+  // -> whether it was done within that many ms
+  function within(ms, dirty, positions) {
+    until = Date.now() + ms; pend = null; doneNow = new Set();
+    try { settle(dirty, positions); return true; } catch (e) { if (!(e instanceof Stop)) throw e; giveUp(); return false; } finally { until = opts.until || 0; gathering = false; }
+  }
   // out of time: what wasn't worked out yet shows #ERROR!, and stays so (late) until something it reads changes
-  let pend = null, doneNow = new Set();
+  let pend = null, doneNow = new Set(), missed = [];
   function giveUp() {
-    for (const rec of pend || []) if (!doneNow.has(rec)) { rec.late = "now"; evaluate(rec, null); rec.late = true; }
+    for (const rec of pend || []) if (!doneNow.has(rec)) { rec.late = "now"; evaluate(rec, null); rec.late = true; missed.push(rec); }
   }
   let settled = 0;      // how many times values were worked out: what leftOut() found holds until the next
   function settle(dirty, positions) {
     settled++;
     all = ALL_STEPS;
-    hides = new Map(); folds = new Map();
+    const on = new Set();      // the sheets where something changed
+    hides = new Map(); folds = new Map(); answers.clear();
     let forced = new Set();
+    for (const rec of ended()) dirty.add(rec);
     for (let pass = 0; pass < 40; pass++) {
       const queue = positions.slice();
       for (const rec of dirty) queue.push([rec.sid, rec.r, rec.c]);
@@ -945,6 +1078,7 @@ export function createEngine(model, opts = {}) {
         for (; i < queue.length; i++) {
           inTime();
           const [sid, r, c, own] = queue[i];
+          on.add(sid);
           const found = new Set();
           readersOf(sid, r, c, found, later);
           // a formula whose spill is held up by this cell, or spills over it
@@ -972,10 +1106,17 @@ export function createEngine(model, opts = {}) {
       // still another answer each time: it goes round
       if (pass >= 30) for (const rec of dirty) forced.add(rec);
       if (!changed.length && !dirty.size) {
-        // SUBTOTAL went by the rows filters hid before their own cells were worked out
+        if ((dirty = ended()).size) continue;
+        // SUBTOTAL went by the rows filters hid before their own cells changed: also one that reads another column only
         let moved = false;
-        for (const [sid, was] of hides) { const is = filterHides(sid); if (is.size !== was.size || [...is].some((r) => !was.has(r))) { hides.set(sid, is); moved = true; } }
+        for (const [sid, was] of totals.size ? new Map([...wentBy, ...hides]) : hides) {
+          if (!on.has(sid) && !hides.has(sid)) continue;
+          const is = filterHides(sid);
+          wentBy.set(sid, is);
+          if (is.size !== was.size || [...is].some((r) => !was.has(r))) { hides.set(sid, is); moved = true; }
+        }
         if (!moved || pass > 8) return;
+        answers.clear();
         dirty = new Set(totals);
       }
     }
@@ -1002,8 +1143,10 @@ export function createEngine(model, opts = {}) {
         }
         unanchor(S, old);
         S.cells.delete(k);
+        if (old.big) S.big = null;
       }
       const raw = cells[a] || cells[addr(p.r, p.c)];
+      if (old && (old.area || !raw && (p.r === S.maxR || p.c === S.maxC))) S.slack = true;
       if (raw) {
         const rec = makeRec(S, p.r, p.c, raw);
         S.cells.set(k, rec);
@@ -1033,10 +1176,18 @@ export function createEngine(model, opts = {}) {
   // Also through TAKE, DROP, SORTBY, VSTACK (as its first), HSTACK (each beside the other) and CHOOSECOLS (by number):
   // =SORT(HSTACK(Year!A9:A23,Year!O9:O23),2,-1) shows the amounts as Year!O does.
   const SAME_COLS = new Set(["SORT", "FILTER", "UNIQUE", "SORTBY", "TAKE", "DROP", "VSTACK"]);
+  const PART_FNS = new Set(["TAKE", "DROP", "CHOOSECOLS", "SORTBY"]);
+  const written = (n) => (!n || n.t === "blank" ? 0 : n.t === "num" ? n.v : n.t === "neg" && n.a.t === "num" ? -n.a.v : NaN);
+  const widthOf = (n, o) => { while (n?.t === "fn" && SAME_COLS.has(n.name) && n.name !== "TAKE" && n.name !== "DROP") n = n.args[0]; const g = n && areaOf(n, o); return g ? g.c2 - g.c1 + 1 : NaN; };
   function colFrom(n, j, o, deep = 0) {
     if (!n || deep > 8 || j < 0) return undefined;
     if (["range", "ref", "name"].includes(n.t)) { const g = areaOf(n, o), at = g ? g.c1 + j : 0; return g && at <= g.c2 ? fmtAtDep({ ...g, c1: at, c2: at }) || null : undefined; }
     if (n.t !== "fn") return undefined;
+    if (n.name === "TAKE" || n.name === "DROP") {      // TAKE(x,,-1) starts at the last column, DROP(x,,1) at the second
+      const k = written(n.args[2]);
+      if (n.name === "TAKE" ? !(k >= 0) : k > 0) j += n.name === "TAKE" ? Math.max(0, widthOf(n.args[0], o) + k) : k;
+      return Number.isInteger(j) ? colFrom(n.args[0], j, o, deep + 1) : undefined;
+    }
     if (SAME_COLS.has(n.name)) return colFrom(n.args[0], j, o, deep + 1);
     if (n.name === "HSTACK") {
       for (const a of n.args) { const g = ["range", "ref", "name"].includes(a.t) ? areaOf(a, o) : null; if (!g) return undefined; const w = g.c2 - g.c1 + 1; if (j < w) return colFrom(a, j, o, deep + 1); j -= w; }
@@ -1079,16 +1230,31 @@ export function createEngine(model, opts = {}) {
   function nodeFmt(n, rec, depth) {
     const of = (x) => (x ? nodeFmt(x, rec, depth) : undefined);
     const undated = (f) => (dateKind(f) ? null : f);
+    const named = n.t === "name" && rec.lets?.get(n.name.toLowerCase());
+    if (named) return nodeFmt(named.node, named.rec, depth);
     if (n.t === "ref" || n.t === "range" || n.t === "name") { const g = areaOf(n, rec); return g ? fmtAtDep(g, depth) : null; }
     if (n.t === "bin" && (n.op === "+" || n.op === "-")) return sumFmt(n.op, of(n.a), of(n.b));
     if (n.t === "fn") {
-      const shows = FUNCS[n.name]?.shows;
+      if (n.name === "LET") {      // each name looks as what it stands for, worked out with the names before it
+        let inner = rec;
+        for (let i = 0; i + 2 < n.args.length; i += 2) if (n.args[i].t === "name") inner = Object.create(rec, { lets: { value: new Map(inner.lets).set(n.args[i].name.toLowerCase(), { node: n.args[i + 1], rec: inner }) } });
+        return nodeFmt(n.args.at(-1), inner, depth);
+      }
+      if (PART_FNS.has(n.name)) return colFrom(n, 0, rec);
+      const { shows, is } = FUNCS[n.name] || {};
+      if (is) return nodeFmt({ t: "bin", op: is, a: n.args[0], b: n.args[1] }, rec, depth);      // ADD(A1,B1) shows as A1+B1 does
+      if (shows === "money") return `${loc(X.locale).cur}#,##0.00`;
+      if (n.name === "GETPIVOTDATA") {
+        // the look of its figures, when it has one kind of them
+        const g = n.args[1] && areaOf(n.args[1], rec), p = g && X.filledBy({ sheet: g.sid, r1: g.r1, c1: g.c1 });
+        return p?.v.meta?.colFmt && parsed(p.f).args.filter((x, i) => i % 2 && x.t === "str" && PIVOT_VALUE_KINDS.includes(x.v.toLowerCase())).length === 1 ? p.v.meta.colFmt.at(-1) : null;
+      }
       if (shows === "currency") {
         // as the money among its arguments, never as its rate; with no format to go by, an amount is written as one
         const list = (FMT_ARGS[n.name] || ((a) => a))(n.args).map(of), f = list.find(isMoney) || blend(list);
         return f && !isPercentFormat(f) && !dateKind(f) ? (/0\.0/.test(f) ? f : f.replace("#,##0", "#,##0.00")) : "#,##0.00";      // cents, as in Excel, also on a loan of $80,000
       }
-      if (typeof shows === "string") return shows === "percent" ? "0.00%" : shows === "time" ? "h:mm AM/PM" : shows === "datetime" ? `${bookDate()} h:mm AM/PM` : bookDate();
+      if (typeof shows === "string") return shows === "percent" ? "0.00%" : shows === "time" ? "h:mm AM/PM" : shows === "datetime" || (shows === "moment" && typeof rec.v === "number" && rec.v % 1) ? `${bookDate()} h:mm AM/PM` : bookDate();
       if (shows) return blend(shows.map((i) => of(n.args[i])));
       if (DATE_FNS.has(n.name)) return dateIn(n, rec, depth) || bookDate();
       if (n.name === "NOW") return `${bookDate()} h:mm AM/PM`;
@@ -1096,9 +1262,11 @@ export function createEngine(model, opts = {}) {
       if (KEEP_FMT_FNS.has(n.name)) {
         const g = lookedUp(n, rec);
         if (g) return fmtAtDep(g, depth);
-        const f = blend((FMT_ARGS[n.name] || ((a) => a))(n.args).map(of));
+        const list = (FMT_ARGS[n.name] || ((a) => a))(n.args).map(of), f = blend(list);
+        // one case a date and the other an amount: neither, since which one it is isn't known here
+        if (n.name === "SWITCH" && new Set(list.filter((x) => x !== undefined).map(dateKind)).size > 1) return null;
         // times that are added up run past 24 hours
-        return /^SUM/.test(n.name) && dateKind(f) === "time" ? elapsedFormat(f) : f;
+        return (/^SUM/.test(n.name) || (/^(SUBTOTAL|AGGREGATE)$/.test(n.name) && n.args[0]?.v % 100 === 9)) && dateKind(f) === "time" ? elapsedFormat(f) : f;
       }
       if (ROWS_OF_FNS.has(n.name)) return n.name === "INT" ? undated(of(n.args[0])) : of(n.args[0]);
       return TIMES_FNS.has(n.name) ? times(n.args.map((x) => undated(of(x)))) : null;      // a count, a year, a text: no format of its cells
@@ -1295,7 +1463,7 @@ export function createEngine(model, opts = {}) {
     let ast;
     try { ast = parse(text.startsWith("=") ? text : "=" + text); } catch { return E.ERROR; }
     all = Math.max(all, STEPS);
-    if (!reads) folds = new Map();
+    if (!reads) { folds = new Map(); hides = new Map(); }
     const out = keeping(() => workOut(ast, { sid, r, c }));
     return whole ? out.arr || out.v : out.v;
   }
@@ -1317,6 +1485,13 @@ export function createEngine(model, opts = {}) {
     },
     rebuild, rebuildSheets, newSheets, follow, touch, show, bounds, leftOut: (sid, r, c) => leftOut(sid, r, c), leftOutKnown: (sid, r, c) => (loSeen === settled ? loMemo.get(sid + " " + r + " " + c) : undefined), apart, evalText, evalAll: (text, sid, r, c) => evalText(text, sid, r, c, true), fmtOf,
     value: valueAt,
+    // the cells with letters larger than a row as it comes holds: Map(row -> [[column, size]]), the same Map until they change
+    bigIn(sid) {
+      const S = sheets.get(sid);
+      if (!S) return NO_BIG;
+      if (!S.big) { S.big = new Map(); for (const rec of S.cells.values()) if (rec.big && (rec.f || (rec.lit != null && rec.lit !== ""))) { const at = S.big.get(rec.r); if (at) at.push([rec.c, rec.big]); else S.big.set(rec.r, [[rec.c, rec.big]]); } }
+      return S.big;
+    },
     read: (sid, g) => read(new Ref(sid, g.r1, g.c1, g.r2, g.c2)),
     spillAt(sid, r, c) { const o = sheets.get(sid)?.spills.get(KEY(r, c)); return o ? { r: o.r, c: o.c, f: o.f } : null; },
     isSpill(sid, r, c) { const rec = sheets.get(sid)?.cells.get(KEY(r, c)); return !!rec?.area; },
@@ -1324,6 +1499,9 @@ export function createEngine(model, opts = {}) {
     spillArea(sid, r, c) { const rec = sheets.get(sid)?.cells.get(KEY(r, c)); const g = rec?.area || rec?.want; return g ? { r1: r, c1: c, r2: g.r2, c2: g.c2 } : null; },
     // a pivot table's whole result, as values (rows of the array the formula spills)
     arrayAt(sid, r, c) { const rec = sheets.get(sid)?.cells.get(KEY(r, c)); return rec?.arr || null; },
+    // the formulas that read a cell: [{sid, r, c, f}]
+    readers(sid, r, c) { const out = new Set(); readersOf(sid, r, c, out); return [...out].filter((rec) => rec.f).map((rec) => ({ sid: rec.sid, r: rec.r, c: rec.c, f: rec.f })); },
+    stamp: () => settled,       // another number once any value was worked out again
     sheetId: (name) => byName.get(String(name).toLowerCase()) || null,
     // the formulas that show #ERROR! as there was no time to work them out (opts.budget): {count, first: {sid, r, c}} or null
     late() {

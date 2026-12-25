@@ -6,6 +6,8 @@ import { readKey, isKey, keyList, pressed } from "../viewer/keys.js";
 
 const SHIFTED = { 1: "!", 2: "@", 3: "#", 4: "$", 5: "%", 6: "^", 7: "&", 8: "*", 9: "(", 0: ")", "-": "_", "=": "+", "[": "{", "]": "}", "\\": "|", ";": ":", "'": '"', ",": "<", ".": ">", "/": "?", "`": "~" };
 const CODES = { "-": "Minus", "=": "Equal", "[": "BracketLeft", "]": "BracketRight", "\\": "Backslash", ";": "Semicolon", "'": "Quote", ",": "Comma", ".": "Period", "/": "Slash", "`": "Backquote", " ": "Space" };
+// what Option types with a sign on a US Mac, alone and with Shift
+const OPTION = { "-": "–—", "=": "≠±", "[": "“”", "]": "‘’", "\\": "«»", ";": "…Ú", "'": "æÆ", ",": "≤¯", ".": "≥˘", "/": "÷¿" };
 const PLAIN = [..."abcdefghijklmnopqrstuvwxyz0123456789", ...Object.keys(CODES)];
 const NAMED = ["Enter", "Escape", "Tab", "Backspace", "Delete", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown", ...Array.from({ length: 12 }, (_, i) => `F${i + 1}`)];
 
@@ -14,7 +16,7 @@ export function press(base, { shift = false, alt = false, meta = false, ctrl = f
   let key = base, code = base;
   if (/^[a-z]$/.test(base)) { code = "Key" + base.toUpperCase(); key = alt ? "å" : shift ? base.toUpperCase() : base; }
   else if (/^\d$/.test(base)) { code = "Digit" + base; key = alt ? "¡" : shift ? SHIFTED[base] : base; }
-  else if (CODES[base]) { code = CODES[base]; key = alt && base !== " " ? "–" : shift ? SHIFTED[base] || base : base; }
+  else if (CODES[base]) { code = CODES[base]; key = alt && base !== " " ? OPTION[base]?.[+shift] ?? "Dead" : shift ? SHIFTED[base] || base : base; }
   return { key, code, shiftKey: shift, altKey: alt, metaKey: meta, ctrlKey: ctrl };
 }
 export const nameOf = (p) => [p.ctrlKey && "⌃", p.altKey && "⌥", p.shiftKey && "⇧", p.metaKey && "⌘"].filter(Boolean).join("") + (p.code || p.key);

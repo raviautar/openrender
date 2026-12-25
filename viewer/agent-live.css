@@ -59,7 +59,8 @@
 /* what changed: two lines before it is cut ("27 notes changed, 11 artboards changed, 8 notes added and more") */
 .al-t span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; margin-top: 2px; color: var(--muted); overflow: hidden; overflow-wrap: anywhere; }
 .al-x { width: 24px; height: 24px; margin: -4px -4px 0 0; }
-.al-b { grid-column: 1 / -1; display: flex; align-items: center; gap: 4px; margin-top: 4px; }
+.al-b { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; margin-top: 4px; }
+.al-b > * { white-space: nowrap; }
 .al-b:empty { display: none; }
 .al-b .btn { height: 28px; padding: 0 12px; font-size: 13px; }
 .al-more { margin-left: auto; }
@@ -92,6 +93,7 @@ dialog.al-dialog .al-sub { margin: 4px 0 12px; font-size: 13px; }
 dialog.al-dialog .al-note { margin: 0 0 10px; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); font-size: 13px; }
 .al-list { flex: 1 1 auto; min-height: 0; margin: 0 -8px; padding: 0 8px; overflow: auto; list-style: none; overscroll-behavior: contain; }
 .al-list > li { padding: 10px 0; border-top: 1px solid var(--line); }
+.al-list > li.al-focus { background: var(--accent-soft, rgba(47, 107, 255, 0.08)); margin: 0 -12px; padding: 10px 12px; border-radius: 8px; }
 .al-p { display: flex; align-items: center; gap: 7px; min-height: 24px; font-size: 13.5px; }
 .al-p strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .al-p .al-in { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12.5px; }
@@ -123,8 +125,10 @@ dialog.al-dialog .al-v p { margin: 0; color: var(--ink-2); overflow-wrap: anywhe
 
 @media (max-width: 640px) {
   /* a phone: the sign is the dot and the name; the card takes the width, above the tool bar */
-  .al-sign { max-width: 110px; padding: 0 6px; }
+  .al-sign { max-width: 110px; padding: 0 6px; flex-shrink: 0; }     /* the render's name gives way; the agent's isn't cut under what's beside it */
   .al-sign .al-where { display: none; }
+  /* at work now: the line about its last change waits till it's done (both don't fit beside the buttons) */
+  .al-sign:not([hidden]) + .al-chip { display: none; }
   .al-card, body.is-sheet .al-card, body.slides-mode .al-card { left: 10px; right: 10px; width: auto; bottom: 76px; }
 }
 @media (max-width: 640px) and (hover: none) and (pointer: coarse) {

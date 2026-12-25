@@ -219,6 +219,9 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     e.preventDefault();
     stage.dispatchEvent(new WheelEvent("wheel", e));
   }, { passive: false });
+  // A comment pressed or being moved: the canvas holds still under it (a trackpad's scroll still coming in would carry the page
+  // off under the finger), so only the comment moves.
+  window.addEventListener("wheel", (e) => { if (C.moving || pinPress) { e.preventDefault(); e.stopImmediatePropagation(); } }, { capture: true, passive: false });
   const C = {
     on: false, draft: null, open: null, pop: null, panel: null, filter: "open", show: "all", hover: null, forced: null,
     drawn: null, peek: null,       // the area being drawn, and the pin the mouse is on
@@ -303,6 +306,10 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     if (changed) { renderPins(); renderPop(); }
   }
   const goneFrom = (t) => { const f = followed.get(t.id); return !!f?.gone && f.key === keyOf(t.anchor || {}); };
+  // A comment on an artboard an agent changed after it was left, and not following words there (left before words were
+  // kept, or those words gone): what it was on may look different now. -> the time it was left, when so
+  const leftAt = (t) => Date.parse(t.createdAt || t.messages?.[0]?.at || "");
+  const changedUnder = (t) => { const a = t.anchor; return !!a?.board && !t.resolved && (!a.words || goneFrom(t)) && Number.isFinite(leftAt(t)) && !!host.changeSince?.(a.board, leftAt(t)); };
   // On an artboard, a note or an item that isn't there (deleted, or an earlier version restored without it): its pin stays
   // where it was, faded, and its card says so. -> what it was on, or null
   const lostFrom = (t) => { const { kind, it } = anchorTarget(t); return kind !== "canvas" && !it ? ({ board: host.kind === "slides" ? "slide" : "artboard", note: "note", item: "item" })[kind] : kind === "canvas" && overOf(t)?.on === null ? "area" : null; };
@@ -311,6 +318,8 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     if (C.moving && C.moving.tid === t.id) return C.moving.w;
     const a = t.anchor || { x: 0, y: 0 };
     const { kind, it } = anchorTarget(t);
+    const s = it && a.item && a.words && host.spot?.(a);
+    if (s) return s;
     const f = it && followed.get(t.id);
     if (f && f.key === keyOf(a)) return { x: it.x + f.x, y: it.y + f.y };
     if (it) return { x: it.x + a.x, y: it.y + a.y };
@@ -406,15 +415,16 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     const label = `${n} for your agent`;
     if (forAgent.dataset.label !== label || was !== forAgent.dataset.words) {
       forAgent.dataset.label = label;
-      forAgent.innerHTML = `${icon("copy", 14)}<span>${label}</span>`;
+      forAgent.innerHTML = `${icon("copy", 14)}<span>${n}<i> for your agent</i></span>`;      // (on a phone the number alone)
       forAgent.dataset.tip = `Copy the line to give your agent: ${forAgent.dataset.words}`;
       forAgent.setAttribute("aria-label", `${label}. Copy the line to give it`);
     }
   }
   forAgent.addEventListener("click", () => {
-    const words = forAgent.dataset.words, span = forAgent.querySelector("span");
+    const words = forAgent.dataset.words, span = forAgent.querySelector("span"), narrow = matchMedia("(max-width: 640px)").matches;
     Promise.resolve(navigator.clipboard?.writeText(words)).then(() => {
-      if (span) { span.textContent = "Copied: paste it to your agent"; setTimeout(() => { forAgent.dataset.label = ""; markAgent(); }, 2500); }
+      if (narrow) toast("Copied: paste it to your agent");
+      else if (span) { span.textContent = "Copied: paste it to your agent"; setTimeout(() => { forAgent.dataset.label = ""; markAgent(); }, 2500); }
     }, () => toast(words, { ms: 10000 }));
   });
   document.addEventListener("or-recount", () => readOthers());
@@ -1153,6 +1163,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
         <span class="time" title="${esc(new Date(m.at).toLocaleString())}">${m.waiting ? "Waiting for the connection" : esc(shortTime(m.at))}${m.editedAt ? " · edited" : ""}</span>
         <span class="acts">${actions}</span></div>
       ${editing ? `<textarea class="c-edit" aria-label="Edit comment">${esc(m.text)}</textarea>` : `<div class="c-text">${esc(m.text)}</div>`}
+      ${agent && !editing && t.anchor?.board && host.changeOf?.(t.anchor.board, m.at) ? `<button type="button" class="text-btn c-see" data-m="${esc(m.id)}">See what changed</button>` : ""}
     </div>`;
   }
 
@@ -1183,11 +1194,13 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     const status = card.querySelector(".c-status");
     const ask = C.ask === t.id && !t.resolved && !t.messages.some((m) => m.author?.kind === "agent");
     const waits = t.waiting || t.messages.some((m) => m.waiting);
+    const see = `<button type="button" class="text-btn c-see-since">Before and after</button>`;
     const html = waits ? `<span class="c-note c-wait">No connection. ${t.waiting ? "This comment" : "Your reply"} waits here and goes by itself when you're back.</span>`
       : t.resolved ? `<span class="c-note">${icon("check", 13)}Resolved${t.resolvedBy ? ` by ${esc(t.resolvedBy.name)}` : ""}</span>`
-      : goneFrom(t) ? `<span class="c-note c-gone">The words this comment was on are no longer on the ${host.kind === "slides" ? "slide" : "page"}.</span>`
+      : goneFrom(t) ? `<span class="c-note c-gone">The words this comment was on are no longer on the ${host.kind === "slides" ? "slide" : "page"}.</span>${changedUnder(t) ? see : ""}`
       : lostFrom(t) === "area" ? `<span class="c-note c-gone">This comment was on ${esc(names(t.anchor.over))}, no longer there.</span>`
       : lostFrom(t) && host.kind !== "code" ? `<span class="c-note c-gone">The ${lostFrom(t)} this comment was on is no longer there.</span>`
+      : changedUnder(t) ? `<span class="c-note c-gone">An agent changed this artboard after the comment was left: what it is on may look different now.</span>${see}`
       : ask ? `<span class="c-note c-ask">Your agent reads comments when you ask it to. Tell it: <q>${esc(forAgent.dataset.words || askAgentWords(title()))}</q></span><button type="button" class="text-btn c-ask-copy">Copy</button>` : "";
     status.innerHTML = html;
     status.hidden = !html;
@@ -1271,6 +1284,8 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     const b = e.target.closest("button");
     if (!b) return;
     if (b.classList.contains("c-close")) closePop();
+    else if (b.classList.contains("c-see-since")) host.seeSince?.(t.anchor.board, leftAt(t));
+    else if (b.classList.contains("c-see")) { const m = t.messages.find((x) => x.id === b.dataset.m); if (m) host.seeChange?.(t.anchor.board, m.at); }
     else if (b.classList.contains("c-ask-copy")) {
       const words = forAgent.dataset.words || askAgentWords(title());
       Promise.resolve(navigator.clipboard?.writeText(words)).then(() => { b.textContent = "Copied"; }, () => toast(words, { ms: 10000 }));

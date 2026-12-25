@@ -7,7 +7,7 @@
 // same way, without moving the caret. doc-sync.js has the saves and the tabs, doc-merge.js the merge, doc-history.js
 // Undo.
 
-import { api, icon, esc, toast, say, openMenu, relTime, confirmDialog, TYPES, openNewMenu, glide, menuOpen, menuButton, touchOnly } from "./ui.js";
+import { api, icon, esc, toast, say, openMenu, relTime, TYPES, openNewMenu, glide, menuOpen, menuButton, touchOnly } from "./ui.js";
 import { compareSelect, changesButton, setChanges, wireChanges, legend } from "./versions.js";
 import { parseDoc, headings, readText, plainOf, plainRuns, slug, TEXT_TYPES } from "./doc-md.js";
 import { spliceRuns } from "./doc-edits.js";
@@ -22,6 +22,7 @@ import { initDocArt } from "./doc-art-panel.js";
 import { initDocKeys } from "./doc-keys.js";
 import { initDocAt } from "./doc-at.js";
 import { askText } from "./doc-ask.js";
+import { wordsPicked } from "./tell-selected.js";
 import { K } from "./keys.js";
 import { tellLeft, importItems } from "./design-files.js";
 import { fetchExport, picturesFor, tabTexts } from "./doc-send.js";
@@ -111,6 +112,7 @@ export async function startDoc(A, ctx) {
     onChange: (what) => { beside?.changed(); sync.schedule(); if (what !== "type") outlineSoon(); else outlineSoon(600); if (what === "type") sideSoon(); else { clearTimeout(sideTimer); side.refresh(); } },
     onSelection: (sel) => { keepCaretClear(); bars.showBar(sel); bars.slashTyped(sel); at.typed(sel); side.caretMoved(); markMath(sel); },
     onSlash: (at) => bars.openSlash(at),
+    undoFirst: () => tabBackNow(),
     onTyped: (sel, e) => { bars.slashTyped(sel); at.typed(sel, /^insert/.test(e.inputType || "")); },
     onKey: (e) => {
       if (bars.slashKey(e) || at.key(e) || art.key(e) || keys.key(e)) return true;
@@ -340,6 +342,7 @@ export async function startDoc(A, ctx) {
   const titles = new Map();
   const reloadInfo = () => (looking = looking.then(lookAgain, lookAgain));
   const deletedHere = new Set();     // tabs deleted in this window: nothing more is said when they go
+  const saidGone = new Set();        // tabs deleted elsewhere that were said once
   const tabAt = (tid) => `${base}/tabs/${enc(tid)}`;
   async function goOn(title, say) {
     try {
@@ -358,12 +361,18 @@ export async function startDoc(A, ctx) {
     // A tab someone deleted while words were being written in it: they go on in a new tab of that name.
     await sync.keepTabs(D.info.tabs.map((t) => t.id), (tid) => goOn(titles.get(tid), (t) => `“${t}” was deleted while you wrote in it. Your text is in a new tab.`));
     if (D.tab !== was) noteTab();
-    if (!D.info.tabs.some((t) => t.id === D.tab)) {
-      // the tab open here is gone: deleted in another window, or by an agent. Said, with the way back.
-      const gone = D.tab, name = titles.get(gone);
-      await openTab(D.info.tabs[0].id);
-      if (!deletedHere.delete(gone)) toast(`“${name || "The tab"}” was deleted somewhere else. Version history has it.`, { ms: 10000, action: { label: "Version history", onClick: () => side.openHistory() } });
-    }
+    // A tab deleted in another window or by an agent: said, with Undo (the one open here first).
+    const went = [...titles.keys()].filter((tid) => !D.info.tabs.some((t) => t.id === tid) && !deletedHere.has(tid) && !saidGone.has(tid));
+    const open = !D.info.tabs.some((t) => t.id === D.tab) ? D.tab : null;
+    if (open) await openTab(D.info.tabs[0].id);
+    for (const tid of went) saidGone.add(tid);
+    for (const t of D.info.tabs) saidGone.delete(t.id);
+    const g = (D.info.gone || []).filter((x) => went.includes(x.id)).pop();
+    if (open) deletedHere.delete(open);
+    if (g) {
+      const by = g.by?.kind === "agent" ? ` by ${g.by.name || "an agent"}` : " in another window";
+      offerTabBack({ tid: g.id, title: g.title, open: g.id === open }, `“${g.title}” was deleted${by}`);
+    } else if (went.includes(open)) toast(`“${titles.get(open) || "The tab"}” was deleted somewhere else. Version history has it.`, { ms: 10000, action: { label: "Version history", onClick: () => side.openHistory() } });
     renderOutline();
   }
 
@@ -514,14 +523,14 @@ export async function startDoc(A, ctx) {
     const busy = toast(`Bringing in ${file.name}…`, { ms: 60000 });
     try {
       await fitsHere(file);
-      const res = await fetch(`${base}/word`, { method: "POST", body: file });
+      const res = await fetch(`${base}/word?back=1`, { method: "POST", body: file });
       const r = await res.json().catch(() => null);
       if (!res.ok) throw new Error(r?.error || res.statusText);
       // This doc's own Word file, come back: its tracked changes are suggestions here, its new comments comments.
       if (r.back) {
         busy.remove();
-        const what = [r.suggestions ? `${r.suggestions} tracked change${r.suggestions === 1 ? "" : "s"} as suggestions${r.by?.length ? ` by ${r.by.join(", ")}` : ""}` : "", r.comments ? `${r.comments} new comment${r.comments === 1 ? "" : "s"}` : ""].filter(Boolean).join(", ");
-        toast(r.already ? `${file.name} came back onto this doc before: what it has waits here already.` : `${file.name} came back onto this doc: ${what}. Accept or reject them here.`, { ms: 9000 });
+        const what = [r.suggestions ? `${r.suggestions} ${r.untracked ? "" : "tracked "}change${r.suggestions === 1 ? "" : "s"} as suggestions${r.by?.length ? ` by ${r.by.join(", ")}` : ""}${r.untracked ? ` (${r.untracked} made without tracking)` : ""}` : "", r.unsure ? `${r.unsure} to look at first: ${r.unsure === 1 ? "its" : "their"} words changed here since` : "", r.comments ? `${r.comments} new comment${r.comments === 1 ? "" : "s"}` : "", r.replies ? `${r.replies} repl${r.replies === 1 ? "y" : "ies"} under your comments` : "", r.resolved ? `${r.resolved} comment${r.resolved === 1 ? "" : "s"} marked resolved there` : ""].filter(Boolean).join(", ");
+        toast(r.already ? `${file.name} came back onto this doc before: what it has waits here already.` : what ? `${file.name} came back onto this doc: ${what}. Accept or reject them here.${r.notes?.length ? ` ${r.notes.join(" ")}` : ""}` : `${file.name} came back onto this doc. ${(r.notes || []).join(" ")}`, { ms: 9000 });
         return;
       }
       const list = parseDoc(r.markdown || "");
@@ -816,15 +825,44 @@ export async function startDoc(A, ctx) {
       { label: "Delete", icon: "trash", danger: true, disabled: D.info.tabs.length < 2, tip: D.info.tabs.length < 2 ? "A doc keeps at least one tab" : undefined, onSelect: () => deleteTab(tid) },
     ], at ? { x: at.left, y: at.bottom + 4, keys: true } : { align: "right" });
   }
+  // No question first: Undo on its line and ⌘Z bring it back, words, comments and place in the list.
   async function deleteTab(tid) {
     if (D.info.tabs.length < 2) { toast("A doc keeps at least one tab"); return; }
     if (E.held("delete a tab")) return;
-    const ok = await confirmDialog({ title: `Delete “${D.info.tabs.find((x) => x.id === tid).title}”?`, body: "The tab and its text go. To get them back, restore an earlier version.", confirm: "Delete", danger: true });
-    if (!ok) return;
+    const title = D.info.tabs.find((x) => x.id === tid)?.title || "The tab", open = D.tab === tid;
     sync.deleting(tid);
     deletedHere.add(tid);
-    try { await req("DELETE", `${base}/tabs/${enc(tid)}`); await reloadInfo(); toast("Tab deleted"); } catch (e) { sync.deleting(tid, false); toast(e.message, { error: true }); }
+    try { await req("DELETE", `${base}/tabs/${enc(tid)}`); await reloadInfo(); deletedHere.delete(tid); offerTabBack({ tid, title, open }, `“${title}” deleted`); } catch (e) { sync.deleting(tid, false); toast(e.message, { error: true }); }
   }
+  // The tab deleted last, here, in another window or by an agent: ⌘Z (while nothing was done here since: mark is the
+  // editor's last step then) and the Undo on its line bring it back where it was. {tid, title, open, mark}
+  let tabBack = null;
+  function offerTabBack(g, said) {
+    tabBack = { ...g, mark: E.lastStep };
+    const mine = tabBack;
+    toast(said, { ms: 10000, action: { label: "Undo", onClick: () => bringTabBack(mine) } });
+  }
+  function tabBackNow() {
+    if (!tabBack || E.readOnly || D.version || E.lastStep !== tabBack.mark) return false;
+    bringTabBack(tabBack);
+    return true;
+  }
+  async function bringTabBack(g) {
+    if (tabBack === g) tabBack = null;
+    if (D.info.tabs.some((t) => t.id === g.tid)) return;
+    try {
+      const r = await req("POST", `${base}/tabs?restore=${enc(g.tid)}`, {});
+      await reloadInfo();
+      if (g.open && D.info.tabs.some((t) => t.id === g.tid)) await openTab(g.tid, { restore: true });
+      toast(`“${r.title || g.title}” is back`);
+    } catch (e) { toast(e.message, { error: true, ms: 8000, action: { label: "Version history", onClick: () => side.openHistory() } }); }
+  }
+  // ⌘Z with the focus off the words (on the tab list, after Delete there).
+  document.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z" || !tabBack) return;
+    if (e.target.closest?.("input, textarea, select, [contenteditable=true], .mcard, dialog")) return;
+    if (tabBackNow()) e.preventDefault();
+  });
   function renameTab(tid) {
     const holder = (outlineCard || pinned).querySelector(`.ol-tab[data-tab="${CSS.escape(tid)}"] .ol-name`);
     const t = D.info.tabs.find((x) => x.id === tid);
@@ -1056,7 +1094,7 @@ export async function startDoc(A, ctx) {
 
   // ---------- versions shown read-only
 
-  function openVersion({ v, html, summary, restore, tab, label, compare = null, name = null }) {
+  function openVersion({ v, html, summary, restore, tab, label, compare = null, name = null, putBack = null }) {
     D.version = v;
     E.readOnly = true;
     stage.querySelector(".doc-editor").hidden = true;
@@ -1064,6 +1102,8 @@ export async function startDoc(A, ctx) {
     const box = stage.querySelector(".doc-version");
     box.hidden = false;
     box.innerHTML = `<div class="doc-blocks">${html}</div>`;
+    // A part of it back in today's doc (doc-side.js putBack).
+    box.onclick = putBack ? (e) => { const b = e.target.closest(".vb-put"); if (b) putBack(Number(b.dataset.vk), b.dataset.was === "1"); } : null;
     for (const [sel, word] of [[".blk.v-add", "Added: "], [".blk.v-del", "Removed: "], [".blk.v-chg", "Changed: "], ["ins.v-w", "added "], ["del.v-w", "removed "]]) for (const el of box.querySelectorAll(sel)) el.insertAdjacentHTML("afterbegin", `<span class="sr-only">${word}</span>`);
     const bar = stage.querySelector(".doc-version-bar");
     bar.hidden = false;
@@ -1099,6 +1139,7 @@ export async function startDoc(A, ctx) {
 
   // ---------- asking the agent
 
+  let picked = { key: "", words: [] };
   function askAgent() {
     const sel = E.getSel() || E.lastSel;
     const tab = D.info.tabs.length > 1 ? D.info.tabs.find((t) => t.id === D.tab)?.title || "" : "";
@@ -1146,6 +1187,15 @@ export async function startDoc(A, ctx) {
     onVersions: () => { if (side.panelKind === "history") side.loadHistory(); },
     flush, unsaved: () => sync.dirty,
     tabCount: () => D.info.tabs.length,
+    // The words picked, for his agent (tell-selected.js); worked out again only when others are.
+    selectedWords() {
+      const sel = E.getSel?.(), key = sel && !sel.collapsed ? JSON.stringify([D.tab, sel]) : "";
+      if (key !== picked.key) {
+        const w = key ? E.selMarkdown(sel) : "", t = D.info.tabs.length > 1 && D.info.tabs.find((x) => x.id === D.tab);
+        picked = { key, words: w ? [`the words ${wordsPicked(w)}${t ? ` in the tab “${t.title.slice(0, 30)}” (${t.id})` : ""}`] : [] };
+      }
+      return picked.words;
+    },
     currentTab: () => D.tab,
     refresh,
     // The hosted site asks every few seconds whether anything changed: the doc, its tab and its suggestions are read
@@ -1322,7 +1372,7 @@ export async function startDoc(A, ctx) {
       ...[handoffItem(A)].filter(Boolean),
       "-",
       { label: "Edit", icon: "undo", items: [
-        { label: "Undo", hint: K("⌘Z"), disabled: !E.canUndo, onSelect: () => E.undo() },
+        { label: "Undo", hint: K("⌘Z"), disabled: !E.canUndo && !tabBack, onSelect: () => E.undo() },
         { label: "Redo", hint: K("⇧⌘Z"), disabled: !E.canRedo, onSelect: () => E.redo() },
         { label: "Find", hint: K("⌘F"), onSelect: () => H.find?.() },
       ] },
@@ -1335,7 +1385,7 @@ export async function startDoc(A, ctx) {
       ] },
       "-",
       { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => H.togglePin() },
-      { label: "Rename", icon: "edit", onSelect: () => { document.body.classList.remove("doc-title-dup"); titleEl.focus(); const r = document.createRange(); r.selectNodeContents(titleEl); getSelection().removeAllRanges(); getSelection().addRange(r); } },
+      { label: "Rename", icon: "edit", onSelect: () => { document.body.classList.remove("doc-title-dup"); titleEl.focus(); const r = document.createRange(); r.selectNodeContents(titleEl); getSelection().removeAllRanges(); getSelection().addRange(r); } }, ...(A.iconItem?.() || []),
       { label: "Duplicate", icon: "copy", onSelect: async () => { await flush(); H.duplicate(); } },
       ...(H.turnItems?.({ info: H.info, before: async () => { await flush(); return !sync.dirty; }, sends: async () => picturesFor(await tabTexts(base)) }) || []),
       // A phone reloads its own way (pull down), as on the other kinds.

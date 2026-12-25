@@ -588,6 +588,7 @@ export async function startMotion(A, ctx = {}) {
     if (sel.kind === "el") items.push(...(t.type === "text" ? [{ label: "Edit the words", icon: "edit", hint: "↵", onSelect: () => words(sel) }] : []), it("Duplicate", "copy", "duplicate", { hint: K("⌘D") }), it("To the front", "up", "front", { hint: "]" }), it("To the back", "down", "back", { hint: "[" }), { label: "Comment on it", icon: "comment", onSelect: () => commentOn(sel) });
     if (sel.kind === "scene") items.push({ label: "Rename", icon: "edit", onSelect: () => words(sel) }, it("Duplicate", "copy", "duplicate", { hint: K("⌘D") }), it("Split here", "split", "split", { hint: "S" }));
     if (sel.kind === "caption" || sel.kind === "sound") items.push({ label: sel.kind === "caption" ? "Edit the words" : "Rename", icon: "edit", onSelect: () => words(sel) });
+    if (ctx.chat) items.push({ label: "Ask agent", icon: "sparkle", onSelect: () => askAgent(sel) });
     openMenu(null, [...items, "-", it("Delete", "trash", "remove", { danger: true, hint: "⌫" })], { x, y });
   }
 
@@ -705,6 +706,16 @@ export async function startMotion(A, ctx = {}) {
     const named = e.target.closest?.(".mt-el");
     if (is.has("in") && (!e.target.closest?.("button, a") || (named && S.sel.kind === "el" && named.dataset.el === S.sel.id))) return go(() => words(S.sel));
   });
+  // "Text “Hello” in the scene “Opening”": what is picked, for the chat and for his agent. ids: with its id after it.
+  function saidOf(sel, { ids = false } = {}) {
+    const x = sel && thing(sel);
+    if (!x) return "";
+    const id = ids ? ` (${x.id})` : "", cut = (w) => { const t = String(w || "").replace(/\s+/g, " ").trim(); return t.length > 60 ? `${t.slice(0, 59)}…` : t; };
+    if (sel.kind !== "el") return `the ${sel.kind} “${cut(sel.kind === "caption" ? x.text : x.name || x.id)}”${id}`;
+    const at = placeOf(m(), findEl(m(), x.id).place).scene;
+    return `${x.type === "text" ? `the text “${cut(nameOf(x))}”` : `the ${WORDS[x.type]?.toLowerCase() || "thing"} “${cut(x.name || nameOf(x))}”`}${id}${at ? ` in the scene “${cut(at.name || at.id)}”` : ""}`;
+  }
+  const askAgent = (sel) => { const w = saidOf(sel); ctx.chat?.()?.open(w ? `About ${w}: ` : ""); };
   // By keyboard (keyboard.js): Tab goes along the things of the scene in the order they come in, with what is over and
   // under them all; one that isn't in the picture yet is gone to in time.
   const WORDS = { text: "Text", shape: "Shape", image: "Picture", video: "Video", svg: "Drawing", group: "Group", code: "Code" };
@@ -841,7 +852,7 @@ export async function startMotion(A, ctx = {}) {
       ...(ro() ? [] : [{ label: "Edit", icon: "undo", items: [{ label: "Undo", hint: K("⌘Z"), disabled: !sync.canUndo, onSelect: undo }, { label: "Redo", hint: K("⇧⌘Z"), disabled: !sync.canRedo, onSelect: redo }, { label: "Find", hint: K("⌘F"), onSelect: () => H.find() }] }]),
       { label: "Full screen", icon: "fullscreen", hint: "F", onSelect: () => full(true) }, "-",
       { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => H.togglePin() },
-      ...(A.readOnly ? [] : [{ label: "Rename", icon: "edit", onSelect: () => $("#title-btn")?.click() }]),
+      ...(A.readOnly ? [] : [{ label: "Rename", icon: "edit", onSelect: () => $("#title-btn")?.click() }]), ...(A.iconItem?.() || []),
       { label: "Duplicate", icon: "copy", onSelect: () => H.duplicate() },
       { label: "Details", icon: "layers", items: detailsItems(A, {
         pins: { hidden: () => body.classList.contains("hide-pins"), set: (v) => body.classList.toggle("hide-pins", v) },
@@ -894,6 +905,7 @@ export async function startMotion(A, ctx = {}) {
   saying(); if (sync.state.state === "waiting") notice?.(sync.state, {});
 
   return {
+    selectedWords: () => { const w = !ro() && S.sel && saidOf(S.sel, { ids: true }); return w ? [w] : []; },
     onChange, refresh: () => sync.pull(), moreMenu, exportItems, commentHost: () => host, findIn,
     closePanels() {}, refocus: () => view.focus({ preventScroll: true }), systemChanged: () => sync.pull(),
     flush: () => sync.settled(), unsaved: () => sync.queue.size > 0, settled: () => sync.settled(),

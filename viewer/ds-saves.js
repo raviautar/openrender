@@ -33,18 +33,25 @@ export function mergeJson(b, m, t, both = null) {
   const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
   if (same(m, b)) return t;
   if (same(t, b)) return m;
-  // a list of named things (colours, steps): one by one, by name; what mine added comes after theirs
+  // a list of named things (colours, steps): one by one, by name; what mine added comes after the one it follows there, and
+  // after theirs when nothing of the list comes after it
   const keyOf = (x) => x.id ?? x.name;
   const named = (a) => Array.isArray(a) && a.every((x) => isObj(x) && (typeof x.id === "string" || typeof x.name === "string"));
   if (named(b) && named(m) && named(t)) {
     const was = new Map(b.map((x) => [keyOf(x), x])), mine = new Map(m.map((x) => [keyOf(x), x])), out = [];
     for (const x of t) {
       const k = keyOf(x);
-      if (was.has(k) && !mine.has(k)) { if (!same(was.get(k), x)) out.push(x); continue; }    // mine took it out
+      if (was.has(k) && !mine.has(k)) { if (!same(was.get(k), x)) { out.push(x); if (both) both.n++; } continue; }    // mine took it out
       out.push(mine.has(k) ? mergeJson(was.get(k), mine.get(k), x, both) : x);
     }
-    const there = new Set(t.map(keyOf));
-    for (const x of m) if (!there.has(keyOf(x)) && !was.has(keyOf(x))) out.push(x);
+    const there = new Set(t.map(keyOf)), lastOld = m.findLastIndex((x) => was.has(keyOf(x)));
+    m.forEach((x, i) => {
+      const k = keyOf(x);
+      if (there.has(k)) return;
+      if (was.has(k)) { if (both && !same(was.get(k), x)) both.n++; return; }          // theirs took it out
+      const at = i < lastOld ? (i ? out.findIndex((y) => keyOf(y) === keyOf(m[i - 1])) + 1 : 0) : -1;
+      if (at > 0 || (at === 0 && i === 0)) out.splice(at, 0, x); else out.push(x);
+    });
     return out;
   }
   if (isObj(b) && isObj(m) && isObj(t)) {
@@ -246,13 +253,16 @@ export function createSaves({ read, write, fresh = () => {}, failed = () => {}, 
       });
     },
     refresh: () => turn(look),
-    // Reads again and shows it only when something else is there and nothing here waits to be saved.
+    // Reads again and shows it only when something else is there and nothing here waits to be saved: then it wasn't looked
+    // at (false).
     refreshIfChanged: () => turn(async () => {
-      if (dirty()) return;
+      if (dirty()) return false;
       const d = await read();
-      if (dirty() || sameSystem(data, d)) return;
+      if (dirty()) return false;
+      if (sameSystem(data, d)) return true;
       take(d);
       fresh(d);
+      return true;
     }),
     // Back online, or back on the page: what couldn't be saved is tried now.
     retry() { if (error) { tries = 0; save(); } },

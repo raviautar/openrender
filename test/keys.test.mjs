@@ -33,10 +33,12 @@ test("nothing takes a key Chrome or Safari keeps for itself", () => {
   for (const kind of KINDS) for (const p of browser) assert.equal(isListed(kind, p), false, `${kind}: ${nameOf(p)} is ${[...pressed(kind, p)]}`);
 });
 
-test("⌘K is the search's everywhere, and only Link's while writing a doc or with a slide's text selected", () => {
+test("⌘K is the search's everywhere, and only Link's while writing a doc, on a sheet's cells or with a slide's text selected", () => {
   for (const kind of KINDS) for (const p of everyPress()) {
     const is = pressed(kind, p);
     if (kind === "doc" && p.code === "KeyK" && !p.shiftKey) continue;
+    // (a sheet: Link on the cell, as in Excel and Google Sheets, and nothing else; the search is ⇧⌘K there)
+    if (kind === "sheet" && p.code === "KeyK" && isPaletteKey({ ...p, defaultPrevented: false }, true) && !p.shiftKey) { assert.deepEqual([...is], ["link"], nameOf(p)); continue; }
     // (a deck: Link with a text selected, as in Keynote and Google Slides, else the search: viewer/slides.js)
     if (kind === "slides" && is.has("link") && is.has("search")) { assert.equal(is.size, 2, nameOf(p)); assert.ok(!p.shiftKey && p.code === "KeyK", nameOf(p)); continue; }
     assert.equal(is.has("search"), isPaletteKey({ ...p, defaultPrevented: false }, true), `${kind}: ${nameOf(p)}`);

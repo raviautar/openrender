@@ -2,7 +2,7 @@
 // cells that show errors, columns made wide enough, whole texts and formats by range, and what reaches Excel.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { applySheetOps, emptyBook, emptySheet, SheetOpError } from "../viewer/sheet-ops.js";
+import { applySheetOps, emptyBook, emptySheet, SheetOpError, opNames } from "../viewer/sheet-ops.js";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { chartData, chartSvg, chartWords } from "../viewer/sheet-chart.js";
 import { blocksOf } from "../viewer/sheet-formula.js";
@@ -122,7 +122,7 @@ test("edit_sheet names the sheet, shows a small write and lists the cells that s
   await edit(id, { op: "sheet.rename", sheet: "s1", name: "Plan" }, { op: "sheet.add", name: "Sum up" }, { op: "cells.set", sheet: "Plan", at: "A1", values: [["Rent", 100], ["Staff", 200]] }, { op: "cells.set", sheet: "Sum up", at: "A1", values: [["Share", "=Plan!B1/Plan!B2"]] });
   const r = await edit(id, { op: "cells.set", sheet: "Plan", at: "B2", values: [[0]] }, { op: "cells.set", sheet: "Plan", at: "A3", values: [["Loan", "=PMTT(1,2)"], ["Loop", "=B4"]] });
   assert.deepEqual(r.made.slice(0, 2), ["cells.set: “Plan” B2", "cells.set: “Plan” A3:B4"]);
-  assert.deepEqual(r.now_show_an_error.sort(), ["“Plan” B3 #NAME? =PMTT(1,2)", "“Plan” B4 #CYCLE! =B4", "“Sum up” B1 #DIV/0! =Plan!B1/Plan!B2"]);
+  assert.deepEqual(r.now_show_an_error.sort(), ["“Plan” B3 #NAME? (there is no function PMTT; sheet_functions {search} finds one) =PMTT(1,2)", "“Plan” B4 #CYCLE! =B4", "“Sum up” B1 #DIV/0! =Plan!B1/Plan!B2"]);
   assert.deepEqual(Object.keys(r.shows), ["“Plan” A2:B4"]);
   assert.match(r.shows["“Plan” A2:B4"].join("\n"), /3 \| Loan  \| #NAME\?/);
   assert.match(r.changed_sheets[0], /^“Plan” \(s1\)$/);
@@ -213,7 +213,7 @@ const ruled = () => book({ op: "cells.set", at: "A1", values: [["What", "How muc
 test("conditional formats go to Excel as its own, in a place a sheet takes them, and come back", () => {
   const { files, book: again } = back(ruled()), xml = files["xl/worksheets/sheet1.xml"].toString(), styles = files["xl/styles.xml"].toString();
   assert.deepEqual([...xml.matchAll(/<(mergeCells|conditionalFormatting|dataValidations|pageMargins)\b/g)].map((m) => m[1]), ["mergeCells", ...RULES.map(() => "conditionalFormatting"), "pageMargins"]);
-  assert.match(xml, /<conditionalFormatting sqref="B2:B4"><cfRule type="cellIs" dxfId="0" priority="8" stopIfTrue="1" operator="greaterThan"><formula>5<\/formula>/);
+  assert.match(xml, /<conditionalFormatting sqref="B2:B4"><cfRule type="cellIs" dxfId="0" priority="8" operator="greaterThan"><formula>5<\/formula>/);
   // an empty cell is under 3 to Excel's plain rule, and not to ours
   assert.match(xml, /sqref="B2:B9"><cfRule type="expression"[^>]*><formula>AND\(ISNUMBER\(B2\),B2&lt;3\)<\/formula>/);
   assert.match(xml, /operator="between"><formula>2<\/formula><formula>4<\/formula>/);
@@ -255,7 +255,7 @@ test("what another program wrote: a list from cells, rules ours can't say left o
   const same = { kind: "eq", value: "=$A$1", at: "B1", fill: "#ffc7ce", color: "#9c0006" };
   assert.deepEqual(m.sheets.s1.cf.map(({ range, rule }) => [range, rule]), [
     ["D1", same], ["B1:B3", same],
-    ["D1", { kind: "lt", value: 9, color: "#00ff00" }], ["B1:B3", { kind: "lt", value: 9, color: "#00ff00" }],
+    ["D1", { kind: "lt", value: 9, color: "#00ff00", b: true }], ["B1:B3", { kind: "lt", value: 9, color: "#00ff00", b: true }],
     ["D1", { kind: "gt", value: 1, fill: "#ffc7ce", color: "#9c0006" }], ["B1:B3", { kind: "gt", value: 1, fill: "#ffc7ce", color: "#9c0006" }],
   ]);
   assert.deepEqual(["C1", "C2", "E5"].map((a) => m.sheets.s1.cells[a].options.map((o) => o.label).join()), Array(3).fill("Yes,No,3"));
@@ -365,11 +365,8 @@ test("the sheet tools' words stay short and still say every op", () => {
   assert.ok(words.length < 6000, `${words.length}`);
   const d = SHEET_TOOLS.find((t) => t.name === "edit_sheet").description;
   assert.ok(d.length < 2050, `${d.length}`);
-  let why = "";
-  try { applySheetOps(model(), [{ op: "?" }]); } catch (e) { why = e.message; }
   const said = new Set([...d.matchAll(/((?:[a-z]+\|)*[a-z]+)\.([a-z]+(?:\|[a-z]+)*)/g)].flatMap((m) => m[1].split("|").flatMap((a) => m[2].split("|").map((b) => `${a}.${b}`))));
-  for (const op of why.split("the ops are ")[1].split(", ")) {
-    if (["cells.put", "cols.fit", "source.add", "source.fill", "ranges.grow"].includes(op)) continue;      // source.*: the tool fill_from_source; ranges.grow: a page's own step after its cells
+  for (const op of opNames()) {
     assert.ok(op.includes(".") ? said.has(op) : new RegExp(`\\b${op}\\b`).test(d), op);
   }
   assert.match(d, /in rows/);
@@ -437,7 +434,7 @@ test("cells.format takes format_cells' words for a style and its own, and keeps 
   assert.deepEqual(c.A1.s, { b: true, al: "right", va: "middle", i: true, u: true, st: true });
   assert.deepEqual(c.B1.s, { b: true, al: "right" });
   assert.deepEqual(c.C1.s, { b: true, al: "center" });
-  assert.throws(() => book({ op: "cells.format", range: "A1", style: { weight: 7 } }), /style has no weight; its keys are .*bold/);
+  assert.throws(() => book({ op: "cells.format", range: "A1", style: { weight: 7 } }), /cells\.format has no style weight: bold/);
 });
 
 test("clearing cells says which formulas changed, and when none did", async () => {
@@ -477,7 +474,10 @@ test("a sheet's picture comes in parts of whole rows and columns, and says what 
   const notes = first.notes.join("\n");
   assert.match(notes, /^Rows \d+ to 120 are below this picture: part 2 goes on there$/m);
   assert.match(notes, /^Columns [A-Z]+ to AD are to the right of this picture: (width \d+ takes them in, or )?part \d+ goes on there$/m);
-  assert.match(notes, /“Budget for the coffee bar.*” in A1 is cut off at the edge of the frozen columns: wrap it, or freeze rows only/);
+  assert.match(notes, /“Budget for the coffee bar.*” in A1 is cut off by the cell beside it/);
+  // the line of the frozen columns doesn't cut it
+  const alone = gridPart(gridOf(book({ op: "cells.set", at: "A1", values: [[long], ["a"]] }, { op: "freeze", rows: 1, cols: 1 }), "s1"), { ...opts, part: 1 });
+  assert.doesNotMatch(alone.notes.join("\n"), /cut off/);
   // all parts together are every cell, once
   const seen = new Set();
   for (let part = 1; part <= first.parts; part++) {

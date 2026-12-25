@@ -310,7 +310,8 @@ test("the whole way: written into a design system, nothing is dropped and tokens
     assert.deepEqual([back.drops, back.notes, back.static], [[], [], null]);
     const css = back.files.find((f) => f.path === "tokens.css").text;
     for (const re of has) assert.match(css, re);
-    assert.doesNotMatch(css, /<|javascript|evil\.example|@import/i);
+    // the only address in it is the one for the families named without a file
+    assert.doesNotMatch(css.replace(/^@import url\("https:\/\/fonts\.googleapis\.com\/css2\?[\w+:;,&=.@-]+"\);$/m, ""), /<|javascript|evil\.example|@import|https?:/i);
     const comps = JSON.parse(back.files.find((f) => f.path === "manifest.json").text).components.map((c) => c.name);
     assert.equal(comps.length, r.found.components);
     // again, with nothing changed: the same tokens, byte for byte

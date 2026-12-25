@@ -12,24 +12,26 @@ import os from "node:os";
 import path from "node:path";
 import { IMPORT_SHEET, SENT, otherTool, importSheet, sheetImported } from "./sheet-file.mjs";
 import { sentFile, gaveOut } from "./local-file.mjs";
+import { uploadAddress, takeUpload } from "./upload.mjs";
 import { normalize } from "../viewer/canvas-ops.js";
 import { boardIn, pageIn, pick } from "./parts.mjs";
 import { timeArg } from "./motion-tools.mjs";
+import { kindWords } from "./kinds.mjs";
 
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 
 const FORMATS = {
-  design: ["html", "source", "pptx", "pdf", "png"], slides: ["pdf", "pptx", "png", "zip"], whiteboard: ["png"],
-  doc: ["docx", "pdf", "html", "md", "txt"], sheet: ["xlsx", "csv", "tsv"], "design-system": ["zip", "css"],
-  data: ["html", "pdf", "csv"], code: ["file", "svg", "png"],
+  design: ["html", "source", "pptx", "pdf", "png"], slides: ["pdf", "pptx", "png", "zip", "html"], whiteboard: ["png", "svg", "pdf"],
+  doc: ["docx", "pdf", "html", "md", "txt"], sheet: ["xlsx", "csv", "tsv", "pdf"], "design-system": ["zip", "css"],
+  data: ["html", "pdf", "csv", "png"], code: ["file", "svg", "png", "docx", "pdf", "html", "stl", "3mf", "step"],
   motion: ["html", "json", "srt", "vtt", "png"],
 };
 // Which options a type's export has, and for which formats (null: all). Another one is refused, not dropped.
 const OPTIONS = {
   design: { board: ["html", "pptx", "png", "pdf"], page: ["html", "pptx", "png"], boards: ["png"], fonts: ["pptx"] },
-  slides: { slide: ["png"], fonts: ["pptx"] }, whiteboard: { page: null }, doc: { tab: null }, data: { source: ["csv"] }, sheet: { sheet: ["csv", "tsv"], view: ["csv", "tsv"] }, motion: { time: ["png"] },
+  slides: { slide: ["png"], fonts: ["pptx"] }, whiteboard: { page: ["png", "svg"] }, doc: { tab: null }, data: { source: ["csv"] }, sheet: { sheet: ["csv", "tsv", "pdf"], view: ["csv", "tsv", "pdf"] }, motion: { time: ["png"] },
 };
 const ASKED = ["board", "boards", "page", "slide", "tab", "fonts", "source", "sheet", "view", "time"];
 // These were always taken, and left aside where they do nothing: that is said with the file, not refused.
@@ -53,7 +55,7 @@ export const FILE_TOOLS = [
   },
   {
     name: "export_artifact",
-    description: "Save as a file, get its path; tell the user what didn't come along. Formats (first: the default): design html|source|pptx|pdf|png, slides pdf|pptx|png|zip, whiteboard png, doc docx|pdf|html|md|txt, sheet xlsx|csv|tsv, design system zip|css, dashboard html|pdf|csv, code file|svg|png, animation html|json|srt|vtt|png.",
+    description: "Save as a file, get its path; say what didn't come along. Formats (default first): design html|source|pptx|pdf|png, slides pdf|pptx|png|zip|html, whiteboard png|svg|pdf, doc docx|pdf|html|md|txt, sheet xlsx|csv|tsv|pdf, design system zip|css, dashboard html|pdf|csv|png, code file|svg|png|stl|3mf|step, animation html|json|srt|vtt|png.",
     inputSchema: obj({
       id: { type: "string" },
       format: { type: "string" },
@@ -94,24 +96,25 @@ export function exportUrl(a, opt = {}) {
   if (!has) throw new Error(`a ${{ data: "dashboard", code: "code render" }[a.type] || a.type} can't be exported to a file; look_at shows it as a picture${a.type === "data" ? ", and turn_into makes a doc or slides of it" : a.type === "code" ? ", and get_code gives its text" : ""}`);
   const format = String(opt.format || (boards ? "png" : has[0])).toLowerCase();
   if (a.type === "motion" && /^(mp4|gif|webm|mov|video)$/.test(format)) throw new Error(`an animation's ${format === "video" ? "video" : format === "gif" ? "GIF" : "MP4"} is made in the user's own browser: they open its page and choose it under Export. From here it goes out as html (plays by itself), json, srt, vtt or png (one frame)`);
-  if (!has.includes(format)) throw new Error(`a ${{ data: "dashboard", code: "code render" }[a.type] || a.type} exports as ${has.join(", ")}, not ${format}`);
+  if (!has.includes(format)) throw new Error(`${kindWords(a.type)} exports as ${has.join(", ")}, not ${format}`);
   const q = new URLSearchParams();
   if (format !== "png" || ["slides", "data", "code"].includes(a.type)) q.set("format", format);
   if (a.type === "design" && (format === "source" ? board || page : format === "pdf" && page)) throw new Error(format === "pdf" ? "pdf is the whole design, or one board as a page its own size (board); html, pptx and png take a page" : "source is always the whole design; html, pptx and png take a board or a page");
   for (const k of ASKED.filter((x) => opt[x] != null && opt[x] !== "")) {
     const takes = OPTIONS[a.type] || {}, name = { data: "dashboard", code: "code render" }[a.type] || a.type;
     const why = !Object.hasOwn(takes, k) ? `${k} does nothing for a ${name}${Object.keys(takes).length ? `, which takes ${Object.keys(takes).join(", ")}` : ""}`
-      : k === "sheet" && format === "xlsx" ? "xlsx always has every tab; csv and tsv take one, with sheet"
+      : k === "sheet" && format === "xlsx" ? "xlsx always has every tab; csv, tsv and pdf take one, with sheet"
       : takes[k] && !takes[k].includes(format) ? `${k} goes with ${takes[k].join(", ")}, not ${format}` : null;
     if (!why) { if (k !== "boards") q.set(k, opt[k]); } else if (LENIENT.has(k)) aside.push(`${why}: it was left aside.`); else throw new Error(why);
   }
   if (boards && (board || page)) throw new Error("boards goes without board and page");
   if (a.type === "motion" && format === "png") return { url: `/api/artifacts/${enc(a.id)}/look?${new URLSearchParams({ format, width: 1600, ...(opt.time == null || opt.time === "" ? {} : { times: timeArg(opt.time, Error) }) })}`, format, aside, still: true };
   for (const b of boards || []) q.append("boards", b);
-  const sub = { doc: "doc/", sheet: "sheet/", "design-system": "ds/", motion: "motion/" }[a.type] || "";
+  const sub = a.type === "code" && /^(docx|pdf|html)$/.test(format) ? "doc/" : { doc: "doc/", sheet: "sheet/", "design-system": "ds/", motion: "motion/" }[a.type] || "";
   return { url: `/api/artifacts/${enc(a.id)}/${sub}export?${q}`, format, aside };
 }
 
+const NO_BROWSER = new Set(["source", "md", "txt", "docx", "xlsx", "csv", "tsv", "css"]);
 // The export itself: {body, name, left, pages?}. call: the API, as client.call.
 export async function getExport(call, a, x, o = {}) {
   if (!x.still) return call("GET", x.url, null, { file: true, ...o });
@@ -149,21 +152,21 @@ export function saveAs(buf, name, to = null) {
   const ext = path.extname(file), base = file.slice(0, file.length - ext.length);
   for (let n = 1; ; n++) {
     const at = path.join(dir, n === 1 ? file : `${base} (${n})${ext}`);
-    try { fs.writeFileSync(at, buf, { flag: "wx" }); return at; } catch (e) { if (e.code !== "EEXIST" || n > 500) throw new Error(`cannot write ${at}: ${e.code || e.message}`); }
+    try { fs.writeFileSync(at, buf, { flag: "wx" }); return at; } catch (e) { if (e.code !== "EEXIST" || n > 500) throw new Error(e.code === "ENOENT" ? `there is no folder ${dir}: give path as "${dir}/" and it is made, or name one that is there` : `cannot write ${at}: ${e.code || e.message}`); }
   }
 }
 
 export function makeFileTools({ client, link, agent, platform, ToolError, sheetMade = () => {} }) {
   const hosted = platform === "hosted";
   // args: {path} or the file itself ({content | base64, name}, sentFile).
-  async function bring({ path: from, title, ...file }, what, tool) {
-    const sent = sentFile({ path: from, ...file }, { hosted, ToolError });
+  async function bring({ path: from, title, [TAKEN]: up, ...file }, what, tool) {
+    const sent = up ? { buf: up.buf, file: up.file } : sentFile({ path: from, ...file }, { hosted, ToolError });
     if (!sent && !from) throw new ToolError(`path is needed: ${what}`);
     const no = otherTool(sent ? sent.file : from, tool);
     if (no) throw new ToolError(no);
     if (sent && !{ import_design: /\.zip$/i, import_deck: /\.(pptx|ppsx|potx|pptm|ppsm|potm)$/i, import_doc: /\.(md|markdown|docx)$/i }[tool].test(sent.file)) throw new ToolError(`${tool} takes ${what.replace(/^the /, "a ")}, not ${sent.file}`);
     let buf = sent?.buf;
-    if (!sent) try { buf = fs.readFileSync(path.resolve(String(from).replace(/^~(?=$|\/)/, os.homedir()))); } catch (e) { throw new ToolError(`cannot read ${from}: ${e.code || e.message}`); }
+    if (!sent) try { buf = fs.readFileSync(path.resolve(String(from).replace(/^~(?=$|\/)/, os.homedir()))); } catch (e) { throw new ToolError(e.code === "ENOENT" ? `there is no file ${from}` : `cannot read ${from}: ${e.code || e.message}`); }
     const r = await client.call("POST", importUrl(title, sent ? sent.file : from, agent() || "Agent"), buf, { type: "application/zip" });
     return imported(r, link(r.url));
   }
@@ -172,7 +175,7 @@ export function makeFileTools({ client, link, agent, platform, ToolError, sheetM
     const fail = (m) => { throw new ToolError(m); }, at = `/api/artifacts/${enc(a.id)}`, more = [];
     if (a.type === "doc" && opt.tab) opt.tab = pick(opt.tab, (await client.call("GET", `${at}/doc`)).tabs, "tab", fail, (t) => [t.id, t.title]).id;
     if (a.type !== "design" && a.type !== "whiteboard") return more;
-    const picture = a.type === "whiteboard" || String(opt.format).toLowerCase() === "png";
+    const picture = a.type === "whiteboard" ? String(opt.format).toLowerCase() !== "pdf" : String(opt.format).toLowerCase() === "png";
     if (!opt.board && !opt.boards && !opt.page && !picture) return more;
     const c = a.type === "design" ? normalize(JSON.parse((await client.call("GET", `${at}/files/${(a.index || "project/canvas.json").split("/").map(enc).join("/")}`, null, { raw: true })).toString("utf8"))) : (await client.call("GET", `${at}/board`)).board;
     if (a.type === "design" && opt.board) opt.board = boardIn(c, opt.board, fail);
@@ -199,12 +202,12 @@ export function makeFileTools({ client, link, agent, platform, ToolError, sheetM
         if (!id) throw new ToolError("id is needed, or url: a page on this computer");
         if (times?.length) {
           const { type } = await client.call("GET", `/api/artifacts/${enc(id)}`);
-          if (type !== "motion") throw new ToolError(`times go with an animation; ${id} is a ${type}`);
+          if (type !== "motion") throw new ToolError(`times go with an animation; ${id} is ${kindWords(type)}`);
           if (times.length > 12) throw new ToolError("at most 12 times in one picture");
           times = times.map((t) => timeArg(t, ToolError)).join(",");
         } else times = null;
         const q = new URLSearchParams(Object.entries({ board, slide, page, sheet, part, width, times, theme: dark ? "dark" : null, tweaks: tweaks ? JSON.stringify(tweaks) : null, params: params ? JSON.stringify(params) : null, draft, steps: steps == null ? null : typeof steps === "string" ? steps : JSON.stringify(steps) }).filter(([, v]) => v != null && v !== "").map(([k, v]) => [k, String(v)]));
-        const r = await client.call("GET", `/api/artifacts/${enc(id)}/look?${q}`), on = (await userOn(client, id)) || (await selectedNow(client, id)).selected;
+        const r = await client.call("GET", `/api/artifacts/${enc(id)}/look?${q}`), on = [await userOn(client, id), (await selectedNow(client, id)).selected].filter(Boolean).join("\n");
         return picture(on ? { ...r, aside: [r.aside, on].filter(Boolean).join("\n") } : r);
       },
       async export_artifact({ id, path: to, ...opt }) {
@@ -214,27 +217,49 @@ export function makeFileTools({ client, link, agent, platform, ToolError, sheetM
         try { exportUrl(a, opt); } catch (e) { throw new ToolError(e.message); }
         const more = await named(a, opt);
         try { x = exportUrl(a, opt); } catch (e) { throw new ToolError(e.message); }
-        if (hosted) return `Give the user this link; it downloads "${a.title}" as ${x.format} (they must be signed in):\n${link(x.url)}${more.map((m) => `\n${m}`).join("")}`;
+        const first = a.type === "slides" && x.format === "png" && !opt.slide ? ["Only the first slide: slide takes another, format zip takes them all."] : [];
+        const lost = (left) => (left.length ? ["What did not come along as it is:", ...leftLines(left).map((l) => `- ${l}`)] : []);
+        // On the hosted site the user downloads it. One that needs no browser is made here once all the same: what can't be
+        // exported is said to the agent then, not to the user behind the link, and so is what doesn't come along.
+        if (hosted) {
+          const left = NO_BROWSER.has(x.format) ? (await getExport(client.call, a, x)).left : [];
+          return [`Give the user this link; it downloads "${a.title}" as ${x.format} (they must be signed in):`, link(x.url), ...first, ...x.aside, ...more, ...lost(left)].join("\n");
+        }
         const r = await getExport(client.call, a, x, { ms: 600000 });
         let at;
         try { at = saveAs(r.body, r.name, to); } catch (e) { throw new ToolError(e.message); }
         const asName = to && !/[\/\\]$/.test(to) && !path.extname(String(to)) && path.dirname(at) !== path.resolve(String(to).replace(/^~(?=$|\/)/, os.homedir()));
-        return [`Saved "${a.title}" as ${at} (${Math.max(1, Math.round(r.body.length / 1024))} KB${r.pages ? `, ${r.pages} page${r.pages === 1 ? "" : "s"}` : ""})`, ...(asName ? [`"${path.basename(String(to))}" was taken as the file's name; a path ending in / is made as a folder.`] : []), ...(a.type === "slides" && x.format === "png" && !opt.slide ? ["Only the first slide: slide takes another, format zip takes them all."] : []), ...x.aside, ...more, ...(r.left.length ? ["What did not come along as it is:", ...leftLines(r.left).map((l) => `- ${l}`)] : [])].join("\n");
+        return [`Saved "${a.title}" as ${at} (${Math.max(1, Math.round(r.body.length / 1024))} KB${r.pages ? `, ${r.pages} page${r.pages === 1 ? "" : "s"}` : ""})`, ...(asName ? [`"${path.basename(String(to))}" was taken as the file's name; a path ending in / is made as a folder.`] : []), ...first, ...x.aside, ...more, ...lost(r.left)].join("\n");
       },
-      async import_file({ path: from, title, name, content, base64, ...more }) {
+      async import_file({ path: from, title, name, content, base64, upload, ...more }) {
+        // The hosted site: a file too big to type into the call is sent to an address it gives (mcp/upload.mjs).
+        if (hosted && upload != null) {
+          if (from != null || content != null || base64 != null) throw new ToolError("upload goes alone: the file is what was sent to it");
+          const up = await takeUpload(client, upload, ToolError), tool = importerOf(up.file);
+          if (!tool) throw new ToolError(`${up.file} goes into an artifact with write_file (id, path, upload), not import_file`);
+          const r = await this[tool]({ title, ...more, [TAKEN]: up });
+          await up.used();
+          return r;
+        }
+        if (hosted && content == null && base64 == null && (from || name)) {
+          const of = String(from || name).split(/[\\/]/).pop(), same = [title != null && "title", ...Object.keys(more).filter((k) => more[k] != null)].filter(Boolean);
+          if (MEDIA.test(of)) return uploadAddress(client, link, from || name, `write_file with id, path: "assets/${of}" and`);
+          if (!importerOf(of)) throw new ToolError(otherTool(of, "") || `import_file takes .pptx, .md, .docx, .xlsx, .csv, .tsv and .zip, not ${of}`);
+          return uploadAddress(client, link, from || name, `import_file with${same.length ? ` the same ${same.join(", ")} and` : ""}`);
+        }
         const file = { path: from, name, content, base64 };
         sentFile(file, { hosted, ToolError });      // what is missing or can't be, said first
         const of = String((content != null || base64 != null ? name : from) || "").trim();
-        const ext = /\.([a-z0-9]+)$/i.exec(of)?.[1].toLowerCase(), tool = /^(xlsx|csv|tsv|txt)$/.test(ext) ? "import_sheet" : /^(pptx|ppsx|potx|pptm|ppsm|potm)$/.test(ext) ? "import_deck" : /^(md|markdown|docx)$/.test(ext) ? "import_doc" : ext === "zip" ? "import_design" : null;
+        const tool = importerOf(of);
         if (!tool) throw new ToolError(otherTool(of, "") || `import_file takes .pptx, .md, .docx, .xlsx, .csv, .tsv and .zip, not ${path.basename(of)}; a picture, font, sound or video goes into an artifact with write_file${hosted ? " (content, base64)" : " {from}"}`);
         const odd = tool === "import_sheet" ? null : Object.keys(more).find((k) => more[k] != null);
-        if (odd) throw new ToolError(`${odd} goes with an Excel, CSV or TSV file`);
+        if (odd) throw new ToolError(`${odd} goes with an Excel, CSV or TSV file: a ${path.extname(of)} always makes a new ${{ import_deck: "deck", import_doc: "doc", import_design: "design" }[tool]}, so leave ${odd} out`);
         return this[tool]({ ...file, title, ...more });
       },
       import_design: (args) => bring(args, "the .zip file", "import_design"),
       import_deck: (args) => bring(args, "the PowerPoint file", "import_deck"),
-      async import_sheet({ path: from, name, content, base64, ...args }) {
-        const sent = sentFile({ path: from, name, content, base64 }, { hosted, ToolError });
+      async import_sheet({ path: from, name, content, base64, [TAKEN]: up, ...args }) {
+        const sent = up ? { buf: up.buf, file: up.file } : sentFile({ path: from, name, content, base64 }, { hosted, ToolError });
         const r = await importSheet({ ...args, path: from, sent, call: (method, p, body, type) => client.call(method, p, body, type ? { type } : undefined), name: agent() || "Agent", Err: ToolError });
         sheetMade(r.id, r);
         return sheetImported(r, link(r.url));
@@ -243,14 +268,18 @@ export function makeFileTools({ client, link, agent, platform, ToolError, sheetM
     },
   };
 }
+// Which import takes a file, by its ending.
+const importerOf = (of) => { const ext = /\.([a-z0-9]+)$/i.exec(String(of))?.[1].toLowerCase(); return /^(xlsx|csv|tsv|txt)$/.test(ext) ? "import_sheet" : /^(pptx|ppsx|potx|pptm|ppsm|potm)$/.test(ext) ? "import_deck" : /^(md|markdown|docx)$/.test(ext) ? "import_doc" : ext === "zip" ? "import_design" : null; };
+const MEDIA = /\.(png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|ttc|mp3|wav|ogg|m4a|mp4|webm|mov|pdf)$/i;
+const TAKEN = Symbol("sent to the site's address");     // what import_file took from it, for the import it goes to
 export const importUrl = (title, from, name) => `/api/artifacts/import?${new URLSearchParams({ ...(title ? { title } : {}), file: path.basename(String(from)), as: "agent", name })}`;
-const n = (k, what) => `${k} ${what}${k === 1 ? "" : "s"}`;
+const n = (k, what) => `${k} ${k === 1 ? what : `${what.replace(/([^aeiou])y$/, "$1ie")}s`}`;
 // What an import made, for an agent: a deck says how its slides differ from the file, and where.
 const q = (s) => `"${String(s).slice(0, 80)}"`;
 export const imported = (r, url) => (r.back && r.type === "slides"
   ? [`It came back onto the deck "${r.title}" (${r.id}), the one it was sent from. ${r.edits ? `${r.by.join(", ") || "Its writer"} changed words on ${n(r.slides, "slide")}, waiting there for the user to take or leave: ${r.list.map((x) => `slide ${x.slide}: ${x.edits.map((e) => (e.was && e.now ? `${q(e.was)} -> ${q(e.now)}` : e.now ? `added ${q(e.now)}` : `took out ${q(e.was)}`)).join(", ")}`).join("; ")}.` : "No words changed in it."}${r.comments ? ` ${n(r.comments, "new comment")} on their slides.` : ""} Nothing on the slides changed: take them in yourself (edit_file) only if the user asks.`, url, ...r.notes.map((s) => `Tell the user: ${s}`)]
   : r.back
-  ? [r.already ? `It came back onto "${r.title}" (${r.id}) before: its tracked changes and comments wait there already, nothing was made again.` : `It came back onto "${r.title}" (${r.id}), the doc it was sent from: ${n(r.suggestions, "tracked change")} as suggestions by ${r.by.join(", ") || "its writer"}${r.comments ? `, ${n(r.comments, "new comment")}` : ""}. Nothing else changed. They are the user's to accept or reject, unless they said otherwise.`, url]
+  ? [r.already ? `It came back onto "${r.title}" (${r.id}) before: its tracked changes and comments wait there already, nothing was made again.` : `It came back onto "${r.title}" (${r.id}), the doc it was sent from: ${[r.suggestions ? `${n(r.suggestions, r.untracked ? "change" : "tracked change")} as suggestions by ${r.by.join(", ") || "its writer"}${r.untracked ? ` (${r.untracked} of them made in Word without tracking)` : ""}${r.unsure ? `, ${r.unsure} of them where the words changed here since it went out: the user looks at those first, Accept all leaves them` : ""}` : "", r.comments ? n(r.comments, "new comment") : "", r.replies ? `${n(r.replies, "reply")} under the doc's own comments` : "", r.resolved ? `${n(r.resolved, "comment")} marked resolved in Word (said under it; still open here)` : ""].filter(Boolean).join(", ") || "nothing to take"}.${r.notes?.length ? ` ${r.notes.join(" ")}` : ""} The doc's words are as they were. Suggestions wait for the user's Accept or Reject on the page: you can't accept them, and typing them in yourself leaves them open, so tell the user, even when they asked you to put them in.`, url]
   : r.type === "doc"
   ? [`Made the doc "${r.title}" (${r.id}): ${n(r.words, "word")}${r.comments ? `, ${n(r.comments, "comment")} (list_comments shows them)` : ""}`, url, ...r.skipped.map((s) => `Tell the user: ${s}`)]
   : r.type === "slides"

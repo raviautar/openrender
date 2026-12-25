@@ -17,6 +17,7 @@ export const WRITING_MS = 6000;       // how long after its last write an agent 
 export const READING_MS = 45000;      // how long after its last read an agent still counts as at work (it can think half a minute)
 const READ_SAY_MS = 6000;             // "is reading" this long after a read, then "is working"
 const BUSY_MS = 10 * 60000;           // asked something and never said done (its Stop hook didn't run): at work this long at most
+const QUIET_MS = 120000;              // and asked but not heard from this long (stopped by hand, no done comes): not at work any more
 const MARK_MS = 2600;                 // how long an outline stays
 const FRESH_MS = 24 * 3600 * 1000;    // a change older than this gets no card when the page opens
 const SEEN_MS = 3000;                 // a card this long on the screen has been seen: it doesn't come again on the next open
@@ -43,6 +44,7 @@ export function createLive({ now = () => Date.now(), seen = { get: () => null, s
   const reading = new Map();          // agent name -> {agent, at, short}: read here and hasn't written since
   const wrote = new Map();            // agent name -> when it last wrote here
   const busy = new Map();             // agent name -> {agent, at}: asked something (its hook) and not done yet
+  const heardOf = new Map();          // agent name -> when it was last heard from here (a read, a write, asked)
   const readUntil = (r) => r.until || r.at + (r.short ? READ_SAY_MS : READING_MS);
   const fresh = new Set();            // the changes whose card may show
   let loaded = false;
@@ -84,6 +86,8 @@ export function createLive({ now = () => Date.now(), seen = { get: () => null, s
   }
 
   function event(evt, { mine = false } = {}) {
+    const from = evt.agent || evt.change?.agent;
+    if (from) heardOf.set(nameOf(from), now());
     // An agent read this: at work here, before any write of its own.
     // (Once it has written, a read is it looking at what it did, or about to end: "is reading" for a moment, not "working".)
     // (It sent something: a write's own event comes a moment later, so "working" holds a second and a half, then goes.)
@@ -113,9 +117,11 @@ export function createLive({ now = () => Date.now(), seen = { get: () => null, s
     const t = now();
     for (const [id, w] of writing) if (w.until <= t) writing.delete(id);
     for (const [k, r] of reading) if (readUntil(r) <= t) reading.delete(k);
-    for (const [k, b] of busy) if (t - b.at > BUSY_MS) busy.delete(k);
+    for (const [k, b] of busy) if (t - b.at > BUSY_MS || t - Math.max(b.at, heardOf.get(k) || 0) > QUIET_MS) busy.delete(k);
     const at = [...writing.values()];
-    const waiting = changes.filter((c) => fresh.has(c.id) && open(c) && !writing.has(c.id));
+    // While an agent is still at work on what he asked (its hooks said asked, not done yet, and it was heard from lately), its
+    // own cards wait till it's done: between two writes far apart the card came up for a moment and went again at the next.
+    const waiting = changes.filter((c) => fresh.has(c.id) && open(c) && !writing.has(c.id) && !busy.has(nameOf(c.agent)));
     const rd = [...reading.entries()].filter(([k]) => !at.some((w) => nameOf(w.agent) === k));
     for (const k of busy.keys()) if (!rd.some(([x]) => x === k) && !at.some((w) => nameOf(w.agent) === k)) rd.push([k, { at: -Infinity }]);
     return {
@@ -134,7 +140,7 @@ export function createLive({ now = () => Date.now(), seen = { get: () => null, s
     next() {
       const t = now(), until = [...writing.values()].map((w) => w.until - t);
       for (const r of reading.values()) until.push(t - r.at < READ_SAY_MS ? r.at + READ_SAY_MS - t : readUntil(r) - t);
-      for (const b of busy.values()) until.push(b.at + BUSY_MS - t);
+      for (const [k, b] of busy) until.push(Math.min(b.at + BUSY_MS, Math.max(b.at, heardOf.get(k) || 0) + QUIET_MS) - t);
       return until.length ? Math.max(0, Math.min(...until)) : null;
     },
     shown(ids) { keep("shown", ids); },
@@ -678,7 +684,18 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
 
   // ---------- what changed
 
-  async function openChanges(cid = null) {
+  // The change of an agent's that changed this place (b:<artboard>, n:<note>, i:<item>) by then (an answer's time):
+  // its newest such one that began before, or null.
+  function changeFor(key, at) {
+    const t = Number.isFinite(at) ? at + 5000 : Infinity;
+    return L.changes.find((c) => !c.undoes && Date.parse(c.startedAt || c.at) <= t && (c.places || []).some((p) => p.key === key))?.id ?? null;
+  }
+  // The first change to a place after at (ms): what was there then is its before.
+  function changeSince(key, at) {
+    return L.changes.filter((c) => !c.undoes && Date.parse(c.at || c.startedAt) > at && (c.places || []).some((p) => p.key === key)).at(-1)?.id ?? null;
+  }
+  // key: that place's part shown first, marked.
+  async function openChanges(cid = null, { key = null } = {}) {
     if (!L.changes.length) await load();
     const all = L.changes;
     if (!all.length) { toast("No agent has changed this yet"); return; }
@@ -774,10 +791,11 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
       // A part on its own, where the rest stays: an artboard, a note, an item, a slide; not a doc's words or a sheet's cells.
       const one = undo && ["design", "whiteboard", "slides", "doc"].includes(A.type) && !c.undone && !c.lost && !c.first && parts.length > 1;
       body(`${full.overlaps?.length ? `<p class="al-note">${full.overlaps.length === 1 ? "One part was" : `${full.overlaps.length} parts were`} edited since. Undo asks what to do there.</p>` : ""}
-        <ul class="al-list">${parts.map((p, i) => `<li><div class="al-p"><span class="al-what" data-what="${esc(p.what)}">${esc(WHAT[p.what] || p.what)}</span><strong>${esc(A.type === "code" ? A.title || p.label : p.label)}</strong>${p.section && p.section !== p.label ? `<span class="al-in">in ${esc(p.section)}</span>` : ""}${out.can(p) ? `<button type="button" class="text-btn" data-show="${i}" aria-label="${esc(`Show ${p.label}`)}">Show</button>` : ""}${one && (/^[bnis]:/.test(p.key || "") || p.tab != null) ? `<button type="button" class="text-btn al-one" data-part="${i}" aria-label="${esc(`Undo ${p.label} only`)}" title="Undo this part only">Undo</button>` : ""}</div>${text(p)}</li>`).join("") || `<li class="al-wait">Nothing of it is left.</li>`}</ul>`);
+        <ul class="al-list">${parts.map((p, i) => `<li${key && p.key === key ? ' class="al-focus"' : ""}><div class="al-p"><span class="al-what" data-what="${esc(p.what)}">${esc(WHAT[p.what] || p.what)}</span><strong>${esc(A.type === "code" ? A.title || p.label : p.label)}</strong>${p.section && p.section !== p.label ? `<span class="al-in">in ${esc(p.section)}</span>` : ""}${out.can(p) ? `<button type="button" class="text-btn" data-show="${i}" aria-label="${esc(`Show ${p.label}`)}">Show</button>` : ""}${one && (/^[bnis]:/.test(p.key || "") || p.tab != null) ? `<button type="button" class="text-btn al-one" data-part="${i}" aria-label="${esc(`Undo ${p.label} only`)}" title="Undo this part only">Undo</button>` : ""}</div>${text(p)}</li>`).join("") || `<li class="al-wait">Nothing of it is left.</li>`}</ul>`);
     }
     d.showModal();
     await draw();
+    d.querySelector(".al-focus")?.scrollIntoView({ block: "nearest" });
   }
 
   // ---------- events
@@ -823,5 +841,5 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
   // An earlier version was restored: the agents' changes on the card were made to what isn't there any more, so the card
   // and its Undo go (their versions stay in the history).
   function restored() { L.dismiss(); render(); }
-  return { onEvent, load, openChanges, restored, get has() { return L.changes.length > 0; }, _live: L };
+  return { onEvent, load, openChanges, changeFor, changeSince, restored, get has() { return L.changes.length > 0; }, _live: L };
 }

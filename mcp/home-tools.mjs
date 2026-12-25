@@ -2,6 +2,7 @@
 
 import { say } from "./say.mjs";
 import { boardIn, slideIn } from "./parts.mjs";
+import { kindWords } from "./kinds.mjs";
 
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
@@ -31,7 +32,7 @@ export const HOME_TOOLS = [
   },
   {
     name: "edit_folder",
-    description: "Make, rename, move or delete a folder on the home page; delete only when the user asks.",
+    description: "Make, rename, move or delete a folder on the home page; delete only when asked.",
     inputSchema: obj({
       action: { type: "string", enum: ["create", "update", "delete"] },
       folder: str("update, delete: id or name."), name: { type: "string" },
@@ -41,9 +42,9 @@ export const HOME_TOOLS = [
   },
   {
     name: "organize_artifact",
-    description: "Rename an artifact, file it, archive, pin, or pick its card's picture: if asked, or yours.",
+    description: "Rename, file, archive, pin an artifact, set its icon (emoji) or picture: if asked, or yours.",
     inputSchema: obj({
-      id: { type: "string" }, title: { type: "string" },
+      id: { type: "string" }, title: { type: "string" }, icon: { type: ["string", "null"] },
       folder: { type: ["string", "null"] },
       archived: { type: "boolean" }, pinned: { type: "boolean" },
       thumbnail: { type: ["string", "null"], description: "A board or slide; null: the usual." },
@@ -58,14 +59,14 @@ export function boldHit(h, on = "**", off = on) {
   return out + h.text.slice(i);
 }
 
-export function makeHomeTools({ client, link, agent = () => "Agent", ToolError }) {
+export function makeHomeTools({ when = (t) => t, client, link, agent = () => "Agent", ToolError }) {
   const as = () => ({ as: "agent", name: agent() || "Agent" });
   const pretty = say;
   const folders = () => client.call("GET", "/api/folders");
   // What a card shows, by the file it is kept as; and the one it showed before.
   async function cover(id, want) {
     const at = `/api/artifacts/${enc(id)}`, a = await client.call("GET", at), was = a.thumbnail ?? null, fail = (m) => { throw new ToolError(m); };
-    if (a.type !== "design" && a.type !== "slides") fail(`a ${a.type}'s card has no picture to choose; thumbnail is for designs and slides`);
+    if (a.type !== "design" && a.type !== "slides") fail(`${kindWords(a.type)} has no picture on its card to choose; thumbnail is for designs and slides`);
     if (want == null || want === "") return { thumbnail: null, was };
     if (a.type === "slides") return { thumbnail: slideIn((await client.call("GET", `${at}/deck`)).deck.slides, want, fail).file, was };
     return { thumbnail: boardIn((await client.call("GET", `${at}/canvas`)).canvas, want, fail), was };
@@ -105,7 +106,7 @@ export function makeHomeTools({ client, link, agent = () => "Agent", ToolError }
       return pretty({
         total: r.total, ...(unread ? { notAll: unread } : {}),
         results: r.results.map((a) => ({
-          id: a.id, type: a.type, title: a.title, updatedAt: a.updatedAt, ...(a.archivedAt ? { archived: true } : {}), url: link(a.url),
+          id: a.id, type: a.type, title: a.title, updatedAt: when(a.updatedAt), ...(a.archivedAt ? { archived: true } : {}), url: link(a.url),
           ...(a.titleMarks?.length ? { titleMatches: true } : {}),
           hits: a.hits.map((h) => ({ kind: h.kind, ...(h.where ? { where: h.where } : {}), text: boldHit(h), url: link(h.url) })),
           ...(a.more ? { moreHits: a.more } : {}),
@@ -113,7 +114,7 @@ export function makeHomeTools({ client, link, agent = () => "Agent", ToolError }
       });
     },
     async restore_artifact({ id }) {
-      const all = await client.call("GET", "/api/trash"), brief = (x) => ({ id: x.id, trashId: x.trashId, type: x.type, title: x.title, deletedAt: x.deletedAt });
+      const all = await client.call("GET", "/api/trash"), brief = (x) => ({ id: x.id, trashId: x.trashId, type: x.type, title: x.title, deletedAt: when(x.deletedAt) });
       if (id == null || id === "") return all.length ? pretty(all.map(brief)) : "The trash is empty.";
       const same = all.filter((x) => x.trashId === id || x.id === id);
       if (!same.length) {
@@ -130,7 +131,7 @@ export function makeHomeTools({ client, link, agent = () => "Agent", ToolError }
         if (!name) throw new ToolError("name is needed");
         return pretty(await client.call("POST", "/api/folders", { name, ...(parent != null ? { parent } : {}), ...(artifacts?.length ? { renders: artifacts } : {}) }));
       }
-      if (action !== "update" && action !== "delete") throw new ToolError("action is create, update or delete");
+      if (action !== "update" && action !== "delete") throw new ToolError("action is create, update (a new name or parent) or delete");
       if (!folder) throw new ToolError("folder is needed: its id or name, as list_folders gives it");
       if (action === "update") {
         if (name == null && parent === undefined) throw new ToolError("give a new name, or parent to move it");
@@ -140,16 +141,16 @@ export function makeHomeTools({ client, link, agent = () => "Agent", ToolError }
       return `Deleted the folder “${r.name}”. Nothing in it was deleted: ${r.renders.length} artifact${r.renders.length === 1 ? "" : "s"} and ${r.folders.length} folder${r.folders.length === 1 ? "" : "s"} moved ${r.parent ? "to the folder above it" : "out of it"}.`
         + ` To undo: edit_folder ${JSON.stringify({ action: "create", name: r.name, ...(r.parent ? { parent: r.parent } : {}), ...(r.renders.length ? { artifacts: r.renders } : {}) })}${r.folders.length ? `, then update ${r.folders.join(", ")} with it as parent` : ""}.`;
     },
-    async organize_artifact({ id, title, folder, archived, pinned, thumbnail }) {
+    async organize_artifact({ id, title, icon, folder, archived, pinned, thumbnail }) {
       if (!id) throw new ToolError("id is needed");
       let cut;
       if (thumbnail !== undefined) ({ thumbnail, was: cut } = await cover(id, thumbnail));
-      const patch = { ...(title != null && title !== "" ? { title, ...as() } : {}), ...(folder !== undefined ? { folder } : {}), ...(archived != null ? { archived } : {}), ...(pinned != null ? { pinned } : {}), ...(thumbnail !== undefined ? { thumbnail } : {}) };
-      if (!Object.keys(patch).length) throw new ToolError("give title, folder, archived, pinned or thumbnail");
+      const patch = { ...(title != null && title !== "" ? { title, ...as() } : {}), ...(icon !== undefined ? { icon } : {}), ...(folder !== undefined ? { folder } : {}), ...(archived != null ? { archived } : {}), ...(pinned != null ? { pinned } : {}), ...(thumbnail !== undefined ? { thumbnail } : {}) };
+      if (!Object.keys(patch).length) throw new ToolError("give title, folder, archived, pinned, icon or thumbnail");
       const had = await client.call("GET", `/api/artifacts/${enc(id)}`), a = await client.call("PATCH", `/api/artifacts/${enc(id)}`, patch);
       const was = Object.fromEntries(Object.keys(patch).filter((k) => k !== "as" && k !== "name").map((k) => [k, k === "archived" ? !!had.archivedAt : k === "thumbnail" ? cut : had[k] ?? (k === "pinned" ? false : null)]));
       const f = a.folder ? (await folders()).find((x) => x.id === a.folder) : null;
-      return pretty({ id: a.id, title: a.title, folder: f ? { id: f.id, name: f.name } : null, archived: !!a.archivedAt, pinned: a.pinned, ...(thumbnail !== undefined ? { thumbnail } : {}), was, url: link(`/a/${enc(a.id)}`) });
+      return pretty({ id: a.id, title: a.title, ...(a.icon ? { icon: a.icon } : {}), folder: f ? { id: f.id, name: f.name } : null, archived: !!a.archivedAt, pinned: a.pinned, ...(thumbnail !== undefined ? { thumbnail } : {}), was, url: link(`/a/${enc(a.id)}`) });
     },
   };
   return { handlers };

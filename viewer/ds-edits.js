@@ -84,6 +84,13 @@ export function putBack(raw, fam, { tok, at, twin }) {
   if (!twin && usedNames(raw).has(cleanName(tok.name))) throw new Error(`${cleanName(tok.name)} is used already`);
   list.splice(Math.min(at, list.length), 0, tok);
 }
+// What still says a renamed token's old name (a design, a deck) goes on finding it: the token keeps the names it had
+// (ds-compile.js olds). Renamed back to one of them, it has that one again and nothing is kept of the rename.
+function keepOld(t, name, to) {
+  const was = (Array.isArray(t.renamedFrom) ? t.renamedFrom : []).filter((n) => typeof n === "string"), back = was.map(cleanName).lastIndexOf(to);
+  const now = back >= 0 ? was.slice(0, back) : [...was, name];
+  if (now.length) t.renamedFrom = now; else delete t.renamedFrom;
+}
 // The colours that name a renamed colour follow it.
 export function renameToken(raw, fam, name, to) {
   const t = tokenOf(raw, fam, name), used = usedNames(raw).has(to);
@@ -92,6 +99,7 @@ export function renameToken(raw, fam, name, to) {
   if (used) throw new Error(`${to} is used already`);
   tokensOf(raw, fam);
   t.name = to;
+  keepOld(t, name, to);
   if (fam !== "color") return;
   for (const c of raw.color.tokens) {
     if (aliasOf(c?.value) === name) c.value = `{${to}}`;
@@ -165,6 +173,7 @@ export function setStyle(raw, name, k, v) {
   }
   if (!s) gone(name);
   if (v === undefined) delete s[k]; else s[k] = v;
+  if (k === "name") keepOld(s, name, v);
 }
 export function removeStyle(raw, name) {
   for (const { g, s } of stylesIn(raw)) if (cleanName(s?.name) === name) { g.styles.splice(g.styles.indexOf(s), 1); return; }

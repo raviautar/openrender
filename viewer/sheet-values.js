@@ -18,7 +18,7 @@
 //   {shows: "date" | "time" | "datetime" | "percent" | "currency" | [argument numbers]} how a result without a format of
 //   its own looks: as such, or as those arguments do; {wide: true} takes ranges whole, so an Excel file doesn't mark it
 
-import { formatValue, parseInput, toSerial, fromSerial, MAX_SERIAL, fullNumber, roundTo } from "./sheet-format.js";
+import { formatValue, parseInput, textNumber, readingAs, plainLetters, toSerial, fromSerial, dayParts, MAX_SERIAL, fullNumber, roundTo } from "./sheet-format.js";
 
 export class FErr { constructor(code) { this.error = code; } toString() { return this.error; } }
 const ERRS = new Map();
@@ -55,25 +55,27 @@ export function scalar(v, X) {
 // The number a text reads as when it is typed in a cell (12.5, 1,200, 15%, $40, a date), or null. No number is written
 // in more than LONG characters, so a long text costs nothing to look at.
 // What the texts looked at last read as is kept: a condition looks at the same ones again and again.
-const LONG = 1000, KEPT = 2000, seen = new Map();
-function textNum(s, locale) {
+const LONG = 1000, KEPT = 2000;
+// Kept by the language it was read in, also where none is given: 1.234 in a Dutch book is not 1.234 in the next one.
+const kept = (read, seen = new Map()) => (s, locale = readingAs()) => {
   if (s.length > LONG || !/\d/.test(s)) return null;
   const key = `${locale} ${s}`, had = seen.get(key);
   if (had !== undefined) return had;
-  const v = parseInput(s.trim(), locale).v, n = typeof v === "number" ? v : null;
+  const n = read(s, locale);
   if (seen.size >= KEPT) seen.clear();
   seen.set(key, n);
   return n;
-}
+};
+const textNum = kept((s, locale) => { const v = parseInput(s.trim(), locale).v; return typeof v === "number" ? v : null; });
+// In a sum, and wherever a function asks for a number: also 05 and MARCH 1, which a condition keeps apart from 5 and a day.
+const numberIn = kept(textNumber);
 export function toNum(v, locale) {
   if (typeof v === "number") return v;
   if (v == null) return 0;
   if (typeof v === "boolean") return v ? 1 : 0;
   if (isErr(v)) return v;
   if (typeof v === "string") {
-    const n = textNum(v, locale);
-    if (n != null) return n;
-    return E.VALUE;
+    return numberIn(v, locale) ?? E.VALUE;
   }
   return E.VALUE;
 }
@@ -103,6 +105,14 @@ export function* each(args, X, gap = 0) {
     else yield { v: a === null ? gap : a, ref: false };
   }
 }
+// Adds up so that the last digits stay right however many there are: 40,000 amounts of two decimals came to 13397381.5899999.
+// What each addition rounds away is kept apart and added at the end (Neumaier's way).
+export class Sum {
+  constructor() { this.s = 0; this.c = 0; }
+  add(v) { const s = this.s, t = s + v; this.c += Math.abs(s) >= Math.abs(v) ? s - t + v : v - t + s; this.s = t; }
+  get v() { const t = this.s + this.c; return Number.isFinite(t) ? t : this.s; }
+}
+
 // Numbers for SUM and the like: in references only numbers count; typed arguments are coerced.
 export function nums(args, X) { const out = []; return eachNum(args, X, (n) => { out.push(n); }) || out; }
 // fn(number) for each of them, in order; gives the first error there is.
@@ -176,6 +186,14 @@ export const spread = (at, fn) => Object.assign((args, X) => {
 }, { refLists: true });
 export const firstErr = (...v) => v.find(isErr);
 export const num1 = (fn) => lift(([a], X) => { const n = toNum(a, X.locale); return isErr(n) ? n : fn(n); });
+// 0 to the power 0 has no answer, and to a power below 0 it is a division by 0.
+export const power = (a, b) => (a === 0 && b <= 0 ? (b === 0 ? E.NUM : E.DIV0) : finite(Math.pow(a, b)));
+// A number as its 15 digits read: 0.29 * 100 is 29 to the person who sees it, not the 28.999999999999996 that binary
+// fractions make of it, so INT gives 29.
+export const asRead = (n) => (Number.isInteger(n) || Math.abs(n) >= 1e14 ? n : Number(n.toPrecision(15)));
+// Two numbers that are the same in 15 digits (whole numbers in all of theirs).
+export const digits15 = (n) => (Number.isInteger(n) ? n : Number(n.toPrecision(15)));
+export const alike = (a, b) => a === b || (Math.abs(a - b) < 1e-14 * Math.abs(a) && digits15(a) === digits15(b));
 export const finite = (n) => (Number.isFinite(n) ? n : E.NUM);
 
 // ---------- comparison, as spreadsheets order values: numbers < text < booleans; text ignores case
@@ -190,10 +208,21 @@ export function compareValues(a, b) {
   if (b == null && typeof a === "boolean") b = false;
   const ra = rank(a), rb = rank(b);
   if (ra !== rb) return ra - rb;
-  if (typeof a === "string") { const x = a.toLowerCase(), y = b.toLowerCase(); return x < y ? -1 : x > y ? 1 : 0; }
+  if (typeof a === "string") return compareTexts(a, b);
   if (typeof a === "boolean") return (a ? 1 : 0) - (b ? 1 : 0);
   if (a == null) return 0;
   return a < b ? -1 : a > b ? 1 : 0;
+}
+
+// Letters with accents stand with the letter they are (Émile between Eline and Frank), and after it where all else is equal.
+function compareTexts(a, b) {
+  const x = a.toLowerCase(), y = b.toLowerCase();
+  if (x === y) return 0;
+  let i = 0;
+  while (i < x.length && x[i] === y[i]) i++;
+  if (!(x.charCodeAt(i) > 127 || y.charCodeAt(i) > 127)) return x < y ? -1 : 1;
+  const p = plainLetters(x), q = plainLetters(y);
+  return p < q ? -1 : p > q ? 1 : x < y ? -1 : 1;
 }
 
 // ---------- criteria (SUMIF, COUNTIF): 5, ">=10", "<>done", "a*", "=x"
@@ -241,48 +270,48 @@ function wildOf(pattern) {
 // In small letters, as long as it was ("İ" has two).
 function small(s) { const t = s.toLowerCase(); return t.length === s.length ? t : s.split("").map((c) => (c.toLowerCase().length === 1 ? c.toLowerCase() : c)).join(""); }
 // A test for one cell. An equals condition on a number also takes text that reads as that number; "=" and "<>" alone ask
-// whether the cell is empty, "" also takes empty text; an empty criterion cell is 0.
+// whether the cell is empty, "" also takes empty text; an empty criterion cell is 0. A number joined to a sign has the 15
+// digits a text gets (">="&A1 with 9:15 in A1 is ">=0.385416666666667", a hair above 9:15), so those are what is compared.
+// The test says what it goes by, for sheet-kept.js: `one`, the only value it takes, or `side`, 1 when it takes the numbers
+// from one on up and -1 when it takes those down from one.
+const only = (one, test) => Object.assign(test, { one });
 export function criterion(c, locale) {
-  if (isErr(c)) return (v) => v === c;
-  if (typeof c === "boolean") return (v) => v === c;
-  if (typeof c !== "string") return equals(c ?? 0, locale);
+  if (isErr(c) || typeof c === "boolean") return only(c, (v) => v === c);
+  if (typeof c !== "string") return only(c ?? 0, equals(c ?? 0, locale));
   const [, op, rhs] = /^(<=|>=|<>|<|>|=)?([\s\S]*)$/.exec(c);
   if (rhs === "") return op === "=" ? (v) => v == null : op === "<>" ? (v) => v != null : op ? () => false : (v) => v == null || v === "";
   const n = textNum(rhs, locale);
   const bool = /^(true|false)$/i.test(rhs), want = n ?? (bool ? rhs.toLowerCase() === "true" : rhs);
+  if (n != null && op && op !== "=" && op !== "<>") return Object.assign((v) => typeof v === "number" && cmpOp(op, alike(v, n) ? 0 : v - n), { side: op[0] === ">" ? 1 : -1 });
   if (op && op !== "=" && op !== "<>") return (v) => typeof v === typeof want && cmpOp(op, compareValues(v, want));
-  const is = n != null ? equals(n, locale) : bool ? (v) => v === want : ERRS.has(rhs.toUpperCase()) ? (v) => v === err(rhs.toUpperCase()) : sameText(rhs);
+  const is = n != null ? only(n, (v) => (typeof v === "number" ? alike(v, n) : typeof v === "string" && textNum(v, locale) === n))
+    : bool ? only(want, (v) => v === want) : ERRS.has(rhs.toUpperCase()) ? only(err(rhs.toUpperCase()), (v) => v === err(rhs.toUpperCase())) : sameText(rhs);
   return op === "<>" ? (v) => !is(v) : is;
 }
 export const equals = (n, locale) => (v) => v === n || (typeof v === "string" && textNum(v, locale) === n);
+// The number a text reads as in a condition, or null.
+export const numberOf = (s, locale) => textNum(s, locale);
+// Texts that are equal, whatever their capitals, are one when folded.
+export const folded = (s) => s.toLowerCase();
 export function sameText(s) {
-  const re = /[*?~]/.test(s) ? wild(s) : null, low = s.toLowerCase();
+  const re = /[*?~]/.test(s) ? wild(s) : null, low = folded(s);
   // in small letters a text is as long as it was, or longer
-  return (v) => typeof v === "string" && (re ? re.test(v) : v.length <= low.length && v.toLowerCase() === low);
+  return re ? (v) => typeof v === "string" && re.test(v) : only(s, (v) => typeof v === "string" && v.length <= low.length && folded(v) === low);
 }
 export const cmpOp = (op, k) => (op === "<" ? k < 0 : op === ">" ? k > 0 : op === "<=" ? k <= 0 : op === ">=" ? k >= 0 : op === "=" ? k === 0 : k !== 0);
 
 export const size = (v) => (isRef(v) ? `${v.rows}x${v.cols}` : isArr(v) ? `${v.length}x${v[0]?.length || 0}` : "1x1");
-export function ifsCollect(args, X, from) {
-  // pairs of (range, criterion) starting at index from; every range has the first one's size
-  const pairs = [];
-  for (let i = from; i + 1 < args.length; i += 2) {
-    if (size(args[i]) !== size(args[0])) return E.VALUE;
-    const t = toArr(args[i], X);
-    X.step(t.length * (t[0]?.length || 0));
-    pairs.push([t, criterion(scalar(args[i + 1], X), X.locale)]);
-  }
-  return pairs;
-}
-export function matchAll(pairs, r, c) { return pairs.every(([arr, test]) => test(arr[r]?.[c] ?? null)); }
+
+// The cells SUMIF adds: from sum_range's first cell, as many as the tested range has (the engine's depsOf reads the same).
+export const resized = (to, like) => (isRef(to) && isRef(like) ? new Ref(to.sheet, to.r1, to.c1, to.r1 + like.rows - 1, to.c1 + like.cols - 1) : to);
 
 // ---------- dates
 
 // a day the sheet has (0 to the end of the year 9999), or #NUM!
 export const day = (n) => (n >= 0 && n < MAX_SERIAL ? n : E.NUM);
-export function dateArgs(v, X) { const n = toNum(v, X.locale); if (isErr(n)) return n; return isErr(day(n)) ? E.NUM : fromSerial(n); }
+export function dateArgs(v, X) { const n = toNum(v, X.locale); if (isErr(n)) return n; return isErr(day(n)) ? E.NUM : dayParts(n); }
 export function addMonths(serial, months) {
-  const t = fromSerial(serial);
+  const t = dayParts(serial);
   const total = t.y * 12 + (t.m - 1) + months;
   const y = Math.floor(total / 12), m = total % 12 + 1;
   const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
@@ -303,11 +332,14 @@ export function lookupIn(list, value, mode) {
   }
   const at = [];
   for (let i = 0; i < list.length; i++) if (same(list[i])) at.push(i);
-  // binary search, as spreadsheets do on sorted data
-  let lo = 0, hi = at.length - 1, best = -1;
+  return halve(at, at.length, (i) => list[i], value, mode);
+}
+// Binary search, as spreadsheets do on sorted data, among the first n of the places at.
+export function halve(at, n, valueOf, value, mode) {
+  let lo = 0, hi = n - 1, best = -1;
   while (lo <= hi) {
     const mid = (lo + hi) >> 1;
-    if (compareValues(list[at[mid]], value) * mode <= 0) { best = at[mid]; lo = mid + 1; } else hi = mid - 1;
+    if (compareValues(valueOf(at[mid]), value) * mode <= 0) { best = at[mid]; lo = mid + 1; } else hi = mid - 1;
   }
   return best;
 }
@@ -321,7 +353,9 @@ export function textOf(v, X) { const s = toStr(scalar(v, X), X?.locale); return 
 export const F = {};
 // args: the signature shown while typing, optional ones in brackets: "value, [places]"; "…" when more may follow.
 // desc: one short line. fn(args, X): see the top. opts.lazy: fn gets the arguments unread ({node, get()}), for functions
-// that read only some of them or make names (IF, LET, LAMBDA).
+// that read only some of them or make names (IF, LET, LAMBDA). opts.gap: what an argument left empty between commas is (else null).
+// opts.keeps: what it gives goes by the values of its arguments alone (and the rows a filter hides), so the same question
+// about the same range is answered once until a cell changes; not for one that asks where a cell is or how it looks.
 export const def = (name, args, desc, fn, opts = null) => { F[name] = { args, desc, fn, ...(opts || {}) }; };
 
 // How many arguments a function takes, from its signature: "value, [places]" -> [1, 2].

@@ -8,7 +8,8 @@ export const TARGETS = {
   sheet: ["data"],
   data: ["doc", "slides"],
 };
-export const targetsOf = (type) => TARGETS[type] || [];
+// a: the render, for a code render: a Markdown file is a doc in the making, other code isn't.
+export const targetsOf = (type, a = null) => (type === "code" ? (a?.language === "markdown" ? ["doc"] : []) : TARGETS[type] || []);
 
 const ONE = { design: "a design", whiteboard: "a whiteboard", doc: "a doc", slides: "slides", sheet: "a sheet", data: "a dashboard", "design-system": "a design system", code: "a code render", motion: "an animation" };
 export const kindWord = (type) => ONE[type] || `a ${type}`;
@@ -19,11 +20,11 @@ export const TITLE_WORD = { doc: "doc", slides: "slides", design: "design", data
 export const orList = (kinds) => kinds.map(kindWord).join(" or ");
 
 // Why this can't be done, in words, or null when it can.
-export function cantTurn(type, to) {
-  const can = targetsOf(type);
+export function cantTurn(type, to, a = null) {
+  const can = targetsOf(type, a);
   if (can.includes(to)) return null;
-  if (can.length) return `${kindWord(type).replace(/^./, (c) => c.toUpperCase())} can be turned into ${orList(can)}, not ${to ? kindWord(to) : "nothing"}`;
-  const from = Object.keys(TARGETS).map((t) => `${kindWord(t)} into ${orList(TARGETS[t])}`).join(", ");
+  if (can.length) return `${(type === "code" ? "a Markdown file" : kindWord(type)).replace(/^./, (c) => c.toUpperCase())} can be turned into ${orList(can)}, not ${to ? kindWord(to) : "nothing"}`;
+  const from = Object.keys(TARGETS).map((t) => `${kindWord(t)} into ${orList(TARGETS[t])}`).join(", ") + ", a Markdown file into a doc";
   return `${kindWord(type).replace(/^./, (c) => c.toUpperCase())} can't be turned into anything yet. What can: ${from}`;
 }
 
@@ -39,7 +40,7 @@ const READ = {
   sheet: "Read every tab first.", data: "Read the page and its sources first.",
 };
 export function askWords(type, to) {
-  const thing = { slides: "these slides", doc: "this doc", whiteboard: "this whiteboard", sheet: "this sheet", data: "this dashboard" }[type] || "this";
+  const thing = { slides: "these slides", doc: "this doc", whiteboard: "this whiteboard", sheet: "this sheet", data: "this dashboard", code: "this file" }[type] || "this";
   const word = { slides: "slides", doc: "a doc", design: "a design", data: "a dashboard" }[to] || kindWord(to);
   return `Turn ${thing} into ${word}, as a new render. ${READ[type] || "Read all of it first."} ${HOW[to] || ""} Keep every number and name as it is, and tell me what you left out. Don't change ${type === "slides" ? "these slides" : "this one"}. Give me the link when it's done.`;
 }

@@ -89,6 +89,7 @@ body.sx-viewing .sx-grid { position: relative; inset: auto; flex: 1; min-height:
 .sx-version .v-key.del { background: rgba(214, 64, 64, 0.4); }
 .sx-tab.v-chg .nm::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 6px; vertical-align: middle; border-radius: 50%; background: #e8a614; }
 .sx-version .btn { height: 30px; }
+@media (pointer: coarse) { .sx-version .btn { height: 40px; } .sx-back-chip { height: 40px; } }     /* a thumb (a version's bar, an Excel file come back) */
 
 /* ---------- the sheet tabs */
 
@@ -108,6 +109,8 @@ body.sx-panel-open .sx-tabs, body.chat-open .sx-tabs { right: 360px; }
 .sx-tab.on { background: var(--surface); color: var(--ink); font-weight: 600; border-color: var(--line); margin-top: -1px; }
 .sx-tab .caret { width: 18px; height: 20px; border: 0; background: none; color: var(--faint); display: grid; place-items: center; border-radius: 5px; padding: 0; }
 .sx-tab:not(.on) .caret { visibility: hidden; }
+.sx-tab.tinted { position: relative; }
+.sx-tab.tinted::before { content: ""; position: absolute; left: 6px; right: 6px; bottom: 0; height: 3px; border-radius: 2px; background: var(--tab); pointer-events: none; }
 .sx-tab .caret:hover { color: var(--ink); background: var(--hover); }
 .sx-tab.dragging { opacity: 0.5; }
 .sx-tab.drop-before { box-shadow: inset 2px 0 0 var(--accent); }
@@ -260,12 +263,17 @@ body.chat-open .sx-pivot { right: 374px; }
 .menu.sx-pop { position: fixed; z-index: 62; max-width: 340px; }
 .menu.sx-sub { position: fixed; z-index: 63; max-height: 70vh; overflow: auto; }
 .sx-pop .sx-search { width: 100%; margin: 2px 0 4px; }
+/* what the sheet makes of the words in such a field */
+.sx-said { padding: 4px 8px 8px; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.sx-said b { display: block; font-weight: 500; color: var(--ink); }
 .sx-pop .sx-list { max-height: min(60vh, 520px); overflow: auto; }
 .sx-pop button .hint { white-space: nowrap; }
 .sx-cc { grid-template-columns: repeat(9, 28px); }
 /* a swatch is a square, not a menu's row with its padding */
 .menu .cc { width: 28px; height: 28px; min-height: 0; padding: 0; justify-content: center; }
 @media (pointer: coarse) { .sx-cc { grid-template-columns: repeat(9, 31px); } .menu .cc { width: 31px; height: 31px; } .menu .cc span { width: 24px; height: 24px; } }
+.sx-own { padding-bottom: 6px; margin-bottom: 6px; border-bottom: 1px solid var(--line); }
+.sx-own .sx-cc { max-height: 130px; overflow-y: auto; }
 .sx-colors .cc span, .sx-cf .cc span, .sx-borders .cc span { display: grid; place-items: center; }
 .sx-bgrid { display: grid; grid-template-columns: repeat(4, 32px); gap: 4px; padding: 4px; }
 .sx-bgrid .icon-btn { width: 32px; height: 32px; }
@@ -299,7 +307,10 @@ dialog.sx-options[open] { margin-top: 14vh; }
 .sx-dot { width: 18px; height: 18px; border-radius: 50%; border: 0; flex: none; cursor: pointer; }
 .sx-addopt, .sx-addsort { margin: 4px 0 14px; }
 .sx-filter .dp-tabs { padding: 4px 0 8px; }
-.sx-fbtns { font-size: 12.5px; color: var(--muted); margin-bottom: 6px; }
+.sx-ffind { width: 100%; margin-bottom: 8px; }
+.sx-fbtns { display: flex; gap: 6px; font-size: 12.5px; color: var(--muted); margin-bottom: 6px; }
+.sx-fsay { margin-left: auto; }
+.sx-filter .sx-fbad { margin: 0; font-size: 13px; color: var(--danger); }
 .sx-fsort { display: flex; gap: 8px; margin: 2px 0 12px; }
 .sx-fsort .btn { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .sx-fsort .btn svg { width: 15px; height: 15px; }
@@ -326,8 +337,45 @@ dialog.oa-dialog .actions .grow { flex: 1; }
 .dx-pdf { color: #fff; background: #d8343b; box-shadow: none; font-size: 9.5px; }
 
 /* What an error in a cell means, on hover. */
+/* beside a picked cell that shows an error (sheet-fix.js): what it means, and the agent */
+.sx-fix {
+  position: absolute; left: 0; top: 0; z-index: 3; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 1px solid var(--line-strong);
+  border-radius: 7px; background: var(--surface); color: var(--danger); font: 600 13px var(--sans); box-shadow: 0 1px 3px rgba(14, 20, 34, 0.14); pointer-events: auto; cursor: pointer;
+}
+.sx-fix[hidden] { display: none; }
+.sx-q { display: inline-grid; place-items: center; width: 16px; font: 600 13px/16px var(--sans); }
+.sx-fix:hover { background: var(--hover); }
+@media (pointer: coarse) { .sx-fix { width: 32px; height: 32px; } .sx-fix::before { content: ""; position: absolute; inset: -6px; } }
+.sx-suggest [data-ask] .ask-ic { color: var(--accent); display: grid; flex: none; }
 .sx-errtip { position: fixed; z-index: 60; max-width: 280px; padding: 6px 9px; border-radius: 7px; background: var(--tip-bg); color: var(--tip-ink); font: 500 12px/1.4 var(--sans); pointer-events: none; box-shadow: 0 4px 14px rgb(0 0 0 / 0.14); }
 .sx-errtip b { font-weight: 700; margin-right: 4px; }
+/* A cell's note and link: what they say on hover, and where they are written. */
+.sx-ncard { position: fixed; z-index: 40; min-width: 180px; max-width: min(340px, calc(100vw - 16px)); padding: 6px; border-radius: 12px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow-menu); font-size: 13.5px; }
+.sx-lk { display: flex; align-items: center; gap: 2px; padding: 0 0 0 6px; color: var(--muted); }
+.sx-lk > svg { flex: none; margin-right: 4px; }
+.sx-lk .to { flex: 1; min-width: 0; margin-right: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--accent); font-size: 13px; text-decoration: none; }
+.sx-lk .to:hover { text-decoration: underline; }
+.sx-lk + .sx-nt { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+.sx-nt { display: flex; align-items: flex-start; gap: 4px; padding-left: 6px; }
+.sx-nt .tx { flex: 1; min-width: 0; padding: 5px 0; max-height: 40vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.4; }
+.sx-nt .do { flex: none; display: flex; }
+.sx-why { padding: 4px 4px 4px 6px; max-width: 320px; }
+.sx-why .tx { line-height: 1.45; overflow-wrap: anywhere; }
+.sx-why .fx { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.sx-why .fx .btn { height: auto; min-height: 30px; padding-block: 4px; white-space: normal; text-align: left; }
+.sx-why .at { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; }
+.sx-why .more { display: flex; gap: 4px; margin: 6px 0 0 -8px; }
+.sx-why .more .text-btn { height: 28px; padding: 0 8px; font-size: 13px; }
+.sx-why .more:empty { display: none; }
+.sx-why + * { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+.sx-ntform { width: 280px; max-width: calc(100vw - 28px); }
+.sx-ntform textarea { display: block; width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--surface); color: var(--ink); font: 13.5px/1.4 var(--sans); outline: 0; resize: vertical; }
+.sx-ntform .actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; }
+.sx-lkform { display: flex; gap: 6px; }
+.sx-lkform input { width: 230px; min-width: 0; height: 30px; box-sizing: border-box; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--surface); color: var(--ink); font: 13.5px var(--sans); outline: 0; }
+.sx-ncard :is(input, textarea):focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.sx-ncard .btn { height: 30px; }
+@media (pointer: coarse) { .sx-ncard :is(input, textarea) { font-size: 16px; } .sx-ncard .icon-btn { width: 40px; height: 40px; } }
 
 /* A phone: a side panel (Version history, Chat) covers the sheet instead of leaving it a sliver, and an old version
    opened from it shows full width. */
@@ -394,11 +442,11 @@ body.is-sheet .subbar.sx-pinned { z-index: 70; box-shadow: 0 2px 6px rgba(0, 0, 
 }
 .sx-tidy[hidden] { display: none; }
 body.sx-panel-open .sx-tidy, body.chat-open .sx-tidy { left: calc(50% - 180px); }
-.sx-tidy-items { display: flex; flex-wrap: wrap; gap: 2px 14px; }
-.sx-tidy .it { white-space: nowrap; }
+.sx-tidy-items { display: flex; flex-wrap: wrap; gap: 2px 14px; min-width: 0; }
+.sx-tidy .text-btn { white-space: nowrap; }
+.sx-tidy [data-i]:disabled { opacity: 0.5; }
 .sx-tidy .text-btn { height: 24px; padding: 0 6px; font-size: 13px; color: var(--accent); }
 .sx-tidy-x { flex: none; width: 26px; height: 26px; }
-@media (max-width: 700px) { .sx-tidy .it { white-space: normal; } }
 .sx-tidy-done { color: var(--muted); }
 .sx-tidy .sx-tidy-at { height: auto; padding: 0; font: inherit; color: var(--accent); }
 /* the tab's charts are all out of view: a chip at the top right takes you to them */

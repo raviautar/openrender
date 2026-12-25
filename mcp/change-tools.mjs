@@ -42,13 +42,13 @@ export const overlapText = (list) => list.map((o) => `- ${o.key}: ${o.label}${o.
 const CALLS = 6;
 export const stillText = (s, how = { all: `change: "${s.change}"`, one: "only id again" }) => `${s.writes === 1 ? "One earlier write of yours" : `${s.writes} earlier writes of yours`}, the last at ${s.at}: ${s.what.length ? `${s.what.slice(0, CALLS).map((w, i) => `${i + 1}. ${w}`).join("; ")}${s.writes > Math.min(CALLS, s.what.length) ? "; and more" : ""}` : s.summary}. If the user meant ${s.writes === 1 ? `that too: ${how.all}` : `those too: ${how.all} takes back all ${s.writes}; ${how.one} the newest of them`}.`;
 
-export function makeChangeTools({ client, artifactLink, agent, ToolError }) {
+export function makeChangeTools({ when = (t) => t, client, artifactLink, agent, ToolError }) {
   const base = (aid) => { if (aid == null || aid === "") throw new ToolError("id is needed"); return `/api/artifacts/${enc(aid)}/agent`; };
   const pretty = say;
   const brief = (c) => ({
-    change: c.id, by: c.agent.name, at: c.at, writes: c.writes, what: c.summary || "nothing: it is back as it was", ...(c.places?.length > 1 && c.places.length <= 6 ? { places: c.places.map((p) => p.board || p.note || p.item || p.path || p.label || p.slide) } : {}), ...(c.lastWrite ? { lastWrite: c.lastWrite } : {}),
+    change: c.id, by: c.agent.name, at: when(c.at), writes: c.writes, what: c.summary || "nothing: it is back as it was", ...(c.places?.length > 1 && c.places.length <= 6 ? { places: c.places.map((p) => p.board || p.note || p.item || p.path || p.label || p.slide) } : {}), ...(c.lastWrite ? { lastWrite: c.lastWrite } : {}),
     ...(c.undoes ? { undoes: c.undoes } : {}), ...(c.again ? { putBack: c.again } : {}),
-    ...(c.undone ? { undone: `by ${c.undone.by.name}, ${c.undone.at}` } : {}), ...(c.lost ? { cannotBeUndone: c.lost } : {}),
+    ...(c.undone ? { undone: `by ${c.undone.by.name}, ${when(c.undone.at)}` } : {}), ...(c.lost ? { cannotBeUndone: c.lost } : {}),
   });
   const placesOf = (list) => (list?.length && list.length <= 6 ? { places: list.map((p) => p.label || p.board || p.note || p.item || p.path || p.slide) } : {});
   return {
@@ -86,7 +86,7 @@ export function makeChangeTools({ client, artifactLink, agent, ToolError }) {
         }
         try {
           const r = await client.call("POST", `${path}/undo`, { as: "agent", name: agent() || "Agent", ...(overlaps != null ? { overlaps } : {}), ...(writes != null ? { writes } : {}), ...(only != null ? { only } : {}) });
-          return pretty({ undone: r.undone, ...(r.what ? { what: r.what, ...placesOf(r.places), writes: r.writes } : {}), version: r.version, ...(r.change ? { change: r.change } : {}), ...(r.unchanged ? { note: "nothing was left of it to take back" } : {}), ...(r.kept.length ? { keptAsEditedSince: r.kept } : {}), ...(r.notes.length ? { notes: r.notes } : {}), ...(r.still ? { stillThere: stillText(r.still) } : {}), url: artifactLink(aid) });
+          return pretty({ undone: r.undone, ...(r.what ? { what: r.what, ...placesOf(r.places), writes: r.writes } : {}), version: r.version, ...(r.change ? { change: r.change } : {}), ...(r.unchanged ? { note: "nothing was left of it to take back" } : {}), ...(r.kept.length ? { keptAsEditedSince: r.kept } : {}), ...(r.notes.length ? { notes: r.notes } : {}), ...(r.still ? { stillThere: stillText({ ...r.still, at: when(r.still.at) }) } : {}), url: artifactLink(aid) });
         } catch (e) {
           const list = e?.data?.overlaps;
           if (!list) throw e;
