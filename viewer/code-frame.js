@@ -492,12 +492,13 @@
       var lacks = asked.filter(function (t, i) { return t && got[i] && t !== got[i]; });
       if (lacks.length) {
         var P = window.Plotly, has = []; try { if (!P && window.__orRequire) P = window.__orRequire("plotly.js-dist"); has = Object.keys(P.PlotSchema.get().traces); } catch (x) {}
-        var apart = has.indexOf("bar") < 0 ? "3D charts and maps go in a render of their own, with no other kinds than scatter beside them" : "3D (scatter3d, surface, mesh3d) and maps (scattergeo, choropleth) come when a React render imports Plotly; for other kinds, Recharts or D3";
+        // (in a React render the small Plotly gives way to the whole one when the code names one of its other kinds in quotes)
+        var apart = has.length && has.length < 20 && window.__orRequire ? "A React render has every kind of Plotly 2 but the ones on map tiles when the code names it in quotes" : "Look the name up, or draw it with Recharts or D3";
         return out.push("Plotly here has no “" + lacks[0] + "” chart, so it drew " + (got[asked.indexOf(lacks[0])] || "nothing") + " in its place." + (has.length ? " It has " + has.join(", ") + ". " : " ") + apart + ".");
       }
       if ((gd._fullData || []).length && gd._fullData.every(function (t) { return t.visible === false || t._length === 0; })) return out.push("A Plotly chart " + tagOf(gd) + " draws no data: its traces have no values (a field its rows don't have?).");
       var geo = gd.querySelector(".geo");
-      if (geo && !geo.querySelector(".layer.land path[d], .layer.countries path[d], .choroplethlocation")) out.push("A Plotly map " + tagOf(gd) + " has no countries under it: their outlines come from cdn.plot.ly, which a render can't reach. In a React render that imports Plotly, maps have them.");
+      if (geo && !geo.querySelector(".layer.land path[d], .layer.countries path[d], .layer.coastlines path[d], .choroplethlocation")) out.push("A Plotly map " + tagOf(gd) + " has no countries under it: their outlines come from cdn.plot.ly, which a render can't reach. In a React render that imports Plotly, maps have them.");
     });
     // A drawing of its own (D3, plain SVG): nothing in it with a size
     document.querySelectorAll("svg").forEach(function (e) {
