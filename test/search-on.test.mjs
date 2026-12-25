@@ -6,7 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { hosted as setup } from "./fake-supabase.mjs";
-import { searchOn, MORE_ROUNDS } from "../site/app/(app)/renders/search-on.mjs";
+import { searchOn, MORE_ROUNDS, INSIDE_AFTER, lettersToGo, looksInside } from "../site/app/(app)/renders/search-on.mjs";
 import { createAsker } from "../viewer/hits.js";
 
 // 131 renders hold the word, one more than a search reads at a time.
@@ -89,4 +89,12 @@ test("palette on the hosted site: words for what it doesn't have get a sentence,
   for (const q of ["plan", "arc", "co", ""]) assert.equal(notHereSay(q, site), "", q);
   assert.equal(notHereSay("folder", { hosted: false }), "", "on a computer they are there");
   assert.equal(notHereSay("code", { hosted: true, not: [] }), "", "only what /api/info says isn't kept");
+});
+
+test("Your renders looks inside from 3 letters, 2 in Chinese, Japanese or Korean, half a second after typing stops", () => {
+  assert.deepEqual(["", "r", "ry", "rye", "nov", "rye bread"].map(looksInside), [false, false, false, true, true, true]);
+  assert.deepEqual(["", "r", "ry"].map(lettersToGo), [3, 2, 1]);
+  assert.deepEqual(["회", "회의", "が", "がん", "会議"].map(looksInside), [false, true, false, true, true]);
+  assert.equal(lettersToGo("é"), 2, "a letter with an accent is one letter");
+  assert.equal(INSIDE_AFTER, 500);
 });

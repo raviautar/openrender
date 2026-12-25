@@ -54,6 +54,15 @@ test("a whiteboard out as SVG and PDF, and only what is picked", { skip, timeout
     await J.click(row("Copy as"), "Copy as"); await J.click(row("PNG"), "PNG");
     await J.until(`/Copied as PNG/.test(document.body.textContent)`, "a line says so", 60000);
     assert.deepEqual(await J.run(`navigator.clipboard.read().then((l) => l.flatMap((x) => [...x.types]))`), ["image/png"]);
+    // and the same two as files, from the same menu; the line says which file
+    for (const kind of ["SVG", "PNG"]) {
+      await J.clickAt(await J.spot(sticky("Order seeds")), { button: "right" });
+      await J.click(row("Save as"), "Save as");
+      const f = await J.download(() => J.click(row(kind), kind), `the picked things as a file, ${kind}`, 60000);
+      assert.ok(f.name.startsWith("Garden") && f.name.endsWith(kind.toLowerCase()), f.name);
+      if (kind === "SVG") { assert.match(String(f.bytes), /Dig beds/); assert.doesNotMatch(String(f.bytes), /Later/); } else assert.deepEqual(pngSize(f.bytes), [w, h]);
+      await J.until(`document.body.textContent.includes(${JSON.stringify(`Exported ${f.name}`)})`, "the line names the file");
+    }
 
     await menu();
     const pdf = await J.download(() => J.click(row("Whole board as PDF"), "Whole board as PDF"), "the board's PDF", 90000);

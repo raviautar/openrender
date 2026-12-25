@@ -71,7 +71,7 @@ function agentOf(headers = {}) {
   n = n.replace(/[\u0000-\u001f\u007f<>]/g, "").trim().slice(0, 60);
   return n || null;
 }
-const CARD_V = 4;                     // cards' shape: 2 draws pen strokes, 3 the lines of words on stickies and boxes, 4 what an agent asks him
+const CARD_V = 5;                     // cards' shape: 2 draws pen strokes, 3 the lines of words on stickies and boxes, 4 what an agent asks him, 5 the cover's picture
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const SIGN_STATES = new Set(["reading", "did", "asked", "done"]);
 const HERE_RE = /^\/api\/artifacts\/[A-Za-z0-9_-]{1,64}\/(selected|viewing)(\?|$)/;
@@ -471,10 +471,15 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       const app = createApp({ root: repoRoot, dataDir, secret, uploads: UPLOADS, codeRenders: false, remembers: false, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: browser?.path || null, keep: keepOf(user.id), user: { name: (knows(user) && user.name) || user.email || "You", avatar: (knows(user) && user.avatar) || null } });
       secrets.set(app, secret);
       if (browser) await new Promise((resolve, reject) => { app.server.once("error", reject); app.server.listen(0, "127.0.0.1", resolve); });
-      const made = { id: user.id, app, dataDir, loaded: new Map(), loading: new Set(), memos: new Map(), thumbsSeen: null, thumbsSent: new Set(), picturesDue: new Map(), signs: [] };
+      const made = { id: user.id, app, dataDir, loaded: new Map(), loading: new Set(), memos: new Map(), thumbsSeen: null, thumbsSent: new Set(), picturesDue: new Map(), signs: [], taken: new Set(), cardsSeen: new Set() };
       // What the app says to its own pages of an agent at work (lib/http.mjs readSign): kept for the route to send (signs)
+      // A picture taken here (lib/thumbs.mjs): the render it is of, so its card can name it once it is in the bucket (settle).
       const tell = app.hub.emit;
-      app.hub.emit = (evt) => { if (evt?.type === "agent" && SIGN_STATES.has(evt.state) && typeof evt.id === "string" && made.signs.length < 20) made.signs.push({ ...evt, at: Date.now() }); return tell(evt); };
+      app.hub.emit = (evt) => {
+        if (evt?.type === "agent" && SIGN_STATES.has(evt.state) && typeof evt.id === "string" && made.signs.length < 20) made.signs.push({ ...evt, at: Date.now() });
+        if (evt?.type === "thumb" && typeof evt.id === "string" && ID_RE.test(evt.id) && made.taken.size < 200) made.taken.add(evt.id);
+        return tell(evt);
+      };
       people.set(user.id, made);
       return made;
     })().finally(() => starting.delete(user.id)));
@@ -570,6 +575,11 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       if (p.app.thumbs.pending > 0) await new Promise((r) => setTimeout(r, 500));
     } while (p.app.thumbs.pending > 0 && Date.now() < until);
     await send();
+    // The renders whose pictures were taken: a card shows its cover's picture from now on, not the live board.
+    for (const id of [...p.taken]) {
+      p.taken.delete(id);
+      await pictureOnCard(supabase, user, p, id).catch((e) => console.error(`renders: picture on the card of ${id}`, e.message));
+    }
   }
 
   // Requests that start the browser: they wait for it to be ready (a serverless Chromium unpacks on first use).
@@ -832,9 +842,13 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // Answers the row's number then, or null: it isn't there.
   async function arrived(supabase, id, error, mark) {
     if (error.code) return null;
-    await pause(300);
-    const { data } = await supabase.from("renders").select("rev, saves:content->saves").eq("id", id).maybeSingle().then((r) => r, () => ({}));
-    return Array.isArray(data?.saves) && data.saves.includes(mark) ? data.rev : null;
+    // (The question may get lost like the save's answer: asked a few times before it counts as a no.)
+    for (const ms of [300, 600, 1200]) {
+      await pause(ms);
+      const { data, error: lost } = await supabase.from("renders").select("rev, saves:content->saves").eq("id", id).maybeSingle().then((r) => r, (e) => ({ error: e }));
+      if (!lost) return Array.isArray(data?.saves) && data.saves.includes(mark) ? data.rev : null;
+    }
+    return null;
   }
   const refused = (error, what) => (/renders_content_size/.test(error.message)
     ? new HostError(413, "This wasn't saved: the render is at 20 MB of text, the most the site can keep in one. Take something out of it, or go on in a copy with less in it.")
@@ -968,7 +982,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (error && !cardsOff && noCards(error)) { cardsOff = true; ({ data, error } = await read(cols)); }
     if (error) throw new HostError(502, error.message);
     if (user && !cardsOff) await fillCards(supabase, user, data.filter(staleCard));
-    if (user && !cardsOff) await fillAsks(supabase, data.filter((r) => r.card && !staleCard(r) && !(r.card.v >= 4)));
+    if (user && !cardsOff) await fillAsks(supabase, data.filter((r) => r.card && !staleCard(r) && (!(r.card.v >= 4) || typeof r.card.maker !== "string")));
     return data.map((r) => ({ id: r.id, type: r.kind, title: r.title, summary: r.summary || "", pinned: r.pinned, createdAt: r.created_at, updatedAt: r.updated_at, openedAt: r.opened_at, url: `/a/${encodeURIComponent(r.id)}`, card: r.card ?? null }));
   }
 
@@ -1008,6 +1022,12 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     for (const old of kept.keys()) { if (keptSize <= SEARCH_KEPT || old === key) break; unkeep(old); }
   }
 
+  // A query that stops when the page that asked has gone (other words typed): supabase-js hands the signal to fetch.
+  const heeding = (query, signal) => (signal ? query.abortSignal(signal) : query);
+  // What a database error becomes: the search the page dropped is said as stopped (and not logged as the site's own
+  // failing), any other as the database's.
+  const failed = (error, signal) => (signal?.aborted ? new HostError(499, "The search stopped: other words were asked for.") : new HostError(502, error.message));
+
   // A word as the database can look for it in a row's raw files: its longest run of letters and digits (the rest may
   // be written another way there: &amp;, \", **), so never a wildcard of the person's own. A letter typed with an
   // accent matches any one character, since the word may be there without it (a Korean or Japanese letter has none, and
@@ -1030,21 +1050,22 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // has them (the day's word was just a word). offset: the person's clock (the browser's getTimezoneOffset), since this
   // server's days are UTC's. The days a render was opened (activity.days) are kept as UTC days, so an open within
   // those hours of midnight may count for the day next to it.
-  async function search(supabase, q, { types = null, limit = 50, user = null, offset = null } = {}) {
+  // signal: the request's, so a search the page dropped (other words typed) stops between the database's answers.
+  async function search(supabase, q, { types = null, limit = 50, user = null, offset = null, signal = null } = {}) {
     const { wordsOf, dayIn, namedSo } = await loadSearch();
     q = String(q ?? "").slice(0, 200).replace(/\s+/g, " ").trim();
     if (!wordsOf(q).length) return { q, total: 0, results: [] };
     const day = dayIn(q, Date.now(), offset ?? 0);
-    if (!day) return searchWords(supabase, q, { types, limit, user, near: true });
+    if (!day) return searchWords(supabase, q, { types, limit, user, near: true, signal });
     const touchedRows = (cols) => {
       let query = supabase.from("renders").select(cols).is("deleted_at", null);
       if (types?.length) query = query.in("kind", types);
-      return query.order("updated_at", { ascending: false });
+      return heeding(query.order("updated_at", { ascending: false }), signal);
     };
     let { data, error } = await touchedRows("id, kind, title, pinned, created_at, updated_at, opened_at, days:activity->days");
     // no activity column (migration 20261218150000 not run): the days opened aren't known, the rest is
-    if (error) ({ data, error } = await touchedRows("id, kind, title, pinned, created_at, updated_at, opened_at"));
-    if (error) throw new HostError(502, error.message);
+    if (error && !signal?.aborted) ({ data, error } = await touchedRows("id, kind, title, pinned, created_at, updated_at, opened_at"));
+    if (error) throw failed(error, signal);
     const on = (t) => { const x = Date.parse(t || ""); return x >= day.from && x < day.to; };
     const namedFirst = (list) => {
       const so = list.filter((x) => namedSo(x.title, q));
@@ -1052,16 +1073,14 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     };
     const touched = data.filter((r) => on(r.updated_at) || on(r.created_at) || on(r.opened_at) || day.keys.some((k) => r.days?.[k]));
     if (wordsOf(day.rest).length) {
-      const within = await searchWords(supabase, day.rest, { types, limit, user, only: new Set(touched.map((r) => r.id)) });
-      const anywhere = await searchWords(supabase, q, { types, limit, user });
-      // any named so ("Monday delivery plan"), those words in that day's renders, then any other with all the words as typed
-      if (within.total) {
-        const had = new Set(within.results.map((x) => x.id)), more = anywhere.results.filter((x) => !had.has(x.id));
-        return { ...within, q, day: day.said, total: within.total + more.length, ...namedFirst([...within.results.map((x) => ({ ...x, then: true })), ...more]) };
-      }
-      return anywhere.total ? anywhere : { ...within, q, day: day.said };
+      // One pass over the renders: the other words in that day's, and all the words as typed in the rest ("Monday
+      // delivery plan" from weeks ago), after them. One that has all the words has the other words too, so that day's
+      // need only those. Any named so comes first.
+      const r = await searchWords(supabase, q, { types, limit, user, signal, then: { ids: new Set(touched.map((x) => x.id)), q: day.rest } });
+      if (r.within) return { ...r, q, day: day.said, ...namedFirst(r.results) };
+      return r.total ? r : { ...r, q, day: day.said };
     }
-    const words = await searchWords(supabase, q, { types, limit, user });
+    const words = await searchWords(supabase, q, { types, limit, user, signal });
     const had = new Set(touched.map((r) => r.id)), marks = new Map(words.results.map((x) => [x.id, x]));
     const both = [
       ...touched.map((r) => ({ id: r.id, type: r.kind, title: r.title || "", updatedAt: r.updated_at, openedAt: r.opened_at ?? null, pinned: !!r.pinned, url: `/a/${encodeURIComponent(r.id)}`, titleMarks: [], hits: [], more: 0, ...(namedSo(r.title, q) ? marks.get(r.id) : null), day: day.said, then: true })),
@@ -1070,31 +1089,39 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     return { q, total: touched.length + words.results.filter((x) => !had.has(x.id)).length, ...(words.unread ? { unread: words.unread } : {}), day: day.said, ...namedFirst(both) };
   }
 
-  // only: the ids it may find (a day's renders). near: when nothing has the words as typed, names a slip away
-  // ("sordough", "croisant", "loaves" for "loaf"), each said as near, as on the laptop.
-  async function searchWords(supabase, q, { types = null, limit = 50, user = null, only = null, near = false } = {}) {
+  // then: {ids, q}: those renders (a day's) need only the words q, and come first, each marked then; within says how
+  // many. near: when nothing has the words as typed, names a slip away ("sordough", "croisant", "loaves" for "loaf"),
+  // each said as near, as on the laptop. signal: as for search.
+  async function searchWords(supabase, q, { types = null, limit = 50, user = null, then = null, near = false, signal = null } = {}) {
     const { wordsOf, fold, passagesOf, commentPassages, searchPassages, nearName } = await loadSearch();
-    const want = wordsOf(q);
+    const want = wordsOf(q), wantThen = then ? wordsOf(then.q) : null;
     if (!want.length) return { q, total: 0, results: [] };
-    const typed = q.split(" ");
-    // A phrase is looked for by its longest word: a raw file may hold it in pieces.
-    const pattern = new Map(want.map((w) => [w, narrowing(typed.find((t) => fold(t) === w) || w.split(" ").sort((a, b) => b.length - a.length)[0])]));
+    const isThen = (r) => !!then?.ids.has(r.id);
+    const wantOf = (r) => (isThen(r) ? wantThen : want), qOf = (r) => (isThen(r) ? then.q : q);
+    // A phrase is looked for by its longest word: a raw file may hold it in pieces. A word as typed first (with its
+    // accents), so a day's other words, written without them, find it as well.
+    const pattern = new Map();
+    for (const [text, words] of [[q, want], ...(then ? [[then.q, wantThen]] : [])]) {
+      const typed = text.split(" ");
+      for (const w of words) if (!pattern.has(w)) pattern.set(w, narrowing(typed.find((t) => fold(t) === w) || w.split(" ").sort((a, b) => b.length - a.length)[0]));
+    }
     const live = (cols) => {
       const query = supabase.from("renders").select(cols).is("deleted_at", null);
-      return types?.length ? query.in("kind", types) : query;
+      return heeding(types?.length ? query.in("kind", types) : query, signal);
     };
     const heads = (more) => live(`id, rev, kind, title, pinned, updated_at, opened_at${more}`).order("updated_at", { ascending: false });
-    let { data: all, error } = await heads(cardsOff ? "" : ICON);
-    if (error && !cardsOff && noCards(error)) { cardsOff = true; ({ data: all, error } = await heads("")); }
-    if (error) throw new HostError(502, error.message);
-    const rows = only ? all.filter((r) => only.has(r.id)) : all;
+    let { data: rows, error } = await heads(cardsOff ? "" : ICON);
+    if (error && !cardsOff && noCards(error) && !signal?.aborted) { cardsOff = true; ({ data: rows, error } = await heads("")); }
+    if (error) throw failed(error, signal);
 
     // What each render must hold inside: the words that aren't in its title or type. A sheet shows its numbers as
     // formats and formulas make them, so a number is never looked for in its raw cells.
     const as = (r) => ({ id: r.id, type: r.kind, title: r.title || "" });
     const groups = new Map();
-    for (const r of want.every((w) => ONE_LETTER.test(w)) ? [] : rows) {
-      const need = want.filter((w) => pattern.get(w) && !(r.kind === "sheet" && /\p{N}/u.test(w)) && !searchPassages(as(r), [], w)).map((w) => pattern.get(w));
+    for (const r of rows) {
+      const words = wantOf(r);
+      if (words.every((w) => ONE_LETTER.test(w))) continue;
+      const need = words.filter((w) => pattern.get(w) && !(r.kind === "sheet" && /\p{N}/u.test(w)) && !searchPassages(as(r), [], w)).map((w) => pattern.get(w));
       const key = need.join(" ");
       if (!groups.has(key)) groups.set(key, { need, ids: [] });
       groups.get(key).ids.push(r.id);
@@ -1106,7 +1133,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         if (ids.length <= 100) query = query.in("id", ids);
         for (const p of need) query = query.ilike("content->>files", `%${p}%`);
         const { data, error } = await query;
-        if (error) throw new HostError(502, error.message);
+        if (error) throw failed(error, signal);
         const held = new Set(data.map((r) => r.id));
         ids = ids.filter((id) => held.has(id));
       }
@@ -1126,6 +1153,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const until = Date.now() + SEARCH_MS;
     let done = 0;
     while (done < Math.min(due.length, SEARCH_ROWS) && Date.now() < until) {
+      if (signal?.aborted) throw failed(null, signal);
       const batch = due.slice(done, Math.min(done + SEARCH_BATCH, SEARCH_ROWS));
       done += batch.length;
       const tag = (r) => `${keyOf(r)} ${stampOf(r)}`;
@@ -1138,8 +1166,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       } finally { if (user) for (const r of mine) reading.delete(tag(r)); }
     }
     async function read(some) {
-      const { data, error } = await supabase.from("renders").select("id, files:content->files").is("deleted_at", null).in("id", some.map((r) => r.id));
-      if (error) throw new HostError(502, error.message);
+      const { data, error } = await heeding(supabase.from("renders").select("id, files:content->files").is("deleted_at", null).in("id", some.map((r) => r.id)), signal);
+      if (error) throw failed(error, signal);
       const out = new Map();
       for (const got of data) {
         const r = some.find((x) => x.id === got.id);
@@ -1155,16 +1183,17 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
 
     const found = [];
     for (const r of rows) {
-      const hit = searchPassages(as(r), known.get(r.id) || [], q);
-      if (hit) found.push({ r, hit });
+      const hit = searchPassages(as(r), known.get(r.id) || [], qOf(r));
+      if (hit) found.push({ r, hit, then: isThen(r) });
     }
-    if (!found.length && near) for (const r of rows) if (nearName(r.title || "", want)) found.push({ r, hit: { rank: 0, near: true, titleMarks: [], hits: [], more: 0 } });
-    found.sort((a, b) => b.hit.rank - a.hit.rank);          // rows are newest first, and sort keeps that
+    if (!found.length && near) for (const r of rows) if (nearName(r.title || "", want)) found.push({ r, hit: { rank: 0, near: true, titleMarks: [], hits: [], more: 0 }, then: false });
+    found.sort((a, b) => b.then - a.then || b.hit.rank - a.hit.rank);          // rows are newest first, and sort keeps that
     return {
       q, total: found.length,
+      ...(then ? { within: found.filter((x) => x.then).length } : {}),
       ...(due.length > done ? { unread: due.length - done } : {}),
-      results: found.slice(0, Math.max(1, limit)).map(({ r, hit: { rank, ...hit } }) => ({
-        ...as(r), ...(r.icon ? { icon: r.icon } : {}), updatedAt: r.updated_at, openedAt: r.opened_at ?? null, pinned: !!r.pinned, url: `/a/${encodeURIComponent(r.id)}`, ...hit,
+      results: found.slice(0, Math.max(1, limit)).map(({ r, hit: { rank, ...hit }, then: t }) => ({
+        ...as(r), ...(r.icon ? { icon: r.icon } : {}), updatedAt: r.updated_at, openedAt: r.opened_at ?? null, pinned: !!r.pinned, url: `/a/${encodeURIComponent(r.id)}`, ...hit, ...(t ? { then: true } : {}),
       })),
     };
   }
@@ -1281,6 +1310,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
           let c = INDEX_OF[r.kind] ? await cardFromIndex(supabase, user, r) : undefined;
           if (c === undefined) {
             p ||= await personOf(user);
+            await seedThumbs(supabase, user, p);
             c = await serial(`${user.id}/${r.id}`, async () => ((await ensureLoaded(supabase, user, p, r.id, { full: false })) ? cardOf(p, r.id) : null));
           }
           return c;
@@ -1333,7 +1363,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const last = t.messages.at(-1);
     return { n: asked.length, thread: t.id.slice(0, 64), by: String(last.author?.name || "Your agent").slice(0, 60), text: String(last.text || "").replace(/\s+/g, " ").trim().slice(0, 140) };
   }
-  // A card from before it said what an agent asks (CARD_V 4): only the comments of those rows are read, once, and put in,
+  // A card from before it said what an agent asks (CARD_V 4), or who made it (maker): only the comments and artifact.json
+  // of those rows are read, once, and put in,
   // a few at a time within CARD_BUDGET_MS (a row's comments may be megabytes); one that can't be read or written is left
   // alone for CARD_AGAIN_MS, as fillCards does, so it neither stops the others nor is read again on every look.
   async function fillAsks(supabase, rows) {
@@ -1342,19 +1373,32 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     rows = rows.filter((r) => !cardFailed.has(`asks/${r.id}`));
     for (let i = 0; i < rows.length && Date.now() < until; i += ASKS_AT_ONCE) {
       const some = rows.slice(i, i + ASKS_AT_ONCE);
-      const { data, error } = await supabase.from("renders").select('id, threads:content->files->>"comments.json"').in("id", some.map((r) => r.id));
+      // (the comments, which may be large, only when one of these has to say what is asked)
+      const cols = some.some((r) => !(r.card.v >= 4)) ? 'id, threads:content->files->>"comments.json", meta:content->files->>"artifact.json"' : 'id, meta:content->files->>"artifact.json"';
+      const { data, error } = await supabase.from("renders").select(cols).in("id", some.map((r) => r.id));
       if (error) { console.error("renders: asks", error.message); for (const r of some) cardFailed.set(`asks/${r.id}`, Date.now() + CARD_AGAIN_MS); continue; }
-      const of = new Map(data.map((d) => [d.id, d.threads]));
+      const of = new Map(data.map((d) => [d.id, d]));
       for (const r of some) {
         if (!of.has(r.id)) continue;
-        const asks = await asksOf(of.get(r.id));
-        const { asks: _, ...rest } = r.card;
-        const card = { ...rest, v: CARD_V, ...(asks ? { asks } : {}) };
+        const d = of.get(r.id);
+        let card = { ...r.card, maker: makerIn(d.meta) };
+        if (!(r.card.v >= 4)) {
+          const asks = await asksOf(d.threads);
+          const { asks: _, ...rest } = card;
+          card = { ...rest, v: 4, ...(asks ? { asks } : {}) };   // what 4 brings, and only that: a later shape still works out the rest
+        }
         const { error: e } = await supabase.from("renders").update({ card }).eq("id", r.id);
         if (e) { console.error("renders: asks", e.message); cardFailed.set(`asks/${r.id}`, Date.now() + CARD_AGAIN_MS); continue; }
         r.card = card;
       }
     }
+  }
+  // Who made a render, as its artifact.json says (lib/store.mjs madeBy: an agent's session, and its name if it gave one):
+  // the agent's name, "Agent" for one without, "" for the person.
+  function makerIn(meta) {
+    let m = null;
+    try { m = typeof meta === "string" ? JSON.parse(meta) : meta; } catch {}
+    return typeof m?.agent === "string" && m.agent.trim() ? m.agent.trim().slice(0, 60) : typeof m?.session === "string" ? "Agent" : "";
   }
   // A very busy drawing: every other mark until it fits, rather than no picture.
   function fitCard(card) {
@@ -1446,11 +1490,15 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // A card to work out again: none yet, or a design's or whiteboard's from before cards took their present shape (CARD_V:
   // pen strokes, the lines of words), so a drawing or a brainstorm made earlier stops looking blank. Each is redone once,
   // a few a visit.
+  // A cover from before cards named its picture (5) is worked out once again too, so it shows the picture already taken.
   function staleCard(r) {
     if (r.card == null) return true;
-    return (r.kind === "whiteboard" || r.kind === "design") && !r.card.thumbnail && r.card.v !== CARD_V;
+    if (r.card.thumbnail && !r.card.thumbnail.url && !(r.card.v >= 5)) return true;
+    return (r.kind === "whiteboard" || r.kind === "design") && !r.card.thumbnail && !(r.card.v >= 4);
   }
 
+  // The cover's picture goes in the card once it is in the person's bucket folder, so any instance can send it to them;
+  // its name is a hash of what it shows, so a board changed since has another name, and its card none until it is taken.
   async function cardOf(p, id) {
     const r = await runApp(p.app, "GET", "/api/artifacts", { host: "localhost" }, null);
     let a = null;
@@ -1458,11 +1506,16 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (!a) return null;
     const card = { v: CARD_V, preview: a.preview ?? null, thumbnail: null };
     if (a.icon) card.icon = a.icon;      // its own icon, an emoji: Your renders, search and the page's tab read it here
-    if (a.thumbnail && typeof a.thumbnail === "object") { const { url, ...t } = a.thumbnail; card.thumbnail = t; }
+    if (a.thumbnail && typeof a.thumbnail === "object") {
+      const { url, urlDark, ...t } = a.thumbnail;
+      const name = typeof url === "string" && url.startsWith("/thumbs/") ? url.slice("/thumbs/".length) : "";
+      card.thumbnail = THUMB_NAME.test(name) && p.thumbsSent.has(name) ? { ...t, url } : t;
+    }
     // The job it came from (an agent's session), and the agent whose request this save is: Your renders says "Claude"
     // on it, and can pick one job's renders together. Every save writes the card again, so a person's edit after the
     // agent's takes the name off. In the card, so no column is needed for it.
     if (typeof a.session === "string") card.job = a.session;
+    card.maker = makerIn(a);
     const by = savedBy.getStore();
     if (by) card.by = { name: by, at: new Date().toISOString() };
     let threads = null;
@@ -1476,12 +1529,28 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   async function saveCard(supabase, p, id) {
     if (cardsOff) return;
     try {
+      await seedThumbs(supabase, { id: p.id }, p);   // the pictures the bucket holds: a cover not changed keeps its picture
       const card = await cardOf(p, id);
       if (!card) return;
       const { error } = await supabase.from("renders").update({ card }).eq("id", id);
       if (error && noCards(error)) cardsOff = true;
       else if (error) console.error("renders: card", error.message);
     } catch (e) { console.error("renders: card", e.message); }
+  }
+
+  // A picture just kept in the bucket, on the card of the render it is of, when it is of the render as its row has it now
+  // (a save elsewhere since has a card of its own) and is the cover's. Only the card's picture changes.
+  async function pictureOnCard(supabase, user, p, id) {
+    const have = p.loaded.get(id);
+    if (cardsOff || !have) return;
+    const { data, error } = await supabase.from("renders").select("rev, card").eq("id", id).eq("owner_id", user.id).is("deleted_at", null).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!data?.card || data.rev !== have.rev) return;
+    const t = (await cardOf(p, id))?.thumbnail;
+    if (!t?.url || data.card.thumbnail?.url === t.url) return;
+    const card = { ...data.card, thumbnail: t };
+    const { error: no } = await supabase.from("renders").update({ card }).eq("id", id).eq("owner_id", user.id).eq("rev", have.rev);
+    if (no) throw new Error(no.message);
   }
 
   // Another of the person's renders, loaded (not saved back) because this request reads it: a design system that a
@@ -1872,7 +1941,11 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       await Promise.all([...rest.map((x) => base + x), "/api/info"].map((x) => get(x)));
       // A deck's slides, in one turn: they are only files of a render that is here, and there can be a hundred.
       if (slides.length) await serial(`${ctx.user.id}/${id}`, async () => {
-        for (const url of slides) if (p.loaded.get(id)?.rev === rev) keep(url, await runApp(p.app, "GET", url, h, null));
+        // (no more once the page has its answer or the room is used: the render's turn isn't held for nothing)
+        for (const url of slides) {
+          if (closed || room <= 0 || p.loaded.get(id)?.rev !== rev) break;
+          keep(url, await runApp(p.app, "GET", url, h, null));
+        }
       });
     })();
     let timer = null;
@@ -1920,8 +1993,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   }
 
   // The site's way in. request: a web Request; supabase: a client acting as the person; user: {id, email, name?}
-  // or null. Answers {status, headers, body}.
-  async function handle({ method, url, headers = {}, body = null }, { supabase, user }) {
+  // or null. signal: the request's, aborted when the page drops it (a search stops then). Answers {status, headers, body}.
+  async function handle({ method, url, headers = {}, body = null, signal = null }, { supabase, user }) {
     const u = new URL(url, "http://localhost");
     const p = u.pathname, pathAndQuery = p + u.search;
     const h = { host: u.host, ...Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v])) };
@@ -2001,7 +2074,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         try { types = (await loadSearch()).typesOf(u.searchParams.get("type")); } catch (e) { return jsonOut(400, { error: e.message }); }
         const limit = Math.min(200, Number(u.searchParams.get("limit")) || 50);
         const tz = u.searchParams.get("tz"), offset = tz != null && /^-?\d{1,4}$/.test(tz) && Math.abs(+tz) <= 900 ? +tz : null;
-        return jsonOut(200, await search(supabase, u.searchParams.get("q"), { types, limit, user, offset }));
+        return jsonOut(200, await search(supabase, u.searchParams.get("q"), { types, limit, user, offset, signal }));
       }
       if (/^\/api\/folders(\/|$)/.test(p)) return jsonOut(404, { error: NO_FOLDERS });
       if (p === "/api/defaults") {
@@ -2133,6 +2206,9 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
           let due = 0;
           try { due = r.status === 200 ? JSON.parse(r.body.toString()).pending : 0; } catch {}
           if (due > 0) person.picturesDue.set(`${id}${u.search}`, { id, path: p, url: pathAndQuery, headers: h });
+          // A card made before it could name its cover's picture, or by another instance before the picture was kept:
+          // looked at once here, after the answer (settle).
+          if (!person.cardsSeen.has(id) && person.cardsSeen.size < 1000) { person.cardsSeen.add(id); person.taken.add(id); }
           return r;
         }
         // (without a browser here a page's pictures are only looked up: the pictures on its boards aren't needed)

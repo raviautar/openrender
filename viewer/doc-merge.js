@@ -16,7 +16,10 @@ const isText = (b) => !!b && TEXT_TYPES.includes(b.type);
 const isWords = (b) => isText(b) || b?.type === "code";          // a block that is a run of words
 const WORD = /[\p{L}\p{N}]/u;
 const SINGLE = "\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Thai}";       // written without spaces
-const TOKEN = new RegExp(`[${SINGLE}]|(?:(?![${SINGLE}])[\\p{L}\\p{M}\\p{N}_'’])+|\\n|[^\\S\\n]+|.`, "gsu");
+const IN = `(?:(?![${SINGLE}])[\\p{L}\\p{M}\\p{N}_'’])`;
+// A number is one word, with its point, comma, colon or dashes: 1.75, 21,000, 12:45, 2026-12-25.
+const TOKEN = new RegExp(`[${SINGLE}]|${IN}*\\p{N}(?:[.,:/-]\\p{N}${IN}*)+|${IN}+|\\n|[^\\S\\n]+|.`, "gsu");
+const DIGIT = /\p{N}/u;
 
 // ---------- blocks: copies and comparing
 
@@ -192,7 +195,7 @@ function pairUp(a, x, { key, like, kin = () => true, moves = true, least = 9, on
 const kindOf = (b) => (isText(b) ? "text" : b.type);
 // Charts and diagrams may say who they are: the same id is the same block, whatever it shows now.
 const artId = (b) => (isArt(b) && readArt(b).id) || "";
-const blockPairs = (a, x) => pairUp(a, x, {
+export const blockPairs = (a, x) => pairUp(a, x, {
   key: blockKey, kin: (p, q) => kindOf(p) === kindOf(q) && (artId(p) === artId(q) || !artId(p) || !artId(q)),
   like: (p, q) => (p.type === "image" ? (p.src === q.src ? 1 : 0) : artId(p) && artId(p) === artId(q) ? 1 : alike(plainOf(p), plainOf(q))),
 });
@@ -340,10 +343,11 @@ function bothAdded(C, P, inWord) {
   else return null;
   return [...C.slice(0, s), ...mid, ...tail];
 }
-// A stretch both sides changed, but not the same words of it: one changed a word, the other joined the next line to it.
-// Null when a word was changed by both, or one wrote between words the other took out.
+// A stretch both sides changed, but not the same words of it: one changed a word, the other joined the next line to it, or
+// wrote a word beside it. Null when a word was changed by both, or one wrote between words the other took out.
 function sideBySide(A, C, P, prev, next) {
-  if (!A.some((k) => k.sep)) return null;
+  const added = (X) => shared(A, X).length === A.length;
+  if (!A.some((k) => k.sep) && !added(C) && !added(P)) return null;
   const side = (X) => {
     const m = new Map(shared(A, X)), ins = A.map(() => []).concat([[]]);
     let g = 0, x = 0;
@@ -367,16 +371,18 @@ function sideBySide(A, C, P, prev, next) {
   const out = [];
   for (let g = 0; g <= A.length; g++) {
     const x = c.ins[g], y = p.ins[g];
-    const add = !x.length || textSame(x, y) ? y : !y.length ? x : bothAdded(x, y);
+    // (A word written before the one the other changed stays before it.)
+    const add = !x.length || textSame(x, y) ? y : !y.length ? x : goes(p, g) && c.m.has(g) ? join([...x], y) : goes(c, g) && p.m.has(g) ? join([...y], x) : bothAdded(x, y);
     if (!add) return null;
     join(out, add);
     if (g < A.length && c.m.has(g) && p.m.has(g)) join(out, [styled(A[g], C[c.m.get(g)], P[p.m.get(g)])]);
   }
   return out;
 }
-// The same word changed on both sides, letter by letter: fine while one of them only added letters.
+// The same word changed on both sides, letter by letter: fine while one of them only added letters. Never a number: 4 made
+// 40 here and 34 there is no 340.
 function lettersOf(A, C, P) {
-  if ([...A, ...C, ...P].some((k) => k.sep || k.atom)) return null;
+  if ([...A, ...C, ...P].some((k) => k.sep || k.atom || DIGIT.test(k.text))) return null;
   const split = (toks) => toks.flatMap((k) => { let at = 0; return [...k.text].map((ch) => { const m = k.m.slice(at, at + ch.length); at += ch.length; return { t: ch, text: ch, m }; }); });
   const a = split(A), c = split(C), p = split(P);
   if (a.length * Math.max(c.length, p.length) > 4e6) return null;

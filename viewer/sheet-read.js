@@ -54,13 +54,15 @@ const SMALL = /^\(\d{1,2}\)$/;
 // All of it in one text: the first three, and how many more there are.
 export const saidOf = (said) => (said?.length ? `${said.slice(0, 3).join(". ")}.${said.length > 3 ? ` And ${said.length - 3} more columns like that.` : ""}` : "");
 
-// The format a date is written in in the file: 03-01-2026 with the day first is dd-mm-yyyy. null for one with a time.
+// The format a date is written in in the file: 03-01-2026 with the day first is dd-mm-yyyy, 3/4/2026 14:05 d/m/yyyy hh:mm.
 function ownFormat(t, dmy) {
-  const m = /^(\d{1,2})([/.-])(\d{1,2})\2(\d{4}|\d{2})$/.exec(t);
+  const m = /^(\d{1,2})([/.-])(\d{1,2})\2(\d{4}|\d{2})(?:(?:T|\s+)\d{1,2}:\d{2}(?::\d{2})?\s*([ap]m)?)?$/i.exec(t);
   if (!m) return null;
   const part = (x, k) => (x.length === 2 ? k + k : k), [a, b] = dmy ? ["d", "m"] : ["m", "d"];
-  return `${part(m[1], a)}${m[2]}${part(m[3], b)}${m[2]}${m[4].length === 4 ? "yyyy" : "yy"}`;
+  return `${part(m[1], a)}${m[2]}${part(m[3], b)}${m[2]}${m[4].length === 4 ? "yyyy" : "yy"}${m[5] ? " h:mm AM/PM" : /:/.test(t) ? " hh:mm" : ""}`;
 }
+// 03.04.2026: with points it is the day first everywhere, and shows as 03.04.2026, not as 4/3/2026 in an English sheet
+const POINTS = /^\d{1,2}\.\d{1,2}\.\d{4}(?=$|[T\s])/;
 
 // A column whose every number is written with as many decimals (3.20, 131.20, 12.50) shows them so, not as 3.2 and 131.2.
 const TAIL = /[.,](\d{1,6})$/, WRITTEN = /^[-+]?(?:\d+|\d{1,3}(?:[.,\s\u00a0\u202f']\d{3})+)[.,]\d{1,6}$/;
@@ -117,6 +119,12 @@ export function readColumns(rows, locale = "en-US", { order: asked = null, place
     let spaced = 0;
     for (let r = top; r < rows.length; r++) for (const v of rows[r]) { if (typeof v !== "string") continue; const m = /^\d{1,2}([/.-])\d{1,2}\1(?:\d{4}|\d\d)(?=$|[T\s])/.exec(v.trim()); if (m) seps[m[1]] = (seps[m[1]] || 0) + 1; else if (/\d \d{3},\d/.test(v)) spaced++; }
     lang = spaced ? "fr-FR" : seps["."] > seps["/"] + seps["-"] ? "de-DE" : "nl-NL";
+  }
+  for (let r = top; r < rows.length; r++) for (let c = 0; c < rows[r].length; c++) {
+    const t = typeof rows[r][c] === "string" ? rows[r][c].trim() : "";
+    if (!POINTS.test(t)) continue;
+    const p = parseDate(t, locale, true), fmt = p && ownFormat(t, true);
+    if (fmt) out[r][c] = { v: p.v, fmt };
   }
   for (let c = 0; c < width; c++) {
     const named = head != null && typeof rows[head][c] === "string" && rows[head][c].trim();

@@ -35,7 +35,19 @@ test("undo in a new chat, and with an id that isn't there", async () => {
   const id = await make("doc");
   await T.call("write_doc", { id, markdown: "# Plan\n\nWe open in June." });
   await no("undo_change", { id, change: "c99" }, /no change c99 here; list_changes \{id\} lists the last \d+/);
-  assert.match(nextStep("Claude has made no change here since it connected; the changes from before that are in the list, and one is undone by its id"), /^You changed nothing here since you connected\. list_changes/);
+  // the chat taken up again tomorrow, or from another window: its last change by its id, so one more call does it
+  const again = (session) => makeTools({ client: { call: async (m, p, b) => { const r = await fetch(S.url + p, { method: m, headers: { "x-openrender-session": session, "x-openrender-agent": "Agent", ...(b == null ? {} : { "content-type": "application/json" }) }, body: b == null ? undefined : JSON.stringify(b) }); const d = await r.json(); if (!r.ok) throw Object.assign(new ToolError(d.error), { status: r.status, data: d }); return d; } }, link: (p) => p, agent: () => "Agent" });
+  const doc = await make("doc");
+  await again("s-monday").call("edit_doc", { id: doc, edits: [{ append: "We open in June." }] });
+  const e = await again("s-tuesday").call("undo_change", { id: doc }).then(() => assert.fail("undone without asking which"), (x) => x);
+  const m = /^You changed nothing here since you connected\. Your last from before: .+, a moment ago; undo_change with change: "([\w-]+)" takes it back/.exec(e.message);
+  assert.ok(m, e.message);
+  await again("s-tuesday").call("undo_change", { id: doc, change: m[1] });
+  assert.doesNotMatch(await T.call("get_doc", { id: doc }), /We open in June/);
+  // two chats of one name at work side by side: the other's change is said to be that
+  await again("s-wednesday").call("get_doc", { id: doc });
+  await again("s-thursday").call("edit_doc", { id: doc, edits: [{ append: "Or in July." }] });
+  await assert.rejects(again("s-wednesday").call("undo_change", { id: doc }), /The last by your name, from another chat: .* and asked: true takes it back if the user means that one/);
 });
 
 test("words that aren't in a doc or a code render come with the nearest that are, and other spaces are no matter in code", async () => {
