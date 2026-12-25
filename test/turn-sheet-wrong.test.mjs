@@ -396,3 +396,67 @@ test("a sheet that is under its budget says how far, and the page's own check fi
   assert.match(q.lede, /^Jan to Apr comes to €580, €140 under the budget of €720\./);
   assert.match(q.tiles[0], /€140 under the budget so far/);
 });
+
+// ---------- five more
+
+test("months side by side against a budget: behind a filter the plan is still for all the months there are", async () => {
+  const p = await turned("Category|Kind|Budget|Jan|Feb|Mar|Apr / Rent|Fixed|900|900|900|900|900 / Power|Fixed|120|130|125|118|122 / Food|Daily|400|420|390|410|380 / Bus|Daily|60|55|61|60|58 / Gifts|Now and then|50|80|0|0|40 / Trips|Now and then|150|300|0|0|0", { params: { pick1: "Now and then" } });
+  // by hand: 80 + 40 + 300 = 420, in four months of 50 + 150 = 200 each: 800
+  assert.equal(p.lede, "Jan to Apr comes to 420, 380 under the budget of 800.");
+  assert.deepEqual(p.tiles, ["Against the budget 380 under the budget so far, 47.5%", "The last month 40 Apr: 160 under the budget", "A month on average 105 the budget is 200"]);
+});
+
+test("whether a budget is for one month or for all of them is read from the months there are by then, and the chart goes with it", async () => {
+  const first = "Category|Budget|Jan|Feb|Mar|Apr|May|Jun / Rent|900|200|0|0|0|0|0 / Power|120|30|0|0|0|0|0 / Food|400|120|0|0|0|0|0 / Bus|60|15|0|0|0|0|0";
+  const one = await turned(first);
+  // by hand: 200 + 30 + 120 + 15 = 365 of 1,480
+  assert.equal(one.lede, "Jan comes to 365, 1,115 under the budget of 1,480.");
+  assert.ok(one.tiles.includes("A month on average 365 1 month"), one.tiles.join(" | "));
+  const p = await turned(first, { later: [{ op: "cells.set", at: "D2", values: [[900, 880], [125, 118], [390, 410], [61, 60]] }] });
+  // by hand: 365 + 1,476 + 1,468 = 3,309, of 3 x 1,480 = 4,440
+  assert.equal(p.lede, "Jan to Mar comes to 3,309, 1,131 under the budget of 4,440.");
+  assert.equal(p.charts[1], "Column chart: Over or under the budget, month by month. Over by Month. Jan: minus 1,115; Feb: minus 4; Mar: minus 12.");
+  assert.ok(p.all(".card h2, .card h3").some((h) => h.textContent === "Over or under the budget, month by month"));
+  // a year's budget with the insurance in January: made as one month's, read as the year's once February is there too
+  const y = await turned("Category|Budget|Jan|Feb|Mar|Apr / Rent|12000|1000|0|0|0 / Insurance|3000|3000|0|0|0 / Power|1800|3000|0|0|0", { later: [{ op: "cells.set", at: "D2", values: [[1000, 1000], [0, 0], [150, 150]] }] });
+  // by hand: 7,000 + 1,150 + 1,150 = 9,300, of 16,800
+  assert.equal(y.lede, "Jan to Mar comes to 9,300, 7,500 under the budget of 16,800. Most over: Power, by 1,500.");
+  assert.ok(y.charts.some((c) => /^Column chart: Total by month\. .*Jan: 7,000; Feb: 1,150; Mar: 1,150\.$/.test(c)), y.charts.join("\n"));
+});
+
+test("cancelled bookings by members are bookings, not members who have left; payments of one who left were paid", async () => {
+  const B = [["Ada", "Court 1", 12, "Paid"], ["Ben", "Court 2", 15, "Paid"], ["Cleo", "Court 1", 12, "Cancelled"], ["Dan", "Hall", 40, "Paid"], ["Ada", "Court 2", 15, "Paid"], ["Eve", "Court 1", 12, "Paid"], ["Finn", "Hall", 40, "Cancelled"], ["Gus", "Court 1", 12, "Paid"], ["Ben", "Court 1", 12, "Paid"], ["Hana", "Court 2", 15, "Paid"], ["Ivo", "Hall", 40, "Paid"], ["Jan", "Court 1", 12, "Paid"], ["Cleo", "Court 2", 15, "Paid"], ["Dan", "Court 1", 12, "Cancelled"], ["Eve", "Hall", 40, "Paid"], ["Ada", "Court 1", 12, "Paid"]];
+  const list = (rows) => turned([["Booking", "Member", "Place", "Date", "Amount", "Status"], ...rows.map(([m, place, n, s], i) => [`B${101 + i}`, m, place, { v: day("2026-11-02") + i * 2, fmt: "yyyy-mm-dd" }, n, s])]);
+  const p = await list(B);
+  // by hand: all sixteen 316; the three cancelled 12 + 40 + 12 = 64
+  assert.match([p.lede, ...p.tiles].join(" | "), /\b316\b/);
+  assert.equal(p.counted, "16 rows counted. 3 say “Cancelled”, 64 of “Amount”, and are counted. Leave them out");
+  // each member once so far: still bookings; by hand 12 + 15 + 12 + 40 = 79
+  assert.equal((await list(B.slice(0, 4))).counted, "4 rows counted. 1 says “Cancelled”, 12 of “Amount”, and is counted. Leave it out");
+  // Bo has left, and what Bo paid in January and February was paid; by hand 3 x 10 + 3 x 12 + 2 x 10 = 86
+  const paid = await turned("Member|Month|Fee|Status / Ann|Jan|10|Active / Bo|Jan|10|Left / Cy|Jan|10|Active / Ann|Feb|12|Active / Bo|Feb|12|Left / Cy|Feb|12|Active / Ann|Mar|10|Active / Cy|Mar|10|Active");
+  assert.match([paid.lede, ...paid.tiles].join(" | "), /\b86\b/);
+  // two members called Jan, and one of the others has left: by hand 5 x 20 = 100
+  const names = await turned("Name|Status|Contributie / Jan|Active|20 / Piet|Left|20 / Jan|Active|20 / Ada|Active|20 / Eva|Active|20 / Bas|Active|20");
+  assert.match(names.lede, /comes to 100 in all\./);
+});
+
+test("a short list of members: a column of their names says nothing about who has left, the one called Status does", async () => {
+  const p = await turned("Member|Fee|Status / Ada|100|Paid / Ben|100|Paid / Cleo|100|Left / Dan|100|Paid / Eve|50|Paid / Finn|50|Paid");
+  // by hand: 3 x 100 + 2 x 50 = 400
+  assert.equal(p.lede, "Fee comes to 400 in all.");
+  assert.equal(p.counted, "5 rows counted. 1 who has left, by “Status”, isn't in the figures. Count them too");
+});
+
+test("a last row whose one number happens to add up is a row where it has fewer of another thing than one above it; an average there says nothing", async () => {
+  const p = await turned("Channel|Visits|Orders|Conversion % / Mail|1000|50|5 / Ads|9000|90|1 / Shop|500|60|12 / Search|4000|200|5");
+  // by hand: 1,000 + 9,000 + 500 + 4,000 = 14,500 and 50 + 90 + 60 + 200 = 400
+  assert.deepEqual(p.tiles.slice(0, 2), ["Visits, total 14,500 Highest: Ads, 62% of it", "Orders, total 400 Highest: Search, 50% of it"]);
+  assert.match(p.counted, /“Search” 4,000 is counted as a row\. Leave it out as a total/);
+  // the days an order takes, over all shops: their average by orders, (10 x 2 + 20 x 5 + 70 x 9) / 100 = 7.5, so 8; by hand 100 orders
+  const all = await turned("Shop|Orders|Days / North|10|2 / South|20|5 / East|70|9 / All shops|100|8");
+  assert.match(all.tiles[0], /^Orders, total 100 /);
+  // the first row over the ones it adds up stays as it was read
+  const top = await turned("Course|Amount|Places / Course A|400|10 / Course B|150|12 / Course C|130|8 / Course D|120|9");
+  assert.match([top.lede, ...top.tiles].join(" | "), /\b400\b/);
+});
