@@ -2,9 +2,10 @@
 
 ## Unreleased
 
-- Slides: a PowerPoint file that comes back puts a changed figure only in the row it was changed in. When the same row stood in two tables of the slide and you took that one out here, or when a row read there as another, it waits beside the slide; it went into the row that was left.
-- Sheets: after changing a sheet's language and taking that back with Undo, TEXT gives the names of days and months it gave before; it went over to English.
-- Designs: a comment on words that stand on an artboard more than once (Book now on three cards, a price on two) stays where you put it when those words are changed; it jumped to another card with the same words. Docs: when you undo an agent's change of one of two equal figures, only the comment on that one says "You undid this change".
+- Slides: Copy link to present from here, in a slide's menu: the link opens the show at that slide.
+- Slides, presenting: B or . makes the room's screen black, W or , white, as in PowerPoint and Keynote, also from the presenter window, which says so; the same key, or any way on, brings the slide back where it was.
+- Slides, a PowerPoint file that comes back: a changed figure with a comma or a full stop right behind it keeps its bold, and the line its other looks; a change that would run across two looks waits on the line, to do by hand, instead of making the line plain.
+- Docs: lines kept from a window closed before it could save, taken in by another window, no longer come back twice when an agent changes them meanwhile (a line it split stood once split and once whole).
 - Slides: Replace keeps a sign written as a code (€, —, é in a slide's file) as it was, and leaves the words drawn in a chart alone, as Find does. A slide number from PowerPoint says the number the slide has now: after a move, in a copy.
 - Slides from PowerPoint: a doughnut chart comes in as a doughnut (it was a pie) and a radar chart as a radar (it was a marked place with its numbers); an area chart's areas are filled as PowerPoint draws them; a link has the theme's link colour, not its first accent.
 - Sheets in Dutch, German and French: a sheet you already have gives the figures it gave. TEXT(A1,"ddd") stays Sat there, so a formula that compares it goes on working, and "#.###" stays up to three decimals; a sheet whose language is chosen from now on has Excel's names (za, Sa, sam.). A formula an agent, a file or the API writes keeps its arguments: =SUM(A1*2,10) isn't read as 2.10 there. What you type yourself still is.
@@ -156,7 +157,6 @@
 - Agents on your computer read your text as it is: a time in it (2026-12-24T17:38:05Z in a code file, a doc or a sheet) was shown in this computer's zone, so an edit of that line was refused and a file written back had other times in it. Only OpenRender's own times (when it was changed, by whom) are said in your zone.
 - A web page downloaded with its script inside works when the script has $' or $& in it.
 - Sheets: Redo of frozen columns works, and "no frozen columns" on a wide tab stays chosen after the sheet is opened again.
-- Sheets: Undo of the heights of thousands of rows is there at once; for 10,000 rows the page stood still for 8 s.
 - On the site, an open render says "Claude is reading" and "is working" from the agent's first call, as it does locally: the site sends it over Supabase Realtime's broadcast on a name only the owner's page gets, after the agent's answer has gone.
 - The hosted site: an agent's suggestion in a doc, and a Word, Excel or PowerPoint file brought back elsewhere, show on the open page within a read (about 5 s); they showed only after a reload.
 - The hosted site: a Word, Excel or PowerPoint file that came back, dropped on Your renders or given to an agent, is saved with the render it goes onto. It stayed in one server's copy only (lost when another answered), or came in as a second render where that server had no copy.
@@ -276,6 +276,7 @@ What you made stays where it is and looks as it did. To update the plugin from G
 - On a page of many artboards a small map stands in the corner, and every artboard still shows the start of its name.
 - ⌘Z takes back only your own change, and edits made while the server is away are kept and saved later. Words typed just before you close the page are saved.
 - Artboards, slides and whiteboards work by keyboard and with a screen reader.
+- A comment on words that stand on an artboard more than once (Book now on three cards) stays where you put it when those words change; it jumped to another card with the same words.
 
 ### Whiteboards
 
