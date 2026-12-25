@@ -39,7 +39,7 @@ test("a page whose files don't come: loads itself again, says so in the end, and
       await J.run(`[...document.querySelectorAll("p[role=status] a")].find((x) => x.textContent === "Reload").click()`);
       await J.until(OPEN, "Reload opens it", 20000);
       // open, and a part it asks for now is gone, as the app's files are others
-      gone = (p) => p.endsWith("/viewer/render-host.js"); viewer = "olderViewer1"; loads = 0;
+      gone = (p) => p.endsWith("/viewer/render-host.js"); viewer = undefined; loads = 0;   // (as an older version says it: not at all)
       await J.run(`setTimeout(() => import("/viewer/render-host.js"), 0)`);
       await J.toast(/OpenRender was updated while this page was open\. Reload to use the new version/, "the reload is offered at once", 10000);
       assert.equal(loads, 0, "an open page never reloads by itself");

@@ -95,8 +95,9 @@ async function newerApp(gap = 20000) {
   lookedNewer = Date.now();
   const { serverInfo } = await import("./share.js");
   const was = (await serverInfo())?.viewer;
-  const now = await fetch("/api/info", { cache: "no-store" }).then((r) => r.json(), () => null);
-  if (!was || !now?.viewer || now.viewer === was || toldNewer) return;
+  // (an older version put back may not say which files it has: that is another one too)
+  const now = await fetch("/api/info", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  if (!was || !now || now.viewer === was || toldNewer) return;
   toldNewer = true;
   toast("OpenRender was updated while this page was open. Reload to use the new version.", { ms: 60000, action: { label: "Reload", onClick: () => location.reload() } });
 }
