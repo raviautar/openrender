@@ -746,7 +746,7 @@ function tableNames(model, s, r, c, f) {
     const S = model.sheets[id], g = parseRange(t.range), header = t.header === false ? 0 : 1;
     all.push({ id, sheet: name, name: String(t.name || "").toLowerCase(), g, header, totals: g.r2 > g.r1 + header && totalsRow(S, g.r2, g.c1, g.c2) ? 1 : 0, cols: Array.from({ length: Math.min(g.c2 - g.c1 + 1, 1000) }, (_, i) => String(S.cells[addr(g.r1, g.c1 + i)]?.v ?? "").trim()) });
   }
-  return tableRefs(f, (name) => all.find((t) => t.name === name), { sheet: s.name, r }, all.find((t) => t.id === s.id && inRange(t.g, r, c)));
+  return tableRefs(f, (name) => all.find((t) => t.name === name && t.id === s.id) || all.find((t) => t.name === name), { sheet: s.name, r }, all.find((t) => t.id === s.id && inRange(t.g, r, c)));
 }
 
 // ---------- a row written right under the data
@@ -756,14 +756,36 @@ function tableNames(model, s, r, c, f) {
 // chart, a colour rule, a table, a named range. Not a row of totals (a formula in it, or a word for a total), and not
 // what names only some of the rows (SUM(C3:C5) under a filled C2).
 // under(S, cells): before a write of cells ([[r, c]]), the rows it may add: {r: columns that had something}, or null.
-function underData(S, cells) {
+function underData(S, cells, more = null) {
   const has = (r, c) => hasContent(S.cells[addr(r, c)]);
   const rows = new Map();
   // (right over a row of totals is under the data too: a row typed in over the Total line, or put in there by an agent)
   const totals = new Map(), overTotals = (r) => (totals.has(r) ? totals.get(r) : totals.set(r, totalRow(S, r, 0, 200, { typing: true })).get(r));
   for (const [r, c] of cells) if (r >= 1 && has(r - 1, c) && (!has(r + 1, c) || overTotals(r + 1))) rows.set(r, null);
+  if (more != null) rows.set(more, null);
   if (!rows.size) return null;
   return filledIn(S, rows);
+}
+// A list emptied (its names may stand) and written anew with more rows than it had: the row after the one its table ends
+// at, or else the last that a sum, a pivot, a chart or a rule from its top reads; null when there is none. An agent's (not
+// said) counts only where the emptied cells kept their look: a sum of three rows it writes before the data is of three.
+function pastEmptied(model, sid, cells, said) {
+  const S = model.sheets[sid], r1 = cells[0]?.[0], r2 = cells.at(-1)?.[0];
+  if (!(r2 - r1 > 1) || cells.some(([r, c]) => r > r1 && hasContent(S.cells[addr(r, c)]))) return null;
+  const cols = new Set(cells.map((x) => x[1])), name = model.book.sheets.find((x) => x.id === sid)?.name.toLowerCase();
+  let end = -1;
+  const reads = (g) => { if (g && Math.abs(g.r1 - r1) < 2 && g.r2 > g.r1 && g.r2 > r1 && g.r2 < r2 && [...cols].some((c) => c >= g.c1 && c <= g.c2)) end = Math.max(end, g.r2); };
+  for (const t of S.tables || []) reads(parseRange(t.range));
+  if (end < 0) {
+    const top = new RegExp(`[a-z]\\$?(?:${r1}|${r1 + 1}|${r1 + 2}):`, "i");
+    for (const f of S.cf || []) reads(parseRange(f.range));
+    for (const x of model.book.sheets) {
+      const T = model.sheets[x.id], here = (p) => { if ((p.sheet ?? x.name).toLowerCase() === name) reads(p.g || p.range); };
+      for (const a of knownOf(T?.cells || {}).formulas) if (top.test(T.cells[a]?.f)) try { refsIn(T.cells[a].f).forEach(here); } catch { /* not a formula that reads anything */ }
+      for (const ch of T?.charts || []) chartParts(ch.range)?.forEach(here);
+    }
+  }
+  return end < 0 || !(said || [...cols].some((c) => S.cells[addr(end, c)])) ? null : end + 1;
 }
 // ---------- a column's formula in a new row
 // The formula of column c that rows r1 to r2 (new ones) take, as a spreadsheet fills a table's column: the one most of
@@ -1406,6 +1428,29 @@ function shiftName(ref, model, sheetName, shift, formula) {
   if (r === was) return ref;
   return r && `${sheetRef(sn)}!${text.includes("$") ? absolute(r) : r}`;
 }
+// What names the tab called from in these tabs' formulas, links, charts and rules names the one called to. as(text): a
+// formula put otherwise first.
+function renameEverywhere(model, R, from, to, as = (f) => f) {
+  const put = (f) => renameSheetIn(as(f), from, to);
+  for (const x of model.book.sheets) for (const [a, cell] of Object.entries(model.sheets[x.id]?.cells || {})) {
+    if (!cell.f && !cell.link?.startsWith("#")) continue;
+    const f = cell.f && put(cell.f), link = cell.link?.startsWith("#") ? `#${renameSheetIn(`=${cell.link.slice(1)}`, from, to).slice(1)}` : cell.link;
+    if (f !== cell.f || link !== cell.link) setCell(model, x.id, a, { ...cell, ...(f ? { f } : {}), ...(link ? { link } : {}) }, R);
+  }
+  eachChart(model, R, (ch) => renameInChart(ch, from, to));
+  eachRule(model, R, (f) => inRule(f, put));
+}
+// A formula with the names for cells of the tab called from as those cells: a copy of that tab has them on its own.
+function nameless(f, names, from) {
+  let out = "", last = 0;
+  for (const t of tokenize(f)) {
+    const ref = t.type === "name" && names[t.name.toLowerCase()], own = ref && dropName(ref, from) !== ref;
+    if (!own || /^=\s*LAMBDA\(/i.test(ref) || (/\b(LET|LAMBDA)\(/i.test(f) && new RegExp(`[(,]\\s*${t.name.replace(/[.\\?]/g, "\\$&")}\\s*,`, "i").test(f))) continue;
+    out += f.slice(last, t.start) + (ref.startsWith("=") ? `(${ref.slice(1)})` : ref.slice(ref.lastIndexOf("!") + 1));
+    last = t.end;
+  }
+  return out + f.slice(last);
+}
 function renameInName(ref, from, to) {
   if (ref.startsWith("=")) return renameSheetIn(ref, from, to);
   const m = /^(?:'((?:[^']|'')+)'|([^!]+))!(.+)$/.exec(ref);
@@ -1917,7 +1962,8 @@ const OPS = {
     const said = new Set();
     // (a cell given only a look, or nothing at all, is not written under the data)
     const puts = (v) => v != null && v !== "" && (typeof v !== "object" || v.v != null || v.f != null);
-    const under = !file && op.values.length <= 5000 ? underData(S, op.values.flatMap((row, i) => row.map((v, j) => (puts(v) ? [rows ? rows[i] : p.r + i, p.c + j] : null)).filter(Boolean))) : null;
+    const cells = !file && op.values.length <= 5000 ? op.values.flatMap((row, i) => row.map((v, j) => (puts(v) ? [rows ? rows[i] : p.r + i, p.c + j] : null)).filter(Boolean)) : null;
+    const under = cells && underData(S, cells, pastEmptied(model, s.id, cells, op.grow != null));
     const before = op.values.length <= 5000 && !op.raw && !file ? rowsBefore(S, op.values.flatMap((row, i) => (row.some(puts) ? [rows ? rows[i] : p.r + i] : []))) : new Map();
     op.values.forEach((row, i) => row.forEach((val, j) => {
       const r = rows ? rows[i] : p.r + i, c = p.c + j;
@@ -2187,7 +2233,8 @@ const OPS = {
     const TH = Math.max(H, (tg.r2 - tg.r1 + 1) - ((tg.r2 - tg.r1 + 1) % H)), TW = Math.max(W, (tg.c2 - tg.c1 + 1) - ((tg.c2 - tg.c1 + 1) % W));
     // copied (not cut) under the data: as if typed there
     const toList = op.cut ? [] : toRows || Array.from({ length: TH }, (_, i) => tg.r1 + i);
-    const under = toList.length && toList.length * TW <= 50000 ? underData(model.sheets[s.id], toList.flatMap((r) => Array.from({ length: TW }, (_, i) => [r, tg.c1 + i]))) : null;
+    const cells = toList.length && toList.length * TW <= 50000 ? toList.flatMap((r) => Array.from({ length: TW }, (_, i) => [r, tg.c1 + i])) : null;
+    const under = cells && underData(model.sheets[s.id], cells, pastEmptied(model, s.id, cells, op.grow === false));
     const before = toList.length <= 5000 ? rowsBefore(model.sheets[s.id], toList) : new Map();
     for (let r = 0; r < (toRows ? toRows.length : TH); r++) for (let c = 0; c < TW; c++) {
       const tr = toRows ? toRows[r] : tg.r1 + r, tc = tg.c1 + c;
@@ -2293,13 +2340,7 @@ const OPS = {
     R.undoWith({ op: "sheet.rename", sheet: s.id, name: from, was: name });
     R.renamed({ sheet: s.id, from, to: name });
     s.name = name;
-    for (const x of model.book.sheets) for (const [a, cell] of Object.entries(model.sheets[x.id]?.cells || {})) {
-      if (!cell.f && !cell.link?.startsWith("#")) continue;
-      const f = cell.f && renameSheetIn(cell.f, from, name), link = cell.link?.startsWith("#") ? `#${renameSheetIn(`=${cell.link.slice(1)}`, from, name).slice(1)}` : cell.link;
-      if (f !== cell.f || link !== cell.link) setCell(model, x.id, a, { ...cell, ...(f ? { f } : {}), ...(link ? { link } : {}) }, R);
-    }
-    eachChart(model, R, (ch) => renameInChart(ch, from, name));
-    eachRule(model, R, (f) => inRule(f, (t) => renameSheetIn(t, from, name)));
+    renameEverywhere(model, R, from, name);
     for (const [n, ref] of Object.entries(model.book.names)) model.book.names[n] = renameInName(ref, from, name);
     return { id: s.id, name };
   },
@@ -2329,6 +2370,9 @@ const OPS = {
     for (const v of data.views || []) v.tables = Object.fromEntries(Object.entries(v.tables).map(([t, x]) => [own(t), x]));
     for (const t of [...(data.tables || []), ...(data.sources || [])]) t.id = own(t.id);
     const made = OPS["sheet.add"](model, { name: op.name || `${s.name} copy`, at, data, id, print: s.print, color: s.color, bare: s.bare }, R);
+    // the copy counts and draws its own cells, a pivot table and a named range too, and not still the ones it was copied from
+    const names = Object.fromEntries(Object.entries(model.book.names).map(([n, ref]) => [n.toLowerCase(), ref]));
+    renameEverywhere({ book: { sheets: [made] }, sheets: model.sheets }, R, s.name, made.name, (f) => nameless(f, names, s.name));
     R.moved({ sheet: id, of: s.id });
     return made;
   },
@@ -3123,26 +3167,6 @@ export function fillOver(sheet, values, g) {
   const W = values.reduce((n, r) => Math.max(n, r.length), 1), to = { r1: g.r1, c1: g.c1, r2: g.r1 + Math.max(1, values.length) - 1, c2: g.c1 + W - 1 }, hit = [];
   if (to.r2 > g.r2 || to.c2 > g.c2) for (const [a, cell] of Object.entries(sheet.cells)) { if (!hasContent(cell)) continue; const p = parseAddr(a); if (inRange(to, p.r, p.c) && !inRange(g, p.r, p.c)) hit.push(a); }
   return { to, hit };
-}
-// What a reading of a source would do to the sheet, before it is put in: {kind, room?, rows, had, columns?}. kind: "same"
-// (nothing would change: nothing is written), "fewer" (fewer rows than it has), "columns" (other columns, or another
-// number of them), "inside" (rows or columns were put in inside its range since) or "new". room: rows to put in under its
-// range first, as what stands right under it (a Total, a note) is in the way of the new rows.
-export function fillPlan(model, sid, id, values, { raw = false } = {}) {
-  const S = model.sheets[sid], x = (S?.sources || []).find((y) => y.id === id);
-  if (!x) return { kind: "gone" };
-  const g = parseRange(x.range), had = g.r2 - g.r1, rows = values.length - 1, W = values.reduce((n, r) => Math.max(n, r.length), 1);
-  const head = Array.from({ length: g.c2 - g.c1 + 1 }, (_, i) => S.cells[addr(g.r1, g.c1 + i)]?.v ?? "").map((v) => String(v).trim().toLowerCase());
-  if (W !== g.c2 - g.c1 + 1 || values[0].some((v, i) => String(v ?? "").trim().toLowerCase() !== head[i])) return { kind: "columns", rows, had, columns: values[0].map((v) => String(v ?? "")) };
-  if (sourceGrew(x)) return { kind: "inside", rows, had };
-  if (rows < had) return { kind: "fewer", rows, had };
-  const { hit } = fillOver(S, values, g), room = hit.length ? rows - had : 0;
-  if (rows === had) {
-    // the same shape: tried on a copy of the tab, and the same when not a cell would change
-    const trial = { book: model.book, sheets: { ...model.sheets, [sid]: clone(S) } };
-    try { const out = applySheetOps(trial, [{ op: "source.fill", sheet: sid, source: id, values, ...(raw ? { raw: true } : {}), ...(x.at ? { time: x.at } : {}) }], { undo: false }); if (!out.changed.cells.get(sid)?.size) return { kind: "same", rows, had }; } catch {}
-  }
-  return { kind: "new", rows, had, ...(room > 0 ? { room } : {}) };
 }
 // What a reading left in a source's range, as short marks (seen): what a reading by itself (auto) checks first. Up to
 // 5,000 cells, one per cell ("c" and 3 letters each); past that one per row (5 letters); rows past 20,000, one for all.

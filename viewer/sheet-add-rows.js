@@ -3,9 +3,10 @@
 // has already are left out, so nothing counts twice. Shared by the page (sheet-add-box.js asks) and the server; no DOM.
 //
 //   namesRow(row)                          whether a row is names: two texts or more, no number, none twice
-//   listFor(model, engine, names, {sid, at}) -> {sid, tab, g, table, names: [text], rows: [r], total} | null
-//       the list whose names these are: at least two of them, and half of the file's or of its own. sid: that tab only;
-//       at: {r, c}, where the rows were pasted: on the list's names or right under it, else null
+//   listFor(model, engine, names, {sid, open, but, at}) -> {sid, tab, g, table, names: [text], rows: [r], total} | null
+//       the list whose names these are: at least two of them, and half of the file's or of its own. sid: that tab only,
+//       open: that one first, and there also a list that was emptied (rows: none); but: not that one; at: {r, c}, where
+//       the rows were pasted: on the list's names or right under it, else null
 //   planAdd(model, engine, list, rows, {to, same, take}) -> what would go in, and the ops for it
 //       to      {file column: list column | "new" | null (left out)}; not said: as found
 //       same    {"list column:the text": true}: a name spelled a little otherwise is written as the list has it
@@ -14,7 +15,8 @@
 //         add, there, blank, totals: rows new, there already, empty, or adding up the others,
 //         differ: [{r, key, cells: [{c, name, was, now, v}]}], spelled: [{c, name, from, to, n, sure}], missing: [names of
 //         columns that are full in the list and not in the file], dropped: [{r, key}] rows of the list the file ought to
-//         have and hasn't, crossed: [{name, has, gets, v}] columns whose values are of another kind, at: the first new row, ops}
+//         have and hasn't, crossed: [{name, has, gets, v}] columns whose values are of another kind, at: the first new row, ops,
+//         kin: for an emptied list, the tab whose list of the same names says what its columns hold}
 //
 // A row is there already when every column that both have says the same, as often as it stands in the list (two coffees of
 // 3.20 on one day are two). One with the same number or code of its own, or the same but for one column on a day the
@@ -35,31 +37,35 @@ export function namesRow(row) {
   return t.length >= 2 && t.every((x) => typeof x === "string" && x.length <= 80 && !figure(x)) && new Set(t.map(sameName)).size === t.length;
 }
 
-export function listFor(model, engine, names, { sid = null, at = null } = {}) {
+export function listFor(model, engine, names, { sid = null, open = sid, but = null, at = null } = {}) {
   const want = new Set(names.map(plain).filter(has).map(sameName)), found = new Map();
   for (const s of model.book.sheets) {
-    if (s.hidden || (sid && s.id !== sid)) continue;
+    if (s.hidden || (sid && s.id !== sid) || s.id === but) continue;
     for (const [a, cell] of Object.entries(model.sheets[s.id]?.cells || {})) {
       if (typeof cell?.v !== "string" || !want.has(sameName(cell.v))) continue;
       const m = /^([A-Z]+)(\d+)$/.exec(a), k = `${s.id} ${m[2]}`, x = found.get(k) || { s, r: Number(m[2]) - 1, names: new Set(), at: a };
       x.names.add(sameName(cell.v)); found.set(k, x);
     }
   }
-  const tried = [...found.values()].filter((x) => x.names.size >= 2).sort((a, b) => b.names.size - a.names.size || a.r - b.r);
+  // (the open tab's own comes before one elsewhere with a name more: a column that went by another name there)
+  const mine = (x) => x.s.id === open, close = (x) => x.names.size + (mine(x) && x.names.size > 2);
+  const tried = [...found.values()].filter((x) => x.names.size >= 2).sort((a, b) => close(b) - close(a) || mine(b) - mine(a) || a.r - b.r);
   for (const x of tried.slice(0, 20)) {
     const S = model.sheets[x.s.id], cells = parseRange(x.at), table = (S.tables || []).map((t) => ({ t, g: parseRange(t.range) })).find(({ t, g }) => t.header !== false && g?.r1 === x.r && cells.c1 >= g.c1 && cells.c1 <= g.c2);
-    const g = table ? { ...table.g } : tableFrom(engine, x.s.id, S, x.r, cells.c1);
-    if (!g || g.r1 > x.r || g.r2 <= x.r) continue;
-    g.r1 = x.r;
+    let g = table ? { ...table.g } : tableFrom(engine, x.s.id, S, x.r, cells.c1);
     // (figures beside the names, a sum somebody put there, are no columns of the list)
     const named = (c) => { const v = S.cells[addr(x.r, c)]?.v; return typeof v === "string" && v.trim() !== ""; };
+    // its names alone, in the open tab: emptied for the next month
+    if ((!g || g.r1 > x.r || g.r2 <= x.r) && x.s.id === open) { g = { r1: x.r, r2: x.r, c1: cells.c1, c2: cells.c1 }; while (g.c1 && named(g.c1 - 1)) g.c1--; while (named(g.c2 + 1)) g.c2++; }
+    else if (!g || g.r1 > x.r || g.r2 <= x.r) continue;
+    g.r1 = x.r;
     if (!table) { while (g.c2 > g.c1 && !named(g.c2)) g.c2--; while (g.c1 < g.c2 && !named(g.c1)) g.c1++; }
     const own = Array.from({ length: g.c2 - g.c1 + 1 }, (_, i) => String(engine.show(x.s.id, x.r, g.c1 + i).text ?? "").trim());
     const hit = own.filter((n) => n && want.has(sameName(n))).length;
     if (hit < 2 || (hit * 2 < want.size && hit * 2 < own.filter(Boolean).length)) continue;
     const rows = dataRows(engine, x.s.id, S, { ...g, r1: x.r + 1 });
-    if (!rows.length) continue;
-    const last = rows.at(-1);
+    if (!rows.length && x.s.id !== open) continue;
+    const last = rows.at(-1) ?? x.r;
     if (at && !(at.c >= g.c1 && at.c <= g.c2 && at.r >= g.r1 && at.r <= Math.max(g.r2, last) + 2)) continue;
     return { sid: x.s.id, tab: x.s.name, g: { ...g, r2: last }, table: table?.t || null, names: own, rows, total: g.r2 > last };
   }
@@ -125,10 +131,13 @@ export function planAdd(model, engine, list, given, { to = {}, same = {}, take =
   }
 
   // ---------- the list's columns
+  // (an emptied list has nothing to tell its columns by: one on another tab with the same names has, January's)
+  const kin = list.rows.length ? null : listFor(model, engine, list.names, { but: sid }), from = kin || list;
   const own = Array.from({ length: W }, (_, j) => {
-    const c = g.c1 + j, cells = list.rows.map((r) => ({ v: engine.value(sid, r, c), fmt: engine.show(sid, r, c).fmt })), { kind, all } = kindOf(cells);
-    const forms = list.rows.filter((r) => S.cells[addr(r, c)]?.f).length;
-    return { c, name: list.names[j], cells, kind, full: all / list.rows.length, sum: forms * 2 > list.rows.length };
+    const k = kin ? kin.names.findIndex((n) => sameName(n) === sameName(list.names[j])) : j, l = k < 0 ? [] : from.rows, c = from.g.c1 + k;
+    const cells = l.map((r) => ({ v: engine.value(from.sid, r, c), fmt: engine.show(from.sid, r, c).fmt })), { kind, all } = kindOf(cells);
+    const forms = l.filter((r) => model.sheets[from.sid].cells[addr(r, c)]?.f).length;
+    return { c: g.c1 + j, name: list.names[j], cells, kind, full: l.length ? all / l.length : 0, sum: forms * 2 > l.length };
   });
   const file = names.map((name, i) => ({ i, name, cells: rows.map((x) => x.cells[i]), ...kindOf(rows.map((x) => x.cells[i])) }));
 
@@ -231,7 +240,7 @@ export function planAdd(model, engine, list, given, { to = {}, same = {}, take =
   const dropped = inside.length - lost.length > Math.max(2, lost.length * 3) ? lost.map((x) => ({ r: x.r, key: pairs.slice(code ?? 0).slice(0, code != null ? 1 : 3).map((p) => { const c = p.o.cells[x.k]; return has(c.v) ? shows(c.v, c.fmt) : ""; }).filter(Boolean).join(", ") })) : [];
 
   // ---------- the ops: room under the list, the new columns' names, the rows, and what is taken over
-  const ops = [], last = list.rows.at(-1), start = last + 1, n = fresh.length, news = cols.filter((x) => x.to === "new"), right = g.c2 + news.length;
+  const ops = [], last = list.rows.at(-1) ?? g.r1, start = last + 1, n = fresh.length, news = cols.filter((x) => x.to === "new"), right = g.c2 + news.length;
   if (n) {
     const under = (r, c) => { const x = S.cells[addr(r, c)]; return x && (has(x.v) || x.f); };
     let room = 0; while (room <= n && !Array.from({ length: right - g.c1 + 1 }, (_, i) => g.c1 + i).some((c) => under(start + room, c))) room++;
@@ -239,7 +248,7 @@ export function planAdd(model, engine, list, given, { to = {}, same = {}, take =
     const short = room > n ? 0 : list.total && room === 0 ? n : n - Math.max(0, room - 1);
     if (short) ops.push({ op: "rows.insert", sheet: sid, at: start + 1, count: short, widen: true });
     if (news.length) {
-      let full = false; for (const r of [g.r1, ...list.rows]) for (let i = 1; i <= news.length && !full; i++) full = !!under(r, g.c2 + i);
+      let full = false; for (const r of [g.r1, ...(list.rows.length ? list.rows : fresh.map((_, i) => start + i))]) for (let i = 1; i <= news.length && !full; i++) full = !!under(r, g.c2 + i);
       if (full) ops.push({ op: "cols.insert", sheet: sid, at: colName(g.c2 + 1), count: news.length });
       const head = S.cells[addr(g.r1, g.c2)] || S.cells[addr(g.r1, g.c1)];
       ops.push({ op: "cells.set", sheet: sid, at: addr(g.r1, g.c2 + 1), values: [news.map((x) => ({ v: x.name, ...(head?.s ? { s: head.s } : {}) }))] });
@@ -247,7 +256,7 @@ export function planAdd(model, engine, list, given, { to = {}, same = {}, take =
     }
     // how the list's last rows look: their format, a dropdown, a style all of the last three have
     const look = Array.from({ length: W }, (_, j) => {
-      const l = list.rows.slice(-3).map((r) => S.cells[addr(r, g.c1 + j)] || {}), x = l.at(-1), out = {};
+      const l = (list.rows.length ? list.rows.slice(-3) : [start]).map((r) => S.cells[addr(r, g.c1 + j)] || {}), x = l.at(-1), out = {};
       if (x.fmt) out.fmt = x.fmt;
       if (x.type) { out.type = x.type; if (x.options) out.options = x.options; }
       if (x.s && l.every((y) => JSON.stringify(y.s) === JSON.stringify(x.s))) out.s = x.s;
@@ -271,5 +280,5 @@ export function planAdd(model, engine, list, given, { to = {}, same = {}, take =
   if (take) for (const x of differ) for (const y of x.cells) ops.push({ op: "cells.set", sheet: sid, at: addr(x.r, y.c), values: [[{ v: y.v }]] });
   // a value in a column worked out here that isn't what the formula gives, in the rows both have, is no matter of the rows
   const missing = own.filter((o) => o.name && !o.sum && !used.has(o.c) && o.full >= 0.8).map((o) => o.name);
-  return { cols, add: n, there: theirs.length - n, blank, totals, differ, spelled: spelled.map(({ at, both, ...x }) => x), missing, dropped, crossed, at: start, rows: theirs.length, ops };
+  return { cols, add: n, there: theirs.length - n, blank, totals, differ, spelled: spelled.map(({ at, both, ...x }) => x), missing, dropped, crossed, at: start, rows: theirs.length, ops, kin: kin?.tab };
 }

@@ -11,7 +11,8 @@
 // createSources(X, {redraw}) -> {place(), items(r, c): the cell menu's part, refresh(id), fill({url | file, at}), tick()}
 
 import { parseRange, parseAddr, addr, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
-import { fillOver, sourceGrew, fillPlan, changedSince, changedText } from "./sheet-ops.js";
+import { fillOver, sourceGrew, changedSince, changedText } from "./sheet-ops.js";
+import { fillPlan } from "./sheet-fill-plan.js";
 import { INTERVALS as EVERY, everyText } from "./dash-refresh.js";
 import { saidOf } from "./sheet-read.js";
 import { decodeText } from "./dash-page.js";
