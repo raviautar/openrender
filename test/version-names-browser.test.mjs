@@ -36,6 +36,7 @@ for (const type of Object.keys(EDIT)) test(`${type}: a version named, and rename
     await J.until(`(${BAR}).includes("“Sent to Anna”")`, "the bar says its name", 15000);
     await J.click(`document.querySelector(".ver-name-it")`, "Rename");
     await J.until(`document.querySelector("dialog[open] input")?.value === "Sent to Anna"`, "its name to change");
+    assert.equal(await J.run(`document.querySelector("dialog[open] input").placeholder`), "No name", "emptied, it doesn't look named");
     await J.key("meta+a"); await J.type("Sent to Bob"); await J.key("Enter");
     await J.until(`(${BAR}).includes("“Sent to Bob”") && [...document.querySelectorAll(".ver-name")].some((x) => x.textContent === "Sent to Bob")`, "renamed in the bar and the list");
     assert.deepEqual(await named(), ["", "Sent to Bob"].concat((await named()).slice(2)));

@@ -47,7 +47,7 @@ export function compareSelect(list, v, value, labelOf) {
   const opt = (id, label) => `<option value="${esc(id)}"${id === (value || "") ? " selected" : ""}>${esc(label)}</option>`;
   // (the first version has none before it: that row says so, as its Changes do)
   const first = isFirst(list, v);
-  return `<label class="vb-cmp"><span>Compared with</span><select>${opt("", first ? "Nothing: the first one" : "The version before")}${cur ? opt("now", "Now") : ""}${rest.length ? `<optgroup label="Another version">${rest.map((x) => opt(x.id, labelOf(x))).join("")}</optgroup>` : ""}</select></label>`;
+  return `<label class="vb-cmp"><span>Compared with</span><select>${opt("", first ? "No version before it" : "The version before")}${cur ? opt("now", "Now") : ""}${rest.length ? `<optgroup label="Another version">${rest.map((x) => opt(x.id, labelOf(x))).join("")}</optgroup>` : ""}</select></label>`;
 }
 
 // "Changes" in a version's bar: what changed between the two versions, and what the colours mean, behind one word, so
