@@ -9,6 +9,7 @@ import { drawCharts, staleCharts } from "../viewer/chart-from.js";
 import { agentKind, kindSaid } from "../viewer/chart-kinds.js";
 import { fillFigures, staleFigures, sayFigure, valuesGot } from "../viewer/sheet-figures.js";
 import { lookOf } from "../viewer/slide-chart.js";
+import { systemLook } from "../viewer/chart-system.js";
 import { liftAside } from "../viewer/deck-ops.js";
 export { liftAside };
 import { contentHash, sameBase } from "../lib/base.mjs";
@@ -119,7 +120,9 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
     }
     let css = "";
     try { css = (await client.call("GET", `${base(aid)}/files/${THEME}`, null, { raw: true })).toString("utf8"); } catch {}
-    const look = { ...lookOf(css, d.deck.background), slideW: sizeOf(d.deck.size).w };
+    let sy = null;
+    try { sy = await client.call("GET", `${base(aid)}/system`); } catch {}
+    const look = systemLook({ ...lookOf(css, d.deck.background), slideW: sizeOf(d.deck.size).w }, sy);
     const r = await drawCharts(html, { get: sheetRows, look });
     if (r.problems.length) throw new ToolError(`Nothing was written: ${r.problems.join("; ")}`);
     if (said) for (const k of r.kinds) said.push(kindSaid(k) || agentKind(k));

@@ -33,7 +33,7 @@ import { SLIDE_TOOLS, makeSlideTools } from "./slide-tools.mjs";
 import { TURN_TOOLS, makeTurnTools } from "./turn-tools.mjs";
 import { SHEET_TOOLS, makeSheetTools } from "./sheet-tools.mjs";
 import { DASH_TOOLS, makeDashTools } from "./dash-tools.mjs";
-import { DS_TOOLS, makeDsTools } from "./ds-tools.mjs";
+import { DS_TOOLS, makeDsTools, sheetSystemLine, DASH_ON } from "./ds-tools.mjs";
 import { RUNTIME_TOOLS, makeRuntimeTools } from "./runtime-tools.mjs";
 import { CODE_TOOLS, makeCodeTools, linesIn } from "./code-tools.mjs";
 import { MOTION_TOOLS, makeMotionTools, motionFile, motionBrief, timesToSee, warned } from "./motion-tools.mjs";
@@ -559,7 +559,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
         return pretty({ id: a.id, type: a.type, title: a.title, base: seen.wrote(a.id, "project/motion.json", m.hash), ...(file ? { length: m.length, scenes: m.scenes } : {}), ...(m.warnings ? { warnings: warned(m.warnings) } : {}), ...(file ? { look_at_times: timesToSee(file) } : {}), ...(a.designSystem ? { designSystem: a.designSystem, build_with: "Its colours and type come from this design system: var(--ground), var(--ink), var(--muted), var(--accent), fonts heading and body, and every other name get_motion lists." } : {}), url: artifactLink(a.id), tell: `Give the user this link; the page updates live while you work. ${file ? `${m.warnings ? "Put the warnings right, then look" : "Nothing looks wrong on paper. Look"} at it: look_at with these times.` : "Write it with write_motion; the motion skill says how."}` });
       }
       if (system && a.designSystem !== system) a = await client.call("PATCH", `/api/artifacts/${enc(a.id)}`, { designSystem: system });      // a server that makes renders its own way
-      return pretty({ id: a.id, type: a.type, title: a.title, url: artifactLink(a.id), ...(a.designSystem ? { designSystem: a.designSystem, build_with: a.type === "doc" ? "It uses this design system: its headings and words show in the system's fonts and its links in its accent. Write Markdown as usual." : `It uses this design system${system === undefined ? ", the user's default for new ones" : ""}: read it with get_design_system ${a.designSystem} and build with its var(--name) tokens and type classes.` } : {}), tell: "Give the user this link; the page updates live while you work." });
+      return pretty({ id: a.id, type: a.type, title: a.title, url: artifactLink(a.id), ...(a.designSystem ? { designSystem: a.designSystem, build_with: a.type === "doc" ? "It uses this design system: its headings and words show in the system's fonts and its links in its accent. Write Markdown as usual." : a.type === "sheet" ? await sheetSystemLine(client, a.id) : a.type === "data" ? `It uses this design system: ${DASH_ON}` : a.type === "whiteboard" ? `It uses this design system: a fill or color can be var(--name) of its colours, and its words are in the system's font. Its names: get_design_system ${a.designSystem}.` : `It uses this design system${system === undefined ? ", the user's default for new ones" : ""}: read it with get_design_system ${a.designSystem} and build with its var(--name) tokens, type classes and components' classes (a component's markup: path api/components/<Comp>.md).` } : {}), tell: "Give the user this link; the page updates live while you work." });
     },
 
     async get_artifact({ id: aid }) {
@@ -926,7 +926,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     if (!a?.designSystem) return "";
     let t = a.designSystem;
     try { t = `“${(await client.call("GET", `/api/artifacts/${enc(a.designSystem)}`)).title}” (${a.designSystem})`; } catch {}
-    return `Uses the design system ${t}: ${artifactLink(a.designSystem)}. Its tokens.css loads first in every ${a.type === "slides" ? "slide" : "board"}: use var(--name) and its type classes. Read it with get_design_system ${a.designSystem}.`;
+    return `Uses the design system ${t}: ${artifactLink(a.designSystem)}. Its tokens.css loads first in every ${a.type === "slides" ? "slide" : "board"}: use var(--name), its type classes and its components' classes. Read it with get_design_system ${a.designSystem}.`;
   }
 
   // A thread as the agent gets it, with a link people can open.
@@ -1065,8 +1065,8 @@ const LIST = unbased(JSON.parse(JSON.stringify(ALL).replaceAll(` ${MEANT}`, "").
 // And there are no files of the person's computer to take, no code renders and animations, no default design system, and no
 // refusal that a confirm would answer.
 const NOT_HOSTED = [" A web page, React, SVG, Mermaid, code file: create_code.", ", code file|svg|png, animation html|json|srt|vtt|png.",
- " Give its path on this computer, or the file itself as content or base64 with name.", ", a deck or an animation use", "Put a design, deck, doc, whiteboard, animation or web page on", "slide.html {slide, html}"];
-const FOR_HOSTED = ["", ".", " Give name (its path if known) for an address to curl it to once, then upload: that address. Small: content or base64 with name.", " or a deck use", "Put a design, deck, doc or whiteboard on", "slide.html {slide, html, base: get_deck's with html and slide}"];
+ " Give its path on this computer, or the file itself as content or base64 with name.", ", a deck or an animation use", "slide.html {slide, html}"];
+const FOR_HOSTED = ["", ".", " Give name (its path if known) for an address to curl it to once, then upload: that address. Small: content or base64 with name.", " or a deck use", "slide.html {slide, html, base: get_deck's with html and slide}"];
 const HOSTED = JSON.parse(NOT_HOSTED.reduce((s, x, i) => s.replace(x, FOR_HOSTED[i]), JSON.stringify(ALL).replaceAll(MEANT, "Always give it.").replaceAll("Your last reads' when left out.", "Always give them."))).map((t) => {
   const p = t.inputSchema.properties;
   if (["write_file", "upload_dashboard_file", "upload_design_system_asset"].includes(t.name)) delete p.from;

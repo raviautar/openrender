@@ -48,6 +48,7 @@ export const frameScript = (say, runtime, read) => `window.__oaSay = (() => {\n$
 export async function withFonts(look, read) {
   if (!look?.fontFaces) return look;
   const rules = await Promise.all(String(look.fontFaces).split("\n").map(async (rule) => {
+    if (/^@import /.test(rule)) return rule;          // Google Fonts' stylesheet, as the page's own fonts come
     let out = rule;
     for (const [whole, , url] of rule.matchAll(/url\((["']?)([^"')]+)\1\)/g)) {
       if (/^data:/i.test(url)) continue;

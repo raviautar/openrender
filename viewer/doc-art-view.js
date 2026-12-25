@@ -69,7 +69,7 @@ if (typeof document === "object" && typeof addEventListener === "function") {
 }
 
 // A chart is drawn again when its box gets wider or narrower, so its words stay the size of the page's.
-const FONT = "var(--sans)";
+const FONT = "var(--doc-sans, var(--sans))";
 const chartAt = (c, w) => chartPicture(c, { w, theme: THEMED, font: FONT })?.svg || "";
 const sized = typeof ResizeObserver === "function" ? new ResizeObserver((es) => {
   for (const { target: box, contentRect: r } of es) {

@@ -257,6 +257,92 @@ test("an edit to a token the agent deleted is said, and the others are saved", a
   assert.deepEqual(p.toasts(), ["Sea isn't there any more, so your change to it wasn't saved"]);
 });
 
+// ---------- what others write while the person is in the list, and Undo
+
+const names = (p) => p.$$('input[data-act="rename"][data-fam="color"]').map((x) => x.dataset.name);
+
+test("a colour an agent adds shows while the focus is in the list, and what is being typed there stays", async () => {
+  const p = await open();
+  const ink = p.hex("ink");
+  ink.focus();
+  await p.agent({ "tokens.json": tokens((t) => { t.color.tokens.push({ name: "foam", value: "#EEFFFF" }); }) });
+  p.heard();
+  await until(() => p.hex("foam"), "the agent's colour in the list");
+  assert.equal(p.document.activeElement, ink, "the same field has the focus");
+  assert.deepEqual(names(p), ["ink", "sea", "foam"]);
+  // half a value typed: the next colour comes, before it in the list, and what is typed stays
+  ink.value = "#33";
+  ink._typed = true;
+  await p.agent({ "tokens.json": tokens((t) => { t.color.tokens.unshift({ name: "sand", value: "#DDCCAA" }); }) });
+  p.heard();
+  await until(() => p.hex("sand"), "the next colour");
+  assert.deepEqual(names(p), ["sand", "ink", "sea"]);
+  assert.equal(p.document.activeElement, ink);
+  assert.equal(ink.value, "#33");
+  p.enter(ink, "#333333");
+  await p.saved("sand #DDCCAA, ink #333333, sea #222222");
+});
+
+test("a value an agent changes shows in the field that has the focus, when nothing is typed in it", async () => {
+  const p = await open(), sea = p.hex("sea");
+  sea.focus();
+  await p.agent({ "tokens.json": tokens((t) => { t.color.tokens[1].value = "#00BBBB"; }) });
+  p.heard();
+  await until(() => p.document.activeElement.value === "#00BBBB", "the agent's value in the field");
+  assert.equal(p.document.activeElement.dataset.name, "sea");
+});
+
+test("Undo and Redo: a colour added by hand, its name, its value, by the buttons and by keys, saved each time", async () => {
+  const p = await open(), undo = p.$("#ds-undo"), redo = p.$("#ds-redo");
+  assert.ok(undo.disabled && redo.disabled, "nothing to undo yet");
+  p.act("add-color");
+  await p.saved("ink #111111, sea #222222, color-1 #7f8a99");
+  assert.ok(!undo.disabled);
+  p.click(undo);
+  await p.saved("ink #111111, sea #222222");
+  assert.ok(undo.disabled && !redo.disabled);
+  p.click(redo);
+  await p.saved("ink #111111, sea #222222, color-1 #7f8a99");
+  p.enter(p.name("color-1"), "foam");
+  await p.saved("ink #111111, sea #222222, foam #7f8a99");
+  p.enter(p.hex("foam"), "#EEFFFF");
+  await p.saved("ink #111111, sea #222222, foam #EEFFFF");
+  const z = (more = {}) => p.window("keydown", { key: "z", code: "KeyZ", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, target: p.document.body, ...more });
+  assert.ok(z().defaultPrevented);
+  await p.saved("ink #111111, sea #222222, foam #7f8a99");
+  z();
+  await p.saved("ink #111111, sea #222222, color-1 #7f8a99");
+  z({ shiftKey: true });
+  await p.saved("ink #111111, sea #222222, foam #7f8a99");
+  assert.deepEqual(p.toasts(), []);
+});
+
+test("Undo leaves a value an agent changed since as it is, and says so", async () => {
+  const p = await open();
+  p.enter(p.hex("ink"), "#333333");
+  await p.saved("ink #333333, sea #222222");
+  await p.agent({ "tokens.json": tokens((t) => { t.color.tokens[0].value = "#444444"; }) });
+  p.heard();
+  await until(() => p.hex("ink").value === "#444444", "the agent's value on the page");
+  p.click(p.$("#ds-undo"));
+  await until(() => p.toasts().some((t) => /“ink” was changed since somewhere else, so it stays as it is/.test(t)), "word that it stays");
+  assert.equal(p.list(), "ink #444444, sea #222222");
+});
+
+test("a deleted component comes back with its files by Undo, and goes again by Redo", async () => {
+  const p = await open({ "components/Button/preview.html": '<!-- @dsCard group="Actions" height=60 -->\n<button>Save</button>\n', "components/Button/README.md": "Starts one action.\n" });
+  const files = () => ["preview.html", "README.md"].filter((f) => fs.existsSync(path.join(p.dir, "components/Button", f))).length;
+  p.act("delete", '[data-name="Button"]');
+  await p.dialog("yes");
+  await until(() => !files(), "the component gone");
+  await until(() => !p.$("#ds-undo").disabled, "Undo");
+  p.click(p.$("#ds-undo"));
+  await until(() => files() === 2, "the component back");
+  assert.equal(p.read("components/Button/README.md"), "Starts one action.\n");
+  p.click(p.$("#ds-redo"));
+  await until(() => !files(), "gone again");
+});
+
 // ---------- what the page can't read
 
 test("a family written as a plain list is edited as it is; one written as a map is left alone, and that is said", async () => {
