@@ -161,3 +161,11 @@ test("each type's guide sends the agent to the openrender one before it writes, 
     assert.match(top, /under 90 words; after a change they asked for, 40 at most/, s);
   }
 });
+
+// A brand kit made as a design: its agent read only the general and the design guide, tried to fetch a font and drew the letters by hand.
+test("the guide every agent reads says that a logo's name is set in its typeface by the tools, and that a brand kit is a design system", () => {
+  const guide = fs.readFileSync(path.join(ROOT, "skills/openrender/SKILL.md"), "utf8");
+  assert.match(guide, /A logo's name is set in a typeface, not drawn letter by letter.*<text font-family=.*in `assets\/`, in any kind/);
+  assert.match(guide, /A brand kit.* is a `design-system`/);
+  for (const f of ["mcp/server.mjs", "site/lib/supabase/agent.mjs"]) assert.match(fs.readFileSync(path.join(ROOT, f), "utf8"), /design systems \(a brand kit is one\)/, f);
+});

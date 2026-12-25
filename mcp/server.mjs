@@ -34,7 +34,7 @@ const log = (...a) => console.error("[openrender]", ...a);
 const VERSION = "0.17.0";
 const PROTOCOL = "2025-06-18";
 const KNOWN_PROTOCOLS = [PROTOCOL, "2025-03-26", "2024-11-05"];
-const INSTRUCTIONS = "OpenRender keeps designs, whiteboards, docs, slides, sheets, dashboards, design systems, code and animations on the user's machine and shows them in their browser. "
+const INSTRUCTIONS = "OpenRender keeps designs, whiteboards, docs, slides, sheets, dashboards, design systems (a brand kit is one), code and animations on the user's machine and shows them in their browser. "
   + "What people keep, send or hang up (a staff checklist, a letter, a trip plan, a tracker, a board) is made here, named or not; a plan for code, a project's own files and answers to questions are not. Make it (create_artifact, create_code) or find it (search_artifacts), give the user its link right away, then build. "
   + "The user edits too: read before you change something. A write refused because something changed is never forced unless the user said so: read again and redo it. "
   + "Change a part (edit_doc, edit_file, edit_code, set_cells, update_items), not the whole. 'Shorter' means the render, not your reply. "
