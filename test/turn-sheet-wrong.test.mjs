@@ -6,6 +6,7 @@ import { startServer } from "./helpers.mjs";
 import { makeWindow } from "./fake-dom.mjs";
 import { loadFrame } from "./dash-ears.mjs";
 import { makeTurnInto } from "../lib/turn-into.mjs";
+import { placeRows } from "../lib/sheet-place.mjs";
 
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 let srv, T, app;
@@ -120,4 +121,17 @@ test("one money for all adds up; a row in another one that comes later is said",
   assert.equal(p.counted, undefined);
   const q = await turned(data, { later: [{ op: "cells.set", at: "A5", values: rowsOf("Dora|USD|50") }] });
   assert.match(q.counted, /“Currency” now has EUR and USD: the amounts are added up as they are, whatever they are in\./);
+});
+
+// ---------- rows that come later
+
+test("a list that grows by thousands is counted to its end, also by a dashboard made when it stopped 2,000 rows on", async () => {
+  const more = [{ op: "cells.set", at: "A5", values: Array.from({ length: 2500 }, (_, i) => [`o${i}`, 1]) }];
+  const p = await turned("Order|Amount / a|1 / b|1 / c|1", { later: more });
+  assert.equal(p.lede, "Amount comes to 2,503 in all. The highest is a, with 1.");
+  const id = app.store.create({ type: "sheet", title: "Old" }).id;
+  app.sheets.ops(id, [{ op: "cells.set", at: "B2", values: [["Order", "Amount"], ["a", 1], ["b", 1], ["c", 1]] }, { op: "cells.set", at: "B6", values: more[0].values }]);
+  const read = (range) => placeRows(app.sheets.live(id), (g) => app.sheets.rows(id, g), { sheet: "s1", range, columns: ["Order", "Amount"] }).rows.length;
+  assert.equal(read("B2:C2005"), 2503);
+  assert.equal(read("B2:C5"), 3, "a short range somebody chose stays as it is");
 });
