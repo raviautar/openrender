@@ -7,7 +7,7 @@
 import { LINK_DROP_SAID } from "./link-drop.js";
 import { icon, esc, toast, openMenu, confirmDialog, relTime } from "./ui.js";
 import { errorBox, copyErrors, fixText } from "./broken.js";
-import { serverInfo } from "./share.js";
+import { serverInfo, save as saveOut, fileName as nameSent } from "./share.js";
 import { handoffItem, detailsItems, sizeText } from "./details.js";
 import { openShortcuts, K, pressed } from "./keys.js";
 import { KINDS, editorLanguage, extOf } from "./code-kinds.js";
@@ -15,7 +15,9 @@ import { LANGUAGES, languageOf } from "./code-langs.js";
 import { renderOf, followRender } from "./tabs.js";
 import { keptCount, many, runtimeInfo } from "./render-call.js";
 import { merge3, diffLines, hunks } from "./code-diff.js";
-import { parseDoc, docHtml } from "./doc-md.js";
+import { mdPage } from "./md-page.js";
+import { askText } from "./doc-ask.js";
+import { wordsPicked } from "./tell-selected.js";
 
 const enc = encodeURIComponent;
 const $ = (s, el = document) => el.querySelector(s);
@@ -323,7 +325,7 @@ export async function startCode(A, ctx = {}) {
 
   // ---------- Preview of a Markdown file: the page, as a doc draws it (links that run a script stay words)
 
-  const MD_PAGE = 1_000_000;
+  let sheet = null;                // what is drawn there (md-page.js)
   function page() {
     drop(S.next); drop(S.frame); S.next = S.frame = null;
     S.ran = S.c.hash;
@@ -333,12 +335,15 @@ export async function startCode(A, ctx = {}) {
       art = document.createElement("article");
       art.className = "cv-md";
       art.addEventListener("scroll", () => { S.scroll = { x: art.scrollLeft, y: art.scrollTop, z: 1 }; fire("view"); }, { passive: true });
+      // a picture that comes in, a part folded open or the window made narrower moves the words under it
+      const moved = () => { fire("render"); fire("view"); };
+      art.addEventListener("load", moved, true);
+      art.addEventListener("toggle", moved, true);
+      new ResizeObserver(() => requestAnimationFrame(moved)).observe(art);
       pv.replaceChildren(art);
+      sheet = mdPage(art);
     }
-    // Past 1 MB the page is the first 1 MB, cut where a paragraph ends, so a redraw after each change stays under a second.
-    const text = S.c.text || "", cut = text.length > MD_PAGE ? text.slice(0, text.lastIndexOf("\n\n", MD_PAGE) > MD_PAGE / 2 ? text.lastIndexOf("\n\n", MD_PAGE) : MD_PAGE) : text;
-    const more = cut.length < text.length ? `<p class="cv-md-empty">The page shows the first ${Math.round(cut.length / 1e5) / 10} MB of ${Math.round(text.length / 1e5) / 10} MB. Code has all of it.</p>` : "";
-    art.innerHTML = (docHtml(parseDoc(cut)) || `<p class="cv-md-empty">Nothing written yet.</p>`) + more;
+    sheet.draw(S.c.text);
     art.scrollTop = y;
     S.scroll = { x: art.scrollLeft, y: art.scrollTop, z: 1 };
     fire("render");
@@ -695,7 +700,21 @@ export async function startCode(A, ctx = {}) {
     const own = { label: `Download .${ext}`, icon: "download", desc: kind() === "mermaid" ? "The diagram's text" : undefined, onSelect: async () => { if (S.dirty) await flush(); location.href = `${base}/download${version ? `?version=${enc(version)}` : ""}`; filesStay(); } };
     if (kind() === "svg") return [own, { label: "Download as PNG", icon: "image", onSelect: () => picture("png") }];
     if (kind() === "mermaid") return [{ label: "Download as SVG", icon: "image", onSelect: () => picture("svg") }, { label: "Download as PNG", icon: "image", onSelect: () => picture("png") }, own];
+    // A Markdown file goes out as a doc does (lib/docs.mjs): with its headings, tables and code laid out.
+    if (md() && !version) return [{ label: "Word", icon: "doc", onSelect: () => asDoc("docx") }, { label: "PDF", icon: "download", onSelect: () => asDoc("pdf") }, { label: "HTML", icon: "code", desc: "One file that opens anywhere", onSelect: () => asDoc("html") }, "-", own];
     return [own];
+  }
+  async function asDoc(format) {
+    if (S.dirty) await flush();
+    const info = await serverInfo();
+    if (format === "pdf" && !info.export) { toast("PDF needs Chrome or Chromium where OpenRender runs", { error: true, ms: 5000 }); return; }
+    const busy = toast("Exporting…", { ms: 120000 });
+    try {
+      const res = await fetch(`/api/artifacts/${enc(A.id)}/doc/export?format=${format}`);
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || "OpenRender couldn't do that just now. Try again.");
+      saveOut(await res.blob(), nameSent(res, `document.${format}`));
+      busy.remove(); toast("Exported");
+    } catch (e) { busy.remove(); toast(`Couldn't export it: ${e.message}`, { error: true }); }
   }
 
   // ---------- Changes: this version against the one before it, or against now
@@ -737,14 +756,24 @@ export async function startCode(A, ctx = {}) {
 
   const cm = () => S.ed?.view;
   const LINE = /^L(\d+) ([\s\S]*)$/;
-  // The line a comment was made on: the same words, nearest to where they were.
-  function lineFor(name) {
-    const m = LINE.exec(name), v = cm();
-    if (!m || !v) return null;
-    const doc = v.state.doc, want = Number(m[1]), is = (n) => n >= 1 && n <= doc.lines && doc.line(n).text.trim().slice(0, 160) === m[2];
-    for (let d = 0; d <= doc.lines; d++) { if (is(want - d)) return doc.line(want - d); if (is(want + d)) return doc.line(want + d); if (d > want && want + d > doc.lines) break; }
+  // The line a comment was made on: the same words, nearest to where they were. count lines, line(n) the text of one.
+  function nearest(name, count, line) {
+    const m = LINE.exec(name), want = Number(m?.[1]);
+    if (!m) return null;
+    const is = (n) => n >= 1 && n <= count && line(n).trim().slice(0, 160) === m[2];
+    for (let d = 0; d <= count; d++) { if (is(want - d)) return want - d; if (is(want + d)) return want + d; if (d > want && want + d > count) break; }
     return null;
   }
+  function lineFor(name) {
+    const doc = cm()?.state.doc, n = doc ? nearest(name, doc.lines, (k) => doc.line(k).text) : null;
+    return n && doc.line(n);
+  }
+  // On a Markdown file's page: the lines of the file as it is drawn, and the line of one of its names.
+  const onPage = () => S.view === "preview" && md() && !!sheet;
+  let read = { text: null, lines: [] };
+  const linesNow = () => { if (read.text !== S.c.text) read = { text: S.c.text, lines: (S.c.text || "").split("\n") }; return read.lines; };
+  const pageLine = (name) => { const l = linesNow(); return nearest(name, l.length, (k) => l[k - 1]); };
+  const nameOf = (n) => `L${n} ${(linesNow()[n - 1] || "").trim().slice(0, 160)}`;
   const rect = () => stage.getBoundingClientRect();
   const inCode = () => S.view === "code";
   const codeLeft = () => cm().contentDOM.getBoundingClientRect().left;
@@ -759,6 +788,10 @@ export async function startCode(A, ctx = {}) {
     board: (f) => (f === "preview" ? { x: 0, y: 0, w: rect().width, h: rect().height, title: "Preview", page: "preview" } : null),
     note: () => null,
     item(name) {
+      if (onPage()) {
+        const n = pageLine(name), b = n && sheet.box(n);
+        return b ? { x: 0, y: b.y, box: b, kind: "line", text: linesNow()[n - 1].trim(), page: "preview" } : null;
+      }
       if (!inCode()) { const m = LINE.exec(name); return m ? { x: 0, y: 0, box: { x: 0, y: 0, w: 0, h: 0 }, kind: "line", text: m[2], page: "code" } : null; }
       const l = lineFor(name);
       if (!l) return null;
@@ -766,6 +799,7 @@ export async function startCode(A, ctx = {}) {
       return { x: 0, y: b.top, box: { x: 0, y: b.top, w: cm().contentDOM.clientWidth, h: b.height }, kind: "line", text: l.text.trim(), page: "code" };
     },
     hit(w) {
+      if (onPage()) { const n = sheet.lineAt(w.y - S.scroll.y + rect().top); return n ? { item: nameOf(n) } : { board: "preview" }; }
       if (!inCode()) return { board: "preview" };
       const v = cm();
       if (!v) return null;
@@ -785,64 +819,86 @@ export async function startCode(A, ctx = {}) {
         out.set(p.id, p.title);
         try { for (const f of (await req("GET", `/api/artifacts/${enc(p.id)}/code`)).files || []) if (f.id) { out.set(f.id, f.name); if (f.id !== A.id) sibs.set(f.id, f.name); } } catch {}
       }
+      // A Markdown file: the other files of the same job, so asks left in several go to the agent as one.
+      if (md()) try { for (const f of await req("GET", `/api/artifacts/${enc(A.id)}/together`)) if (f.type === "code" && f.kind === "code" && f.url && !f.archivedAt) out.set(f.id, f.title); } catch {}
       out.delete(A.id);
       if (sibs.size) { S.sibs = [...sibs].map(([id, name]) => ({ id, name })); files(); }
       group = new Set(out.keys());
       return [...out].map(([id, title]) => ({ id, title }));
     },
     marks(list) { S.marks = list; drawMarks(); },
+    // Where a comment's pin stands when it was made on words: by the last of them, on a Markdown file's page.
+    spot: (a) => (onPage() ? S.spots?.get(`${a.item}\n${a.words}`) || null : null),
   };
   // While commenting, the shield over the frame takes the clicks; the wheel still scrolls what is under it.
   shield.addEventListener("wheel", (e) => {
     e.preventDefault();
     if (inCode()) { cm()?.scrollDOM.scrollBy(e.deltaX, e.deltaY); return; }
+    if (onPage()) { pv.querySelector(".cv-md").scrollBy(e.deltaX, e.deltaY); return; }
     tell("scrollTo", { x: S.scroll.x + e.deltaX, y: S.scroll.y + e.deltaY });
   }, { passive: false });
   addEventListener("resize", () => fire("view"));
 
-  // ---------- comments on words picked in the code: a Comment button by them (and ⌥⌘M), and a mark on each one's words
+  // ---------- words picked in the code, or on a Markdown file's page: Comment (⌥⌘M) and Ask agent by them, and a mark on
+  // the words each comment is on
 
   let group = new Set();
-  const pick = document.createElement("button");
-  pick.type = "button";
+  const pick = document.createElement("div");
   pick.className = "cv-pick";
   pick.hidden = true;
-  pick.innerHTML = `${icon("comment", 14)}<span>Comment</span>`;
-  pick.setAttribute("data-tip", `Comment on these words  ${K("⌥⌘M")}`);
+  pick.setAttribute("role", "group");
+  pick.setAttribute("aria-label", "The words picked");
+  pick.innerHTML = `<button type="button" data-p="comment" data-tip="Comment on these words  ${K("⌥⌘M")}">${icon("comment", 14)}<span>Comment</span></button><button type="button" data-p="ask" data-tip="Ask your agent about these words">${icon("sparkle", 14)}<span>Ask agent</span></button>`;
   pick.addEventListener("pointerdown", (e) => e.preventDefault());       // the words stay picked
-  pick.addEventListener("click", () => commentPicked());
+  pick.addEventListener("click", (e) => { const p = e.target.closest("[data-p]")?.dataset.p; if (p === "comment") commentPicked(); if (p === "ask") askPicked(); });
   if (!bare && !version) stage.append(pick);
+  // What is picked: {words, line, last, item: its line's name, spot: where it ends in the window}, or null.
   function picked() {
+    if (ro() || bare || version) return null;
+    if (onPage()) { const p = sheet.picked(); return p && { ...p, item: nameOf(p.line) }; }
     const v = cm();
-    if (!v || !inCode() || ro() || bare || version) return null;
-    const { from, to } = v.state.selection.main;
-    if (from === to || !v.state.sliceDoc(from, to).trim()) return null;
-    return { from, to };
+    if (!v || !inCode()) return null;
+    const { from, to } = v.state.selection.main, words = v.state.sliceDoc(from, to);
+    if (from === to || !words.trim()) return null;
+    const doc = v.state.doc, l = doc.lineAt(from), c = v.coordsAtPos(to, -1) || v.coordsAtPos(from);
+    return { words, line: l.number, last: doc.lineAt(from + words.trimEnd().length).number, item: `L${l.number} ${l.text.trim().slice(0, 160)}`, spot: c && { x: c.right, y: c.bottom } };
   }
   function placePick() {
-    const p = picked(), c = p && cm().coordsAtPos(p.to, -1);
-    if (!c) { pick.hidden = true; return; }
-    const r = rect();
+    const p = ctx.comments?.()?.on ? null : picked(), r = rect();
+    if (!p?.spot || p.spot.y < r.top || p.spot.y > r.bottom) { pick.hidden = true; return; }
     pick.hidden = false;
-    pick.style.left = `${Math.max(8, Math.min(c.right - r.left + 6, r.width - pick.offsetWidth - 8))}px`;
-    pick.style.top = `${Math.max(8, Math.min(c.bottom - r.top + 4, r.height - 36))}px`;
+    pick.style.left = `${Math.max(8, Math.min(p.spot.x - r.left + 6, r.width - pick.offsetWidth - 8))}px`;
+    pick.style.top = `${Math.max(8, Math.min(p.spot.y - r.top + 4, r.height - pick.offsetHeight - 8))}px`;
   }
   function commentPicked() {
     const p = picked(), comments = ctx.comments?.();
-    if (!p || !comments?.commentOnWords) return false;
-    const v = cm(), l = v.state.doc.lineAt(p.from), c = v.coordsAtPos(p.to, -1) || v.coordsAtPos(p.from);
-    if (!c) return false;
+    if (!p?.spot || !comments?.commentOnWords) return false;
     pick.hidden = true;
-    comments.commentOnWords(`L${l.number} ${l.text.trim().slice(0, 160)}`, v.state.sliceDoc(p.from, p.to), host.toWorld(c.right, c.bottom));
+    comments.commentOnWords(p.item, p.words, host.toWorld(p.spot.x, p.spot.y));
     return true;
+  }
+  // The words go along whole with the message, and the lines they are on.
+  function askPicked() {
+    const p = picked();
+    if (!p) return;
+    pick.hidden = true;
+    ctx.chat?.()?.open(askText(p.words, "", { what: "the file", at: p.last > p.line ? `, lines ${p.line} to ${p.last}` : `, line ${p.line}` }));
   }
   document.addEventListener("keydown", (e) => {
     if (!(e.altKey && (e.metaKey || e.ctrlKey) && e.code === "KeyM") || !picked()) return;
     e.preventDefault();
+    e.stopImmediatePropagation();
     commentPicked();
   }, true);
-  for (const type of ["mouseup", "keyup"]) cv.addEventListener(type, () => requestAnimationFrame(placePick));
-  on.view.add(() => { if (!pick.hidden || picked()) placePick(); drawMarks(); });
+  for (const type of ["mouseup", "keyup"]) for (const el of [cv, pv]) el.addEventListener(type, () => requestAnimationFrame(placePick));
+  // A finger picks with the phone's own handles, which send no mouse and no key: once they hold still.
+  let still = null;
+  document.addEventListener("selectionchange", () => {
+    clearTimeout(still);
+    if (!pick.hidden && getSelection()?.isCollapsed) pick.hidden = true;
+    else if (matchMedia("(pointer: coarse)").matches) still = setTimeout(placePick, 350);
+  });
+  on.view.add(() => { if (!pick.hidden || picked()) placePick(); if (!onPage()) drawMarks(); });
 
   // Where a comment's words are now: in its line, else the nearest place they are.
   function wordsAt(m) {
@@ -852,7 +908,23 @@ export async function startCode(A, ctx = {}) {
     const near = at >= 0 && at <= l.to ? at : (() => { let best = -1; for (let i = doc.indexOf(m.words); i >= 0; i = doc.indexOf(m.words, i + 1)) if (best < 0 || Math.abs(i - l.from) < Math.abs(best - l.from)) best = i; return best; })();
     return near >= 0 ? { from: near, to: near + m.words.length } : null;
   }
+  // On the page they are drawn once, on what scrolls; there is where the comments' pins stand too.
+  function markPage() {
+    const art = pv.querySelector(".cv-md"), html = [];
+    let layer = art.querySelector(":scope > .cv-marks");
+    S.spots = new Map();
+    const text = S.c.text || "", lines = linesNow();
+    for (const m of S.marks || []) {
+      const n = pageLine(m.item), at = n ? lines.slice(0, n - 1).reduce((a, l) => a + l.length + 1, 0) : 0, near = (() => { let i = text.indexOf(m.words, at); if (n && i >= 0 && i <= at + lines[n - 1].length) return i; let best = -1; for (i = text.indexOf(m.words); i >= 0; i = text.indexOf(m.words, i + 1)) if (best < 0 || Math.abs(i - at) < Math.abs(best - at)) best = i; return best; })();
+      const rs = near >= 0 ? sheet.rects(near, near + m.words.length) : [], end = rs.at(-1);
+      if (end) S.spots.set(`${m.item}\n${m.words}`, { x: end.x + end.w, y: end.y + end.h });
+      for (const r of rs) html.push(`<i class="${m.open ? "on" : ""}" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px"></i>`);
+    }
+    if (!layer && html.length) { layer = document.createElement("div"); layer.className = "cv-marks"; layer.setAttribute("aria-hidden", "true"); art.append(layer); }
+    if (layer) layer.innerHTML = html.join("");
+  }
   function drawMarks() {
+    if (onPage()) return markPage();
     const v = cm();
     if (!v) return;
     let layer = v.scrollDOM.querySelector(".cv-marks");
@@ -885,11 +957,13 @@ export async function startCode(A, ctx = {}) {
         { label: "Undo", hint: K("⌘Z"), disabled: !S.ed?.canUndo(), onSelect: () => S.ed.undo() },
         { label: "Redo", hint: K("⇧⌘Z"), disabled: !S.ed?.canRedo(), onSelect: () => S.ed.redo() },
         { label: "Find", hint: K("⌘F"), onSelect: () => find() },
-      ] }, { label: "Kind", icon: "turnInto", items: Object.entries(KINDS).map(([k, v]) => ({ label: v.one, checked: k === kind(), onSelect: () => { if (k !== kind()) setKind(k); } })) }]),
+      ] }, { label: "Kind", icon: "turnInto", items: Object.entries(KINDS).map(([k, v]) => ({ label: v.one, checked: k === kind(), onSelect: () => { if (k !== kind()) setKind(k); } })) },
+        ...(phone && kind() === "code" ? [{ label: "Language", icon: "text", items: languageItems() }] : [])]),
       ...(S.c.external?.length ? [{ label: "Loads from the web", icon: "globe", items: [{ head: "Needs a connection to" }, ...S.c.external.map((h) => ({ label: h, onSelect: () => {} }))] }] : []),
       ...(kind() === "code" ? [] : [{ label: "Reload", icon: "refresh", onSelect: () => setView("preview").then(() => run({ again: true })) }, { label: "Full screen", icon: "fullscreen", hint: K("⇧⌘F"), onSelect: () => fullScreen(true) }]), "-",
       { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => H.togglePin() },
-      ...(A.readOnly ? [] : [{ label: "Rename", icon: "edit", onSelect: () => $("#title-btn")?.click() }]),
+      ...(A.readOnly ? [] : [{ label: "Rename", icon: "edit", onSelect: () => $("#title-btn")?.click() }]), ...(A.iconItem?.() || []),
+      ...(H.turnItems?.({ before: async () => { await flush(); return !S.dirty; } }) || []),
       { label: "Duplicate", icon: "copy", onSelect: () => H.duplicate() },
       { label: "Details", icon: "layers", items: detailsItems(A, {
         pins: { hidden: () => body.classList.contains("hide-pins"), set: (v) => body.classList.toggle("hide-pins", v) },
@@ -967,6 +1041,8 @@ export async function startCode(A, ctx = {}) {
     onChange, onOther, onRuntime: (evt) => S.frame?.rt?.onEvent?.(evt), refresh, moreMenu, exportItems, commentHost: () => host, find,
     closePanels() {}, refocus() {},
     view: () => S.view,
+    // The words picked, for his agent (tell-selected.js)
+    selectedWords() { const p = picked(); return p ? [`the words ${wordsPicked(p.words)} on ${p.last > p.line ? `lines ${p.line} to ${p.last}` : `line ${p.line}`}`] : []; },
     flush, unsaved: () => S.dirty || !!S.saving || !!S.conflict,       // agent-live.js waits for them before it undoes anything
     history: { get canUndo() { return !!S.ed?.canUndo(); }, get canRedo() { return !!S.ed?.canRedo(); }, undo: () => S.ed?.undo(), redo: () => S.ed?.redo() },
     _state: S,

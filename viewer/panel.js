@@ -15,6 +15,7 @@ import { TEXT_STYLES, colorPicker, toHex, linkTyped } from "./inspect.js";
 import { cssOf, valueOf, tweakSaver } from "./tweaks.js";
 import { parseStyle, styleText } from "./board-source.js";
 import { duplicateSpot, coloursOf, recolour } from "./board-edits.js";
+import { systemUsed, onSystem, systemColour, colourCss, styleOn, fontCss, fontOn } from "./system-use.js";
 
 const FONTS = ["system-ui", "Inter", "Public Sans", "Helvetica Neue", "Arial", "Georgia", "Times New Roman", "ui-monospace", "Menlo"];
 const WEIGHTS = [["Thin", 100], ["Extra light", 200], ["Light", 300], ["Regular", 400], ["Medium", 500], ["Semibold", 600], ["Bold", 700], ["Extra bold", 800], ["Black", 900]];
@@ -388,7 +389,7 @@ export function initPanel(host, hooks = {}) {
       for (const c of list) s.append(field(`${c.n}×`, colorIn(c.colour, async (to) => {
         await inside.commitEditsMany(files.map((f) => [f, (text) => recolour(text, c.colour, to)]), "Change colour");
         render();
-      }, ro)));
+      }, ro, { system: true })));
     });
   }
 
@@ -460,13 +461,18 @@ export function initPanel(host, hooks = {}) {
       const s = section(body, "Text");
       const size = Math.round(parseFloat(c["font-size"]) || 16), weight = Number(c["font-weight"]) || 400;
       const ts = TEXT_STYLES.find(([, sz, w]) => sz === size && (w >= 600) === (weight >= 600));
-      if (slides && host.textStyle) { const [opts, v, fn] = host.textStyle(info); s.append(field("Text style", select(opts, v, fn, ro, "textStyle"))); }
+      const own = systemUsed(), had = styleOn(info), of = (nm) => own.styles.find((x) => `ds ${x.name}` === nm);
+      if (own?.styles.length) {
+        const [opts, v, fn] = slides && host.textStyle ? host.textStyle(info) : [[["Custom", ""]], "", () => {}];
+        s.append(field("Text style", select([...own.styles.map((x) => [`${x.name}${x.size ? `  ${x.size}` : ""}`, `ds ${x.name}`]), ...opts], had ? `ds ${had.name}` : v, (nm) => (of(nm) ? inside.systemStyle(of(nm)) : fn(nm)), ro, "textStyle")));
+      } else if (slides && host.textStyle) { const [opts, v, fn] = host.textStyle(info); s.append(field("Text style", select(opts, v, fn, ro, "textStyle"))); }
       else s.append(field("Text style", select([...TEXT_STYLES.map(([nm, sz]) => [`${nm}  ${sz}`, nm]), ...(ts ? [] : [["Custom", ""]])], ts ? ts[0] : "", (v) => {
         const t = TEXT_STYLES.find(([nm]) => nm === v);
         if (t) inside.commit({ style: { "font-size": t[1] + "px", "font-weight": String(t[2]) } }, "Text style");
       }, ro, "textStyle")));
       const fam = firstFont(c["font-family"]);
-      s.append(field("Font", select(uniq([fam, ...FONTS]).map((f) => [f, f]), fam, (v) => inside.commit({ style: { "font-family": fontStack(v) } }, "Font"), ro)));
+      const fonts = (own?.fonts || []).map((f) => [`${f.first}  (${f.name})`, fontCss(f)]), face = fontOn(info);
+      s.append(field("Font", select([...fonts, ...uniq([fam, ...FONTS]).map((f) => [f, f])], face ? fontCss(face) : fam, (v) => inside.commit({ style: { "font-family": fonts.some((f) => f[1] === v) ? v : fontStack(v) } }, "Font"), ro)));
       s.append(field("Weight", select(WEIGHTS.map(([nm, w]) => [nm, String(w)]), String(Math.round(weight / 100) * 100), (v) => inside.commit({ style: { "font-weight": v } }, "Weight"), ro)));
       s.append(field("Size", numIn(size, "px", (v) => inside.commit({ style: { "font-size": v + "px" } }, "Text size"), ro, { min: 1 })));
       const sp = document.createElement("div");
@@ -476,7 +482,7 @@ export function initPanel(host, hooks = {}) {
         wordIn(c["letter-spacing"] === "normal" ? "normal" : c["letter-spacing"], "letter spacing", (v) => inside.commit({ style: { "letter-spacing": v || null } }, "Letter spacing"), ro, "letterSpacing"),
       );
       s.append(field("Spacing", sp));
-      s.append(field("Colour", colorIn(c.color, (v) => inside.commit({ style: { color: v } }, "Text colour"), ro)));
+      s.append(field("Colour", colorIn(c.color, (v) => inside.commit({ style: { color: v } }, "Text colour"), ro, { system: true, name: info.names?.color })));
       const ta = document.createElement("div");
       ta.className = "sp-seg";
       for (const [ic, v, label] of [["alignLeft", "left", "Left"], ["alignCenter", "center", "Centre"], ["alignRight", "right", "Right"], ["alignJustify", "justify", "Justify"]]) {
@@ -548,7 +554,7 @@ export function initPanel(host, hooks = {}) {
     // Appearance
     const ap = section(body, "Appearance");
     const bg = c["background-color"];
-    ap.append(field("Fill", colorIn(bg, (v) => inside.commit({ style: { "background-color": v || null, ...(v ? {} : { background: null }) } }, "Fill"), ro, { none: true })));
+    ap.append(field("Fill", colorIn(bg, (v) => inside.commit({ style: { "background-color": v || null, ...(v ? {} : { background: null }) } }, "Fill"), ro, { none: true, system: true, name: info.names?.["background-color"] })));
     const op = document.createElement("div");
     op.className = "sp-pair op";
     const pct = Math.round((Number(c.opacity) || 0) * 100);
@@ -573,7 +579,7 @@ export function initPanel(host, hooks = {}) {
     if (bs !== "none" && bw) {
       const pair = document.createElement("div");
       pair.className = "sp-pair";
-      pair.append(numIn(bw, "px", (v) => inside.commit({ style: { "border-width": v + "px" } }, "Border"), ro, { min: 0 }), colorIn(c["border-top-color"], (v) => inside.commit({ style: { "border-color": v } }, "Border colour"), ro));
+      pair.append(numIn(bw, "px", (v) => inside.commit({ style: { "border-width": v + "px" } }, "Border"), ro, { min: 0 }), colorIn(c["border-top-color"], (v) => inside.commit({ style: { "border-color": v } }, "Border colour"), ro, { system: true, name: info.names?.["border-top-color"] }));
       ap.append(field("", pair));
     }
 
@@ -949,8 +955,9 @@ export function initPanel(host, hooks = {}) {
     onCommit(i, () => { const v = i.value.trim(); if (v !== value) onSet(v === "normal" ? null : /^-?[\d.]+$/.test(v) && label === "letter spacing" ? v + "px" : v); });
     return i;
   }
-  function colorIn(value, onSet, disabled, { none = false } = {}) {
-    const hex = toHex(value);
+  // system: the design system's colours can be picked, or typed by name; name: the one it comes from, shown in place of its hex
+  function colorIn(value, onSet, disabled, { none = false, system = false, name = null } = {}) {
+    const hex = toHex(value), own = system ? systemColour(name) : null;
     const empty = !hex || hex === "transparent";
     const w = document.createElement("div");
     w.className = "sp-color";
@@ -962,21 +969,24 @@ export function initPanel(host, hooks = {}) {
     sw.innerHTML = `<span class="swatch${empty ? " none" : ""}" style="background:${esc(empty ? "" : hex)}"></span>`;
     const i = document.createElement("input");
     i.className = "sp-input hex";
-    i.value = empty && none ? "None" : (hex || "").toUpperCase();
+    i.value = own ? own.name : empty && none ? "None" : (hex || "").toUpperCase();
+    if (own) { i.classList.add("named"); i.title = `${own.name}, from ${systemUsed().title}: ${hex.toUpperCase()}`; }
     i.disabled = !!disabled;
     i.spellcheck = false;
     i.setAttribute("aria-label", "Colour");
     onCommit(i, () => {
       let v = i.value.trim();
       if (!v || /^none$/i.test(v)) { if (none) onSet(null); return; }
+      const typed = system && systemColour(v);
+      if (typed) { if (typed !== own) onSet(colourCss(typed)); return; }
       if (/^[0-9a-f]{3,8}$/i.test(v)) v = "#" + v;
-      if (v.toLowerCase() !== String(hex).toLowerCase()) onSet(v);
+      if (own || v.toLowerCase() !== String(hex).toLowerCase()) onSet(v);
     });
     sw.addEventListener("click", () => {
       document.querySelector(".pop.sp-pop")?.remove();
       const pop = document.createElement("div");
       pop.className = "pop sp-pop";
-      colorPicker(pop, hex, (v) => { pop.remove(); onSet(v); }, { none });
+      colorPicker(pop, hex, (v) => { pop.remove(); onSet(v); }, { none, system, name });
       document.body.append(pop);
       placeUnder(pop, sw, { align: "right" });
       const off = (e) => { if (!pop.contains(e.target) && e.target !== sw) { pop.remove(); document.removeEventListener("pointerdown", off, true); } };
@@ -1008,6 +1018,7 @@ export function initPanel(host, hooks = {}) {
 
   // ---------- live
 
+  onSystem(soon);
   if (design) {
     inside.onChange(() => { if (inside.active) openTo(); if (!inside.active && P.tab === "code") {} soon(); });
     D.on("select", soon);

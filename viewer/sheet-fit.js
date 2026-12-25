@@ -33,10 +33,10 @@ export function textWidth(s, size, bold = false) {
 }
 
 // How a cell shows: need(r, c, wide) -> {text, need, room, why} in pixels, or null for one that is never cut (empty, wrapped,
-// merged, a checkbox). wide(c): a column's width. frozen: the frozen columns, at whose edge a text stops too. why: what
-// stops it: "next" (a cell), "frozen", "table" (the outline of a table it is in: past it the text reads as cut), "number"
+// merged, a checkbox). wide(c): a column's width. why: what stops it:
+// "next" (a cell), "table" (the outline of a table it is in: past it the text reads as cut), "number"
 // or "cell" (its own edge).
-function sizesOf({ S, engine, sid, frozen = 0 }) {
+function sizesOf({ S, engine, sid }) {
   const merges = (S.merges || []).map(parseRange).filter(Boolean);
   const merged = (r, c) => merges.some((m) => r >= m.r1 && r <= m.r2 && c >= m.c1 && c <= m.c2);
   const boxes = (S.tables || []).filter((t) => !quietTable(t, S)).map((t) => parseRange(t.range)).filter(Boolean);
@@ -55,7 +55,6 @@ function sizesOf({ S, engine, sid, frozen = 0 }) {
       for (let k = c + 1; k <= c + 10 && room < need; k++) {
         if (k > edge) { why = "table"; break; }
         if (taken(r, k)) { why = "next"; break; }
-        if (k === frozen) { why = "frozen"; break; }
         room += wide(k);
       }
     }
@@ -84,7 +83,7 @@ export function fitColumns({ S, g, engine, sid, max = FIT_MAX }) {
 
 export function cutTexts({ S, g, engine, sid, hidden = new Set() }) {
   const wide = (c) => { const x = S.cols?.[colName(c)]; return x?.hidden ? 0 : x?.w ?? DEFAULT_W; };
-  const out = [], { need } = sizesOf({ S, engine, sid, frozen: S.frozen?.cols || 0 });
+  const out = [], { need } = sizesOf({ S, engine, sid });
   for (let r = g.r1; r <= g.r2; r++) {
     if (hidden.has(r) || S.rows?.[String(r + 1)]?.hidden) continue;
     for (let c = g.c1; c <= g.c2; c++) {

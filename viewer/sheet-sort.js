@@ -15,12 +15,22 @@
 //   planSort(model, sid, g, c, desc, {value, include}) -> {ops, runs, stays: [{r, why}], unsure: bool, danger?: [{at, was, now}]}
 //     g        the block, 0-based {r1, c1, r2, c2}; c the column sorted by (or [{col: "B", desc}, ...]); value(r, c) the engine's value
 //     include  the unsure rows are sorted too
-import { applySheetOps } from "./sheet-ops.js";
+import { applySheetOps, sortedRows } from "./sheet-ops.js";
 import { createEngine } from "./sheet-engine.js";
-import { addr, parseAddr, refsIn, rangeText, colName } from "./sheet-formula.js";
+import { addr, parseAddr, refsIn, rangeText, colName, colIndex } from "./sheet-formula.js";
 import { headed, TOTAL } from "./sheet-op-parts.js";
 
 const empty = (v) => v == null || v === "";
+// An export with an empty row or a formula every few rows has thousands of runs. As a sort each, every one of them goes
+// through the whole book (4,000 rows took 35 s, 40,000 never came back), so more than these few are one sort, by the order
+// its rows come to: each run in its own, the rows between them where they are.
+const MANY = 4;
+function oneSort(runs, g, by, value, follow) {
+  const at = runs[0][0], order = Array.from({ length: runs.at(-1)[1] - at + 1 }, (_, i) => i);
+  const keys = by.map((k) => ({ c: typeof k.col === "number" ? k.col - 1 : colIndex(String(k.col)), desc: !!k.desc }));
+  for (const [r1, r2] of runs) sortedRows(Array.from({ length: r2 - r1 + 1 }, (_, i) => r1 + i), keys, value).forEach((r, i) => { order[r1 - at + i] = r - at; });
+  return { op: "sort", at, c1: g.c1, c2: g.c2, order, ...(follow ? { follow: true } : {}) };
+}
 
 // follow: a formula elsewhere reading a cell of one row follows its row (the sort ops carry follow), and one reading a
 // part of the list as a range stops the sort (blocked: {by, range}) unless force.
@@ -35,9 +45,13 @@ export function planSort(model, sid, g, c, desc, { value, include = false, engin
 
   // ---- what the formulas of the whole book read in this block
   const lower = String(name).toLowerCase();
+  let formulas = false;
   for (const s of model.book.sheets) {
-    for (const [a, cell] of Object.entries(model.sheets[s.id]?.cells || {})) {
+    const cells = model.sheets[s.id]?.cells || {};
+    for (const a in cells) {
+      const cell = cells[a];
       if (!cell?.f) continue;
+      formulas = true;
       if (s.id !== sid && !cell.f.toLowerCase().includes(lower)) continue;      // another tab's formula that doesn't name this one reads none of it
       let refs; try { refs = refsIn(cell.f); } catch { continue; }
       // here: in the block, its columns too; a total beside the block (across an empty column) reads it from outside
@@ -113,7 +127,7 @@ export function planSort(model, sid, g, c, desc, { value, include = false, engin
   }
   end();
   const by = Array.isArray(c) ? c : [{ col: colName(c), desc }];
-  const ops = runs.map(([r1, r2]) => ({ op: "sort", range: rangeText({ r1, r2, c1: g.c1, c2: g.c2 }), header: false, by, ...(follow ? { follow: true } : {}) }));
+  const ops = runs.length > MANY ? [oneSort(runs, g, by, value, follow)] : runs.map(([r1, r2]) => ({ op: "sort", range: rangeText({ r1, r2, c1: g.c1, c2: g.c2 }), header: false, by, ...(follow ? { follow: true } : {}) }));
   const out = { ops, runs, stays: [...stays].filter(([r]) => still(r) || r < start).sort((a, b) => a[0] - b[0]).map(([r, why]) => ({ r, why: why.replace("?", ""), unsure: why.endsWith("?"), ...(why === "read" ? { by: readBy.get(r) } : {}) })), unsure };
   // a range from outside over part of the rows that move would read other rows after it: no sort, unless forced
   const part = outside.filter(({ q }) => runs.some(([r1, r2]) => Math.max(q.r1, r1) <= Math.min(q.r2, r2) && (q.r1 > r1 || q.r2 < r2)));
@@ -122,6 +136,8 @@ export function planSort(model, sid, g, c, desc, { value, include = false, engin
   if (!ops.length) return out;
   // forced: what those ranges show after it is what was asked for
   const skip = new Set(force ? part.map((x) => x.full) : []);
+  // without a formula in the book there is no value to change: nothing to try
+  if (!formulas) return out;
   const danger = dryRun(model, sid, g, runs, ops, engine).filter((d) => !skip.has(d.at));
   return danger.length ? { ...out, danger } : out;
 }
@@ -179,7 +195,7 @@ export function dryRun(model, sid, g, runs, ops, live = null) {
   for (const [r1, r2] of runs) for (let r = r1; r <= r2; r++) { const k = print(before, r); rowsBefore.set(k, [...(rowsBefore.get(k) || []), shows(before, r)]); }
   let changed;
   // (on its own tab: a plan's ops name none, and the book's first tab isn't this one when a month's tab is sorted)
-  try { ({ changed } = applySheetOps(copy, ops.map((o) => (o.sheet ? o : { ...o, sheet: sid })), { engine: before })); } catch (e) { return [{ at: "", was: "", now: e.message }]; }
+  try { ({ changed } = applySheetOps(copy, ops.map((o) => (o.sheet ? o : { ...o, sheet: sid })), { engine: before, undo: false })); } catch (e) { return [{ at: "", was: "", now: e.message }]; }
   const after = upTo(before, changed), danger = [];
   for (const [s, a] of formulas) {
     if (s === sid && moving(parseAddr(a).r)) continue;
@@ -213,7 +229,7 @@ export function valueChanges(model, ops, live = null) {
   const shows = (e, s, a) => { const p = parseAddr(a); return e.show(s, p.r, p.c).text; };
   for (const s of copy.book.sheets) for (const [a, cell] of Object.entries(copy.sheets[s.id]?.cells || {})) if (cell?.f) { copy.sheets[s.id].cells[a] = { ...cell, __k: ++n }; was.set(n, val(before, s.id, a)); wasText.set(n, shows(before, s.id, a)); at.set(n, a); }
   let changed;
-  try { ({ changed } = applySheetOps(copy, ops, { engine: before })); } catch (e) { return [{ sheet: "", at: "", label: null, was: "", now: e.message }]; }
+  try { ({ changed } = applySheetOps(copy, ops, { engine: before, undo: false })); } catch (e) { return [{ sheet: "", at: "", label: null, was: "", now: e.message }]; }
   const after = upTo(before, changed), out = [];
   for (const s of copy.book.sheets) {
     const cells = copy.sheets[s.id]?.cells || {};

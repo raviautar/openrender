@@ -11,6 +11,9 @@ import { anchorSpan } from "../viewer/doc-edits.js";
 import { anchorCell, cellText } from "../viewer/doc-art-edits.js";
 import { isArt, isPicture, artName } from "../viewer/doc-art.js";
 import { parseDoc, plainOf, TEXT_TYPES } from "../viewer/doc-md.js";
+import { layoutOf, spanOf, stateOf } from "../viewer/motion-time.js";
+import { findEl, nameOf } from "../viewer/motion-ops.js";
+import { kindWords } from "./kinds.mjs";
 
 const enc = encodeURIComponent;
 const id = { type: "string" };
@@ -19,10 +22,10 @@ const obj = (properties, required = []) => ({ type: "object", properties, requir
 export const COMMENT_TOOLS = [
   {
     name: "add_comment",
-    description: "Comment on a thing for the user: a question, or something to check.",
+    description: "Comment on a thing: a question, or something to check.",
     inputSchema: obj({
       id, text: { type: "string" },
-      on: { type: "object", description: "{board, x, y}, {note}, {page, x, y}, {item}, {slide, x, y} (w, h: an area), {quote, tab}, {chart}, {picture}, {cell: B4 or B4:D9, sheet}, {line}, {element}, {section, name}; else a chat message." },
+      on: { type: "object", description: "{board, x, y}, {note}, {page, x, y}, {item}, {slide, x, y} (w, h: an area), {quote, tab}, {chart}, {picture}, {cell: B4 or B4:D9, sheet}, {line}, {element}, {scene, time}, {section, name}; else a chat message." },
     }, ["id", "text"]),
   },
   {
@@ -38,7 +41,7 @@ export const COMMENT_TOOLS = [
 const KEYS = {
   design: ["board", "note", "page", "x", "y", "w", "h", "element"], whiteboard: ["item", "page", "x", "y", "w", "h"],
   slides: ["slide", "x", "y", "w", "h", "element"], doc: ["quote", "tab", "chart", "picture"], sheet: ["cell", "sheet"], code: ["line", "x", "y", "element"],
-  data: ["element", "source", "field"], "design-system": ["section", "name"],
+  motion: ["scene", "time", "element", "x", "y", "w", "h"], data: ["element", "source", "field"], "design-system": ["section", "name"],
 };
 const SECTIONS = ["readme", "colors", "type", "spacing", "radius", "shadow", "components", "assets"];
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
@@ -54,7 +57,7 @@ export function makeCommentTools({ client, artifactLink, agent, ToolError }) {
     const area = on.w != null || on.h != null;
     if (area && !(on.w > 0 && on.h > 0 && isNum(on.x) && isNum(on.y))) fail("an area is x, y, w and h, the last two more than 0");
     const x = on.x ?? Math.min(24, (size?.w ?? 48) / 2), y = on.y ?? Math.min(24, (size?.h ?? 48) / 2);
-    if (size && (x < 0 || y < 0 || x > size.w || y > size.h)) fail(`${x}, ${y} is outside ${what}, which is ${size.w} × ${size.h}`);
+    if (size && (x < 0 || y < 0 || x > size.w || y > size.h)) fail(`${x}, ${y} is outside ${what}, which is ${size.w} × ${size.h}: x and y count from its own top left corner`);
     return { x, y, ...(area ? { w: on.w, h: on.h } : {}) };
   }
   const pageIn = (c, page) => (page == null ? c.pages[0] : pick(page, c.pages, "page"))?.id;
@@ -131,8 +134,39 @@ export function makeCommentTools({ client, artifactLink, agent, ToolError }) {
         if (!(Number.isInteger(n) && n >= 1 && n <= lines.length)) fail(`line is a whole number from 1 to ${lines.length}`);
         return { anchor: { item: `L${n} ${lines[n - 1].trim().slice(0, 160)}`, x: 0, y: 0 }, page: "code" };
       }
-      if (!isNum(on.x) || !isNum(on.y)) fail("on is {line} of the code, or {x, y} in its preview");
+      // An element of the page by its id or its words, without a place in the preview: the line of the code it is on.
+      if (on.element != null && !isNum(on.x)) {
+        const lines = (await client.call("GET", `${at(a.id)}/code`)).text.split("\n"), want = String(on.element).trim(), q = want.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const by = [new RegExp(`\\bid\\s*=\\s*[{"'\`]*${q.replace(/^#/, "")}(?![\\w-])`), new RegExp(q)].map((re) => lines.flatMap((l, i) => (want && re.test(l) ? [i] : []))).find((l) => l.length) || [];
+        if (by.length !== 1) fail(`${JSON.stringify(want).slice(0, 120)} is ${by.length ? `on ${by.length} lines` : "on no line"} of the code; give {line}, or {x, y} in its preview`);
+        return { anchor: { item: `L${by[0] + 1} ${lines[by[0]].trim().slice(0, 160)}`, x: 0, y: 0 }, page: "code" };
+      }
+      if (!isNum(on.x) || !isNum(on.y)) fail("on is {line} of the code, {element: its id or words}, or {x, y} in its preview");
       return { anchor: { board: "preview", ...spot(on), ...(on.element ? { element: String(on.element) } : {}) }, page: "preview" };
+    },
+    // A place of the frame at a moment of a scene: where an element is once it has come in, or x, y at a time:
+    // seconds into the scene that is named, or from the start of the animation when none is.
+    async motion(a, on) {
+      const m = (await client.call("GET", `${at(a.id)}/motion`)).motion, [W, H] = m.size, runs = layoutOf(m).scenes, r3 = (v) => Math.round(v * 1000) / 1000;
+      if (!runs.length) fail("the animation has no scenes yet");
+      if (on.time != null && !isNum(on.time)) fail("on.time is a number of seconds from the start");
+      const byTime = isNum(on.time) ? runs.findLast((r) => r.start <= on.time) || runs[0] : null, scene = on.scene == null ? null : m.scenes.find((x) => x.id === on.scene) || m.scenes.find((x) => x.name === on.scene) || fail(`no scene ${JSON.stringify(String(on.scene)).slice(0, 80)}; the scenes are ${list(m.scenes.map((x) => x.id))}`);
+      let run = scene ? runs.find((r) => r.scene === scene) : byTime, f = null, t = isNum(on.time) ? on.time - (scene ? 0 : run?.start ?? 0) : null, x = on.x, y = on.y;
+      if (on.element != null) {
+        f = findEl(m, String(on.element)) || fail(`no element ${JSON.stringify(String(on.element)).slice(0, 120)}; get_motion shows their ids`);
+        if (f.scene) run = runs.find((r) => r.scene === f.scene);
+        run ||= runs[0];
+        const c = { scene: run, W, H }, sp = spanOf(f.el, c);
+        // Half a second after it has come in, or halfway when it is there for less.
+        t = isNum(on.time) ? on.time : Math.min(sp.from + (f.el.in?.length ?? 0.6) + 0.5, (sp.from + Math.min(sp.to, run.length)) / 2);
+        if (!isNum(x) || !isNum(y)) {
+          x = y = 0;
+          for (let e = f.el, n = 0; e && n < 20; e = e.parent && findEl(m, e.parent)?.el, n++) { const st = stateOf(e, Math.max(t, spanOf(e, c).from), c); x += st?.x ?? 0; y += st?.y ?? 0; }
+          x = Math.max(0, Math.min(W, x)); y = Math.max(0, Math.min(H, y));
+        }
+      } else if (!run) fail(`on is {element: its id} or {scene, time: seconds into it, x, y}; the scenes are ${list(m.scenes.map((s) => s.id))}`);
+      const s = spot({ ...on, x: x ?? W / 2, y: y ?? H / 2 }, { w: W, h: H }, "the frame");
+      return { anchor: { board: run.scene.id, ...s, t: r3(Math.max(0, Math.min(t ?? run.length / 2, run.length - 1 / m.fps))), ...(f ? { element: nameOf(f.el) } : {}) }, page: run.scene.id };
     },
     async data(a, on) {
       if (on.element == null) fail("on is {element: the id of an element on the page}");
@@ -161,7 +195,7 @@ export function makeCommentTools({ client, artifactLink, agent, ToolError }) {
           return said(aid, t, { message: t.messages[0].id, kind: "chat" });
         }
         const strange = Object.keys(on).filter((k) => !KEYS[a.type].includes(k));
-        if (strange.length) fail(`on has no ${strange.join(", ")} for a ${a.type}; it takes ${KEYS[a.type].join(", ")}`);
+        if (strange.length) fail(`on has no ${strange.join(", ")} for ${kindWords(a.type)}; it takes ${KEYS[a.type].join(", ")}`);
         const t = await client.call("POST", `${at(aid)}/comments`, { text, ...(await where[a.type](a, on)), ...as() });
         return said(aid, t, { message: t.messages[0].id });
       },

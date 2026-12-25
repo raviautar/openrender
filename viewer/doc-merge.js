@@ -161,7 +161,10 @@ function pairUp(a, x, { key, like, kin = () => true, moves = true, least = 9, on
       const W = m + 1, t = new Float64Array((n + 1) * W), s = new Float64Array(n * m);
       for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) {
         const v = kin(a[I[i]], x[J[j]]) ? like(a[I[i]], x[J[j]]) : 0;
-        s[i * m + j] = v >= 0.4 ? v : 0;
+        // (each pair counts by how much more than barely alike it reads: one line that kept most of its words is that
+        // line, before two lines that share a "from the" with two others; else a line rewritten beside a line taken out
+        // and one put in takes another's place, and with it his caret)
+        s[i * m + j] = v >= 0.4 ? v - 0.35 : 0;
         t[i * W + j] = Math.max(t[(i + 1) * W + j], t[i * W + j + 1], s[i * m + j] ? t[(i + 1) * W + j + 1] + s[i * m + j] : 0);
       }
       for (let i = 0, j = 0; i < n && j < m;) {

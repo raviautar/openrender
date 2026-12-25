@@ -122,8 +122,10 @@ export function createLive({ now = () => Date.now(), seen = { get: () => null, s
       writing: at.length ? { names: [...new Set(at.map((w) => nameOf(w.agent)))], where: at.length === 1 ? whereOf(at[0].places) : "", place: at.at(-1).places.at(-1) || null } : null,
       reading: !at.length && rd.length ? { names: rd.map(([k]) => k), fresh: rd.some(([, r]) => t - r.at < READ_SAY_MS), ...(rd.length === 1 && rd[0][1].where && t - rd[0][1].at < READ_SAY_MS ? { where: rd[0][1].where } : {}) } : null,
       undone,
-      card: waiting[0] || null,
-      more: Math.max(0, waiting.length - 1),
+      // While an agent is still at work on what he asked (its hooks said asked, not done yet), its cards wait till it's
+      // done: between two writes far apart the card came up for a moment and went again at the next write.
+      card: busy.size ? null : waiting[0] || null,
+      more: busy.size ? 0 : Math.max(0, waiting.length - 1),
     };
   }
 
@@ -678,7 +680,18 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
 
   // ---------- what changed
 
-  async function openChanges(cid = null) {
+  // The change of an agent's that changed this place (b:<artboard>, n:<note>, i:<item>) by then (an answer's time):
+  // its newest such one that began before, or null.
+  function changeFor(key, at) {
+    const t = Number.isFinite(at) ? at + 5000 : Infinity;
+    return L.changes.find((c) => !c.undoes && Date.parse(c.startedAt || c.at) <= t && (c.places || []).some((p) => p.key === key))?.id ?? null;
+  }
+  // The first change to a place after at (ms): what was there then is its before.
+  function changeSince(key, at) {
+    return L.changes.filter((c) => !c.undoes && Date.parse(c.at || c.startedAt) > at && (c.places || []).some((p) => p.key === key)).at(-1)?.id ?? null;
+  }
+  // key: that place's part shown first, marked.
+  async function openChanges(cid = null, { key = null } = {}) {
     if (!L.changes.length) await load();
     const all = L.changes;
     if (!all.length) { toast("No agent has changed this yet"); return; }
@@ -774,10 +787,11 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
       // A part on its own, where the rest stays: an artboard, a note, an item, a slide; not a doc's words or a sheet's cells.
       const one = undo && ["design", "whiteboard", "slides", "doc"].includes(A.type) && !c.undone && !c.lost && !c.first && parts.length > 1;
       body(`${full.overlaps?.length ? `<p class="al-note">${full.overlaps.length === 1 ? "One part was" : `${full.overlaps.length} parts were`} edited since. Undo asks what to do there.</p>` : ""}
-        <ul class="al-list">${parts.map((p, i) => `<li><div class="al-p"><span class="al-what" data-what="${esc(p.what)}">${esc(WHAT[p.what] || p.what)}</span><strong>${esc(A.type === "code" ? A.title || p.label : p.label)}</strong>${p.section && p.section !== p.label ? `<span class="al-in">in ${esc(p.section)}</span>` : ""}${out.can(p) ? `<button type="button" class="text-btn" data-show="${i}" aria-label="${esc(`Show ${p.label}`)}">Show</button>` : ""}${one && (/^[bnis]:/.test(p.key || "") || p.tab != null) ? `<button type="button" class="text-btn al-one" data-part="${i}" aria-label="${esc(`Undo ${p.label} only`)}" title="Undo this part only">Undo</button>` : ""}</div>${text(p)}</li>`).join("") || `<li class="al-wait">Nothing of it is left.</li>`}</ul>`);
+        <ul class="al-list">${parts.map((p, i) => `<li${key && p.key === key ? ' class="al-focus"' : ""}><div class="al-p"><span class="al-what" data-what="${esc(p.what)}">${esc(WHAT[p.what] || p.what)}</span><strong>${esc(A.type === "code" ? A.title || p.label : p.label)}</strong>${p.section && p.section !== p.label ? `<span class="al-in">in ${esc(p.section)}</span>` : ""}${out.can(p) ? `<button type="button" class="text-btn" data-show="${i}" aria-label="${esc(`Show ${p.label}`)}">Show</button>` : ""}${one && (/^[bnis]:/.test(p.key || "") || p.tab != null) ? `<button type="button" class="text-btn al-one" data-part="${i}" aria-label="${esc(`Undo ${p.label} only`)}" title="Undo this part only">Undo</button>` : ""}</div>${text(p)}</li>`).join("") || `<li class="al-wait">Nothing of it is left.</li>`}</ul>`);
     }
     d.showModal();
     await draw();
+    d.querySelector(".al-focus")?.scrollIntoView({ block: "nearest" });
   }
 
   // ---------- events
@@ -823,5 +837,5 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
   // An earlier version was restored: the agents' changes on the card were made to what isn't there any more, so the card
   // and its Undo go (their versions stay in the history).
   function restored() { L.dismiss(); render(); }
-  return { onEvent, load, openChanges, restored, get has() { return L.changes.length > 0; }, _live: L };
+  return { onEvent, load, openChanges, changeFor, changeSince, restored, get has() { return L.changes.length > 0; }, _live: L };
 }

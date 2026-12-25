@@ -1235,6 +1235,7 @@ export function initEdit(D) {
     closePop();
   }
 
+  const askBtn = `<button type="button" class="icon-btn" data-b="ask" aria-label="Ask agent about this" data-tip="Ask agent about this">${icon("sparkle", 16)}</button>`;
   // On a read-only canvas the bar only holds the comment button.
   function buildBar(keys) {
     if (E.act) { hideBar(); return; }
@@ -1260,7 +1261,7 @@ export function initEdit(D) {
         `<button type="button" class="icon-btn" data-b="align" aria-haspopup="menu" aria-label="Align" data-tip="Align">${icon("alignObjLeft", 16)}</button>`,
         `<button type="button" class="icon-btn" data-b="${grouped ? "ungroup" : "group"}" aria-label="${grouped ? "Ungroup" : "Group"}" data-tip="${grouped ? `Ungroup  ${K("⇧⌘G")}` : `Group  ${K("⌘G")}`}">${icon(grouped ? "ungroup" : "group", 16)}</button>`,
         `<button type="button" class="icon-btn" data-b="duplicate" aria-label="Duplicate" data-tip="Duplicate  ${K("⌘D")}">${icon("copy", 16)}</button>`,
-        '<span class="sep"></span>', lockBtn,
+        '<span class="sep"></span>', lockBtn, askBtn,
         `<button type="button" class="icon-btn" data-b="delete" aria-label="Delete" data-tip="Delete  ${K("⌫")}">${icon("trash", 16)}</button>`);
     } else {
       const k = keys[0], n = items[0];
@@ -1279,25 +1280,25 @@ export function initEdit(D) {
         );
         if (kind === "sticky") parts.push(`<button type="button" class="icon-btn" data-b="fill" aria-haspopup="menu" aria-label="Colour" data-tip="Colour"><span class="swatch" style="background:${esc(stickyFill(n.fill))}"></span></button>`);
         parts.push('<span class="sep"></span>');
-        if (!worded) parts.push(lockBtn, `<button type="button" class="icon-btn" data-b="comment" aria-label="Comment" data-tip="Comment">${icon("comment", 16)}</button>`);
+        if (!worded) parts.push(lockBtn, `<button type="button" class="icon-btn" data-b="comment" aria-label="Comment" data-tip="Comment">${icon("comment", 16)}</button>`, askBtn);
       }
       if (kind === "sticky" || kind === "title1") { /* all there */ }
       else if (kind === "image") {
         parts.push(`<button type="button" class="text-btn" data-b="picture">${icon("image", 16)}<span>Replace picture</span></button>`,
-          '<span class="sep"></span>', lockBtn, `<button type="button" class="icon-btn" data-b="comment" aria-label="Comment" data-tip="Comment">${icon("comment", 16)}</button>`);
+          '<span class="sep"></span>', lockBtn, `<button type="button" class="icon-btn" data-b="comment" aria-label="Comment" data-tip="Comment">${icon("comment", 16)}</button>`, askBtn);
       } else if (kind === "rect" || kind === "oval") {
         const fill = n.fill ?? n.color;
         parts.push(
           `<button type="button" class="icon-btn" data-b="shapefill" aria-haspopup="menu" aria-label="Fill" data-tip="Fill"><span class="swatch${fill === "transparent" ? " none" : ""}" style="background:${esc(FILL[fill] || fill || "var(--shape-fill)")}"></span></button>`,
           `<button type="button" class="icon-btn" data-b="border" aria-haspopup="menu" aria-label="Border" data-tip="Border">${icon("border", 16)}</button>`,
-          '<span class="sep"></span>', lockBtn, `<button type="button" class="icon-btn" data-b="comment" aria-label="Comment" data-tip="Comment">${icon("comment", 16)}</button>`,
+          '<span class="sep"></span>', lockBtn, `<button type="button" class="icon-btn" data-b="comment" aria-label="Comment" data-tip="Comment">${icon("comment", 16)}</button>`, askBtn,
         );
       } else {
         const color = (n.css || {}).stroke || n.color || "";
         parts.push(
           `<button type="button" class="icon-btn" data-b="stroke" aria-haspopup="menu" aria-label="Colour" data-tip="Colour"><span class="swatch" style="background:${esc(color || (kind === "pen" ? PEN_STROKE : "var(--canvas-arrow)"))}"></span></button>`,
           `<button type="button" class="icon-btn" data-b="weight" aria-haspopup="menu" aria-label="Stroke weight" data-tip="Stroke weight">${icon("weight", 16)}</button>`,
-          '<span class="sep"></span>', lockBtn, `<button type="button" class="icon-btn" data-b="comment" aria-label="Comment" data-tip="Comment">${icon("comment", 16)}</button>`,
+          '<span class="sep"></span>', lockBtn, `<button type="button" class="icon-btn" data-b="comment" aria-label="Comment" data-tip="Comment">${icon("comment", 16)}</button>`, askBtn,
         );
       }
     }
@@ -1351,6 +1352,12 @@ export function initEdit(D) {
     setNotes({ css: Object.keys(css).length ? css : null });
   }
 
+  // The chat starts with what is picked: elements in an artboard and where they are, else the artboards and notes.
+  function askAgent() {
+    if (D.inside?.active && S.data.boards[D.inside.state.file] && D.inside.askAgent()) return;
+    D.hooks.ask?.([...E.sel]);
+  }
+
   function barAction(what, anchor) {
     const k = [...E.sel][0];
     const n = itemOf(k);
@@ -1359,6 +1366,7 @@ export function initEdit(D) {
       case "lock": toggleLock(); break;
       case "picture": D.pictures?.replaceNote(keyName(k)); break;
       case "comment": D.hooks.comment?.(k); break;
+      case "ask": askAgent(); break;
       case "delete": del(); break;
       case "group": group(); break;
       case "ungroup": ungroup(); break;
@@ -1876,12 +1884,18 @@ export function initEdit(D) {
 
   // ---------- menus: a board's, a note's, the canvas's
 
+  // Comment on it, and ask the agent about it, first in the menu of what is selected.
+  const askItems = () => [
+    ...(E.sel.size === 1 && D.hooks.comment ? [{ label: "Comment", icon: "comment", onSelect: () => D.hooks.comment([...E.sel][0]) }] : []),
+    ...(D.hooks.ask && !D.readOnly ? [{ label: "Ask agent", icon: "sparkle", onSelect: () => askAgent() }] : []), "-",
+  ];
   function boardItems(file) {
     const ro = D.readOnly;
     const b = cur().boards[file];
     const locked = [...E.sel].every(isLocked);
     const many = E.sel.size > 1;
     const items = [
+      ...askItems(),
       { label: "Copy", icon: "copy", hint: K("⌘C"), onSelect: copy },
       { label: "Copy link to artboard", icon: "link", hint: K("⌥⌘L"), disabled: many, onSelect: () => copyLink(file) },
     ];
@@ -1936,6 +1950,7 @@ export function initEdit(D) {
     if (D.readOnly) return [{ label: "Copy", icon: "copy", hint: K("⌘C"), onSelect: copy }];
     const locked = [...E.sel].every(isLocked), turn = turnItem();
     return [
+      ...askItems(),
       { label: "Copy", icon: "copy", hint: K("⌘C"), onSelect: copy },
       { label: "Paste", icon: "page", hint: K("⌘V"), disabled: !hasClip(), onSelect: () => pasteWhenCopied() },
       { label: "Duplicate", icon: "copy", hint: K("⌘D"), onSelect: duplicate },
@@ -2297,11 +2312,7 @@ export function initEdit(D) {
       });
       b.addEventListener("dblclick", () => { if (b.getAttribute("aria-disabled") !== "true") setTool(t(), true); });
     }
-    // An element picked in an artboard: the chat starts with what it is and where, as the panel's banner does.
-    bar.querySelector(".ask").addEventListener("click", () => {
-      const I = D.inside?.state, board = I?.active && I.run != null && I.file && S.data.boards[I.file];
-      D.hooks.ask?.(board ? `About ${D.inside.describe()} in ${board.title || I.file.replace(/\.dc\.html$/, "")}: ` : [...E.sel]);
-    });
+    bar.querySelector(".ask").addEventListener("click", () => askAgent());
     bar.querySelector(".shape-more").addEventListener("click", (e) => {
       if (ro) return;
       openMenu(e.currentTarget, Object.entries(SHAPES).map(([k, s]) => ({

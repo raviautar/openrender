@@ -19,7 +19,7 @@
 // they are dropped. An element with data-oa-placeholder shows that text in grey while it is empty, and is hidden
 // when presenting and exporting. data-oa-image marks the empty picture of a layout; data-oa-shape names a shape.
 
-import { SKIP, parse, bodyOf, kids, attrOf, textOf, textHash, styleOf, patchStyle, styleText, applyEdits } from "./board-source.js";
+import { SKIP, parse, bodyOf, kids, attrOf, textOf, textHash, styleOf, patchStyle, restyled, styleText } from "./board-source.js";
 import { dict } from "./own.js";
 
 export const SIZES = dict({
@@ -312,7 +312,7 @@ export function textFor(layout, text) {
     if (p) out[p.key] = text[k];
     return !p && text[k] != null && text[k] !== "";
   });
-  if (lost.length) throw new Error(`the layout ${layout.id} has no place for ${lost.join(", ")}; its text takes ${parts.map((p) => p.key).join(", ") || "nothing: give html"}`);
+  if (lost.length) throw new Error(`the layout ${layout.id} has no place for ${lost.join(", ")}; ${parts.length ? `its text takes ${parts.map((p) => p.key).join(", ")}` : `it takes no text: name a layout that does (${LAYOUT_IDS.filter((x) => x !== "blank").join(", ")}), or give html`}`);
   return out;
 }
 
@@ -446,28 +446,28 @@ export function rescaleSlide(text, fromSize, toSize) {
   const fx = b.w / a.w, fy = b.h / a.h;
   // Hundredths are kept, so the way back gives the whole pixels it started from.
   const near = (v) => (Math.abs(v - Math.round(v)) < 0.02 ? Math.round(v) : Math.round(v * 100) / 100);
-  const root = parse(text);
-  const edits = [];
-  const walk = (n, path) => {
-    kids(n).forEach((k, i) => {
-      const p = path.concat(i);
-      const decls = styleOf(k);
-      const m = Object.fromEntries(decls);
+  // Only the numbers are written anew, so a deck put back to its size has its slides' files as they were, byte for byte:
+  // the steps before it (an added slide, words on one) can still be undone.
+  const root = parse(text), puts = [];
+  const walk = (n) => {
+    for (const k of kids(n)) {
+      const m = Object.fromEntries(styleOf(k));
       if (/^(absolute|fixed)$/.test(m.position || "")) {
-        const patch = {};
+        const a = k.attrs.find((x) => x.name === "style"), patch = {};
         const px = (v) => { const r = /^(-?[\d.]+)px$/.exec(String(v || "").trim()); return r ? Number(r[1]) : null; };
         for (const [prop, f] of [["left", fx], ["width", fx], ["right", fx], ["top", fy], ["height", fy], ["bottom", fy]]) {
           const v = px(m[prop]);
           if (v != null) patch[prop] = `${near(v * f)}px`;
         }
-        if (Object.keys(patch).length) edits.push({ path: p, tag: k.tag, style: patch });
-        if (attrOf(k, "data-oa-group") != null) walk(k, p);      // a group's things are placed in it
-      } else if (k.tag !== "svg" && k.tag !== "table") walk(k, p);
-    });
+        if (Object.keys(patch).length) puts.push([a.vStart, a.vEnd, restyled(text.slice(a.vStart, a.vEnd), patch)]);
+        if (attrOf(k, "data-oa-group") != null) walk(k);      // a group's things are placed in it
+      } else if (k.tag !== "svg" && k.tag !== "table") walk(k);
+    }
   };
-  walk(bodyOf(root), []);
-  if (!edits.length) return text;
-  try { return applyEdits(text, edits).text; } catch { return text; }
+  walk(bodyOf(root));
+  puts.sort((x, y) => y[0] - x[0]);
+  for (const [from, to, css] of puts) text = text.slice(0, from) + css + text.slice(to);
+  return text;
 }
 
 export { textHash, patchStyle, styleText };

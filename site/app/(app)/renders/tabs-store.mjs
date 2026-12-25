@@ -3,7 +3,7 @@
 // the first render page he lands on shows them in its row, in this order.
 
 const KEY = "or-tabs";
-const card = (a) => ({ id: a.id, type: a.type, title: String(a.title || "Untitled"), ...(a.kind ? { kind: a.kind } : {}), ...(a.session ? { session: a.session } : {}) });
+const card = (a) => ({ id: a.id, type: a.type, title: String(a.title || "Untitled"), ...(a.kind ? { kind: a.kind } : {}), ...(a.icon ? { icon: a.icon } : {}), ...(a.session ? { session: a.session } : {}) });
 const MOST = 200;
 
 // list: the renders, in the order the row shows them; go: the one to open (else the last). Returns its address.

@@ -1,18 +1,19 @@
-// A file on this computer an agent names instead of typing out its bytes: a picture, a font, sound or video, or data.
-// Nothing else is read: what goes into an artifact can be exported and shared. Hidden files and folders never are (but
+// A file on this computer an agent names instead of typing out its bytes: a picture, a font, sound or video, data, or a
+// page's text it wrote there first (typed again, a dashboard's page took another minute). Nothing else is read: what goes into an artifact can be exported and shared. Hidden files and folders never are (but
 // a picture OpenRender itself just gave the agent), nor one whose name says it holds keys.
 import fs from "node:fs";
 import { createHash } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
+import { isUtf8 } from "node:buffer";
 
 const MEDIA = /\.(png|jpe?g|gif|webp|avif|svg|ico|mp4|webm|mov|mp3|wav|ogg|m4a|pdf|woff2?|ttf|otf|ttc)$/i;
 const DATA = /\.(csv|tsv|json|txt|md|xlsx|geojson|ndjson)$/i;
 const OFFICE = /\.(docx|xlsx|pptx|zip)$/i;       // with the two above, what a render can be given to keep
 const KEYS = /(^|[^a-z])(credentials?|secrets?|passwords?|passwd|api[-_ ]?keys?|private[-_ ]?keys?|tokens?|id_(rsa|ed25519|ecdsa|dsa))([^a-z]|$)|\.(pem|key|p12|pfx|env|keystore)(\.|$)/i;
 const KINDS = { media: [MEDIA, "a picture, a font, sound, video or a PDF"], data: [DATA, "a CSV, TSV, JSON or text file"], sheet: [/\.(xlsx|csv|tsv|txt)$/i, "an Excel (.xlsx), CSV or TSV file"],
+  file: [new RegExp([MEDIA, DATA, /\.(html?|css|m?js)$/i].map((r) => r.source).join("|"), "i"), "a picture, a font, sound, video, a PDF, or a text file (.html, .css, .js, .md, .txt, .json, .csv)"],
   keep: [new RegExp([MEDIA, DATA, OFFICE].map((r) => r.source).join("|"), "i"), "a picture, a PDF, text, data, an Office file, a .zip, sound or video"] };
-const TEXT = /\.(m?js|cjs|jsx|tsx?|css|html?|json|txt|md|xml|csv)$/i;     // what write_file takes as content instead
 const MAX = 100 << 20;
 // What fits in one call to the hosted site (its server takes 4.5 MB a request, and base64 is a third more).
 export const SENT_HOSTED = 3 << 20;
@@ -27,7 +28,7 @@ export function gaveOut(base64) {
   if (GIVEN.size > 2000) GIVEN.delete(GIVEN.values().next().value);
 }
 
-// kind: "media", "data" for a dataset's file, "keep" for a file a render keeps, or "sheet" for a spreadsheet. arg: what the tool calls the path. -> Buffer
+// kind: "media", "file" for write_file (a page's text too), "data" for a dataset's file, "keep" for a file a render keeps, or "sheet" for a spreadsheet. arg: what the tool calls the path. -> Buffer
 export function localFile(from, { hosted = false, kind = "media", arg = "from", ToolError = Error } = {}) {
   if (hosted) throw new ToolError("a file can't be read from here: send its bytes, or the user adds it on the page");
   if (typeof from !== "string" || !from.trim()) throw new ToolError(`${arg} is the file's path on this computer`);
@@ -37,17 +38,18 @@ export function localFile(from, { hosted = false, kind = "media", arg = "from", 
   const [ok, takes] = KINDS[kind];
   let hidden = null;
   for (const p of [at, real]) {
-    if (!ok.test(p)) throw new ToolError(`${arg} takes ${takes}, not ${path.basename(p)}${kind === "media" && TEXT.test(p) ? `: a text file goes in as its text, in content` : ""}`);
-    if (kind !== "media" && KEYS.test(path.basename(p))) throw new ToolError(`${path.basename(p)} looks like it holds keys or passwords, so ${arg} doesn't read it; the user can add it on the page`);
+    if (!ok.test(p)) throw new ToolError(`${arg} takes ${takes}, not ${path.basename(p)}${kind === "file" ? ": give a text file of another kind as content" : ""}`);
+    if (kind !== "media" && !(kind === "file" && MEDIA.test(p)) && KEYS.test(path.basename(p))) throw new ToolError(`${path.basename(p)} looks like it holds keys or passwords, so ${arg} doesn't read it; the user can add it on the page`);
     hidden ||= p.split(path.sep).find((x) => x.startsWith(".")) || null;
   }
-  const refuse = () => new ToolError(`${arg} doesn't read hidden files or folders (${hidden}): copy the file to a folder that isn't hidden${kind === "media" ? ", or send its bytes as base64" : ""}`);
+  const refuse = () => new ToolError(`${arg} doesn't read hidden files or folders (${hidden}): copy the file to a folder that isn't hidden${kind === "media" ? ", or send its bytes as base64" : kind === "file" ? ", or give its text in content (a picture: its bytes, with encoding: base64)" : ""}`);
   if (hidden && !GIVEN.size) throw refuse();
   const st = fs.statSync(real);
   if (!st.isFile()) throw new ToolError(`${at} is not a file`);
   if (st.size > MAX) throw new ToolError(`${at} is ${Math.round(st.size / (1 << 20))} MB; at most ${MAX >> 20} MB`);
   const buf = fs.readFileSync(real);
   if (hidden && !GIVEN.has(sha(buf))) throw refuse();
+  if (kind === "file" && !MEDIA.test(at) && !isUtf8(buf)) throw new ToolError(`${path.basename(at)} isn't text in UTF-8: save it as UTF-8, or give its text in content`);
   return buf;
 }
 
@@ -72,11 +74,11 @@ export function sentFile({ path: from, name, content, base64 }, { hosted = false
     buf = Buffer.from(content, "utf8");
   } else {
     const t = String(base64).replace(/^data:[^,]*;base64,/, "").replace(/\s+/g, "").replace(/-/g, "+").replace(/_/g, "/").replace(/=+$/, "");
-    if (!t || /[^A-Za-z0-9+/]/.test(t) || t.length % 4 === 1) throw new ToolError("base64 is not base64");
+    if (!t || /[^A-Za-z0-9+/]/.test(t) || t.length % 4 === 1) throw new ToolError(`base64 isn't the file's bytes in base64: ${hosted ? "send a text file as content" : "give path, the file's path on this computer, or content for a text file"}`);
     buf = Buffer.from(t, "base64");
   }
   if (!buf.length) throw new ToolError(`${file} is empty`);
-  if (hosted && buf.length > SENT_HOSTED) throw new ToolError(`${file} is ${(buf.length / (1 << 20)).toFixed(1)} MB; in one call the hosted site takes a file of at most ${SENT_HOSTED >> 20} MB. The user imports a bigger one on the page: New, Import`);
+  if (hosted && buf.length > SENT_HOSTED) throw new ToolError(`${file} is ${(buf.length / (1 << 20)).toFixed(1)} MB; in one call the hosted site takes a file of at most ${SENT_HOSTED >> 20} MB. Call import_file with its name alone for an address to send it to`);
   if (buf.length > MAX) throw new ToolError(`${file} is ${Math.round(buf.length / (1 << 20))} MB; at most ${MAX >> 20} MB`);
   return { buf, file };
 }

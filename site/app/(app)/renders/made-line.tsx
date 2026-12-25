@@ -4,7 +4,7 @@
 // line a job at the bottom of the page, gone 30 s after the job's last new render, or for good with ×. Open puts the
 // job's renders in the tab row of the render pages (viewer/tabs.js reads the same sessionStorage) and goes to the newest;
 // ⌘ or Ctrl opens it in a browser tab of its own. It asks GET /api/made, as the render pages do, so what one said the
-// other doesn't say again.
+// other doesn't say again: once as it opens, and when the list saw that something changed (moves).
 
 import { useEffect, useRef, useState } from "react";
 import { openTogether, type TabRender } from "./tabs-store.mjs";
@@ -13,7 +13,7 @@ type Made = TabRender & { agent?: string; url?: string; createdAt?: string };
 type Job = { key: string; made: Made[]; until: number };
 
 const SINCE = "or-made-since", SAID = "or-made-said", QUIET = "or-made-quiet";
-const LINE_MS = 30000, EVERY = 5000;
+const LINE_MS = 30000;
 const read = <T,>(k: string, d: T): T => { try { return (JSON.parse(sessionStorage.getItem(k) || "null") as T) ?? d; } catch { return d; } };
 const write = (k: string, v: unknown) => { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch {} };
 
@@ -23,19 +23,22 @@ export function lineOf(made: Made[]) {
   return `${who} is making ${title}${made.length > 1 ? ` and ${made.length - 1} more` : ""}`;
 }
 
-export function MadeLine({ onMade }: { onMade?: () => void }) {
+export function MadeLine({ moves = 0, onMade }: { moves?: number; onMade?: () => void }) {
   const [jobs, setJobs] = useState<Job[]>([]);
   const said = useRef<Set<string>>(new Set());
   const since = useRef<string | null>(null);
   const seen = useRef(onMade);
   seen.current = onMade;
+  const ask = useRef<(() => void) | null>(null);
+  useEffect(() => { if (moves) ask.current?.(); }, [moves]);
 
   useEffect(() => {
     since.current = read<string | null>(SINCE, null);
     said.current = new Set(read<string[]>(SAID, []));
-    let stop = false, busy = false;
+    let stop = false, busy = false, more = false;
     const look = async () => {
-      if (stop || busy || document.hidden) return;
+      if (stop || document.hidden) return;
+      if (busy) { more = true; return; }
       busy = true;
       try {
         for (let n = 0; n < 4; n++) {
@@ -64,14 +67,14 @@ export function MadeLine({ onMade }: { onMade?: () => void }) {
           }
           if (!r.more) break;
         }
-      } finally { busy = false; }
+      } finally { busy = false; if (more) { more = false; look(); } }
     };
+    ask.current = look;
     look();
-    const every = setInterval(look, EVERY);
     const tick = setInterval(() => setJobs((list) => (list.some((j) => j.until < Date.now()) ? list.filter((j) => j.until >= Date.now()) : list)), 1000);
     const shown = () => { if (!document.hidden) look(); };
     document.addEventListener("visibilitychange", shown);
-    return () => { stop = true; clearInterval(every); clearInterval(tick); document.removeEventListener("visibilitychange", shown); };
+    return () => { stop = true; clearInterval(tick); document.removeEventListener("visibilitychange", shown); };
   }, []);
 
   if (!jobs.length) return null;

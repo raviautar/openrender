@@ -17,6 +17,9 @@
 import fs, { keepTo, keepAll } from "../../../lib/files.mjs";
 import { openZip } from "../../../lib/zip.mjs";
 import { talkNames } from "../../../lib/talk.mjs";
+import { askPage, hereOf } from "./ask-page.mjs";
+import { openSweep } from "./upload-sweep.mjs";
+import { makeUploadPass, readUploadPass, uploadUntil, UPLOAD_KEEP_MS, UPLOAD_LIVE, UPLOAD_MAX, UPLOAD_MINUTES } from "./upload-pass.mjs";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -24,7 +27,7 @@ import { Readable, Writable } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { TRASH_DAYS } from "../trash-days.mjs";
 import { openDefaults } from "./host-defaults.mjs";
-import { appManifestOf, cantTurnHere, openPageHead } from "./host-page.mjs";
+import { appIconOf, appManifestOf, cantTurnHere, openPageHead } from "./host-page.mjs";
 import { viewerVersion } from "../../../lib/viewer-version.mjs";
 import { madeSince, MADE_MAX } from "../../../lib/made.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -38,7 +41,10 @@ process.env.OPENRENDER_KEPT_MB ??= "5";
 export const BUCKET = "render-assets";
 export const KINDS = ["design", "whiteboard", "doc", "slides", "sheet", "data", "design-system"];
 const TEXT_MAX = 1024 * 1024;          // a file bigger than this, or not UTF-8 text, goes to the bucket
-const RECONNECT_MS = 5000;             // how soon a page asks again for changes made elsewhere
+const TRIES = 7;                        // a save beaten to it by another instance's is made again on the newest row
+// How soon an open page asks again for changes made elsewhere: [nothing changed for this long, so long till the next].
+// An agent's sign, the window's focus and the page shown again ask at once, whatever this says (viewer/ui.js onEvents).
+const RECONNECT_MS = 5000, QUIET = [[15 * 60e3, 30000], [2 * 60e3, 15000]];
 const HASH = /^[0-9a-f-]{16,64}$/i;
 const NAMES_AT_ONCE = 200;             // files looked for in one query
 const RETRY_MS = 10000;                // how soon a file that did not come down is asked for again
@@ -68,8 +74,12 @@ function agentOf(headers = {}) {
 const CARD_V = 4;                     // cards' shape: 2 draws pen strokes, 3 the lines of words on stickies and boxes, 4 what an agent asks him
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const SIGN_STATES = new Set(["reading", "did", "asked", "done"]);
+const HERE_RE = /^\/api\/artifacts\/[A-Za-z0-9_-]{1,64}\/(selected|viewing)(\?|$)/;
 const signSecret = () => process.env.OPENRENDER_TALK_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY;
-const signTopic = (secret, userId, id) => crypto.createHmac("sha256", secret).update(`signs\0${userId}\0${id}`).digest("base64url").slice(0, 32);
+// The name of a render's signs channel: who, which render and which day (UTC), so a name that leaks is good for a day.
+// The channel is public (Supabase Realtime's broadcast without a table), so its name is its only lock.
+const DAY_MS = 86400000;
+const signTopic = (secret, userId, id, t = Date.now()) => crypto.createHmac("sha256", secret).update(`signs\0${userId}\0${id}\0${Math.floor(t / DAY_MS)}`).digest("base64url").slice(0, 32);
 const COLUMNS = "id, kind, title, content, rev, pinned, created_at, updated_at, opened_at";
 // artifact.json fields the row's columns own.
 const META_FROM_ROW = (row) => ({
@@ -131,13 +141,15 @@ export function isText(buf) {
 }
 
 // Old versions, what agents changed and kept files: in the bucket, fetched only for a request that needs them.
-const HISTORY = /(^|\/)\.(versions|([a-z]+-)?history)\/(?!index\.json$)/;
-const ASIDE = /^\.kept\/|(^|\/)\.(versions|([a-z]+-)?history)\/(?!index\.json$)/;
+// Not their lists, nor a sheet's moves.json (lib/sheets.mjs): it counts the sheet's writes, and every read of the sheet says
+// the count. Without it a page was told of write 0, took it for an old answer and asked again, at once and without end.
+const HISTORY = /(^|\/)\.(versions|([a-z]+-)?history)\/(?!(index|moves)\.json$)/;
+const ASIDE = /^\.kept\/|(^|\/)\.(versions|([a-z]+-)?history)\/(?!(index|moves)\.json$)/;
 const SHEET_PULL = /^\/api\/artifacts\/[^/?]+\/sheet\/pull(\?|$)/;
 const READS_ASIDE = /\/(versions|v|history|changes)(\/|$|\?)|[?&](kept|restore|version|from)=/;
 // What a render is made of, big or small: without one of these the app would take it for empty and save that.
 const WRITTEN = /\.(json|md|html|css|js)$/;
-const isLive = (rel) => WRITTEN.test(rel) && (!rel.split("/").some((x) => x.startsWith(".")) || (/\/index\.json$/.test(rel) && !rel.startsWith(".kept/")));
+const isLive = (rel) => WRITTEN.test(rel) && (!rel.split("/").some((x) => x.startsWith(".")) || (/\/(index|moves)\.json$/.test(rel) && !rel.startsWith(".kept/")));
 // Reads that need none of a render's pictures but the one they name: what a design's page asks for as it opens, its
 // boards and their files (storage counts the ones still in the bucket). A big design's pictures (hundreds, 73 MB) came down before its first answer; now each when it is asked for.
 // Pictures of its boards (thumbs without peek), exports and the rest still get them all first.
@@ -575,7 +587,9 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // Just the rev: enough to know this instance's copy is current, without moving the whole content (a big design's
   // row is megabytes) on every request.
   async function fetchHead(supabase, user, id, cols = "id, rev, kind, updated_at") {
-    const { data, error } = await supabase.from("renders").select(cols).eq("id", id).eq("owner_id", user.id).is("deleted_at", null).maybeSingle();
+    const read = (c) => supabase.from("renders").select(c).eq("id", id).eq("owner_id", user.id).is("deleted_at", null).maybeSingle();
+    let { data, error } = await read(cardsOff ? cols.replace(ICON, "") : cols);
+    if (error && cols.includes(ICON) && noCards(error)) { cardsOff = true; ({ data, error } = await read(cols.replace(ICON, ""))); }
     if (error) throw new HostError(502, `could not read the render: ${error.message}`);
     return data;
   }
@@ -636,13 +650,13 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       return head;
     }
     for (let tries = 0; ; tries++) {
-      const t0 = Date.now();
+      const t0 = Date.now(), had = fs.existsSync(dir) ? snapshot(p, id) : new Map();      // (what is here already isn't fetched)
       const row = await fetchRow(supabase, user, id);
       if (!row) { drop(p, id); return null; }
       const t1 = Date.now();
       const missing = await hydrate(supabase, user, p, row, { full, light });
       // Where a render's first load in an instance spends its time (a big design's took 4 s): said in the site's log.
-      const b = Object.entries(row.content?.blobs || {}).filter(([rel]) => full || !(ASIDE.test(rel) || (light && waits(rel)))).map(([, x]) => x);
+      const b = Object.entries(row.content?.blobs || {}).filter(([rel, x]) => (full || !(ASIDE.test(rel) || (light && waits(rel)))) && had.get(rel) !== x?.hash).map(([, x]) => x);
       console.log(`renders: loaded ${id} in ${Date.now() - t0} ms: row ${t1 - t0} ms (${row.content?.files ? Object.keys(row.content.files).length : 0} text files), files ${Date.now() - t1} ms (${b.length} from the bucket, ${Math.round(b.reduce((n, x) => n + (x?.size || 0), 0) / 1e5) / 10} MB)${full ? "" : light ? ", versions and pictures aside" : ", versions aside"}`);
       if (!missing) return row;
       // Perhaps a save elsewhere just took it away: its row names the new one.
@@ -1015,7 +1029,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // server's days are UTC's. The days a render was opened (activity.days) are kept as UTC days, so an open within
   // those hours of midnight may count for the day next to it.
   async function search(supabase, q, { types = null, limit = 50, user = null, offset = null } = {}) {
-    const { wordsOf, dayIn } = await loadSearch();
+    const { wordsOf, dayIn, namedSo } = await loadSearch();
     q = String(q ?? "").slice(0, 200).replace(/\s+/g, " ").trim();
     if (!wordsOf(q).length) return { q, total: 0, results: [] };
     const day = dayIn(q, Date.now(), offset ?? 0);
@@ -1030,24 +1044,28 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (error) ({ data, error } = await touchedRows("id, kind, title, pinned, created_at, updated_at, opened_at"));
     if (error) throw new HostError(502, error.message);
     const on = (t) => { const x = Date.parse(t || ""); return x >= day.from && x < day.to; };
+    const namedFirst = (list) => {
+      const so = list.filter((x) => namedSo(x.title, q));
+      return { ...(so.length ? { named: so.length } : {}), results: [...so.map((x) => ({ ...x, named: true })), ...list.filter((x) => !so.includes(x))].slice(0, Math.max(1, limit)) };
+    };
     const touched = data.filter((r) => on(r.updated_at) || on(r.created_at) || on(r.opened_at) || day.keys.some((k) => r.days?.[k]));
     if (wordsOf(day.rest).length) {
       const within = await searchWords(supabase, day.rest, { types, limit, user, only: new Set(touched.map((r) => r.id)) });
       const anywhere = await searchWords(supabase, q, { types, limit, user });
-      // those words in that day's renders; after them any that has all the words as typed ("Monday delivery plan")
+      // any named so ("Monday delivery plan"), those words in that day's renders, then any other with all the words as typed
       if (within.total) {
         const had = new Set(within.results.map((x) => x.id)), more = anywhere.results.filter((x) => !had.has(x.id));
-        return { ...within, q, day: day.said, total: within.total + more.length, results: [...within.results.map((x) => ({ ...x, then: true })), ...more].slice(0, Math.max(1, limit)) };
+        return { ...within, q, day: day.said, total: within.total + more.length, ...namedFirst([...within.results.map((x) => ({ ...x, then: true })), ...more]) };
       }
       return anywhere.total ? anywhere : { ...within, q, day: day.said };
     }
     const words = await searchWords(supabase, q, { types, limit, user });
-    const had = new Set(touched.map((r) => r.id));
+    const had = new Set(touched.map((r) => r.id)), marks = new Map(words.results.map((x) => [x.id, x]));
     const both = [
-      ...touched.map((r) => ({ id: r.id, type: r.kind, title: r.title || "", updatedAt: r.updated_at, openedAt: r.opened_at ?? null, pinned: !!r.pinned, url: `/a/${encodeURIComponent(r.id)}`, titleMarks: [], hits: [], more: 0, day: day.said, then: true })),
+      ...touched.map((r) => ({ id: r.id, type: r.kind, title: r.title || "", updatedAt: r.updated_at, openedAt: r.opened_at ?? null, pinned: !!r.pinned, url: `/a/${encodeURIComponent(r.id)}`, titleMarks: [], hits: [], more: 0, ...(namedSo(r.title, q) ? marks.get(r.id) : null), day: day.said, then: true })),
       ...words.results.filter((x) => !had.has(x.id)),
     ];
-    return { q, total: touched.length + words.results.filter((x) => !had.has(x.id)).length, ...(words.unread ? { unread: words.unread } : {}), day: day.said, results: both.slice(0, Math.max(1, limit)) };
+    return { q, total: touched.length + words.results.filter((x) => !had.has(x.id)).length, ...(words.unread ? { unread: words.unread } : {}), day: day.said, ...namedFirst(both) };
   }
 
   // only: the ids it may find (a day's renders). near: when nothing has the words as typed, names a slip away
@@ -1063,7 +1081,9 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       const query = supabase.from("renders").select(cols).is("deleted_at", null);
       return types?.length ? query.in("kind", types) : query;
     };
-    const { data: all, error } = await live("id, rev, kind, title, pinned, updated_at, opened_at").order("updated_at", { ascending: false });
+    const heads = (more) => live(`id, rev, kind, title, pinned, updated_at, opened_at${more}`).order("updated_at", { ascending: false });
+    let { data: all, error } = await heads(cardsOff ? "" : ICON);
+    if (error && !cardsOff && noCards(error)) { cardsOff = true; ({ data: all, error } = await heads("")); }
     if (error) throw new HostError(502, error.message);
     const rows = only ? all.filter((r) => only.has(r.id)) : all;
 
@@ -1142,7 +1162,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       q, total: found.length,
       ...(due.length > done ? { unread: due.length - done } : {}),
       results: found.slice(0, Math.max(1, limit)).map(({ r, hit: { rank, ...hit } }) => ({
-        ...as(r), updatedAt: r.updated_at, openedAt: r.opened_at ?? null, pinned: !!r.pinned, url: `/a/${encodeURIComponent(r.id)}`, ...hit,
+        ...as(r), ...(r.icon ? { icon: r.icon } : {}), updatedAt: r.updated_at, openedAt: r.opened_at ?? null, pinned: !!r.pinned, url: `/a/${encodeURIComponent(r.id)}`, ...hit,
       })),
     };
   }
@@ -1165,33 +1185,39 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // session made the same day or so (session: the hosted MCP names one per conversation, x-openrender-made-in). Each look
   // reads artifact.json out of the person's other rows, so it is narrowed by when they were made and kept a minute.
   const relatedKept = new Map();     // "<user>/<render>" -> {at, out}
-  const RELATED_MS = 60000, RELATED_MAX = 30;
+  const RELATED_MS = 60000, RELATED_MAX = 30, USED_MAX = 100;
   async function related(supabase, user, id, fresh = false) {
     const key = `${user.id}/${id}`, kept = relatedKept.get(key);
     if (kept && !fresh && Date.now() - kept.at < RELATED_MS) return kept.out;
-    const { data: me, error } = await supabase.from("renders").select('id, created_at, meta:content->files->>"artifact.json"').eq("id", id).eq("owner_id", user.id).is("deleted_at", null).maybeSingle();
+    const { data: me, error } = await supabase.from("renders").select('id, kind, created_at, meta:content->files->>"artifact.json"').eq("id", id).eq("owner_id", user.id).is("deleted_at", null).maybeSingle();
     if (error) throw new HostError(502, error.message);
     if (!me) throw new HostError(404, `no artifact ${id}`);
     let a = {};
     try { a = JSON.parse(me.meta || "{}") || {}; } catch {}
-    const card = (r) => ({ id: r.id, type: r.kind, title: r.title, url: `/a/${encodeURIComponent(r.id)}` });
+    const more = cardsOff ? "" : ICON, card = (r) => ({ id: r.id, type: r.kind, title: r.title, ...(r.icon ? { icon: r.icon } : {}), url: `/a/${encodeURIComponent(r.id)}` });
     const holding = (k, v) => `%"${k}": "${v.replace(/[\\%_]/g, (c) => "\\" + c)}"%`;
     const rows = (k, v, from, to) => {
-      let q = supabase.from("renders").select("id, kind, title, created_at").eq("owner_id", user.id).is("deleted_at", null).neq("id", id).gte("created_at", from);
+      let q = supabase.from("renders").select(`id, kind, title, created_at${more}`).eq("owner_id", user.id).is("deleted_at", null).neq("id", id).gte("created_at", from);
       if (to) q = q.lte("created_at", to);
       return q.ilike('content->files->>"artifact.json"', holding(k, v)).order("created_at", { ascending: true }).limit(RELATED_MAX);
     };
     const made = Date.parse(me.created_at) || Date.now(), DAY = 86400000, iso = (t) => new Date(t).toISOString();
     const fromId = typeof a.origin?.duplicatedFrom === "string" && ID_RE.test(a.origin.duplicatedFrom) ? a.origin.duplicatedFrom : null;
     const session = typeof a.session === "string" && /^[\w-]{4,64}$/.test(a.session) ? a.session : null;
-    const [src, kids, mates] = await Promise.all([
-      fromId ? supabase.from("renders").select("id, kind, title").eq("id", fromId).is("deleted_at", null).maybeSingle() : { data: null },
+    // on a design system: what uses it (a dashboard names it in its look)
+    const using = (kinds, file) => supabase.from("renders").select(`id, kind, title, created_at${more}`).eq("owner_id", user.id).is("deleted_at", null).in("kind", kinds)
+      .ilike(`content->files->>"${file}"`, `%"designSystem":%"${id.replace(/[\\%_]/g, (c) => "\\" + c)}"%`).order("created_at", { ascending: true }).limit(USED_MAX);
+    const none = { data: [] }, system = me.kind === "design-system";
+    const [src, kids, mates, users, dashes] = await Promise.all([
+      fromId ? supabase.from("renders").select(`id, kind, title${more}`).eq("id", fromId).is("deleted_at", null).maybeSingle() : { data: null },
       rows("duplicatedFrom", id, me.created_at),
-      session ? rows("session", session, iso(made - DAY), iso(made + DAY)) : { data: [] },
+      session ? rows("session", session, iso(made - DAY), iso(made + DAY)) : none,
+      system ? using(["design", "slides", "whiteboard", "doc"], "artifact.json") : none,
+      system ? using(["data"], "project/dash/look.json") : none,
     ]);
-    for (const r of [src, kids, mates]) if (r.error) throw new HostError(502, r.error.message);
+    for (const r of [src, kids, mates, users, dashes]) if (r.error) throw new HostError(502, r.error.message);
     const from = !fromId ? null : src.data ? card(src.data) : a.origin.title ? { id: fromId, title: String(a.origin.title), type: null, url: null } : null;
-    const out = { from, made: kids.data.map(card), together: mates.data.map((r) => ({ ...card(r), createdAt: r.created_at })) };
+    const out = { from, made: kids.data.map(card), together: mates.data.map((r) => ({ ...card(r), createdAt: r.created_at })), ...(system ? { used: [...users.data, ...dashes.data].sort((x, y) => String(x.created_at).localeCompare(String(y.created_at))).map(card) } : {}) };
     if (relatedKept.size > 500) relatedKept.delete(relatedKept.keys().next().value);
     relatedKept.set(key, { at: Date.now(), out });
     return out;
@@ -1385,6 +1411,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   }
 
   let cardsOff = false;
+  const ICON = ", icon:card->icon";      // a render's own icon, from its card (cardOf)
   const noCards = (error) => /card/.test(error.message) && /does not exist|schema cache/.test(error.message);
   const drop = (p, id) => {
     as(p, () => fs.rmSync(path.join(p.dataDir, "artifacts", id), { recursive: true, force: true }));   // trim drops other people's too
@@ -1428,6 +1455,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     try { a = JSON.parse(r.body.toString()).find((x) => x.id === id); } catch {}
     if (!a) return null;
     const card = { v: CARD_V, preview: a.preview ?? null, thumbnail: null };
+    if (a.icon) card.icon = a.icon;      // its own icon, an emoji: Your renders, search and the page's tab read it here
     if (a.thumbnail && typeof a.thumbnail === "object") { const { url, ...t } = a.thumbnail; card.thumbnail = t; }
     // The job it came from (an agent's session), and the agent whose request this save is: Your renders says "Claude"
     // on it, and can pick one job's renders together. Every save writes the card again, so a person's edit after the
@@ -1623,9 +1651,28 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     } catch { return r; }
   }
 
-  // A request about one render: load, answer, save; once more if someone else saved in between.
+  // GET /api/events. No live stream across serverless instances: it says hello and closes, and the page's browser asks
+  // again after `retry`. of: the render the page shows. Then the hello says which revision that is at and which other
+  // renders of the person's changed last, so a page with nothing new to read asks for nothing more (viewer/known.js).
+  // The browser sends the last id back by itself: since when all of it has been the same.
+  async function hello(supabase, user, id, last) {
+    const say = (retry, data = {}, mark = "") => ({ status: 200, headers: { "content-type": "text/event-stream", "cache-control": "no-store" }, body: Buffer.from(`retry: ${retry}\n${mark ? `id: ${mark}\n` : ""}event: hello\ndata: ${JSON.stringify(data)}\n\n`) });
+    if (!id || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) return say(RECONNECT_MS);
+    const mine = (cols) => supabase.from("renders").select(cols).eq("owner_id", user.id).is("deleted_at", null);
+    const [here, there] = await Promise.all([mine("rev").eq("id", id).maybeSingle(), mine("id, updated_at").neq("id", id).order("updated_at", { ascending: false }).limit(5)]);
+    if (here.error || there.error) return say(RECONNECT_MS);      // not told, the page reads everything
+    const data = { rev: here.data?.rev ?? null, others: Object.fromEntries(there.data.map((r) => [r.id, r.updated_at])) };
+    const now = Date.now(), same = sha(JSON.stringify(data)).slice(0, 16), was = /^([0-9a-f]{16})-(\d{1,15})$/.exec(last || "");
+    const since = was && was[1] === same && Number(was[2]) <= now ? Number(was[2]) : now;
+    return say(QUIET.find(([ms]) => now - since >= ms)?.[1] ?? RECONNECT_MS, data, `${same}-${since}`);
+  }
+
+  // A request about one render: load, answer, save; again on the newest row when someone else saved in between, a few
+  // times: an agent sends its writes side by side, and each may reach an instance of its own. The answer says which
+  // revision it was made on and which it left (x-openrender-rev), so a page knows its own saves from others'.
   async function forRender(supabase, user, id, method, url, headers, body) {
     const p = await personOf(user);
+    if (method === "GET" && HERE_RE.test(url)) await hearPage(supabase, user, id, p);
     // What an address or a file says (POST sheet/pull, a page's Refresh or its timer): the address may take its 15 s and
     // nothing is written, so only loading the render takes its turn; the reading runs beside the turns, and the person's
     // edits of the sheet don't wait for the address. (Loaded within TMP_FRESH_MS, it isn't trimmed meanwhile.)
@@ -1648,6 +1695,33 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       if (r) return r;
     }
   }
+  // What he has selected and in view on the render's open page, for an agent (GET selected, viewing): another instance
+  // may have been told, so the page is asked (ask-page.mjs) and its answer told to this one's app as the page would.
+  // One question answers both, for a moment; no page, no Realtime or no answer in time: this instance's own, as before.
+  // Asked only of a render this instance has loaded for its person (the agent read it just before: it is theirs and is
+  // there), and one question at a time a person: a made-up id, or many, opens no socket.
+  const heard = new Map(), asking = new Set();
+  function hearPage(supabase, user, id, person) {
+    const k = `${user.id}/${id}`, had = heard.get(k);
+    if (had && Date.now() - had.at < 1500) return had.p;
+    if (!person?.loaded?.has(id) || asking.has(user.id)) return null;
+    const secret = signSecret(), url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    if (!secret || !url || !key) return null;
+    if (heard.size > 200) heard.clear();
+    asking.add(user.id);
+    const p = (async () => {
+      const answers = await askPage({ url, key, topic: signTopic(secret, user.id, id) }).catch(() => null).finally(() => asking.delete(user.id));
+      if (!answers) return;
+      // (no page open: what one told this instance is over, as its page's pagehide may have told another)
+      const { selected, viewing } = answers.length ? hereOf(answers) : { selected: { items: [] }, viewing: null }, h = { "content-type": "application/json" }, out = (o) => Buffer.from(JSON.stringify(o));
+      try {
+        if (selected) await forRender(supabase, user, id, "PUT", `/api/artifacts/${id}/selected`, h, out(selected));
+        if (viewing) await forRender(supabase, user, id, "POST", `/api/artifacts/${id}/viewing`, h, out(viewing));
+      } catch (e) { if (!(e instanceof HostError)) console.error("renders: what the page has", e.message); }
+    })();
+    heard.set(k, { at: Date.now(), p });
+    return p;
+  }
   // The app's own "the disk is full" or "busy": this instance's disk, not the request's doing.
   function later(r) {
     if (r.status !== 503 && r.status !== 507) return r;
@@ -1669,15 +1743,17 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         if (light && fileOf(url)) await fetchLater(supabase, user, p, id, fileOf(url), early);
         if (light && pictures?.length) await fetchSome(supabase, user, p, id, pictures);
         if (goBack && alsoFor(p, id, url, body).some((x) => !seen.has(x) || (seen.get(x) && !p.loaded.has(x)))) return null;
-        const r = rowTime(later(await runApp(p.app, method, url, headers, body)), method, url, row);
+        const before = p.loaded.get(id)?.rev, r = rowTime(later(await runApp(p.app, method, url, headers, body)), method, url, row);
         let ok;
         // Said to have failed, so it must not be saved after all by a later request: this copy goes, the row is read again.
         try { ok = await flush(supabase, user, p, id); } catch (e) { drop(p, id); throw e; }
         await adoptNew(supabase, user, p, r);
-        if (ok) return r;
+        const after = p.loaded.get(id)?.rev;
+        if (ok) return before && after ? { ...r, headers: { ...r.headers, "x-openrender-rev": `${before}-${after}` } } : r;
         p.loaded.delete(id);   // stale: read the row again
         if (method === "GET" || method === "HEAD") return r;
-        if (attempt >= 1) return jsonOut(409, { error: "This render changed somewhere else meanwhile. Reload to see it.", again: true });
+        if (attempt < TRIES) { await pause(Math.random() * 120 * (attempt + 1)); continue; }
+        return jsonOut(409, { error: "This render changed somewhere else meanwhile. Reload to see it.", again: true });
       }
     });
   }
@@ -1794,21 +1870,54 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       }
       if (!user) return jsonOut(401, { error: "You're signed out. Sign in again to save your changes.", signedOut: true });
       if (p === "/api/events") {
-        // No live stream across serverless instances: say hello and close; the page reads again when it reconnects.
-        return { status: 200, headers: { "content-type": "text/event-stream", "cache-control": "no-store" }, body: Buffer.from(`retry: ${RECONNECT_MS}\nevent: hello\ndata: {}\n\n`) };
+        return await hello(supabase, user, u.searchParams.get("of"), h["last-event-id"]);
       }
-      // A deck's talk channels, for its presenter and the same person's phone (viewer/talk.js): Supabase Realtime's
-      // broadcast, which needs no table, on names only this person's pages can get (lib/talk.mjs talkNames: an HMAC of
-      // who and which deck, with the server's secret): the lobby's a new one each day, each talk's its own, taken for its
-      // ticket for a day at most. Without the secret or the project's address the page offers no remote.
+      // A file an agent is handed, sent with a pass of its own (upload-pass.mjs, app/api/files): given out,
+      // taken by import_file (the bytes, as this person: their own folder), and then left empty, so it is used.
+      if (p === "/api/uploads") {
+        if (method !== "POST") return jsonOut(405, { error: "use POST" });
+        const secret = signSecret();
+        if (!secret) return jsonOut(503, { error: "This site can't take a file sent to it: send it in the call, as content (a text file) or base64, with name; up to 3 MB." });
+        let name = "";
+        try { name = String(JSON.parse(body?.toString() || "{}").name || ""); } catch {}
+        const bucket = ownBucket(supabase, user.id), dir = `${user.id}/.incoming`, t = Date.now();
+        // What waited past its time goes now; and a person has at most UPLOAD_LIVE in their time at once (counted by what
+        // was sent: a pass nothing was sent with leaves nothing).
+        const { data: here } = await bucket.list(dir, { limit: 1000 }).catch(() => ({ data: [] }));
+        const old = (here || []).filter((f) => f.id && uploadUntil(f.name) + UPLOAD_KEEP_MS < t).map((f) => `${dir}/${f.name}`);
+        if (old.length) bucket.remove(old.slice(0, 1000)).catch(() => {});
+        if ((here || []).filter((f) => f.id && uploadUntil(f.name) > t && (f.metadata?.size ?? 1) > 0).length >= UPLOAD_LIVE) return jsonOut(429, { error: `${UPLOAD_LIVE} files sent in the last ${UPLOAD_MINUTES} minutes wait to come in: bring those in with import_file first, or wait a few minutes.` });
+        sweep().soon();      // everybody's, past their time, a few at a time, after this answer's work
+        return jsonOut(200, { ...makeUploadPass(secret, user.id, name), max: UPLOAD_MAX, minutes: UPLOAD_MINUTES });
+      }
+      const upload = /^\/api\/uploads\/([^/]{1,400})$/.exec(p);
+      if (upload) {
+        let u = null;
+        try { u = readUploadPass(signSecret(), decodeURIComponent(upload[1])); } catch {}
+        if (!u || u.userId !== user.id) return jsonOut(404, { error: "That pass isn't one this site gave you: ask import_file for a new one." });
+        if (Date.now() > u.until + UPLOAD_KEEP_MS) return jsonOut(410, { error: "That pass is old: ask import_file for a new one and send the file again." });
+        const bucket = ownBucket(supabase, user.id);
+        if (method === "DELETE") { const { error } = await bucket.upload(u.key, Buffer.alloc(0), { upsert: true, contentType: "application/octet-stream" }); return error ? jsonOut(503, { error: "Try again." }) : jsonOut(200, { ok: true }); }
+        if (method !== "GET") return jsonOut(405, { error: "use GET or DELETE" });
+        const { data, error } = await bucket.download(u.key);
+        if (error || !data) return jsonOut(409, { error: Date.now() > u.until ? "Nothing was sent with that pass in its 10 minutes: ask import_file for a new one." : `Nothing was sent with that pass yet: run the curl command first (the file "${u.name}").` });
+        const buf = Buffer.from(await data.arrayBuffer());
+        if (!buf.length) return jsonOut(409, { error: "That pass was used already: what was sent with it came in then. For another file, ask import_file for a new one." });
+        return { status: 200, headers: { "content-type": "application/octet-stream", "cache-control": "no-store" }, body: buf };
+      }
       // An agent at work on this render, for its open page (viewer/artifact.js listenSigns): where to hear it.
       const signs = /^\/api\/artifacts\/([A-Za-z0-9_-]{1,64})\/signs$/.exec(p);
       if (signs) {
         if (method !== "GET") return jsonOut(405, { error: "use GET" });
         const secret = signSecret(), url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
         if (!secret || !url || !key) return jsonOut(200, { via: "none" });
-        return jsonOut(200, { via: "realtime", url, key, topic: signTopic(secret, user.id, signs[1]) });
+        // ttl: when the page asks again for the next day's name
+        return jsonOut(200, { via: "realtime", url, key, topic: signTopic(secret, user.id, signs[1]), ttl: DAY_MS - (Date.now() % DAY_MS) });
       }
+      // A deck's talk channels, for its presenter and the same person's phone (viewer/talk.js): Supabase Realtime's
+      // broadcast, which needs no table, on names only this person's pages can get (lib/talk.mjs talkNames: an HMAC of
+      // who and which deck, with the server's secret): the lobby's a new one each day, each talk's its own, taken for its
+      // ticket for a day at most. Without the secret or the project's address the page offers no remote.
       const talk = /^\/api\/artifacts\/([A-Za-z0-9_-]{1,64})\/talk$/.exec(p);
       if (talk) {
         if (method !== "GET") return jsonOut(405, { error: "use GET" });
@@ -1897,15 +2006,21 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         }
         // A render as an app of its own (its page names this, lib/page-head.mjs): for its owner only, like the page.
         if (p.startsWith("/a/") && m[2] === "/app.webmanifest" && method === "GET") {
-          const head = await fetchHead(supabase, user, id, "id, kind, title");
+          const head = await fetchHead(supabase, user, id, `id, kind, title${ICON}`);
           if (!head) return jsonOut(404, { error: `no artifact ${id}` });
           const out = Buffer.from(JSON.stringify(await appManifestOf(repoRoot, head)));
           return { status: 200, headers: { "content-type": "application/manifest+json; charset=utf-8", "cache-control": "no-cache", "content-length": out.length }, body: out };
         }
+        if (p.startsWith("/a/") && m[2] === "/app-icon.svg" && method === "GET") {
+          const head = await fetchHead(supabase, user, id, `id, kind${ICON}`), svg = head && await appIconOf(repoRoot, head);
+          if (!svg) return jsonOut(404, { error: head ? "it has its kind's icon" : `no artifact ${id}` });
+          const out = Buffer.from(svg);
+          return { status: 200, headers: { "content-type": "image/svg+xml", "cache-control": "no-cache", "content-length": out.length }, body: out };
+        }
         // The page itself is the same for every render: say it's there and send it, the render loads while its
         // scripts do.
         if (p.startsWith("/a/") && (!m[2] || m[2] === "/") && (method === "GET" || method === "HEAD")) {
-          const head = await fetchHead(supabase, user, id, "id, rev, kind, title");
+          const head = await fetchHead(supabase, user, id, `id, rev, kind, title${ICON}`);
           if (!head) return jsonOut(404, { error: `no artifact ${id}` });
           const r = await titled(await runApp((await personOf(user)).app, method, pathAndQuery, h, body), head, url);
           return method === "GET" && r.status === 200 ? withHeadStart(r, id, head.kind, u.searchParams) : r;
@@ -2039,6 +2154,12 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     for (const key of chains.keys()) if (key.startsWith(`${userId}/`)) chains.delete(key);
     if (p) { await p.app.close?.(); if (p.app.server.listening) p.app.server.close(); fs.rmSync(p.dataDir, { recursive: true, force: true }); }
   }
+
+  // Files sent with a pass and never brought in, of everybody (upload-sweep.mjs): when someone asks for a pass, and a
+  // while after an instance starts.
+  let sweeper = null;
+  const sweep = () => (sweeper ||= openSweep({ url: process.env.NEXT_PUBLIC_SUPABASE_URL, key: process.env.SUPABASE_SERVICE_ROLE_KEY, bucket: BUCKET }));
+  if (process.env.SUPABASE_SERVICE_ROLE_KEY) setTimeout(() => sweep().soon(), 60000).unref?.();
 
   // ---------- an agent at work, on the open page. The app says it to its own pages (an agent read this render, did
   // something: lib/http.mjs readSign, at most once in 4 s an agent session a render); the site has no event stream, so

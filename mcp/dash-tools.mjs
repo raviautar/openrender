@@ -6,7 +6,9 @@ import { makeSeen } from "./seen.mjs";
 import { isStarterPage, replaces } from "../lib/dash-files.mjs";
 import { own } from "../viewer/own.js";
 import { say } from "./say.mjs";
+import { nextStep } from "./next-step.mjs";
 import { localFile } from "./local-file.mjs";
+import { selectedNow } from "./selected.mjs";
 
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
@@ -91,7 +93,7 @@ export function oddNumbers(columns = [], rows = []) {
   return out;
 }
 
-export function makeDashTools({ platform, client, artifactLink, agent, ToolError, seen = makeSeen() }) {
+export function makeDashTools({ when = (t) => t, platform, client, artifactLink, agent, ToolError, seen = makeSeen() }) {
   const as = () => ({ as: "agent", name: agent() || "Agent" });
   const base = (aid) => `/api/artifacts/${enc(aid)}/dash`;
   const pretty = say;
@@ -109,19 +111,19 @@ export function makeDashTools({ platform, client, artifactLink, agent, ToolError
     // a check of the page as it was before the last write says nothing of the page now
     if (c && !r.fresh) {
       const why = r.open ? "the page is open and still working" : r.running ? "OpenRender's own browser is still running it" : "nobody has the page open";
-      return `check: not checked since your last write (${why}). Call get_dashboard with report: true${r.seen ? "" : " again"}.${["passed", "failed"].includes(c.state) ? ` The check before that write${c.at ? `, at ${c.at},` : ""} ${c.state}.` : ""}${c.showing && c.showing !== "published" ? `\nshowing: ${c.showing}` : ""}`;
+      return `check: not checked since your last write (${why}). Call get_dashboard with report: true${r.seen ? "" : " again"}.${["passed", "failed"].includes(c.state) ? ` The check before that write${c.at ? `, at ${when(c.at)},` : ""} ${c.state}.` : ""}${c.showing && c.showing !== "published" ? `\nshowing: ${c.showing}` : ""}`;
     }
     if (!c) out.push(r.open ? "No report yet: the page is open but hasn't finished a check." : "No report: nobody has the page open, and OpenRender has no browser of its own here to run it. Ask the person to open the link, then call get_dashboard_report again.");
     else {
       out.push(`showing: ${c.showing && c.showing !== "published" ? c.showing : "the dashboard itself"}`);
-      out.push(`check${r.draft ? ` of drafts/${r.draft}` : ""}: ${c.state}${c.at ? ` at ${c.at}` : ""}${r.draft && !r.params ? ", run in OpenRender's own browser" : r.params ? `, with ${JSON.stringify(r.params)}, run in OpenRender's own browser` : c.by === "server" ? ", run in OpenRender's own browser (nobody has the page open)" : ""}`);
+      out.push(`check${r.draft ? ` of drafts/${r.draft}` : ""}: ${c.state}${c.at ? ` at ${when(c.at)}` : ""}${r.draft && !r.params ? ", run in OpenRender's own browser" : r.params ? `, with ${JSON.stringify(r.params)}, run in OpenRender's own browser` : c.by === "server" ? ", run in OpenRender's own browser (nobody has the page open)" : ""}`);
       for (const e of c.page || []) out.push(`  - ${e.what}${e.where ? ` (where: ${e.where})` : ""}`);
       if (c.loading?.length) out.push(`  still loading: ${c.loading.join(", ")}`);
       if (c.hints?.length) out.push("hints (the check doesn't fail on these; they are for whoever can't see the page):", ...c.hints.map((h) => `  - ${h.what}${h.where ? ` (where: ${h.where})` : ""}`));
     }
     if (r.runs) {
       out.push("runs:");
-      for (const [k, s] of Object.entries(r.runs.sources || {})) out.push(`  ${k}: ${s.status}${s.rows != null ? `, ${s.rows} rows` : ""}${s.message ? ` (${s.message})` : ""}`);
+      for (const [k, s] of Object.entries(r.runs.sources || {})) out.push(`  ${k}: ${s.status}${s.rows != null ? `, ${s.rows} rows` : ""}${s.message ? ` (${nextStep(s.message)})` : ""}`);
       for (const e of r.runs.errors || []) out.push(`  error: ${e.what}${e.where ? ` (where: ${e.where})` : ""}`);
       for (const m of r.runs.marks || []) out.push(`  mark: ${m.where ? `${m.where}: ` : ""}${m.problem}`);
     }
@@ -158,13 +160,14 @@ export function makeDashTools({ platform, client, artifactLink, agent, ToolError
       // what is shown in full is read: its base is remembered, and listed at the end
       const bases = [];
       const read = (p, text, h = d.bases?.[p]) => { if (h) { seen.note(aid, p, h); bases.push(`${p} ${h}`); } return text; };
-      const out = [`Dashboard “${a.title}” (${aid}) · ${artifactLink(aid)}`, ""];
+      const { selected: picked } = a.readOnly ? {} : await selectedNow(client, aid);
+      const out = [`Dashboard “${a.title}” (${aid}) · ${artifactLink(aid)}`, ...(picked ? [`Selected: ${picked}`] : []), ""];
       if (d.old) out.push(`Its totals may be too high: an older OpenRender made this page from the sheet ${d.old.sheet}${d.old.title ? ` (“${d.old.title}”)` : ""} and could count its total rows twice. ${d.old.gone ? "That sheet is gone." : `Tell the person: the page has “Make the numbers again” for them. Or turn_into ${JSON.stringify({ id: d.old.sheet, to: "dashboard" })} makes a new one beside it.`}`, "");
       const says = (k, text) => out.push(d.broken?.[`dash/${k}`] ? `dash/${k}: (can't be read, see below)` : read(`dash/${k}`, `dash/${k}: ${text}`));
       says("meta", JSON.stringify(d.meta));
       says("params", JSON.stringify(d.params));
-      says("look", `${d.look ? JSON.stringify(d.look) : "(none: the default look)"}`);
-      if (d.look?.system?.designSystem) out.push(`Uses the design system ${d.look.system.name || ""} (${d.look.system.designSystem}): ${artifactLink(d.look.system.designSystem)}. The page takes its colours, fonts and corners, and follows edits to it. Read it with get_design_system ${d.look.system.designSystem}.`);
+      says("look", `${d.look ? JSON.stringify({ ...d.look, names: undefined, classes: undefined }) : "(none: the default look)"}`);
+      if (d.look?.system?.designSystem) out.push(`Uses the design system ${d.look.system.name || ""} (${d.look.system.designSystem}): ${artifactLink(d.look.system.designSystem)}. The page takes its colours, fonts and corners, and follows edits to it. ${Object.keys(d.look.names?.light || {}).length ? `Its own names work in the page: write ${Object.keys(d.look.names.light).filter((k) => !/^(font|space|radius|border|shadow)/.test(k)).slice(0, 3).map((k) => `var(--${k})`).join(", ") || "var(--name)"}, never a value copied from it${d.look.classes ? ", and its type styles and components by their classes" : ""}. ` : ""}Read it with get_design_system ${d.look.system.designSystem}.`);
       if (d.settings) out.push(read("dash/settings", `dash/settings: ${JSON.stringify(d.settings)}`));
       const ds = Object.entries(d.datasets);
       out.push("", ds.length ? `Datasets (${ds.length}):` : "Datasets: none yet");
@@ -222,7 +225,7 @@ export function makeDashTools({ platform, client, artifactLink, agent, ToolError
         else seen.advance(aid, p, r.before?.[p], h);
       }
       const page = writes.some((w) => /^(drafts\/[^/]+\/)?(files|datasets)\//.test(w?.path || ""));
-      return pretty({ written: r.paths, version: r.version, ...(Object.keys(r.bases || {}).length ? { bases: r.bases } : {}), ...(r.over?.length ? { replaced: `${r.over.join(", ")} held a saved row already, maybe the person's; undo_change brings it back` } : {}), url: artifactLink(aid), next: page ? "get_dashboard_report {wait_s: 20} says how the page ran" : "get_dashboard shows the result" });
+      return pretty({ written: r.paths, version: r.version, ...(Object.keys(r.bases || {}).length ? { bases: r.bases } : {}), ...(r.over?.length ? { replaced: `${r.over.join(", ")} held a saved row already, maybe the person's; undo_change brings it back` } : {}), url: artifactLink(aid), next: page ? "get_dashboard with report: true says how the page ran" : "get_dashboard shows the result" });
     },
 
     async upload_dashboard_file({ id: aid, name, text, base64, from }) {
@@ -249,7 +252,7 @@ export function makeDashTools({ platform, client, artifactLink, agent, ToolError
       }
       // Long cells are cut so that many rows fit; asked for one by one they come whole.
       const cut = (v) => (n > 1 && typeof v === "string" && v.length > LONG ? `${v.slice(0, LONG)}… (${v.length} characters; limit 1 shows it whole)` : v);
-      const out = { status: r.status, ...(r.message ? { message: r.message } : {}), columns: r.columns, rows: r.rows.length, truncated: r.truncated };
+      const out = { status: r.status, ...(r.message ? { message: nextStep(r.message) } : {}), columns: r.columns, rows: r.rows.length, truncated: r.truncated };
       if (r.status === "ok") {
         // Rows of the columns' fields, each a list in their order: a row a line, at half the words of its fields named.
         const cols = Array.isArray(r.columns) ? r.columns : [], flat = cols.length > 0 && r.rows.every((x) => x && typeof x === "object" && !Array.isArray(x) && Object.keys(x).every((k) => cols.includes(k)));

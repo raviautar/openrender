@@ -17,7 +17,8 @@ const plain = (message) => String(message || "something went wrong").replace(/^o
 
 // read(file): an artboard's text on the server, null when it isn't there. reload(): the canvas read again. commit(ops,
 // opts): an edit of this page. dropped(meta): its step leaves the undo list. saved(files): the files are there now.
-export function createDesignSave({ S, id, client, toast, read, reload, commit, dropped = () => {}, saved = () => {}, onState = () => {}, queue = {} }) {
+// wrote(boards): the artboards it wrote whole, each {path, was, hash} (the server's answer).
+export function createDesignSave({ S, id, client, toast, read, reload, commit, dropped = () => {}, saved = () => {}, wrote = () => {}, onState = () => {}, queue = {} }) {
   const away = new Set();        // called when the server can't be reached
   const Q = createSaveQueue({
     url: `/api/artifacts/${encodeURIComponent(id)}/canvas/ops`, client, storeKey: `oa-unsaved:${id}`,
@@ -44,6 +45,7 @@ export function createDesignSave({ S, id, client, toast, read, reload, commit, d
       if (j.undo && b.meta.entry && !undoing) b.meta.entry.inverse = j.undo;
       // (Written while the server was away: a frame loaded meanwhile shows the artboard without it.)
       saved(b.meta.file && (b.meta.late || b.meta.recovered) ? [...files, b.meta.file] : files);
+      if (Array.isArray(j.boards)) wrote(j.boards);
       // It went through before, and others may have gone on since; or the server left something as it is that this page
       // took for its own: an agent wrote it a moment before.
       const theirs = undoing && (j.kept || []).some((k) => !kept.includes(k));

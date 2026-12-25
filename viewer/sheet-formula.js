@@ -202,6 +202,8 @@ export function refRange(tok) {
   return { r1: Math.min(a.r, b.r), c1: 0, r2: Math.max(a.r, b.r), c2: MAX_COLS - 1 };
 }
 
+// What a formula has that doesn't belong there, with the way it goes for the two that come up most.
+const odd = (t) => `unexpected ${t.text}${t.text === ";" ? " (arguments go with commas)" : t.text === "[" ? " (Table[Column] isn't read here: give the cells, like B2:B9)" : ""}`;
 export function parse(text) {
   const all = tokenize(text), toks = all.filter((t) => t.type !== "ws");
   const apart = new Set();      // what stands after a space
@@ -275,7 +277,7 @@ export function parse(text) {
       const n = take();
       if (!n) throw new ParseError("missing )");
       if (n.type === "rp") return args;
-      if (n.type !== "comma") throw new ParseError(`unexpected ${n.text}`);
+      if (n.type !== "comma") throw new ParseError(odd(n));
     }
   }
   function primary() {
@@ -322,12 +324,12 @@ export function parse(text) {
       }
       return { t: "arr", rows };
     }
-    throw new ParseError(`unexpected ${t.text}`);
+    throw new ParseError(odd(t));
   }
 
   if (!toks.length) throw new ParseError("the formula is empty");
   const ast = compare();
-  if (p < toks.length) throw new ParseError(`unexpected ${toks[p].text}`);
+  if (p < toks.length) throw new ParseError(odd(toks[p]));
   return ast;
 }
 
@@ -369,6 +371,19 @@ export function moveFormula(text, dr, dc) {
       return q;
     });
     if (bad) return (t.sheet != null ? sheetRef(t.sheet) + "!" : "") + "#REF!";
+    return refTokenText({ ...t, parts });
+  });
+}
+
+// A formula copied from the cell `from` to the cell `to` with its block turned, rows to columns (Paste special, Transposed),
+// as Excel does it: a cell two to the left of the formula is two above it now, A:A is a row, $A$1 stays. A reference
+// fixed one way only ($A1), or a range with one end fixed ($B$2:B5), would read other cells either way it was turned: it
+// goes on reading the ones it read.
+export function turnFormula(text, from, to) {
+  return rewriteRefs(text, (t) => {
+    if (t.parts.some((p) => p.ar || p.ac)) return undefined;
+    const parts = t.parts.map((p) => ({ ac: false, ar: false, r: p.c == null ? null : to.r + p.c - from.c, c: p.r == null ? null : to.c + p.r - from.r }));
+    if (parts.some((p) => (p.r != null && (p.r < 0 || p.r >= MAX_ROWS)) || (p.c != null && (p.c < 0 || p.c >= MAX_COLS)))) return (t.sheet != null ? sheetRef(t.sheet) + "!" : "") + "#REF!";
     return refTokenText({ ...t, parts });
   });
 }

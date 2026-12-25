@@ -1,57 +1,16 @@
 // OpenRender sheets: functions for dates. See sheet-values.js for what a function gets.
 
 import { def, E, isErr, scalar, toArr, toNum, toBool, lift, spread, firstErr, day } from "./sheet-values.js";
-import { fromSerial, toSerial, loc, MAX_SERIAL } from "./sheet-format.js";
+import { fromSerial, toSerial, readDate, MAX_SERIAL } from "./sheet-format.js";
 
 // ---------- dates and times in text
 
-const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-const MONTH = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?";
-const DAY_MONTH = new RegExp(`^(\\d{1,2})[-/ ]?${MONTH}(?:[-/, ]+(\\d{4}|\\d{2}))?$`, "i");
-const MONTH_DAY = new RegExp(`^${MONTH}[- ]?(\\d{1,2})(?:, ?| )(\\d{4})$|^${MONTH}[- ]?(\\d{1,2})$`, "i");
-const MONTH_YEAR = new RegExp(`^${MONTH}[-/, ]+(\\d{4})$`, "i");
-const TIME = /(?:^|T| )(?:(\d{1,4}):(\d{1,2})(?::(\d{1,2})(\.\d+)?)?(?: ?([ap])m?)?|(\d{1,2}) ?([ap])m?)$/i;
-
-const serialOf = (y, m, d) => (y >= 1900 && y <= 9999 && m >= 1 && m <= 12 && d >= 1 && d <= new Date(Date.UTC(y, m, 0)).getUTCDate() ? toSerial(y, m, d) : null);
-const year = (s, X) => (s == null ? fromSerial(X.now()).y : s.length > 2 ? +s : +s + (+s < 50 ? 2000 : 1900));
-const monthOf = (s) => MONTHS.indexOf(s.slice(0, 3).toLowerCase()) + 1;
-function dayIn(s, X) {
-  let m;
-  if ((m = /^(\d{4})([-/.])(\d{1,2})\2(\d{1,2})$/.exec(s))) return serialOf(+m[1], +m[3], +m[4]);
-  if ((m = /^(\d{1,2})([-/.])(\d{1,2})\2(\d{4}|\d{2})$/.exec(s))) {
-    // as the sheet's language reads it; the other way only when that can't be a day (14-3-2025 in English)
-    let [d, mo] = loc(X.locale).dmy ? [+m[1], +m[3]] : [+m[3], +m[1]];
-    if (mo > 12 && d <= 12) [d, mo] = [mo, d];
-    return serialOf(year(m[4], X), mo, d);
-  }
-  if ((m = /^(\d{1,2})[-/](\d{4})$/.exec(s))) return serialOf(+m[2], +m[1], 1);
-  if ((m = /^(\d{1,2})[-/](\d{1,2})$/.exec(s))) return loc(X.locale).dmy ? serialOf(year(null, X), +m[2], +m[1]) : serialOf(year(null, X), +m[1], +m[2]);
-  if ((m = DAY_MONTH.exec(s))) return serialOf(year(m[3], X), monthOf(m[2]), +m[1]);
-  if ((m = MONTH_DAY.exec(s))) return m[1] ? serialOf(+m[3], monthOf(m[1]), +m[2]) : serialOf(year(null, X), monthOf(m[4]), +m[5]);
-  if ((m = MONTH_YEAR.exec(s))) return serialOf(+m[2], monthOf(m[1]), 1);
-  return null;
-}
 // The day and the time a text holds, {day, time}, null for the one it does not name; or null when it is neither.
-function dateText(text, X) {
-  if (text.length > 60 || !/\d/.test(text)) return null;
-  let s = text.trim().replace(/\s+/g, " "), time = null;
-  const m = TIME.exec(s);
-  if (m) {
-    let H = +(m[1] ?? m[6]);
-    const M = +(m[2] || 0), S = +(m[3] || 0) + +(m[4] || 0), half = (m[5] || m[7] || "").toLowerCase();
-    if (M > 59 || S >= 60 || (half && (H < 1 || H > 12))) return null;
-    if (half) H = (H % 12) + (half === "p" ? 12 : 0);
-    time = (H * 3600 + M * 60 + S) / 86400;
-    s = s.slice(0, m.index).trim();
-    if (!s) return { day: null, time };
-  }
-  const d = dayIn(s, X);
-  return d == null ? null : { day: d, time };
-}
+const dateText = (text, X) => readDate(text, X.locale, { loose: true });
 // A date given as a number or as text, with its time; #NUM! outside the calendar. strict: TRUE and FALSE are no dates.
 function when(v, X, strict = false) {
   if (strict && typeof v === "boolean") return E.VALUE;
-  const t = typeof v === "string" ? dateText(v, X) : null, n = t ? (t.day || 0) + (t.time || 0) : toNum(v, X.locale);
+  const n = toNum(v, X.locale);
   return isErr(n) ? n : day(n);
 }
 const dayOf = (v, X, strict) => { const n = when(v, X, strict); return isErr(n) ? n : Math.floor(n); };

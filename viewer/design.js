@@ -126,6 +126,7 @@ export async function startDesign(artifact) {
       reload: async () => { if (S.data) await reloadData(); },
       read: async (file) => (await boardHtmls([file], { there: true }))[file] ?? null,
       saved(files) { keepHistory(); for (const f of files) boardAsSaved(f); if (S.data) scheduleLive(); },
+      wrote: ownBoards,
     });
     Object.defineProperty(S, "pending", { get: () => save.Q.pending, configurable: true });
     Object.assign(api, { writeBoard: save.writeBoard, boardText: save.boardText });
@@ -987,18 +988,33 @@ export async function refreshIfChanged(at) {
   if (j.rev !== S.rev) await refresh();
   // A board's file written (edit_file, write_file, board.html, a reply's change) moves the render's time, not the canvas:
   // the boards whose file is another now are drawn again, each as an event would have it.
-  if (await boardsWritten() !== false) seenAt = at ?? null;
+  // Not read through (a write of this page in between): the next check reads again.
+  if (await boardsWritten()) seenAt = at ?? null;
 }
-// Each artboard's file by a hash of what it holds (files?times=1), as last read: the first read only learns them. False
-// when they couldn't be read. As the design opens (artifact.js) that leaves out what was written since: all are drawn again.
-let boardHashes = null, notRead = false;
+// Each artboard's file by a hash of what it holds (files?times=1), as last read: the first read only learns them.
+// What this page wrote itself is drawn already: a file that holds its own last write is never drawn again.
+// notRead: they couldn't be read as the design opened (artifact.js), so what was written since isn't known: the first
+// read that goes through draws them all again.
+let boardHashes = null, ownSeq = 0, notRead = false;
 export async function boardsWritten() {
   let list = null;
+  const seq = ownSeq;
   try { list = await fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/files?times=1`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)); } catch {}
   if (!Array.isArray(list)) { notRead ||= !boardHashes; return false; }
+  // A write of this page on its way, or answered while this was read: what was read may be from before it. The next check reads again.
+  if (seq !== ownSeq || S.pending.length) return false;
   const was = boardHashes;
   boardHashes = new Map(list.filter((f) => f?.hash).map((f) => [f.path, f.hash]));
   for (const [p, h] of boardHashes) if (was ? was.has(p) && was.get(p) !== h : notRead) boardFileChanged(p);
+  notRead = false;
+  return true;
+}
+
+// This page wrote these artboards whole (the server's answer, {path, was, hash}): each that was what the page knew it to
+// hold is known as what it holds now. One someone else wrote meanwhile isn't, so the next check draws it again with both.
+function ownBoards(list) {
+  ownSeq++;
+  for (const b of list) if (b?.path && b.hash && boardHashes?.get(b.path) === b.was) boardHashes.set(b.path, b.hash);
 }
 
 export async function refresh() {
