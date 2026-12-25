@@ -45,6 +45,8 @@ test("Ask agent by what is picked starts the chat with it, and the agent's read 
     const design = await make({ type: "design", title: "Poster" });
     await J.call(`/api/artifacts/${design}/canvas/ops`, { ops: [{ op: "board.add", file: "Home.dc.html", entry: { x: 0, y: 0, w: 800, h: 500, title: "Home" }, html: html('<h1 style="margin:60px;font-size:80px">Grow food</h1>') }, { op: "note.add", id: "n1", note: { x: 860, y: 40, w: 200, text: "Darker green" } }] });
     await J.open(`/a/${design}`, 1500);
+    await J.clickAt(await inFrame([200, 100, 800]), { count: 2 });         // into the artboard, as everywhere: twice
+    await told(design, /Grow food/, "a double click picks the heading in the artboard");
     await J.clickAt(await inFrame([200, 100, 800]), { button: "right" });
     await J.click(row("Ask agent"), "the element's menu has Ask agent");
     await asked('About Heading "Grow food" in Home: ', "a heading in an artboard");

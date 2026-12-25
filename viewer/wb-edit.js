@@ -13,6 +13,7 @@
 import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle, shownBottom, barLeft, onPanels } from "./ui.js";
 import { randomId, FILLS, INKS, SHAPES, TURNS, ordered, STICKY_SIZE, PAGECARD, pasteOps, pastedWords, TABLE_COL, TABLE_ROW, TABLE_MAX, FIELDS } from "./board-ops.js";
 import { keepAside } from "./design-files.js";
+import { serverInfo } from "./share.js";
 import { distributeMoves } from "./board-edits.js";
 import { nearestSide, sidePoint, sectionAt, union, contains, defaultSize, titleRoom, clearSpot } from "./board-geom.js";
 import { drawItem, shapeIcon, TEXT_SIZES, PEN, SHAPE_LABELS, fillOf, inkOf, svgEl, fitText } from "./wb-draw.js";
@@ -1847,6 +1848,21 @@ export function initBoardEdit(D) {
     toast(`Copied ${clip.items.length} item${clip.items.length === 1 ? "" : "s"}`);
   }
 
+  // What is picked as a picture on the clipboard, or as an SVG's text, for Figma, a slide or a message: the server makes
+  // both (lib/export.mjs), the SVG without a browser.
+  async function copyAs(format) {
+    const ids = [...E.sel];
+    if (!ids.length) { toast("Select what to copy first"); return; }
+    if (format === "png" && !(await serverInfo()).export) { toast("Copy as PNG needs Chrome or Chromium where OpenRender runs", { error: true, ms: 5000 }); return; }
+    if (!navigator.clipboard || !window.isSecureContext) { toast("This address isn't https, so the browser keeps the clipboard shut. Use Export in the ··· menu instead.", { ms: 9000 }); return; }
+    const busy = toast(format === "png" ? "Taking the picture…" : "Copying…", { ms: 60000 }), type = format === "png" ? "image/png" : "text/plain";
+    // (What was just moved is saved first; the clipboard is asked for now, while the click counts.)
+    const made = Promise.resolve(D.settled()).then(() => fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/export`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ format, items: ids }) }))
+      .then(async (res) => { if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || "something went wrong"); const b = await res.blob(); return new Blob([b], { type }); });
+    try { await navigator.clipboard.write([new ClipboardItem({ [type]: made })]); busy.remove(); toast(`Copied as ${format.toUpperCase()}`); }
+    catch { busy.remove(); made.then(() => toast("This browser didn't let it onto the clipboard. Use Export in the ··· menu instead.", { error: true }), (e) => toast(`Couldn't copy it: ${e.message}`, { error: true })); }
+  }
+
   function readClip() {
     let ls = null;
     try { ls = JSON.parse(localStorage.getItem("oa-board-clip") || "null"); } catch {}
@@ -2108,6 +2124,7 @@ export function initBoardEdit(D) {
       ...(D.hooks.comment || D.hooks.ask ? ["-"] : []),
       { label: "Copy link to item", icon: "link", hint: K("⌥⌘L"), disabled: ids.length !== 1, onSelect: () => copyLink(id) },
       { label: "Copy", icon: "copy", hint: K("⌘C"), onSelect: copy },
+      { label: "Copy as", icon: "image", items: [{ label: "PNG", hint: K("⇧⌘C"), onSelect: () => copyAs("png") }, { label: "SVG", onSelect: () => copyAs("svg") }] },
     ];
     if (D.readOnly) return items;
     // (Return goes into a section by keyboard: its title is renamed here.)
@@ -2164,6 +2181,7 @@ export function initBoardEdit(D) {
     }
     if (is.has("copyProps")) { e.preventDefault(); copyLook(); return; }
     if (is.has("pasteProps")) { e.preventDefault(); pasteLook(); return; }
+    if (is.has("copyPng")) { e.preventDefault(); copyAs("png"); return; }
     if (is.has("copy")) { e.preventDefault(); copy(); return; }
     if (is.has("duplicate")) { e.preventDefault(); duplicate(); return; }
     if (is.has("all")) { e.preventDefault(); setSel(D.idsOnPage()); return; }

@@ -29,7 +29,11 @@ const fileName = (res, fallback) => {
   try { return m ? decodeURIComponent(m[1]) : fallback; } catch { return fallback; }
 };
 
-// A file from the server: {board} or {page} as a PNG, {pdf: true} the whole design as a PDF, {boards: [file]} a .zip of PNGs.
+// A whiteboard's page, or the things picked on it, as an .svg: made without a browser on the server.
+const boardSvg = async (ctx, what) => { await ctx.saved?.(); return download(ctx.id, { format: "svg", ...what }, "board.svg", (res) => { if (!tellLeft(res, "What isn't in the file", "Everything else is in the file. These parts are missing or different:")) toast("Exported"); }); };
+
+// A file from the server: {board} or {page} as a PNG, {pdf: true} the whole design as a PDF, {boards: [file]} a .zip of PNGs,
+// {items: [id]} the things picked on a whiteboard.
 export async function exportPng(id, what, fallback = "export.png") {
   const i = await serverInfo();
   if (!i.export) { toast("Export needs Chrome or Chromium where OpenRender runs", { error: true, ms: 5000 }); return; }
@@ -102,7 +106,18 @@ export async function exportItems(ctx) {
       items.push({ label: "Whole design as PDF", icon: "download", desc: "Every page, one PDF page each", onSelect: () => ctx.png({ pdf: true }, "design.pdf") });
     }
     items.push(...designFileItems(ctx, i, download));
-  } else if (i.export) items.push({ label: "This page as PNG", icon: "image", onSelect: () => ctx.png({ page: ctx.page() }, "page.png") });
+  } else {
+    // (An edit just made is saved first, or the file wouldn't have it.)
+    const ids = ctx.picked?.() || [], png = async (what, name) => { await ctx.saved?.(); return ctx.png(what, name); }, svg = "Shapes and words you can change in Figma or a drawing program";
+    if (ids.length) {
+      const it = ids.length === 1 ? "Selected item" : `${ids.length} selected items`;
+      if (i.export) items.push({ label: `${it} as PNG`, icon: "image", onSelect: () => png({ items: ids }, "board.png") });
+      items.push({ label: `${it} as SVG`, icon: "shape", onSelect: () => boardSvg(ctx, { items: ids.join() }) });
+    }
+    if (i.export) items.push({ label: "This page as PNG", icon: "image", onSelect: () => png({ page: ctx.page() }, "page.png") });
+    items.push({ label: "This page as SVG", icon: "shape", desc: svg, onSelect: () => boardSvg(ctx, { page: ctx.page() }) });
+    if (i.export) items.push({ label: "Whole board as PDF", icon: "download", desc: "Every page, one PDF page each", onSelect: () => png({ pdf: true }, "board.pdf") });
+  }
   return items;
 }
 

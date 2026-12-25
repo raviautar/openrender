@@ -57,7 +57,7 @@ const WHITEBOARD = [
   ["Move around", [...AREAS, ["next", "Next object", "⇥"], ["prev", "The one before", "⇧⇥"], ["in", "Go into a group or a section, or edit the words", "↵"],
     ["up", "Up a level", "⇧↵", "Esc"], ["menu", "Menu of what is selected", "⇧F10"]]],
   ["General", [...UNDO, ["copy", "Copy", "⌘C"], ["paste", "Paste", "⌘V"], ["duplicate", "Duplicate", "⌘D"], ["delete", "Delete", "⌫"], ["all", "Select all", "⌘A"],
-    ["copyProps", "Copy the look", "⌥⌘C"], ["pasteProps", "Paste the look", "⌥⌘V"], ...ALWAYS, COMMENT, ["copyLink", "Copy link to item", "⌥⌘L"], HELP_Q]],
+    ["copyProps", "Copy the look", "⌥⌘C"], ["pasteProps", "Paste the look", "⌥⌘V"], ...ALWAYS, COMMENT, ["copyLink", "Copy link to item", "⌥⌘L"], ["copyPng", "Copy as PNG", "⇧⌘C"], HELP_Q]],
   ["Tools", [["select", "Select", "V"], ["hand", "Hand", "H"], ["text", "Text", "T"], ["section", "Section", "F", "#"], ["sticky", "Sticky note", "S"], ["draw", "Draw", "P"],
     ["shape", "Shape", "R"], ["connector", "Connector", "L"]]],
   ["Objects", [["group", "Group", "⌘G"], ["ungroup", "Ungroup", "⇧⌘G"], ["wrap", "Put in a section", "⌥⌘G"], ["lock", "Lock or unlock", "⇧⌘L"], ["nudge", "Move a little", "Arrows"],

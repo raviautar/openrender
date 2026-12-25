@@ -22,7 +22,7 @@ const str = (description) => ({ type: "string", description });
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 
 const FORMATS = {
-  design: ["html", "source", "pptx", "pdf", "png"], slides: ["pdf", "pptx", "png", "zip", "html"], whiteboard: ["png"],
+  design: ["html", "source", "pptx", "pdf", "png"], slides: ["pdf", "pptx", "png", "zip", "html"], whiteboard: ["png", "svg", "pdf"],
   doc: ["docx", "pdf", "html", "md", "txt"], sheet: ["xlsx", "csv", "tsv", "pdf"], "design-system": ["zip", "css"],
   data: ["html", "pdf", "csv"], code: ["file", "svg", "png"],
   motion: ["html", "json", "srt", "vtt", "png"],
@@ -30,7 +30,7 @@ const FORMATS = {
 // Which options a type's export has, and for which formats (null: all). Another one is refused, not dropped.
 const OPTIONS = {
   design: { board: ["html", "pptx", "png", "pdf"], page: ["html", "pptx", "png"], boards: ["png"], fonts: ["pptx"] },
-  slides: { slide: ["png"], fonts: ["pptx"] }, whiteboard: { page: null }, doc: { tab: null }, data: { source: ["csv"] }, sheet: { sheet: ["csv", "tsv", "pdf"], view: ["csv", "tsv", "pdf"] }, motion: { time: ["png"] },
+  slides: { slide: ["png"], fonts: ["pptx"] }, whiteboard: { page: ["png", "svg"] }, doc: { tab: null }, data: { source: ["csv"] }, sheet: { sheet: ["csv", "tsv", "pdf"], view: ["csv", "tsv", "pdf"] }, motion: { time: ["png"] },
 };
 const ASKED = ["board", "boards", "page", "slide", "tab", "fonts", "source", "sheet", "view", "time"];
 // These were always taken, and left aside where they do nothing: that is said with the file, not refused.
@@ -54,7 +54,7 @@ export const FILE_TOOLS = [
   },
   {
     name: "export_artifact",
-    description: "Save as a file, get its path; say what didn't come along. Formats (first: the default): design html|source|pptx|pdf|png, slides pdf|pptx|png|zip|html, whiteboard png, doc docx|pdf|html|md|txt, sheet xlsx|csv|tsv|pdf, design system zip|css, dashboard html|pdf|csv, code file|svg|png, animation html|json|srt|vtt|png.",
+    description: "Save as a file, get its path; say what didn't come along. Formats (first: default): design html|source|pptx|pdf|png, slides pdf|pptx|png|zip|html, whiteboard png|svg|pdf, doc docx|pdf|html|md|txt, sheet xlsx|csv|tsv|pdf, design system zip|css, dashboard html|pdf|csv, code file|svg|png, animation html|json|srt|vtt|png.",
     inputSchema: obj({
       id: { type: "string" },
       format: { type: "string" },
@@ -173,7 +173,7 @@ export function makeFileTools({ client, link, agent, platform, ToolError, sheetM
     const fail = (m) => { throw new ToolError(m); }, at = `/api/artifacts/${enc(a.id)}`, more = [];
     if (a.type === "doc" && opt.tab) opt.tab = pick(opt.tab, (await client.call("GET", `${at}/doc`)).tabs, "tab", fail, (t) => [t.id, t.title]).id;
     if (a.type !== "design" && a.type !== "whiteboard") return more;
-    const picture = a.type === "whiteboard" || String(opt.format).toLowerCase() === "png";
+    const picture = a.type === "whiteboard" ? String(opt.format).toLowerCase() !== "pdf" : String(opt.format).toLowerCase() === "png";
     if (!opt.board && !opt.boards && !opt.page && !picture) return more;
     const c = a.type === "design" ? normalize(JSON.parse((await client.call("GET", `${at}/files/${(a.index || "project/canvas.json").split("/").map(enc).join("/")}`, null, { raw: true })).toString("utf8"))) : (await client.call("GET", `${at}/board`)).board;
     if (a.type === "design" && opt.board) opt.board = boardIn(c, opt.board, fail);
