@@ -618,8 +618,8 @@ export function parseInput(text, locale = reading) {
   const L = loc(locale);
   let n = parseNumber(t, locale);
   if (n != null) {
-    // typed with thousands separators: it keeps them
-    const grouped = L.dec === "," ? new RegExp(`\\d\\${L.group === " " ? "s" : L.group}\\d{3}`).test(t) : /\d,\d{3}/.test(t);
+    // typed with thousands separators: it keeps them (1.0845 has none: a rate, with the point as its decimal mark)
+    const grouped = L.dec === "," ? new RegExp(`\\d\\${L.group === " " ? "s" : L.group}\\d{3}(?!\\d)`).test(t) : /\d,\d{3}(?!\d)/.test(t);
     if (!grouped) return { v: n };
     const decs = (t.split(L.dec)[1] || "").replace(/\D/g, "").length;
     return { v: n, fmt: decs ? "#,##0." + "0".repeat(Math.min(decs, 10)) : "#,##0" };
@@ -632,7 +632,7 @@ export function parseInput(text, locale = reading) {
     return { v: (m[1] === "-" ? -n : n) / 100, fmt: decs ? "0." + "0".repeat(decs) + "%" : "0%" };
   }
   // € 12,50 keeps its space: the way it was written is how it shows
-  if ((m = /^(-?)\s*([$€£¥])(\s*)(-?[\d.,\s]+)$/.exec(t)) && (n = parseNumber(m[4], locale)) != null) {
+  if ((m = /^(-?)\s*([$€£¥])(\s*)([-\u2212]?[\d.,\s]+)$/.exec(t)) && (n = parseNumber(m[4], locale)) != null) {
     const neg = m[1] === "-" || n < 0;
     return { v: neg ? -Math.abs(n) : n, fmt: `${m[2]}${m[3] ? " " : ""}#,##0${cents(m[4])}` };
   }
