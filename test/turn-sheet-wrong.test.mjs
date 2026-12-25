@@ -312,6 +312,8 @@ test("hours kept as times are a number of hours, and the page says so; times of 
   assert.ok(p.notes.includes("“Hours” is counted in hours: 7:30 in the sheet is 7.5 here."), p.notes.join());
   assert.equal(p.rows[0], "Ann|7.50 / Bo|8.25 / Cy|31.75");
   assert.equal(p.counted, "3 rows counted; left out as total: “Total”.");
+  // a sum put under the list with no word beside it
+  assert.equal((await turned([["Plant", "Bed", "Price"], ["Beans", "North", 2.4], ["Peas", "North", 2.1], ["Carrots", "South", 1.8], [null, null, "=SUM(C2:C4)"]])).counted, "3 rows counted; left out as total: a row without a name.");
   const q = await turned([["Start", "End", "Who", "Break"], [9 / 24, 17 / 24, "Ann", 0.5 / 24], [8 / 24, 17.5 / 24, "Bo", 1 / 24]], { f: { "A2:B3": "h:mm", "D2:D3": "h:mm" } });
   assert.equal(q.lede, "Break comes to 1.5 in all. The highest is Bo, with 1.");
   assert.equal(q.rows[0], "9:00|17:00|Ann|0.5 / 8:00|17:30|Bo|1");
