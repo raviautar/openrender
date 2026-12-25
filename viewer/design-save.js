@@ -19,9 +19,9 @@ const plain = (message) => String(message || "something went wrong").replace(/^o
 
 // read(file, ms): an artboard's text on the server, null when it isn't there; throws when nothing comes for ms.
 // reload(): the canvas read again. commit(ops, opts): an edit of this page. dropped(meta): its step leaves the undo
-// list. saved(files): the files are there now. wrote(boards): the artboards it wrote whole, each {path, was, hash} (the
-// server's answer).
-export function createDesignSave({ S, id, client, toast, read, reload, commit, dropped = () => {}, saved = () => {}, wrote = () => {}, onState = () => {}, queue = {} }) {
+// list. saved(files): the files are there now, to be drawn from there. asks(file): how often its frame was asked to load,
+// NaN while it isn't in. wrote(boards): the artboards it wrote whole, each {path, was, hash} (the server's answer).
+export function createDesignSave({ S, id, client, toast, read, reload, commit, dropped = () => {}, saved = () => {}, asks = () => 0, wrote = () => {}, onState = () => {}, queue = {} }) {
   const away = new Set();        // called when the server can't be reached
   const Q = createSaveQueue({
     url: `/api/artifacts/${encodeURIComponent(id)}/canvas/ops`, client, storeKey: `oa-unsaved:${id}`,
@@ -47,7 +47,8 @@ export function createDesignSave({ S, id, client, toast, read, reload, commit, d
       // Things went that this page hadn't seen yet: its Undo brings back those, not what it knew of them.
       if (j.undo && b.meta.entry && !undoing) b.meta.entry.inverse = j.undo;
       // (Written while the server was away: a frame loaded meanwhile shows the artboard without it.)
-      saved(b.meta.file && (b.meta.late || b.meta.recovered) ? [...files, b.meta.file] : files);
+      const { file, late, recovered, drawn } = b.meta;
+      saved(file && (recovered || (late && asks(file) !== drawn)) ? [...files, file] : files);
       if (Array.isArray(j.boards)) wrote(j.boards);
       // It went through before, and others may have gone on since; or the server left something as it is that this page
       // took for its own: an agent wrote it a moment before.
@@ -134,7 +135,7 @@ export function createDesignSave({ S, id, client, toast, read, reload, commit, d
       const both = typed && w.meta.base === base ? typedOnTop(typed, w.meta.html, html) : from != null ? bothChanges(from, w.meta.html, html) : null;
       if (both) { html = both; from = w.meta.html; base = textHash(from); }
     } else if (keepalive && w?.meta.html === html) return ok({});
-    const b = Q.add([{ op: "board.html", file, html, base }], { file, html, base, from });
+    const b = Q.add([{ op: "board.html", file, html, base }], { file, html, base, from, drawn: asks(file) });
     onTheWay.set(file, b);
     b.done.then((j) => { if (onTheWay.get(file) === b) onTheWay.delete(file); if (j) known.set(file, html); });
     const late = keepalive || await slow(b);

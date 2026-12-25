@@ -1955,7 +1955,8 @@ export async function startSheet(A, ctx) {
   sc.addEventListener("pointerleave", (e) => { if (e.pointerType !== "touch") { errTip(null); X.notes.leave(); } });
   // A finger has no hover: a tap on the cell (it has lifted by now) shows its note, its link and what its error means,
   // until the next tap, a scroll or typing.
-  function tapTip(h, e) { errTip(null); errTip(h, e); X.notes.tap(h); }
+  // (wherever that tap is: on a button above the grid it stayed, over the list of versions too)
+  function tapTip(h, e) { errTip(null); errTip(h, e); X.notes.tap(h); if (errTipEl) addEventListener("pointerdown", () => errTip(null), { once: true, capture: true }); }
   function dragTo(x, y) {
     const h = grid.hit(x, y);
     if (!drag) return;

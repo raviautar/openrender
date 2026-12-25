@@ -1163,6 +1163,8 @@ function moveCells(S, sid, axis, index, formula, keep, R) {
 // of three cells or more next to each other (widenPlus counts a line put in there), or any when what goes is empty (an
 // Undo of lines put in, by somebody whose page may not know that they were counted). was: its text, now: that shifted.
 const PLUS_SUM = /^=\s*[a-z]+\d+(\s*\+\s*[a-z]+\d+)+\s*$/i, plusCells = (f) => f.slice(1).toUpperCase().split("+").map((x) => parseAddr(x.trim()));
+// Whether a formula at p is such a total of cells in its own column ("c") or row ("r").
+const plusLine = (f, p) => { const l = PLUS_SUM.test(f) ? plusCells(f) : [null]; return ["c", "r"].find((o) => l.every((q) => q?.[o] === p[o])); };
 function plusWithout(was, now, empty, R) {
   if (R.plain || now === was || !now.includes("#REF!") || !PLUS_SUM.test(was)) return now;
   const l = plusCells(was), run = (k, o) => l.length > 2 && l.every((q) => q && l[0] && q[o] === l[0][o]) && l.map((q) => q[k]).sort((a, b) => a - b).every((x, i, all) => x === all[0] + i), stay = now.slice(1).split("+").filter((x) => x.trim() !== "#REF!");
@@ -2208,12 +2210,16 @@ const OPS = {
       return refTokenText({ ...t, sheet: s.name.toLowerCase() === String(where).toLowerCase() ? null : s.name, parts });
     });
     if (op.cut) {
+      // (a total with plus signs lets go of a cell that is put where such a total counts already, as a SUM does)
+      const taken = new Set(), inCut = (q) => q.r >= f.r1 && q.r <= f.r2 && q.c >= f.c1 && q.c <= f.c2;
+      if (!R.plain) for (const a of knownOf(model.sheets[s.id].cells).formulas) { const x = model.sheets[s.id].cells[a].f, o = plusLine(x, parseAddr(a)); if (o) for (const q of plusCells(x)) if (from.id !== s.id || !inCut(q)) taken.add(o + addr(q.r, q.c)); }
+      const kept = (x, a) => { const o = taken.size && plusLine(x, parseAddr(a)), l = o ? plusCells(x) : [], stay = l.filter((q) => !inCut(q) || !taken.has(o + addr(q.r + tg.r1 - f.r1, q.c + tg.c1 - f.c1))); return stay.length && stay.length < l.length ? `=${stay.map((q) => addr(q.r, q.c)).join("+")}` : x; };
       for (const bs of model.book.sheets) {
         const S2 = model.sheets[bs.id];
         if (!S2) continue;
         for (const [a, cell] of Object.entries(S2.cells)) {
           if (!cell?.f) continue;
-          const nf = follow(cell.f, bs.name, bs.name);
+          const nf = follow(bs.id === from.id ? kept(cell.f, a) : cell.f, bs.name, bs.name);
           if (nf !== cell.f) setCell(model, bs.id, a, { ...cell, f: nf }, R);
         }
       }
@@ -3417,18 +3423,25 @@ export function lastDataRow(sheet, g, r1 = g.r1) {
 // before it are added in their place. -> the ones they were put in right before.
 function widenPlus(model, s, at, count, k, R) {
   if (R.plain) return [];
-  const S = model.sheets[s.id], o = k === "r" ? "c" : "r", next = at + count, place = (p, i) => addr(k === "r" ? i : p.r, k === "r" ? p.c : i), ends = [];
-  for (const a of [...knownOf(S.cells).formulas]) {
+  const S = model.sheets[s.id], o = k === "r" ? "c" : "r", next = at + count, place = (p, i) => addr(k === "r" ? i : p.r, k === "r" ? p.c : i), ends = [], taken = new Set(), all = [...knownOf(S.cells).formulas], into = (q) => q?.[k] >= at && q[k] < next;
+  // (lines dragged here that are all another formula beside them adds up or reads stay its own: none counts them)
+  if (all.some((a) => plusCells(S.cells[a].f).every((q) => q?.[o] === parseAddr(a)[o] && into(q)))) return [];
+  for (const a of all) {
     const cell = S.cells[a], p = parseAddr(a);
     if (!PLUS_SUM.test(cell.f)) continue;
     const was = plusCells(cell.f).map((q) => (q?.[o] === p[o] ? q[k] - (q[k] < at ? 0 : count) : NaN)), end = was.at(-1) === at - 1;
     // (a row dragged is in it already where it was one of these)
-    if (plusCells(cell.f).some((q) => q?.[k] >= at && q[k] < next) || !was.every((v, i) => v === was[0] + i) || was[0] >= at || was.at(-1) < at - 1) continue;
-    // (not a line that adds these up itself, or reads this sum: a total, dragged up among its own rows)
-    const own = (f) => refsIn(f).some(({ sheet, range: g }) => sheet == null && g && g[`${o}1`] <= p[o] && g[`${o}2`] >= p[o] && ((g[`${k}2`] >= was[0] && g[`${k}1`] <= was.at(-1) + count) || (g[`${k}1`] <= p[k] && g[`${k}2`] >= p[k])));
+    if (plusCells(cell.f).some(into) || !was.every((v, i) => v === was[0] + i) || was[0] >= at || was.at(-1) < at - 1) continue;
+    // (not a line that reads others of this column: a total, dragged in among the rows, is none of them)
+    const own = (f) => refsIn(f).some(({ sheet, range: g }) => sheet == null && g && g[`${o}1`] <= p[o] && g[`${o}2`] >= p[o]);
     if (Array.from({ length: count }, (_, i) => S.cells[place(p, at + i)]?.f).some((f) => f && own(f))) continue;
     if (end) { let i = next; while (i < p[k] && !hasContent(S.cells[place(p, i)])) i++; if (i !== p[k]) continue; ends.push(a); }
-    setCell(model, s.id, a, { ...cell, f: `=${Array.from({ length: was.length + count }, (_, i) => place(p, was[0] + i)).join("+")}` }, R);
+    setCell(model, s.id, a, { ...cell, f: `=${Array.from({ length: was.length + count }, (_, i) => place(p, was[0] + i)).join("+")}` }, R); taken.add(p[o]).add(a);
+  }
+  // a line dragged from another total's rows leaves that one, as it leaves a SUM: counted by both it was twice in what adds them up
+  if (taken.size) for (const a of all) {
+    const cell = S.cells[a], p = parseAddr(a), l = plusCells(cell.f), stay = l.filter((q) => !into(q));
+    if (taken.has(p[o]) && !taken.has(a) && plusLine(cell.f, p) === o && stay.length < l.length) setCell(model, s.id, a, { ...cell, f: `=${stay.map((q) => addr(q.r, q.c)).join("+")}` }, R);
   }
   return ends;
 }

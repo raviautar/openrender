@@ -845,7 +845,7 @@ export async function startDoc(A, ctx) {
   function offerTabBack(g, said) {
     tabBack = { ...g, mark: E.lastStep };
     const mine = tabBack;
-    toast(said, { ms: 10000, action: { label: "Undo", onClick: () => bringTabBack(mine) } });
+    mine.line = toast(said, { ms: 10000, action: { label: "Undo", onClick: () => bringTabBack(mine) } });
   }
   function tabBackNow() {
     if (!tabBack || E.readOnly || D.version || E.lastStep !== tabBack.mark) return false;
@@ -854,6 +854,7 @@ export async function startDoc(A, ctx) {
   }
   async function bringTabBack(g) {
     if (tabBack === g) tabBack = null;
+    g.line.remove();
     if (D.info.tabs.some((t) => t.id === g.tid)) return;
     try {
       const r = await req("POST", `${base}/tabs?restore=${enc(g.tid)}`, {});

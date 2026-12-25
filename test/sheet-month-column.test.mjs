@@ -288,3 +288,20 @@ test("a row put in under the names and typed by a page open since before today: 
     applySheetOps(m, plain ? [{ op: "cells.clear", range: "A2" }] : b.undo, { plain }); applySheetOps(m, a.undo, { plain }); assert.deepEqual(m, was);
   }
 });
+
+test("two blocks with plus totals: a line dragged or cut from one to the other is counted once, there; a whole block, or its total, moved: as it was", () => {
+  const make = () => { const m = { book: emptyBook(), sheets: { s1: emptySheet() } }; applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["Item", "Cost"], ["Rent", 10], ["Food", 20], ["Fun", 40], ["Home", "=B2+B3+B4"], ["Train", 100], ["Hotel", 200], ["Trip", "=B6+B7"], ["All", "=B5+B8"]] }]); return m; };
+  const run = (ops, plain = false) => { const m = make(), was = structuredClone(m), at = {}, { undo } = applySheetOps(m, ops, { plain }); for (let r = 1; r < 11; r++) { const w = m.sheets.s1.cells[`A${r + 1}`]?.v; if (w) at[w] = val(m, "s1", r, 1); } applySheetOps(m, undo, { plain }); assert.deepEqual(m, was); return [at.Home, at.Trip, at.All]; };
+  const move = (at, count, to) => ({ op: "rows.move", at, count, to, widen: true });
+  assert.deepEqual(run([move(3, 1, 7)]), [50, 320, 370]);        // Food goes on the trip
+  assert.deepEqual(run([move(6, 1, 3)]), [170, 200, 370]);       // the train comes home
+  assert.deepEqual(run([move(3, 2, 7)]), [10, 360, 370]);
+  assert.deepEqual(run([move(4, 2, 7)]), [70, 300, 370]);        // Fun and the total of its block, among the others
+  assert.deepEqual(run([move(5, 1, 7)]), [70, 300, 370]);
+  assert.deepEqual(run([move(2, 3, 7)]), [70, 300, 370]);        // all of a block: its total goes on standing for it
+  const cut = (at, from) => [{ op: "rows.insert", at, count: 1, widen: true }, { op: "cells.copy", from: `A${from}:B${from}`, to: `A${at}`, cut: true }];
+  assert.deepEqual(run(cut(3, 5)), [70, 300, 370]);              // Fun, cut and put a line up
+  assert.deepEqual(run(cut(7, 3)), [50, 320, 370]);              // Food, cut and put among the trip's
+  assert.deepEqual(run(cut(3, 7)), [170, 200, 370]);
+  for (const ops of [cut(3, 5), cut(7, 3), [move(3, 1, 7)], [move(5, 1, 7)]]) assert.equal(run(ops, true)[2], 370);   // and by a page open since before today
+});

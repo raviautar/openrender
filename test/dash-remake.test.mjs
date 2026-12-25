@@ -180,6 +180,10 @@ test("the next month's column says that the page hasn't it yet; Make it again pu
     bar().querySelector(".dx-again").click();
     await until(() => bar().hidden, "the line goes");
     const now = await get(); assert.ok(Object.values(now.datasets).some((x) => x.source?.columns?.includes(shown))); assert.deepEqual(now.look, was.look, "its look stays");
+    // Undo: the page as it was made, and nobody is told of changes nobody made; then made again once more
+    p.all(".toast").find((t) => /Numbers made again/.test(t.textContent)).querySelector("button").click(); await until(async () => (await get()).old, "offered again");
+    assert.deepEqual((await get()).old, was.old); assert.deepEqual((await get()).files, was.files); await until(() => bar().hidden === false, "the line is back"); assert.doesNotMatch(bar().textContent, /go too/);
+    bar().querySelector(".dx-again").click(); await until(async () => !(await get()).old, "made again");
     p.close();
     // May after it is offered too, as a page nobody changed; one somebody changed says what goes
     if (next !== "Apr" || total) continue;
