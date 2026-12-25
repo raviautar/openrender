@@ -1157,10 +1157,20 @@ function moveCells(S, sid, axis, index, formula, keep, R) {
   KNOWN.set(cells, known);
 }
 
+// A total written with plus signs loses the lines taken out, as a SUM does, where =B2+B3+B4 would read =B2+#REF!+B3: one
+// of three cells or more next to each other (widenPlus counts a line put in there), or any when what goes is empty (an
+// Undo of lines put in, by somebody whose page may not know that they were counted). was: its text, now: that shifted.
+const PLUS_SUM = /^=\s*[a-z]+\d+(\s*\+\s*[a-z]+\d+)+\s*$/i, plusCells = (f) => f.slice(1).toUpperCase().split("+").map((x) => parseAddr(x.trim()));
+function plusWithout(was, now, empty) {
+  if (now === was || !now.includes("#REF!") || !PLUS_SUM.test(was)) return now;
+  const l = plusCells(was), run = (k, o) => l.length > 2 && l.every((q, i) => q && l[0] && q[o] === l[0][o] && q[k] === l[0][k] + i), stay = now.slice(1).split("+").filter((x) => x.trim() !== "#REF!");
+  return stay.length && (empty || run("r", "c") || run("c", "r")) ? `=${stay.join("+")}` : now;
+}
+
 // Rows or columns put in, taken out or (to) moved, and all that names them.
 // id: a shift that takes lines out has one, which its undo has too: what was on those lines elsewhere (a comment) finds
 // its way back by it.
-function shiftSheet(model, sid, axis, at, count, R, { to = null, back = false, id = null } = {}) {
+function shiftSheet(model, sid, axis, at, count, R, { to = null, back = false, id = null, empty = false } = {}) {
   const S = model.sheets[sid];
   if (to != null) canMove(S, axis, at, count, to, back);
   R.slides(sid);
@@ -1169,7 +1179,7 @@ function shiftSheet(model, sid, axis, at, count, R, { to = null, back = false, i
   R.shifted({ sheet: sid, axis, at, count, ...(to != null ? { to } : {}), ...mine });
   const name = model.book.sheets.find((s) => s.id === sid).name;
   const held = count < 0 ? rangeTexts(model, sid, axis, at, at - count) : [];
-  moveCells(S, sid, axis, (i) => shiftIndex(i, at, count, to), (f) => shiftFormula(f, { sheet: name, axis, at, count, to, here: name }), count > 0 && to == null, R);
+  moveCells(S, sid, axis, (i) => shiftIndex(i, at, count, to), (f) => plusWithout(f, shiftFormula(f, { sheet: name, axis, at, count, to, here: name }), empty), count > 0 && to == null, R);
   // sizes and hidden rows or columns
   const key = axis === "rows" ? "rows" : "cols";
   const sizes = {};
@@ -1281,9 +1291,9 @@ function runAt(model, ops, i, n, R) {
     const out = new Set(steps.flatMap((st) => Array.from({ length: -st.count }, (_, x) => st.at + x)));
     for (const [a, cell] of Object.entries(model.sheets[sid].cells)) if (holds(cell) && out.has(parseAddr(a).r)) fail("there is something in the added rows now");
   }
-  shiftRun(model, sid, "rows", steps, R);
+  shiftRun(model, sid, "rows", steps, R, shift);
 }
-function shiftRun(model, sid, axis, steps, R) {
+function shiftRun(model, sid, axis, steps, R, empty = false) {
   const S = model.sheets[sid], name = model.book.sheets.find((s) => s.id === sid).name;
   const put = steps[0].count > 0, marks = [];
   for (const st of steps) for (let x = 0; x < Math.abs(st.count); x++) marks.push(st.at + x);
@@ -1291,7 +1301,7 @@ function shiftRun(model, sid, axis, steps, R) {
   const index = runIndex(marks, put);
   R.slides(sid);
   for (const st of steps) { if (!put && typeof st.id !== "string") st.id = rid("d"); R.shifted({ sheet: sid, axis, at: st.at, count: st.count, ...(typeof st.id === "string" ? { id: st.id.slice(0, 40) } : {}) }); }
-  moveCells(S, sid, axis, index, (f) => shiftFormulaRun(f, { sheet: name, axis, here: name, marks, put, index }), put, R);
+  moveCells(S, sid, axis, index, (f) => plusWithout(f, shiftFormulaRun(f, { sheet: name, axis, here: name, marks, put, index }), empty), put, R);
   const key = axis === "rows" ? "rows" : "cols", sizes = {};
   for (const [x, v] of Object.entries(S[key] || {})) { const i = index(axis === "rows" ? Number(x) - 1 : colIndex(x)); if (i != null && i >= 0) sizes[axis === "rows" ? String(i + 1) : colName(i)] = v; }
   S[key] = sizes;
@@ -2886,7 +2896,7 @@ const OPS = {
     }
     if (op.held) checkHeld(op.held);
     const held = count > 0 ? stillHeld(model, op.held) : [];
-    shiftSheet(model, s.id, axis, at, count, R, { id: op.id });
+    shiftSheet(model, s.id, axis, at, count, R, { id: op.id, empty: count < 0 });
     giveBack(model, held, { sheet: s.id, axis, at, count }, R);
   },
   "undo.sort"(model, op, R) {
@@ -3407,8 +3417,8 @@ function widenPlus(model, s, at, count, k, R) {
   const S = model.sheets[s.id], o = k === "r" ? "c" : "r", next = at + count, place = (p, i) => addr(k === "r" ? i : p.r, k === "r" ? p.c : i), ends = [];
   for (const a of [...knownOf(S.cells).formulas]) {
     const cell = S.cells[a], p = parseAddr(a);
-    if (!/^=\s*[a-z]+\d+(\s*\+\s*[a-z]+\d+)+\s*$/i.test(cell.f)) continue;
-    const was = cell.f.slice(1).toUpperCase().split("+").map((x) => { const q = parseAddr(x.trim()); return q?.[o] === p[o] ? q[k] - (q[k] < at ? 0 : count) : NaN; }), end = was.at(-1) === at - 1;
+    if (!PLUS_SUM.test(cell.f)) continue;
+    const was = plusCells(cell.f).map((q) => (q?.[o] === p[o] ? q[k] - (q[k] < at ? 0 : count) : NaN)), end = was.at(-1) === at - 1;
     if (!was.every((v, i) => v === was[0] + i) || was[0] >= at || was.at(-1) < at - 1) continue;
     if (end) { let i = next; while (i < p[k] && !hasContent(S.cells[place(p, i)])) i++; if (i !== p[k]) continue; ends.push(a); }
     setCell(model, s.id, a, { ...cell, f: `=${Array.from({ length: was.length + count }, (_, i) => place(p, was[0] + i)).join("+")}` }, R);
