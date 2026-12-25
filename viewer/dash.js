@@ -415,6 +415,7 @@ export async function startDash(A, ctx = {}) {
     // somebody in the old page is at the same place in the new one
     const inIt = !!old && document.activeElement === old.el;
     dropFrame(old);
+    f.y = old?.y;   // it goes to where the old one was: that is no reading down (aside)
     if (inIt) intoFrame({ at: old.at, y: old.y, swap: true }, f); else if (old?.y) post(f, { t: "scroll", y: old.y });
     refreshPanel("data");
   }
