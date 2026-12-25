@@ -215,7 +215,7 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       if (system != null && (await client.call("GET", `/api/artifacts/${enc(system)}`)).type !== "design-system") throw new ToolError(`${system} is not a design system: list_artifacts {type: "design-system"} lists them`);
       const now = await client.call("GET", `/api/artifacts/${enc(aid)}`), was = now.designSystem ?? now.uses?.id ?? null;
       const a = await client.call("PATCH", `/api/artifacts/${enc(aid)}`, { designSystem: system ?? null, ...as() });
-      const back = was === (system ?? null) ? "" : ` It had ${was ? `${was} before` : "none before"}; undo_change doesn't take this back, use_design_system with system: ${was ? `"${was}"` : "null"} does.`;
+      const back = was === (system ?? null) ? "" : ` It had ${was ? `${was} before` : "none before"}; ${a.type === "data" ? `undo_change takes this back${was ? "" : ", with the look it had"}.` : `undo_change doesn't take this back, use_design_system with system: ${was ? `"${was}"` : "null"} does.`}`;
       if (system && a.type === "doc") return `${a.title} uses the design system ${system} now: its headings and words are in the system's fonts and its links in its accent, and a change to the system reaches the open doc. Its Markdown stays as it is.${back}`;
       if (system && a.type === "data") return `${a.title} uses the design system ${system} now: ${DASH_ON}${back}`;
       if (system && a.type === "sheet") return `${a.title}: ${await sheetSystemLine(client, aid)}${back}`;

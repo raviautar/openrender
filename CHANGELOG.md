@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Dashboards: an agent that puts one with colours of its own on a design system is told the right way back, Undo of its change, which brings those colours back. It was told to take the system off, which left the dashboard with neither.
 - On the site, a doc sent out as Word many times stays as quick to save as before. A copy of each file sent is kept, to compare with when it comes back; they piled up without end and came down again for every save. Now the last eight are kept, they are fetched only when a Word file comes back, and sending the same doc again saves nothing.
 - Slides: an agent that gives a deck's theme a dark or a print version (in an @media) no longer turns the whole deck black: that part counts in the dark or in print only. A picture's address with a semicolon in the theme stays whole; cut there, it broke the styles after it.
 - Docs: an agent's change to a table loses nothing on its way in. A row and a column added in one go left out the figure where the two meet, a renamed row got its new figure empty, and a row replaced by another could only be taken half (an old figure under the new name). Changes that only make sense together are one card again, and so is a change of more than 30 cells; the others stay a card each. The same for a table that comes back in a Word file, where the card names everyone who changed it.
