@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Hosted: a render's page shows its title at once, and with it a doc's first lines, a sheet's first rows (on a phone) or a deck's cover, where the page itself then has them. On a slow phone that is after 0.7 s, every kind; it was a white page for four to five. How soon it can be worked in has not changed.
 - Markdown files: words you pick in code on the page (a block, or a word in backticks) are found in the file, also with brackets or tags in them, such as list[0](x) or <b>. The comment, and what an agent gets, named the block's first line instead.
 - Design systems: Undo no longer stops at a value that is only written in another order. A colour you added, whose light value you cleared and brought back, stayed there at the next Undo as if somebody else had changed it.
 - Docs: a Word file you bring in a second time no longer offers what you accepted or rejected the first time. A word they had added, accepted twice, stood in the doc twice. It says how many of its changes were decided before, and offers only what is new in it.
