@@ -50,7 +50,7 @@ test("the icon box can't be loaded: a line says to reload, nothing else changes"
     await sheet(J);
     await J.b.send("Network.enable", {}, J.S); await J.b.send("Network.setBlockedURLs", { urls: ["*icon-pick.js*"] }, J.S);
     await J.click(`document.querySelector("#type-mark")`, "the mark beside the title");
-    await J.toast(/couldn't be loaded\. Reload the page/, "a line says so");
+    await J.toast(/couldn't be loaded\. Try again in a moment/, "a line says so");
     await go(J, "B2");
     await J.type("7"); await J.key("Enter");
     await J.until(`document.querySelector(".sx-name").value === "B3"`, "the sheet goes on");

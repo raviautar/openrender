@@ -35,14 +35,13 @@ import { createGroups } from "./sheet-groups.js";
 import { orderOf, shiftSegments, keepSegments } from "./sheet-order.js";
 import { createSaveQueue, bindSaveQueue, saveNotice } from "./save-queue.js";
 import { shown } from "./threads.js";
-import { askName, nameButton, verLabel as called } from "./version-name.js";
 
 // Two versions compared, and an Excel file that came back taken in: read when one is looked at.
 let compareBooks, compareValues, tabChanged, marksFor, cellText, takeOps, writtenIn, apartLine, comparing = null;
-let compareSelect, startWith, changesButton, setChanges, wireChanges, legend;
-const loadCompare = () => (comparing ||= whenUsed(Promise.all([import("./sheet-compare.js"), import("./sheet-back.js"), import("./versions.js")])).then(([c, b, v]) => {
+let compareSelect, startWith, changesButton, setChanges, wireChanges, legend, askName, nameButton, called;
+const loadCompare = () => (comparing ||= whenUsed(Promise.all([import("./sheet-compare.js"), import("./sheet-back.js"), import("./versions.js"), import("./version-name.js")])).then(([c, b, v, n]) => {
   ({ compareBooks, compareValues, tabChanged, marksFor, cellText } = c); ({ takeOps, writtenIn, apartLine } = b);
-  ({ compareSelect, startWith, changesButton, setChanges, wireChanges, legend } = v);
+  ({ compareSelect, startWith, changesButton, setChanges, wireChanges, legend } = v); ({ askName, nameButton, verLabel: called } = n);
 }, (e) => { comparing = null; throw e; }));
 
 const enc = encodeURIComponent;

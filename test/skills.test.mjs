@@ -187,3 +187,10 @@ test("the general guide: the heading is the answer and the chart shows its numbe
   assert.match(guide, /a pale grey, grey-green or grey-blue ground .* One colour on it is full and bright/);
   assert.match(guide, /not again after every change, unless they ask/);
 });
+
+// Forms made for a pen had boxes to tick of 3 mm and rows to sign in of one line; on slides the words that explain the picture were 32 to 44 of 1,080.
+test("a form for a pen has room for a hand, and the words that explain a slide's picture are read from the last row", () => {
+  const read = (n) => fs.readFileSync(path.join(ROOT, `skills/${n}/SKILL.md`), "utf8");
+  assert.match(read("docs"), /by pen has room for a hand.*signs or describes something gets a `<br>`.*A box to tick is `\[☐\]\{size=18\}`/);
+  assert.match(read("slides"), /read from the last row: the words that explain its picture .* `t-h2` at least/);
+});
