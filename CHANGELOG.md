@@ -27,6 +27,7 @@
 
 ### The hosted site
 
+- An empty Your renders lets you choose a file. It only said to drop one, which a phone can't.
 - A dashboard you only open stays where it is in Your renders, with its date and the agent's name. It said it was edited just now and went to the top, each time.
 - Connect your agent says when your agent has come in, with something to ask it first right there, and what to do when a line doesn't work; Cursor is named, and where each agent keeps its file. An empty Your renders starts with connecting your agent, and takes a file you drop on it.
 - A chat on a render says when no agent is connected to your account yet, with the way to connect one. It said it was waiting for one.
@@ -53,6 +54,8 @@
 
 ### Designs
 
+- On a phone or a tablet, an artboard's own buttons (···, open full window) can be pressed again. The artboard's name lay over them.
+- An artboard's background is in its properties (··· > Size and background…), and Text size has − and + beside the sizes. With the text or a drawing tool in hand, no bar lies over the place you press.
 - On an artboard that still shows its picture, the first double-click on its words opens them for typing, as on any other.
 - An agent can name an artboard as you would a screen ("Wrong code"): the name stays its title, and links to it work. A space in a name refused every screen sent with it.
 
@@ -92,6 +95,7 @@
 
 ### Dashboards
 
+- A new dashboard starts from a file or a sheet without an agent: choose one and the page is there, with its totals and charts; a file becomes a sheet, and the page follows it. It said "No data yet", also after a file was added.
 - A dashboard made from a sheet in one currency: when rows in another one turn up later, each has a total of its own and the charts stay in the first, instead of adding them up.
 - A dashboard made from a list of members leaves out who has left, when a column says so (Left, Status, Active), and says how many, with a click to count them too.
 - Press a number on a dashboard and it names the cells it comes from: which rows of which sheet, with “Show in the sheet”. It works on a page an agent wrote too; a number that isn’t tied to any data says so.

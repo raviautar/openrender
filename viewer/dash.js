@@ -1524,7 +1524,8 @@ export async function startDash(A, ctx = {}) {
       } catch (e) { toast(`Couldn't add “${f.name}”: ${e.message}`, { ms: 5000 }); }
     }
     if (!added.length) return;
-    toast(added.length > 1 ? "Files added. Ask your agent to draw them on the page." : "File added. Ask your agent to draw it on the page.", { ms: 5000 });
+    if (canStart()) toast(added.length > 1 ? "Files added. Nothing is drawn from them yet." : "File added. Nothing is drawn from it yet.", { ms: 12000, action: { label: added.length > 1 ? "Draw the last one" : "Draw it", onClick: async () => { closePanel(); (await starter()).added(added.at(-1)); } } });
+    else toast(added.length > 1 ? "Files added. Ask your agent to draw them on the page." : "File added. Ask your agent to draw it on the page.", { ms: 5000 });
     renderSub();
     if (S.docs.datasets?.[added.at(-1)]) openSources({ view: added.at(-1) });
     else refreshPanel("docs");
@@ -1547,6 +1548,7 @@ export async function startDash(A, ctx = {}) {
   }
   async function dropped(files, here = true) {
     if (!files.length || document.querySelector("dialog[open]")) return;
+    if (here && files.length === 1 && /\.xlsx$/i.test(files[0].name) && canStart()) return (await starter()).file(files[0]);
     const isData = (f) => /\.(csv|tsv|json|txt)$/i.test(f.name), data = here && !A.readOnly && !S.embed && !bare ? files.filter(isData) : [];
     if (data.length) addFiles(data);
     for (const f of files) if (!data.includes(f)) await keepAside(f);
@@ -2018,6 +2020,7 @@ export async function startDash(A, ctx = {}) {
   oldBar.hidden = true;
   stage.append(oldBar);
   function showOld() {
+    showStart();
     const old = S.docs.old;
     const on = !!old && !bare && !S.embed && !S.oldLater && !S.versionFrame && !S.draft;
     const key = on ? JSON.stringify(old) : "";
@@ -2035,6 +2038,17 @@ export async function startDash(A, ctx = {}) {
       + `<button type="button" class="btn dx-later">Not now</button>${can ? `<button type="button" class="btn primary dx-again">${old.recount ? "Count again" : "Make the numbers again"}</button>` : ""}`;
     oldBar.querySelector(".dx-later").addEventListener("click", () => { S.oldLater = true; showOld(); });
     oldBar.querySelector(".dx-again")?.addEventListener("click", (e) => { e.currentTarget.disabled = true; remake().finally(() => { const b = oldBar.querySelector(".dx-again"); if (b) b.disabled = false; }); });
+  }
+  // ---------- nothing drawn yet: it says how a dashboard starts from a file or a sheet (dash-start.js)
+  const START = later("./dash-start.js", { rare: true });
+  const blank = () => { const f = S.docs.files || {}; return Object.keys(f).join() === "index.html" && /<p id="lede" data-dash-hint>/.test(String(f["index.html"]?.text ?? f["index.html"])); };
+  let startOf = null;
+  const starter = () => (startOf ||= START().then((m) => { const x = m.dashStart({ id: A.id, now: () => S.docs, post: postDash, catchUp }); stage.append(x.el); return x; }, (e) => { startOf = null; throw e; }));
+  const canStart = () => blank() && !A.readOnly && !bare && !S.embed && !S.versionFrame && !S.draft && !Object.keys(S.docs.params || {}).length;
+  async function showStart() {
+    if (!startOf && !canStart()) return;
+    const x = await starter().catch(() => null);
+    if (x && !(x.el.hidden = !canStart())) x.show();
   }
   async function remake() {
     const from = S.docs.old?.title;
@@ -2385,7 +2399,7 @@ export async function startDash(A, ctx = {}) {
   return {
     onChange, onOther, refresh, refreshIfChanged, onVersions: () => loadHistory(),
     // Its page is still the one a new dashboard starts with (lib/dash-files.mjs starterPage).
-    blank: () => /<p id="lede" data-dash-hint>/.test(String(S.docs.files?.["index.html"]?.text ?? S.docs.files?.["index.html"] ?? "")),
+    blank,
     history: { get canUndo() { return S.undo.length > 0; }, get canRedo() { return S.redo?.length > 0; }, undo: undoPencil, redo: redoPencil },
     closePanels() { closePanel(); },
     renamed: () => {},
