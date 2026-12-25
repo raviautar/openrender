@@ -139,7 +139,7 @@ export async function startDesign(artifact, { hosted = false } = {}) {
       wrote: ownBoards,
     });
     Object.defineProperty(S, "pending", { get: () => save.Q.pending, configurable: true });
-    Object.assign(api, { writeBoard: save.writeBoard, boardText: save.boardText });
+    Object.assign(api, { writeBoard: save.writeBoard, boardText: save.boardText, keepWords: save.keepWords });
     back = await save.start();
     where = tellWhere({ id: S.a.id, now: () => (S.pageId ? { page: S.pageId, ...boardsInView(S.boardsOnPage.filter(Boolean).map((it) => ({ file: it.file, x: it.b.x, y: it.b.y, w: it.b.w, h: it.b.h })), { z: S.z, tx: S.tx, ty: S.ty, w: stage.clientWidth, h: stage.clientHeight }) } : null) });
   }

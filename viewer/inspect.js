@@ -15,7 +15,7 @@ import { icon, esc, toast, placeUnder, barLeft, barRoom, onPanels } from "./ui.j
 import * as B from "./board-source.js";
 import { htmlHref } from "./links.js";
 import { touchKeyboard } from "./pinch.js";
-import { later } from "./later.js";
+import { later, whenIn } from "./later.js";
 import * as E from "./board-edits.js";
 import { initInspectMore } from "./inspect-more.js";
 import { answerFrom, textFrom, isLater, keepTrying } from "./save-wait.js";
@@ -32,6 +32,7 @@ const TEXT_ROLES = new Set(["Heading", "Text", "Link", "Button"]);
 const pathKey = (p) => (p ? p.join(".") : "");
 
 const FRAMES = later("./frame-in.js", { first: true, plain: true });
+const BOTH = later("./words-both.js", { plain: true });
 export function initInspect(D, { readOnly = false } = {}) {
   const overlay = document.querySelector("#overlay");
   const marks = document.createElement("div");
@@ -919,7 +920,7 @@ export function initInspect(D, { readOnly = false } = {}) {
             edits: list, checked: out.checked, select: Array.isArray(built) || !built.edits ? undefined : built.select, paths: out.paths,
           };
         } catch (err) {
-          if (!at.why) toast(`Not saved: ${err.message}`, { error: true });      // an undo says it its own way
+          if (!at.why && !err.quiet) toast(`Not saved: ${err.message}`, { error: true });      // an undo says it its own way
           return null;
         }
         if (e.next === text) return { before: e.before, same: true, edits: e.edits, checked: e.checked, select: e.select, paths: e.paths, text };
@@ -1144,10 +1145,11 @@ export function initInspect(D, { readOnly = false } = {}) {
       if (node && node.src && !node.made) {
         node.words = String(m.text).slice(0, 48);
         // The words it had when typing began: the file changed meanwhile (an agent) and another element now sits
-        // at that path, it is refused rather than written into that one.
-        let was = null;
+        // at that path, it is refused rather than written into that one. These words changed meanwhile: words-both.js.
+        const from = mdl.text, flat = (t) => t?.replace(/\s+/g, " ").trim();
+        let was = null, both = false;
         try { if (mdl.text) was = { text: B.inverseChange(mdl.text, { path: node.src, tag: node.tag, text: "" }).text }; } catch {}
-        const res = await write(file, (text) => {
+        let res = await write(file, (text) => {
           let path = node.src, tag = node.tag;
           if (was) {
             let now = null;
@@ -1155,18 +1157,19 @@ export function initInspect(D, { readOnly = false } = {}) {
             // Moved, or made another kind of element (an agent turned the button into a link): found by its words.
             if (now !== was.text) {
               const p = B.findByWords(text, tag, was.text) || B.findByWords(text, null, was.text);
-              if (p) { path = p; tag = B.nodeAt(B.parse(text), p)?.tag || tag; }
+              if (p) { path = p; tag = B.nodeAt(B.parse(text), p)?.tag || tag; } else if (flat(now) !== flat(was.text)) { both = true; throw Object.assign(new B.ChangeError(""), { quiet: true }); }
             }
           }
           // Words with marks (an <em> in a heading): its words and marks as typed (dc-shim.js inlineHtml).
           if (typeof m.html === "string") return [{ path, tag, html: m.html }];
           return [{ path, tag, text: m.text, ...(was ? { was } : {}) }];
         });
+        if (both) res = await (await whenIn(BOTH)).settle({ from, path: node.src, tag: node.tag, was: was.text, text: String(m.text), html: m.html }, (build) => write(file, build), (html, was) => D.keepWords(file, html, was));
         if (res && !res.same) record(file, res.before, res.checked, "Edit text");
         if (res) renamed(file, [m.path]);
         if (draft?.file === file && pathKey(draft.path) === pathKey(m.path)) draft = null;
         if (unwritten.get(at) === mine) unwritten.delete(at);
-        if (!res) D.reloadFrame(file);
+        if (!res || both) D.reloadFrame(file);
       } else { unwritten.delete(at); D.reloadFrame(file); }
     }
     if (I.active && I.file === file) {

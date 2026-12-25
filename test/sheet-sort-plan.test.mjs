@@ -3,7 +3,8 @@
 // totals and charts count the same rows after, and one undo puts it all back. Made-up sheets.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applySheetOps, emptyBook, emptySheet, sortPlan, regionAround } from "../viewer/sheet-ops.js";
+import { applySheetOps, emptyBook, emptySheet, regionAround } from "../viewer/sheet-ops.js";
+import { sortPlan } from "./sort-plan.mjs";
 import { fillCrosses } from "../viewer/sheet-lines.js";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { rangeText } from "../viewer/sheet-formula.js";

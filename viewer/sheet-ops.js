@@ -125,7 +125,6 @@ import { fitColumns, quietTable } from "./sheet-fit.js";
 import { rangesWithout, shownCells, headed, emptyBox } from "./sheet-op-parts.js";
 import { hexOf } from "./sheet-ink.js";
 import { totalRow } from "./sheet-totals.js";
-import { linesOf } from "./sheet-lines.js";
 import { readPivot, pivotFormula, PIVOT_VALUE_KINDS, PIVOT_GROUPS } from "./sheet-pivot.js";
 import { diffSheet, diffBook, undoSheet, undoBook, sheetSum } from "./sheet-undo.js";
 import { own } from "./own.js";
@@ -795,7 +794,7 @@ function columnFormula(S, c, r1, r2, lo, hi, plain) {
   if (plain) {
     const next = (k) => k < lo || k > hi || !hasContent(S.cells[addr(k, c)]) || moveFormula(S.cells[addr(k, c)].f || "", r1 - k, 0) === best.f;
     // (right under the names: as the two rows below have it)
-    const up = S.cells[addr(r1 - 1, c)], top = typeof up?.v === "string" && !up.f && [1, 2].every((i) => S.cells[addr(r2 + i, c)]?.f && next(r2 + i));
+    const up = S.cells[addr(r1 - 1, c)], top = nameAt(S, r1 - 1, c) && [1, 2].every((i) => S.cells[addr(r2 + i, c)]?.f && next(r2 + i));
     if (r1 - 1 < lo || !(top || (up?.f && next(r1 - 1))) || !next(r2 + 1)) return null;
   }
   return best;
@@ -834,6 +833,12 @@ function fillRows(model, sid, rows, c1, c2, lo, hi, plain, R) {
 function rowsBefore(S, rows) {
   const out = new Map(rows.map((r) => [r, new Set()]));
   return out.size ? filledIn(S, out) : out;
+}
+// The cell over a range is a name of its column, not one more figure: a word, a day or month (as a formula too, =EDATE(B1,1)),
+// a year, or one of a run of numbers (day 1, 2, 3).
+function nameAt(S, r, c) {
+  const x = S.cells[addr(r, c)], v = x?.v;
+  return (typeof v === "string" && !x.f) || (hasContent(x) && isDateFormat(x.fmt)) || (Number.isInteger(v) && ((v >= 1900 && v <= 2100) || [c - 1, c + 1].some((k) => Math.abs(S.cells[addr(r, k)]?.v - v) === 1)));
 }
 // Column b + 1 has nothing in it yet and row k's total after it counts it (a month put in, still empty): one block.
 const overGap = (S, k, b) => refsIn(S.cells[addr(k, b + 2)]?.f || "").some(({ sheet, range: g }) => sheet == null && g?.r1 === k && g.r2 === k && g.c1 <= b && g.c2 > b);
@@ -924,6 +929,8 @@ function growUnder(model, sid, rows, R, written = new Set(), reach = null, bare 
   for (const [r, before] of [...rows].sort((a, b) => a[0] - b[0])) {
     const had = grew.length;
     const top = (lo, c1, c2) => lo === 0 || !cols(c1, c2).some((c) => has(lo - 1, c));
+    // from the top of its block, or under its names: one line, or two when the lower one isn't words (weeks over days)
+    const begins = (g) => { const t = (k) => top(k, g.c1, g.c2), word = (k) => typeof S.cells[addr(k, g.c1)]?.v === "string"; return t(g.r1) || (nameAt(S, g.r1 - 1, g.c1) && (t(g.r1 - 1) || (!word(g.r1 - 1) && !word(g.r1 - 2) && t(g.r1 - 2)))); };
     // the columns of the block a range is in: the run of filled cells on its last row around it
     const run = (g) => { const at = Math.min(g.r2, r - 1); let a = g.c1, b = g.c2; while (a > 0 && has(at, a - 1)) a--; while (b < g.c2 + 200 && (has(at, b + 1) || overGap(S, at, b))) b++; return [a, b]; };
     // the rows written under it with it, down to a row of totals (a file filled again: all it filled)
@@ -933,7 +940,7 @@ function growUnder(model, sid, rows, R, written = new Set(), reach = null, bare 
     const grows = (g) => {
       if (!g || g.r1 >= g.r2 || g.c2 - g.c1 >= 200 || !(g.r2 === r - 1 || (reach != null && g.r2 >= r - 1 && g.r2 < reach))) return false;
       const [a, b] = run(g);
-      if (bare) return g.r2 === r - 1 && (top(g.r1, g.c1, g.c2) || (top(g.r1 - 1, g.c1, g.c2) && typeof S.cells[addr(g.r1 - 1, g.c1)]?.v === "string"));
+      if (bare) return g.r2 === r - 1 && begins(g);
       // in a block with columns of numbers the row counts once one of them has something and, when the block has a
       // column of names or dates, that has something too: a name typed first waits for its number, a number typed alone
       // for its name or date (a hand-typed total under the data is no row), and a names row of a block under it shows
@@ -942,7 +949,7 @@ function growUnder(model, sid, rows, R, written = new Set(), reach = null, bare 
       const whole = (is) => (nums.length ? nums.some(is) && (!names.length || names.some(is)) : cols(a, b).some(is));
       // (not again after: when what it had before was a row already; a date typed first under formulas wasn't one yet)
       return whole((c) => has(r, c)) && !(whole((c) => !!before?.has(c)) && dataRow(r, a, b, before)) && !summary(r, a, b) && dataRow(r, a, b)
-        && (top(g.r1, g.c1, g.c2) || (top(g.r1 - 1, g.c1, g.c2) && typeof S.cells[addr(g.r1 - 1, g.c1)]?.v === "string"));
+        && begins(g);
     };
     const to = (g) => endOf(...run(g));
     // the new rows take the formula of each column: of the table they come in, or of the block above when it runs
@@ -3425,7 +3432,7 @@ function widenTotals(model, s, at, count, R) {
       const q = span(t, s.name), above = S.cells[addr(at - 1, p.c)];
       if (!q || Math.min(q.lo.c, q.hi.c) > p.c || Math.max(q.lo.c, q.hi.c) < p.c) return;
       if (q.hi.r === at - 1) { for (let r = next; r < p.r; r++) if (hasContent(S.cells[addr(r, p.c)])) return; from = q.lo.r; }
-      else if (q.lo.r === next && at > 0 && typeof above?.v !== "number" && above?.f == null) tops.add(q.hi.r);
+      else if (q.lo.r === next && at > 0 && ((typeof above?.v !== "number" && above?.f == null) || nameAt(S, at - 1, p.c))) tops.add(q.hi.r);
     });
     if (from == null) continue;
     counts.push(a);
@@ -3573,13 +3580,6 @@ function kindOf(S, like, r, c) {
   if (!like?.type || like.f) return null;
   if (like.type === "dropdown" && (S.cf || []).some((f) => { const g = f.rule?.kind === "list" && parseRange(f.range); return g && inRange(g, r, c); })) return null;
   return { type: like.type, ...(like.options ? { options: like.options } : {}), ...(like.type === "checkbox" ? { v: false } : {}) };
-}
-
-// How to sort the rows of g without moving what isn't data: the runs of data rows that sortLines finds (sheet-lines.js).
-//   -> {head: the names row or null, runs: [[r1, r2], ...], ask?: the row that may or may not name the columns}
-export function sortPlan(sheet, g, value, names) {
-  const { head, runs, ask } = linesOf(sheet, g, value, names);
-  return { head, runs, ...(ask != null ? { ask } : {}) };
 }
 
 // The block of data around a cell: grown while a row or column next to it holds something.

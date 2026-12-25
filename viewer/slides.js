@@ -169,12 +169,20 @@ export async function startSlides(A, { readOnly = !!A.readOnly, renamed = null }
     for (const o of htmlOps(ops)) { refs.add(refOf(o)); lost.set(refOf(o), { html: o.html, from: lost.get(refOf(o))?.from ?? from }); }
     for (const ref of refs) if (!Q.pending.some((b) => htmlOps(b.ops).some((o) => refOf(o) === ref))) rescue(ref);
   }
+  // Words typed on a slide that somebody else changed in the same place (words-both.js). html: the slide with them, made
+  // from from, as it was shown.
+  function keepWords(file, html, from) {
+    lost.set(file, { html, from: lost.get(file)?.from ?? from });
+    Promise.allSettled(Q.pending.filter((b) => b.meta.file === file).map((b) => b.done)).then(() => { if (lost.has(file)) rescue(file); });
+  }
+  const after = new Map();         // slide file or id -> {id, html: the slide after it with his words}
   async function rescue(ref, tries = 0) {
     const { html, from } = lost.get(ref);
     lost.delete(ref);
-    let say = null, need = true;
+    let say = null, need = true, own = null;
     const j = await run(async () => {
-      const s = slides()[indexOf(ref)];
+      // (he typed on in what is on the slide after it by now: these go there too)
+      const mine = after.get(ref), s = slides()[mine && mine.html === from && indexOf(mine.id) >= 0 ? indexOf(mine.id) : indexOf(ref)];
       // Gone, also when this page hasn't heard of it yet.
       const now = s ? await textOf(s.file, { fresh: true, there: true }).catch((e) => { if (e.status === 404) return null; throw e; }) : null;
       if (now == null) { say = "The slide you wrote on was deleted meanwhile. Your words are on a new slide."; return [{ op: "slide.add", html }]; }
@@ -184,8 +192,10 @@ export async function startSlides(A, { readOnly = !!A.readOnly, renamed = null }
       const both = from != null && tries < 3 ? B.bothChanges(from, now, html) : null;
       if (both) return [{ op: "slide.html", slide: s.id, html: both, base: B.textHash(now) }];
       say = "Someone changed this slide while you wrote. Your words are on the slide after it.";
-      return [{ op: "slide.add", html, after: s.id }];
+      own = { id: randomId(8), html };
+      return [{ op: "slide.add", html, after: s.id, id: own.id }];
     }, "Your words", { refused: "Your words aren't on the slide yet" });
+    if (j && own) after.set(ref, own);
     if (j) { if (say) toast(say, { ms: 12000 }); return; }
     if (!need || lost.has(ref)) return;
     // The slide changed again, or can't be read now: once more in a moment.
@@ -390,6 +400,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly, renamed = null }
       if (!undoing && /^no slide /.test(b.meta.refused.message)) { lose(b.ops, from); return ok({}); }
       return { ok: false, status: b.meta.refused.status, json: async () => ({ error: b.meta.refused.message }) };
     },
+    keepWords,
     // The text a change is made on: as the server has it, or, when it can't say, as this page last knew it. A write
     // made from an old one is refused (its base), never put over someone's change.
     async boardText(file, { undoing = false } = {}) {

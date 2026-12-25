@@ -26,6 +26,7 @@
 - A page that opens while the line drops stays and opens once it is back, saying so meanwhile; one that had just opened could load itself again under what you were typing, or end on the browser's error page. A menu that can't be loaded without a line says that you're offline, and opens once you're back; it told you to reload the page.
 - A new title typed without a line is saved at your next visit too; when somebody gave the render another one meanwhile, yours is offered. The version history says that it can't be read, not that there are no versions.
 - A picture you add while the connection is down, or while OpenRender doesn't answer, goes in by itself once it is back, where you put it; the page says so meanwhile. It used to be refused, or to hang without a word.
+- When you type in a heading or a text of a design or a slide and somebody else, or your agent, changes the same words before you are done, both changes are in it afterwards. Where they don't fit together, yours are on an artboard or a slide beside it. Before, your words were lost, with a short note that the element wasn't there any more.
 
 ### Whiteboards
 
@@ -122,6 +123,7 @@
 
 - Pick an empty cell and ask for a chart: it is of the one list on the tab, and stands where you picked. It only said to select the numbers first.
 - A row you put in right under the names of a list is counted by every total that reads those rows. On an invoice the total took it in and the VAT by rate gave a wrong amount or an error.
+- A row typed under a list whose columns are named by a month, a year or a week number (Jan 26, 2026, 1) counts in the totals, the colours and the other tabs. Only the chart took it in; the totals left it out without a word.
 - A row you type right under the names gets its own amount, as one in the middle does; it stayed empty, and the total was too low. The same beside a month with nothing in it yet.
 - A sheet with a number under a format that is for words alone ("Nr. "@, from an Excel file) is drawn again: the number shows as it is, as in Excel.
 - Something you typed without a line, in a row that somebody deleted before you were back: the page now says it isn't saved, and where you had typed it, also when it opens while the server is away for a moment. Then it said nothing.
