@@ -22,7 +22,7 @@ Paths are under `project/`, given without that prefix.
 
 | Path | What it is |
 | --- | --- |
-| `README.md` | The brand book: the rules a person or an agent follows. Write rules that name tokens (`Body copy is body in ink on surface`), not adjectives. Two generated sections are added after a `---`; leave them. |
+| `README.md` | The brand book: the rules a person or an agent follows. The page shows it first, so it opens with what the owner needs, half a screen in their words and without token names: the idea in a line, what to do, what not. Then, under a heading of its own, the rules that name tokens (`Body copy is body in ink on surface`), not adjectives. Two generated sections are added after a `---`; leave them. |
 | `*.md`, `guides/*.md` | Further sections, shown after the Overview, titled by their first heading. |
 | `tokens.json` | Every token (the grammar below). |
 | `design-system.json` | The index: `{title, namespace, libraries: [{name, version, global, file}], groups, assetGroups: {Group: {name, tile: "l"\|"m"\|"s"\|"xs", order: [file names]}}}`. `groups` orders component groups and asset sets. |
@@ -75,7 +75,7 @@ Refused paths: dot files, `node_modules`, toolchain and agent files (`package.js
 - On a website: read its CSS for the colours, fonts, sizes and radii it really uses.
 - Fonts: upload the files the brand ships when their licence lets you; otherwise name the family in a stack with a fallback and say in the README where it comes from.
 - Components: their classes in `components/bundle.css`, one preview per component with its states side by side and named (default, hover, focus, disabled, error), not screenshots. A state only a pointer or the keyboard shows gets a class of its own as well (`.btn-primary:hover, .btn-primary.is-hover`), so the preview can show it. Keep the markup small and use the tokens by name.
-- The cover: the name, a line, and the system's own colours and type, 960 wide and 240 to 360 high.
+- The cover: the look in use, before any rule: the name and two or three real things made with it side by side (a shelf ticket and a bag, a poster and a price list, a button and a card), in the system's own colours and type, 960 wide and 240 to 360 high.
 
 ## How an agent reads one
 

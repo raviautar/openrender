@@ -25,6 +25,15 @@ For a doc with more than a couple of parts, put the outline up first, so the use
 
 The user sees a dashed "Still to come" box and can remove it. If a fill is refused because it's gone, they didn't want that part: leave it out. Placeholders are in no export or copy.
 
+## Its look
+
+A letter, notes, a proposal or a report stays plain: the words do it, and the figure that is the point stands large on a line of its own near the top (`[€12,960 a year]{size=28}`), not only in a table's last row. What gets hung on a wall, handed round or welcomes someone (house rules, a guide for new staff, a programme, a recipe) gets a look from its subject:
+
+- `set_doc_page {id, fonts: {headings, body}}`: serif, sans, mono, Arial, Courier New, Georgia, Helvetica, Times New Roman or Verdana. On a design system (`create_artifact` with `design_system`) it takes that one's faces and colours.
+- One drawing or picture at the top, wide and low: an SVG of their actual thing you draw (`write_file {path: "assets/top.svg"}`, then `![what it shows](assets/top.svg)`), 1200 by about 260.
+- One colour, used for a word or two and the callout, not for every heading. Two tables that belong together have the same columns.
+- Something to fill in by pen has a line long enough to write on: an empty table row or cell, not a row of underscores.
+
 ## Edits
 
 The forms are in `edit_doc`'s schema. What to know besides:

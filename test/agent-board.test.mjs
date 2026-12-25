@@ -311,11 +311,11 @@ test("turn_into tells an agent that what was left out is only in its answer, and
 
 test("a sticky, a shape and a text turn into each other in place: the id, its arrows, its words and colour stay; undo takes it back whole", async () => {
   const id = await board();
-  const r = await ok("add_items", { id, items: [{ kind: "sticky", text: "Drop off", fill: "blue", size: 20, rot: 3, ref: "a" }, { kind: "text", text: "Fix\nTest", ref: "b" }, { kind: "connector", from: "a", to: "b" }] });
+  const r = await ok("add_items", { id, items: [{ kind: "sticky", text: "Drop off", fill: "blue", size: 20, rot: 3, by: "Bo", ref: "a" }, { kind: "text", text: "Fix\nTest", ref: "b" }, { kind: "connector", from: "a", to: "b" }] });
   const [a, b2, k] = r.added.map((x) => x.id);
   await ok("update_items", { id, items: [{ id: a, kind: "shape", shape: "diamond" }, { id: b2, kind: "sticky" }] });
   const its = raw(id).items;
-  assert.deepEqual({ ...its[a], x: 0, y: 0 }, { kind: "shape", shape: "diamond", x: 0, y: 0, w: 180, h: 180, text: "Drop off", fill: "blue", textSize: 20, author: its[a].author, page: its[a].page });
+  assert.deepEqual({ ...its[a], x: 0, y: 0 }, { kind: "shape", shape: "diamond", x: 0, y: 0, w: 180, h: 180, text: "Drop off", fill: "blue", textSize: 20, author: "Bo", page: its[a].page });
   assert.equal(its[b2].kind, "sticky");
   assert.ok(its[b2].w === 180 && its[b2].h >= 180, "a text turns into a square sticky: " + JSON.stringify(its[b2]));
   assert.deepEqual([its[k].from.item, its[k].to.item], [a, b2], "the arrow still joins them");

@@ -446,6 +446,7 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
         return { src, where, id: nid, it: { kind: src.kind, ...fieldsOf(src, src.kind, b, where), page: pid } };
       });
       const byId = new Map(list.map((e) => [e.id, e]));
+      const signed = [...Object.values(b.items), ...list.map((e) => e.it)].some((it) => it.kind === "sticky" && it.author);
 
       for (const e of list) {
         const { src, it } = e;
@@ -455,7 +456,9 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
           it.page = pageOfEnds(b, it, pid);
           continue;
         }
-        if (!["section", "image", "video", "stroke", "table", "pagecard"].includes(it.kind) && it.author === undefined) it.author = who;
+        // A sticky's tag shows: the agent signs its own only where notes are signed (people's names beside them), or its name
+        // stood on all 24 of a board it made for someone.
+        if (it.author === undefined && (it.kind === "sticky" ? signed : !["section", "image", "video", "stroke", "table", "pagecard"].includes(it.kind))) it.author = who;
         if (it.author === null) delete it.author;
         if (it.kind === "table") { e.asked = it.h; Object.assign(it, fitTable(it)); }
         if (it.kind === "image") await shaped(it, files);

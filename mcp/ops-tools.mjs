@@ -372,7 +372,7 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
     });
     const refused = (e) => new ToolError(`Nothing was done: ${ownNumber(e.message, from).replace(/(the slide is not empty any more)$/, "$1: its words would be lost. Make a new slide with add_slide, or change its html")}`);
     let after;
-    try { after = applyDeckOps(d.deck, sent).deck; } catch (e) { throw e instanceof OpError ? refused(e) : e; }
+    try { after = sent.length ? applyDeckOps(d.deck, sent).deck : d.deck; } catch (e) { throw e instanceof OpError ? refused(e) : e; }
     // A section whose last slide left it goes: the page shows none of it, and get_deck would go on listing it.
     const inIt = (dk) => new Set(dk.slides.map((s) => s.section).filter(Boolean)), had = inIt(d.deck), has = inIt(after);
     const emptied = [];
