@@ -219,11 +219,22 @@
 .app-trash-acts { display: flex; align-items: center; gap: 8px; flex: none; }
 .app-chip-danger { background: #a32121; border-color: #a32121; color: #fff; }
 .app-chip-danger:hover { background: #8a1f1f; }
+/* A name to find and the kinds to show, above Restore all and Empty trash. */
+.app-trash-find { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; }
+.app-trash-find .app-search { flex: 0 1 340px; }
+.app-trash-gone { white-space: nowrap; }
+/* A phone: Restore and Delete for good are 44 high, a thumb's size (Delete for good was a 30 px line of text). */
+@media (max-width: 800px) {
+  .app-trash-find .app-search { flex: 1 1 100%; }
+  .app-trash-find .app-chip { height: 40px; padding: 0 14px; font-size: 14px; }
+  .app-trash-acts .app-chip, .app-trash-acts .app-link { display: inline-flex; align-items: center; justify-content: center; height: 44px; min-width: 44px; padding: 0 16px; font-size: 14px; }
+}
 @media (max-width: 560px) {
   .app-trash .app-trash-row { flex-wrap: wrap; }
   .app-trash .app-kind { display: none; }
   .app-trash .app-name .app-summary { display: block; }   /* two untitled ones differ only in their dates */
   .app-trash-acts { width: 100%; }
+  .app-trash-acts > * { flex: 1; }   /* the two side by side, each half the row */
 }
 
 /* Changed within, sort, and grid or list: quiet controls at the end of the kinds' row. */
