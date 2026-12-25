@@ -66,6 +66,20 @@ test("an Excel file of this sheet comes back beside it as the bookkeeper's chang
   assert.equal((await call("GET", `/api/artifacts/${id}/sheet/back/${backs[0].id}`)).status, 404);
 });
 
+test("his own note on a cell goes out and comes back as that note: not as a comment, and a change only when they wrote over it", async () => {
+  const id = (await call("POST", `/api/artifacts/import?${new URLSearchParams({ file: "notes.csv", title: "Notes" })}`, CSV, true)).body.id, at = `/api/artifacts/${id}/sheet`;
+  const sid = (await call("GET", at)).body.book.sheets[0].id;
+  assert.equal((await call("POST", `${at}/ops`, { ops: [{ op: "cells.put", sheet: sid, cells: { C2: { v: 512.4, note: "Ask Joris" } } }] })).status, 200);
+  assert.equal((await call("GET", at)).body.sheets[sid].cells.C2.note, "Ask Joris");
+  const sent = Buffer.from(await (await fetch(`${S.url}${at}/export?format=xlsx`)).arrayBuffer());
+  const changed = (fn) => { const wb = readXlsx(sent), b = readBack(sent), m = { book: wb.book, sheets: wb.sheets }; fn(m.sheets[m.book.sheets[0].id].cells); return xlsx(m, { source: { id: b.source, sent: b.sent } }); };
+  const a = await call("POST", "/api/artifacts/import?file=notes-a.xlsx", changed((C) => { C.C3 = { ...C.C3, v: -146.2 }; }), true);
+  assert.deepEqual([a.body.id, a.body.comments || 0, a.body.cells.map((c) => [c.at, c.now])], [id, 0, [["C3", "-146.2"]]]);
+  const b = await call("POST", "/api/artifacts/import?file=notes-b.xlsx", changed((C) => { C.C2 = { ...C.C2, note: "Joris says yes" }; }), true);
+  assert.deepEqual([b.body.id, b.body.comments || 0, b.body.cells.map((c) => c.at)], [id, 0, ["C2"]], "her words over his: a change of the cell, to take or leave");
+  assert.equal((await call("GET", `/api/artifacts/${id}/comments`)).body.threads.length, 0);
+});
+
 test("a file that isn't one of this sheet's, or of no sheet here, comes in as before", async () => {
   const made = await call("POST", `/api/artifacts/import?${new URLSearchParams({ file: "a.csv", title: "A" })}`, CSV, true);
   const other = await call("POST", `/api/artifacts/import?${new URLSearchParams({ file: "b.csv", title: "B" })}`, CSV, true);
