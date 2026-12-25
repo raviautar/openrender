@@ -1819,13 +1819,20 @@ function togglePages(open) { pageList().toggle(open); }
 async function boardHtmls(files, { there = false } = {}) {
   const out = {};
   // One that can't be read (the server away) stops it: undone, the artboard would come back empty.
-  await Promise.all(files.map(async (f) => {
+  const mine = (f) => (there ? null : save?.unsent(f) ?? null);
+  const read = async (f, again = false) => {
     let r;
-    try { r = await fetch(boardUrl(f), { cache: "no-store" }); } catch { throw new Error("OpenRender can't be reached"); }
-    try { await checkFile(r, "an artboard couldn't be read"); } catch (e) { if (e.status === 404 && !isLater(e.status, e.message)) return; throw e; }
+    try { r = await fetch(boardUrl(f), { cache: "no-store" }); } catch { if (mine(f) == null) throw new Error("OpenRender can't be reached"); out[f] = mine(f); return; }
+    try { await checkFile(r, "an artboard couldn't be read"); } catch (e) {
+      if (e.status !== 404 || isLater(e.status, e.message)) throw e;
+      // Added a moment ago: its save is still on its way, or got there since this was asked.
+      if (mine(f) != null) out[f] = mine(f); else if (!there && !again && S.data?.boards[f]) await read(f, true);
+      return;
+    }
     const text = await r.text();
-    out[f] = (there ? null : save?.unsent(f)) ?? text;
-  }));
+    out[f] = mine(f) ?? text;
+  };
+  await Promise.all(files.map((f) => read(f)));
   return out;
 }
 
