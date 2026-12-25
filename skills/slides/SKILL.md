@@ -52,7 +52,7 @@ For Magic move, set `transition: "magic"` on the second of two slides. An elemen
 
 ## Charts
 
-A chart on a slide is a drawn `<svg>` with its numbers beside it in `data-oa-chart`, so it can be read and drawn again: `{type, labels, series: [{name, values}], unit, colours}`. `type` is column or bar (both stand up), bar across, stacked, line, area, pie or scatter. `"values": true` writes each value on the chart: nobody can point at a bar on a projected slide, so use it up to about a dozen bars. To change one, draw a new one from those numbers and keep the attribute up to date. A sheet's chart doesn't come over by itself: read its numbers and draw it here. A dashboard's do, with `turn_into`. A person makes one by hand with Chart under the slide, and changes it with Edit chart (or a double-click); theirs also has `title` and `rows`, the cells as they typed them. When you draw it again, update `rows` too or leave them out; the editor shows the numbers when the cells no longer match.
+A chart on a slide is a drawn `<svg>` with its numbers beside it in `data-oa-chart`, so it can be read and drawn again: `{type, labels, series: [{name, values}], unit, colours}`. `type` is column or bar (both stand up), bar across, stacked, line, area, pie or scatter. `"values": true` writes each value on the chart: nobody can point at a bar on a projected slide, so use it up to about a dozen bars. A target or a goal is a line over the bars (`"line": true` on its series), not one more bar beside them. To change one, draw a new one from those numbers and keep the attribute up to date. A sheet's chart doesn't come over by itself: read its numbers and draw it here. A dashboard's do, with `turn_into`. A person makes one by hand with Chart under the slide, and changes it with Edit chart (or a double-click); theirs also has `title` and `rows`, the cells as they typed them. When you draw it again, update `rows` too or leave them out; the editor shows the numbers when the cells no longer match.
 
 Numbers that follow a sheet: `"from": {"sheet": "<its id>", "range": "A1:A11, E1:E11"}` in place of labels and series (first row: the names, first column: the labels); when the sheet changes, get_deck says which charts it no longer matches, and the same empty tag draws one again.
 
@@ -65,6 +65,7 @@ A number from a sheet, alone or in a sentence: an element with only it, written 
 - Tell the user what the answer lists: what differs from the file, and on which slide.
 - `data-oa-missing` marks a place where something couldn't be read; its words say what was there. It shows while editing and is left out of presenting and exports. Make the thing again in that place, or remove the element.
 - `href="#slide-<id>"` on a link goes to that slide when presenting; web, mail and phone links open in a tab of their own.
+- The file's own layouts stay with the deck: get_deck lists their names (Title Slide, Section Header...). A slide "in their template" is `add_slide` with `layout` set to one of those names and `text` as for a layout here, not a copy of a slide; it goes out to PowerPoint on that layout, and PowerPoint's New Slide offers them all.
 
 ## Using a design system
 

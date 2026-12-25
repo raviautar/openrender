@@ -29,7 +29,7 @@ test("the first look of a page: there at once, gone when it is open, and only th
       assert.equal((await J.run(`[...document.querySelectorAll("#first-look .fl-in")].filter((x) => x.getClientRects().length).length`)), 0, "not the doc's start");
       await J.until(`!document.body.classList.contains("opening") && !document.getElementById("first-look")`, "open", 20000);
       // its scripts never come (three loads were tried): what the page says about it stands alone
-      gone = true; await J.run(`sessionStorage.setItem("oa-again", JSON.stringify({ n: 3, at: Date.now() }))`);
+      gone = true; await J.run(`sessionStorage.setItem("oa-again " + location.pathname, JSON.stringify({ n: 3, at: Date.now() }))`);
       go(url);
       await J.until(`/couldn't load all of its files/.test(document.body?.innerText || "") && !document.getElementById("first-look")`, "it says so, without the first look under it", 15000);
       clearInterval(wait);

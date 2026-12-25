@@ -250,3 +250,17 @@ test("a chart part without the usual prefixes, or on a named range, reads all th
   applySheetOps(m, [{ op: "name.set", name: "Takings", ref: "'My data'!B2:B4" }]);
   assert.deepEqual(plotted(withChart(m, bars(ser("'My data'!$B$1", "'My data'!$A$2:$A$4", "book.xlsx!Takings")))), IN);
 });
+
+// Excel's legend on the right (or on top) comes in as ours, and goes back out where it was; along the bottom stays without a word.
+test("a chart's legend on the right or on top comes back from Excel and goes out the same", () => {
+  const keyed = (pos) => bars(ser("'My data'!$B$1", "'My data'!$A$2:$A$4", "'My data'!$B$2:$B$4"), ser("'My data'!$D$1", "'My data'!$A$2:$A$4", "'My data'!$D$2:$D$4", 1)).replace("<c:legend/>", `<c:legend>${pos}<c:overlay val="0"/></c:legend>`);
+  assert.equal(chartFrom(keyed('<c:legendPos val="r"/>'), { own: "My data" }).legend, "right");
+  assert.equal(chartFrom(keyed('<c:legendPos val="t"/>'), { own: "My data" }).legend, "top");
+  assert.equal(chartFrom(keyed('<c:legendPos val="b"/>'), { own: "My data" }).legend, undefined);
+  const back = withChart(dashboard(), keyed('<c:legendPos val="r"/>'));
+  assert.equal(at(back).legend, "right");
+  const { files } = roundTrip(back);
+  assert.match(files["xl/charts/chart1.xml"].toString(), /<c:legend><c:legendPos val="r"\/>/);
+  const { files: plain } = roundTrip(dashboard());
+  assert.match(plain["xl/charts/chart1.xml"].toString(), /<c:legend><c:legendPos val="b"\/>/);
+});

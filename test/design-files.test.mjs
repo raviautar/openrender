@@ -374,7 +374,7 @@ test("PowerPoint for designs: the slide size, the fit, the notes, gradients, sha
   assert.match(x, /<a:gs pos="100000"><a:srgbClr val="010203"><a:alpha val="0"\/>/);
   assert.match(x, /<a:lin ang="0" scaled="0"\/>/);
   assert.match(x, /<a:outerShdw blurRad="50800" dist="25400" dir="5400000"/);
-  assert.match(x, /<a:pPr algn="r" rtl="1">/);
+  assert.match(x, /<a:pPr algn="r" rtl="1"[ >]/);
   assert.match(x, /descr="a &quot;b&quot; &lt;c&gt;"/);
   assert.ok(!parts["ppt/presentation.xml"].includes("screen4x3"));
 });

@@ -69,12 +69,15 @@ export function specWith(spec, rows, to = null) {
   let made;
   if (rows) made = chartSpec(rows, { type, title, values });
   else if (Array.isArray(spec?.labels) && Array.isArray(spec?.series)) {
-    const series = spec.series.map((s) => ({ name: String(s?.name ?? ""), values: (Array.isArray(s?.values) ? s.values : []).map((v) => (v == null || v === "" ? null : Number(v))), ...(s?.unit ? { unit: String(s.unit) } : {}) }));
+    const series = spec.series.map((s) => ({ name: String(s?.name ?? ""), values: (Array.isArray(s?.values) ? s.values : []).map((v) => (v == null || v === "" ? null : Number(v))), ...(s?.unit ? { unit: String(s.unit) } : {}), ...(s?.line === true ? { line: true } : {}) }));
     made = series.some((s) => s.values.some((v) => Number.isFinite(v))) ? { type, title, ...(values ? { values } : {}), labels: spec.labels.map((l) => String(l ?? "")), series, ...(spec.unit ? { unit: String(spec.unit) } : {}) } : null;
   } else made = null;
   if (!made) return null;
+  // from a sheet: a series named as a line in the spec stays one
+  if (rows && Array.isArray(spec?.series)) made.series = made.series.map((s) => (spec.series.some((x) => x?.line === true && String(x.name ?? "") === s.name) ? { ...s, line: true } : s));
   const from = to || fromOf(spec);
-  return { ...made, ...(spec.colours ? { colours: spec.colours } : {}), ...(spec.deck ? { deck: true } : {}), ...(from ? { from } : {}) };
+  // (a target drawn as a line over the bars, and where the legend stands, as the agent said)
+  return { ...made, ...(["right", "top", "left"].includes(spec.legend) || spec.legend === false ? { legend: spec.legend } : {}), ...(spec.colours ? { colours: spec.colours } : {}), ...(spec.deck ? { deck: true } : {}), ...(from ? { from } : {}) };
 }
 
 // The drawn <svg>, as big as the tag asked (width, height; else 1600 x 700), its other attributes kept.
@@ -83,7 +86,7 @@ export function drawTag(attrs, spec, look = {}) {
   const num = (k) => Number(new RegExp(`(?:^|\\s)${k}\\s*=\\s*["']?(\\d+(?:\\.\\d+)?)`).exec(attrs)?.[1]) || Number(new RegExp(`${k}\\s*:\\s*(\\d+(?:\\.\\d+)?)px`).exec(/style\s*=\s*"([^"]*)"/.exec(attrs)?.[1] || "")?.[1]) || 0;
   const w = Math.round(Math.max(160, num("width") || 1600)), h = Math.round(Math.max(100, num("height") || 700));
   const k = Math.max(1, (look.slideW || 1920) / 720);
-  const inner = chartSvg({ type: spec.type, title: spec.title, values: spec.values, quiet: true }, { labels: spec.labels, series: spec.series, unit: spec.unit || "" },
+  const inner = chartSvg({ type: spec.type, title: spec.title, values: spec.values, ...(spec.legend != null ? { legend: spec.legend } : {}), quiet: true }, { labels: spec.labels, series: spec.series, unit: spec.unit || "" },
     { w: Math.round(w / k), h: Math.round(h / k), ink: look.ink || "#152038", muted: look.muted || "#5b6886", line: look.line || "#dbe4f3", font: look.font || "Public Sans, system-ui, sans-serif", colours: seriesColours(spec, look) });
   const keep = attrs.replace(/(?:^|\s)(?:width|height|viewBox|xmlns|role|aria-label|font-family)\s*=\s*("[^"]*"|'[^']*'|\S+)/gi, "").trim();
   const alt = `${spec.title || "Chart"}: ${spec.series.map((s) => s.name).filter(Boolean).join(", ")}`.slice(0, 300);

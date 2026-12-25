@@ -49,7 +49,7 @@ export const SLIDE_TOOLS = [
       copy_of: { type: "string" }, from: str("copy_of's deck, if another."),
       after: str("0: first; else last."), notes: { type: "string" }, transition,
     }, ["id"]),
-    reads: { layout: { type: "string", enum: LAYOUT_IDS } },
+    reads: { layout: { type: "string" } },
   },
   {
     name: "write_slide", also: "deck_ops",
@@ -233,7 +233,9 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
         const words = slideParts(text).map((p) => p.image ? (p.empty ? `[picture placeholder]` : `[picture ${p.src}]`)
           : p.missing && !p.words ? `[missing: ${p.placeholder}${p.chart ? `; its numbers: ${chartWords(p.chart)}` : ""}]` : p.chart ? `[${agentKind(p.chart.type)} chart${p.chart.title ? ` "${p.chart.title}"` : ""}: ${chartWords(p.chart)}]`
           : p.shape && !p.words ? `[shape ${p.shape}]` : p.empty ? `[placeholder: ${p.placeholder}]` : p.words);
-        const layout = s.layout || /layout-([\w-]+)/.exec(bodyClass(text))?.[1] || null;
+        // a slide on a layout of the deck's own PowerPoint file says that layout's name
+        const own = s.pptxLayout && Array.isArray(deck.pptxLayouts) ? deck.pptxLayouts.find((l) => l.part === s.pptxLayout)?.name : null;
+        const layout = own || s.layout || /layout-([\w-]+)/.exec(bodyClass(text))?.[1] || null;
         // A chart drawn from a sheet that now says otherwise.
         const behind = /data-oa-chart/.test(text) ? (await staleCharts(text, sheetRows)).map((c) => `"${c.spec.title || "chart"}" (sheet ${c.spec.from.sheet} ${c.spec.from.range}): ${c.changes.join("; ")}`) : [];
         const numbers = /data-oa-from/.test(text) ? (await staleFigures(text, sheetRows)).map((f) => `${sayFigure(f)} (sheet ${f.from.sheet})`) : [];
@@ -252,7 +254,9 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
         deck: `${a.title} (${aid})`, url: artifactLink(aid), size: `${deck.size} (${d.w} × ${d.h})`, background: deck.background,
         versions: await versionCount(client, aid),
         ...(a.designSystem ? { designSystem: { id: a.designSystem, url: artifactLink(a.designSystem), note: `Every slide loads this design system's tokens.css first and takes its ground, ink, accent, lines and body font: use var(--name) and its type classes. Read it with get_design_system ${a.designSystem}.` } } : {}),
-        sections: deck.sections.map((s) => s.name || s.id), slides,
+        sections: deck.sections.map((s) => s.name || s.id),
+        ...(Array.isArray(deck.pptxLayouts) && deck.pptxLayouts.length ? { its_powerpoint_layouts: { names: [...new Set(deck.pptxLayouts.map((l) => l.name).filter(Boolean))], note: "This deck came from a PowerPoint file, and these are that file's own layouts. A new slide \"in their template\": add_slide with layout set to one of these names (and text, as for a layout of ours); it goes out to PowerPoint on that layout. Don't copy a slide to get a layout." } } : {}),
+        slides,
         ...(deck.slides.length ? {} : { tip: "The deck is empty: add_slide with layout \"title\" makes the first slide." }),
       });
     },

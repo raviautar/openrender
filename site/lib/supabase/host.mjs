@@ -1929,7 +1929,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
 
   // ---------- a render's page gets going at once: its scripts preloaded (the kind's whole module graph, instead of
   // one import after another) and, at its end, the answers to its first reads (firstAnswers below). Its scripts and
-  // styles come from /at/<the viewer's version>/viewer/, kept by the browser for good (site/next.config.ts):
+  // styles come from /of/<the viewer's version>/viewer/, kept by the browser for good (site/next.config.ts):
   // the next open asks for none of them. A module imports the others by ./name, so they all come from there.
 
   const graphs = new Map();   // entry -> the /viewer/ modules it imports, itself included
@@ -1985,23 +1985,25 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
 
   function withHeadStart(r, head, q, more) {
     const kind = head.kind;
-    if (q.has("version") || q.has("export") || q.has("embed")) return r;
-    const mods = [...new Set([...moduleGraph("artifact.js"), ...(KIND_MODULE[kind] ? moduleGraph(KIND_MODULE[kind]) : [])])];
     let kept = null;
-    try { kept = `/at/${viewerVersion(path.join(repoRoot, "viewer"))}/viewer/`; } catch (e) { console.error("viewer version:", e.message); }
+    try { kept = `/of/${viewerVersion(path.join(repoRoot, "viewer"))}/viewer/`; } catch (e) { console.error("viewer version:", e.message); }
     const fromKept = (m) => (kept ? kept + m.slice("/viewer/".length) : m);
+    let html = r.body.toString("utf8");
+    if (kept) html = html.replace(/(<script\b[^>]*?\ssrc="|<link rel="stylesheet" href=")\/viewer\//g, `$1${kept}`);
+    const headers = { ...r.headers };
+    delete headers.etag;
+    delete headers["content-length"];
+    // An older version of it, an export and a card's small picture (embed) read what they show themselves; their files
+    // are of one version all the same, also in the minutes two versions of the site answer.
+    if (q.has("version") || q.has("export") || q.has("embed")) return { ...r, headers, body: Buffer.from(html) };
+    const mods = [...new Set([...moduleGraph("artifact.js"), ...(KIND_MODULE[kind] ? moduleGraph(KIND_MODULE[kind]) : [])])];
     // (a dashboard's own page is put together from scripts read as text, dash.js libs: asked for with the others, not after them)
     const texts = kind === "data" ? DASH_TEXTS : [];
     const links = mods.map((m) => `<link rel="modulepreload" href="${fromKept(m)}">`).join("") + texts.map((f) => `<link rel="preload" as="fetch" crossorigin href="${fromKept(`/viewer/${f}.js`)}">`).join("") + `<meta name="oa-later" content="${laterThan(mods)}">`;
-    let html = r.body.toString("utf8");
-    if (kept) html = html.replace(/(<script\b[^>]*?\ssrc="|<link rel="stylesheet" href=")\/viewer\//g, `$1${kept}`);
     if (KIND_MODULE[kind]) html = laterStyles(html, kind);
     const at = html.indexOf("</head>");
     if (at < 0) return r;
     html = firstLook(html.slice(0, at) + links + html.slice(at), head);
-    const headers = { ...r.headers };
-    delete headers.etag;
-    delete headers["content-length"];
     const end = html.lastIndexOf("</body>");
     if (end < 0) return { ...r, headers, body: Buffer.from(html) };
     return { ...r, headers, body: Buffer.from(html.slice(0, end)), more: more().then((x) => Buffer.from(x + html.slice(end)), (e) => { console.error("renders: first answers", e.message); return Buffer.from(html.slice(end)); }) };

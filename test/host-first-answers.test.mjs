@@ -45,7 +45,7 @@ for (const [kind, k] of Object.entries(KINDS)) test(`a ${kind}'s page brings wha
 
 test("a dashboard's page asks for the scripts of its frame with its own, by the addresses dash.js reads them from", async (t) => {
   const w = hosted(t), a = w.person("ann"), p = await open(w, a, await a.make("data", "Sales"));
-  const texts = [...p.at.matchAll(/<link rel="preload" as="fetch" crossorigin href="(\/at\/[^"]+\/viewer\/)([\w-]+)\.js">/g)], at = /rel="modulepreload" href="([^"]+)dash\.js"/.exec(p.at)[1];
+  const texts = [...p.at.matchAll(/<link rel="preload" as="fetch" crossorigin href="(\/of\/[^"]+\/viewer\/)([\w-]+)\.js">/g)], at = /rel="modulepreload" href="([^"]+)dash\.js"/.exec(p.at)[1];
   assert.deepEqual(texts.map((m) => m[2]), ["dash-d3", "dash-runtime", "dash-formats", "render-bridge", "chart-say", "dash-read", "dash-trace"]);
   assert.ok(texts.every((m) => m[1] === at), at);
 });
