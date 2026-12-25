@@ -43,6 +43,7 @@ def("MIN", "value1, [value2, …]", "The smallest number.", extreme("least", (n,
 def("MAX", "value1, [value2, …]", "The largest number.", extreme("most", (n, m) => n > m), GAP);
 // Of a whole column the empty cells below the last row of its tab aren't counted, whatever other tabs the formula reads.
 const ownPart = (a, X) => (isRef(a) ? X.own(a) : a);
+const blanksIn = (a, X) => { if (isRef(a)) X.ends(a); return tally([ownPart(a, X)], X, (v) => v == null || v === ""); };
 // How many values hold: in references and arrays by is, the others by own.
 function tally(args, X, is, own = is) {
   let k = 0;
@@ -53,7 +54,7 @@ function tally(args, X, is, own = is) {
 }
 def("COUNT", "value1, [value2, …]", "How many numbers there are.", (a, X) => soFar(a, "count", X)?.v ?? tally(a, X, (v) => typeof v === "number", (v) => v != null && !isErr(toNum(v))), GAP);
 def("COUNTA", "value1, [value2, …]", "How many values are not empty.", (a, X) => soFar(a, "filled", X)?.v ?? tally(a, X, (v) => v != null), GAP);
-def("COUNTBLANK", "range", "How many cells in the range are empty.", (a, X) => (isErr(a[0]) ? a[0] : tally([ownPart(a[0], X)], X, (v) => v == null || v === "")), { keeps: true });
+def("COUNTBLANK", "range", "How many cells in the range are empty.", (a, X) => (isErr(a[0]) ? a[0] : blanksIn(a[0], X)), { keeps: true });
 def("PRODUCT", "value1, [value2, …]", "Multiplies the numbers.", (a, X) => { const n = nums(a, X); return isErr(n) ? n : n.length ? n.reduce((s, x) => s * x, 1) : 0; }, { keeps: true });
 def("MEDIAN", "value1, [value2, …]", "The middle number.", (a, X) => { const n = inOrder(a, X); if (isErr(n)) return n; if (!n.length) return E.NUM; const m = n.length >> 1; return n.length % 2 ? n[m] : (n[m - 1] + n[m]) / 2; }, GAP);
 const kth = (at) => spread((i) => i === 1, (a, X) => { const n = inOrder([a[0]], X); if (isErr(n)) return n; const k = toNum(scalar(a[1], X)); return isErr(k) ? k : k >= 1 && k <= n.length ? n[at(Math.ceil(k), n.length)] : E.NUM; });
@@ -96,10 +97,10 @@ def("SUMIFS", "sum_range, range1, criterion1, [range2, criterion2, …]", "Adds 
 }), KEEPS);
 def("COUNTIF", "range, criterion", "Counts the cells that meet a condition.", spread((i) => i === 1, (a, X) => {
   if (isErr(a[0])) return a[0];
-  const range = ownPart(a[0], X), had = countOf(range, criterion(scalar(a[1], X), X.locale), X);
+  const had = countOf(ownPart(a[0], X), criterion(scalar(a[1], X), X.locale), X);
   if (had !== undefined) return had;
   let k = 0;
-  eachMatch([range, a[1]], X, 0, () => { k++; });
+  eachMatch(a.slice(0, 2), X, 0, () => { k++; }, ownPart);
   return k;
 }), KEEPS);
 def("COUNTIFS", "range1, criterion1, [range2, criterion2, …]", "Counts the cells that meet every condition.", spread((i) => i % 2 === 1, (a, X) => {

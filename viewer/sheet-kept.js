@@ -141,16 +141,17 @@ export function countOf(ref, test, X) {
 // fn(row, column) for each cell where every condition holds, row by row, until it gives something, which is given back.
 // args: ranges and conditions in turn from index from on, every range as large as args[0]. A range that is an error itself
 // (its tab or column deleted: =Gone!A:A is #REF!, or its name misspelt: #NAME?) is the answer, never "none".
-// part(range, X): what is read of each.
-export function eachMatch(args, X, from, fn, part = (a) => a) {
+// part(range, X), for what counts cells: what is read of each.
+export function eachMatch(args, X, from, fn, part = null) {
   const gone = firstErr(...args.filter((_, i) => i < from || (i - from) % 2 === 0));
   if (gone) return gone;
   const refs = [], tests = [];
   for (let i = from; i + 1 < args.length; i += 2) {
     if (size(args[i]) !== size(args[0])) return E.VALUE;
-    refs.push(part(args[i], X)); tests.push(criterion(scalar(args[i + 1], X), X.locale));
+    refs.push(part ? part(args[i], X) : args[i]); tests.push(criterion(scalar(args[i + 1], X), X.locale));
   }
   if (!refs.length) return E.VALUE;
+  if (part && tests.every((t) => t(null))) args.forEach((x) => { if (isRef(x)) X.ends(x); });
   // by the condition the fewest rows meet, of those that ask for one value
   let best = null;
   if (refs.every((x) => isRef(x) && x.cols === 1)) refs.forEach((x, i) => {

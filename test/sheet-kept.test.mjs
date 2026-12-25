@@ -41,17 +41,18 @@ function block(R, kinds, row, rows) {
 
 // ---------- the formulas: one a row, all asking much the same (E is the first of their columns)
 
-// ranges(r) gives columns over the same rows: all n of them, the whole column, those up to row r, or those from it on
-function rangesOf(R, n) {
-  const tab = R.often(0.3) ? "Two!" : "", how = R.int(0, 4);
+// ranges(r) gives columns over the same rows: all n of them, the whole column, those up to row r, or those from it on.
+// hows: the two ways of one sheet, so that several formulas ask of the same cells, some of the first few rows of them.
+function rangesOf(R, n, hows) {
+  const tab = R.often(0.2) ? "Two!" : "", how = R.one(hows);
   return (r, from, to = from) => tab + [`${from}$1:${to}$${n}`, `${from}:${to}`, `${from}$1:${to}${r}`, `${from}${r}:${to}$${n + 5}`, `$${from}$3:$${to}$${n - 2}`][how];
 }
-function formula(R, n) {
-  const at = rangesOf(R, n);
+function formula(R, n, hows) {
+  const at = rangesOf(R, n, hows);
   const key = R.one([(r) => `A${r}`, (r) => `B${r}`, (r) => `C${r}`, (r) => `A${r}&""`, ...['"north"', "5", '"5"', "0.3", "29", "TRUE", '"a*"', '"~*"', "0", "D1"].map((x) => () => x)]);
   const sign = R.one(["", "", "", "=", "<>", ">", ">=", "<", "<="]), when = (r) => (sign ? `"${sign}"&${key(r)}` : key(r));
   const plain = R.one(['""', '"="', '"<>"', '"*o*"', '">2"', '"<>5"', '"=5"', "#N/A", "TRUE", '"x"']);
-  const head = R.one(["B1", "C1", "B1:C2"]), total = R.one(["SUM", "MAX", "COUNT", "MIN", "AVERAGE", "COUNTA", "MEDIAN"]), match = R.one([0, 0, 1, -1, 2]), way = R.one([1, -1]);
+  const head = R.one(["B1", "C1", "B1:C2"]), total = R.one(["SUM", "MAX", "COUNT", "MIN", "AVERAGE", "COUNTA", "MEDIAN"]), late = (r) => `INDIRECT("${R.one(["K$1:K$" + n, "K$1:K" + Math.max(r, 2), "K:K"])}")`, match = R.one([0, 0, 1, -1, 2]), way = R.one([1, -1]);
   return R.one([
     (r) => `=SUM(${at(r, "B")})`,
     (r) => `=SUM(${at(r, "A", "C")})`,
@@ -93,6 +94,10 @@ function formula(R, n) {
     (r) => `=INDEX(${at(r, "B")},MATCH(${key(r)},${at(r, "A")},0))`,
     (r) => `=SUM(COUNTIF(${at(r, "A")},{"north",5,">3"}))`,
     (r) => `=SUMPRODUCT((${at(r, "A")}=A${r})*1)`,
+    // of cells that its text doesn't show, so they may be worked out after it, and it once more
+    (r) => `=${total}(${late(r)})`,
+    (r) => `=COUNTIF(${late(r)},K${r})&"/"&SUMIF(${late(r)},K${r})`,
+    (r) => `=IFERROR(MATCH(K${r},${late(r)},0),"none")`,
     // by the cells above it in its own column, and by those of another such column
     (r) => (r < 3 ? `=B${r}` : `=${total}(E$1:E${r - 1})+N(B${r})`),
     (r) => (r < 3 ? `=B${r}` : `=IF(COUNTIF(E$1:E${r - 1},B${r}),"seen",B${r})`),
@@ -115,8 +120,9 @@ function apart(m, quick, slow) {
 function round(seed) {
   const R = random(seed), n = R.int(36, 90), kinds = ["mixed", "number", R.one(["text", "mixed", "number"])], opts = { now: () => NOW };
   const m = { book: { ...emptyBook(), sheets: [{ id: "s1", name: "One" }, { id: "s2", name: "Two" }] }, sheets: { s1: emptySheet(), s2: emptySheet() } };
-  const lines = {}, made = Array.from({ length: 6 }, () => formula(R, n));
+  const lines = {}, hows = [R.int(0, 4), R.int(0, 4)], made = Array.from({ length: 6 }, () => formula(R, n, hows));
   for (let r = 1; r <= n; r++) made.forEach((f, c) => { lines[addr(r - 1, 4 + c)] = { f: f(r) }; });
+  for (let r = 1; r <= n; r++) lines[addr(r - 1, 10)] = { f: `=IF(C${r}="",A${r},IFERROR(B${r}+1,"none"))` };
   applySheetOps(m, [{ op: "cells.put", sheet: "s1", cells: block(R, kinds, 1, n) }, { op: "cells.put", sheet: "s2", cells: block(R, kinds, 1, R.int(34, 95)) }]);
   applySheetOps(m, [{ op: "cells.put", sheet: "s1", cells: lines }, { op: "table.add", sheet: "s1", range: `A1:C${n}`, own: true }]);
   const quick = createEngine(m, opts), undos = [];
@@ -148,4 +154,60 @@ function round(seed) {
 test("kept with the cells, everything is what going through them gives", () => {
   const from = Number(process.env.KEPT_SEED || 1), rounds = Number(process.env.KEPT_ROUNDS || 25);
   for (let i = 0; i < rounds; i++) round(from + i);
+});
+
+// ---------- the corners a random sheet seldom comes by
+
+// a sheet of 60 rows: A x or y, B the row's number, C ten times that; f: more cells
+function sixty(f) {
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } }, cells = {};
+  for (let r = 1; r <= 60; r++) Object.assign(cells, { [`A${r}`]: { v: r % 3 ? "x" : "y" }, [`B${r}`]: { v: r }, [`C${r}`]: { v: r * 10 } });
+  applySheetOps(m, [{ op: "cells.put", sheet: "s1", cells: { ...cells, ...Object.fromEntries(Object.entries(f).map(([a, x]) => [a, { f: x }])) } }]);
+  const open = () => createEngine(m, { now: () => NOW }), look = (e) => (a) => { const { r, c } = parseAddr(a); return shown(e.value("s1", r, c)); };
+  const e = open();
+  return { at: look(e), opened: (a) => look(open())(a), run: (...ops) => { const done = applySheetOps(m, ops); e.follow(done.changed); return done.undo; } };
+}
+
+test("SUMIF from two columns whose first cells hold the same is two answers", () => {
+  const S = sixty({ E1: '=SUMIF(A1:A60,"y",B1)', E2: '=SUMIF(A1:A60,"y",C1)', E3: '=AVERAGEIF(A1:A60,"y",C1:C2)' });
+  assert.deepEqual([S.at("E1"), S.at("E2"), S.at("E3")], [630, 6300, 315]);
+  S.run({ op: "cells.set", at: "B1", values: [[7, 7]] });
+  assert.deepEqual([S.at("E1"), S.at("E2"), S.at("E3")], [630, 6300, 315]);
+});
+
+test("a range and a longer one from the same cell, in one formula, are two ranges", () => {
+  const S = sixty({ E1: "=SUMPRODUCT(--(B1:B40=B1:B60))", E2: "=SUM(B1:B40,B1:B60)", E3: "=SUM(IFERROR(B1:B40+B1:B60,0))", E4: "=COUNT(B1:B40)&COUNT(B1:B60)&COUNT(B1:B40)" });
+  assert.deepEqual([S.at("E1"), S.at("E2"), S.at("E3"), S.at("E4")], ["#N/A", 820 + 1830, 1640, "406040"]);
+});
+
+test("a lookup in the first rows of a range finds nothing below them, however long the one kept is", () => {
+  const f = { A50: '="z"', A55: '="Z"' };
+  for (let r = 1; r <= 5; r++) Object.assign(f, { [`E${r}`]: '=MATCH("z",A$1:A$60,0)', [`F${r}`]: '=IFNA(MATCH("z",A$1:A$40,0),"none")', [`G${r}`]: '=XLOOKUP("y",A$1:A$40,B$1:B$40,"none",0,-1)&"/"&XLOOKUP("z",A$1:A$52,B$1:B$52,"none",0,-1)' });
+  const S = sixty(f);
+  assert.deepEqual(["E5", "F5", "G5"].map(S.at), [50, "none", "39/50"]);
+});
+
+test("SUBTOTAL follows a filter whose own column is worked out in the same change", () => {
+  const f = { E1: "=SUBTOTAL(9,B2:B60)", E2: "=SUBTOTAL(9,B2:B60)", F1: "=1" };
+  for (let r = 2; r <= 60; r++) f[`D${r}`] = `=B${r}*F$1`;
+  const S = sixty(f);
+  S.run({ op: "table.add", range: "A1:D60", own: true }, { op: "filter.set", col: "D", test: "gt", value: 100 });
+  assert.deepEqual([S.at("E1"), S.at("E2")], [0, 0]);
+  S.run({ op: "cells.set", at: "F1", values: [[10]] });
+  assert.deepEqual([S.at("E1"), S.at("E2")], [1830 - 55, 1830 - 55]);
+  assert.deepEqual([S.opened("E1"), S.opened("E2")], [1830 - 55, 1830 - 55]);
+  const undo = S.run({ op: "cells.set", at: "D3", values: [[500]] });      // typed in the filter's column, which they don't read
+  assert.deepEqual([S.at("E1"), S.at("E2")], [1830 - 55 + 3, 1830 - 55 + 3]);
+  S.run(...undo);
+  assert.deepEqual([S.at("E1"), S.at("E2")], [1830 - 55, 1830 - 55]);
+});
+
+test("empty cells counted down a whole column end where the sheet does, also after rows at its end came and went", () => {
+  const S = sixty({ E1: '=COUNTIF(A:A,"<>x")', E2: "=COUNTBLANK(B:B)", E3: '=COUNTIFS(A:A,"<>x",B:B,"<>5")', E4: '=SUMPRODUCT(--(A:A=""))', E5: '=COUNTIF(A:A,"x")' });
+  const all = () => ["E1", "E2", "E3", "E4", "E5"].map(S.at);
+  assert.deepEqual(all(), [20, 0, 20, 0, 40]);
+  const undo = S.run({ op: "cells.set", at: "C70", values: [[1]] });      // a column none of them reads
+  assert.deepEqual(all(), [30, 10, 30, 10, 40]);
+  S.run(...undo);
+  assert.deepEqual(all(), [20, 0, 20, 0, 40]);
 });
