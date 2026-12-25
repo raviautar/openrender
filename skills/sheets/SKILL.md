@@ -72,7 +72,7 @@ Errors: `#DIV/0!`, `#REF!` (a reference to a deleted row, column or tab), `#NAME
 | `cells.replace` | `find`, `replace`, `all?: true` (every tab), `range?`, `matchCase?`, `whole?` (only cells that are all of it), `in?`: values, formulas or both. Answers how many it changed; a formula that would break stays and is listed in `kept`. |
 | `sheet.add`, `sheet.rename`, `sheet.move`, `sheet.duplicate`, `sheet.hide`, `sheet.protect`, `sheet.color`, `sheet.delete` | `name`, `sheet`, `to`, `hidden`, `on`, `color` (its tab's: "#2f9e5b" or null) |
 | `sheet.print` | `landscape` (true, false, or null: as fits best), `fit` (`page`: all on one page; `width`: as wide as the page; null); its PDF, print and Excel follow them |
-| `freeze` | `rows?`, `cols?`. A long title in a frozen column is cut at its edge: freeze only rows, or wrap it. |
+| `freeze` | `rows?`, `cols?`. |
 | `merge`, `unmerge` | `range` |
 | `table.add`, `table.update`, `table.remove` | `range`, `name?`, `table`, `header?` |
 | `sort` | `table` or `range`, `by: [{col: "B", desc?}]`, `header?`: true keeps the first row of a range on top (done by itself over numbers or dates; the answer says). Last rows that add up the rows above (a total) stay at the bottom. |

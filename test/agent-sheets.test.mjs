@@ -474,7 +474,10 @@ test("a sheet's picture comes in parts of whole rows and columns, and says what 
   const notes = first.notes.join("\n");
   assert.match(notes, /^Rows \d+ to 120 are below this picture: part 2 goes on there$/m);
   assert.match(notes, /^Columns [A-Z]+ to AD are to the right of this picture: (width \d+ takes them in, or )?part \d+ goes on there$/m);
-  assert.match(notes, /“Budget for the coffee bar.*” in A1 is cut off at the edge of the frozen columns: wrap it, or freeze rows only/);
+  assert.match(notes, /“Budget for the coffee bar.*” in A1 is cut off by the cell beside it/);
+  // the line of the frozen columns doesn't cut it
+  const alone = gridPart(gridOf(book({ op: "cells.set", at: "A1", values: [[long], ["a"]] }, { op: "freeze", rows: 1, cols: 1 }), "s1"), { ...opts, part: 1 });
+  assert.doesNotMatch(alone.notes.join("\n"), /cut off/);
   // all parts together are every cell, once
   const seen = new Set();
   for (let part = 1; part <= first.parts; part++) {

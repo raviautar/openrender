@@ -37,7 +37,7 @@ test("an op with a field of the wrong type is refused in words, and nothing is w
   const bad = [
     [{ fmt: 5 }, /fmt/], [{ fmt: { a: 1 } }, /fmt/], [{ v: {} }, /v is/], [{ v: [1] }, /v is/], [{ s: "bold" }, /s is/], [{ s: [] }, /s is/],
     [{ s: { size: "big" } }, /size/], [{ s: { size: {} } }, /size/], [{ s: { color: 5 } }, /color/], [{ s: { fill: ["#fff"] } }, /fill/],
-    [{ s: { font: 1 } }, /font/], [{ s: { al: {} } }, /al/], [{ s: { wrap: true } }, /wrap/], [{ s: { bt: 1 } }, /bt/], [{ s: { b: "yes" } }, /\bb\b/],
+    [{ s: { font: 1 } }, /font/], [{ s: { al: {} } }, /al/], [{ s: { wrap: true } }, /wrap/], [{ s: { bt: 1 } }, /bt/], [{ s: { b: "yes" } }, /bold/],
     [{ type: "email" }, /type is one of/], [{ type: {} }, /type is one of/], [{ options: "a,b" }, /options/], [{ options: [null] }, /options/], [{ options: [{ label: {} }] }, /options/],
   ];
   for (const [cell, re] of bad) {
