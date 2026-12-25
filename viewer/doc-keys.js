@@ -6,6 +6,7 @@ import { openShortcuts, singleKeys } from "./keys.js";
 import { closeMenu, menuOpen } from "./ui.js";
 import { shown, canFocus } from "./keyboard.js";
 import { TEXT_TYPES, LIST_TYPES } from "./doc-md.js";
+import { onMac } from "./doc-editor.js";
 
 const levelOf = (b) => (/^h[1-6]$/.test(b?.type || "") ? Number(b.type[1]) : 0);
 
@@ -146,7 +147,7 @@ export function initDocKeys({ E, bars, page }) {
 
   // While the caret is in the text (the editor asks before its own keys).
   function key(e) {
-    const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
+    const mod = onMac() ? e.metaKey : e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
     const take = () => { e.preventDefault(); return true; };
     if (mod && e.altKey && e.key === "Enter") { fold(); return take(); }
     if (e.altKey && !mod && !e.shiftKey && e.key === "Enter") {
@@ -161,6 +162,12 @@ export function initDocKeys({ E, bars, page }) {
     if (mod && e.shiftKey && !e.altKey && k === "s") return edit("change the style", () => E.toggleMark("s"));
     if (mod && e.shiftKey && !e.altKey && k === "b") return edit("change the kind of line", () => E.setType("quote"));
     if (mod && e.altKey && !e.shiftKey && e.code === "KeyC") return edit("add or change blocks", () => bars.run("code"));
+    // ⌘↵ outside a checklist, a toggle and a table: a page break; ⌥⌘F: a footnote at the caret. As in Google Docs and Word.
+    if (mod && !e.altKey && !e.shiftKey && e.key === "Enter") {
+      const sel = E.getSel(), b = sel && E.byId(sel.a.bid);
+      if (b && !sel.a.cell && b.type !== "check" && b.type !== "toggle" && TEXT_TYPES.includes(b.type)) return edit("add or change blocks", () => bars.run("pagebreak"));
+    }
+    if (mod && e.altKey && !e.shiftKey && e.code === "KeyF") return edit("add or change blocks", () => bars.run("footnote"));
     if (mod && !e.shiftKey && !e.altKey && (k === "]" || k === "[")) {
       const sel = E.getSel(), b = sel && E.byId(sel.a.bid);
       // Never the browser's Back while writing.
