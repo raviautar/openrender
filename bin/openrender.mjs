@@ -37,8 +37,8 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
                                            URL (openrender new design-system [title] makes a design system, new motion
                                            [title] an animation; --system is the one a design, a deck or an
                                            animation uses)
-  openrender new <html|react|svg|mermaid|code> [title] [--language l]   make a web page, a React component, an SVG,
-                                           a Mermaid diagram or a code file (--language python, say)
+  openrender new <html|react|svg|mermaid|part|code> [title] [--language l]   make a web page, a React component, an SVG,
+                                           a Mermaid diagram, a 3D part or a code file (--language python, say)
   openrender show <id>                     its details and files
   openrender url <id>                      its page URL
   openrender look <id> [--board f | --slide n | --page p | --sheet s | --times 1.5,0:04] [--part n] [--width px] [--dark] [--tweaks json] [--params json] [--draft d]
@@ -459,7 +459,7 @@ async function main(argv) {
       const language = option(args, "--language"), system = option(args, "--system") ?? option(args, "--design-system");
       const flag = args.find((x) => /^--\w/.test(x));
       if (flag) throw new CliError(`new has no ${flag}; it takes --language, --system and --json`);
-      need(args, 1, "openrender new <design|whiteboard|doc|slides|sheet|dashboard|design-system|motion|html|react|svg|mermaid|code> [title] [--language l] [--system id|none]");
+      need(args, 1, "openrender new <design|whiteboard|doc|slides|sheet|dashboard|design-system|motion|html|react|svg|mermaid|part|code> [title] [--language l] [--system id|none]");
       const [type, ...rest] = args;
       const body = { type };
       if (language != null) {

@@ -68,7 +68,7 @@ test("while suggesting, no command a menu or a bar calls changes the doc", async
     insertBlocks: [[P]], insertInline: [[{ text: "x" }]], insertMedia: [png], insertMediaAll: [[png]], replaceMedia: [E.blocks[0].id, png], pasteMarkdown: ["hi\n\nthere"],
     moveBlock: [E.blocks[0].id, 3], moveBy: [E.blocks[0].id, 1], removeBlock: [E.blocks[0].id], updateBlock: [p().id, (b) => { b.inl = [{ text: "gone" }]; }], tableAct: [E.blocks.find((b) => b.type === "table")?.id, "rowAdd"],
     deleteSelection: [{ a: { bid: p().id, off: 0 }, f: { bid: p().id, off: 3 } }], insertTextAt: [{ a: { bid: p().id, off: 0 }, f: { bid: p().id, off: 0 } }, "x"],
-    setOpen: [E.blocks.find((b) => b.type === "toggle"), false], fold: [E.blocks[0]],
+    setOpen: [E.blocks.find((b) => b.type === "toggle"), false], fold: [E.blocks[0]], putBlocks: [[P], { at: 1 }],
   };
   for (const name of Object.keys(E)) {
     if (typeof Object.getOwnPropertyDescriptor(E, name).value !== "function" || SAFE[name]) continue;
