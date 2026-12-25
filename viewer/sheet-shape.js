@@ -144,6 +144,12 @@ export function fitFrozen(f) {
 }
 
 const idOf = (x) => wordOf(own(x, "id")) ?? undefined;
+// The colours a table has of its own, from the Excel style it came with: {name, head?, ink?, body?, band?, line?}.
+function lookIn(x) {
+  if (!isObj(x)) return undefined;
+  const ok = (k) => (k === "name" ? typeof x[k] === "string" && x[k].length < 80 : /^#[0-9a-f]{6}$/i.test(x[k])), keys = ["name", "head", "ink", "body", "band", "line"].filter(ok);
+  return keys.length === Object.keys(x).length ? x : keys.length ? Object.fromEntries(keys.map((k) => [k, x[k]])) : undefined;
+}
 export function fitTable(t) {
   const filters = {};
   for (const [k, f] of Object.entries(isObj(t.filters) ? t.filters : {})) {
@@ -153,7 +159,7 @@ export function fitTable(t) {
     if (fit.op === "either") { const tests = (Array.isArray(f.tests) ? f.tests : []).filter((x) => x && typeof x === "object" && typeof x.op === "string" && x.op !== "either").slice(0, 12).map((x) => withFields(x, { value: wordOf(x.value) == null ? undefined : x.value, value2: wordOf(x.value2) == null ? undefined : x.value2, values: undefined, tests: undefined })); if (!tests.length) continue; fit.tests = tests; }
     if (fit.values || fit.op) filters[k] = fit;
   }
-  return { ...withFields(t, { id: idOf(t), name: wordOf(t.name) || undefined, query: wordOf(t.query) || undefined, filters: undefined }), ...(Object.keys(filters).length ? { filters } : {}) };
+  return { ...withFields(t, { id: idOf(t), name: wordOf(t.name) || undefined, query: wordOf(t.query) || undefined, filters: undefined, look: lookIn(t.look) }), ...(Object.keys(filters).length ? { filters } : {}) };
 }
 export function fitChart(c) {
   const at = typeof c.at === "string" ? parseAddr(c.at) : null, flag = (v) => (typeof v === "boolean" ? v : undefined);

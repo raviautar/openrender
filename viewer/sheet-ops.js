@@ -75,7 +75,7 @@
 //                                       area?: "A1:F26" | null, the only cells that print
 //   sheet.gridlines {sheet, on}         the thin lines between the cells, on the screen and in a PDF (bare: true without)
 //   freeze {sheet, rows?, cols?}; merge | unmerge {sheet, range}
-//   table.add {sheet, range, name?, id?, auto?: made by the sheet itself, own?: a person asked for it}, table.update {sheet, table, range?, grow?, name?, header?}, table.remove {sheet, table}
+//   table.add {sheet, range, name?, id?, auto?: made by the sheet itself, own?: a person asked for it}, table.update {sheet, table, range?, grow?, name?, header?, look?: null, without the colours it has from Excel}, table.remove {sheet, table}
 //   sort {sheet, range | table, by: [{col: "B" | 1-based, desc?}], header?}   last rows that add up the rows above
 //                                                  (a total) stay at the bottom. opts.headed: without header, a range
 //                                                  whose first row names numbers under it keeps that row on top
@@ -2352,6 +2352,7 @@ const OPS = {
     if (op.name !== undefined) { if (op.name) t.name = String(op.name).slice(0, 80); else delete t.name; }
     if (op.name || op.header !== undefined) { if (t.auto) { delete t.auto; t.own = true; } }
     if (op.header !== undefined) t.header = !!op.header;
+    if (op.look === null) delete t.look;
     return { id: t.id };
   },
   "table.remove"(model, op, R) {

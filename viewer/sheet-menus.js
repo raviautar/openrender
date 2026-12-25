@@ -904,6 +904,7 @@ export function createMenus(X) {
     if (!G.readOnly) add(row({ label: "Save as a view", icon: "plus" }), () => { closePop(); X.mine.saveAs(); });
     if (G.readOnly) { P.place(); input.addEventListener("input", () => X.mine.set(t, { query: input.value.trim() || null })); return; }
     add(row({ label: t.header !== false ? "First row is not a header" : "First row is a header" }), () => { closePop(); apply([{ op: "table.update", table: t.id, header: t.header === false }]); });
+    if (t.look) add(row({ label: "Take off its Excel colours", iconHtml: si("fill") }), () => { closePop(); apply([{ op: "table.update", table: t.id, look: null }]); });
     add(row({ label: "Remove table", icon: "trash", danger: true }), () => { closePop(); apply([{ op: "table.remove", table: t.id }]); });
     // one word is looked for in every column as it is typed; "paid, over 100" is said back, and Enter shows those rows
     let qt = null;

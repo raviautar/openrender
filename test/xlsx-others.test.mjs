@@ -134,3 +134,36 @@ test("openpyxl's empty protection of the workbook protects nothing, and nothing 
   assert.deepEqual(readXlsx(file({ sheet, wb: "<workbookPr/><workbookProtection/>" })).left, []);
   assert.match(readXlsx(file({ sheet, wb: '<workbookPr/><workbookProtection lockStructure="1"/>' })).left[0].what, /protection of the workbook/);
 });
+
+test("an Excel table keeps the colours of its style, on the screen, in a PDF and back in Excel, until they are taken off", () => {
+  const styled = (info) => readXlsx(file({
+    sheet: `<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Code</t></is></c><c r="B1" t="inlineStr"><is><t>Price</t></is></c></row>${[2, 3, 4].map((r) => `<row r="${r}"><c r="A${r}"><v>${r}</v></c><c r="B${r}"><v>${r * 5}</v></c></row>`).join("")}</sheetData><tableParts count="1"><tablePart r:id="rId1"/></tableParts>`,
+    rels: [["rId1", "table", "../tables/table1.xml"]],
+    more: { "xl/tables/table1.xml": `<table ${NS} id="1" name="Prices" displayName="Prices" ref="A1:B4"><autoFilter ref="A1:B4"><filterColumn colId="1"><customFilters><customFilter operator="greaterThan" val="1"/></customFilters></filterColumn></autoFilter><tableColumns count="2"><tableColumn id="1" name="Code"/><tableColumn id="2" name="Price"/></tableColumns>${info}</table>` },
+  }));
+  const m = styled('<tableStyleInfo name="TableStyleMedium2" showRowStripes="1"/>'), t = m.sheets.s1.tables[0];
+  // accent 1 of Excel's own theme, and 80% of the way to white: 0x44 + (0xff - 0x44) * 0.8 = 0xda
+  assert.deepEqual(t.look, { name: "TableStyleMedium2", head: "#4472c4", ink: "#ffffff", band: "#dae3f3", line: "#8faadc" });
+  const html = printPage(m, createEngine(m), "s1").html, rows = [...html.matchAll(/<tr[^>]*>(.*?)<\/tr>/g)].map((x) => /background:(#[0-9a-f]{6})/.exec(x[1])?.[1] || null);
+  assert.deepEqual(rows, ["#4472c4", "#dae3f3", null, "#dae3f3"]);
+  assert.match(out(m).parts["xl/tables/table1.xml"].toString(), /<tableStyleInfo name="TableStyleMedium2"[^>]*showRowStripes="1"/);
+  applySheetOps(m, [{ op: "table.update", table: t.id, look: null }]);
+  assert.equal(m.sheets.s1.tables[0].look, undefined);
+  assert.equal(styled('<tableStyleInfo name="TableStyleLight1" showRowStripes="0"/>').sheets.s1.tables[0].look, undefined);
+  assert.equal(styled("").sheets.s1.tables[0].look, undefined);
+});
+
+test("a filter by a condition goes to Excel as its Custom Filter and comes back the same", () => {
+  const col = [["Amount", "City"], [100, "Leiden"], [250, "Utrecht"], [900, "Gouda"], [40, "Delft"]];
+  const list = [[0, { test: "gt", value: 90 }], [0, { test: "between", value: 100, value2: 300 }], [0, { test: "ne", value: 40 }], [1, { test: "contains", value: "d" }], [0, { test: "either", tests: [{ test: "lt", value: 50 }, { test: "gt", value: 500 }] }]];
+  for (const [c, f] of list) {
+    const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+    applySheetOps(m, [{ op: "cells.set", at: "A1", values: col }, { op: "table.add", range: "A1:B5" }]);
+    applySheetOps(m, [{ op: "filter.set", table: m.sheets.s1.tables[0].id, col: "AB"[c], ...f }]);
+    const left = [], e = createEngine(m), again = readXlsx(xlsx(m, { engine: e, value: e.value, left })), hidden = (x) => [...filteredRows(x.sheets.s1, "s1", createEngine(x).show)].sort();
+    assert.ok(!left.some((l) => /filter/.test(l.why)), JSON.stringify(left));
+    assert.deepEqual(again.sheets.s1.tables[0].filters, m.sheets.s1.tables[0].filters, JSON.stringify(f));
+    assert.deepEqual(hidden(again), hidden(m));
+    assert.ok(hidden(m).length > 0 && hidden(m).length < 4);
+  }
+});
