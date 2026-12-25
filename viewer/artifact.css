@@ -553,6 +553,7 @@ body.version-view .board-label .more, body.version-view .board-label [data-act="
 @media (max-width: 640px) and (hover: none) and (pointer: coarse) {
   .toolbar [data-tool="select"], .toolbar [data-tool="hand"], .toolbar [data-tool="hand"] + .sep { display: none; }
   .toolbar .icon-btn { width: 40px; height: 40px; }
+  .toolbar .ask { height: 40px; min-width: 40px; justify-content: center; }      /* as big as the tools beside it (it was 29 x 30 on a dashboard) */
   .toolbar .shape-more { width: 22px; }
   .toolbar.has-toggle .tools-toggle { display: inline-grid; }
   .toolbar.has-toggle:not(.tools-open) > :not(.ask):not(.tools-toggle):not(.c-thumb) { display: none; }
