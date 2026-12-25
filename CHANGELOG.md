@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Slides: several slides picked in the strip (a click, then Shift or ⌘ and a click) and dragged go together, in their order, with one Undo; before, only the one under the pointer moved. Their menu has Move N slides to…. Find (⌘F) has Replace, as docs and sheets have: in the words every slide shows and in the notes, not in a style or a script, every slide in one step with one Undo; 440 words in a deck of 120 slides in 2 s.
+- Slides, a PowerPoint file that comes back: a line she took out that was changed here since, and maybe moved, is shown with the words it has here now, not let go; a line that stands fewer times than when it went out is only taken where both lines round it are word for word what they were; a line that was the slide's first and has a line over it now waits for you.
 - On the site, an artboard an agent writes in while the design is still opening shows the new words within seconds; it kept the old ones until you reloaded the page.
 - Docs: a suggestion's words are found only where they still stand as whole words: when he and she changed the same figure or word (9% he made 19%, she 21%), hers waits apart and, taken by hand, stands whole in place of his (21%, never 121%; Femke, never Femkeneke); the same for an agent's suggestion on a figure he changed since. A reply in Word under a comment whose words were taken out there comes back under that comment.
 - On the site, an agent reads the signed-in person's own versions and comments as the user's ("Tom Aarts (the user)"), as it reads "You" on a computer of one's own, so it suggests changes to their own text instead of rewriting it.
