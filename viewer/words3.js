@@ -53,19 +53,31 @@ export function words3(base, mine, theirs) {
     if (y.from === y.to && x.from < x.to) b[k] = clearOf(b[k], x, B);
   }));
   const all = [...a.map((h) => ({ ...h, mine: true })), ...b];
+  const both = new Set();
   for (const x of a) for (const y of b) {
     if (x.from === y.from && x.to === y.to && x.put === y.put) { all.splice(all.indexOf(y), 1); continue; }
     const inserts = x.from === x.to && y.from === y.to;
     if (inserts) continue;
-    if (x.from < y.to && y.from < x.to) return null;            // the same words, changed both ways
+    if (x.from < y.to && y.from < x.to) {
+      if (x.put || y.put) return null;                          // the same words, changed both ways
+      both.add(x.from).add(y.from);                             // (both only took words out: all of those go)
+      continue;
+    }
     // (put in right before words the other only took out: both hold)
     if (x.from === y.from && (x.from === x.to ? y.put : y.from === y.to && x.put)) return null;
   }
   all.sort((x, y) => x.from - y.from || x.to - y.to || (x.mine ? 1 : 0) - (y.mine ? 1 : 0));
-  let out = "", at = 0;
-  for (const h of all) { out += B.slice(at, h.from).join("") + h.put; at = Math.max(at, h.to); }
+  let out = "", at = 0, last = null;
+  for (const h of all) {
+    // (both wrote in the same empty place: two words, not one)
+    if (last && last.to === h.from && h.from === h.to && last.put && h.put && !/\s$/.test(last.put) && !/^\s/.test(h.put)) out += " ";
+    out += B.slice(at, h.from).join("") + h.put; at = Math.max(at, h.to);
+    if (both.has(h.from) && /\S$/.test(out) && /^\S/.test(B[at] || "") && !all.some((o) => o.from > h.from && o.from < at)) out += " ";
+    last = h;
+  }
   out += B.slice(at).join("");
-  // (no space at an end that neither side has there)
+  // (no space twice, or at an end, that neither side has there)
+  if (!/ {2}/.test(mine) && !/ {2}/.test(theirs)) out = out.replace(/ {2,}/g, " ");
   if (!/^\s/.test(mine) && !/^\s/.test(theirs)) out = out.replace(/^\s+/, "");
   if (!/\s$/.test(mine) && !/\s$/.test(theirs)) out = out.replace(/\s+$/, "");
   return out;

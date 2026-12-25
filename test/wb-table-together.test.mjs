@@ -67,3 +67,15 @@ test("two in one cell, the same word made two others: the first stays and the se
   assert.ok(toasts().some((t) => /that cell were changed meanwhile to “theirs”; nothing was written/.test(t)), toasts().join(" | "));
   key("Escape");
 });
+
+test("an arrow deleted: the server hears which words this page showed on it, so newer ones that go with it are said (test/board-late-words.test.mjs)", async () => {
+  theirs({ op: "item.add", id: "arr", item: { kind: "connector", page: "p1", from: { x: 100, y: 500 }, to: { x: 500, y: 500 }, label: "then" } });
+  await page.refresh();
+  await saved();
+  fire(stage, "pointerdown", at(180, 500)); fire(stage, "pointerup", at(180, 500));
+  key("Delete");
+  await saved();
+  assert.equal(net.board.items.arr, undefined);
+  const last = net.posts.at(-1);
+  assert.deepEqual((last.batches?.[0].ops || last.ops), [{ op: "item.remove", id: "arr", was: { label: "then" } }]);
+});

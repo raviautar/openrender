@@ -588,10 +588,10 @@ function applyOne(b, op, i, ctx) {
       // Words written meanwhile by someone else stay, with these (or, both changed the same words: refused).
       for (const f of ["text", "title", "label"]) {
         const from = isObj(op.was) ? op.was[f] : undefined, cur = it[f] ?? "";
-        if (typeof from !== "string" || typeof given[f] !== "string" || cur === from) continue;
-        const both = words3(from, given[f], typeof cur === "string" ? cur : "");
+        if (typeof from !== "string" || !(typeof given[f] === "string" || given[f] === null) || cur === from) continue;
+        const both = words3(from, given[f] ?? "", typeof cur === "string" ? cur : "");
         if (both == null) fail(i, op, `${op.id}'s words were changed meanwhile to “${String(cur).slice(0, 80)}”; nothing was written`);
-        given[f] = both;
+        given[f] = both || given[f];
       }
       const set = named(i, op, turn ? op.set.kind : it.kind, given);
       if ((turn && it.locked) || lockRefuses(it, set)) fail(i, op, `item ${op.id} is locked`);
@@ -821,7 +821,11 @@ function applyOne(b, op, i, ctx) {
     }
     case "undo.board": {
       checkUndo(i, op);
+      const pageWas = new Map(Object.entries(b.items).map(([id, it]) => [id, pageOfItem(b, it)]));
       undoBoard(b, op, { fits: (id, it) => { try { checkItem(i, { op: op.op }, b, it, id); return true; } catch { return false; } } });
+      // What hangs on it may have gone to another page since: as after any other change (onePage).
+      for (const id of [...Object.keys(op.set || {}), ...Object.keys(op.back || {})]) if (b.items[id]) ctx.touched.set(id, i);
+      for (const [id, it] of Object.entries(b.items)) if (pageWas.has(id) && pageWas.get(id) !== pageOfItem(b, it)) { ctx.touched.set(id, i); ctx.moved.set(id, i); }
       return {};
     }
     default:
@@ -883,15 +887,16 @@ function onePage(b, { touched, moved }, results) {
     b.items[id] = { ...it };
     delete b.items[id].parent;
   }
-  if (!moved.size) return;
-  for (const [id, c] of Object.entries(b.items)) {
+  // (an arrow drawn or hung on something that went to another page meanwhile, too)
+  const at = (k) => moved.get(k) ?? touched.get(k);
+  for (const [id, c] of moved.size || [...touched.keys()].some((k) => b.items[k]?.kind === "connector") ? Object.entries(b.items) : []) {
     if (c.kind !== "connector") continue;
-    const ends = [c.from?.item, c.to?.item].filter((k) => b.items[k]), hit = ends.find((k) => moved.has(k));
+    const ends = [c.from?.item, c.to?.item].filter((k) => b.items[k]), hit = ends.find((k) => moved.has(k)) ?? (touched.has(id) && ends.length ? id : null);
     if (!hit) continue;
     const pages = new Set(ends.map((k) => pageOfItem(b, b.items[k])));
     if (pages.size === 1) { const [page] = pages; if (pageOfItem(b, c) !== page) b.items[id] = { ...c, page }; continue; }
-    note(moved.get(hit), `connector ${id} is removed: its two ends are on different pages now`);
-    results[moved.get(hit)].late = true;
+    note(at(hit), `connector ${id} is removed: its two ends are on different pages now`);
+    results[at(hit)].late = true;
     removeItem(b, id);
   }
 }

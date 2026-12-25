@@ -48,6 +48,7 @@ for (const [what, late, del, has] of [
   ["a word in a table", { op: "table.cells", id: "t1", cells: { "1,1": "late" } }, (b) => ({ op: "item.remove", id: "t1", was: shown(b, "t1") }), (b) => b.items.t1?.rows[1][1] === "late"],
   ["a word in a table's row", { op: "table.cells", id: "t1", cells: { "1,1": "late" } }, (b) => ({ op: "row.remove", id: "t1", at: 1, was: { rows: b.items.t1.rows } }), (b) => b.items.t1?.rows[1]?.[1] === "late"],
   ["the words on an arrow", { op: "item.update", id: "c1", set: { label: "late" } }, (b) => ({ op: "item.remove", id: "s2", was: shown(b, "s2") }), (b) => b.items.c1?.label === "late"],
+  ["the words on the arrow itself", { op: "item.update", id: "c1", set: { label: "then late" } }, () => ({ op: "item.remove", id: "c1", was: { label: "then" } }), (b) => b.items.c1?.label === "then late"],
   ["a sticky on a page", { op: "item.add", id: "s9", item: sticky("late", 400, { page: "p2" }) }, (b) => ({ op: "page.remove", id: "p2", force: true, was: { s3: wordsOfItem(b.items.s3) } }), (b) => b.items.s9?.text === "late"],
   ["words in a sticky on a page", { op: "item.update", id: "s3", set: { text: "plum late" } }, (b) => ({ op: "page.remove", id: "p2", force: true, was: { s3: wordsOfItem(b.items.s3) } }), (b) => b.items.s3?.text === "plum late"],
 ]) test(`${what}, put there while it is deleted elsewhere: said, and Undo brings it back`, async () => {
@@ -96,4 +97,59 @@ test("undone after somebody wrote right before it: only one's own word goes, and
   assert.equal(b.items.s.text, "plan theirs");
   b = applyBoardOps(b, [{ op: "undo.board", first: "p1", set: { s: { was: { text: "plan mine" }, now: { text: "plan" } } } }]).board;
   assert.equal(b.items.s.text, "plan theirs mine");
+});
+
+test("two words written in the same empty place, or taken out side by side: apart, and once", () => {
+  assert.equal(words3("", "mine", "theirs"), "theirs mine");
+  assert.equal(words3("plan", "plan mine", "plan theirs"), "plan theirs mine");
+  assert.equal(words3("a b c", "a", "c"), "", "each took out what the other left: all of it goes");
+  assert.equal(words3("a b c d", "a d", "a c d"), "a d");
+  assert.equal(words3("a b c", "a c mine", "theirs b"), "theirs mine", "no space left twice");
+  // Undo and Redo of a word beside which somebody took out the rest: not in twice.
+  let b = applyBoardOps({ v: 2 }, [{ op: "item.add", id: "s", item: { kind: "sticky", x: 0, y: 0, w: 180, h: 180, text: "mine" } }]).board;
+  b = applyBoardOps(b, [{ op: "undo.board", first: "p1", set: { s: { was: { text: "plan" }, now: { text: "plan mine" } } } }]).board;
+  assert.equal(b.items.s.text ?? "", "");
+  b = applyBoardOps(b, [{ op: "undo.board", first: "p1", set: { s: { was: { text: "plan mine" }, now: { text: "plan" } } } }]).board;
+  assert.equal(b.items.s.text, "mine");
+});
+
+test("an arrow's words emptied while somebody else writes in them: theirs stay", async () => {
+  const b = await board(), P = await open(b.id);
+  await b.theirs({ op: "item.update", id: "c1", set: { label: "then late" } });
+  P.sync.commit([{ op: "item.update", id: "c1", set: { label: null }, was: { label: "then" } }]);
+  await P.saved();
+  assert.equal((await b.now()).items.c1.label, "late");
+  P.sync.commit([{ op: "item.update", id: "c1", set: { label: null }, was: { label: "late" } }]);
+  await P.saved();
+  assert.equal((await b.now()).items.c1.label, undefined);
+  P.sync.stop();
+});
+
+test("an arrow drawn to a sticky that somebody put on another page meanwhile: said, and it doesn't stay with an end there", async () => {
+  const b = await board(), P = await open(b.id);
+  await b.theirs({ op: "item.update", id: "s2", set: { page: "p2" } });
+  P.sync.commit([{ op: "item.add", id: "c2", item: { kind: "connector", page: "p1", from: { item: "t1" }, to: { item: "s2" }, label: "see" } }], { label: "Draw an arrow" });
+  await P.saved();
+  const now = await b.now();
+  assert.equal(now.items.c2, undefined);
+  assert.match(P.told.join(" | "), /c2 is removed: its two ends are on different pages/);
+  // ... and both ends there: it goes along
+  await b.theirs({ op: "item.add", id: "c3", item: { kind: "connector", page: "p1", from: { item: "s3" }, to: { item: "s2" } } });
+  assert.equal((await b.now()).items.c3.page, "p2");
+  P.sync.stop();
+});
+
+test("a move out of a section undone after the sticky, or the section, went to another page: in no section, not in one on another page", async () => {
+  const b = await board();
+  await b.theirs({ op: "item.add", id: "sec", item: { kind: "section", page: "p1", x: 0, y: 400, w: 900, h: 600, title: "Here" } }, { op: "item.update", id: "s1", set: { parent: "sec" } });
+  const P = await open(b.id);
+  P.sync.commit([{ op: "item.update", id: "s1", set: { parent: null } }], { label: "Move" });
+  await P.saved();
+  await b.theirs({ op: "item.update", id: "sec", set: { page: "p2" } });
+  P.sync.undo();
+  await P.saved();
+  const now = await b.now(), s1 = now.items.s1;
+  assert.ok(!s1.parent || (now.items[s1.parent].page ?? "p1") === (s1.page ?? "p1"), JSON.stringify([s1, now.items.sec]));
+  assert.equal(s1.page ?? "p1", "p1");
+  P.sync.stop();
 });

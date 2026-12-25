@@ -1608,7 +1608,7 @@ export function initBoardEdit(D) {
     if (!gone.length) { if (ids.length) toast("Locked: unlock it to delete it"); return; }
     const conns = gone.filter((k) => item(k).kind === "connector");
     const rest = gone.filter((k) => item(k).kind !== "connector");
-    const ops = conns.map((k) => ({ op: "item.remove", id: k }));
+    const ops = conns.map((k) => ({ op: "item.remove", id: k, was: { label: item(k).label ?? "" } }));
     // Connectors that hang on deleted items go with them: leave them out of the list. was: what this page shows of it, so
     // words written or arrows drawn since that go with it are said (board-ops.js).
     for (const k of rest) ops.push({ op: "item.remove", id: k, was: shownOf(k) });
