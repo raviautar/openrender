@@ -6,6 +6,7 @@
 
 - What an agent makes shows its title and a line on what it will show from the first second, dashboards, design systems and web pages too, in place of "No data yet" or an empty page.
 - Your agent's closing message is short: the link, and what you have to check first. After a small change it is two lines on what is different, without the same questions again.
+- The heading of what your agent makes is the answer: "Under twelve? Take the short course" in place of "Which course is for you?", with the chart under it showing the number the heading names. Fewer pages come out on a pale grey ground, and it offers a file for others once, not after every change.
 - A page your agent makes says each thing once; the date, the price and the promise came back in a strip of facts and at the end. People are shown by their things or as one simple figure.
 - Ask your agent where a render is on your computer and it tells you the folder; it didn't know, and made a copy nobody asked for. ··· > Details > Storage copies the folder's path, and `openrender show` prints it. Only on the computer OpenRender runs on.
 - Ask your agent what changed since yesterday and it says what looks different: "the buttons on 14 screens went from round to square". It said it couldn't tell, and missed a change to a style the screens share.
