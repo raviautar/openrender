@@ -19,7 +19,7 @@ import { tellLeft } from "./design-files.js";
 import { fetchExport } from "./doc-send.js";
 import { acceptSwap, anchorCell, anchorTable } from "./doc-art-edits.js";
 import { locate, locateSpan, anchorIn, anchorSpan, anchorAt, placeOf, linesOf, spotOf, carrySpot, findAgain, diffBlocks, sgParts, suggestSpan, ofTable, lcs, overWords } from "./doc-edits.js";
-import { rowCells, colCells } from "./doc-table-edits.js";
+import { rowCells, colCells, tablePlace, wordsAt } from "./doc-table-edits.js";
 
 const enc = encodeURIComponent;
 async function req(method, url, body, { wait = 0 } = {}) {
@@ -263,8 +263,8 @@ export function initDocSide(ctx) {
       if (ofTable(p)) {
         const b = blocks[at.bi], d = deco(b.id), data = { sg: s.id }, del = "sg-del" + on + who, ins = "sg-ins" + on + who;
         if (p.kind === "text") {
-          if (p.quote) d.marks.push({ start: at.start, end: at.end, cell: at.cell, cls: del, data });
-          if (p.text) d.inserts.push({ at: at.end, cell: at.cell, pure: !p.quote, text: p.text, cls: ins, data });
+          if (at.end > at.start) d.marks.push({ start: at.start, end: at.end, cell: at.cell, cls: del, data });
+          if (at.text ?? p.text) d.inserts.push({ at: at.end, cell: at.cell, pure: at.end === at.start, text: at.text ?? p.text, cls: ins, data });
         } else if (p.kind === "row" && p.del) d.marks.push({ start: 0, end: 0, row: at.row, cls: del, data });
         else if (p.kind === "row") (d.rowsIn ||= []).push({ after: at.afterRow, rows: p.rows.map((c) => rowCells(b, c, p.heads)), cls: ins, data, label: suggestedBy(s) });
         else if (p.del) (d.cols ||= []).push({ col: at.col, cls: del, data });
@@ -291,6 +291,7 @@ export function initDocSide(ctx) {
       }
       return null;
     };
+    const tables = new Map();         // (a long table read once for all its suggestions)
     for (const s of S.items) {
       if (s.tab !== tab) continue;
       const on = S.active?.id === s.id ? " on" : "";
@@ -298,7 +299,7 @@ export function initDocSide(ctx) {
       let first = null;
       for (const p of s.kind === "group" ? s.parts || [] : [s]) {
         if (p.swapped && first) continue;          // shown with the block it changes
-        const at = placeOf(blocks, p);
+        const at = ofTable(p) ? tablePlace(blocks, p, tables) : placeOf(blocks, p);
         const w = at && draw(s, p, at, on, who);
         if (at?.swap) ghosts.push({ afterId: blocks[at.bi].id, html: E.renderStatic([{ ...(acceptSwap(blocks[at.bi], p.swap) || { ...blocks[at.bi], text: p.swap.now }), id: undefined }]), cls: "sg-add" + on + who, label: suggestedBy(s), data: { sg: s.id } });
         if (w && !first) first = w;
@@ -807,13 +808,14 @@ export function initDocSide(ctx) {
     try {
       const at = placeOf(E.blocks, s), b = at && E.blocks[at.bi];
       if (!b) return "Its words aren't in the doc any more. ";
-      const t = at.cell ? plainRuns(b.rows?.[at.cell[0]]?.[at.cell[1]] || []) : plainOf(b);
-      const here = s.kind === "text" ? t.slice(Math.max(0, at.start - 30), at.end + 30).trim() : t.slice(0, 120);
+      const t = ofTable(s) ? wordsAt(E.blocks, at) : plainOf(b);
+      if (at.moved && !t) return "It is empty there now. ";
+      const here = s.kind === "text" && !at.cell ? t.slice(Math.max(0, at.start - 30), at.end + 30).trim() : t.slice(0, 120);
       return here && here !== (s.quote || "").trim() ? `Now here: “${here.length > 120 ? here.slice(0, 120) + "…" : here}”. ` : "";
     } catch { return ""; }
   }
   // The words there now where the very words a suggestion changes were changed since (870 for its 900), else null.
-  const overNow = (s) => { try { return s.unsure ? null : overWords(E.blocks, s); } catch { return null; } };
+  const overNow = (s, tables) => { try { return s.unsure ? null : tables && ofTable(s) ? (tablePlace(E.blocks, s, tables)?.moved ? "" : null) : overWords(E.blocks, s); } catch { return null; } };
   const clip = (t) => (t.length > 80 ? `${t.slice(0, 80)}…` : t);
   function sgCard(s) {
     const el = document.createElement("div");
@@ -827,7 +829,7 @@ export function initDocSide(ctx) {
         <button type="button" class="icon-btn mc-reject" aria-label="${s.refused ? "Discard" : "Reject"}" data-tip="${s.refused ? "Discard" : "Reject"}">${icon("x", 15)}</button>
         <button type="button" class="icon-btn mc-more" aria-label="More" aria-haspopup="menu">${icon("more", 15)}</button></div>
       <div class="mc-what">${what}</div>
-      ${s.unsure || s.untracked || over != null ? `<div class="mc-note">${s.unsure ? `${esc(nowHere(s))}${s.why ? `${esc(s.why)} Accept all leaves it.` : "It came back from Word, and its words changed here since it went: look before you accept it. Accept all leaves it."}` : over != null ? `It says “${esc(clip(over))}” here now: those words were changed since it was made. Accept puts it in over them. Accept all leaves it.${s.untracked ? " Changed in Word without tracking." : ""}` : "Changed in Word without tracking."}</div>` : ""}
+      ${s.unsure || s.untracked || over != null ? `<div class="mc-note">${s.unsure ? `${esc(nowHere(s))}${s.why ? `${esc(s.why)} Accept all leaves it.` : "It came back from Word, and its words changed here since it went: look before you accept it. Accept all leaves it."}` : over != null ? `${over ? `It says “${esc(clip(over))}” here now` : "It is empty here now"}: those words were changed since it was made. Accept ${s.del ? "takes it out even so" : "puts it in over them"}. Accept all leaves it.${s.untracked ? " Changed in Word without tracking." : ""}` : "Changed in Word without tracking."}</div>` : ""}
       ${s.refused ? `<div class="mc-lost">Not saved: ${esc(s.refused)} <button type="button" class="dp-reopen mc-again">Try again</button></div>` : ""}
       ${(s.replies || []).map((m) => `<div class="mc-msg reply"><div class="mc-who">${who(m.author, m.at)}</div><div class="mc-text">${words(m.text)}</div></div>`).join("")}
       <div class="mc-reply"><textarea rows="1" placeholder="Reply" aria-label="Reply"></textarea><button type="button" class="c-send" aria-label="Send">${icon("send", 14)}</button></div>`;
@@ -899,7 +901,7 @@ export function initDocSide(ctx) {
     const rank = (x) => (x.kind === "group" ? Math.min(...(x.parts || []).map(rank), 1) : x.kind === "add" || x.kind === "text" && !x.quote ? 0 : x.kind === "text" && x.text ? 1 : 2);
     // (one whose words changed here since, from Word or one whose very words were changed, is left for a look: never
     // taken by Accept all)
-    const wait = (x) => x.unsure || overNow(x) != null;
+    const tables = new Map(), wait = (x) => x.unsure || overNow(x, tables) != null;
     const held = what === "accept" ? S.items.filter((x) => x.tab === ctx.tab() && wait(x)).length : 0;
     let list = S.items.filter((x) => x.tab === ctx.tab() && !x.id.startsWith("tmp-") && !x.refused && !(what === "accept" && wait(x))).sort((x, y) => rank(x) - rank(y));
     let done = 0;
