@@ -384,7 +384,7 @@ export function applySheetOps(model, ops, opts = {}) {
     while (String(ops[end]?.op).startsWith("undo.")) end++;
     ops = [...ops.slice(0, i + 1), ...carry([{ sheet: op.sheet, from: op.entry.name, to }], ops.slice(i + 1, end), namesIn(model)).ops, ...ops.slice(end)];
   };
-  const close = () => { if (R && opts.undo !== false) undo.unshift(...undoOf(model, R)); R = null; };
+  const close = () => { if (R && opts.undo !== false) undo.unshift(...undoOf(model, R, opts.whole)); R = null; };
   try {
     for (let i = 0; i < ops.length; i++) {
       const op = ops[i];
@@ -424,10 +424,21 @@ function recorder(model, changed) {
   const snaps = new Map();   // sid -> the sheet before: whole, or without its cells; null when it was not there
   const R = {
     cells, snaps, book0: null, back: [],
+    // sheets whose cells only moved along with their rows or columns (moveCells): sid -> {lost: the cells that went, as
+    // addresses before; wrote: the ones written since, as addresses after}
+    slid: new Map(),
     book() { R.book0 ||= clone(model.book); changed.book = true; },
     sheet(sid) {
       const S = model.sheets[sid];
-      if (!snaps.has(sid)) snaps.set(sid, S ? { ...clone(restOf(S)), cells: { ...S.cells } } : null);
+      if (!snaps.has(sid)) snaps.set(sid, S ? { ...clone(restOf(S)), cells: { ...S.cells } } : null); else R.slid.delete(sid);
+      changed.sheets.add(sid); changed.structure.add(sid);
+    },
+    // the same for a step that gives the sheet new cells and leaves the old ones as they are
+    slides(sid) {
+      const S = model.sheets[sid];
+      if (snaps.has(sid)) { R.sheet(sid); return; }
+      snaps.set(sid, { ...clone(restOf(S)), cells: S.cells });
+      R.slid.set(sid, { lost: new Set(), wrote: new Set() });
       changed.sheets.add(sid); changed.structure.add(sid);
     },
     cell(sid, a) {
@@ -435,6 +446,7 @@ function recorder(model, changed) {
       let m = changed.cells.get(sid);
       if (!m) changed.cells.set(sid, (m = new Set()));
       m.add(a);
+      R.slid.get(sid)?.wrote.add(a);
       if (snaps.has(sid) && (!snaps.get(sid) || snaps.get(sid).cells)) return;
       let u = cells.get(sid);
       if (!u) cells.set(sid, (u = new Map()));
@@ -460,7 +472,9 @@ function recorder(model, changed) {
 
 // The undo list of a run just applied: the moves back, then whatever they leave different from before (a formula that
 // had lost its reference, the cells of a deleted row).
-function undoOf(model, R) {
+// Rows put into a sheet of 40,000 and out again leave each cell the very one it was, so only the cells that could differ
+// are tried: the formulas, the ones that went, the ones written since. whole: all of them (a test holds the two alike).
+function undoOf(model, R, whole = false) {
   if (R.exact && R.back.length === 1 && R.back[0].op === "undo.sort" && !R.snaps.size && !R.book0) return [...R.back];
   for (const op of R.back) if (op.op === "undo.added") {
     const S = model.sheets[op.sheet];
@@ -468,10 +482,16 @@ function undoOf(model, R) {
     // What it holds, when that can change by itself: formulas and charts follow the rows of the sheets they read.
     if (S.charts?.length || Object.values(S.cells).some((c) => c.f)) op.data = clone(S);
   }
-  let now = model, R2 = null;
+  let now = model, R2 = null, light = false;
   if (R.back.some((op) => op.op !== "undo.added")) {
     now = { book: clone(model.book), sheets: {} };
-    for (const [sid, S] of Object.entries(model.sheets)) now.sheets[sid] = { ...clone(restOf(S)), cells: { ...S.cells } };
+    const slid = !whole && R.back.every((op) => op.op === "undo.shift" || op.op === "undo.move") && [...R.snaps].every(([sid, S]) => S && (!S.cells || (R.slid.has(sid) && [...R.slid.get(sid).wrote].every((a) => model.sheets[sid].cells[a]))));
+    for (const [sid, S] of Object.entries(model.sheets)) {
+      const cells = {};
+      if (slid) for (const a of [...knownOf(S.cells).formulas, ...(R.slid.get(sid)?.wrote || []), ...(R.cells.get(sid)?.keys() || [])]) { if (S.cells[a]) cells[a] = S.cells[a]; }
+      now.sheets[sid] = { ...clone(restOf(S)), cells: slid ? cells : { ...S.cells } };
+    }
+    light = slid;
     R2 = recorder(now, { cells: new Map(), sheets: new Set(), structure: new Set(), layout: new Set(), shifts: [], renames: [], sorts: [] });
     for (let i = 0; i < R.back.length; i++) {
       const n = runOf(R.back, i);
@@ -484,7 +504,7 @@ function undoOf(model, R) {
     if (snap === null || !S) continue;
     const u = R.cells.get(sid);
     const was = { ...(snap || {}), cells: snap?.cells || {} };
-    const addrs = snap?.cells ? new Set([...Object.keys(snap.cells), ...Object.keys(S.cells)]) : new Set([...(u ? u.keys() : []), ...(R2?.cells.get(sid)?.keys() || [])]);
+    const addrs = snap?.cells ? new Set([...(light ? [...knownOf(snap.cells).formulas, ...R.slid.get(sid).lost] : Object.keys(snap.cells)), ...Object.keys(S.cells)]) : new Set([...(u ? u.keys() : []), ...(R2?.cells.get(sid)?.keys() || [])]);
     if (!snap?.cells) for (const a of addrs) was.cells[a] = u?.has(a) ? u.get(a) : model.sheets[sid]?.cells[a] ?? null;
     const d = diffSheet(was, S, { cells: addrs, meta: !!snap });
     if (d) out.push({ op: "undo.sheet", sheet: sid, ...d });
@@ -973,30 +993,44 @@ export function shiftView(v, { axis, at, count, to = null }) {
   return { ...v, tables };
 }
 
+// The cells of a sheet with each row (or column) i at index(i), or gone (null), in a new object; the formulas through
+// formula(f). Only the figures (or the letters) of an address change, so it isn't read and written whole.
+function moveCells(S, sid, axis, index, formula, keep, R) {
+  const rows = axis === "rows", last = (rows ? MAX_ROWS : MAX_COLS) - 1, was = S.cells, cells = {}, lost = R.slid.get(sid)?.lost, to = [], names = new Map();
+  const known = { wide: -1, formulas: new Set() };
+  for (const a in was) {
+    const cell = was[a];
+    let k = 0, col = 0, n = 0;
+    for (let ch; (ch = a.charCodeAt(k)) > 64; k++) col = col * 26 + ch - 64;
+    col--;
+    if (rows) { for (let j = k, ch; j < a.length; j++) { ch = a.charCodeAt(j); n = n * 10 + ch - 48; } n--; } else n = col;
+    let i = to[n];
+    if (i === undefined) i = to[n] = index(n) ?? -1;
+    if (keep && i > last && hasContent(cell)) fail(`that would push ${a} off the sheet`);
+    if (i < 0 || i > last) { lost?.add(a); continue; }
+    let b = a;
+    if (i !== n) { let name = names.get(i); if (name === undefined) names.set(i, (name = rows ? String(i + 1) : colName(i))); b = rows ? a.slice(0, k) + name : name + a.slice(k); }
+    if (cell.f) { cells[b] = { ...cell, f: formula(cell.f) }; known.formulas.add(b); } else cells[b] = cell;
+    const c = rows ? col : i;
+    if (c > known.wide) known.wide = c;
+  }
+  S.cells = cells;
+  KNOWN.set(cells, known);
+}
+
 // Rows or columns put in, taken out or (to) moved, and all that names them.
 // id: a shift that takes lines out has one, which its undo has too: what was on those lines elsewhere (a comment) finds
 // its way back by it.
 function shiftSheet(model, sid, axis, at, count, R, { to = null, back = false, id = null } = {}) {
   const S = model.sheets[sid];
   if (to != null) canMove(S, axis, at, count, to, back);
-  R.sheet(sid);
+  R.slides(sid);
   if (to == null && count < 0 && typeof id !== "string") id = rid("d");
   const mine = to == null && typeof id === "string" ? { id: id.slice(0, 40) } : {};
   R.shifted({ sheet: sid, axis, at, count, ...(to != null ? { to } : {}), ...mine });
   const name = model.book.sheets.find((s) => s.id === sid).name;
   const held = count < 0 ? rangeTexts(model, sid, axis, at, at - count) : [];
-  const last = (axis === "rows" ? MAX_ROWS : MAX_COLS) - 1;
-  if (count > 0 && to == null) for (const [a, cell] of Object.entries(S.cells)) { const i = parseAddr(a)[axis === "rows" ? "r" : "c"]; if (i >= at && i + count > last && hasContent(cell)) fail(`that would push ${a} off the sheet`); }
-  const cells = {};
-  for (const [a, cell] of Object.entries(S.cells)) {
-    const p = parseAddr(a);
-    const r = axis === "rows" ? shiftIndex(p.r, at, count, to) : p.r;
-    const c = axis === "cols" ? shiftIndex(p.c, at, count, to) : p.c;
-    if (r == null || c == null || r >= MAX_ROWS || c >= MAX_COLS) continue;
-    const nc = cell.f ? { ...cell, f: shiftFormula(cell.f, { sheet: name, axis, at, count, to, here: name }) } : cell;
-    cells[addr(r, c)] = nc;
-  }
-  S.cells = cells;
+  moveCells(S, sid, axis, (i) => shiftIndex(i, at, count, to), (f) => shiftFormula(f, { sheet: name, axis, at, count, to, here: name }), count > 0 && to == null, R);
   // sizes and hidden rows or columns
   const key = axis === "rows" ? "rows" : "cols";
   const sizes = {};
@@ -1011,8 +1045,9 @@ function shiftSheet(model, sid, axis, at, count, R, { to = null, back = false, i
   // formulas on other sheets that name this one
   for (const s of model.book.sheets) {
     if (s.id === sid || !model.sheets[s.id]) continue;
-    for (const [a, cell] of Object.entries(model.sheets[s.id].cells)) {
-      if (!cell.f || !cell.f.toLowerCase().includes(name.toLowerCase().replace(/'/g, "''"))) continue;
+    for (const a of [...knownOf(model.sheets[s.id].cells).formulas]) {
+      const cell = model.sheets[s.id].cells[a];
+      if (!cell?.f || !cell.f.toLowerCase().includes(name.toLowerCase().replace(/'/g, "''"))) continue;
       const f = shiftFormula(cell.f, { sheet: name, axis, at, count, to, here: s.name });
       if (f !== cell.f) setCell(model, s.id, a, { ...cell, f }, R);
     }
@@ -1094,29 +1129,23 @@ function runAt(model, ops, i, n, R) {
   shiftRun(model, sid, "rows", steps, R);
 }
 function shiftRun(model, sid, axis, steps, R) {
-  const S = model.sheets[sid], name = model.book.sheets.find((s) => s.id === sid).name, k = axis === "rows" ? "r" : "c";
-  const put = steps[0].count > 0, last = (axis === "rows" ? MAX_ROWS : MAX_COLS) - 1, marks = [];
+  const S = model.sheets[sid], name = model.book.sheets.find((s) => s.id === sid).name;
+  const put = steps[0].count > 0, marks = [];
   for (const st of steps) for (let x = 0; x < Math.abs(st.count); x++) marks.push(st.at + x);
   marks.sort((a, b) => a - b);
   const index = runIndex(marks, put);
-  R.sheet(sid);
+  R.slides(sid);
   for (const st of steps) { if (!put && typeof st.id !== "string") st.id = rid("d"); R.shifted({ sheet: sid, axis, at: st.at, count: st.count, ...(typeof st.id === "string" ? { id: st.id.slice(0, 40) } : {}) }); }
-  const cells = {};
-  for (const [a, cell] of Object.entries(S.cells)) {
-    const p = parseAddr(a), i = index(p[k]);
-    if (put && i > last && hasContent(cell)) fail(`that would push ${a} off the sheet`);
-    if (i == null || i > last) continue;
-    cells[k === "r" ? addr(i, p.c) : addr(p.r, i)] = cell.f ? { ...cell, f: shiftFormulaRun(cell.f, { sheet: name, axis, here: name, marks, put, index }) } : cell;
-  }
-  S.cells = cells;
+  moveCells(S, sid, axis, index, (f) => shiftFormulaRun(f, { sheet: name, axis, here: name, marks, put, index }), put, R);
   const key = axis === "rows" ? "rows" : "cols", sizes = {};
   for (const [x, v] of Object.entries(S[key] || {})) { const i = index(axis === "rows" ? Number(x) - 1 : colIndex(x)); if (i != null && i >= 0) sizes[axis === "rows" ? String(i + 1) : colName(i)] = v; }
   S[key] = sizes;
   for (const st of steps) shiftRest(model, sid, axis, st.at, st.count, null, R);
   for (const s of model.book.sheets) {
     if (s.id === sid || !model.sheets[s.id]) continue;
-    for (const [a, cell] of Object.entries(model.sheets[s.id].cells)) {
-      if (!cell.f || !cell.f.toLowerCase().includes(name.toLowerCase().replace(/'/g, "''"))) continue;
+    for (const a of [...knownOf(model.sheets[s.id].cells).formulas]) {
+      const cell = model.sheets[s.id].cells[a];
+      if (!cell?.f || !cell.f.toLowerCase().includes(name.toLowerCase().replace(/'/g, "''"))) continue;
       const f = shiftFormulaRun(cell.f, { sheet: name, axis, here: s.name, marks, put, index });
       if (f !== cell.f) setCell(model, s.id, a, { ...cell, f }, R);
     }
@@ -1139,7 +1168,7 @@ function rangeTexts(model, sid, axis, from, to) {
   const put = (sheet, kind, k, was, parts) => { if (parts.some((p) => (p.sheet ?? sheetOf(model, sheet).name).toLowerCase() === name && cut(p.g))) out.push({ sheet, kind, k, was }); };
   for (const { id } of model.book.sheets) {
     const S = model.sheets[id];
-    for (const [a, c] of Object.entries(S?.cells || {})) if (c.f?.includes(":") && (id === sid || c.f.toLowerCase().includes(name.replace(/'/g, "''")))) put(id, "cells", a, c.f, refsIn(c.f).map((x) => ({ sheet: x.sheet, g: x.range })));
+    for (const a of S ? knownOf(S.cells).formulas : []) { const c = S.cells[a]; if (c?.f?.includes(":") && (id === sid || c.f.toLowerCase().includes(name.replace(/'/g, "''")))) put(id, "cells", a, c.f, refsIn(c.f).map((x) => ({ sheet: x.sheet, g: x.range }))); }
     for (const ch of S?.charts || []) put(id, "charts", ch.id, ch.range, chartParts(ch.range) || []);
   }
   const S = model.sheets[sid];
