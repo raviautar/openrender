@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Docs: a Word file that comes back with a change on words that stand twice in their line ("We pay 900 for the hall and 900 for the shop") waits for a look and says where they stand, and Accept all leaves it: he may have changed the one she changed, and hers would land on the other. An agent's suggestion on such words, where the words round them aren't the ones it had, is refused unasked and left by Accept all, as one over changed words.
 - Slides from PowerPoint: a doughnut chart comes in as a doughnut (it was a pie) and a radar chart as a radar (it was a marked place with its numbers); an area chart's areas are filled as PowerPoint draws them; a link has the theme's link colour, not its first accent. A table that comes back: rows between the same rows on both sides pair by place, so a row she typed over goes in as her row.
 - Docs: a suggestion whose very word or figure you changed since (it says 900 to 950, you made it 870) isn't put in over yours by Accept all: its card says what is there now ("It says “870” here now"), Accept all leaves it and counts it with those waiting for a look, and Accept on its card puts it in over yours. Asked without the page, accept refuses it as before, unless asked with over: true.
 - Web pages: the libraries, styles and fonts a page loads from cdnjs, jsDelivr, unpkg, jQuery, Tailwind, Plotly and Google Fonts are kept beside it the first time you open it, so it opens without a connection after that, and with the same files. The page's menu, Libraries, says which and gets them again.
