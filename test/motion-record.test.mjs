@@ -2,7 +2,7 @@
 // animation takes (viewer/motion-edit.js recordedOps), what is said when a browser refuses, and the file it asks for.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { recordedOps, screenPlaces, typeFor, whyNot } from "../viewer/motion-edit.js";
+import { besideVoice, onlyOps, recordedOps, screenPlaces, typeFor, whyNot } from "../viewer/motion-edit.js";
 import { applyOps, normalize } from "../viewer/motion-ops.js";
 import { layoutOf, soundsOf } from "../viewer/motion-time.js";
 
@@ -29,7 +29,8 @@ test("a voice longer than the animation says by how much; music under it is name
 test("a camera stands round in the corner over every scene, from where it started until it ends", () => {
   const { m, sel } = put(base(), { kind: "camera", src: "assets/c.mp4", w: 1280, h: 720, at: 2, seconds: 5 }), el = m.over[0];
   assert.equal(el.id, sel.id);
-  assert.deepEqual([el.w, el.h, el.radius, el.fit, el.from, el.to], [324, 324, 162, "cover", 2, 7]);
+  assert.deepEqual([el.w, el.h, el.fit, el.from, el.to], [324, 324, "cover", 2, 7]);
+  assert.ok(el.radius >= 1080 / 2, `round also when it is made as high as the frame: ${el.radius}`);
   // held in its corner by its anchor: sized by hand it stays there
   assert.deepEqual([el.anchor, el.x, el.y], ["bottom right", 1866, 1026]);
   const left = put(base(), { kind: "camera", src: "assets/c.mp4", at: 0, seconds: 5, corner: "top left" }).m.over[0];
@@ -56,6 +57,11 @@ test("a screen between two scenes takes along what starts after it; talked over 
   // a voice that talks on past the first scene: put in there, "When" would go from under its words
   const on = { ...r, lasts: () => 7 };
   assert.deepEqual(screenPlaces(m, "a", on.lasts).map((p) => p.value), ["end", "after:a"]);
+  assert.match(screenPlaces(m, "a", on.lasts)[1].label, /though your voice plays on there$/);
+  // only the camera runs on: that is what is said
+  const seen = normalize({ ...m, over: [{ id: "you", type: "video", src: "assets/c.mp4", x: 90, y: 90, w: 90, h: 90, from: 1, to: 5.3 }] });
+  assert.match(screenPlaces(seen, "a", r.lasts)[1].label, /though your camera plays on there$/);
+  assert.match(screenPlaces(seen, "a", on.lasts)[1].label, /though your voice and camera play on there$/);
   const end = put(m, on);
   assert.deepEqual([end.m.scenes.map((s) => s.id), end.where], [["a", "b", end.sel.id], "at the end"]);
   assert.deepEqual(end.m.sounds.map((s) => s.at || 0), [0.5, 4, 0]);
@@ -66,6 +72,18 @@ test("a voice over one recorded before names it, so it can go; one after it has 
   const m = base({ sounds: [{ id: "voice", name: "Your voice", src: "assets/v.wav", at: 0 }] }), r = { kind: "voice", src: "assets/w.wav", seconds: 2, lasts: () => 3 };
   assert.deepEqual(put(m, { ...r, at: 1 }).first, ["voice"]);
   assert.deepEqual(put(m, { ...r, at: 3 }).first, []);
+  // later too, from the voice's own menu: only that one stays, and is called by the first name nobody has
+  const two = put(m, { ...r, at: 1 }), id = two.sel.id;
+  assert.deepEqual(besideVoice(two.m, id, r.lasts).map((s) => s.id), ["voice"]);
+  assert.deepEqual(besideVoice(put(m, { ...r, at: 3 }).m, "voice", r.lasts), []);
+  const one = applyOps(two.m, onlyOps(two.m, id, ["voice"])).motion;
+  assert.deepEqual(one.sounds.map((s) => [s.id, s.name]), [[id, "Your voice"]]);
+});
+test("the first voice deleted, the next one doesn't take the name the second still has", () => {
+  const m = base({ sounds: [{ id: "voice2", name: "Your voice 2", src: "assets/v.wav", at: 0 }] });
+  const next = put(m, { kind: "voice", src: "assets/w.wav", at: 5, seconds: 1 }).m;
+  assert.deepEqual(next.sounds.map((s) => s.name), ["Your voice 2", "Your voice"]);
+  assert.equal(put(next, { kind: "voice", src: "assets/x.wav", at: 7, seconds: 1 }).m.sounds[2].name, "Your voice 3");
 });
 test("a screen goes into the scene shown while that is empty, and never past five minutes", () => {
   const into = put(base(), { kind: "screen", src: "assets/s.mp4", w: 1920, h: 1080, at: 0, seconds: 9, scene: "b" });

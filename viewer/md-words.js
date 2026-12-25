@@ -6,6 +6,7 @@
 //                          shown where it is in raw (-1 for a space), or null when the two don't go together
 //   inFile(raw, shown, a, b)   the letters a to b of shown -> [from, to] in raw, or null
 //   onPage(raw, shown, from, to)   the piece from to to of raw -> [a, b] of shown, or null when it shows nothing
+//   sentences(shown)       its sentences: [[a, b]]; a line of the file that just goes on doesn't end one
 //   said(raw)              a piece of the file as a person reads it: no stars, no brackets, no list marks; a line stays a line
 
 import { parseInline, readText } from "./doc-md.js";
@@ -81,4 +82,13 @@ export function onPage(raw, shown, from, to) {
   let a = -1, b = -1;
   for (let j = 0; j < shown.length; j++) if (at[j] >= from && at[j] < to) { if (a < 0) a = j; b = j + 1; }
   return a < 0 ? null : [a, b];
+}
+
+const cutter = typeof Intl !== "undefined" && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: "sentence" }) : null;
+export function sentences(shown) {
+  const flat = shown.replace(/\s/g, " "), out = [];
+  const put = (a, b) => { while (a < b && flat[a] === " ") a++; while (b > a && flat[b - 1] === " ") b--; if (b > a) out.push([a, b]); };
+  if (cutter) for (const { index, segment } of cutter.segment(flat)) put(index, index + segment.length);
+  else { let a = 0; for (const m of flat.matchAll(/[.!?…]+["'”’)\]]*\s+|[。！？]+/g)) { put(a, m.index + m[0].length); a = m.index + m[0].length; } put(a, flat.length); }
+  return out;
 }

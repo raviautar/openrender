@@ -103,7 +103,31 @@ test("words picked on a Markdown file's page: Comment and Ask agent, in several 
     await say("twice a week");
     let at = null;
     for (let i = 0; i < 40 && !at; i++) { at = (await call("GET", `/api/comments?status=open&id=${guide}`)).find((t) => t.messages[0].text === "twice a week"); await wait(100); }
-    assert.deepEqual([at?.anchor.line, at?.anchor.text], [16, "water --south"]);
+    assert.deepEqual([at?.anchor.line, at?.anchor.text, at?.anchor.words], [16, "water --south", "water --south"]);
+    // ... and on the sentence pressed, not on a spot of the screen; in a table on the cell
+    const pressed = async (words, text) => {
+      await until(`!document.querySelector(".c-composer")`, "the last one is put in");
+      const [x, y] = await spotOf(words);
+      await mouse("mouseMoved", x + 6, y, { button: "none", buttons: 0 });
+      await mouse("mousePressed", x + 6, y); await mouse("mouseReleased", x + 6, y);
+      await say(text);
+      for (let i = 0; i < 40; i++) { const t = (await call("GET", `/api/comments?status=open&id=${guide}`)).find((x) => x.messages[0].text === text); if (t) return [t.anchor.line, t.anchor.words]; await wait(100); }
+    };
+    assert.deepEqual(await pressed("gloves", "and boots"), [4, "Bring gloves."]);
+    assert.deepEqual(await pressed("evenings", "from March"), [3, "We meet on **Tuesday evenings** in the shed."]);
+    assert.deepEqual(await pressed("Beans", "or leeks"), [11, "Beans"]);
+    // one from before, kept with a spot of a wide screen and no words
+    await call("POST", `/api/artifacts/${guide}/comments`, { anchor: { item: "L7 - Tools hang by the door", x: 700, y: 9 }, text: "which door" });
+    // each pin stands in the margin beside its own line, on this screen and on a phone's
+    const beside = async (width) => {
+      await b.load(S, `${s.url}/a/${guide}`, { settle: 800 });
+      await until(`document.querySelectorAll("#pins .pin:not(.draft)").length >= 7`, `every pin at ${width}`);
+      return run(`(() => { const words = (t) => { const w = document.createTreeWalker(document.querySelector(".cv-md"), 4); for (let n; (n = w.nextNode());) { const i = n.data.indexOf(t); if (i >= 0) { const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + t.length); return r.getBoundingClientRect(); } } };
+        const pins = [...document.querySelectorAll("#pins .pin:not(.draft)")].map((p) => p.getBoundingClientRect()), right = document.querySelector(".cv-md > p").getBoundingClientRect().right;
+        return { all: pins.map((r) => [Math.round(r.left), Math.round(r.top), Math.round(r.right)]), right, off: ["gloves", "Beans", "Tools hang", "water --south"].filter((t) => { const at = words(t); return !pins.some((r) => r.left >= right - 1 && r.right <= innerWidth && r.top < at.bottom + 14 && r.bottom > at.top - 14); }) }; })()`);
+    };
+    const wide = await beside(1280);
+    assert.deepEqual(wide.off, [], `a pin beside each on a computer: ${JSON.stringify(wide)}`);
 
     // By a finger: the phone's handles pick the words, and the two buttons come once they hold still
     await b.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true }, S);
@@ -115,6 +139,8 @@ test("words picked on a Markdown file's page: Comment and Ask agent, in several 
     const box = await until(`!document.querySelector(".cv-pick").hidden && (() => { const r = document.querySelector(".cv-pick").getBoundingClientRect(); return [r.left, r.right, r.height]; })()`, "the two buttons on a phone");
     assert.ok(box[0] >= 0 && box[1] <= 390 && box[2] >= 40, `they fit a phone: ${box}`);
     const there = await run(`({ pins: [...document.querySelectorAll("#pins .pin:not(.draft)")].map((p) => { const r = p.getBoundingClientRect(); return [r.left, r.right]; }), text: document.querySelector(".cv-md > p").getBoundingClientRect().right })`);
+    const small = await beside(390);
+    assert.deepEqual(small.off, [], `a pin beside each on a phone: ${JSON.stringify(small)}`);
     assert.ok(there.pins.length > 1 && there.pins.every(([l, r]) => r <= 390) && there.pins.filter(([l]) => l >= there.text).length >= 2, `beside the words on a phone too: ${JSON.stringify(there)}`);
   } finally { b.close(); await s.stop(); fs.rm(dir, { recursive: true, force: true }, () => {}); }
 });
