@@ -1651,12 +1651,15 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     // Replace picture (only that button): the new one in the selected one's place, with its class and its place on
     // the slide. A picture added any other way (a file, a drop, a paste) is a new one, even with a picture selected.
     const was = opts.replace && inside.active && st.file === file && st.info?.tag === "img" && st.src ? { ...(st.info.attrs || {}), style: st.info.style || null } : null;
-    const ext = (/\.([a-z0-9]{1,5})$/i.exec(f.name)?.[1] || (kind === "image" ? "png" : "mp4")).toLowerCase();
-    const name = `${kind}-${randomId(8)}.${ext}`;
+    let name = "";
     const busy = toast("Adding…", { ms: 30000 });
     try {
+      const { fitMedia, refusal } = await import("./site-size.js");
+      f = await fitMedia(f, { told: (t) => toast(t, { ms: 7000 }) });
+      const ext = (/\.([a-z0-9]{1,5})$/i.exec(f.name)?.[1] || (kind === "image" ? "png" : "mp4")).toLowerCase();
+      name = `${kind}-${randomId(8)}.${ext}`;
       const res = await fetch(`/api/artifacts/${enc(A.id)}/files/assets/${enc(name)}`, { method: "PUT", body: f, headers: { "content-type": f.type || "application/octet-stream" } });
-      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || res.statusText);
+      if (!res.ok) throw new Error(refusal(res, await res.json().catch(() => null)));
     } catch (e) { busy.remove(); toast(`Couldn't add it: ${e.message}`, { error: true }); return; }
     busy.remove();
     const src = `../assets/${name}`;

@@ -52,10 +52,13 @@ const TRYING = "You're trying other numbers. Keep them, or close the panel, to e
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 async function req(method, url, body) {
-  const res = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  let sent = body ? JSON.stringify(body) : undefined, zip = {};
+  // more than the hosted site takes at once (a paste of 400,000 cells) goes zipped
+  if (sent?.length > 1e6) ({ body: sent, headers: zip } = await (await import("./site-size.js")).zipLong(sent));
+  const res = await fetch(url, { method, headers: { ...(body ? { "content-type": "application/json" } : {}), ...zip }, body: sent });
   let data = null;
   try { data = await res.json(); } catch {}
-  if (!res.ok) throw new Error(data?.error || `${res.status} ${res.statusText}`);
+  if (!res.ok) throw new Error(data?.error || (res.status === 413 ? "that's more than the hosted site takes at once" : `the server answered ${res.status}`));
   return data;
 }
 

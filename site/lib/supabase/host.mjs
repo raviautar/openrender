@@ -23,6 +23,8 @@ import { makeUploadPass, readUploadPass, uploadUntil, UPLOAD_KEEP_MS, UPLOAD_LIV
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
+import zlib from "node:zlib";
+import { promisify } from "node:util";
 import { Readable, Writable } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { TRASH_DAYS } from "../trash-days.mjs";
@@ -51,6 +53,8 @@ const RETRY_MS = 10000;                // how soon a file that did not come down
 const BLOB_PARALLEL = 24;              // binary files fetched at once when a render loads
 const HISTORY_IN_ROW = 2 * 1024 * 1024;  // text of old versions a row carries; past it they go to the bucket, all at once
 const UPLOAD_PARALLEL = 8;
+const UNZIPPED_MAX = 48 << 20;   // what a page may send zipped (a CSV, a big paste), unzipped
+const gunzip = promisify(zlib.gunzip);
 const TMP_MAX = (Number(process.env.OPENRENDER_TMP_MB) || 256) * 1024 * 1024;   // renders kept in the temp folder; a serverless instance has 512 MB of it
 const TMP_FRESH_MS = 30000;            // one used this recently stays: a request may still read it
 const CARD_MAX = 60 * 1024;            // the database refuses a card past 64 KB
@@ -1994,6 +1998,11 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const u = new URL(url, "http://localhost");
     const p = u.pathname, pathAndQuery = p + u.search;
     const h = { host: u.host, ...Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v])) };
+    // a long CSV or paste, zipped by the page to fit one request (viewer/site-size.js)
+    if (body?.length && h["x-oa-zip"] === "gzip") {
+      try { body = await gunzip(body, { maxOutputLength: UNZIPPED_MAX }); } catch (e) { return e.code === "ERR_BUFFER_TOO_LARGE" ? jsonOut(413, { error: `That's too big: at most ${UNZIPPED_MAX >> 20} MB at once here` }) : jsonOut(400, { error: "What was sent can't be read. Try again." }); }
+      delete h["content-length"];
+    }
     try {
       if (p.startsWith("/viewer/")) {
         const app = user ? (await personOf(user)).app : await anonApp();

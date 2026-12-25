@@ -46,9 +46,15 @@ async function req(method, url, body, type, limit) {
   writes.open++; writes.sent++;
   try { return await ask(method, url, body, type, limit); } finally { writes.open--; }
 }
+const sentAs = async (body, type) => {
+  if (body == null) return { headers: {} };
+  let sent = type ? body : JSON.stringify(body), zip = {};
+  if ((sent.size ?? sent.length) > 1e6) ({ body: sent, headers: zip } = await (await import("./site-size.js")).zipLong(sent));    // a long CSV, on the hosted site
+  return { headers: { "content-type": type || "application/json", ...zip }, body: sent };
+};
 // a source takes as long as where it reads from; everything else has a time limit
-const ask = (method, url, body, type, limit) => jsonFrom(url, {
-  method, headers: body != null ? { "content-type": type || "application/json" } : {}, body: body == null ? undefined : type ? body : JSON.stringify(body),
+const ask = async (method, url, body, type, limit) => jsonFrom(url, {
+  method, ...(await sentAs(body, type)),
   limit: /\/dash\/source\/[^/]+$/.test(url) ? 0 : limit,
 });
 

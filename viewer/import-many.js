@@ -7,7 +7,7 @@
 // It stands on its own (no ui.js, its own few styles): the hosted site's home, a page of its own, loads it from /viewer/.
 
 import { idOf, forget } from "./asked-once.js";
-import { whyNot, isPictureFile } from "./import-kinds.js";
+import { whyNot, isPictureFile, MOST_HOSTED, tooBig } from "./import-kinds.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 // Its looks, in the app's colours where the page has them, else plain ones (the hosted home has its own).
@@ -196,7 +196,7 @@ export async function importMany({ files }, { folder = null, done = () => {}, as
         if (got.error) left.push({ name: where, why: got.error, again: got.again ? it : null }); else made.push({ name: where, r: got.r, also: true });
         continue;
       }
-      const got = await sendOne(it.file, into, pic && picsIn.get(k) > 1 ? (it.dir[it.dir.length - 1] || "Pictures") : null, asNew);
+      const got = await sendOne(it.file, into, pic && picsIn.get(k) > 1 ? (it.dir[it.dir.length - 1] || "Pictures") : null, asNew, hosted);
       if (pic && got.r) designFor.set(k, got.r);
       if (got.error) left.push({ name: where, why: got.error, again: got.again ? it : null });
       else made.push({ name: where, r: got.r });
@@ -224,11 +224,13 @@ export async function importMany({ files }, { folder = null, done = () => {}, as
 }
 
 // One file to the server, as importFile sends it, without leaving the page. -> {r} or {error}
-async function sendOne(file, folder, title = null, asNew = false) {
+async function sendOne(file, folder, title = null, asNew = false, hosted = false) {
   const key = `oa-import${asNew ? "-new" : ""}:${file.name}:${file.size}:${file.lastModified}`;
   const sheet = /\.(xlsx|csv|tsv)$/i.test(file.name);
-  const send = (order) => fetch(`/api/artifacts/import?file=${enc(file.name)}&mid=${idOf(key)}${asNew ? "&new=1" : ""}${title ? `&title=${enc(title)}` : ""}${folder ? `&folder=${enc(folder)}` : ""}${sheet ? (order ? `&order=${order}` : "&ask=1") : ""}`, { method: "POST", headers: { "content-type": "application/zip" }, body: file });
+  let body = file, zip = {};
+  const send = (order) => fetch(`/api/artifacts/import?file=${enc(file.name)}&mid=${idOf(key)}${asNew ? "&new=1" : ""}${title ? `&title=${enc(title)}` : ""}${folder ? `&folder=${enc(folder)}` : ""}${sheet ? (order ? `&order=${order}` : "&ask=1") : ""}`, { method: "POST", headers: { "content-type": "application/zip", ...zip }, body });
   try {
+    if (hosted && file.size > MOST_HOSTED) ({ body, headers: zip } = await (await import("./site-size.js")).zipLong(file, { hosted: () => true }));
     let res = await send(null), r = await res.json().catch(() => null);
     if (res.ok && r?.ask) {
       const order = await askDateOrder(r.ask.dates, file.name);
@@ -236,7 +238,7 @@ async function sendOne(file, folder, title = null, asNew = false) {
       res = await send(order); r = await res.json().catch(() => null);
     }
     if (res.ok ? r : res.status < 500) forget(key);
-    if (!res.ok || !r) return { error: lower(r?.error || (res.status === 413 ? "the file is too big" : "something went wrong on the server")) };
+    if (!res.ok || !r) return { error: lower(r?.error || (res.status === 413 ? tooBig(file) : "something went wrong on the server")) };
     if (r.type === "sheet") try { sessionStorage.setItem(`oa-tidy:${r.id}`, "1"); } catch {}
     return { r };
   } catch { return { error: "OpenRender didn't answer. Bring it in again: it isn't made twice", again: true }; }

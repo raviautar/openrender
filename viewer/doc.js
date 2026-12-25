@@ -14,6 +14,7 @@ import { spliceRuns } from "./doc-edits.js";
 import { createEditor, withIds } from "./doc-editor.js";
 import { createSync } from "./doc-sync.js";
 import { webPicture, isMedia } from "./doc-pictures.js";
+import { tooBig } from "./import-kinds.js";
 import { initDocBars, DI } from "./doc-bars.js";
 import { initDocSide, wordsAtPress } from "./doc-side.js";
 import { initBeside } from "./doc-beside.js";
@@ -523,7 +524,7 @@ export async function startDoc(A, ctx) {
     try {
       const res = await fetch(`${base}/word?back=1`, { method: "POST", body: file });
       const r = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(r?.error || res.statusText);
+      if (!res.ok) throw new Error(r?.error || (res.status === 413 ? tooBig(file) : "something went wrong"));
       // This doc's own Word file, come back: its tracked changes are suggestions here, its new comments comments.
       if (r.back) {
         busy.remove();
@@ -632,10 +633,12 @@ export async function startDoc(A, ctx) {
   }
   async function upload(file) {
     file = await webPicture(file);
+    const { fitMedia, refusal } = await import("./site-size.js");
+    file = await fitMedia(file, { told: (t) => toast(t, { ms: 7000 }) });
     const ext = (file.name.match(/\.[A-Za-z0-9]{1,5}$/) || [file.type.startsWith("video/") ? ".mp4" : ".png"])[0].toLowerCase();
     const name = `${Date.now().toString(36)}-${(file.name.replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9_-]+/g, "-").slice(0, 40) || "file")}${ext}`;
     const res = await fetch(`/api/artifacts/${enc(A.id)}/files/assets/${enc(name)}`, { method: "PUT", body: file });
-    if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || res.statusText);
+    if (!res.ok) throw new Error(refusal(res, await res.json().catch(() => null)));
     return `assets/${name}`;
   }
 

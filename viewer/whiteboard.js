@@ -739,12 +739,14 @@ const api = {
     if (el && S.shown.items[id]?.kind === "text") S.measured.set(id, { w: el.offsetWidth, h: el.offsetHeight });
   },
   async upload(file, ext = null) {
+    const { fitMedia, refusal } = await import("./site-size.js"), fits = await fitMedia(file, { told: (t) => toast(t, { ms: 7000 }) });
+    if (fits !== file) { file = fits; ext = null; }
     const buf = await file.arrayBuffer();
     const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", buf))].slice(0, 16).map((b) => b.toString(16).padStart(2, "0")).join("");
     ext ||= ({ "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov", "video/ogg": "ogv", "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp", "image/svg+xml": "svg", "image/avif": "avif" })[file.type] || "png";
     const rel = `assets/${hash}.${ext}`;
     const res = await fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/files/${rel}`, { method: "PUT", body: buf, headers: { "content-type": "application/octet-stream" } });
-    if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || "Couldn't save the file. Try again.");
+    if (!res.ok) throw new Error(refusal(res, await res.json().catch(() => null), "Couldn't save the file. Try again."));
     return rel;
   },
 };

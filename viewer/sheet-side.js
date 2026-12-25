@@ -14,6 +14,7 @@ import { avatarColor, initial, face, shown, shortTime, statusOf } from "./thread
 import { CHART_TYPES, followAnchor, replacements, shiftRangeText, quietTable } from "./sheet-ops.js";
 import { sameName } from "./sheet-table.js";
 import { serverInfo } from "./share.js";
+import { fitsSite, tooBig } from "./import-kinds.js";
 import { createEngine } from "./sheet-engine.js";
 import { asViewed } from "./sheet-order.js";
 import { editText, dateKind } from "./sheet-format.js";
@@ -855,11 +856,13 @@ export function createSide(X) {
     const fmt = /\.xlsx$/i.test(f.name) ? "xlsx" : /\.tsv$/i.test(f.name) ? "tsv" : "csv";
     let busy = toast("Importing…", { ms: 60000 });
     try {
-      const body = await f.arrayBuffer();
+      const { zipLong } = await import("./site-size.js"), site = !!(await serverInfo()).hosted;
+      if (site && !fitsSite(f)) throw new Error(tooBig(f));
+      const { body, headers } = await zipLong(await f.arrayBuffer(), { hosted: () => site });
       const send = async (order) => {
-        const res = await fetch(`${X.base}/import?format=${fmt}&name=${enc(f.name)}&sheet=${enc(G.sid)}${order ? `&order=${order}` : "&ask=1"}`, { method: "POST", body });
-        const r = await res.json();
-        if (!res.ok) throw new Error(r.error || res.statusText);
+        const res = await fetch(`${X.base}/import?format=${fmt}&name=${enc(f.name)}&sheet=${enc(G.sid)}${order ? `&order=${order}` : "&ask=1"}`, { method: "POST", headers, body });
+        const r = await res.json().catch(() => null);
+        if (!res.ok || !r) throw new Error(r?.error || (res.status === 413 ? tooBig(f) : "something went wrong"));
         return r;
       };
       let r = await send(null);
