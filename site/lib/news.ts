@@ -8,7 +8,7 @@ export const news: News[] = [
     items: [
       "Renders open faster. On a slow phone you see the title after 0.7 seconds, with a doc's first lines or a sheet's first rows under it. It was a white page for 3.6 to 5 seconds. (Measured on a copy of this site.)",
       "Big sheets stay quick. In a sheet of 40,000 rows, a cell you type is saved in 1 to 1.4 seconds; it took 5 to 14 (on the same copy). Sorting and filling no longer stop the page. A CSV can have 500,000 cells, an Excel file 200,000.",
-      "Send a sheet as Excel or a deck as PowerPoint, let a colleague change it, and drop their file on Your renders. Their changes show up on your own render, and you take them or leave them. A change that could belong in two places is listed apart, for you to decide. It works for files you download from today on. A doc sent as Word comes back the same way, as suggestions and comments.",
+      "Send a sheet as Excel or a deck as PowerPoint, let a colleague change it, and drop their file on Your renders: their changes wait on your own render, to take or leave. A change that could belong in two places is listed apart. For files you download from today on. A doc sent as Word comes back the same way, as suggestions.",
       "One design system for designs, whiteboards, docs, decks, sheets and dashboards. Change a colour in the system, and it changes wherever it's used.",
       "Search on Your renders looks inside them: words in docs, cells, slides, artboards, comments and chat. “Last week”, a colour, or a name with a slip in it works too.",
       "Pick several renders at once to open them together, pin them or delete them. Deleted ones stay in the Trash for 30 days.",
