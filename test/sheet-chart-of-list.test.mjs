@@ -22,6 +22,16 @@ test("a list of orders: the amount by month, or by kind where it has no days", a
   assert.deepEqual([b.range, b.group], ["B1:B62,D1:D62", "label"]);
 });
 
+test("a list that runs along days, weeks, months or years is drawn along them, whatever words stand beside", async () => {
+  const D = { op: "cells.format", range: "A2:A400", fmt: "yyyy-mm-dd" }, of = (n, name, kinds) => [["When", "Kind", "Visits"], ...Array.from({ length: n }, (_, i) => [name(i), kinds[i % kinds.length], 10 + i])];
+  const days = await make(of(100, (i) => 46023 + i, ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]), [D]);
+  assert.deepEqual([days.range.startsWith("A1"), days.group], [true, "month"]);
+  for (const [n, name] of [[50, (i) => 46023 + i], [52, (i) => `Week ${i + 1}`], [52, (i) => `2026-W${String(i + 1).padStart(2, "0")}`], [48, (i) => `${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][i % 12]} ${2022 + Math.floor(i / 12)}`], [60, (i) => String(1960 + i)]]) {
+    const c = await make(of(n, name, KINDS), typeof name(0) === "number" ? [D] : []);
+    assert.equal(c.range.startsWith("A1"), true, `${name(0)}: ${c.range}`); assert.equal(c.group, undefined, name(0));
+  }
+});
+
 test("a list of names, or a short one, is drawn as it is", async () => {
   const names = await make([["Town", "Kind", "Visits"], ...Array.from({ length: 50 }, (_, i) => [`Town ${"abcdefghij"[i % 10]}${"klmno"[i % 5]}${"pqrst"[Math.floor(i / 10)]}`, KINDS[i % 3], i])]);
   assert.equal(names.range.startsWith("A1"), true); assert.equal(names.group, undefined);
