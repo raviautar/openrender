@@ -177,7 +177,7 @@ export async function startSheet(A, ctx) {
   // What an earlier visit could not send goes first, so the sheet read now has it.
   const back = A.readOnly ? { saved: 0, refused: [], waiting: [] } : await Q.recover();
   const first = await req("GET", base);
-  const kept = JSON.stringify(back.waiting), waits = [...(!MORE.in && (asksMore(first) || more(kept)) ? [FNS] : []), ...(/"source\./.test(kept) ? [READ_IN] : [])];
+  const kept = JSON.stringify(back.waiting.map((b) => b.ops)), waits = [...(!MORE.in && (asksMore(first) || more(kept)) ? [FNS] : []), ...(/"source\./.test(kept) ? [READ_IN] : [])];
   await Promise.all(waits.map(whenIn));
   const G = {
     A, model: { book: first.book, sheets: first.sheets }, engine: null, sid: null,
