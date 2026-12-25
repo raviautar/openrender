@@ -8,6 +8,7 @@
 - Sheets: a picked cell that shows an error has a button beside it: what the error means, and Ask agent to fix it. A formula typed in plain words ("=total of north column") offers your agent first, instead of saving #NAME?.
 - Sheets: Where it comes from, in a cell's right-click menu: what a result is made of, each part by its name on the sheet ("Beans, Kilos") with its value and its colour on the grid, and what reads the cell. A click follows it, down to what was typed, with a way back.
 - Sheets: Try other numbers, in the same menu: a slider for a number, or for the numbers behind a result, and what comes of it, before and after. The whole sheet works with them; nothing in it changes until Keep these numbers, which is one Undo.
+- Sheets: a CSV of up to a million cells comes in whole, as one step; over 500,000 it had to be split first. (The hosted site takes 500,000.)
 - Dashboards: a fifth format, Letter: the numbers told in a page of words, with a small chart or two, and as a plain page in print.
 - Animations: Export, Frames for a video editor: a PNG for each frame with a clear background, in a .zip with the sound beside them, for DaVinci Resolve, Premiere or After Effects. All of it or one scene.
 - Animations: Add, Record: your voice, talked while the animation plays from where you are; your camera, round in the corner over every scene; or your screen, as a scene of its own. One Undo takes it out. The browser asks first, and the recording stays on this OpenRender.
