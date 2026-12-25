@@ -2,8 +2,10 @@
 // the server.
 //
 //   toSerial(y, m, d) / fromSerial(n) -> {y, m, d, H, M, S, wd}   days since 1899-12-30, as spreadsheets count them
-//   formatValue(value, fmt, locale, names?) -> {text, color?}     (names: "en", whose days and months) Excel-style patterns: 0.00, #,##0, 0%, $#,##0.00,
+//   formatValue(value, fmt, locale, names?) -> {text, color?, gap?}     (names: "en", whose days and months) Excel-style patterns: 0.00, #,##0, 0%, $#,##0.00,
 //                                                                 yyyy-mm-dd, mmm d, h:mm AM/PM, "text";[Red]-0 ...
+//                                                                 gap: the room of a "* " is after this many letters, so the € of an accounting format
+//                                                                 stands at the left of the cell and its number at the right
 //   parseInput(text, locale) -> {v, fmt?} | {f}                   a number, percent, currency, date, time, boolean
 //                                                                 or text, as a person typed it; "=" starts a formula
 //   displayGeneral(n)                                             a number with no format: up to 10 significant digits
@@ -253,7 +255,7 @@ export function isPercentFormat(fmt) { return !!fmt && /%/.test(String(fmt).repl
 
 // |n| in a numeric section, as {text, zero}: zero when every digit shown is 0. The section is read into pieces: {lit}
 // text, {d} a digit place (0 # ?), {dot}, {exp} and {general}. Digits go into the places right to left, around any text
-// between them (000-00-0000), and what is left over goes into the first place.
+// between them (000-00-0000), and what is left over goes into the first place. gap: where the section leaves room (* ).
 function numberPart(n, s, locale) {
   const L = loc(locale);
   const at = fractionAt(s);
@@ -265,7 +267,7 @@ function numberPart(n, s, locale) {
     if (ch === '"') { const j = s.indexOf('"', i + 1); ps.push({ lit: s.slice(i + 1, j < 0 ? s.length : j) }); i = j < 0 ? s.length : j; continue; }
     if (ch === "\\") { ps.push({ lit: s[++i] || "" }); continue; }
     if (ch === "_") { ps.push({ lit: " " }); i++; continue; }
-    if (ch === "*") { i++; continue; }
+    if (ch === "*") { if (s[++i] === " ") ps.push({ lit: "", gap: true }); continue; }
     const word = /^(?:general|E[+-][0#]+)/i.exec(s.slice(i));
     if (word) { ps.push(/^g/i.test(word[0]) ? { general: true } : { exp: word[0] }); i += word[0].length - 1; continue; }
     if (ch === "%") shift += 2;
@@ -273,10 +275,10 @@ function numberPart(n, s, locale) {
     else if (ch === "." && !ps.some((p) => p.dot)) ps.push({ dot: true });
     else ps.push(ch === "," ? { comma: true } : { lit: ch });
   }
-  const show = () => ps.map((p) => p.lit ?? "").join("");
-  if (ps.some((p) => p.general)) { for (const p of ps) if (p.general) p.lit = displayGeneral(Math.abs(n), locale); return { text: show(), zero: n === 0 }; }
+  const show = () => ps.map((p) => p.lit ?? "").join(""), room = ps.findIndex((p) => p.gap), gap = () => (room < 0 ? undefined : ps.slice(0, room).map((p) => p.lit ?? "").join("").length);
+  if (ps.some((p) => p.general)) { for (const p of ps) if (p.general) p.lit = displayGeneral(Math.abs(n), locale); return { text: show(), zero: n === 0, gap: gap() }; }
   const places = ps.filter((p) => p.d);
-  if (!places.length) { for (const p of ps) if (p.comma) p.lit = ","; else if (p.dot) p.lit = "."; return { text: show(), zero: false }; }
+  if (!places.length) { for (const p of ps) if (p.comma) p.lit = ","; else if (p.dot) p.lit = "."; return { text: show(), zero: false, gap: gap() }; }
   // a comma between two digit places groups by thousands; commas right after the last one each divide by 1000
   const last = ps.indexOf(places[places.length - 1]);
   let grouping = false;
@@ -308,7 +310,7 @@ function numberPart(n, s, locale) {
   while (keep && decs[keep - 1].d !== "0" && ds[keep - 1] === "0") keep--;
   decs.forEach((p, k) => { p.lit = k < keep ? ds[k] : ""; });
   if (dot >= 0) ps[dot].lit = (whole.length ? "" : is) + (keep ? L.dec : "");
-  return { text: show(), zero };
+  return { text: show(), zero, gap: gap() };
 }
 
 // where the fraction stands in a section, with its text in quotes blanked out
@@ -383,6 +385,7 @@ function textSection(v, s) {
     const ch = s[i];
     if (ch === '"') { const j = s.indexOf('"', i + 1); out += s.slice(i + 1, j < 0 ? s.length : j); i = j < 0 ? s.length : j; continue; }
     if (ch === "\\") { out += s[i + 1] || ""; i++; continue; }
+    if (ch === "_" || ch === "*") { i++; continue; }      // (room beside the words: none is needed)
     out += ch === "@" ? v : ch;
   }
   return out;
@@ -417,7 +420,7 @@ export function formatValue(v, fmt, locale = "en-US", names = null) {
   } else if (n < 0 && sx.length >= 2) { sec = sx[1]; n = -n; }
   else if (n === 0 && sx.length >= 3) sec = sx[2];
   else { sec = sx[0]; if (n < 0) neg = true; }
-  let text;
+  let text, gap;
   if (sec.date) {
     // a length of time may be negative, a date or a clock time not
     const back = n < 0 && /\[[hms]+\]/i.test(sec.raw);
@@ -426,9 +429,11 @@ export function formatValue(v, fmt, locale = "en-US", names = null) {
     text = back ? "-" + datePart(-n, sec.raw, lang) : datePart(n, sec.raw, lang);
   } else {
     const part = numberPart(n, sec.raw, locale);
-    text = neg && !part.zero && /[0-9]/.test(part.text) ? "-" + part.text : part.text;
+    const minus = neg && !part.zero && /[0-9]/.test(part.text);
+    text = minus ? "-" + part.text : part.text;
+    if (part.gap != null) gap = part.gap + (minus ? 1 : 0);
   }
-  return { text, color: COLORS[sec.color] || undefined };
+  return { text, color: COLORS[sec.color] || undefined, ...(gap != null ? { gap } : {}) };
 }
 
 // ---------- the formats the menus offer
@@ -437,6 +442,8 @@ export const FORMATS = {
   number: [["0", "1235"], ["0.0", "1234.6"], ["0.00", "1234.57"], ["#,##0", "1,235"], ["#,##0.00", "1,234.57"], ["0.00E+00", "1.23E+03"]],
   percent: [["0%", "12%"], ["0.0%", "12.3%"], ["0.00%", "12.35%"]],
   currency: [["$#,##0.00", "$1,234.57"], ["$#,##0", "$1,235"], ["€#,##0.00", "€1,234.57"], ["£#,##0.00", "£1,234.57"], ["¥#,##0", "¥1,235"], ["$#,##0.00;($#,##0.00)", "($1,234.57)"]],
+  // (the sign at the left of the cell, the number at the right, a dash for nothing)
+  accounting: ["$", "€", "£"].map((c) => [`_(${c}* #,##0.00_);_(${c}* (#,##0.00);_(${c}* "-"??_);_(@_)`, `${c}1,234.57`]),
   date: [["m/d/yyyy", "12/10/2026"], ["yyyy-mm-dd", "2026-12-10"], ["d/m/yyyy", "10/12/2026"], ["mmm d, yyyy", "Dec 10, 2026"], ["mmmm d, yyyy", "December 10, 2026"], ["dddd, mmmm d, yyyy", "Thursday, December 10, 2026"], ["mmm yyyy", "Dec 2026"], ["h:mm AM/PM", "3:45 PM"], ["hh:mm", "15:45"], ["hh:mm:ss", "15:45:30"], ["m/d/yyyy h:mm AM/PM", "12/10/2026 3:45 PM"], ["yyyy-mm-dd hh:mm", "2026-12-10 15:45"]],
 };
 

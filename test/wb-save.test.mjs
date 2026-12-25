@@ -17,7 +17,7 @@ function memoryStorage() {
 
 const dirs = tempDirs();
 let app = null, port = 0;
-const net = { mode: "pass", seen: 0, onRead: null };
+const net = { mode: "pass", seen: 0, onRead: null, onWrite: null };
 async function up() {
   app = createApp({ root: ROOT, dataDir: dirs.dataDir, canvasesDir: dirs.canvasesDir, watch: false });
   await new Promise((r, no) => { app.server.once("error", no); app.server.listen(port, "127.0.0.1", r); });
@@ -37,6 +37,7 @@ const proxy = http.createServer(async (req, res) => {
     text = await r.text();
   } catch { res.destroy(); return; }
   if (write && net.mode === "lose the answer") return;
+  if (write && net.onWrite) { const f = net.onWrite; net.onWrite = null; await f(); }
   if (!write && net.onRead) { const f = net.onRead; net.onRead = null; await f(); }
   res.writeHead(r.status, { "content-type": "application/json" });
   res.end(text);
@@ -152,6 +153,28 @@ test("a read overtaken by an edit's answer doesn't take the edit off the page", 
   assert.ok(seen != null);
   assert.equal(p.S.data.items.s1.text, "mine");
   await agrees(p, id);
+});
+
+test("a read that has an edit in it before the edit's answer is here: a column added is on the page once, also when an earlier visit left it", async () => {
+  net.mode = "pass";
+  const grid = (rows) => [{ op: "item.add", id: "t1", item: { kind: "table", page: "p1", x: 0, y: 0, w: 360, h: 72, rows } }];
+  const id = await whiteboard(...grid([["a", "b"], ["c", "d"]])), storage = memoryStorage();
+  const p = await open(id, { storage });
+  const column = () => [{ op: "col.add", id: "t1", at: 0, was: { rows: p.S.data.items.t1.rows } }];
+  net.onWrite = async () => { await p.sync.reread(); };
+  p.sync.commit(column(), {});
+  await agrees(p, id);
+  assert.deepEqual(p.S.data.items.t1.rows, [["", "a", "b"], ["", "c", "d"]]);
+
+  net.mode = "lose the answer";
+  p.sync.commit(column(), {});
+  await until(async () => (await board(id)).items.t1.rows[0].length === 4);
+  p.sync.Q.leave(); p.sync.stop();
+  net.mode = "broken";
+  const q = await open(id, { storage });
+  net.mode = "pass";
+  await agrees(q, id);
+  assert.deepEqual(q.S.data.items.t1.rows, [["", "", "a", "b"], ["", "", "c", "d"]]);
 });
 
 test("a read that fails is tried again until it works", async () => {
