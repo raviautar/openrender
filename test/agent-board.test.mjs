@@ -8,7 +8,7 @@ import { makeTools, ToolError } from "../mcp/tools.mjs";
 import { BOARD_TOOLS } from "../mcp/board-tools.mjs";
 import { HOW } from "../mcp/how.mjs";
 import { applyBoardOps, invertBoardOps, emptyBoard, pasteOps, tableGrid, fitCols, FIELDS } from "../viewer/board-ops.js";
-import { route, layConnectors, midpoint, boxOf } from "../viewer/board-geom.js";
+import { route, layConnectors, labelSize, midpoint, boxOf } from "../viewer/board-geom.js";
 import { boardSvg } from "../lib/board-svg.mjs";
 import { makeTurnInto } from "../lib/turn-into.mjs";
 import { undoOf } from "../viewer/board-undo.js";
@@ -193,6 +193,17 @@ test("two arrows that would run along one line go side by side, each label on it
   const fan = [["x", conn("a", "b")], ["y", conn("c", "d")]].map(([id, it]) => ({ id, it, pts: route(it, boxFor, obstacles) }));
   const same = layConnectors(fan, obstacles);
   for (const c of fan) assert.equal(same.get(c.id), c.pts);
+});
+
+// "yes" and "no" on a flow with large words were 13 px whatever stood around them: unreadable with the board in view.
+test("an arrow's label is as large as the words it stands between ask for, on the board and in its picture", () => {
+  const items = { a: { kind: "shape", textSize: 30 }, b: { kind: "sticky", size: 24 }, c: { kind: "shape" }, i: { kind: "sticker", size: 64 } }, of = (from, to) => labelSize({ from, to }, (k) => items[k]);
+  assert.equal(of({ item: "a" }, { item: "b" }), 19);
+  assert.equal(of({ item: "a" }, { item: "c" }), 13, "beside ordinary words it is what it was");
+  assert.equal(of({ item: "i" }, { x: 0, y: 0 }), 13);
+  const shape = (x, text) => ({ kind: "shape", shape: "rect", page: "p", x, y: 0, w: 300, h: 120, text, textSize: 30 });
+  const board = { v: 2, pages: [{ id: "p", name: "Page 1" }], items: { a: shape(0, "Ordered"), b: shape(500, "Sent"), l: { kind: "connector", page: "p", from: { item: "a" }, to: { item: "b" }, label: "yes" } }, order: ["a", "b", "l"] };
+  assert.match(boardSvg(board, board.order).svg, /font-size="24"[^>]*>yes</);
 });
 
 test("a short labelled arrow runs straight, and its label doesn't hide it", () => {

@@ -22,6 +22,7 @@ import { OPS_TOOLS, makeOpsTools, noteCanvasWords } from "./ops-tools.mjs";
 import { HOW, READS } from "./how.mjs";
 import { SKILL_TOOL, SKILL_OF, readSkill, asCall } from "./skill-tool.mjs";
 import { nextStep } from "./next-step.mjs";
+import { wordsDrawn } from "./words-drawn.mjs";
 import { KIND, kindWords, giveLink } from "./kinds.mjs";
 import { nearText, spotsOf, looseSpots } from "../viewer/near-text.js";
 export { STICKY_FILLS, NOTE_KINDS };
@@ -330,7 +331,7 @@ function checkedClient(client, calls) {
   } };
 }
 
-export function makeTools({ client, link, agent = () => "Agent", platform = process.platform, opener = defaultOpener }) {
+export function makeTools({ client, link, agent = () => "Agent", platform = process.platform, opener = defaultOpener, person = () => "me" }) {
   const calls = new AsyncLocalStorage();
   client = checkedClient(client, calls);
   const seen = makeSeen();
@@ -687,7 +688,9 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       if (local != null && content != null) throw new ToolError("give content or from, not both");
       if (MOTION_PATH.test(path) && (await getArtifact(aid)).type === "motion") throw new ToolError("Nothing was written: an animation is changed with edit_motion, or written whole with write_motion, which keep the user's edits. write_file puts its pictures, sounds and fonts in assets/");
       if (encoding !== "utf8" && encoding !== "base64") throw new ToolError(`encoding is utf8 or base64, not ${JSON.stringify(encoding)}`);
-      const body = up ? up.buf : local != null ? localFile(local, { hosted: platform === "hosted", kind: "file", ToolError }) : encoding === "base64" ? fromBase64(content, "content") : Buffer.from(content, "utf8");
+      const given = up ? up.buf : local != null ? localFile(local, { hosted: platform === "hosted", kind: "file", ToolError }) : encoding === "base64" ? fromBase64(content, "content") : Buffer.from(content, "utf8");
+      const at = String(path).replace(/^project\//, ""), words = /\.svg$/i.test(at) ? await wordsDrawn({ [at]: given.toString("utf8") }, { who: person() }) : null;
+      const body = words?.lines.length ? Buffer.from(words.files[at], "utf8") : given;
       const how = `Read it with read_file (path: ${JSON.stringify(path)})`;
       let from = base ?? seen.get(aid, path);
       const theme = THEME_CSS.test(path) && (await getArtifact(aid)).type === "slides", old = theme ? await readBytes(aid, path) : null;
@@ -713,7 +716,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       if (dir) lastFolder = more || dir;
       // (an animation has a base of its own, and this file's was taken for it)
       const now = seen.wrote(aid, path, hash || contentHash(body));
-      return pretty({ ...rest, ...use, ...(kind === "motion" ? {} : { base: now }), ...ground, ...(more ? { tip: `the ${beside.names.length} pictures and fonts of that folder go in with one call: path "assets/", from: ${JSON.stringify(beside.at)}` } : {}), ...(await unshown(aid, path)), url: artifactLink(aid) });
+      return pretty({ ...rest, ...use, ...(words?.lines.length ? { words: words.lines } : {}), ...(kind === "motion" ? {} : { base: now }), ...ground, ...(more ? { tip: `the ${beside.names.length} pictures and fonts of that folder go in with one call: path "assets/", from: ${JSON.stringify(beside.at)}` } : {}), ...(await unshown(aid, path)), url: artifactLink(aid) });
     },
 
     async edit_file({ id: aid, path, edits }) {
@@ -947,7 +950,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   Object.assign(handlers, makeHomeTools({ when, client, link, agent, ToolError }).handlers);
   Object.assign(handlers, makeFileTools({ client, link, agent, platform, ToolError, sheetMade: sheets.first, seen }).handlers);
   Object.assign(handlers, makeCommentTools({ client, artifactLink, agent, ToolError }).handlers);
-  Object.assign(handlers, makeDsTools({ client, artifactLink, agent, ToolError, platform, seen, olderCharts: slides.deck.olderCharts }).handlers);
+  Object.assign(handlers, makeDsTools({ client, artifactLink, agent, ToolError, platform, person, seen, olderCharts: slides.deck.olderCharts }).handlers);
   Object.assign(handlers, makeRuntimeTools({ when, client, artifactLink, agent, platform, ToolError }).handlers);
   Object.assign(handlers, makeCodeTools({ when, client, artifactLink, agent, ToolError }).handlers);
   const animations = makeMotionTools({ client, artifactLink, agent, ToolError, seen });

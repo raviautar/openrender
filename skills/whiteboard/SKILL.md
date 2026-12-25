@@ -39,6 +39,16 @@ A flow chart:
 
 A brainstorm: one `section` per theme, its stickies with `section: "<ref>"`.
 
+A board people work on (a retro, a workshop, a kickoff, a plan with the team) is the wall a good facilitator has ready when they walk in:
+
+- On top the question, the largest words on the board, and what they leave the room with. Beside it the steps with their minutes; set the clock for the first (`timer`).
+- What the user told you hangs there already, a sticky each where it belongs (the two outages, the release that slipped), so nobody starts from nothing.
+- People write on stickies. Each area has blank ones ready, as many as will be written (6 people, two each: 12), under one question, and is as large as they need. A large empty box, or a grid of empty shapes, is a form nobody wants to fill in.
+- Votes lie ready in a row beside where they are used, all of them (`sticker` star or check, 32 px).
+- It ends in a table: what we do, who, by when.
+- The first look is at the whole board on a laptop, 1400 px wide: so 2400 px at most from side to side, words 24 and up, headings 40 and up. More than fits goes on a page for each step (`add_page`), not into smaller words.
+- One quiet tint for the areas and colours only on the stickies, where each means something.
+
 A table: `{"kind": "table", "rows": [["Option", "Votes"], ["A", "4"], ["B", "9"]], "heat": [1]}`. Columns fit their words, up to 320 px, and longer cells wrap (200 characters at most). `w` fixes the width, `cols` each column's. A table a person made keeps one line a cell: `cut` in `get_whiteboard` names the cells that don't fit, and new `rows` or `cols` from you make them wrap.
 
 ## Change
