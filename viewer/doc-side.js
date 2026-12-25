@@ -148,7 +148,7 @@ export function initDocSide(ctx) {
         for (const s of d?.items || []) {
           if (!s?.id || (!s.text && !s.quote)) continue;
           const had = S.items.find((x) => x.cid && x.cid === s.cid);          // another window's copy of it
-          if (had) { if ((s.typed || 0) > (had.typed || 0)) { had.text = s.text; for (const k of ["before", "quote", "after", "hint", "blockText", "typed", "line", "lost", "or", "just"]) had[k] = s[k]; } continue; }
+          if (had) { if ((s.typed || 0) > (had.typed || 0)) { had.text = s.text; for (const k of ["before", "quote", "after", "hint", "blockText", "typed", "line", "lost", "or", "just", "round"]) had[k] = s[k]; } continue; }
           if (s.id.startsWith("tmp-")) { s.id = `tmp-${++S.tmp}`; s.tried = true; }
           S.items.push(s);
           if (!s.refused) { S.sync.set(s.id, s); sendIn(0); }
@@ -1067,7 +1067,7 @@ export function initDocSide(ctx) {
   function setAnchor(s, bi, start, end) {
     const an = anchorIn(E.blocks, bi, start, end);
     Object.assign(s, { before: an.before, quote: an.quote, after: an.after, hint: bi, blockText: an.blockText });
-    for (const k of ["line", "lost", "or", "just"]) delete s[k];          // (followed from here on by the server)
+    for (const k of ["line", "lost", "or", "just", "round"]) delete s[k];          // (followed from here on by the server)
   }
 
   const newCid = () => "c" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);

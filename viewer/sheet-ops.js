@@ -239,7 +239,8 @@ export function printOf(p) {
 }
 // A colour as it is kept, for Excel and the PDF as well as the screen: #rrggbb, also for one said by its name.
 // (kept: a cell that is copied has the colour it had, also one of these an older version took as it was)
-const ELSE = /^((var|oklch|oklab|lch|lab|hwb|color|color-mix)\([^;{}"<>]*\)|currentcolor)$/i;
+// (never url(...): the toolbar shows a cell's colour as a style, and that would fetch the address)
+const ELSE = /^(?![^]*url\()((var|oklch|oklab|lch|lab|hwb|color|color-mix)\([^;{}"<>\\]*\)|currentcolor)$/i;
 const colourIn = (v, what, kept = false) => (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(v) ? v : hexOf(v) || (kept && ELSE.test(v.trim()) ? v : null) || fail(`${what} is a colour like "#fde68a", or a name like yellow, not ${JSON.stringify(v)}`));
 // ... in a cell's style, where none takes it off; a border is "thin #1f2937"
 function stylesIn(s, kept) {

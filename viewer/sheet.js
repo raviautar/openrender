@@ -2978,7 +2978,7 @@ export async function startSheet(A, ctx) {
   // a comment linked from elsewhere, or a tour of this sheet
   const linked = () => /^#(comment|tour)-?=?(.+)$/.exec(location.hash), cm = linked();
   // the cells a number on a dashboard comes from (#cells=s1!E2:E13,E20&value=…, viewer/dash-cells.js): lit up
-  const lit = () => { const h = new URLSearchParams(location.hash.slice(1)); if (!h.get("cells")) return false; tour((T) => T.cells(h.get("cells"), { value: h.get("value") || "", of: h.get("of") || "", more: Number(h.get("more")) || 0 })); return true; };
+  const lit = () => { const h = new URLSearchParams(location.hash.slice(1)); if (!h.get("cells")) return false; tour((T) => T.cells(h.get("cells"), { value: (h.get("value") || "").slice(0, 40), of: (h.get("of") || "").slice(0, 80), more: Number(h.get("more")) || 0 })); return true; };
   // (a tour's link opened where the sheet is open already)
   addEventListener("hashchange", () => { const to = linked(); if (to?.[1] === "tour") tour((T) => T.start(decodeURIComponent(to[2]))); else lit(); });
   lit();

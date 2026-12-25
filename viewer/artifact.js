@@ -4,7 +4,7 @@
 
 import { setSystemUsed } from "./system-use.js";
 import { guardLinkDrops } from "./link-drop.js";
-import { api, onEvents, icon, inkOf, typeMark, esc, decoded, openMenu, toast, use, whenUsed, TYPES, oneOf, openNewMenu, alsoNew, leaveOut, relTime, noteChanged, SHOWN_VERSION, touchOnly } from "./ui.js";
+import { api, onEvents, icon, inkOf, typeMark, esc, decoded, openMenu, menuButton, toast, use, whenUsed, TYPES, oneOf, openNewMenu, alsoNew, leaveOut, relTime, noteChanged, SHOWN_VERSION, touchOnly } from "./ui.js";
 import { createThreads, statusOf } from "./threads.js";
 import { openShortcuts, asksShortcuts, pressed, K, IS_MAC } from "./keys.js";
 import { bindPalette, openPalette } from "./palette-key.js";
@@ -445,11 +445,16 @@ function startTalk(host) {
     if (clicked || keyed) comments.setMode(true);
     return comments;
   });
+  menuButton($("#comments-more"), () => comments?.menu() || [{ label: "Show all comments", icon: "list", onSelect: () => talked().then((c) => c.togglePanel(true)) }], { align: "right" });
   if (/^#comment-/.test(location.hash)) parts.comments().catch(() => {});
 }
 
-// The side panel, once panel.js is in; a press on its button before then opens it then.
+// The side panel, once panel.js is in; a press on its button before then opens it then. The button is there from the
+// start: one that came later would move the others away from under a press.
 function sidePanel(host, opts) {
+  const b = $("#panel-btn");
+  b.hidden = false;
+  if (A.type === "whiteboard") { b.setAttribute("aria-label", "Layers"); b.dataset.tip = "Layers"; }
   const ready = held(parts.panel, { button: $("#panel-btn") }).then(({ v, clicked }) => {
     panel = v.initPanel(host(), opts);
     if (clicked) panel.open();
