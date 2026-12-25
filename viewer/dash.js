@@ -22,7 +22,7 @@ import { saveDraft as saveAsking, startDraft } from "./dash-drafts.js";
 import { partAt, cutOf, lastPart, without, withFilter, handPlan, firstFilter, isWide, widened, sized, WIDE } from "./dash-hand.js";
 import { saveOn, savePencil as sendPencil, pageView, placeEdits, saveFile } from "./dash-saves.js";
 import { keepAside } from "./file-parts.js";
-import { later } from "./later.js";
+import { later, lineBack } from "./later.js";
 import { save as saveBlob } from "./save-file.js";
 import { decodeText, freeId, withFonts, pageErrors, sourceNote, cutRows, docsToSend, frameScript } from "./dash-page.js";
 import { initAreas, keepFocus, alongChoices, frameKeys } from "./dash-keys.js";
@@ -54,10 +54,10 @@ const sentAs = async (body, type) => {
   if ((sent.size ?? sent.length) > 1e6) ({ body: sent, headers: zip } = await (await import("./zip-long.js")).zipLong(sent));    // a long CSV, on the hosted site
   return { headers: { "content-type": type || "application/json", ...zip }, body: sent };
 };
-// a source takes as long as where it reads from; everything else has a time limit
+// a source takes as long as where it reads from, three minutes at most; everything else less
 const ask = async (method, url, body, type, limit) => jsonFrom(url, {
   method, ...(await sentAs(body, type)),
-  limit: /\/dash\/source\/[^/]+$/.test(url) ? 0 : limit,
+  limit: /\/dash\/source\/[^/]+$/.test(url) ? 180000 : limit,
 });
 
 // What the page's frame runs, read as text. (site/lib/supabase/host.mjs reads their names here and asks for them ahead.)
@@ -65,7 +65,8 @@ const FRAME_TEXTS = ["dash-d3", "dash-runtime", "dash-formats", "render-bridge",
 let LIBS = null;
 function libs() {
   if (!LIBS) LIBS = Promise.all(FRAME_TEXTS.map((f) => new URL(`./${f}.js`, import.meta.url).href).map((u) => fetch(u).then((r) => { if (!r.ok) throw new Error(`${u} didn't load`); return r.text(); })))
-    .then(([d3, runtime, formats, bridge, say, read, trace]) => [d3, frameScript(say, runtime, read, trace), formats, bridge]);
+    .then(([d3, runtime, formats, bridge, say, read, trace]) => [d3, frameScript(say, runtime, read, trace), formats, bridge])
+    .catch((e) => { LIBS = null; throw e; });
   return LIBS;
 }
 
@@ -433,16 +434,31 @@ export async function startDash(A, ctx = {}) {
     const from = f.version || (drafted ? `draft:${drafted}` : null);
     try {
       return await req("POST", `${base}/source/${enc(id)}`, { params: f.vals, ...(from && ds ? { from } : {}) });
-    } catch (e) { return { status: "error", columns: [], rows: [], message: e.message }; }
+    } catch (e) {
+      const away = !e.status || (e.status >= 500 && !e.data?.error);      // nobody there to ask: nothing is said about the source
+      return { status: "error", columns: [], rows: [], message: away ? "OpenRender can't be reached" : e.message, away };
+    }
   }
-  // S.cache: key -> {id, p, r: the answer once it is in, old: to be asked again}. A file's rows never change: another
-  // file is another source.
+  // S.cache: key -> {id, p, r: the answer once it is in, old: to be asked again, last: the good one before, away}. A
+  // file's rows never change: another file is another source. While the server can't be reached the page keeps the rows
+  // it has, and they are asked for again when the line is back.
   function askSource(f, id, key) {
-    const entry = { id, key, p: null, r: null, old: false };
-    entry.p = fetchSource(f, id).then((r) => (entry.r = r));
+    const had = S.cache.get(key), entry = { id, key, p: null, r: null, old: false, last: had?.r?.status === "ok" ? had.r : had?.last || null, away: false };
+    entry.p = fetchSource(f, id).then((r) => {
+      if (r.away) { entry.old = entry.away = true; comeBack(); }
+      return (entry.r = r.away && entry.last ? entry.last : r);
+    });
     S.cache.set(key, entry);
     return entry;
   }
+  let coming = null;
+  const comeBack = () => (coming ||= lineBack().then(() => {
+    coming = null;
+    const ids = new Set([...S.cache.values()].filter((e) => e.away).map((e) => e.id));
+    return refreshed(again((ds, id) => ids.has(id), "other"));
+  }));
+  // The page's stamp says when its numbers are from. away: not from now, as nobody answered.
+  const refreshed = (going) => going.then((away) => { S.away = away; if (!away) S.refreshedAt = Date.now(); renderSub(); return away; });
   const isGood = (f, id, e) => !!e && !(e.old && !(f.docs.datasets?.[id]?.source?.kind === "file" && e.r?.status === "ok"));
   function deliver(f, id, { force = false } = {}) {
     if (!f.docs.datasets?.[id]) return;
@@ -497,11 +513,18 @@ export async function startDash(A, ctx = {}) {
     const f = S.frame;
     post(f, { t: "again" });
     redeliver(pred);
-    if (!f) return;
-    await Promise.all([...f.asked.values()].map((e) => e.p));
-    post(f, { t: "again", why });
+    if (!f) return false;
+    const all = [...f.asked.values()];
+    await Promise.all(all.map((e) => e.p));
+    const away = all.some((e) => e.away);
+    post(f, { t: "again", why: away ? "other" : why });
+    return away;
   }
-  function reloadData() { S.cache.clear(); again(() => true, "asked"); S.refreshedAt = Date.now(); renderSub(); toast("Loading every source again"); }
+  async function reloadData() {
+    for (const e of S.cache.values()) e.old = true;
+    toast("Loading every source again");
+    if (await refreshed(again(() => true, "asked"))) toast("OpenRender can't be reached. The numbers stay as they were, and load when it's back", { error: true, ms: 6000 });
+  }
 
   // ---------- loaded again by itself, on the interval picked (dash-refresh.js): dash/settings {refresh: {minutes}}
 
@@ -518,9 +541,7 @@ export async function startDash(A, ctx = {}) {
     return said || f !== S.frame;
   }
   async function loadAgain() {
-    await again((ds) => ds.source?.kind !== "file", "timer");       // a file's rows are in the file: they can't have changed
-    S.refreshedAt = Date.now();
-    renderSub();
+    await refreshed(again((ds) => ds.source?.kind !== "file", "timer"));       // a file's rows are in the file: they can't have changed
   }
   const fresh = keepFresh({ every, last: () => S.refreshedAt, busy: inTheWay, go: loadAgain });
   async function setEvery(minutes) {
@@ -792,7 +813,8 @@ export async function startDash(A, ctx = {}) {
     const u = $(".dx-updated");
     if (u) {
       const n = every();
-      u.textContent = n ? `Refreshed ${new Date(S.refreshedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}` : `Updated ${last ? ago(last) === "now" ? "now" : ago(last) : "now"}`;
+      const at = new Date(S.refreshedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+      u.textContent = S.away ? `Not refreshed since ${at}` : n ? `Refreshed ${at}` : `Updated ${last ? ago(last) === "now" ? "now" : ago(last) : "now"}`;
       u.dataset.tip = n ? `${everyText(n)}. Load every source again` : "Load every source again";
       u.setAttribute("aria-label", `${u.textContent}. ${u.dataset.tip}`);
     }
