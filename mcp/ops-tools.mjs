@@ -14,13 +14,17 @@ import { isStale, staleText, unreadText } from "./seen.mjs";
 import { noteSet, newNote, checkNote, ends, kindOf, changeSet, NOTE_KINDS } from "./notes.mjs";
 import { boardIn, pageIn, pick, listed } from "./parts.mjs";
 import { say } from "./say.mjs";
+import { applyEdits, outerOf, countElements, ChangeError } from "../viewer/board-source.js";
+import { pick as pickPart, describe, findSame, sameEdits, placeOf, placeIn, labelOf } from "../viewer/same-part.js";
 
+// What a board.same changes in place, as the page's own edits do (viewer/board-source.js applyChange).
+const SAME_SET = ["style", "attrs", "text", "css"];
 const inputSchema = { type: "object", properties: { id: { type: "string" }, ops: { type: "array", items: { type: "object" } } }, required: ["id", "ops"], additionalProperties: false };
 
 export const OPS_TOOLS = [
   {
     name: "design_ops",
-    description: "Design ops in one batch, all or none: board.add {name, html, w, h, x?, y?, title?, page?} or {name, copy_of}, board.update {file, set: {x, y, w, h, title, page, interactive}}, board.html {file, html}, board.remove {file}, note.add {note: {kind: sticky|title|arrow|line|rect|oval|pen|image, x, y, text?, fill?}}, note.update {id, set}, note.remove {id}, page.add {page: {name}}, page.update|move, group|ungroup {ids}, order.set {ids, to: front|back}. null in set takes a field off; unlock only if asked.",
+    description: "Design ops, one batch, all or none: board.add {name, html?, w, h, x?, y?, page?} or {name, copy_of}, board.update {file, set: {x, y, w, h, title, page}}, board.html {file, html}, board.same {file, find, html|set}, board.remove {file}, note.add {note: {kind: sticky|title|arrow|line|rect|oval|pen|image, x, y, text?, fill?}}, note.update {id, set}, note.remove {id}, page.add {page: {name}}, page.update|move, group|ungroup {ids}, order.set {ids, to: front|back}. null in set takes a field off.",
     inputSchema,
   },
   {
@@ -35,10 +39,11 @@ const ON_OP = "The base goes on the op: board.html {file, html, base}, board.rem
 
 // op -> [what it takes as it is said, the keys it needs, the others]
 const DESIGN = {
-  "board.add": ["{name, html, w, h, x?, y?, title?, page?, interactive?, radius?}, or {name, copy_of, from?} for a copy", [], ["name", "file", "html", "w", "h", "x", "y", "title", "page", "interactive", "radius", "copy_of", "from"]],
+  "board.add": ["{name, html?, w, h, x?, y?, title?, page?, interactive?, radius?}, or {name, copy_of, from?} for a copy", [], ["name", "file", "html", "w", "h", "x", "y", "title", "page", "interactive", "radius", "copy_of", "from"]],
   "board.update": ["{file, set: {x, y, w, h, title, page, interactive, radius, group, locked}}", ["file", "set"]],
   "board.html": ["{file, html, base?}", ["file", "html"], ["base"]],
   "board.remove": ["{file, base?}", ["file"], ["base"]],
+  "board.same": ["{file: the board it is on, find: a selector such as header, nav.tabs or button.primary, text?: its words when find gives more than one; html: one element, in its place on every board where it stands (each keeps its own words where they differ; keep: false puts html as it is) or set: {style, attrs}; put?: true also puts html on boards without it, where it stands; page? or boards?: only those}", ["file"], ["find", "text", "path", "html", "set", "put", "boards", "page", "keep"]],
   "note.add": ["{note: {kind: sticky, title, arrow, line, rect, oval, pen or image; x, y; and by kind text, w, h, fill, color, size, maxW (where a title wraps), x2, y2, from, to (\"b:<board>\" or \"n:<note id>\"), d, src (assets/<name>), bold, italic}}", ["note"], ["id"]],
   "note.update": ["{id, set: {x, y, text, w, h, fill, color, size... as in note.add, group, locked}}", ["id", "set"]],
   "note.remove": ["{id}", ["id"]],
@@ -100,6 +105,18 @@ export function noteCanvasWords(seen, aid, notes) {
   for (const [id, n] of Object.entries(notes || {})) if (n) m.set(id, { text: n.text, label: n.label });
 }
 
+// A screen put up by its name before it is drawn (board.add without html), so the user sees the plan of a design at once:
+// its title and "Not drawn yet" on a plain ground. ready: the title is markup already (read back by isComing).
+function comingHtml({ title, w, h }, ready = false) {
+  const fs = Math.round(Math.min(56, Math.max(14, Math.min(w, h) * 0.055))), t = ready ? title : String(title).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return `<div data-coming="${w} ${h}" style="box-sizing:border-box;min-height:${h}px;padding:${fs}px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:${Math.round(fs * 0.4)}px;text-align:center;font:${fs}px/1.25 system-ui,sans-serif;color:#33373d;background:#f3f4f4"><b style="font-weight:600">${t}</b><span style="font-size:${Math.max(12, Math.round(fs * 0.6))}px;color:#62676f">Not drawn yet</span></div>`;
+}
+// Whether a board's file is still just that: nobody has drawn or typed in it.
+function isComing(text, boardHtml) {
+  const m = /<div data-coming="([\d.]+) ([\d.]+)"[^>]*><b[^>]*>([^<]*)<\/b>/.exec(text), w = Number(m?.[1]), h = Number(m?.[2]);
+  return !!m && text === boardHtml(comingHtml({ title: m[3], w, h }, true), w, h);
+}
+
 // local: an OpenRender on this computer, whose server knows what each agent (by its name, over its chats and connections)
 // was shown and wrote (lib/unseen.mjs): a board this connection never read goes there to be asked about, so the agent's
 // own boards from an earlier connection are its own. The hosted site's requests each stand alone: refused here.
@@ -123,7 +140,7 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
   async function design_ops({ id: aid, ops: given }) {
     const list = endsLast(given);
     const { c, a, dir } = await loadCanvas(aid), ctx = { files: { write: new Map(), remove: new Set() }, defaultPage: c.launch?.page };
-    const was = structuredClone(c), sent = [], from = [], added = [], pages = [], groups = [], htmls = new Map(), newBoards = [], said = [];
+    const was = structuredClone(c), sent = [], from = [], added = [], pages = [], groups = [], htmls = new Map(), newBoards = [], coming = [], said = [], same = [];
     // A board or a note of a group given a new x or y: the rest of its group goes along, as on the page (moved: by group,
     // the first such move; placed: what the batch put somewhere itself, which stays where it was put).
     const moved = new Map(), placed = new Set();
@@ -162,7 +179,7 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
           // As add_board: a new file next to the page's last board, or a copy of one.
           const as = (f) => { try { return f(); } catch (e) { if (e instanceof ToolError) fail(e.message, false); throw e; } };
           const file = as(() => made.file(op.name ?? op.file)), isCopy = op.copy_of != null || op.from != null;
-          if (isCopy ? op.html != null : typeof op.html !== "string" || !op.html.trim()) fail(isCopy ? "copy_of copies a board as it is: leave html out, and change the copy after with board.html" : "html is the board's markup; or give copy_of, a board to copy");
+          if (isCopy ? op.html != null : op.html != null && (typeof op.html !== "string" || !op.html.trim())) fail(isCopy ? "copy_of copies a board as it is: leave html out, and change the copy after with board.html" : "html is the board's markup; or give copy_of, a board to copy");
           for (const k of ["w", "h"]) if (!(isCopy && op[k] == null) && !(typeof op[k] === "number" && op[k] > 0)) fail(`${k} is needed: a number of pixels`);
           const same = Object.keys(c.boards).find((f) => f.toLowerCase() === file.toLowerCase());
           if (same) fail(`board ${same} is already there: board.update or board.html changes it, or give yours another name`, false);
@@ -171,7 +188,8 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
           const page = op.page == null && copy?.entry.page ? copy.entry.page : op.page == null ? (c.pages.some((p) => p.id === c.launch?.page) ? c.launch.page : c.pages[0].id) : pageIn(c.pages, op.page, (m) => fail(m, false));
           const spot = made.spot(c, page), b = as(() => made.patch({ ...op, x: op.x ?? spot.x, y: op.y ?? spot.y }, { ...copy?.entry, page }));
           if (b.title == null) b.title = file.replace(/\.dc\.html$/, "");
-          const html = copy ? await copy.html(file) : boardHtml(op.html, b.w, b.h);
+          const html = copy ? await copy.html(file) : boardHtml(op.html ?? comingHtml(b), b.w, b.h);
+          if (!copy && op.html == null) coming.push(file);
           if (copy?.notes.length) said.push(...copy.notes);
           if (!html.includes("support.js")) said.push(`${file} does not load ./support.js, so <helmet> and links between boards will not work in it`);
           htmls.set(file, html);
@@ -225,7 +243,7 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
           let base = op.base ?? seen.get(a.id, path);
           if (base == null) {
             const cur = await readBytes(a.id, path);
-            const there = cur?.length && cur.toString("utf8") !== BLANK_BOARD;
+            const text = cur?.toString("utf8") ?? "", there = cur?.length && text !== BLANK_BOARD && !isComing(text, boardHtml);
             if (there && !local) throw new ToolError(unreadText(`board ${file}`, `Read it with read_file (path: ${JSON.stringify(path)})`, "design_ops", ON_OP));
             // on this computer, without a base: the server asks whether this agent was shown it or wrote it, in any chat
             base = there ? null : contentHash(cur ?? "");
@@ -233,6 +251,50 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
           const html = boardHtml(op.html, b.w, b.h);
           htmls.set(file, html);
           return put({ op: name, file, html, ...(base != null ? { base } : {}) });
+        }
+        case "board.same": {
+          // One piece on all the boards it stands on, found by what it is; each board's file changed only there, from
+          // the file as it is now (its base), all in one change, so one Undo takes it back.
+          const file = board(op.file);
+          if ((op.html == null) === (op.set == null)) fail("give html, what goes in its place, or set: {style, attrs}; one of the two");
+          if (op.html != null && (typeof op.html !== "string" || countElements(op.html) !== 1)) fail("html is one element, such as <header>...</header>");
+          if (op.set != null && Object.keys(op.set).some((k) => !SAME_SET.includes(k))) fail(`set takes ${SAME_SET.join(", ")}`);
+          if (op.put && op.html == null) fail("put goes with html: what goes on the boards without it");
+          if (op.find == null && !Array.isArray(op.path)) fail("find is needed: a selector such as header");
+          const read = async (f) => htmls.get(f) ?? (await readBytes(a.id, dir + f))?.toString("utf8") ?? "";
+          const baseOf = async (f) => (htmls.has(f) ? sent.findLast((o) => o.op === "board.html" && o.file === f)?.base : contentHash((await readBytes(a.id, dir + f)) ?? ""));
+          const src = await read(file);
+          let at;
+          try { at = pickPart(src, op); } catch (e) { if (e instanceof ChangeError) fail(e.message); throw e; }
+          if (!at.path) fail(`on board ${file}, ${at.why}`, false);
+          const sig = describe(src, at.path), was = outerOf(src, at.path), place = op.put ? placeOf(src, at.path) : null, how = { html: op.html, set: op.set, keep: op.keep !== false, was };
+          const onPage = op.page != null ? pageIn(c.pages, op.page, (m) => fail(m, false)) : null;
+          const on = Array.isArray(op.boards) ? [...new Set([file, ...op.boards.map(board)])] : [file, ...Object.keys(c.boards).filter((f) => f !== file && (onPage == null || pageOfItem(c, c.boards[f]) === onPage))];
+          const changed = [], left = [];
+          free(c.boards[file], "board", file);
+          for (const f of on) {
+            if (c.boards[f].locked) { left.push(`${f}: locked`); continue; }
+            const text = await read(f);
+            let edits, what;
+            if (f === file) edits = op.set ? [{ path: at.path, tag: sig.tag, ...op.set }] : [{ op: "replace", path: at.path, html: op.html }];
+            else {
+              const found = findSame(text, sig);
+              if (found.path) { edits = sameEdits(text, found.path, how); what = found.name; if (!edits.length) { left.push(`${f}: the same already`); continue; } }
+              else if (place && found.why === "none like it") {
+                const p = placeIn(text, place);
+                if (p.why) { left.push(`${f}: none like it, and ${p.why}`); continue; }
+                edits = [{ op: "insert", parent: p.parent, index: p.index, html: op.html }]; what = "put in";
+              } else { left.push(`${f}: ${found.why}${found.names ? ` (${found.names.join(", ")}): give boards and a closer find` : ""}`); continue; }
+            }
+            let next;
+            try { next = applyEdits(text, edits).text; } catch (e) { if (e instanceof ChangeError) { left.push(`${f}: ${e.message}`); continue; } throw e; }
+            if (next === text) { left.push(`${f}: the same already`); continue; }
+            const base = await baseOf(f);
+            htmls.set(f, next);
+            put({ op: "board.html", file: f, html: next, ...(base != null ? { base } : {}) });
+            changed.push(what && what !== "put in" && f !== file ? f : what === "put in" ? `${f} (put in)` : f);
+          }
+          return same.push({ element: labelOf(src, at.path), changed, ...(left.length ? { left } : {}) });
         }
         case "page.add": {
           if (!isObj(op.page)) fail("page is an object");
@@ -308,7 +370,8 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
     }
     noteCanvasWords(seen, aid, c.notes);
     const bases = Object.fromEntries([...htmls].map(([f, html]) => [f, seen.wrote(a.id, dir + f, contentHash(html))]));
-    return say({ done: list.length, ...(newBoards.length ? { boards: newBoards } : {}), ...(added.length ? { notes: added } : {}), ...(pages.length ? { pages } : {}), ...(groups.length ? { groups } : {}), ...(htmls.size ? { bases } : {}), ...(freed.length ? { note: `let go of what is on another page now: ${listed(freed)}` } : {}), ...(said.length ? { said } : {}), url: artifactLink(a.id, newBoards.length ? `#artboard-${encodeURIComponent(newBoards[0])}` : "") });
+    if (coming.length) said.push(`${listed(coming)} show${coming.length === 1 ? "s" : ""} only a name so far: board.html {file, html} draws ${coming.length === 1 ? "it" : "each"}`);
+    return say({ done: list.length, ...(newBoards.length ? { boards: newBoards } : {}), ...(added.length ? { notes: added } : {}), ...(pages.length ? { pages } : {}), ...(groups.length ? { groups } : {}), ...(htmls.size ? { bases } : {}), ...(freed.length ? { note: `let go of what is on another page now: ${listed(freed)}` } : {}), ...(same.length ? { same } : {}), ...(said.length ? { said } : {}), url: artifactLink(a.id, newBoards.length ? `#artboard-${encodeURIComponent(newBoards[0])}` : "") });
   }
 
   async function deck_ops({ id: aid, ops: list }) {

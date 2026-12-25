@@ -1,5 +1,5 @@
 // OpenRender docs: a suggestion on a table changes one cell's words, or puts a row or a column in or takes one out,
-// never the whole table: several on one table (an agent's three edits, a Word file's tracked changes) stand side by side,
+// not the whole table: several on one table (an agent's three edits, a Word file's tracked changes) stand side by side,
 // and each is kept or left on its own. No DOM. (doc-edits.js calls these.)
 //
 //   cell words  {kind: "text", quote, text, before, after, art: {type: "table", row, col}, blockText: the row's words}
@@ -10,7 +10,7 @@
 //               {kind: "col", cols: [{head: runs, cells: [[row name, runs]]}], after: {col, quote} | null, table}
 // table: {hint, blockText: the header's words, under}, to find the table again.
 
-import { plainRuns, ATOM } from "./doc-md.js";
+import { plainRuns, serializeDoc, ATOM } from "./doc-md.js";
 import { lcs, alike } from "./doc-merge.js";
 import { anchorTable, anchorCell, rowWords, cellText, locateArt, headingOver } from "./doc-art-edits.js";
 
@@ -44,10 +44,31 @@ export function trimChange(a, b, isWordCh = (ch) => /[\p{L}\p{N}_]/u.test(ch || 
   return [pre, suf];
 }
 
-// Table o (at oi in blocks) becoming table n: what changed in it, each part a suggestion of its own. Null when the two
-// can't be told apart cell by cell (the header, the borders or the width changed, a cell's look without its words, a
-// date or a footnote in a changed cell, no column in common): then it is taken out and put in whole.
-export function tableParts(blocks, oi, o, n) {
+// Table o (at oi in blocks) becoming table n: what changed in it, each part a suggestion of its own. Null when it is one
+// change, taken out and put in whole: the two can't be told apart cell by cell (cellsApart), it would be more than `most`
+// cards, or the parts, taken one after another in more orders than one, don't come out as table n to the last cell and its
+// look (a new row's figure in a new column is in neither; a row two of whose cells changed isn't found once one is taken).
+// splice: spliceRuns of doc-edits.js.
+export function tableParts(blocks, oi, o, n, splice, most = 30) {
+  const parts = cellsApart(blocks, oi, o, n);
+  if (!parts || parts.length > most) return null;
+  // (as the server keeps them, and in the order Accept all takes them: viewer/doc-side.js decideAllNow)
+  const kept = parts.map((s) => (s.kind === "text" ? s : shapeTablePart(s, (v, max) => String(v ?? "").slice(0, max))));
+  const rank = (s) => (s.kind !== "text" ? 2 : !s.quote ? 0 : s.text ? 1 : 2), want = asText(n);
+  const orders = [[...kept].sort((x, y) => rank(x) - rank(y)), [...kept].reverse(), kept, [...kept.filter((_, k) => k % 2), ...kept.filter((_, k) => !(k % 2))]];
+  for (const order of orders.slice(0, parts.length < 2 ? 1 : parts.length > 30 ? 2 : 4)) {      // (each one looks through every row: two seconds for 300 in 1,000 rows)
+    const now = blocks.map((b) => (b.type === "table" ? { ...b, ...(b.aligns ? { aligns: [...b.aligns] } : {}) } : b));
+    try { for (const s of order) acceptTable(now, s, splice, (m) => new Error(m)); } catch { return null; }
+    if (asText(now[oi]) !== want || now.some((b, k) => k !== oi && b.rows !== blocks[k].rows)) return null;
+  }
+  return parts;
+}
+const asText = (b) => serializeDoc([{ ...b, raw: null }]);
+
+// What changed from table o to table n, cell by cell, row by row, column by column. Null when that can't be told (the
+// header, the borders or the width changed, a cell's look without its words, a date or a footnote in a changed cell, no
+// column in common).
+export function cellsApart(blocks, oi, o, n) {
   if (o?.type !== "table" || n?.type !== "table") return null;
   if ((o.header !== false) !== (n.header !== false) || (o.borders || "") !== (n.borders || "") || (o.width || "") !== (n.width || "") || !!o.total !== !!n.total) return null;
   const wo = width(o), wn = width(n);
@@ -58,7 +79,9 @@ export function tableParts(blocks, oi, o, n) {
   const h = o.header === false ? 0 : 1;
   const ro = o.rows.length, rn = n.rows.length;
   const body = lcs(Array.from({ length: ro - h }, (_, r) => key(o, r + h, 0)), Array.from({ length: rn - h }, (_, r) => key(n, r + h, 1))).map(([a, b]) => [a + h, b + h]);
-  const rows = [...(h && ro && rn ? [[0, 0]] : []), ...fill(body.map(([a, b]) => [a - h, b - h]), ro - h, rn - h).map(([a, b]) => [a + h, b + h])];
+  // (a row with nothing left of its own is another row: that one out, this one in)
+  const other = (a, b) => cols.length > 1 && cols.every(([ca, cb]) => cellText(o, a, ca) !== cellText(n, b, cb));
+  const rows = [...(h && ro && rn ? [[0, 0]] : []), ...fill(body.map(([a, b]) => [a - h, b - h]), ro - h, rn - h).map(([a, b]) => [a + h, b + h]).filter(([a, b]) => !other(a, b))];
   const table = { hint: oi, blockText: rowWords(o, 0).slice(0, 200), under: headingOver(blocks, oi) };
   const heads = Array.from({ length: wo }, (_, c) => head(o, c));
   const out = [];

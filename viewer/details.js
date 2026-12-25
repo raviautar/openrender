@@ -67,6 +67,11 @@ const HANDOFF = {
     what: "render",
     prompt: (link, id) => `Use this render in this codebase: ${link}\n\nIt is an OpenRender code render (id ${id}). Read it with the OpenRender tools: get_code {"id": "${id}"} gives its kind (a web page, a React component, an SVG, a Mermaid diagram or a code file) and its whole text. Put it where this codebase keeps such things, with its own components and styles.`,
   },
+  // a Markdown file: words, no part of a program
+  file: {
+    what: "file",
+    prompt: (link, id) => `Work from this file: ${link}\n\nIt is an OpenRender render (id ${id}), a Markdown file. Read it with the OpenRender tools: get_code {"id": "${id}"} gives its whole text, and edit_code changes it.`,
+  },
   motion: {
     what: "animation",
     prompt: (link, id) => `Build this animation in this codebase: ${link}\n\nIt is an OpenRender animation (id ${id}). Read it with the OpenRender tools: get_motion {"id": "${id}", "whole": true} gives its scenes, elements, keyframes and captions, look_at {"id": "${id}", "times": [1, 3]} shows its frames, and export_render {"id": "${id}", "format": "html"} gives one web page that plays it by itself.`,
@@ -79,17 +84,20 @@ const HANDOFF = {
 
 export const canHandOff = (type) => !!HANDOFF[type];
 
-export function handoffItem(A) {
+// as: what it is handed off as, when its type doesn't say it (a Markdown file is a "file", not code).
+export function handoffItem(A, as = null) {
   if (!HANDOFF[A.type]) return null;
-  return { label: "Hand off to an agent", icon: "terminal", onSelect: () => openHandoff(A) };
+  return { label: "Hand off to an agent", icon: "terminal", onSelect: () => openHandoff(A, as) };
 }
 
-export async function openHandoff(A) {
-  const h = HANDOFF[A.type];
+export async function openHandoff(A, as = null) {
+  const h = HANDOFF[as || A.type];
   if (!h) return;
   const base = (await info()).publicUrl || location.origin;
   const link = `${base}/a/${enc(A.id)}`;
-  const prompt = h.prompt(link, A.id);
+  // The comments still open go along: somebody who hands it over means those too.
+  const list = await fetch(`/api/artifacts/${enc(A.id)}/comments`).then((r) => (r.ok ? r.json() : null)).catch(() => null), open = (list?.threads || (Array.isArray(list) ? list : [])).filter((t) => t.kind !== "chat" && !t.resolved).length;
+  const prompt = h.prompt(link, A.id) + (open && A.type !== "doc" ? `\n\nIt has ${open} open comment${open === 1 ? "" : "s"}: list_comments {"id": "${A.id}"} gives ${open === 1 ? "it" : "them"}. Answer ${open === 1 ? "it" : "each"} when it is done.` : "");
   const d = document.createElement("dialog");
   d.className = "oa-dialog oa-handoff";
   d.setAttribute("aria-labelledby", "handoff-title");

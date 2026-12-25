@@ -11,12 +11,12 @@
 
 import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, say, relTime, touchOnly, keyboardUp, keyboardBar, shownTop, shownBottom } from "./ui.js";
 import { K, pressed } from "./keys.js";
-import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, parse, ownForm, refRange, shiftFormula, moveFormula, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
+import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, parse, ownForm, refRange, shiftFormula, moveFormula, bookHere, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { editText, typedDay, displayGeneral, formatValue, isDateFormat, parseInput, todayIn, nowIn, LOCALES } from "./sheet-format.js";
 import { FUNCS, FUNC_NAMES } from "./sheet-funcs.js";
 import { sheetSystem } from "./sheet-system.js";
 import { createEngine } from "./sheet-engine.js";
-import { applySheetOps, putCell, totalsRow, shiftSteps, moveBack, shiftRangeText, shiftIndex, shiftView, filteredRows, viewOrder, tableAt, mergeAt, regionAround, looksLikeTable, quietTable, widthOf, foldedLines, DEFAULT_W, DEFAULT_H } from "./sheet-ops.js";
+import { applySheetOps, putCell, percentTyped, totalsRow, shiftSteps, moveBack, shiftRangeText, shiftIndex, shiftView, filteredRows, viewOrder, tableAt, mergeAt, regionAround, looksLikeTable, quietTable, widthOf, foldedLines, DEFAULT_W, DEFAULT_H } from "./sheet-ops.js";
 import { copiedCell, pastedCell } from "./sheet-io.js";
 import { specialOps, COUNTS } from "./sheet-paste.js";
 import { sumFor, sumsFor } from "./sheet-autosum.js";
@@ -40,7 +40,7 @@ import { createSaveQueue, bindSaveQueue, saveNotice } from "./save-queue.js";
 import { shown } from "./threads.js";
 import { compareBooks, compareValues, tabChanged, marksFor, cellText } from "./sheet-compare.js";
 import { takeOps, writtenIn, apartLine } from "./sheet-back.js";
-import { compareSelect, changesButton, setChanges, wireChanges, legend } from "./versions.js";
+import { compareSelect, startWith, changesButton, setChanges, wireChanges, legend } from "./versions.js";
 import { askName, nameButton, verLabel as called } from "./version-name.js";
 
 const enc = encodeURIComponent;
@@ -52,10 +52,13 @@ const TRYING = "You're trying other numbers. Keep them, or close the panel, to e
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 async function req(method, url, body) {
-  const res = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  let sent = body ? JSON.stringify(body) : undefined, zip = {};
+  // more than the hosted site takes at once (a paste of 400,000 cells) goes zipped
+  if (sent?.length > 1e6) ({ body: sent, headers: zip } = await (await import("./zip-long.js")).zipLong(sent));
+  const res = await fetch(url, { method, headers: { ...(body ? { "content-type": "application/json" } : {}), ...zip }, body: sent });
   let data = null;
   try { data = await res.json(); } catch {}
-  if (!res.ok) throw new Error(data?.error || `${res.status} ${res.statusText}`);
+  if (!res.ok) throw new Error(data?.error || (res.status === 413 ? "that's more than the hosted site takes at once" : `the server answered ${res.status}`));
   return data;
 }
 
@@ -118,8 +121,9 @@ export async function startSheet(A, ctx) {
   // lose pinch zoom with it, the fields a sheet types in are 16px instead.
   if (/iPhone|iPod/.test(navigator.userAgent) && !/maximum-scale/.test($('meta[name="viewport"]')?.content || "")) document.body.classList.add("sx-bigtype");
   // seq and run: how far this page has read (lib/sheets.mjs); stale: what to read again, once our own edits are sent;
-  // base: the last write that is in what is on the screen, which our next edit is made on; ready: the page is drawn.
-  const SY = { ready: false, reading: false, seq: 0, run: null, stale: null, retry: null, base: 0, also: null };
+  // base: the last write that is in what is on the screen, which our next edit is made on; ready: the page is drawn;
+  // ahead: a read of some tabs was of after this write, and what it did to another tab hasn't been read (or heard of).
+  const SY = { ready: false, reading: false, seq: 0, run: null, stale: null, retry: null, base: 0, also: null, ahead: 0 };
   const U = { undo: [], redo: [] };
   let savingTimer = null;
   const notice = saveNotice(toast, () => Q);
@@ -148,6 +152,7 @@ export async function startSheet(A, ctx) {
   // sortLater: someone else changed what this person sorts by; orders: sheet id -> the segments of its order (sheet-order.js)
   let sortLater = false;
   const orders = new Map();
+  bookHere(() => G.model.book);
   G.engine = createEngine(G.model);
   Object.assign(SY, { seq: first.seq || 0, run: first.run || null, base: first.seq || 0 });
   if (back.waiting.length) { SY.also = rebase(back.waiting, first, CLIENT); Q.keep(); }
@@ -617,7 +622,7 @@ export async function startSheet(A, ctx) {
       SY.stale = null;
       const later = () => { SY.stale = both(SY.stale, want); };
       let d;
-      try { d = await req("GET", `${base}?since=${SY.base}${want.all ? "" : `&sheets=${want.sheets.map(enc).join(",")}&cells=1`}`); } catch { later(); SY.retry = setTimeout(() => refetch(), 4000); return; }
+      try { d = await req("GET", `${base}?since=${SY.base}${want.all ? "" : `&sheets=${want.sheets.map(enc).join(",")}${SY.ahead ? "" : "&cells=1"}`}`); } catch { later(); SY.retry = setTimeout(() => refetch(), 4000); return; }
       if (Q.size) { later(); return; }   // we wrote meanwhile: read again after
       if (d.run !== SY.run) { newRun(d.run); if (!want.all) continue; SY.stale = null; }
       if (d.seq < SY.seq) {   // read before an edit of ours that is in by now: once more, and then in a while
@@ -640,6 +645,9 @@ export async function startSheet(A, ctx) {
       takeIn(d, want);
       // A read of some sheets says nothing of a write to another one: that one's own event does.
       SY.seq = Math.max(SY.seq, want.all || want.every ? d.seq || 0 : want.seq);
+      // Two writes right after each other, on two tabs: the second one's event asks for its tab whole, as the cells changed
+      // "since" this read leave its own out.
+      if (want.all || want.every || want.seq >= Math.max(SY.ahead, d.seq)) SY.ahead = 0; else SY.ahead = Math.max(SY.ahead, d.seq);
       side.historySoon();
     }
   }
@@ -1392,7 +1400,7 @@ export async function startSheet(A, ctx) {
     }
     const put = () => {
       if (E.gone) { toast(`Not saved: the row or column you were typing in was deleted meanwhile. You had typed: ${text}`, { error: true, ms: 15000 }); return true; }
-      const cell = G.model.sheets[E.sid]?.cells[addr(E.r, E.c)], val = cell?.fmt === "@" && !text.startsWith("=") ? { v: text } : dayIn(text, cell) || text;
+      const cell = G.model.sheets[E.sid]?.cells[addr(E.r, E.c)], val = cell?.fmt === "@" && !text.startsWith("=") ? { v: text } : dayIn(text, cell) || percentIn(text, E.sid, E.r, E.c) || text;
       // someone else's words that arrived in this cell while it was open here: said, with a way back, not lost unseen
       const now = cell ? editText(cell, G.model.book.locale) : "", theirs = now !== "" && now !== E.orig && now !== text && cell ? { ...cell } : null;
       const shownWas = theirs && G.engine.show(E.sid, E.r, E.c).text;
@@ -1411,6 +1419,7 @@ export async function startSheet(A, ctx) {
   }
   // "3 Mar" typed in a cell without a format of its own, or one of dates, is that day
   const dayIn = (text, cell) => { const d = cell?.type || (cell?.fmt && !isDateFormat(cell.fmt)) ? null : typedDay(text, G.model.book.locale); return d && { v: d.v, fmt: cell?.fmt || d.fmt }; };
+  const percentIn = (text, sid, r, c) => percentTyped(text, G.model.sheets[sid], r, c, G.model.book.locale);
   // Today as the sheet's language writes a date (3/12/2027), where the sheet is.
   function today() {
     const locale = G.model.book.locale || "en-US";
@@ -1426,7 +1435,7 @@ export async function startSheet(A, ctx) {
     cancelEdit();
     if (runs.reduce((n, g) => n + (g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1), 0) > 100000) { toast("That's more than 100,000 cells: pick fewer, or fill with the handle", { error: true }); return; }
     if (!(await guard(runs))) return;
-    const one = (r, c) => (text.startsWith("=") ? moveFormula(text, r - E.r, c - E.c) : dayIn(text, X.cell(r, c)) || text);
+    const one = (r, c) => (text.startsWith("=") ? moveFormula(text, r - E.r, c - E.c) : dayIn(text, X.cell(r, c)) || percentIn(text, G.sid, r, c) || text);
     apply(runs.map((g) => ({ op: "cells.set", at: addr(g.r1, g.c1), values: Array.from({ length: g.r2 - g.r1 + 1 }, (_, i) => Array.from({ length: g.c2 - g.c1 + 1 }, (_, j) => one(g.r1 + i, g.c1 + j))) })));
     focusSink();
   }
@@ -2117,7 +2126,7 @@ export async function startSheet(A, ctx) {
       return;
     }
     if (k === "F2") { e.preventDefault(); startEdit(); return; }
-    if (k === "Escape") { if (G.copied) { G.copied = null; grid.schedule(); } side.escape(); return; }
+    if (k === "Escape") { if (G.copied) { G.copied = null; grid.schedule(); } else if (X.tryout.on()) X.tryout.close(); else if (X.trace.on()) X.trace.close(); side.escape(); return; }
     // with Shift the selection reaches to there from the cell it began at
     if (e.shiftKey && (k === "Home" || k === "End")) {
       e.preventDefault();
@@ -2497,7 +2506,7 @@ export async function startSheet(A, ctx) {
     bar.hidden = false;
     const when = new Date(v.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
     const who = shown(v.author)?.name || "someone";
-    bar.innerHTML = `<span class="sx-vwhat" title="The version of ${esc(when)} by ${esc(who)}">${esc(called(v, () => when))} · ${esc(who)}</span><span class="grow"></span>${changesButton()}${list.length > 1 ? compareSelect(list, v, "", verLabel) : ""}${nameButton(v, A.readOnly)}<button type="button" class="btn sx-putback" title="The selected cells as they are in this version, in today's sheet; the rest stays as it is now">Put these cells back</button><button type="button" class="btn sx-back">Back to current</button><button type="button" class="btn primary sx-restore" title="Restore this version">Restore</button>`;
+    bar.innerHTML = `<span class="sx-vwhat" title="The version of ${esc(when)} by ${esc(who)}">${esc(called(v, () => when))} · ${esc(who)}</span><span class="grow"></span>${changesButton()}${list.length > 1 ? compareSelect(list, v, startWith(list, v), verLabel) : ""}${nameButton(v, A.readOnly)}<button type="button" class="btn sx-putback" title="The selected cells as they are in this version, in today's sheet; the rest stays as it is now">Put these cells back</button><button type="button" class="btn sx-back">Back to current</button><button type="button" class="btn primary sx-restore" title="Restore this version">Restore</button>`;
     bar.querySelector(".vb-cmp select")?.addEventListener("change", (e) => compareWith(e.target.value));
     wireChanges(bar);
     bar.querySelector(".ver-name-it")?.addEventListener("click", async (e) => {
@@ -2516,7 +2525,7 @@ export async function startSheet(A, ctx) {
     seeRows({ sort: true });
     grid.layout(); renderTabs(); updateBars(); mine.draw();
     side.changed({ cells: new Map(), sheets: new Set(), structure: new Set([G.sid]), book: true });
-    compareWith("");
+    compareWith(startWith(list, v));
   }
   const verLabel = (x) => (x.current ? "Now" : called(x, (at) => new Date(at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })));
   // The version shown marked against the one before it (against ""), now, or another: changed cells, rows and columns
@@ -2753,7 +2762,7 @@ export async function startSheet(A, ctx) {
   const savable = () => { const E = G.editing, t = closeBrackets(edText.value); if (E.gone || isProtected(E.r, E.c, E.sid)) return false; if (t.startsWith("=") && t.length > 1) try { parse(ownForm(t, (LOCALES[G.model.book.locale] || LOCALES["en-US"]).dec)); } catch { return false; } return true; };
   bindSaveQueue(Q, {
     before() { if (typed() && savable()) commitEdit(); },
-    draft() { if (!typed() || !savable()) return null; const E = G.editing; return [{ op: "cells.set", sheet: E.sid, at: addr(E.r, E.c), values: [[closeBrackets(edText.value)]] }]; },
+    draft() { if (!typed() || !savable()) return null; const E = G.editing; return [{ op: "cells.set", sheet: E.sid, at: addr(E.r, E.c), values: [[percentIn(edText.value, E.sid, E.r, E.c) || closeBrackets(edText.value)]] }]; },
   });
   addEventListener("beforeunload", (e) => { if (typed() && !savable()) e.preventDefault(); });
 

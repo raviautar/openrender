@@ -41,6 +41,15 @@ test("Word's lists, footnotes, raised numbers, and a cell's paragraphs come in a
     const cells = parseDoc(await md(CELLS)).find((x) => x.type === "table");
     assert.deepEqual(cells.rows.map((r) => r.map((c) => c.map((x) => x.text ?? "").join(""))), [["H1", "H2"], ["First para\nSecond para", "One\nTwo"], ["x", "item a\nitem b"]]);
 
+    // Merged cells (a heading over two columns, a shop over two rows): empty ones beside and under, so 3 stays in its column.
+    const rows = async (html) => parseDoc(await md(html)).find((x) => x.type === "table").rows.map((r) => r.map((c) => c.map((x) => x.text ?? "").join("")));
+    assert.deepEqual(await rows('<table><tr><th rowspan="2">Shop</th><th colspan="2">2025</th></tr><tr><th>Q1</th><th>Q2</th></tr><tr><td>Bonn</td><td>1</td><td>2</td></tr><tr><td rowspan="9">Kiel</td><td>3</td><td>4</td></tr></table>'), [["Shop", "2025", ""], ["", "Q1", "Q2"], ["Bonn", "1", "2"], ["Kiel", "3", "4"]]);
+    assert.deepEqual(await rows("<table><tr><td><table><tr><td>in</td></tr><tr><td>it</td></tr></table></td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>"), [["in\nit", "b"], ["c", "d"]], "a table in a cell isn't more rows");
+    // An equation from ChatGPT or Wikipedia: itself, once.
+    const eq = (tex) => `<span class="katex"><span class="katex-mathml"><math><semantics><mrow><mi>x</mi><mn>2</mn></mrow><annotation encoding="application/x-tex">${tex}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true">x2</span></span>`;
+    assert.equal((await md(`<p>So ${eq("x^2")} grows</p><span class="katex-display">${eq("y^3")}</span>`)).trim(), "So $x^2$ grows\n\n$y^3$");
+    assert.equal((await md(`<p>Euler: <span class="mwe-math-element"><span style="display:none"><math><semantics><mi>e</mi><annotation encoding="application/x-tex">{\\displaystyle e^{i\\pi }}</annotation></semantics></math></span><img src="https://example.com/e.svg" class="mwe-math-fallback-image-inline"></span></p>`)).trim(), "Euler: $e^{i\\pi }$");
+
     // A web page's table pasted into a table's cell: its cells, a cell each (bold kept); a lone cell or no table is not a grid.
     const grid = async (html, plain) => (await b.send("Runtime.evaluate", { expression: `import("/viewer/doc-editor.js").then((m) => m.gridOf(${JSON.stringify(html)}, ${JSON.stringify(plain)}))`, returnByValue: true, awaitPromise: true }, sessionId)).result?.value;
     const g = await grid("<table><tr><td><b>Plums</b></td><td>8</td></tr><tr><td>Limes</td><td>2</td></tr></table>", "Plums 8\nLimes 2");

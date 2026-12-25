@@ -30,7 +30,7 @@ export const fileName = (res, fallback) => {
 };
 
 // A whiteboard's page, or the things picked on it, as an .svg: made without a browser on the server.
-const boardSvg = async (ctx, what) => { await ctx.saved?.(); return download(ctx.id, { format: "svg", ...what }, "board.svg", (res) => { if (!tellLeft(res, "What isn't in the file", "Everything else is in the file. These parts are missing or different:")) toast("Exported"); }); };
+export const boardSvg = async (ctx, what) => { await ctx.saved?.(); return download(ctx.id, { format: "svg", ...what }, "board.svg", (res, name) => { if (!tellLeft(res, "What isn't in the file", "Everything else is in the file. These parts are missing or different:")) toast(`Exported ${name}`); }); };
 
 // A file from the server: {board} or {page} as a PNG, {pdf: true} the whole design as a PDF, {boards: [file]} a .zip of PNGs,
 // {items: [id]} the things picked on a whiteboard.
@@ -43,9 +43,10 @@ export async function exportPng(id, what, fallback = "export.png") {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(what),
     });
     if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || "OpenRender couldn't do that just now. Try again.");
-    save(await res.blob(), fileName(res, fallback));
+    const name = fileName(res, fallback);
+    save(await res.blob(), name);
     busy.remove();
-    toast("Exported");
+    toast(`Exported ${name}`);
   } catch (e) { busy.remove(); toast(`Couldn't export it: ${e.message}`, { error: true }); }
 }
 
@@ -54,16 +55,17 @@ export async function exportDeck(id, query, fallback = "slides") {
   const i = await serverInfo();
   if (!i.export && query.format !== "html") { toast("Export needs Chrome or Chromium where OpenRender runs", { error: true, ms: 5000 }); return; }
   // (That its own fonts need a computer that has them, the menu says before it starts.)
-  await download(id, query, fallback, (res) => { if (!tellLeft(res, "What isn't in the file", "Everything else is in the file. These parts are missing or different:", (l) => l.boards?.length)) toast("Exported"); });
+  await download(id, query, fallback, (res, name) => { if (!tellLeft(res, "What isn't in the file", "Everything else is in the file. These parts are missing or different:", (l) => l.boards?.length)) toast(`Exported ${name}`); });
 }
 async function download(id, query, fallback, done) {
   const busy = toast("Exporting…", { ms: 180000 });
   try {
     const res = await fetch(`/api/artifacts/${encodeURIComponent(id)}/export?${new URLSearchParams(query)}`);
     if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || "OpenRender couldn't do that just now. Try again.");
-    save(await res.blob(), fileName(res, fallback));
+    const name = fileName(res, fallback);
+    save(await res.blob(), name);
     busy.remove();
-    done(res);
+    done(res, name);
   } catch (e) { busy.remove(); toast(`Couldn't export it: ${e.message}`, { error: true }); }
 }
 
@@ -126,7 +128,7 @@ export async function exportItems(ctx) {
 export async function openShare({ title, link, exportCtx }) {
   const i = await serverInfo();
   // A phone sends the link with its own share sheet (Messages, Mail, AirDrop, Copy); elsewhere the button copies.
-  const native = typeof navigator.share === "function" && matchMedia("(hover: none) and (pointer: coarse)").matches;
+  const native = !i.local && typeof navigator.share === "function" && matchMedia("(hover: none) and (pointer: coarse)").matches;
   const d = document.createElement("dialog");
   d.className = "oa-dialog share-dialog";
   d.setAttribute("aria-labelledby", "share-title");
@@ -177,6 +179,7 @@ export async function openShare({ title, link, exportCtx }) {
       list.append(b);
     };
     for (const it of await exportItems(exportCtx)) {
+      if (it === "-") { if (list.lastChild) list.append(document.createElement("hr")); continue; }
       if (it.items) for (const x of it.items) add(x, it);
       else add(it);
     }

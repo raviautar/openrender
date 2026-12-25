@@ -17,6 +17,7 @@ import { keptCount, many, runtimeInfo } from "./render-call.js";
 import { merge3, diffLines, hunks } from "./code-diff.js";
 import { setParam } from "./part-params.js";
 import { mdPage } from "./md-page.js";
+import { said } from "./md-words.js";
 import { askText } from "./doc-ask.js";
 import { wordsPicked } from "./tell-selected.js";
 
@@ -763,18 +764,20 @@ export async function startCode(A, ctx = {}) {
     try {
       const res = await fetch(`/api/artifacts/${enc(A.id)}/doc/export?format=${format}`);
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || "OpenRender couldn't do that just now. Try again.");
-      saveOut(await res.blob(), nameSent(res, `document.${format}`));
-      busy.remove(); toast("Exported");
+      const name = nameSent(res, `document.${format}`);
+      saveOut(await res.blob(), name);
+      busy.remove(); toast(`Exported ${name}`);
     } catch (e) { busy.remove(); toast(`Couldn't export it: ${e.message}`, { error: true }); }
   }
 
   // ---------- Changes: this version against the one before it, or against now
 
-  let against = "before";
+  let against = "";           // "": not picked yet: the version before, or now when there is none before it
   async function showChanges() {
     dv.innerHTML = `<p class="cv-empty">Comparing…</p>`;
     let d;
     try { d = await req("GET", `${base}/diff?${new URLSearchParams(against === "now" ? { from: version } : { to: version || "current" })}`); } catch (e) { dv.innerHTML = `<p class="cv-empty"></p>`; dv.firstChild.textContent = e.message; return; }
+    if (!against) { against = d.from || !version ? "before" : "now"; if (against === "now") return showChanges(); }
     const lines = diffLines(d.before, d.after);
     const head = d.from ? (d.added || d.removed ? `<b class="add">+${d.added}</b> <b class="del">−${d.removed}</b>` : "No lines changed") : "The first version";
     dv.innerHTML = `<div class="cv-dh"><span class="cv-seg small"><button type="button" data-a="before" aria-pressed="${against === "before"}">From the version before</button><button type="button" data-a="now" aria-pressed="${against === "now"}">To now</button></span><span class="cv-dn">${head}${d.renamed ? ` · ${esc(d.renamed.from)} → ${esc(d.renamed.to)}` : ""}</span></div><div class="cv-dl" role="table" aria-label="Changed lines"></div>`;
@@ -841,7 +844,7 @@ export async function startCode(A, ctx = {}) {
     item(name) {
       if (onPage()) {
         const n = pageLine(name), b = n && sheet.box(n);
-        return b ? { x: 0, y: b.y, box: b, kind: "line", text: linesNow()[n - 1].trim(), page: "preview" } : null;
+        return b ? { x: 0, y: b.y, box: b, kind: "line", text: said(linesNow()[n - 1]).trim(), page: "preview" } : null;
       }
       if (!inCode()) { const m = LINE.exec(name); return m ? { x: 0, y: 0, box: { x: 0, y: 0, w: 0, h: 0 }, kind: "line", text: m[2], page: "code" } : null; }
       const l = lineFor(name);
@@ -880,6 +883,7 @@ export async function startCode(A, ctx = {}) {
     marks(list) { S.marks = list; drawMarks(); },
     // Where a comment's pin stands when it was made on words: by the last of them, on a Markdown file's page.
     spot: (a) => (onPage() ? S.spots?.get(`${a.item}\n${a.words}`) || null : null),
+    said: (words) => (onPage() ? said(words) : words), margin: () => onPage(),
   };
   // While commenting, the shield over the frame takes the clicks; the wheel still scrolls what is under it.
   shield.addEventListener("wheel", (e) => {
@@ -925,7 +929,10 @@ export async function startCode(A, ctx = {}) {
     const p = picked(), comments = ctx.comments?.();
     if (!p?.spot || !comments?.commentOnWords) return false;
     pick.hidden = true;
-    comments.commentOnWords(p.item, p.words, host.toWorld(p.spot.x, p.spot.y));
+    // On a page the pin stands in the margin beside the words, as it will once posted (markPage): over the next ones, a drag
+    // from there would be the pin's.
+    const w = host.toWorld(p.spot.x, p.spot.y);
+    comments.commentOnWords(p.item, p.words, onPage() ? { x: sheet.margin(), y: w.y } : w);
     return true;
   }
   // The words go along whole with the message, and the lines they are on.
@@ -933,7 +940,7 @@ export async function startCode(A, ctx = {}) {
     const p = picked();
     if (!p) return;
     pick.hidden = true;
-    ctx.chat?.()?.open(askText(p.words, "", { what: "the file", at: p.last > p.line ? `, lines ${p.line} to ${p.last}` : `, line ${p.line}` }));
+    ctx.chat?.()?.open(askText(onPage() ? said(p.words) : p.words, "", { what: "the file", at: p.last > p.line ? `, lines ${p.line} to ${p.last}` : `, line ${p.line}` }));
   }
   document.addEventListener("keydown", (e) => {
     if (!(e.altKey && (e.metaKey || e.ctrlKey) && e.code === "KeyM") || !picked()) return;
@@ -964,16 +971,32 @@ export async function startCode(A, ctx = {}) {
     const art = pv.querySelector(".cv-md"), html = [];
     let layer = art.querySelector(":scope > .cv-marks");
     S.spots = new Map();
+    S.marked = [];
     const text = S.c.text || "", lines = linesNow();
     for (const m of S.marks || []) {
       const n = pageLine(m.item), at = n ? lines.slice(0, n - 1).reduce((a, l) => a + l.length + 1, 0) : 0, near = (() => { let i = text.indexOf(m.words, at); if (n && i >= 0 && i <= at + lines[n - 1].length) return i; let best = -1; for (i = text.indexOf(m.words); i >= 0; i = text.indexOf(m.words, i + 1)) if (best < 0 || Math.abs(i - at) < Math.abs(best - at)) best = i; return best; })();
       const rs = near >= 0 ? sheet.rects(near, near + m.words.length) : [], end = rs.at(-1);
-      if (end) S.spots.set(`${m.item}\n${m.words}`, { x: end.x + end.w, y: end.y + end.h });
+      if (end) {
+        // Its pin in the margin beside them, a second one next to the first, as its card hangs under it; where the margin
+        // is as wide as one pin (a phone), under it.
+        const left = sheet.margin(), there = (x, y) => [...S.spots.values()].some((s) => Math.abs(s.y - y) < 30 && Math.abs(s.x - x) < 30);
+        let x = left, y = end.y + end.h;
+        while (there(x, y)) { if (x + 64 < art.clientWidth) x += 32; else { x = left; y += 30; } }
+        S.spots.set(`${m.item}\n${m.words}`, { x, y });
+        if (m.id) S.marked.push({ id: m.id, rs });
+      }
       for (const r of rs) html.push(`<i class="${m.open ? "on" : ""}" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px"></i>`);
     }
     if (!layer && html.length) { layer = document.createElement("div"); layer.className = "cv-marks"; layer.setAttribute("aria-hidden", "true"); art.append(layer); }
     if (layer) layer.innerHTML = html.join("");
   }
+  // A press on marked words opens their comment, as its pin does; the shortest, where two are on the same words.
+  const markedAt = (e) => {
+    const art = pv.querySelector(".cv-md"), r = art?.getBoundingClientRect(), x = e.clientX - r?.left + art?.scrollLeft, y = e.clientY - r?.top + art?.scrollTop, size = (m) => m.rs.reduce((a, q) => a + q.w * q.h, 0);
+    return onPage() && !e.target.closest?.("a, input, button") ? (S.marked || []).filter((m) => m.rs.some((q) => x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h)).sort((a, b) => size(a) - size(b))[0] || null : null;
+  };
+  pv.addEventListener("click", (e) => { const m = getSelection()?.isCollapsed !== false && !bare && !version ? markedAt(e) : null; if (m) ctx.comments?.()?.openThread(m.id); });
+  pv.addEventListener("mousemove", (e) => { const art = !e.buttons && pv.querySelector(".cv-md"); if (art) art.style.cursor = markedAt(e) ? "pointer" : ""; });
   function drawMarks() {
     if (onPage()) return markPage();
     const v = cm();
@@ -1003,7 +1026,7 @@ export async function startCode(A, ctx = {}) {
       ...(H.agentChanges ? [{ label: "What agents changed", icon: "sparkle", onSelect: () => H.agentChanges() }] : []), "-",
       { label: "Export", icon: "download", items: exportItems() },
       { label: "Copy the code", icon: "copy", onSelect: copyCode },
-      handoffItem(A), "-",
+      handoffItem(A, md() ? "file" : null), "-",
       ...(ro() ? [] : [{ label: "Edit", icon: "undo", items: [
         { label: "Undo", hint: K("⌘Z"), disabled: !S.ed?.canUndo(), onSelect: () => S.ed.undo() },
         { label: "Redo", hint: K("⇧⌘Z"), disabled: !S.ed?.canRedo(), onSelect: () => S.ed.redo() },

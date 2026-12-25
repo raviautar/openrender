@@ -16,6 +16,9 @@ test("the typed numbers behind a result, nearest first, six at most; a day is no
   const of = (a) => { const x = at(a); return inputsOf({ engine, model }, x.sid, x.r, x.c, refsIn).map(name); };
   assert.deepEqual(of("B7"), ["B6", "B2", "C2", "B3", "C3", "B4"]);
   assert.deepEqual(of("D2"), ["B2", "C2"]);
+  // all of them, for the panel to name the ones it gives no slider yet
+  const all = (a) => { const x = at(a); return inputsOf({ engine, model }, x.sid, x.r, x.c, refsIn, 40).map(name); };
+  assert.deepEqual(all("B7"), ["B6", "B2", "C2", "B3", "C3", "B4", "C4"]);
   assert.ok(engine.show("s1", 7, 1).text.startsWith("2025-12"), "B8 shows a day");
   assert.ok(!of("B9").includes("B8"), "a day has no slider");
 });
@@ -24,6 +27,13 @@ test("the results a number leads to: what nothing else reads", () => {
   const of = (a) => { const x = at(a); return endsOf(engine, x.sid, x.r, x.c).map(name); };
   assert.deepEqual(of("B2"), ["B9"]);
   assert.deepEqual(of("B9"), []);
+  // a formula that says only an error is no result: what leads into it is
+  const more = structuredClone(model); more.sheets.s1.cells.B10 = { f: "=B7/A20" };
+  const e2 = createEngine(more), ends = (a) => { const x = at(a); return endsOf(e2, x.sid, x.r, x.c).map(name); };
+  assert.equal(e2.show("s1", 9, 1).text, "#DIV/0!");
+  assert.deepEqual(ends("B2"), ["B9"]);
+  more.sheets.s1.cells.B9 = { v: 1 };
+  assert.deepEqual((() => { const e3 = createEngine(more), x = at("B2"); return endsOf(e3, x.sid, x.r, x.c).map(name); })(), ["B7"]);
 });
 
 test("a slider goes from nothing to twice the number, in steps of its kind", () => {

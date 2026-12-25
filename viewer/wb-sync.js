@@ -78,10 +78,11 @@ export function createBoardSync({
   // sent shows on top.
   async function start() {
     const back = S.readOnly ? null : await Q.recover();
+    // (said before the board is read: that may fail, and nothing would tell of them again)
+    if (back?.refused.length) toast(`Some changes from your last visit couldn't be saved: ${plain(back.refused[0])}`, { error: true, ms: 8000 });
     take(await read());
     restoreHistory();
     if (back?.saved) toast("Saved what was left from your last visit");
-    if (back?.refused.length) toast(`Some changes from your last visit couldn't be saved: ${plain(back.refused[0])}`, { error: true, ms: 8000 });
   }
 
   // ---------- saving
@@ -91,6 +92,8 @@ export function createBoardSync({
     // What the server says it did besides (an arrow that went, words someone wrote since): said here.
     const said = (answer.results || []).map((r) => r?.note).filter(Boolean);
     if (said.length) toast([...new Set(said)].join("; "), { ms: 10000 });
+    // Something went with it that this page hadn't shown: its undo brings that back too.
+    if (answer.undo && batches.length === 1) for (const e of [...S.undo, ...S.redo]) if (e.batch === batches[0]) e.undo = answer.undo;
     if (answer.rev !== S.rev) {
       let ok = !answer.repeated && answer.prev === S.rev;
       for (const b of batches) try { S.server = apply(S.server, b.ops); } catch { ok = false; }

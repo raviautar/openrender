@@ -27,7 +27,7 @@ test("the version is the files' contents: the same files are the same version, a
   assert.notEqual(viewerVersion(one, now), v, "a file added");
 });
 
-test("hosted: every script, style and preload of a render's page comes from /v/<the viewer's version>/viewer/", async (t) => {
+test("hosted: every script, style and preload of a render's page comes from /at/<the viewer's version>/viewer/", async (t) => {
   const w = hosted(t), ann = w.person("ann");
   const v = viewerVersion(VIEWER);
   assert.match(v, /^[\w-]{12}$/);
@@ -38,22 +38,22 @@ test("hosted: every script, style and preload of a render's page comes from /v/<
     const html = String(r.body);
     const refs = [...html.matchAll(/<script\b[^>]*?\ssrc="([^"]+)"|<link rel="(?:stylesheet|modulepreload)" href="([^"]+)"/g)].map((m) => m[1] || m[2]).filter((u) => u.startsWith("/"));
     assert.deepEqual(refs.filter((u) => u.startsWith("/viewer/")), [], `${type}: no script or style from /viewer/ itself`);
-    const kept = refs.filter((u) => u.startsWith(`/v/${v}/viewer/`));
+    const kept = refs.filter((u) => u.startsWith(`/at/${v}/viewer/`));
     assert.ok(kept.some((u) => u.endsWith("/artifact.js")) && kept.some((u) => u.endsWith("/theme.css")), type);
     const preloads = [...html.matchAll(/<link rel="modulepreload" href="([^"]+)"/g)].map((m) => m[1]);
-    assert.ok(preloads.length > 20 && preloads.every((u) => u.startsWith(`/v/${v}/viewer/`)), `${type}: the preloads are the same addresses the imports ask for`);
-    for (const u of kept) assert.ok(fs.existsSync(path.join(VIEWER, u.slice(`/v/${v}/viewer/`.length))), u);
+    assert.ok(preloads.length > 20 && preloads.every((u) => u.startsWith(`/at/${v}/viewer/`)), `${type}: the preloads are the same addresses the imports ask for`);
+    for (const u of kept) assert.ok(fs.existsSync(path.join(VIEWER, u.slice(`/at/${v}/viewer/`.length))), u);
   }
   // A version of it, an export and an embed stay as they were.
   const id = await ann.make("design", "Plan");
   assert.match(String((await ann.call("GET", `/a/${id}?embed=1`)).body), /src="\/viewer\/artifact\.js"/);
 });
 
-test("the site sends /v/<version>/viewer/ from the viewer's files, kept for good, and no module imports another by /viewer/", () => {
+test("the site sends /at/<version>/viewer/ from the viewer's files, kept for good, and no module imports another by /viewer/", () => {
   const conf = fs.readFileSync(path.join(ROOT, "site", "next.config.ts"), "utf8");
-  assert.match(conf, /\{ source: "\/v\/:version\/viewer\/:path\*", destination: "\/viewer\/:path\*" \}/);
-  assert.match(conf, /\{ source: "\/v\/:version\/viewer\/:path\*", headers: \[[^\]]*"public, max-age=31536000, immutable"/);
-  // A module from /viewer/ next to the same one from /v/<version>/viewer/ would be two of it, each with its own state.
+  assert.match(conf, /\{ source: "\/at\/:version\/viewer\/:path\*", destination: "\/viewer\/:path\*" \}/);
+  assert.match(conf, /\{ source: `\/:at\(v\|at\)\/\$\{v\}\/viewer\/:path\*`, headers: \[[^\]]*"public, max-age=31536000, immutable"/);
+  // A module from /viewer/ next to the same one from /at/<version>/viewer/ would be two of it, each with its own state.
   for (const f of fs.readdirSync(VIEWER).filter((f) => f.endsWith(".js"))) {
     const src = fs.readFileSync(path.join(VIEWER, f), "utf8").replace(/^\s*\/\/.*$/gm, "");
     assert.doesNotMatch(src, /\bimport\s*\(\s*["'`]\/viewer\/|\bfrom\s*["']\/viewer\//, f);

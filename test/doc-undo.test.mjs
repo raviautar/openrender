@@ -63,6 +63,27 @@ function writer(seed) {
 }
 const tagged = (list, tag) => new Set(words(list).join(" ").split(/[^\p{L}\p{N}]+/u).filter((w) => new RegExp(`^${tag}\\d`).test(w)));
 
+test("merge3: a word written beside one the other person changes stays whole, whatever letters the two share", () => {
+  const put = (b, m, t) => { const r = merge3(parseDoc(b), withIds(parseDoc(m)), parseDoc(t)); return serializeDoc(r.blocks) + (r.conflicts.length ? "(both)" : ""); };
+  assert.equal(put("Room 25 is free", "Room 295 25 is free", "Room 325 is free"), "Room 295 325 is free\n");
+  assert.equal(put("Room 25 is free", "Room 325 is free", "Room 295 25 is free"), "Room 295 325 is free\n");
+  assert.equal(put("The cat sat", "The cart cat sat", "The cast sat"), "The cart cast sat\n");
+  assert.equal(put("The cat sat", "The cat cart sat", "The cast sat"), "The cast cart sat\n");
+  assert.equal(put("The plan holds", "The plan holds", "The plans hold"), "The plans hold\n");
+  assert.equal(put("The plan holds", "The plans hold", "The replan holds"), "The replans hold\n");
+  // One wrote in the middle of what the other wrote anew: both, one under the other, as before.
+  assert.equal(put("One two three four", "One two new three four", "One other four"), "One two new three four\n\nOne other four\n(both)");
+});
+
+test("merge3: a number both changed is never a third one, nor its halves: both are kept", () => {
+  const put = (b, m, t) => { const at = (x) => `It is ${x} now`, r = merge3(parseDoc(at(b)), withIds(parseDoc(at(m))), parseDoc(at(t))); return [r.conflicts.length, ...r.blocks.map((x) => plainOf(x).slice(6, -4))].join(" | "); };
+  for (const [b, m, t] of [["4", "40", "34"], ["1.5", "1.75", "2.5"], ["1,000", "1,500", "21,000"], ["12:30", "12:45", "13:30"], ["4", "40", "4.5"], ["2026-12-25", "2026-12-26", "2026-11-25"], ["Q1", "Q10", "FQ1"]])
+    assert.equal(put(b, m, t), `1 | ${m} | ${t}`);
+  assert.equal(put("4 to 5", "40 to 5", "4 to 50"), "0 | 40 to 50", "two numbers, each changed by one");
+  assert.equal(put("1.5 kg", "1.75 kg", "1.5 kilos"), "0 | 1.75 kilos");
+  assert.equal(mergeText("Sold 10 today.", "Sold 100 today.", "Sold 210 today."), null);
+});
+
 test("merge3, 4,000 seeded pairs of edits: no word either side typed is lost, and one side's change alone is that side's text", () => {
   for (let seed = 1; seed <= 4000; seed++) {
     const w = writer(seed), base = w.start();

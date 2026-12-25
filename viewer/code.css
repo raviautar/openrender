@@ -21,6 +21,7 @@ body.cv-bare #code-stage { inset: 0; }
 .cv-preview:has(.cv-md) { background: var(--surface); }
 .cv-md { position: absolute; inset: 0; overflow: auto; padding: 40px max(24px, calc(50% - 360px)) 80px; color: var(--ink); font: 16px/1.65 var(--font, "Public Sans", system-ui, sans-serif); }
 .cv-md > :first-child { margin-top: 0; }
+@media (max-width: 800px) { .cv-md { padding-left: 20px; padding-right: 38px; } }      /* room for a comment's pin beside the words */
 .cv-md h1, .cv-md h2, .cv-md h3, .cv-md h4 { line-height: 1.25; margin: 1.6em 0 .5em; font-weight: 650; }
 .cv-md h1 { font-size: 30px; } .cv-md h2 { font-size: 23px; } .cv-md h3 { font-size: 19px; } .cv-md h4 { font-size: 16px; }
 .cv-md p, .cv-md ul, .cv-md ol, .cv-md blockquote, .cv-md pre, .cv-md table { margin: 0 0 1em; }

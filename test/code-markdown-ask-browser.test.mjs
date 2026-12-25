@@ -44,14 +44,30 @@ test("words picked on a Markdown file's page: Comment and Ask agent, in several 
     await press(".cv-pick [data-p=comment]");
     await say("Wednesday now");
     await until(`document.querySelector(".c-for-agent")?.innerText.includes("1 for your agent")`, "one for the agent");
+    // a press on the marked words opens their comment, as its pin does
+    const [mx, my] = await spotOf("evenings");
+    await mouse("mousePressed", mx + 4, my); await mouse("mouseReleased", mx + 4, my);
+    assert.equal(await until(`document.querySelector(".c-thread .c-where")?.textContent`, "the words open their comment"), "“Tuesday evenings in the shed”");
+    await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, S);
+    await until(`!document.querySelector(".c-thread")`, "Escape closes it");
     await pick("South");
+    const before = await run(`document.querySelectorAll(".cv-md .cv-marks > i").length`);
     await press(".cv-pick [data-p=comment]");
+    // while it is written, the words it is on stay marked
+    await until(`document.querySelectorAll(".cv-md .cv-marks > i").length > ${before}`, "the words are marked while you write");
     await say("call it the wall bed");
     await until(`document.querySelector(".c-for-agent")?.innerText.includes("2 for your agent")`, "two for the agent");
     const page = await run(`({ marks: [...document.querySelectorAll(".cv-md .cv-marks > i")].map((x) => Math.round(x.getBoundingClientRect().width)), view: document.querySelector("#code-stage").dataset.view, pins: [...document.querySelectorAll("#pins .pin:not(.draft)")].map((x) => { const r = x.getBoundingClientRect(); return [r.left, r.bottom]; }), words: (() => { const r = [...document.querySelectorAll(".cv-md td")].find((x) => x.textContent === "South").getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })() })`);
     assert.equal(page.view, "preview", "it stays on the page");
     assert.ok(page.marks.length >= 2 && page.marks.every((w) => w > 20), `the words are marked on the page: ${page.marks}`);
-    assert.ok(page.pins.some(([x, y]) => x > page.words[0] - 5 && x < page.words[2] + 40 && Math.abs(y - page.words[3]) < 30), `the pin stands by its words: ${JSON.stringify(page)}`);
+    // its pin beside the words' lines, in the margin: over the next words, a drag from them would be the pin's
+    const right = await run(`document.querySelector(".cv-md > p").getBoundingClientRect().right`);
+    assert.ok(page.pins.some(([, y]) => Math.abs(y - page.words[3]) < 30) && page.pins.every(([x]) => x >= right), `the pin stands by its words: ${right} ${JSON.stringify(page)}`);
+    await pick("Bring gloves");
+    // each called by the words picked, as the page shows them
+    await run(`document.querySelectorAll("#pins .pin:not(.draft)")[0].click()`);
+    assert.equal(await until(`document.querySelector(".c-where")?.textContent`, "what it is on"), "“Tuesday evenings in the shed”");
+    await run(`document.querySelectorAll("#pins .pin:not(.draft)")[0].click()`);
 
     // the other file of the job: one count, one line naming both
     await b.load(S, `${s.url}/a/${rules}`, { settle: 800 });
@@ -70,7 +86,7 @@ test("words picked on a Markdown file's page: Comment and Ask agent, in several 
     await until(`!!document.querySelector(".cv-md h1")`, "the page again");
     await pick("Seeds are in the blue tin");
     await press(".cv-pick [data-p=ask]");
-    assert.equal(await until(`document.querySelector("#chat-panel textarea")?.value`, "the chat's box"), "About “Seeds are in the *blue* tin”, line 6: ");
+    assert.equal(await until(`document.querySelector("#chat-panel textarea")?.value`, "the chat's box"), "About “Seeds are in the blue tin”, line 6: ");
     await run(`document.querySelector(".chat-close").click()`);
     // the same comments in the code: on their lines, their words marked
     await run(`document.querySelector('.cv-seg [data-view="code"]').click()`);
@@ -98,5 +114,7 @@ test("words picked on a Markdown file's page: Comment and Ask agent, in several 
     await run(`(() => { const li = document.querySelectorAll(".cv-md li")[1], r = document.createRange(); r.selectNodeContents(li); getSelection().removeAllRanges(); getSelection().addRange(r); })()`);
     const box = await until(`!document.querySelector(".cv-pick").hidden && (() => { const r = document.querySelector(".cv-pick").getBoundingClientRect(); return [r.left, r.right, r.height]; })()`, "the two buttons on a phone");
     assert.ok(box[0] >= 0 && box[1] <= 390 && box[2] >= 40, `they fit a phone: ${box}`);
+    const there = await run(`({ pins: [...document.querySelectorAll("#pins .pin:not(.draft)")].map((p) => { const r = p.getBoundingClientRect(); return [r.left, r.right]; }), text: document.querySelector(".cv-md > p").getBoundingClientRect().right })`);
+    assert.ok(there.pins.length > 1 && there.pins.every(([l, r]) => r <= 390) && there.pins.filter(([l]) => l >= there.text).length >= 2, `beside the words on a phone too: ${JSON.stringify(there)}`);
   } finally { b.close(); await s.stop(); fs.rm(dir, { recursive: true, force: true }, () => {}); }
 });

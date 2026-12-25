@@ -7,9 +7,16 @@ import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
 import { draftStore } from "./comment-drafts.js";
 import { sendBox, sendsOnEnter, leftOver } from "./send-box.js";
 
-export function initChat(threads, { onPanel = () => {} } = {}) {
+// The words to give an agent so it reads the chat on a render, naming it: said to an agent that hasn't got it open.
+// What a message the page wrote says to the agent alone, "(request: remix, format: letter, draft: drafts/dX1y2Z3)".
+const ASIDE = / \(request: [^()]*\)/g;
+export const readChatWords = (title) => `Read the chat on ‘${String(title || "this render").replace(/\s+/g, " ").trim().slice(0, 120)}’ in OpenRender.`;
+
+// title(): the render's name; notify(): the row that turns notices on or off (notices.js), or nothing where they can't be.
+export function initChat(threads, { onPanel = () => {}, title = () => "", notify = () => null } = {}) {
   const btn = document.querySelector("#chat-btn");
-  let panel = null;
+  let panel = null, drawn = {};
+  const COPY = `${icon("copy", 14)}Copy`;
   const drafts = draftStore(threads.state.id);      // a message not sent yet stays, with the panel closed or the page
 
   function open(prefill = "") {
@@ -50,6 +57,14 @@ export function initChat(threads, { onPanel = () => {} } = {}) {
     btn?.setAttribute("aria-pressed", "true");
     const ta = panel.querySelector("textarea"), send = panel.querySelector(".c-send");
     panel.querySelector(".chat-close").addEventListener("click", close);
+    panel.querySelector(".chat-log").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-do]");
+      if (b?.dataset.do === "copy") {
+        const words = readChatWords(title());
+        Promise.resolve(navigator.clipboard?.writeText(words)).then(() => { b.innerHTML = `${icon("check", 14)}Copied`; setTimeout(() => { if (b.isConnected) b.innerHTML = COPY; }, 1600); }, () => toast(words, { ms: 10000 }));
+      }
+      if (b?.dataset.do === "notify") Promise.resolve(notify()?.onSelect()).then(render, () => {});
+    });
     let busy = false;
     const post = async () => {
       const sent = ta.value, text = sent.trim();
@@ -105,15 +120,23 @@ export function initChat(threads, { onPanel = () => {} } = {}) {
       html += `<div class="chat-msg ${agent ? "agent" : "person"}">
         <div class="c-who"><span class="avatar" style="--av:${avatarColor(m.author)}">${agent ? icon("sparkle", 11) : face(m.author)}</span>
           <span class="name">${esc(shown(m.author)?.name || "")}</span>${agent ? '<span class="agent-tag">agent</span>' : ""}<span class="time">${m.waiting ? "Waiting for the connection" : esc(shortTime(m.at))}</span></div>
-        <div class="bubble">${esc(m.text)}</div>
+        <div class="bubble">${esc(m.text.replace(ASIDE, ""))}</div>
       </div>`;
     }
     // Nobody answered the last message yet: nothing reads it until the agent is asked to.
     const last = msgs.at(-1);
     if (last?.m.waiting) html += `<p class="chat-empty waits">No connection. This waits here and goes by itself when you're back.</p>`;
-    else if (last && last.m.author?.kind !== "agent" && !last.t.resolved) html += `<p class="chat-empty waits">Waiting for your agent. It reads this when you ask it to: “Read the chat on this render.”</p>`;
-    log.innerHTML = html || `<p class="chat-empty">Write a change or a question about this render. Your agent reads the messages here when you ask it to, and answers in this panel.</p>`;
-    if (atBottom || !html) log.scrollTop = log.scrollHeight;
+    else if (last && last.m.author?.kind !== "agent" && !last.t.resolved) {
+      const n = notify();
+      html += `<div class="chat-empty waits"><p>Waiting for your agent. It reads this when you tell it: “${esc(readChatWords(title()))}”</p>
+        <button type="button" class="text-btn" data-do="copy">${COPY}</button>${n && !n.checked ? `<button type="button" class="text-btn" data-do="notify">${icon("bell", 14)}Notify me when it's done</button>` : ""}</div>`;
+    }
+    html ||= `<p class="chat-empty">Write a change or a question about this render. Your agent reads the messages here when you ask it to, and answers in this panel.</p>`;
+    // (drawn again only when it says something else: a button in it keeps the keys)
+    if (drawn.log === log && drawn.html === html) return;
+    drawn = { log, html };
+    log.innerHTML = html;
+    if (atBottom || !msgs.length) log.scrollTop = log.scrollHeight;
   }
 
   btn?.addEventListener("click", () => (panel ? close() : open()));

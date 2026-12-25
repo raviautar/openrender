@@ -80,6 +80,7 @@ let threads = null;      // comments and chat (threads.js)
 let comments = null, chat = null, panel = null, find = null, timer = null;
 let live = null;         // an agent at work, and undoing what it did (agent-live.js)
 let together = null;     // what it was made from, what was made from it, what its agent session made (together.js)
+const chatHost = { onPanel: (n) => onPanel(n), title: () => A.title, notify: () => notices?.item()[0] };
 let notices = null;                  // a notice from the computer when an agent is done (notices.js)
 let tabs = null, making = null;      // the renders open in this browser tab, and the note while an agent makes it (tabs.js)
 let full = null;         // full screen (full-screen.js)
@@ -108,7 +109,7 @@ function held(ready, { button = null, key = null } = {}) {
 
 for (const el of document.querySelectorAll("[data-icon]")) el.innerHTML = icon(el.dataset.icon, Number(el.dataset.size) || 16);
 // An export is light, whatever the computer that takes it prefers.
-if (EXPORTING) { document.body.classList.add("exporting"); document.documentElement.dataset.theme = "light"; }
+if (EXPORTING) { document.body.classList.add("exporting", ...(new URLSearchParams(location.search).has("paper") ? ["paper"] : [])); document.documentElement.dataset.theme = "light"; }
 
 start().catch((e) => showGone("Couldn't open this render", `Reload the page to try again. It said: ${e.message}`)).finally(() => { opened = true; document.body.classList.remove("opening"); });
 
@@ -197,8 +198,7 @@ async function start() {
 
   if (A.type === "design") {
     design = await import("./design.js");
-    await design.startDesign(A);
-    if (HOSTED) design.boardsWritten();      // what its boards hold as it opens: a board written later is drawn again
+    await design.startDesign(A, { hosted: HOSTED });
     const host = design.commentHost(), D = design.editorApi;
     startTalk(host);
     design.hooks.comment = (key) => talk.then((c) => c.commentOn(key));
@@ -260,7 +260,7 @@ async function start() {
     docInfo.catch(() => {}); firstTab.catch(() => {});
     const [, mod, sInfo] = await Promise.all([threads.load(), import("./doc.js"), serverInfo()]);
     $("#chat-btn").hidden = false;
-    chat = initChat(threads, { onPanel });
+    chat = initChat(threads, chatHost);
     design = await mod.startDoc(A, {
       threads, onPanel, chat: () => chat, info: sInfo, prefetch: { info: docInfo, tab: firstTab },
       renamed: (a) => { Object.assign(A, a); renderBar(); },
@@ -272,7 +272,7 @@ async function start() {
     await threads.load();
     const mod = await import("./sheet.js");
     $("#chat-btn").hidden = false;
-    chat = initChat(threads, { onPanel });
+    chat = initChat(threads, chatHost);
     design = await mod.startSheet(A, { threads, onPanel, chat: () => chat, renamed: (a) => { Object.assign(A, a); renderBar(); } });
     if (A.designSystem) systemSoon(0);
     tellSelected(A, () => design.selectedWords?.() || []);
@@ -284,7 +284,7 @@ async function start() {
     await threads.load();
     const mod = await import("./dash.js");
     $("#chat-btn").hidden = false;
-    chat = initChat(threads, { onPanel });
+    chat = initChat(threads, chatHost);
     design = await mod.startDash(A, { threads, onPanel, hosted: () => HOSTED, chat: () => chat, renamed: (a) => { Object.assign(A, a); renderBar(); } });
     tellSelected(A, () => design.selectedWords());
     find = initFind({ search: (q) => design.findIn(q) });
@@ -293,7 +293,7 @@ async function start() {
     await threads.load();
     const mod = await import("./ds.js");
     $("#chat-btn").hidden = false;
-    chat = initChat(threads, { onPanel });
+    chat = initChat(threads, chatHost);
     design = await mod.startDs(A, { threads, onPanel, chat: () => chat, renamed: (a) => { Object.assign(A, a); renderBar(); } });
     find = initFind({ search: (q) => design.findIn(q) });
   } else if (A.type === "code") {
@@ -412,7 +412,7 @@ let talk = null;          // comments.js's comments once in (startTalk)
 function startTalk(host) {
   $("#comments-split").hidden = false;
   $("#chat-btn").hidden = false;
-  chat = initChat(threads, { onPanel });
+  chat = initChat(threads, chatHost);
   const kind = host.kind || "design";
   talk = held(part("comments"), { button: $("#comments-btn"), key: { test: (e) => !e.metaKey && !e.ctrlKey && !e.altKey && pressed(kind, e).has("comment") } }).then(({ v, clicked, keyed }) => {
     // An agent's answer under a comment on an artboard opens what it changed there (agent-live.js changeFor).

@@ -28,6 +28,7 @@ const P = {
   pause: '<path d="M9 6.5v11M15 6.5v11"/>',
   reset: '<path d="M5.5 12a6.5 6.5 0 1 0 2-4.7"/><path d="M5 4.5v3.8h3.8"/>',
   video: '<rect x="3.5" y="6" width="12.5" height="12" rx="2"/><path d="m16 10.5 4.5-2.5v8L16 13.5"/>',
+  bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/>',
   mic: '<rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/>',
   record: '<circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/>',
   person: '<circle cx="12" cy="7.5" r="3"/><path d="M6 20v-3.5a6 6 0 0 1 12 0V20"/>',
@@ -608,6 +609,9 @@ export function addToolsToggle(bar, onFold = () => bar.querySelector('[data-tool
   bar.classList.add("has-toggle");
 }
 
+// Whether a press inside a frame has just closed a menu: that press was for the menu, not for what lies under it.
+let leftAt = -1e9;
+export const menuJustLeft = () => performance.now() - leftAt < 700;
 // items: [{label, icon?, hint?, onSelect, disabled?, tip?, danger?, checked?, badge?, items?} | "-" | {head} | {el: () => element}]
 // A phone or tablet with no mouse: no keyboard shortcuts in its menus, and its words say tap.
 export const touchOnly = () => !!globalThis.matchMedia?.("(hover: none) and (pointer: coarse)").matches;
@@ -683,6 +687,11 @@ export function openMenu(anchor, items, { align = "left", x, y, keys = false, la
   document.addEventListener("keydown", onKey, true);
   const onSize = () => closeMenu();
   window.addEventListener("resize", onSize);
+  // Opened from inside a frame (a right click on a dashboard's page): its keys and presses never reach this page. The menu
+  // takes the focus, so Escape and the arrows are its own, and a press in the frame, which takes the focus back, closes it.
+  if (before?.tagName === "IFRAME") { el.tabIndex = -1; el.focus({ preventScroll: true }); }
+  const onLeave = () => setTimeout(() => { if (openMenuEl?.el === el && document.activeElement?.tagName === "IFRAME") { closeMenu(); leftAt = performance.now(); } }, 0);
+  window.addEventListener("blur", onLeave);
   document.addEventListener("scroll", onScroll, true);
   openMenuEl = {
     el, anchor, before,
@@ -690,6 +699,7 @@ export function openMenu(anchor, items, { align = "left", x, y, keys = false, la
       document.removeEventListener("pointerdown", onDown, true);
       document.removeEventListener("keydown", onKey, true);
       window.removeEventListener("resize", onSize);
+      window.removeEventListener("blur", onLeave);
       document.removeEventListener("scroll", onScroll, true);
     },
   };
@@ -732,26 +742,33 @@ export function confirmDialog({ title, body = "", confirm = "OK", danger = false
 }
 
 // One line of text asked for: the text, or null when cancelled.
-export function promptDialog({ title, label = "", placeholder = "", confirm = "OK", value = "" }) {
+// note: a line under the field. empty: nothing typed is an answer too (""), a name taken off; else the field asks for words.
+export function promptDialog({ title, label = "", placeholder = "", confirm = "OK", value = "", note = "", empty = false }) {
   return new Promise((resolve) => {
     const d = document.createElement("dialog");
     d.className = "oa-dialog oa-prompt";
     d.setAttribute("aria-labelledby", "oa-dialog-title");
-    d.innerHTML = `<h2 id="oa-dialog-title">${esc(title)}</h2><label class="oa-field">${label ? `<span>${esc(label)}</span>` : ""}<input type="text" placeholder="${esc(placeholder)}" value="${esc(value)}"></label>
+    d.innerHTML = `<h2 id="oa-dialog-title">${esc(title)}</h2><label class="oa-field">${label ? `<span>${esc(label)}</span>` : ""}<input type="text" placeholder="${esc(placeholder)}" value="${esc(value)}"></label>${note ? `<p class="oa-note">${esc(note)}</p>` : ""}
       <div class="actions"><button type="button" class="btn" value="no">Cancel</button>
       <button type="button" class="btn primary" value="yes">${esc(confirm)}</button></div>`;
     document.body.append(d);
     const input = d.querySelector("input");
     let answer = null;
+    const done = () => {
+      const words = input.value.trim();
+      if (!words && !empty) { input.value = ""; input.required = true; input.reportValidity?.(); input.focus(); return; }
+      answer = words;
+      d.close();
+    };
     d.addEventListener("click", (e) => {
       const b = e.target.closest("button");
-      if (b) { answer = b.value === "yes" ? input.value.trim() : null; d.close(); }
+      if (b) { if (b.value === "yes") done(); else d.close(); }
       else if (e.target === d) d.close();
     });
     // Enter answers, and goes no further: its key would otherwise reach the button the focus goes back to (New folder,
     // say) and press it, which asked again.
-    input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); answer = input.value.trim(); d.close(); } });
-    d.addEventListener("close", () => { d.remove(); resolve(answer || null); });
+    input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); done(); } });
+    d.addEventListener("close", () => { d.remove(); resolve(answer); });
     d.showModal();
     input.focus();
   });

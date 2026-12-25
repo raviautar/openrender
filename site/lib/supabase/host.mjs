@@ -23,6 +23,8 @@ import { makeUploadPass, readUploadPass, uploadUntil, UPLOAD_KEEP_MS, UPLOAD_LIV
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
+import zlib from "node:zlib";
+import { promisify } from "node:util";
 import { Readable, Writable } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { TRASH_DAYS } from "../trash-days.mjs";
@@ -51,6 +53,8 @@ const RETRY_MS = 10000;                // how soon a file that did not come down
 const BLOB_PARALLEL = 24;              // binary files fetched at once when a render loads
 const HISTORY_IN_ROW = 2 * 1024 * 1024;  // text of old versions a row carries; past it they go to the bucket, all at once
 const UPLOAD_PARALLEL = 8;
+const UNZIPPED_MAX = 48 << 20;   // what a page may send zipped (a CSV, a big paste), unzipped
+const gunzip = promisify(zlib.gunzip);
 const TMP_MAX = (Number(process.env.OPENRENDER_TMP_MB) || 256) * 1024 * 1024;   // renders kept in the temp folder; a serverless instance has 512 MB of it
 const TMP_FRESH_MS = 30000;            // one used this recently stays: a request may still read it
 const CARD_MAX = 60 * 1024;            // the database refuses a card past 64 KB
@@ -147,6 +151,11 @@ export function isText(buf) {
 const HISTORY = /^\.sheet-(sent|back)\/|(^|\/)\.(versions|([a-z]+-)?history)\/(?!(index|moves)\.json$)/;
 const ASIDE = /^\.kept\/|^\.sheet-(sent|back)\/|(^|\/)\.(versions|([a-z]+-)?history)\/(?!(index|moves)\.json$)/;
 const SENT = /^\.sheet-(sent|back)\//, READS_SENT = /^\/api\/artifacts\/[^/?]+\/sheet\/(back(\/|\?|$)|export\?(.*&)?format=xlsx(&|$))/;
+// A doc's copies as it was sent out as Word (lib/docs.mjs keepSent), each up to 16 MB: the files stay in the bucket for a
+// write too, and come down only when a Word file comes back (BACK_WORD); their lists come with an export that adds one
+// (SENDS_WORD). One whose .json is gone goes too (flush): the app takes both out, and has only the .json here.
+const SENT_WORD = /^doc\/\.sent-history\/[^/]+\.docx$/, SENT_LIST = /^doc\/\.sent-history\/[^/]+\.json$/;
+const SENDS_WORD = /^\/api\/artifacts\/[^/?]+\/doc\/export\?(.*&)?format=docx(&|$)/, BACK_WORD = /^\/api\/artifacts\/(import|[^/?]+\/doc\/word)(\?|$)/;
 const SHEET_PULL = /^\/api\/artifacts\/[^/?]+\/sheet\/pull(\?|$)/;
 const READS_ASIDE = /\/(versions|v|history|changes)(\/|$|\?)|[?&](kept|restore|version|from)=/;
 // What a render is made of, big or small: without one of these the app would take it for empty and save that.
@@ -659,7 +668,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       // A picture that didn't come down last time is asked for again, on a read at most every RETRY_MS; one that waits
       // for its turn (later) comes down for anything but a light read.
       const later = have.later || new Set();
-      const again = [...(have.skipped || [])].filter(([rel]) => full || (later.has(rel) ? !light : Date.now() > have.retryAt && !ASIDE.test(rel)));
+      const again = [...(have.skipped || [])].filter(([rel]) => !SENT_WORD.test(rel) && (full || (later.has(rel) ? !light : Date.now() > have.retryAt && !ASIDE.test(rel))));
       if (again.length) {
         const skipped = new Map(have.skipped), left = new Set(later);
         for (const [rel] of again) { skipped.delete(rel); left.delete(rel); }
@@ -676,7 +685,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       const t1 = Date.now();
       const missing = await hydrate(supabase, user, p, row, { full, light });
       // Where a render's first load in an instance spends its time (a big design's took 4 s): said in the site's log.
-      const b = Object.entries(row.content?.blobs || {}).filter(([rel, x]) => (full || !(ASIDE.test(rel) || (light && waits(rel)))) && had.get(rel) !== x?.hash).map(([, x]) => x);
+      const b = Object.entries(row.content?.blobs || {}).filter(([rel, x]) => !SENT_WORD.test(rel) && (full || !(ASIDE.test(rel) || (light && waits(rel)))) && had.get(rel) !== x?.hash).map(([, x]) => x);
       console.log(`renders: loaded ${id} in ${Date.now() - t0} ms: row ${t1 - t0} ms (${row.content?.files ? Object.keys(row.content.files).length : 0} text files), files ${Date.now() - t1} ms (${b.length} from the bucket, ${Math.round(b.reduce((n, x) => n + (x?.size || 0), 0) / 1e5) / 10} MB)${full ? "" : light ? ", versions and pictures aside" : ", versions aside"}`);
       if (!missing) return row;
       // Perhaps a save elsewhere just took it away: its row names the new one.
@@ -756,7 +765,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const now = [];
     for (const [rel, info] of Object.entries(content.blobs || {})) {
       if (!safePath(rel) || here.has(rel)) continue;
-      if (!full && ASIDE.test(rel)) skipped.set(rel, info);
+      if ((!full && ASIDE.test(rel)) || SENT_WORD.test(rel)) skipped.set(rel, info);
       else if (!full && light && waits(rel)) { skipped.set(rel, info); later.add(rel); }
       else now.push([rel, info]);
     }
@@ -842,9 +851,13 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // Answers the row's number then, or null: it isn't there.
   async function arrived(supabase, id, error, mark) {
     if (error.code) return null;
-    await pause(300);
-    const { data } = await supabase.from("renders").select("rev, saves:content->saves").eq("id", id).maybeSingle().then((r) => r, () => ({}));
-    return Array.isArray(data?.saves) && data.saves.includes(mark) ? data.rev : null;
+    // (The question may get lost like the save's answer: asked a few times before it counts as a no.)
+    for (const ms of [300, 600, 1200]) {
+      await pause(ms);
+      const { data, error: lost } = await supabase.from("renders").select("rev, saves:content->saves").eq("id", id).maybeSingle().then((r) => r, (e) => ({ error: e }));
+      if (!lost) return Array.isArray(data?.saves) && data.saves.includes(mark) ? data.rev : null;
+    }
+    return null;
   }
   const refused = (error, what) => (/renders_content_size/.test(error.message)
     ? new HostError(413, "This wasn't saved: the render is at 20 MB of text, the most the site can keep in one. Take something out of it, or go on in a copy with less in it.")
@@ -895,6 +908,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const skipped = new Map();
     for (const [rel, info] of have.skipped || []) {
       if (rel in content.files || rel in content.blobs) continue;
+      const list = SENT_WORD.test(rel) && rel.replace(/docx$/, "json");
+      if (list && !(list in content.files || list in content.blobs || have.skipped.has(list))) continue;
       content.blobs[rel] = info;
       skipped.set(rel, info);
     }
@@ -1810,6 +1825,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         if (light && fileOf(url)) await fetchLater(supabase, user, p, id, fileOf(url), early);
         if (light && pictures?.length) await fetchSome(supabase, user, p, id, pictures);
         if (READS_SENT.test(url)) await fetchAside(supabase, user, p, id, SENT);
+        if (SENDS_WORD.test(url) || BACK_WORD.test(url)) await fetchAside(supabase, user, p, id, SENT_LIST);
+        if (BACK_WORD.test(url)) await fetchAside(supabase, user, p, id, SENT_WORD);
         if (goBack && alsoFor(p, id, url, body).some((x) => !seen.has(x) || (seen.get(x) && !p.loaded.has(x)))) return null;
         const before = p.loaded.get(id)?.rev, r = rowTime(later(await runApp(p.app, method, url, headers, body)), method, url, row);
         let ok;
@@ -1819,8 +1836,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         const after = p.loaded.get(id)?.rev;
         if (ok) return before && after ? { ...r, headers: { ...r.headers, "x-openrender-rev": `${before}-${after}` } } : r;
         p.loaded.delete(id);   // stale: read the row again
-        // (a sheet sent as Excel keeps a copy of itself as it went out: once more, so that is saved too)
-        if ((method === "GET" || method === "HEAD") && (attempt >= 1 || !READS_SENT.test(url))) return r;
+        // (a sheet sent as Excel, a doc sent as Word, keeps a copy of itself as it went out: once more, so that is saved too)
+        if ((method === "GET" || method === "HEAD") && (attempt >= 1 || !(READS_SENT.test(url) || SENDS_WORD.test(url)))) return r;
         if (attempt < TRIES) { await pause(Math.random() * 120 * (attempt + 1)); continue; }
         return jsonOut(409, { error: "This render changed somewhere else meanwhile. Reload to see it.", again: true });
       }
@@ -1848,7 +1865,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
 
   // ---------- a render's page gets going at once: its scripts preloaded (the kind's whole module graph, instead of
   // one import after another) and, at its end, the answers to its first reads (firstAnswers below). Its scripts and
-  // styles come from /v/<the viewer's version>/viewer/, kept by the browser for good (site/next.config.ts):
+  // styles come from /at/<the viewer's version>/viewer/, kept by the browser for good (site/next.config.ts):
   // the next open asks for none of them. A module imports the others by ./name, so they all come from there.
 
   const graphs = new Map();   // entry -> the /viewer/ modules it imports, itself included
@@ -1874,7 +1891,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (q.has("version") || q.has("export") || q.has("embed")) return r;
     const mods = [...new Set([...moduleGraph("artifact.js"), ...(KIND_MODULE[kind] ? moduleGraph(KIND_MODULE[kind]) : [])])];
     let kept = null;
-    try { kept = `/v/${viewerVersion(path.join(repoRoot, "viewer"))}/viewer/`; } catch (e) { console.error("viewer version:", e.message); }
+    try { kept = `/at/${viewerVersion(path.join(repoRoot, "viewer"))}/viewer/`; } catch (e) { console.error("viewer version:", e.message); }
     const fromKept = (m) => (kept ? kept + m.slice("/viewer/".length) : m);
     const links = mods.map((m) => `<link rel="modulepreload" href="${fromKept(m)}">`).join("");
     let html = r.body.toString("utf8");
@@ -1937,7 +1954,11 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       await Promise.all([...rest.map((x) => base + x), "/api/info"].map((x) => get(x)));
       // A deck's slides, in one turn: they are only files of a render that is here, and there can be a hundred.
       if (slides.length) await serial(`${ctx.user.id}/${id}`, async () => {
-        for (const url of slides) if (p.loaded.get(id)?.rev === rev) keep(url, await runApp(p.app, "GET", url, h, null));
+        // (no more once the page has its answer or the room is used: the render's turn isn't held for nothing)
+        for (const url of slides) {
+          if (closed || room <= 0 || p.loaded.get(id)?.rev !== rev) break;
+          keep(url, await runApp(p.app, "GET", url, h, null));
+        }
       });
     })();
     let timer = null;
@@ -1990,6 +2011,11 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const u = new URL(url, "http://localhost");
     const p = u.pathname, pathAndQuery = p + u.search;
     const h = { host: u.host, ...Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v])) };
+    // a long CSV or paste, zipped by the page to fit one request (viewer/zip-long.js)
+    if (body?.length && h["x-oa-zip"] === "gzip") {
+      try { body = await gunzip(body, { maxOutputLength: UNZIPPED_MAX }); } catch (e) { return e.code === "ERR_BUFFER_TOO_LARGE" ? jsonOut(413, { error: `That's too big: at most ${UNZIPPED_MAX >> 20} MB at once here` }) : jsonOut(400, { error: "What was sent can't be read. Try again." }); }
+      delete h["content-length"];
+    }
     try {
       if (p.startsWith("/viewer/")) {
         const app = user ? (await personOf(user)).app : await anonApp();

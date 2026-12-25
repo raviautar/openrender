@@ -140,6 +140,18 @@ body.side-open #comments-panel { right: 306px; }
 .pop .pop-note { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.4; }
 .pop.form.list .pop-note { padding: 2px 9px 4px; }
 .pop.form.list .pop-field { margin: 8px 9px 4px; }
+/* Same on the other artboards: which have the piece, which go without, which are left alone and why */
+.pop.same-pop { width: 300px; }
+.same-pop .pop-note { padding: 0 4px 2px; }
+.same-pop .same-list { max-height: 260px; overflow: auto; margin: 4px 0; }
+.same-pop .same-head { margin-top: 6px; }
+.same-pop .same-row { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 2px 4px; border-radius: 6px; font-size: 13px; color: var(--ink); cursor: pointer; }
+.same-pop .same-row:hover { background: var(--hover, rgba(0,0,0,.04)); }
+.same-pop .same-row.off { color: var(--muted); cursor: default; }
+.same-pop .same-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.same-pop .same-why { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.same-pop .same-keep { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 6px; }
+.same-pop .same-go { display: flex; justify-content: flex-end; padding: 8px 0 0; }
 .pop.colors { width: 208px; padding: 8px; }
 .pop .sw-grid { display: grid; grid-template-columns: repeat(7, 22px); gap: 6px; }
 .pop .sw-grid .sw { width: 22px; height: 22px; border-radius: 6px; }
@@ -213,6 +225,7 @@ dialog.share-dialog { width: min(440px, calc(100vw - 32px)); padding: 16px 18px 
 .share-dialog .sh-export:hover { background: var(--hover); }
 .share-dialog .sh-export[aria-expanded="true"] svg:last-child { transform: rotate(90deg); }
 .share-dialog .sh-export-list { display: grid; gap: 2px; padding: 0 0 6px 26px; }
+.share-dialog .sh-export-list hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--line); }
 .share-dialog .sh-export-list button {
   display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px; border: 0; border-radius: 7px; background: none; color: var(--ink); text-align: left;
 }
@@ -226,7 +239,7 @@ dialog.share-dialog { width: min(440px, calc(100vw - 32px)); padding: 16px 18px 
 
 body.exporting .topbar, body.exporting .subbar, body.exporting .toolbar, body.exporting #zoom,
 body.exporting #overlay, body.exporting .stage-empty, body.exporting .toasts { display: none !important; }
-body.exporting #stage { inset: 0; }
+body.exporting #stage { inset: 0; background-image: none !important; }      /* (a board's lines and dots help to draw on it; in a picture of it they are not its own) */
 body.exporting .board-label .icon { display: none; }
 body.picture { --top-h: 0px; --sub-h: 0px; --bars-h: 0px; --sx-tabs-h: 0px; }
 body.picture :is(.topbar, .subbar, .toolbar, #zoom, #overlay, .stage-empty, .toasts, .al-sign, .al-card, .sx-tabs, .sx-dock, .sx-strip, .sg-over > :not(.sx-charts), .sx-chart-tools, .doc-dock, .doc-outline-pinned, .ds-ask) { display: none !important; }

@@ -197,6 +197,7 @@ body.chat-open .c-panel { right: 370px; }
 .chat-log { flex: 1; overflow: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; user-select: text; }
 .chat-empty { margin: auto 8px; color: var(--muted); font-size: 13px; text-align: center; }
 .chat-empty.waits { margin: 10px 8px; font-size: 12.5px; }
+.chat-empty.waits p { margin: 0 0 4px; }
 .chat-msg { display: flex; flex-direction: column; max-width: 92%; }
 .chat-msg.person { align-self: flex-end; align-items: flex-end; }
 .chat-msg .bubble {
@@ -241,4 +242,5 @@ body.chat-open .c-panel { right: 370px; }
 .c-for-agent { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 9px; border-radius: 8px; font-size: 12.5px; white-space: nowrap; }
 .c-for-agent[hidden] { display: none; }
 .c-for-agent i { font-style: normal; }
-@media (max-width: 640px) { .c-for-agent { padding: 0 7px; } .c-for-agent i { display: none; } }
+.c-for-agent svg + svg { display: none; }
+@media (max-width: 640px) { .c-for-agent { padding: 0 7px; } .c-for-agent i, .c-for-agent svg:first-child { display: none; } .c-for-agent svg + svg { display: inline; } }

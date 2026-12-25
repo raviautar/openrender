@@ -633,7 +633,8 @@ function unpaired(s, open, shut) {
 // The suggestions that turn one Markdown into another: paired blocks that changed become text suggestions; blocks
 // only on one side become add or del.
 // cells: a table that changed comes as what changed in it, each cell, row and column a suggestion of its own
-// (doc-table-edits.js), instead of taken out and put in whole.
+// (doc-table-edits.js), instead of taken out and put in whole; whole where that is more than 30 cards (from a Word file,
+// each somebody's own change there: 300).
 // The blocks of a changed stretch paired in order, the pairs that read most alike (a line taken out beside one reworded is
 // two changes, the reworded one with its own line: paired by place, the first would be rewritten into the second and the
 // second taken out, and a word he typed in the second since would stand twice). Where nothing reads alike, by place, as
@@ -715,9 +716,15 @@ export function suggestionsFor(oldMd, newMd, { cells = false, apart = false } = 
             if (whole) out.push({ kind: "group", parts: out.splice(-2) });
           } else out.push({ kind: "text", ...anchorIn(a, oi, pre, po.length - suf), text });
         }
-      } else if (cells && o?.type === "table" && n?.type === "table" && (tp = tableParts(a, oi, o, n))) {
+      } else if (cells && o?.type === "table" && n?.type === "table" && (tp = tableParts(a, oi, o, n, spliceRuns, apart ? 300 : 30))) {
         flushAdds(oi - 1);
         out.push(...tp);
+      } else if (apart && o?.type === "table" && n?.type === "table") {
+        // (a table that only comes right whole is one change, not one with the lines beside it)
+        flushAdds(oi - 1);
+        out.push({ kind: "del", key: keyFor(o), blockText: wordsFor(o).slice(0, 200), hint: oi });
+        adds.push(n); flushAdds(oi);
+        out.push({ kind: "group", parts: out.splice(-2) });
       } else if (o && n && artSwap(o, n)) {
         // A chart or a diagram changed: taken out and put in again for whoever doesn't know better, with what changed in it
         // for who does, so accepting it keeps what the person changed in the block since.
@@ -792,13 +799,13 @@ function findBlock(blocks, key, hint, text, plains = null) {
 export function acceptInto(blocks, s) {
   if (ofTable(s)) return acceptTable(blocks, s, spliceRuns, (m) => new EditError(m));
   if (s.kind === "text") {
-    const at = locate(blocks, s);
+    const at = locateSg(blocks, s);
     if (!at) throw new EditError("the words this suggestion changes are no longer there");
     const b = blocks[at.bi];
     const whole = at.start === 0 && at.end === plainOf(b).length && !s.text && s.quote;
     if (whole && s.block) blocks.splice(at.bi, 1);
     else {
-      b.inl = spliceRuns(b.inl, at.start, at.end, s.text || "");
+      b.inl = spliceRuns(b.inl, at.start, at.end, at.text ?? s.text ?? "");
       b.raw = null; b.dirty = true;
     }
     return blocks;
@@ -859,9 +866,47 @@ export function acceptInto(blocks, s) {
 }
 
 // Where a suggestion shows: {bi, start, end} for text, {bi} for del, {afterBi} for add (-1: the top), or null.
+// A suggestion's words where they still stand: whole words as they were (a letter or digit joined on is another word:
+// "9" in "19", "Jan" in "Janneke"), with the words on at least one side as they were. Where someone changed them since
+// (he made 9% 19%, she 21%), the words that stand between the same words before and after now are its place, marked
+// moved: it can't be taken as sure, and taken by hand it puts its words in place of those (21%, never 121%).
+function locateSg(blocks, s, plains = null) {
+  const at = locate(blocks, s, false, plains);
+  const q = s.quote || "";
+  if (!at || !q || at.cell) return at;
+  const p = plains ? plains[at.bi] ?? plainOf(blocks[at.bi]) : plainOf(blocks[at.bi]), b = s.before || "", a = s.after || "";
+  // The word or number its words are in, then and now ("1.250", with the point and comma inside a number).
+  const tok = (t, i, j) => {
+    const inNum = (k) => /[.,]/.test(t[k]) && /\d/.test(t[k - 1] || "") && /\d/.test(t[k + 1] || "");
+    while (i > 0 && (isWordCh(t[i - 1]) || inNum(i - 1))) i--;
+    while (j < t.length && (isWordCh(t[j]) || inNum(j))) j++;
+    return [i, j];
+  };
+  const was = b + q + a, [w0, w1] = tok(was, b.length, b.length + q.length), [n0, n1] = tok(p, at.start, at.end);
+  // (only for words that were a whole word, or a figure: letters struck inside a word next to letters put in beside
+  // them, by the same person, are one change of that word)
+  const joined = (w0 === b.length && w1 === b.length + q.length || /\d/.test(was.slice(w0, w1))) && was.slice(w0, w1) !== p.slice(n0, n1);
+  if (joined) {
+    // his word or number now, in place of hers whole: "19" becomes "21", "1.300" becomes "350"
+    const hers = was.slice(w0, b.length) + (s.text || "") + was.slice(b.length + q.length, w1);
+    return { ...at, start: n0, end: n1, text: hers, moved: true };
+  }
+  const need = (x) => Math.min(4, x.length);
+  const loose = b.length >= 4 && a.length >= 4 && suffixMatch(p.slice(0, at.start), b) < need(b) && prefixMatch(p.slice(at.end), a) < need(a);
+  if (!loose) return at;
+  // Found only by its own words, the words around them not as then ("12" of "12 bulbs" for the "12" of "Order 12 lamps"
+  // he made 14): the words between the same words before and after as then, in its line.
+  const k = p.indexOf(b);
+  if (k >= 0) {
+    const start = k + b.length, end = p.indexOf(a, start);
+    if (end > start && end - start <= q.length + 40) return { ...at, start, end, moved: true };
+  }
+  return at;
+}
+
 export function placeOf(blocks, s, plains = null) {
   if (ofTable(s)) return tablePlace(blocks, s);
-  if (s.kind === "text") return locate(blocks, s, false, plains);
+  if (s.kind === "text") return locateSg(blocks, s, plains);
   if (s.kind === "del") {
     const was = s.swap && locateArt(blocks, s.swap);
     if (was) return { bi: was.bi, swap: true };
