@@ -244,6 +244,18 @@ test("the total dragged right under the names isn't a row to add up: it doesn't 
   applySheetOps(m, [{ op: "rows.move", at: 5, count: 1, to: 2, widen: true }]); assert.equal(val(m, "s1", 5, 2), 18);
 });
 
+test("the total dragged up among its own rows, written with plus signs, doesn't count itself; a row of the list dragged in is counted", () => {
+  const list = () => { const m = { book: emptyBook(), sheets: { s1: emptySheet() } }; applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["Item", "Amount"], ["Chairs", 100], ["Tables", 90], ["Lamps", 30], ["Total", "=B2+B3+B4"], ["Again", "=B2+B3+B4"], ["Rugs", 7]] }]); return m; };
+  let m = list(); const was = structuredClone(m), { undo } = applySheetOps(m, [{ op: "rows.move", at: 5, count: 1, to: 3, widen: true }]);
+  assert.deepEqual([val(m, "s1", 2, 1), val(m, "s1", 5, 1)], [220, 220], f(m, "B3", "B6").join(" ")); applySheetOps(m, undo); assert.deepEqual(m, was);
+  // its first row dragged down and back up: the same rows, not the names
+  for (const to of [5, 9]) { m = list(); applySheetOps(m, [{ op: "rows.move", at: 2, count: 1, to, widen: true }]); applySheetOps(m, [{ op: "rows.move", at: to - 1, count: 1, to: 2, widen: true }]); assert.deepEqual(m, was, String(to)); }
+  // nor does one that reads it; and a list put in another order still goes on without a row taken out
+  m = list(); applySheetOps(m, [{ op: "cells.set", at: "B7", values: [["=B5*2"]] }, { op: "rows.move", at: 7, count: 1, to: 3, widen: true }]); assert.deepEqual([val(m, "s1", 2, 1), val(m, "s1", 5, 1)], [440, 220]);
+  m = list(); applySheetOps(m, [{ op: "rows.move", at: 2, count: 1, to: 5 }, { op: "rows.delete", at: 2 }]); assert.deepEqual([f(m, "B4")[0], val(m, "s1", 3, 1)], ["=B3+B2", 130]);
+  m = list(); applySheetOps(m, [{ op: "rows.move", at: 7, count: 1, to: 3, widen: true }]); assert.deepEqual([val(m, "s1", 5, 1), val(m, "s1", 6, 1)], [227, 227]);
+});
+
 test("a page open since before: its edit is done as it shows it, on the server too, so its Undo gives back what was there", async () => {
   const S = await startServer({ watch: false, browser: null });
   try {

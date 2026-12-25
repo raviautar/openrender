@@ -1165,7 +1165,7 @@ function moveCells(S, sid, axis, index, formula, keep, R) {
 const PLUS_SUM = /^=\s*[a-z]+\d+(\s*\+\s*[a-z]+\d+)+\s*$/i, plusCells = (f) => f.slice(1).toUpperCase().split("+").map((x) => parseAddr(x.trim()));
 function plusWithout(was, now, empty, R) {
   if (R.plain || now === was || !now.includes("#REF!") || !PLUS_SUM.test(was)) return now;
-  const l = plusCells(was), run = (k, o) => l.length > 2 && l.every((q, i) => q && l[0] && q[o] === l[0][o] && q[k] === l[0][k] + i), stay = now.slice(1).split("+").filter((x) => x.trim() !== "#REF!");
+  const l = plusCells(was), run = (k, o) => l.length > 2 && l.every((q) => q && l[0] && q[o] === l[0][o]) && l.map((q) => q[k]).sort((a, b) => a - b).every((x, i, all) => x === all[0] + i), stay = now.slice(1).split("+").filter((x) => x.trim() !== "#REF!");
   return stay.length && (empty || run("r", "c") || run("c", "r")) ? `=${stay.join("+")}` : now;
 }
 
@@ -3422,7 +3422,11 @@ function widenPlus(model, s, at, count, k, R) {
     const cell = S.cells[a], p = parseAddr(a);
     if (!PLUS_SUM.test(cell.f)) continue;
     const was = plusCells(cell.f).map((q) => (q?.[o] === p[o] ? q[k] - (q[k] < at ? 0 : count) : NaN)), end = was.at(-1) === at - 1;
-    if (!was.every((v, i) => v === was[0] + i) || was[0] >= at || was.at(-1) < at - 1) continue;
+    // (a row dragged is in it already where it was one of these)
+    if (plusCells(cell.f).some((q) => q?.[k] >= at && q[k] < next) || !was.every((v, i) => v === was[0] + i) || was[0] >= at || was.at(-1) < at - 1) continue;
+    // (not a line that adds these up itself, or reads this sum: a total, dragged up among its own rows)
+    const own = (f) => refsIn(f).some(({ sheet, range: g }) => sheet == null && g && g[`${o}1`] <= p[o] && g[`${o}2`] >= p[o] && ((g[`${k}2`] >= was[0] && g[`${k}1`] <= was.at(-1) + count) || (g[`${k}1`] <= p[k] && g[`${k}2`] >= p[k])));
+    if (Array.from({ length: count }, (_, i) => S.cells[place(p, at + i)]?.f).some((f) => f && own(f))) continue;
     if (end) { let i = next; while (i < p[k] && !hasContent(S.cells[place(p, i)])) i++; if (i !== p[k]) continue; ends.push(a); }
     setCell(model, s.id, a, { ...cell, f: `=${Array.from({ length: was.length + count }, (_, i) => place(p, was[0] + i)).join("+")}` }, R);
   }
