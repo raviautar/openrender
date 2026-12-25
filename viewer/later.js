@@ -10,6 +10,7 @@
 //                  typing: what it opens has a box, and words typed meanwhile are for that (⌘F, then a word at once)
 //   soon()         the page's own scripts are nearly in: the first of them are on their way right behind
 //   quiet()        the page can be used: load the rest
+//   whenGone(fn)   fn() each time one of the rest doesn't come: the line dropped, or the app has other files now
 //
 // later(file, { first: true })  what is pressed first (the ··· menu, a sheet's menus): right behind the page's own scripts
 //                { next: true }  pressed soon after (Present): the first of the others
@@ -21,7 +22,8 @@
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const TRIES = [400, 1500];                    // a load that fails is tried again after these
 const parts = new Map();
-let isQuiet = false, filling = null, asking = 0;
+let isQuiet = false, filling = null, asking = 0, gone = null;
+export const whenGone = (fn) => { gone = fn; };
 
 export function later(file, { rare = false, first = false, next = false, last = false, plain = false } = {}) {
   const there = parts.get(file);
@@ -94,7 +96,7 @@ function fill() {
       if (!get) break;
       const loaded = get();
       if (next) ahead(brings(next.file));
-      try { await loaded; } catch { return; }      // no line: again() goes on
+      try { await loaded; } catch { gone?.(); return; }      // no line: again() goes on
     }
     styles(true);
   })().finally(() => { filling = null; });
@@ -124,11 +126,11 @@ const dress = (l, n = 0) => new Promise((ok) => {
 let named = null;
 const names = () => (named ||= (globalThis.document?.querySelector?.('meta[name="oa-later"]')?.content || "").split("||").map((half) => half.split("|").map((x) => x.split(" ").filter(Boolean)).filter((l) => l.length)));
 const brings = (file) => names().flat().find((l) => `./${l[0]}` === file) || [];
-const gone = new Set();
+const sent = new Set();
 function ahead(list) {
   for (const f of list) {
-    if (gone.has(f)) continue;
-    gone.add(f);
+    if (sent.has(f)) continue;
+    sent.add(f);
     const l = document.createElement("link");
     l.rel = "modulepreload"; l.href = new URL(f, import.meta.url).href;
     document.head.append(l);

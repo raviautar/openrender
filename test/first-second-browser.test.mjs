@@ -114,3 +114,32 @@ test("a sheet's menus come before its charts, comments and the rest: they open w
     } finally { off(); await J.b.send("Fetch.disable", {}, J.S); }
   });
 });
+
+test("the app's files are others since the page was asked for, and what comes later is gone: a press offers the reload, not to try again", { skip, timeout: 60000 }, async () => {
+  await journey(async (J) => {
+    const a = await J.call("/api/artifacts", { type: "doc", title: "Bread week" }), info = await J.call("/api/info");
+    let viewer = info.viewer, asked = 0;
+    const off = J.b.on((e) => {
+      if (e.method !== "Fetch.requestPaused" || e.sessionId !== J.S) return;
+      const { requestId, request } = e.params, p = new URL(request.url).pathname, name = p.split("/").pop();
+      const send = p === "/api/info" ? ["Fetch.fulfillRequest", { requestId, responseCode: 200, responseHeaders: [{ name: "content-type", value: "application/json" }], body: Buffer.from(JSON.stringify({ ...info, viewer })).toString("base64") }]
+        : LATE.has(name) ? ["Fetch.fulfillRequest", { requestId, responseCode: 404, body: "" }] : ["Fetch.continueRequest", { requestId }];
+      if (LATE.has(name)) asked++;
+      J.b.send(...send, J.S).catch(() => {});
+    });
+    await J.b.send("Network.setCacheDisabled", { cacheDisabled: true }, J.S);
+    await J.b.send("Fetch.enable", { patterns: [{ urlPattern: "*/viewer/*.js*" }, { urlPattern: "*/api/info*" }] }, J.S);
+    try {
+      J.b.send("Page.navigate", { url: new URL(a.url, J.s.url).href }, J.S).catch(() => {});
+      await J.until(`!!document.body && !document.body.classList.contains("opening") && !!document.querySelector(".doc-editor .blk")`, "it can be read", 20000);
+      await J.click(`document.querySelector("#more-btn")`, "the ··· button");
+      await J.toast(/couldn't be loaded/, "the same version: it offers to try again", 10000);
+      viewer = "another";
+      await J.click(`document.querySelector("#more-btn")`, "the ··· button again");
+      await J.toast(/OpenRender was updated while this page was open/, "another version: it says so", 10000);
+      assert.ok(await J.run(`[...document.querySelectorAll(".toast button")].some((b) => b.textContent === "Reload")`), "and offers the reload");
+      assert.ok(asked > 1);
+      await J.run(`(window.__jErr || []).splice(0)`);      // (the kit wants a page without errors: these were made here)
+    } finally { off(); await J.b.send("Fetch.disable", {}, J.S); }
+  });
+});

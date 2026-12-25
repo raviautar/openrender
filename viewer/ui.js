@@ -2,7 +2,8 @@
 // Every icon here is drawn for OpenRender: simple strokes on a 24 grid.
 
 import { KINDS, KIND_ORDER } from "./code-names.js";
-import { press } from "./later.js";
+import { press, whenGone } from "./later.js";
+import { serverInfo } from "./server-info.js";
 import { once } from "./asked-once.js";
 import { composedKeys, longPress, menuTakesPress } from "./touch-press.js";
 import { ownIcon } from "./render-icon.js";
@@ -796,10 +797,33 @@ export function say(text) {
   sayT = setTimeout(() => { box.textContent = text; }, 40);
 }
 
+// Another version of the app since this page was opened (an update, or an older one put back): its own files may be gone,
+// and what it hasn't loaded yet never comes. He is offered a reload; nothing reloads by itself, he may be typing. Asked
+// when the server was gone or the page asleep (install.js), and when a part of the page doesn't come.
+//   gap: not again within so many ms; again: also when it was said before -> true when it said so
+const MINE = /\/(?:of|at)\/([^/]+)\/viewer\//.exec(import.meta.url)?.[1];      // (the hosted site has it in its files' addresses)
+let toldNewer = null, lookedNewer = 0;
+export const notNow = () => { lookedNewer ||= Date.now(); };
+export async function newerApp(gap = 20000, again = false) {
+  if ((toldNewer && !again) || Date.now() - lookedNewer < gap) return false;
+  lookedNewer = Date.now();
+  const was = MINE || (await serverInfo())?.viewer;
+  // (an older version put back may not say which files it has: that is another one too)
+  const now = await fetch("/api/info", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  if (!was || !now || now.viewer === was || (toldNewer && !again)) return false;
+  toldNewer?.remove?.();
+  toldNewer = toast("OpenRender was updated while this page was open. Reload to use the new version.", { ms: 60000, action: { label: "Reload", onClick: () => location.reload() } }) || true;
+  return true;
+}
+whenGone(() => newerApp());
+globalThis.addEventListener?.("unhandledrejection", (e) => { if (/dynamically imported module|importing a module script failed/i.test(e.reason?.message)) newerApp(0); });
+
 // A press on something whose part of the page comes later (viewer/later.js): done now, or as soon as the part is in. One
-// that takes long says so, and one that can't be loaded offers to try again.
-export const use = (part, does, { typing = false } = {}) => press(part, does, { typing, say: (what, again) => (what === "wait" ? toast("One moment, this is still loading")
-  : toast("This part of the page couldn't be loaded", { error: true, ms: 12000, action: { label: "Try again", onClick: again } })) });
+// that takes long says so, and one that can't be loaded offers to try again, or a reload where that can't help.
+export const use = (part, does, { typing = false } = {}) => press(part, does, { typing, say: (what, again) => {
+  if (what === "wait") return toast("One moment, this is still loading");
+  newerApp(0, true).then((said) => said || toast("This part of the page couldn't be loaded", { error: true, ms: 12000, action: { label: "Try again", onClick: again } }));
+} });
 
 // The page's letters are in (viewer/artifact.html goes on without them when they are slow): what measures words does it again.
 export const fontsIn = () => Promise.resolve(globalThis.oaFonts).then(() => document.fonts.ready);

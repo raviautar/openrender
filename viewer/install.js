@@ -4,7 +4,7 @@
 // running while it is closed, and no notices unless they are turned on in it (notices.js). An open page whose server stops
 // answering says so until it is back.
 
-import { esc, toast } from "./ui.js";
+import { esc, toast, newerApp, notNow } from "./ui.js";
 import { serverInfo } from "./server-info.js";
 import { offered } from "./page-first.js";
 
@@ -55,7 +55,7 @@ function tell(A) {
 // ---------- the server stops, or comes back
 
 const WAIT = 4000;       // a restart takes a moment: nobody is told of that
-let timer = null, bar = null, toldNewer = false, lookedNewer = 0;
+let timer = null, bar = null;
 export function serverState(there) {
   if (there) {
     clearTimeout(timer);
@@ -84,27 +84,9 @@ export function serverState(there) {
   }, WAIT);
 }
 
-// Back after it was gone, or after a night asleep (the stream is made anew, also when nobody saw it go): when the app's
-// files are others than this page was opened with (an update), he is offered a reload, as this page goes on with the
-// ones it has. Nothing reloads by itself: he may be typing.
-async function newerApp(gap = 20000) {
-  if (toldNewer || Date.now() - lookedNewer < gap) return;
-  lookedNewer = Date.now();
-  const was = (await serverInfo())?.viewer;
-  // (an older version put back may not say which files it has: that is another one too)
-  const now = await fetch("/api/info", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  if (!was || !now || now.viewer === was || toldNewer) return;
-  toldNewer = true;
-  toast("OpenRender was updated while this page was open. Reload to use the new version.", { ms: 60000, action: { label: "Reload", onClick: () => location.reload() } });
-}
-
 // The hosted site: nothing goes away there, and a page left open comes by every few seconds (viewer/artifact.js); a new
 // version put up since it was opened is offered as a reload all the same, looked for once in ten minutes, not as it opens.
-export const lookForNewer = () => { lookedNewer ||= Date.now(); return newerApp(10 * 60e3); };
-
-// A part of the page that doesn't come when it is asked for: most often the app's files are others now, and this page's own
-// are gone (an older version was put back). The reload is offered then, not at the next look.
-globalThis.addEventListener?.("unhandledrejection", (e) => { if (/dynamically imported module|importing a module script failed/i.test(e.reason?.message)) newerApp(0); });
+export const lookForNewer = () => { notNow(); return newerApp(10 * 60e3); };
 
 // ---------- in the app's own window
 
