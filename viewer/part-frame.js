@@ -55,14 +55,14 @@
     var url = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
     worker = new Worker(url);
     worker.onmessage = function (ev) { hear(ev.data || {}); };
-    worker.onerror = function (ev) { ev.preventDefault(); F.error({ kind: "load", message: "The part's code didn't start: " + String(ev.message || "its files didn't load").slice(0, 300) }); idle(); F.ready(); };
+    worker.onerror = function (ev) { ev.preventDefault(); F.error({ kind: "load", message: "The part's code didn't start: " + String(ev.message || "its files didn't load").slice(0, 300) }); idle(); F.ready(); owed(); };
     started = false; busy = true;
     say("Making the part…");
     worker.postMessage({ type: "start", wasm: ours("vendor/cad/opencascade.wasm"), js: code.js, file: code.file });
     guard();
   }
   // A part that never ends is stopped, and its thread with it.
-  function guard() { clearTimeout(dead); dead = setTimeout(function () { stop(); F.error({ message: "The part took longer than a minute to make, so it was stopped. Look for a loop that doesn't end, or make it simpler." }); idle(); F.ready(); }, MAKE_MS); }
+  function guard() { clearTimeout(dead); dead = setTimeout(function () { stop(); F.error({ message: "The part took longer than a minute to make, so it was stopped. Look for a loop that doesn't end, or make it simpler." }); idle(); F.ready(); owed(); }, MAKE_MS); }
   function stop() { if (worker) worker.terminate(); worker = null; Object.keys(waits).forEach(function (k) { waits[k](null); }); waits = {}; }
   function make() {
     if (busy) { again = true; return; }
@@ -84,7 +84,7 @@
       busy = false;
       return make();
     }
-    if (m.type === "made") { made = m; idle(); clearError(); draw(m); if (again) make(); return; }
+    if (m.type === "made") { made = m; idle(); clearError(); draw(m); if (!gl) tell([el("span", "", NO_GL)]); if (again) make(); else owed(); return; }
     if (m.type === "looked" || m.type === "file") { var w = waits[m.n]; delete waits[m.n]; if (w) w(m); return; }
     if (m.type === "error") {
       var f = waits[m.n];
@@ -95,8 +95,12 @@
       if (made && m.of === "make" && !same(values, made.values)) { trouble(m.message); if (again) make(); return; }
       F.error({ message: m.message, stack: m.stack, line: m.line });
       F.ready();
+      owed();
     }
   }
+  // A file asked for while the part is still being made is made from it once it's there.
+  var NO_GL = "This browser can't draw in 3D (WebGL is off). The files can still be taken out.", late = [];
+  function owed() { late.splice(0).forEach(function (f) { f(); }); }
   var same = function (a, b) { return JSON.stringify(a) === JSON.stringify(b); };
 
   // ---------- the page: the panel, the views, what is said
@@ -239,7 +243,7 @@
   function setUp() {
     T = window.__orRequire("three");
     try { gl = new T.WebGLRenderer({ canvas: canvas, antialias: true, preserveDrawingBuffer: true }); } catch (e) { gl = null; }
-    if (!gl) { F.error({ kind: "load", message: "This browser can't draw in 3D (WebGL is off). The files can still be taken out." }); return; }
+    if (!gl) return;       // the part is made all the same: hear() says why it isn't seen
     scene = new T.Scene();
     camera = new T.PerspectiveCamera(FOV, 1, 0.1, 1000);
     camera.up.set(0, 0, 1);
@@ -478,12 +482,20 @@
       p.kept = m.value; values[m.name] = m.value; fields[m.name].set(m.value); make();
     }
     if (m.type === "theme") theme(!!m.dark);
-    if (m.type === "export") {
-      var no = function (t) { F.say("exported", { id: m.id, ok: false, error: t }); };
-      if (m.as === "png") { if (!gl || !made) return no("The part isn't drawn yet."); var was = marks; if (was) was.visible = false; now(); canvas.toBlob(function (b) { if (was) was.visible = true; paint(); if (b) F.say("exported", { id: m.id, ok: true, png: b }); else no("The picture couldn't be made."); }, "image/png"); return; }
-      ask({ type: "out", as: m.as }).then(function (r) { if (r && r.type === "file" && r.blob) F.say("exported", { id: m.id, ok: true, file: r.blob }); else no((r && r.message) || "The part isn't made yet: fix its error first."); });
-    }
+    if (m.type === "export") { if (busy) late.push(function () { out(m); }); else out(m); }
   });
+  function out(m) {
+    var no = function (t) { F.say("exported", { id: m.id, ok: false, error: t }); };
+    if (m.as === "png") {
+      if (!gl || !made) return no(made ? "This browser can't draw in 3D (WebGL is off), so there is no picture of it." : "The part isn't made yet: fix its error first.");
+      var was = marks;
+      if (was) was.visible = false;
+      now();
+      canvas.toBlob(function (b) { if (was) was.visible = true; paint(); if (b) F.say("exported", { id: m.id, ok: true, png: b }); else no("The picture couldn't be made."); }, "image/png");
+      return;
+    }
+    ask({ type: "out", as: m.as }).then(function (r) { if (r && r.type === "file" && r.blob) F.say("exported", { id: m.id, ok: true, file: r.blob }); else no((r && r.message) || "The part isn't made yet: fix its error first."); });
+  }
 
   window.__OPENRENDER_PART = function (c) {
     code = c;

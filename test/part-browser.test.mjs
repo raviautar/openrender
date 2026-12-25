@@ -32,7 +32,7 @@ test("a 3D part is turned, measured, changed beside it and taken out", { skip, t
 
     await J.open(`/a/${a.id}`, 100);
     await says(FOOT, /^60 × 40 × 10 mm/, "it is made and says its size", 60000);
-    assert.deepEqual(await inside(`[...document.querySelectorAll(".p-dim")].filter((d) => !d.hidden).map((d) => d.textContent)`), ["60 mm", "40", "10"]);
+    await says(`[...document.querySelectorAll(".p-dim")].filter((d) => !d.hidden).map((d) => d.textContent).join()`, /^60 mm,40,10$/, "its sizes stand beside it");
 
     // typed, and taken back
     await J.clickAt(await at(BOX), { count: 3 }); await J.type("80"); await J.key("Enter");
