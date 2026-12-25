@@ -19,7 +19,7 @@
 // a time once the canvas rests. Pan and zoom move two layers (the canvas and the board names) and do the rest
 // once per frame. ?perf shows the numbers.
 
-import { icon, typeMark, esc, decoded, toast, confirmDialog, openMenu, menuOpen, SHOWN_VERSION, artifactFileUrl, artifactReadUrl } from "./ui.js";
+import { icon, typeMark, esc, decoded, toast, confirmDialog, openMenu, menuOpen, SHOWN_VERSION, artifactFileUrl, artifactReadUrl, fontsIn } from "./ui.js";
 import { statusOf } from "./threads.js";
 import { applyOps, invertOps, normalize, randomId, pageOfItem, duplicatePageOps, changedBy, withWas, shownOn } from "./canvas-ops.js";
 import { initPageList } from "./page-list.js";
@@ -301,12 +301,12 @@ function showPage(page) {
     openView();
     // Text sizes the notes, so fit again once the note font is in, unless the view was moved meanwhile.
     const first = { z: S.z, tx: S.tx, ty: S.ty };
-    document.fonts.ready.then(() => {
+    fontsIn().then(() => {
       if (S.pageId === page.id && S.z === first.z && S.tx === first.tx && S.ty === first.ty) openView();
     });
   }
   // Board names are cut to fit by measuring them, so measure again once the font is in.
-  document.fonts.ready.then(() => {
+  fontsIn().then(() => {
     if (S.pageId !== page.id) return;
     for (const { label } of S.boardsOnPage) label._room = label._iconW = undefined;
     S.lz = null;

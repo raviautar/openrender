@@ -6,7 +6,7 @@
 // Speed: pan and zoom move one layer (the world) and the grid; everything else waits for the next frame. Items
 // are drawn again only when they change. ?perf shows frames per second.
 
-import { icon, typeMark, esc, decoded, toast, confirmDialog, openMenu, artifactFileUrl, artifactReadUrl, SHOWN_VERSION } from "./ui.js";
+import { icon, typeMark, esc, decoded, toast, confirmDialog, openMenu, artifactFileUrl, artifactReadUrl, SHOWN_VERSION, fontsIn } from "./ui.js";
 import { wheelZoom, recentred } from "./view.js";
 import { applyBoardOps, ordered, pageOfItem, randomId, duplicatePageOps, wordsOfItem, FILLS } from "./board-ops.js";
 import { createBoardSync } from "./wb-sync.js";
@@ -248,7 +248,7 @@ function showPage(page) {
   else {
     fit(true, { open: true });
     const first = { z: S.z, tx: S.tx, ty: S.ty };
-    document.fonts.ready.then(() => {
+    fontsIn().then(() => {
       if (S.pageId !== page.id) return;
       S.measured.clear();
       for (const d of S.els.values()) d.key = null;

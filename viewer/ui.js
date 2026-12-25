@@ -801,6 +801,9 @@ export function say(text) {
 export const use = (part, does, { typing = false } = {}) => press(part, does, { typing, say: (what, again) => (what === "wait" ? toast("One moment, this is still loading")
   : toast("This part of the page couldn't be loaded", { error: true, ms: 12000, action: { label: "Try again", onClick: again } })) });
 
+// The page's letters are in (viewer/artifact.html goes on without them when they are slow): what measures words does it again.
+export const fontsIn = () => Promise.resolve(globalThis.oaFonts).then(() => document.fonts.ready);
+
 // A part of the page loaded when it is used: whenUsed(import("./x.js")). Offline, or with the site updated since the page
 // opened, it says what to do instead of the browser's own words.
 export const whenUsed = (part) => part.catch((e) => { console.error(e); throw new Error("This part of the page couldn't be loaded. Reload the page and try again"); });
