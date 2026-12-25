@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { sheet, calc, table } from "./sheet-fn.mjs";
-import { parseInput, formatValue, toSerial } from "../viewer/sheet-format.js";
+import { parseInput, formatValue, editText, toSerial } from "../viewer/sheet-format.js";
 
 const VALUE = "#VALUE!", d = toSerial;
 const DAY = d(2026, 12, 10);      // Thursday
@@ -96,4 +96,29 @@ table("TEXTJOIN goes through several texts to put between; PROPER writes O'Neil 
   ["=TEXTJOIN({\",\",\";\"},TRUE,1,2,3,4)", "1,2;3,4"], ["=TEXTJOIN(A2:B2,TRUE,\"a\",\"b\",\"\",\"c\")", "a;b,c"], ["=TEXTJOIN(C1,TRUE,\"a\",\"b\")", "a, b"], ["=TEXTJOIN(,TRUE,\"a\",\"b\")", "ab"], ["=TEXTJOIN(NA(),TRUE,\"a\")", "#N/A"],
   ["=PROPER(A1)", "John O'Neil"], ["=PROPER(\"d'angelo\")", "D'Angelo"], ["=PROPER(\"it's ANNE-marie's\")", "It's Anne-Marie's"], ["=PROPER(\"\u00e9mile o\u2019brien\")", "\u00c9mile O\u2019Brien"],
   ["=LEFT(A1,B1)", ""], ["=RIGHT(A1,B1)", ""], ["=LEFT(A1)", "j"], ["=RIGHT(A1)", "l"],
+]);
+
+const SOLD = [["Region", "Product", "Year", "Amount", "Units"], ["East", "Pen", 2025, 10, 1], ["East", "Ink", 2026, 30, 2], ["West", "Ink", 2025, 20, 3], ["West", "Pen", 2026, 100, 4]];
+table("PIVOTBY's PERCENTOF is of the column, or of what relative_to asks for", SOLD, [
+  ["=PIVOTBY(A2:A5,C2:C5,D2:D5,PERCENTOF)", [["", 2025, 2026, "Total"], ["East", 10 / 30, 30 / 130, 0.25], ["West", 20 / 30, 100 / 130, 0.75], ["Total", 1, 1, 1]]],
+  ["=PIVOTBY(A2:A5,C2:C5,D2:D5,PERCENTOF,0,0,,0,,,1)", [["", 2025, 2026], ["East", 0.25, 0.75], ["West", 20 / 120, 100 / 120]]],
+  ["=PIVOTBY(A2:A5,C2:C5,D2:D5,LAMBDA(part,all,SUM(part)/SUM(all)),0,0,,0,,,2)", [["", 2025, 2026], ["East", 10 / 160, 30 / 160], ["West", 20 / 160, 100 / 160]]],
+  // of the group of rows, and of the group of columns, a cell stands in
+  ["=PIVOTBY(A2:B5,{1;1;1;1},D2:D5,PERCENTOF,0,2,,0,,,4)", [["", "", 1], ["East", "Ink", 0.75], ["East", "Pen", 0.25], ["East", "", 0.25], ["West", "Ink", 20 / 120], ["West", "Pen", 100 / 120], ["West", "", 0.75], ["Grand Total", "", 1]]],
+  ["=PIVOTBY({1;1;1;1},A2:B5,D2:D5,PERCENTOF,0,0,,0,,,3)", [["", "East", "East", "West", "West"], ["", "Ink", "Pen", "Ink", "Pen"], [1, 0.75, 0.25, 20 / 120, 100 / 120]]],
+  ["=PIVOTBY(A2:A5,C2:C5,D2:D5,PERCENTOF,,,,,,,5)", VALUE],
+]);
+table("GROUPBY and PIVOTBY give every function and every column of values, each with its name", SOLD, [
+  ["=GROUPBY(A2:A5,D2:D5,HSTACK(COUNT,SUM))", [["", "COUNT", "SUM"], ["East", 2, 40], ["West", 2, 120], ["Total", 4, 160]]],
+  ["=GROUPBY(A2:A5,D2:D5,VSTACK(COUNT,SUM),,0)", [["East", "COUNT", 2], ["East", "SUM", 40], ["West", "COUNT", 2], ["West", "SUM", 120]]],
+  ["=GROUPBY(A2:A5,D2:D5,VSTACK(HSTACK(COUNT,SUM),{\"How many\",\"Sold\"}),,0)", [["", "How many", "Sold"], ["East", 2, 40], ["West", 2, 120]]],
+  ["=GROUPBY(A1:A5,D1:E5,HSTACK(COUNT,SUM),3,0)", [["", "Amount", "Units", "Amount", "Units"], ["Region", "COUNT", "COUNT", "SUM", "SUM"], ["East", 2, 2, 40, 3], ["West", 2, 2, 120, 7]]],
+  ["=GROUPBY(A2:A5,D2:D5,HSTACK(SUM,LAMBDA(x,MAX(x))),,0)", [["", "SUM", "CUSTOM"], ["East", 40, 30], ["West", 120, 100]]], ["=GROUPBY(A2:A5,D2:D5,{1,2})", VALUE],
+  ["=PIVOTBY(A2:A5,C2:C5,D2:D5,HSTACK(SUM,COUNT))", [["", 2025, 2025, 2026, 2026, "Total", "Total"], ["", "SUM", "COUNT", "SUM", "COUNT", "SUM", "COUNT"], ["East", 10, 1, 30, 1, 40, 2], ["West", 20, 1, 100, 1, 120, 2], ["Total", 30, 2, 130, 2, 160, 4]]],
+  ["=PIVOTBY(A1:A5,C1:C5,D1:E5,SUM,3,0,,0)", [["", 2025, 2025, 2026, 2026], ["Region", "Amount", "Units", "Amount", "Units"], ["East", 10, 1, 30, 2], ["West", 20, 3, 100, 4]]],
+  ["=PIVOTBY(A2:A5,,D2:D5,HSTACK(COUNT,SUM),,0)", [["", "COUNT", "SUM"], ["East", 2, 40], ["West", 2, 120]]],
+]);
+table("GROUPBY shows the names it found by itself only with several fields, as in Excel", SOLD, [
+  ["=GROUPBY(A1:A5,D1:D5,SUM)", [["East", 40], ["West", 120], ["Total", 160]]], ["=GROUPBY(A1:A5,D1:D5,SUM,3)", [["Region", "Amount"], ["East", 40], ["West", 120], ["Total", 160]]],
+  ["=GROUPBY(A1:B5,D1:D5,SUM,,0)", [["Region", "Product", "Amount"], ["East", "Ink", 30], ["East", "Pen", 10], ["West", "Ink", 20], ["West", "Pen", 100]]],
 ]);
