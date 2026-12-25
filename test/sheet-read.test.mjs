@@ -200,3 +200,12 @@ test("a file's column whose numbers all have as many decimals keeps them: 3.20 s
   assert.deepEqual(read(rows, "en-US", false), rows, "only for a file");
   assert.deepEqual(read([["Prijs"], ["3,20"], ["4,55"]], "nl-NL").slice(1), [[{ v: 3.2, fmt: "0.00" }], [{ v: 4.55, fmt: "0.00" }]]);
 });
+
+test("31-12-30 is read as 1930, as Excel reads it, and shows it: a day before 2000 has its year in full, imported or typed", () => {
+  const shown = (cells, lang) => readColumns([["Ends"], ...cells.map((x) => [x])], lang).rows.slice(1).map(([c]) => { const x = typeof c === "string" ? parseInput(c, lang) : c; return formatValue(x.v, x.fmt, lang).text; });
+  assert.deepEqual(shown(["31-12-30", "31-12-29", "15-06-28"], "nl-NL"), ["31-12-1930", "31-12-29", "15-06-28"]);
+  assert.deepEqual(shown(["12/31/30", "12/31/29"], "en-US"), ["12/31/1930", "12/31/29"]);
+  assert.deepEqual(shown(["31-Dec-30", "31-Dec-29"], "en-GB"), ["31-Dec-1930", "31-Dec-29"]);
+  const typed = (t, lang) => { const x = parseInput(t, lang); return formatValue(x.v, x.fmt, lang).text; };
+  assert.deepEqual([typed("31-12-30", "nl-NL"), typed("31-12-30", "en-US"), typed("31-12-29", "en-US"), typed("2-Jan-85", "en-US")], ["31-12-1930", "31-12-1930", "31-12-29", "2-Jan-1985"]);
+});

@@ -20,7 +20,7 @@
 // sheet's own language does, and said. When two cells prove the opposite, those that can be read both ways stay text
 // (numbers), or all of them do (dates).
 
-import { LOCALES, loc, parseInput, parseDate, isDateFormat } from "./sheet-format.js";
+import { LOCALES, loc, parseInput, parseDate, isDateFormat, yearShown } from "./sheet-format.js";
 import { colName } from "./sheet-formula.js";
 import { linesOf } from "./sheet-lines.js";
 
@@ -83,11 +83,11 @@ const SMALL = /^\(\d{1,2}\)$/;
 export const saidOf = (said) => (said?.length ? `${said.slice(0, 3).join(". ")}.${said.length > 3 ? ` And ${said.length - 3} more columns like that.` : ""}` : "");
 
 // The format a date is written in in the file: 03-01-2026 with the day first is dd-mm-yyyy. null for one with a time.
-function ownFormat(t, dmy) {
+function ownFormat(t, dmy, day) {
   const m = /^(\d{1,2})([/.-])(\d{1,2})\2(\d{4}|\d{2})$/.exec(t);
   if (!m) return null;
   const part = (x, k) => (x.length === 2 ? k + k : k), [a, b] = dmy ? ["d", "m"] : ["m", "d"];
-  return `${part(m[1], a)}${m[2]}${part(m[3], b)}${m[2]}${m[4].length === 4 ? "yyyy" : "yy"}`;
+  return `${part(m[1], a)}${m[2]}${part(m[3], b)}${m[2]}${yearShown(m[4], day)}`;
 }
 
 // A column whose every number is written with as many decimals (3.20, 131.20, 12.50) shows them so, not as 3.2 and 131.2.
@@ -243,7 +243,7 @@ export function readColumns(rows, locale = "en-US", { order: asked = null, place
       const t = v.trim();
       if (DAY.test(t)) {
         if (order === "both") out[r][c] = { v };
-        else if (dated != null) { const p = parseDate(t, locale, dated); if (p) out[r][c] = { v: p.v, fmt: ownFormat(t, dated) || p.fmt }; else if (dated !== L.dmy) out[r][c] = { v }; }
+        else if (dated != null) { const p = parseDate(t, locale, dated); if (p) out[r][c] = { v: p.v, fmt: ownFormat(t, dated, p.v) || p.fmt }; else if (dated !== L.dmy) out[r][c] = { v }; }
         continue;
       }
       if (SMALL.test(t)) { if (plain > 1 && mostly(figures) && !/^\(0\d/.test(t)) out[r][c] = { v: -Number(t.slice(1, -1)) || 0 }; continue; }
