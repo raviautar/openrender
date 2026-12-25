@@ -11,7 +11,9 @@ import * as T from "./board-edits.js";
 import { serverInfo } from "./server-info.js";
 import { typedHref } from "./links.js";
 import { K, pressed, guidesOn } from "./keys.js";
+import { later } from "./later.js";
 
+const SAME = later("./same-part.js", { rare: true });
 const key = (p) => (p ? p.join(".") : "");
 const TABLEY = new Set(["td", "th", "tr", "table", "tbody", "thead", "tfoot"]);
 const CLIP = "oa-element-clip", PROPS = "oa-element-props";
@@ -362,7 +364,7 @@ export function initInspectMore(X) {
     if (!guard()) return;
     const file = I.file, src = I.src, run0 = I.run, boards = D.canvas.boards, word = D.kind === "slides" ? "slide" : "artboard";
     let text, SP;
-    try { [text, SP] = await Promise.all([D.boardText(file), whenUsed(import("./same-part.js"))]); } catch (e) { toast(e.message, { error: true }); return; }
+    try { [text, SP] = await Promise.all([D.boardText(file), whenUsed(SAME())]); } catch (e) { toast(e.message, { error: true }); return; }
     if (!I.active || I.file !== file || key(I.run) !== key(run0)) return;
     const sig = SP.describe(text, src), html = B.outerOf(text, src), place = SP.placeOf(text, src), label = X.describe();
     const order = [...new Set([...(D.canvas.order || []), ...Object.keys(boards)])].filter((f) => boards[f] && f !== file);

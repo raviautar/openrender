@@ -16,6 +16,7 @@
 - On a phone, the name of the agent at work stays inside its place at the top; a long one ran over the comment button.
 - On a line that goes dead without a word (a tunnel, a hotel's network), what you typed in a design or on a slide is saved a few seconds after OpenRender answers again, and the page says it can't be reached until then. The words waited until the page was opened again.
 - While a design system's changes can't be saved the page keeps saying so, and says when they are in. A dashboard no longer says "Saved" for an edit it gave up, and tries as long as the server is away. A doc says that OpenRender can't be reached, not "signal timed out".
+- A page that opens while the line drops stays and opens once it is back, saying so meanwhile; one that had just opened could load itself again under what you were typing, or end on the browser's error page. A menu that can't be loaded without a line says that you're offline, and opens once you're back; it told you to reload the page.
 
 ### Whiteboards
 
@@ -34,6 +35,7 @@
 
 ### The hosted site
 
+- An artboard cut off in the wrong place (a tag or a style that is never closed) no longer holds the server when the list of changes is asked for: 6 seconds at 120 KB, minutes at a megabyte, for everybody on it.
 - A dashboard you only open stays where it is in Your renders, with its date and the agent's name. It said it was edited just now and went to the top, each time.
 - Connect your agent says when your agent has come in, with something to ask it first right there, and what to do when a line doesn't work; Cursor is named, and where each agent keeps its file. An empty Your renders starts with connecting your agent, and takes a file you drop on it.
 - A chat on a render says when no agent is connected to your account yet, with the way to connect one. It said it was waiting for one.
@@ -58,6 +60,7 @@
 - A doc's table keeps its figures and short words whole when a phone is turned or a window made narrow while it is open; they broke in two ("12, 960") until a reload.
 - A Word file that comes back: when a line was taken out and the one beside it reworded, and you changed one of the two meanwhile, both wait for your look. Your words could end up in the other line.
 - An agent's edit by a heading that is there more than once is refused, with names that tell them apart ("Leiden > Costs"). It changed the first one without a word.
+- An equation or a diagram that couldn't be drawn because the line was down is drawn when it is back, not only after a reload.
 
 ### Designs
 
@@ -78,6 +81,8 @@
 ### Sheets
 
 - Next month's file for a list you have: paste it under the list, over it, or drop the file on the sheet, and it asks once before it adds. Each column goes under its own name, also when one is new, renamed or stands elsewhere; rows that are in the list already aren't added again; a row that now says something else and a customer written a little differently are shown to you. Totals, pivots, charts, colour rules and dashboards take the new rows in, the message says which rows they are and how many your filter hides, and one Undo takes all of it back. The rows went in as they came, with their names once more in the middle and the values a column off, or into a sheet of their own, and the totals stayed last month's without a word. Your agent does the same with a CSV.
+- Rows pasted under a list without their names, a column off (words under Total, a figure past the last column), are asked about first. They went in without a word.
+- An agent's pivot table is no longer written over a cell that holds something; it could take the place of a column's name.
 - Pasting many rows under a long list no longer stops the page: 300 rows under 1,000 took 6 seconds.
 - Import a file into an open sheet, and the message has an Undo (⌘Z too): its tabs go with their charts, rules and names, the empty tab it replaced comes back, and Redo brings the file in again. An agent’s undo of an import works too when the tabs read each other.
 - A CSV with amounts as India writes them (12,34,567.50, ₹1,00,000, Rs. 950/-) comes in as numbers, shown the way the file writes them; they were left out of every sum.
@@ -105,6 +110,7 @@
 
 ### Dashboards
 
+- The bar over a dashboard says how old its data is: “Updated yesterday” is when the sheet or the file behind it last changed, and pointing at it (··· > Refresh on a phone) gives that time and the last date in the data. It said “Updated now” each time it was opened, also over last month's figures. Print says it too.
 - A dashboard made from a sheet in one currency: when rows in another one turn up later, each has a total of its own and the charts stay in the first, instead of adding them up.
 - A dashboard made from a list of members leaves out who has left, when a column says so (Left, Status, Active), and says how many, with a click to count them too.
 - Press a number on a dashboard and it names the cells it comes from: which rows of which sheet, with “Show in the sheet”. It works on a page an agent wrote too; a number that isn’t tied to any data says so.
@@ -117,6 +123,7 @@
 - Make a dashboard, with months side by side against a budget: behind a filter the budget is still that of every month there is, and whether it is for one month or for all of them is read again as months are filled in. The first gave a budget too low, the second one month's budget for a whole year.
 - Make a dashboard, from a list with members in it: cancelled bookings count as bookings, with a click that leaves them out, and are no members who left; in a short list the one who left is left out, and said.
 - Make a dashboard: a last row whose one number happens to be the sum of the others is a row when it has fewer of something else than a row above it, with a click for the other reading.
+- While OpenRender can't be reached a dashboard keeps its numbers, says since when they are, and loads them again by itself when it's back. Loading again without a line put "error" in their place and said that nothing changed.
 
 ### Code
 

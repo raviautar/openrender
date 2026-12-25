@@ -4,8 +4,10 @@
 // An editor that uses ⌘K keeps it: a doc's is Link while you write in it (it takes the key first), so ⇧⌘K opens the
 // palette there, as it does everywhere. On a Mac, Ctrl+K stays the text field's own (it deletes to the line's end).
 
-import { toast } from "./ui.js";
+import { toast, whenUsed } from "./ui.js";
+import { later } from "./later.js";
 
+const PALETTE = later("./palette.js", { rare: true });
 const MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "");
 
 export const isPaletteKey = (e, mac = MAC) => !e.defaultPrevented && !e.altKey && !e.isComposing && String(e.key).toLowerCase() === "k"
@@ -27,10 +29,10 @@ export async function openPalette(ctx = {}) {
   };
   window.addEventListener("keydown", hold, true);
   try {
-    const palette = await import("./palette.js");
+    const palette = await whenUsed(PALETTE());
     window.removeEventListener("keydown", hold, true);
     if (!gone) palette.open({ ...ctx, typed });
-  } catch (e) { toast("Couldn't open the search. Reload the page and try again.", { error: true }); }
+  } catch (e) { if (!gone) toast(e.message, { error: true }); }
   finally { window.removeEventListener("keydown", hold, true); }
 }
 
