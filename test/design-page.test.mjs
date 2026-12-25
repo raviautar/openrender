@@ -154,6 +154,22 @@ test("read again every few seconds on the hosted site, the canvas is fetched onl
   net.gate = was;
 });
 
+test("read again when the connection is back, and an edit goes in while that is under way: the edit stays on the screen", async () => {
+  online();
+  const D = page.editorApi;
+  let go, read = false;
+  const slow = new Promise((r) => { go = r; });
+  net.gate = async (url, o = {}) => { const r = await through(o, url); if (!read && !isPost(o) && /\/canvas(\?|$)/.test(url)) { read = true; await slow; } return r; };
+  const reading = page.refresh();
+  await until(() => read);
+  assert.ok(D.commit([{ op: "note.update", id: "n1", set: { x: 77 } }]));
+  await until(() => !D.S.pending.length);
+  go();
+  await reading;
+  assert.equal(D.S.shown.notes.n1.x, 77);
+  online();
+});
+
 test("a page name half typed when the page is closed is saved", async () => {
   const first = (await there()).pages[0];
   doc.querySelector("#page-button").dispatchEvent({ type: "click", target: doc.querySelector("#page-button"), stopPropagation() {}, preventDefault() {} });

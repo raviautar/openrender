@@ -169,7 +169,8 @@ async function fetchCanvas() {
 }
 
 async function loadData() {
-  const j = await fetchCanvas();
+  let j = await fetchCanvas();
+  for (let i = 0; i < 5 && j.seq < S.ackSeq; i++) j = await fetchCanvas();      // (read before an edit of ours that is in by now)
   S.server = normalize(j.canvas);
   S.rev = j.rev;
   rebuildData();
