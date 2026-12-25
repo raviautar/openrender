@@ -28,9 +28,11 @@ def("SUM", "value1, [value2, …]", "Adds numbers and the numbers in ranges.", (
   if (rows && rows.length > 32) SUMS.set(rows, out);
   return out;
 });
-def("AVERAGE", "value1, [value2, …]", "The mean of the numbers.", (a, X) => { let s = 0, k = 0; return eachNum(a, X, (n) => { s += n; k++; }) || (k ? s / k : E.DIV0); });
-def("MIN", "value1, [value2, …]", "The smallest number.", (a, X) => { let m = null; return eachNum(a, X, (n) => { if (m === null || n < m) m = n; }) || m || 0; });
-def("MAX", "value1, [value2, …]", "The largest number.", (a, X) => { let m = null; return eachNum(a, X, (n) => { if (m === null || n > m) m = n; }) || m || 0; });
+// An argument left empty between commas is a 0 to these, as in Excel: =MAX(A1,) is the short way to write "not below zero".
+const GAP = { gap: 0 };
+def("AVERAGE", "value1, [value2, …]", "The mean of the numbers.", (a, X) => { let s = 0, k = 0; return eachNum(a, X, (n) => { s += n; k++; }) || (k ? s / k : E.DIV0); }, GAP);
+def("MIN", "value1, [value2, …]", "The smallest number.", (a, X) => { let m = null; return eachNum(a, X, (n) => { if (m === null || n < m) m = n; }) || m || 0; }, GAP);
+def("MAX", "value1, [value2, …]", "The largest number.", (a, X) => { let m = null; return eachNum(a, X, (n) => { if (m === null || n > m) m = n; }) || m || 0; }, GAP);
 // Of a whole column the empty cells below the last row of its tab aren't counted, whatever other tabs the formula reads.
 const ownPart = (a, X) => (isRef(a) ? X.own(a) : a);
 // How many values hold: in references and arrays by is, the others by own.
@@ -41,11 +43,11 @@ function tally(args, X, is, own = is) {
   }
   return k;
 }
-def("COUNT", "value1, [value2, …]", "How many numbers there are.", (a, X) => tally(a, X, (v) => typeof v === "number", (v) => v != null && !isErr(toNum(v))));
-def("COUNTA", "value1, [value2, …]", "How many values are not empty.", (a, X) => tally(a, X, (v) => v != null));
+def("COUNT", "value1, [value2, …]", "How many numbers there are.", (a, X) => tally(a, X, (v) => typeof v === "number", (v) => v != null && !isErr(toNum(v))), GAP);
+def("COUNTA", "value1, [value2, …]", "How many values are not empty.", (a, X) => tally(a, X, (v) => v != null), GAP);
 def("COUNTBLANK", "range", "How many cells in the range are empty.", (a, X) => (isErr(a[0]) ? a[0] : tally([ownPart(a[0], X)], X, (v) => v == null || v === "")));
 def("PRODUCT", "value1, [value2, …]", "Multiplies the numbers.", (a, X) => { const n = nums(a, X); return isErr(n) ? n : n.length ? n.reduce((s, x) => s * x, 1) : 0; });
-def("MEDIAN", "value1, [value2, …]", "The middle number.", (a, X) => { const n = nums(a, X); if (isErr(n)) return n; if (!n.length) return E.NUM; X.step(n.length * 6); n.sort((x, y) => x - y); const m = n.length >> 1; return n.length % 2 ? n[m] : (n[m - 1] + n[m]) / 2; });
+def("MEDIAN", "value1, [value2, …]", "The middle number.", (a, X) => { const n = nums(a, X); if (isErr(n)) return n; if (!n.length) return E.NUM; X.step(n.length * 6); n.sort((x, y) => x - y); const m = n.length >> 1; return n.length % 2 ? n[m] : (n[m - 1] + n[m]) / 2; }, GAP);
 def("LARGE", "range, k", "The k-th largest number.", spread((i) => i === 1, (a, X) => { const n = nums([a[0]], X); if (isErr(n)) return n; const k = toNum(scalar(a[1], X)); if (isErr(k)) return k; X.step(n.length * 6); n.sort((x, y) => y - x); return k >= 1 && k <= n.length ? n[Math.ceil(k) - 1] : E.NUM; }));
 def("SMALL", "range, k", "The k-th smallest number.", spread((i) => i === 1, (a, X) => { const n = nums([a[0]], X); if (isErr(n)) return n; const k = toNum(scalar(a[1], X)); if (isErr(k)) return k; X.step(n.length * 6); n.sort((x, y) => x - y); return k >= 1 && k <= n.length ? n[Math.ceil(k) - 1] : E.NUM; }));
 def("SUMPRODUCT", "array1, [array2, …]", "Multiplies the arrays item by item and adds the results.", (a, X) => {

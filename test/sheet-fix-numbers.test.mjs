@@ -145,3 +145,21 @@ test("whole columns of two tabs go as far as the longer one, in either order, an
   set("s2", "B12", 5); set("s1", "A12", "x");
   assert.equal(e.value("s1", 0, 3), 38);
 });
+
+table("an argument left empty between commas is a 0", [[-5, null], [3, "=VLOOKUP(3,A2:C2,3,FALSE)"]], [
+  ["=MAX(A1,)", 0],
+  ["=MAX(A2,)", 3],
+  ["=MIN(A2,)", 0],
+  ["=AVERAGE(10,20,30,)", 15],
+  ["=AVERAGE(1,,3)", 4 / 3],
+  ["=MEDIAN(1,,9)", 1],
+  ["=COUNT(1,,3)", 3],
+  ["=COUNTA(1,,3)", 3],
+  ["=SUM(1,,3)", 4],
+  // an empty cell is none
+  ["=AVERAGE(10,B1)", 10],
+  ["=MAX(A1,B1)", -5],
+  ["=MAX(A1,B1:B1)", -5],
+  ["=COUNT(1,B1,3)", 2],
+  ["=AVERAGE(10,VLOOKUP(3,A2:C2,3,FALSE))", 10],
+]);

@@ -331,7 +331,7 @@ export function textOf(v, X) { const s = toStr(scalar(v, X), X?.locale); return 
 export const F = {};
 // args: the signature shown while typing, optional ones in brackets: "value, [places]"; "…" when more may follow.
 // desc: one short line. fn(args, X): see the top. opts.lazy: fn gets the arguments unread ({node, get()}), for functions
-// that read only some of them or make names (IF, LET, LAMBDA).
+// that read only some of them or make names (IF, LET, LAMBDA). opts.gap: what an argument left empty between commas is (else null).
 export const def = (name, args, desc, fn, opts = null) => { F[name] = { args, desc, fn, ...(opts || {}) }; };
 
 // How many arguments a function takes, from its signature: "value, [places]" -> [1, 2].

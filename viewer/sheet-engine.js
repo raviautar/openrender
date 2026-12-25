@@ -631,7 +631,7 @@ export function createEngine(model, opts = {}) {
       case "bin": return binary(n.op, ev(n.a, rec, scope), ev(n.b, rec, scope));
       case "fn": {
         const own = held(scope, n.name.toLowerCase()), f = own ? null : FUNCS[n.name];
-        const get = (a) => (a.t === "blank" ? null : ev(a, rec, scope));
+        const get = (a) => (a.t === "blank" ? f?.gap ?? null : ev(a, rec, scope));
         if (!f) { const g = own ? own.value : names.get(n.name.toLowerCase()); return !g ? E.NAME : call(own ? g : g.ast ? ev(g.ast, rec) : E.NAME, n.args.map(get)); }
         const [min, max] = argRange(f);
         if (!f.loose && (n.args.length < min || n.args.length > max)) return E.VALUE;
