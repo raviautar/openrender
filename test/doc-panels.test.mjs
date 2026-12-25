@@ -29,3 +29,20 @@ test("Version history opened from the keyboard puts the focus in the panel, not 
   assert.ok($(".doc-panel.history").contains(document.activeElement), `focus on: ${focused()}`);
   assert.equal(focused(), "History");
 });
+
+test("an export from Share says what came down once it is there, as the one from the ··· menu does", async () => {
+  const page = await openPage({ md: { t1: "# Lentil soup\n\nFor six.\n" } }), was = globalThis.fetch, urls = [];
+  const create = URL.createObjectURL, revoke = URL.revokeObjectURL;
+  URL.createObjectURL = () => "blob:x"; URL.revokeObjectURL = () => {};
+  globalThis.fetch = async (url, o) => {
+    if (!/\/export\?/.test(String(url))) return was(url, o);
+    urls.push(String(url));
+    return { ok: true, status: 200, blob: async () => ({}), json: async () => ({}), headers: { get: (h) => (h === "content-disposition" ? "attachment; filename*=UTF-8''Lentil%20soup.md" : "") } };
+  };
+  try {
+    page.exportItems({ export: true }).find((x) => x.label === "Markdown").onSelect();
+    for (let i = 0; i < 200 && !/Exported/.test($(".toasts").textContent); i++) await tick(10);
+    assert.match($(".toasts").textContent, /Exported Lentil soup\.md/);
+    assert.match(urls[0], /format=md&tab=t1/);
+  } finally { globalThis.fetch = was; URL.createObjectURL = create; URL.revokeObjectURL = revoke; }
+});

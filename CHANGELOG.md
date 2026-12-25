@@ -4,6 +4,8 @@
 
 ### In every render
 
+- An export of a doc from Share, and a dashboard as HTML, say what came down once it is there, as every other export does.
+- Searching for a month or a day that only stands in the words of a render (April in a list of costs) no longer says it was made, changed or opened then.
 - On a phone the buttons of a comment (Resolve, ··· and Close) are as big as a thumb. They stood 26 pixels apart.
 - On a phone, ··· opens at the first press while the keyboard is up; the first press only closed the keyboard.
 - What an agent makes shows its title and a line on what it will show from the first second, dashboards, design systems and web pages too, in place of "No data yet" or an empty page.
@@ -47,6 +49,7 @@
 
 ### The hosted site
 
+- The Trash on a phone shows the day each render is gone for good (it was cut off) and the box to pick it with.
 - Share starts with Export, its choices open, since a link opens a render only for you; the link is below it.
 - A new sheet takes the name of the file you bring into it, and a new deck its first heading, as on your computer.
 - An empty Your renders lets you choose a file. It only said to drop one, which a phone can't.
@@ -163,6 +166,7 @@
 
 ### Dashboards
 
+- The numbers over a chart's columns have their cents, as the table under it: 5.60 beside 6.15, not 5.6.
 - A dashboard made of a list with one month of dates goes over to months by itself once the list has two: a column for each month, the last one with the day it runs to, and the best month in the first sentence. It went on with a point for every day. For dashboards made from now on.
 - Spending kept as amounts below zero: the first sentence of a dashboard made from a sheet names the lowest ("The lowest is Rent, with -900"), where it named the smallest amount as the highest. The number under a column below zero no longer lies on the month's name.
 - A dashboard your agent makes is shorter and says each figure once: the sentence, the charts with the amounts on their bars, a table only of what you look up or act on, and at the end what is to be settled. It wears the business's own colours, on the page too, and is there to open before the sums are done.

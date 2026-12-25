@@ -462,3 +462,11 @@ test("a last row whose one number happens to add up is a row where it has fewer 
   const top = await turned("Course|Amount|Places / Course A|400|10 / Course B|150|12 / Course C|130|8 / Course D|120|9");
   assert.match([top.lede, ...top.tiles].join(" | "), /\b400\b/);
 });
+
+test("the numbers over a price's columns have their cents, as its table: 5.60 beside 6.15; whole amounts and one decimal stay short", async () => {
+  const over = async (data, f) => (await turned(data, { f })).all('[data-draw^="chart"] svg text[text-anchor="middle"]').map((e) => e.textContent.trim()).filter((t) => /^\d+(\.\d+)?$/.test(t));
+  const sown = (prices) => "Sown|Plant|Cost / " + ["2026-04-12|Beans", "2026-03-20|Peas", "2026-04-02|Carrots", "2026-04-20|Beetroot", "2026-05-01|Lettuce", "2026-03-05|Tomato", "2026-05-10|Basil"].map((r, i) => `${r}|${prices[i]}`).join(" / ");
+  assert.deepEqual(await over(sown([2.4, 2.1, 1.8, 1.95, 1.2, 3.5, 2.75]), { "C2:C8": "0.00" }), ["5.60", "6.15", "3.95"]);
+  assert.deepEqual(await over(sown([2, 2, 1, 1, 1, 3, 2]), { "C2:C8": "0.00" }), ["5", "4", "3"]);
+  assert.deepEqual(await over(sown([2.4, 2.1, 1.8, 1.9, 1.2, 3.5, 2.7]), { "C2:C8": "0.0" }), ["5.6", "6.1", "3.9"]);
+});

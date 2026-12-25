@@ -23,8 +23,7 @@ import { initDocAt } from "./doc-at.js";
 import { askText } from "./doc-ask.js";
 import { wordsPicked } from "./said.js";
 import { K } from "./keys.js";
-import { FILES } from "./file-parts.js";
-import { fetchExport, picturesFor, tabTexts } from "./doc-send.js";
+import { picturesFor, tabTexts } from "./doc-send.js";
 import { pinchPage, noPageZoom } from "./pinch.js";
 import { saveName, withName, renamed } from "./names.js";
 
@@ -1370,30 +1369,14 @@ export async function startDoc(A, ctx) {
       return out;
     },
     exportItems: (info) => [
-      { label: "Word (.docx)", icon: "download", onSelect: () => downloadFrom("docx") },
-      { label: info.export ? "PDF" : "PDF needs Chrome or Chromium where OpenRender runs", icon: "download", disabled: !info.export, onSelect: () => downloadFrom("pdf") },
-      { label: "Markdown", icon: "download", onSelect: () => downloadFrom("md") },
-      { label: "HTML", icon: "download", onSelect: () => downloadFrom("html") },
-      { label: "Plain text", icon: "download", onSelect: () => downloadFrom("txt") },
+      { label: "Word (.docx)", icon: "download", onSelect: () => side.download("docx") },
+      { label: info.export ? "PDF" : "PDF needs Chrome or Chromium where OpenRender runs", icon: "download", disabled: !info.export, onSelect: () => side.download("pdf") },
+      { label: "Markdown", icon: "download", onSelect: () => side.download("md") },
+      { label: "HTML", icon: "download", onSelect: () => side.download("html") },
+      { label: "Plain text", icon: "download", onSelect: () => side.download("txt") },
     ],
     moreMenu: (anchor, H) => moreMenu(anchor, H),
   };
-
-  async function downloadFrom(f) {
-    await flush();
-    const busy = toast("Exporting…", { ms: 60000 });
-    try {
-      const [res, { tellLeft }] = await Promise.all([fetchExport(base, f, D.tab, { paper: side.paperOf?.() }), whenUsed(FILES())]);
-      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || res.statusText);
-      const m = /filename\*=UTF-8''([^;]+)/i.exec(res.headers.get("content-disposition") || "");
-      const url = URL.createObjectURL(await res.blob());
-      const a = document.createElement("a");
-      a.href = url; a.download = m ? decodeURIComponent(m[1]) : `document.${f}`; document.body.append(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 4000);
-      busy.remove();
-      tellLeft(res, "What isn't in the file", "Everything else is in the file. These parts are missing or different:");
-    } catch (e) { busy.remove(); toast(`Couldn't export it: ${e.message}`, { error: true }); }
-  }
 
   // The title menu, as on Claude: when, Version history, Export, Edit and View, Pin, Rename, Duplicate, Refresh,
   // Details (with our Copy link and Open chat), Delete.
