@@ -63,11 +63,11 @@ export function createNotes(X) {
 
   // ---------- the card
 
-  function show(r, c) {
+  function show(r, c, { focus = false } = {}) {
     const cell = X.cell(r, c), l = link(r, c), ro = G.readOnly;
     const b = (a, label, ic) => `<button type="button" class="icon-btn" data-a="${a}" aria-label="${label}" data-tip="${label}">${icon(ic, 14)}</button>`;
     const w = wrong(r, c) ? whyError(G.engine, G.model, G.sid, r, c, { words: (f, at) => X.said?.formula(f, at, {}) }) : null;
-    const el = open(r, c, `${w ? whyHtml(w, ro) : ""}${l ? `<div class="sx-lk">${icon(l.href.startsWith("#") ? "link" : "globe", 14)}<a class="to" href="${esc(l.href)}" title="${esc(l.href)}">${esc(said(l.href))}</a>${b("copy", "Copy link", "copy")}${ro || !l.own ? "" : b("link", "Edit link", "edit") + b("unlink", "Remove link", "x")}</div>` : ""}
+    const el = open(r, c, `${w ? whyHtml(w, ro, cell?.f) : ""}${l ? `<div class="sx-lk">${icon(l.href.startsWith("#") ? "link" : "globe", 14)}<a class="to" href="${esc(l.href)}" title="${esc(l.href)}">${esc(said(l.href))}</a>${b("copy", "Copy link", "copy")}${ro || !l.own ? "" : b("link", "Edit link", "edit") + b("unlink", "Remove link", "x")}</div>` : ""}
       ${cell?.note ? `<div class="sx-nt"><div class="tx">${esc(cell.note)}</div>${ro ? "" : `<div class="do">${b("note", "Edit note", "edit")}${b("unnote", "Delete note", "trash")}</div>`}</div>` : ""}`, w ? "What's wrong" : cell?.note ? "Note" : "Link");
     el.addEventListener("click", (e) => {
       if (e.target.closest("a.to")) { e.preventDefault(); follow(l.href); return; }
@@ -78,18 +78,20 @@ export function createNotes(X) {
       else if (a === "goto") { close(); X.goTo(e.target.closest("[data-to]").dataset.to); }
       else if (a === "ask") { close(); X.ctx.chat()?.open(`In the sheet “${X.sheetName()}”, ${one} shows ${w.code}${w.here ? "" : `, from ${placeOf(w.at)}`}: ${w.say} Please fix it. `); }
       else if (a === "fix") { const b = e.target.closest("[data-a]"); mend(w, w.fixes[Number(b.dataset.i)], b.dataset.all === "1"); }
+      else if (a === "edit") { close(); X.startEdit(); }
       else if (a === "unlink") { close(); X.apply([{ op: "cells.format", range: one, link: null }]); X.focus(); }
       else if (a === "unnote") { close(); X.apply([{ op: "cells.format", range: one, note: null }]); X.focus(); }
     });
+    if (focus) el.querySelector(".fx button, .more button")?.focus();
   }
-  // ---------- an error: what is wrong, and the fix
+  // ---------- an error: what is wrong, and the fix (the button beside a picked cell opens it: viewer/sheet-fix.js)
 
   const placeOf = (p) => (p.sid === G.sid ? "" : `${sheetRef(X.sheetName(p.sid))}!`) + addr(p.r, p.c);
-  function whyHtml(w, ro) {
+  function whyHtml(w, ro, f) {
     const from = w.here ? "" : `<button type="button" class="at" data-a="goto" data-to="${esc(placeOf(w.at))}">${esc(placeOf(w.at))}</button>`;
     const fix = ro ? "" : w.fixes.map((x, i) => `<button type="button" class="btn${i ? "" : " primary"}" data-a="fix" data-i="${i}">${esc(x.label)}</button>${x.more && !i ? `<button type="button" class="btn" data-a="fix" data-i="${i}" data-all="1">In all of ${esc(x.more.range)}</button>` : ""}`).join("");
     const go = w.go && !(w.go.sid === G.sid && placeOf(w.go) === placeOf(w.at)) ? `<button type="button" class="text-btn" data-a="goto" data-to="${esc(placeOf(w.go))}">Go to ${esc(placeOf(w.go))}</button>` : "";
-    return `<div class="sx-why"><div class="tx"><b>${esc(w.code)}</b> ${from ? `From ${from}: ` : ""}${esc(w.say)}</div>${fix ? `<div class="fx">${fix}</div>` : ""}<div class="more">${go}${X.ctx?.chat?.() && !ro ? `<button type="button" class="text-btn" data-a="ask">Ask agent</button>` : ""}</div></div>`;
+    return `<div class="sx-why"><div class="tx"><b>${esc(w.code)}</b> ${from ? `From ${from}: ` : ""}${esc(w.say)}</div>${fix ? `<div class="fx">${fix}</div>` : ""}<div class="more">${go}${X.ctx?.chat?.() && !ro ? `<button type="button" class="text-btn" data-a="ask">Ask agent</button>` : ""}${f && !ro ? `<button type="button" class="text-btn" data-a="edit">Edit the formula</button>` : ""}</div></div>`;
   }
   function mend(w, x, all) {
     const on = at;
@@ -169,7 +171,7 @@ export function createNotes(X) {
     items(r, c) {
       const cell = X.cell(r, c), l = link(r, c), ro = G.readOnly;
       return [
-        ...(wrong(r, c) ? [{ label: "What's wrong here", icon: "help", onSelect: () => { show(r, c); card?.querySelector(".fx button, .more button")?.focus(); } }] : []),
+        ...(wrong(r, c) ? [{ label: "What's wrong here", icon: "help", onSelect: () => show(r, c, { focus: true }) }] : []),
         { label: cell?.note ? "Edit note" : "Note", icon: "page", hint: "⇧F2", disabled: ro, onSelect: () => editNote(r, c) },
         ...(l ? [{ label: "Open link", icon: "link", hint: K("⌥↩"), onSelect: () => follow(l.href) }] : []),
         ...(l && !l.own && cell?.f ? [] : [{ label: l?.own ? "Edit link" : "Link", icon: "link", hint: K("⌘K"), disabled: ro, onSelect: () => editLink(r, c) }]),

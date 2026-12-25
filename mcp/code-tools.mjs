@@ -9,6 +9,7 @@
 import { KINDS, KIND_ORDER, MAX_TEXT, kindOf, guessKind } from "../viewer/code-kinds.js";
 import { languageOf } from "../viewer/code-langs.js";
 import { say } from "./say.mjs";
+import { selectedNow } from "./selected.mjs";
 
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
@@ -157,6 +158,7 @@ export function makeCodeTools({ when = (t) => t, client, artifactLink, agent, To
       const ran = !c.run ? null : c.run.errors?.length
         ? `${c.run.ok ? "It ran, with something blocked" : "It ran with errors"} ${onPage(c.run)} (${when(c.run.at)}):\n${c.run.errors.map((e) => `  ${quoted(e)}`).join("\n")}`
         : `It ran without errors ${onPage(c.run)}${seen(c.run)} (${when(c.run.at)}).`;
+      const { selected: picked } = version || a.readOnly ? {} : await selectedNow(client, aid);
       const head = [
         `${KINDS[c.kind].one} “${a.title}” (${aid}) · ${artifactLink(aid)}`,
         `kind: ${c.kind} · language: ${c.language} · ${one(linesIn(c.text), "line")}`,
@@ -164,6 +166,7 @@ export function makeCodeTools({ when = (t) => t, client, artifactLink, agent, To
           : `hash: ${c.hash} (send it as base when you write)`,
         version ? null : c.version ? `version: ${c.version}${by ? `, last written by ${by}` : ""}` : "version: none yet",
         a.readOnly ? "It is read-only: duplicate_artifact makes a copy you can edit." : null,
+        picked ? `Selected: ${picked}` : null,
         c.untouched && c.text ? "It still holds the text a new one starts with: nobody has written in it." : null,
         c.external?.length ? `Loads from the web, so it needs a connection: ${JSON.stringify(c.external)}` : null,
         c.refused?.length ? `Asks for scripts or styles from hosts that are blocked: ${JSON.stringify(c.refused)}` : null,

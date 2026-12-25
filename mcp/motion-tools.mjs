@@ -11,6 +11,7 @@ import { layoutOf, placed, spanOf, timeOf, windows, piecesOf, shownText } from "
 import { codeFault } from "../viewer/motion-stage.js";
 import { say } from "./say.mjs";
 import { MEANT } from "./seen.mjs";
+import { selectedNow } from "./selected.mjs";
 
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
@@ -157,6 +158,8 @@ export function makeMotionTools({ client, artifactLink, agent, ToolError, seen }
       const m = r.motion, L = layoutOf(m);
       if (!version) seen.note(aid, MOTION_FILE, r.hash);
       const head = [version ? `version ${r.version}: an earlier one, to read. To change the animation, read it without version.` : `base: ${r.hash}`];
+      const { selected: picked } = version || a.readOnly ? {} : await selectedNow(client, aid);
+      if (picked) head.push(`Selected: ${picked}`);
       const broken = r.broken ? `project/motion.json isn't valid JSON (${r.broken}), so this is what could be read. list_versions and restore_version bring an earlier one back.` : null;
       if (whole || scenes?.length) {
         const part = whole ? m : (scenes || []).map((name) => {

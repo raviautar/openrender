@@ -114,7 +114,7 @@ const OFF = ["fill", "color", "width", "from", "to"];
 export const TOOLS = [
   {
     name: "list_artifacts",
-    description: "The artifacts, last changed first: id, type, title, folder, link.",
+    description: "The artifacts, last changed first, with links.",
     inputSchema: obj({
       type: { type: "string" },
       folder: str("Id or name."),
@@ -135,7 +135,7 @@ export const TOOLS = [
   },
   {
     name: "get_artifact",
-    description: "An artifact's type, title, times, files and sizes, and how many parts it has.",
+    description: "An artifact's type, title, times, files, sizes and how many parts it has.",
     inputSchema: obj({ id }, ["id"]),
   },
   {
@@ -155,7 +155,7 @@ export const TOOLS = [
   },
   {
     name: "open_url",
-    description: "The link to an artifact or a part of it.",
+    description: "The link to an artifact or part of it.",
     inputSchema: obj({
       id, page: { type: "string" }, board: { type: "string" }, slide: { type: "string" }, tab: { type: "string" }, item: { type: "string" },
       play: { type: "boolean", description: "A board as a prototype." },
@@ -530,7 +530,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       if (limit > 0 && list.length > limit) list = [...list].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0, limit);
       if (!list.length) return all ? `None of the ${all} artifacts here are that.` : "No artifacts yet: create_artifact makes one.";
       return pretty(list.map((a) => ({
-        id: a.id, type: a.type, title: a.title, updatedAt: when(a.updatedAt), pinned: a.pinned,
+        id: a.id, type: a.type, title: a.title, ...(a.icon ? { icon: a.icon } : {}), updatedAt: when(a.updatedAt), pinned: a.pinned,
         ...(a.type === "code" ? { kind: a.kind, language: a.language } : {}),
         ...(a.session ? { madeIn: a.session } : {}), ...(a.folder ? { folder: a.folder } : {}), ...(a.archivedAt ? { archived: true } : {}),
         ...(a.readOnly ? { readOnly: true } : {}), url: artifactLink(a.id),

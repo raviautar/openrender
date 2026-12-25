@@ -29,6 +29,7 @@ import { createNotes } from "./sheet-notes.js";
 import { createSaid } from "./sheet-saidbox.js";
 import { createPivotPanel } from "./sheet-pivot-panel.js";
 import { createWhose } from "./sheet-whose.js";
+import { createFix, plainWords } from "./sheet-fix.js";
 import { createMine } from "./sheet-mine.js";
 import { createGroups } from "./sheet-groups.js";
 import { createSources } from "./sheet-source.js";
@@ -192,6 +193,7 @@ export async function startSheet(A, ctx) {
   // What this person sees of the tables for themselves (sheet-mine.js): read back before anything is drawn.
   const mine = X.mine = createMine(X, { button: foot.querySelector(".sx-views"), redraw: ({ sort }) => { seeRows({ sort }); grid.layout(); updateBars(); } });
   X.whose = createWhose(X);
+  X.fix = createFix(X);
   mine.load(h0.get("view"));
   seeRows({ sort: true });
   grid.layout();
@@ -1228,21 +1230,27 @@ export async function startSheet(A, ctx) {
     const before = word ? text.slice(0, pos - word[0].length) : "";
     const fnPos = word && /[=(,;{+\-*/^&<>:\s]$/.test(before);
     let html = "";
-    // words after the =: "total of cost where status is paid", as the formula it is
-    const said = pos === text.length ? X.said.formula(text) : null;
+    // words after the =: "total of cost where status is paid", as the formula it is; else, and beside it, the agent writes it
+    const said = pos === text.length ? X.said.formula(text) : null, inWords = ctx.chat?.() && plainWords(text, knownName);
     if (said) {
-      suggestIndex = 0;
-      html = `<button type="button" class="key" data-said="${esc(said.f)}"><span class="label two"><span><b>${esc(said.say)}</b></span><span class="desc">${esc(said.f)}</span></span></button>`;
+      suggestIndex = Math.min(suggestIndex, inWords ? 1 : 0);
+      html = `<button type="button" class="${suggestIndex ? "" : "key"}" data-said="${esc(said.f)}"><span class="label two"><span><b>${esc(said.say)}</b></span><span class="desc">${esc(said.f)}</span></span></button>`;
       sugg.classList.add("list");
     } else if (fnPos && word[0].length >= 1) {
       const w = word[0].toUpperCase();
       const list = FUNC_NAMES.filter((n) => n.startsWith(w)).slice(0, 8);
       if (list.length && !(list.length === 1 && list[0] === w && text[pos] === "(")) {
-        suggestIndex = Math.min(suggestIndex, list.length - 1);
+        suggestIndex = Math.min(suggestIndex, list.length - (inWords ? 0 : 1));
         sugg.dataset.word = word[0];
-        html = list.map((n, i) => `<button type="button" class="${i === suggestIndex ? "key" : ""}" data-fn="${n}"><span class="label two"><span><b>${n}</b>(${esc(FUNCS[n].args)})</span><span class="desc">${esc(FUNCS[n].desc)}</span></span></button>`).join("");
+        html = list.map((n, i) => `<button type="button" class="${i + (inWords ? 1 : 0) === suggestIndex ? "key" : ""}" data-fn="${n}"><span class="label two"><span><b>${n}</b>(${esc(FUNCS[n].args)})</span><span class="desc">${esc(FUNCS[n].desc)}</span></span></button>`).join("");
         sugg.classList.add("list");
       }
+    }
+    // Plain words are no formula: the agent writes it, first in the list, so Return hands them over (under a formula read from them).
+    if (inWords) {
+      if (!html) { suggestIndex = 0; sugg.classList.add("list"); }
+      const ask = `<button type="button" class="${suggestIndex === (said ? 1 : 0) ? "key" : ""}" data-ask><span class="ask-ic">${icon("sparkle", 14)}</span><span class="label two"><span><b>Ask agent</b> for “${esc(inWords)}”</span><span class="desc">It writes the formula into ${addr(E.r, E.c)}. Nothing is sent before you send it.</span></span></button>`;
+      html = said ? html + ask : ask + html;
     }
     if (!html) {
       sugg.classList.remove("list");
@@ -1263,8 +1271,15 @@ export async function startSheet(A, ctx) {
     const h = sugg.offsetHeight, room = shownBottom() - 8;
     sugg.style.top = (r.bottom + 4 + h > room && r.top - 4 - h > 8 ? r.top - 4 - h : r.bottom + 4) + "px";
   }
-  sugg.addEventListener("mousedown", (e) => { e.preventDefault(); const b = e.target.closest("[data-fn], [data-said]"); if (b) pickSugg(b); });
-  function pickSugg(b) { if (b.dataset.said) pickSaid(b.dataset.said); else pickFn(b.dataset.fn); }
+  sugg.addEventListener("mousedown", (e) => { e.preventDefault(); const b = e.target.closest("[data-fn], [data-said], [data-ask]"); if (b) pickSugg(b); });
+  function pickSugg(b) {
+    if (b.dataset.said) { pickSaid(b.dataset.said); return; }
+    if (b.dataset.fn) { pickFn(b.dataset.fn); return; }
+    const E = G.editing, words = plainWords(edText.value, knownName);
+    suggestIndex = 0;
+    cancelEdit();
+    if (E && words) X.fix.wanted(words, E.r, E.c);
+  }
   // the formula in the place of the words, to look at: Enter once more puts it in the cell
   function pickSaid(f) {
     const el = G.editing?.from === "bar" ? inputEl : edText;
@@ -1272,6 +1287,7 @@ export async function startSheet(A, ctx) {
     el.setSelectionRange(f.length, f.length);
     onEditInput(el);
   }
+  const knownName = (n) => Object.keys(G.model.book.names).some((x) => x.toLowerCase() === n.toLowerCase()) || Object.values(G.model.sheets).some((S) => (S.tables || []).some((t) => t.name?.toLowerCase() === n.toLowerCase()));
   function pickFn(name) {
     const el = G.editing?.from === "bar" ? inputEl : edText;
     const pos = el.selectionStart, w = sugg.dataset.word || "";
@@ -1289,7 +1305,7 @@ export async function startSheet(A, ctx) {
     e.stopPropagation();
     // Keys of a word being composed (Japanese, Chinese, Korean) are the keyboard's: its Enter ends the word, not the cell.
     if (e.isComposing || e.keyCode === 229) return;
-    const list = !sugg.hidden && sugg.classList.contains("list") ? [...sugg.querySelectorAll("[data-fn], [data-said]")] : null;
+    const list = !sugg.hidden && sugg.classList.contains("list") ? [...sugg.querySelectorAll("[data-fn], [data-said], [data-ask]")] : null;
     if (list && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); suggestIndex = (suggestIndex + (e.key === "ArrowDown" ? 1 : list.length - 1)) % list.length; suggest(); return; }
     if (list && (e.key === "Tab" || e.key === "Enter")) { e.preventDefault(); pickSugg(list[suggestIndex] || list[0]); return; }
     // Escape leaves the cell as it was, suggestions open or not (as in Excel and Google Sheets).
@@ -2448,7 +2464,7 @@ export async function startSheet(A, ctx) {
   };
   G.filteredTables = () => (G.sheet().tables || []).filter((t) => { const x = mine.seen(t); return x.query || Object.keys(x.filters || {}).length; }).map((t) => parseRange(t.range)).filter(Boolean);
   const drawn = [];
-  G.afterDraw = () => { if (G.editing) placeEditor(); side.place(); menus.place(); groups.place(); for (const fn of drawn) fn(); };
+  G.afterDraw = () => { if (G.editing) placeEditor(); side.place(); X.fix.place(); menus.place(); groups.place(); for (const fn of drawn) fn(); };
   G.onScroll = () => { closeMenu(); errTip(null); };
 
   // ---------- versions: an older one shown read-only
