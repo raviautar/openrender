@@ -249,7 +249,7 @@ test("a sheet: no sheet, table, chart or function is called constructor unless t
 test("a sheet: a named range called constructor works, and its undo and redo", async () => {
   const id = await make("sheet"), ops = (...list) => api("POST", `artifacts/${id}/sheet/ops`, { ops: list });
   const value = async () => ok(await api("GET", `artifacts/${id}/sheet/values?range=B1`)).rows[0][0];
-  refused(await ops({ op: "name.set", name: "__proto__", ref: "A1" }), /a name starts with/);
+  refused(await ops({ op: "name.set", name: "__proto__", ref: "A1" }), /can't be a name/);
   for (const w of WORDS) {
     ok(await ops({ op: "cells.set", at: "A1", values: [[7, `=${w}+1`]] }, { op: "name.set", name: w, ref: "A1" }), w);
     assert.equal(await value(), "8");

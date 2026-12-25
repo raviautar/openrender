@@ -1,0 +1,39 @@
+// Files sent with a file pass (upload-pass.mjs) that were never brought in, and the empty marks of passes used: swept for
+// everybody, past their time, a few people's folders at a time, whenever anyone asks for a pass or an instance starts,
+// never while somebody waits for it. There is no schedule to do it on; with the service key, through Storage's REST.
+//
+//   openSweep({url, key, bucket, fetch?, every?, batch?}) -> {run(now?) -> Promise<{folders, removed}>, soon()}
+import { uploadUntil, UPLOAD_KEEP_MS } from "./upload-pass.mjs";
+
+export function openSweep({ url, key, bucket = "render-assets", fetch: get = globalThis.fetch, every = 5 * 60000, batch = 20 } = {}) {
+  let at = 0, last = 0, running = null;
+  const h = { apikey: key, authorization: `Bearer ${key}`, "content-type": "application/json" };
+  const list = async (prefix, limit, offset = 0) => {
+    const r = await get(`${url}/storage/v1/object/list/${bucket}`, { method: "POST", headers: h, body: JSON.stringify({ prefix, limit, offset, sortBy: { column: "name", order: "asc" } }), signal: AbortSignal.timeout(5000) });
+    if (!r.ok) throw new Error(`list ${r.status}`);
+    return r.json();
+  };
+  async function run(now = Date.now()) {
+    if (!url || !key) return { folders: 0, removed: 0 };
+    // a few people's folders (those without an id are folders), from where the last sweep stopped
+    let folders = (await list("", batch, at)).filter((f) => !f.id && /^[0-9a-f-]{8,64}$/i.test(f.name));
+    at = folders.length < batch ? 0 : at + batch;
+    let removed = 0;
+    for (const f of folders) {
+      const dir = `${f.name}/.incoming`, old = (await list(dir, 1000).catch(() => [])).filter((x) => x.id && uploadUntil(x.name) + UPLOAD_KEEP_MS < now).map((x) => `${dir}/${x.name}`);
+      if (!old.length) continue;
+      const r = await get(`${url}/storage/v1/object/${bucket}`, { method: "DELETE", headers: h, body: JSON.stringify({ prefixes: old }), signal: AbortSignal.timeout(5000) });
+      if (r.ok) removed += old.length;
+    }
+    return { folders: folders.length, removed };
+  }
+  return {
+    run,
+    // at most once in `every` an instance, in the background; what fails waits for the next time
+    soon() {
+      if (running || Date.now() - last < every) return;
+      last = Date.now();
+      running = run().catch((e) => console.error("renders: sweeping sent files", e.message)).finally(() => { running = null; });
+    },
+  };
+}

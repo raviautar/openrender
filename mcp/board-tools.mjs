@@ -161,7 +161,8 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
   }
   const clock = (ms) => `${Math.floor(Math.ceil(ms / 1000) / 60)}:${String(Math.ceil(ms / 1000) % 60).padStart(2, "0")}`;
   const timerSaid = (t) => ({ state: t.running ? "running" : t.remaining <= 0 ? "time is up" : t.remaining === t.duration ? "not started" : "paused", left: clock(t.remaining), of: clock(t.duration) });
-  const send = (aid, ops) => client.call("POST", `/api/artifacts/${enc(aid)}/board/ops`, { ops, client: "mcp", as: "agent", name: agent() || "Agent" });
+  // (all or none: a refusal that names an op says that nothing was changed)
+  const send = (aid, ops) => client.call("POST", `/api/artifacts/${enc(aid)}/board/ops`, { ops, client: "mcp", as: "agent", name: agent() || "Agent" }).catch((e) => { if (/^op \d+ \(/.test(e.message)) e.message = `Nothing was changed. ${e.message}`; throw e; });
   // Changes to many items, while a person moves some of them: the ones they changed since the agent looked are left as
   // they left them, and the rest is written (all or nothing, a sort was refused again and again). -> {results, left}
   // together: lists of ids that go all or none (a section that moves and what it takes along): one left out leaves the
@@ -227,7 +228,7 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
       }
       const f = k === "type" && kind !== "shape" ? "kind" : fieldOf(kind, k);
       if (f === "kind") { if (v !== kind) throw new ToolError(`${where}: it is a ${kind}, and type says ${JSON.stringify(v)}; ${src.id ? "kind turns a sticky, shape or text into another" : "give kind alone"}`); continue; }
-      if (!f || ["author", "parent"].includes(k)) throw new ToolError(`${where}: ${k === "parent" ? "use section" : noField(kind, k)}`);
+      if (!f || ["author", "parent"].includes(k)) throw new ToolError(`${where}: ${k === "parent" ? "parent isn't a field here: section (an id or a ref) puts it in one" : k === "set" ? `the fields go beside id, not in set: {"id": ${JSON.stringify(src.id)}, "text": "…"}` : noField(kind, k)}`);
       it[f] = f === "rows" && Array.isArray(v) ? v.map((r) => (Array.isArray(r) ? r.map((c) => (c == null ? "" : String(c))) : r)) : v;
     }
     checkSticker(kind, it, where);
@@ -360,15 +361,20 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
     return on[0] ?? d;
   }
 
+  // A section named by its title, or by an id that is something else's: which there are.
+  function notSection(b, given, it) {
+    const all = Object.entries(b.items).filter(([, x]) => x.kind === "section");
+    return `section ${JSON.stringify(given)} is ${it ? `a ${it.kind}, not a section` : "not a section's id"}${all.length ? `; there ${all.length > 1 ? "are" : "is"} ${all.slice(0, 30).map(([k, x]) => `${k} (${x.title || "no title"})`).join(", ")}` : "; there is none yet"}`;
+  }
   // A connector end: an existing id, a ref from this call, {item, side} or {x, y}.
   function endOf(v, refs, b, what) {
-    if (v == null) throw new ToolError(`a connector needs ${what}`);
+    if (v == null) throw new ToolError(`${what} is missing: a connector needs from and to, each an item's id, a ref of this call, {item, side} or {x, y}`);
     const resolve = (key) => {
       if (refs.has(key)) return refs.get(key);
       if (b.items[key]) return key;
-      throw new ToolError(`${what}: no item or ref ${JSON.stringify(key)}`);
+      throw new ToolError(`${what}: no item or ref ${JSON.stringify(key)}; ${refs.size ? `the refs of this call are ${[...refs.keys()].slice(0, 20).join(", ")}` : "this call gives no refs, and a ref holds only in the call that gives it"}. Items there before go by id, as get_whiteboard shows them`);
     };
-    if (typeof v === "string") return { item: resolve(v) };
+    if (typeof v === "string" || typeof v === "number") return { item: resolve(String(v)) };
     if (typeof v === "object" && !Array.isArray(v)) {
       if (v.item != null) {
         if (v.side != null && !SIDES.includes(v.side)) throw new ToolError(`${what}: side is one of ${SIDES.join(", ")}`);
@@ -376,7 +382,7 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
       }
       if (isNum(v.x) && isNum(v.y)) return { x: Math.round(v.x), y: Math.round(v.y) };
     }
-    throw new ToolError(`${what} is an item id, a ref, {item, side} or {x, y}`);
+    throw new ToolError(`${what}: ${JSON.stringify(v)} doesn't say where: give an item's id, a ref, {item, side} or {x, y}`);
   }
 
   const sizeOf = (it) => {
@@ -436,15 +442,15 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
         }
         const where = `item ${i + 1}${src.ref != null ? ` (${src.ref})` : ""}`;
         if (src.page != null && src.page !== pid) throw new ToolError(`${where}: page goes beside items, one page for the whole call`);
-        return { src, id: nid, it: { kind: src.kind, ...fieldsOf(src, src.kind, b, where), page: pid } };
+        return { src, where, id: nid, it: { kind: src.kind, ...fieldsOf(src, src.kind, b, where), page: pid } };
       });
       const byId = new Map(list.map((e) => [e.id, e]));
 
       for (const e of list) {
         const { src, it } = e;
         if (it.kind === "connector") {
-          it.from = endOf(src.from, refs, b, "from");
-          it.to = endOf(src.to, refs, b, "to");
+          it.from = endOf(src.from, refs, b, `${e.where}: from`);
+          it.to = endOf(src.to, refs, b, `${e.where}: to`);
           it.page = pageOfEnds(b, it, pid);
           continue;
         }
@@ -462,11 +468,11 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
           const s = String(src.section);
           const sid = refs.get(s) ?? s;
           const sec = byId.get(sid)?.it ?? b.items[sid];
-          if (!sec || sec.kind !== "section") throw new ToolError(`section ${JSON.stringify(src.section)} is not a section${sec ? `, it is a ${sec.kind}` : ""}`);
+          if (!sec || sec.kind !== "section") throw new ToolError(notSection(b, src.section, sec));
           if (b.items[sid] && pageOfItem(b, b.items[sid]) !== pid) throw new ToolError(`section ${sid} is on page ${pageOfItem(b, b.items[sid])}: give page: ${JSON.stringify(pageOfItem(b, b.items[sid]))}`);
           it.parent = sid;
         }
-        if ((it.x == null) !== (it.y == null)) throw new ToolError(`${it.kind}: give both x and y, or neither`);
+        if ((it.x == null) !== (it.y == null)) throw new ToolError(`${e.where}: give both x and y, or neither`);
         if (["sticky", "shape", "image", "video", "table", "pagecard"].includes(it.kind)) { const s = sizeOf(it); it.w = s.w; it.h = s.h; }
       }
 
@@ -606,7 +612,7 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
       for (const src of items) {
         if (!src || typeof src.id !== "string") throw new ToolError("each item needs its id");
         const it = b.items[src.id];
-        if (!it) throw new ToolError(`no item ${JSON.stringify(src.id)}`);
+        if (!it) throw new ToolError(`no item ${JSON.stringify(src.id)}; get_whiteboard shows the ids, a page at a time`);
         const kind = src.kind ?? it.kind;
         if (kind !== it.kind && !(TURNS.includes(kind) && TURNS.includes(it.kind))) throw new ToolError(`${src.id} is a ${it.kind}; only a ${TURNS.join(", a ")} turn into each other: remove it and add a ${kind}`);
         const set = fieldsOf(src, kind, b, src.id);
@@ -632,7 +638,7 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
       for (const [k, set] of given) {
         if (set.parent == null) continue;
         const sec = b.items[set.parent];
-        if (sec?.kind !== "section") throw new ToolError(`section ${JSON.stringify(set.parent)} is not a section${sec ? `, it is a ${sec.kind}` : ""}`);
+        if (sec?.kind !== "section") throw new ToolError(notSection(b, set.parent, sec));
         if (pageNow(set.parent) !== pageNow(k)) throw new ToolError(`section ${set.parent} is on page ${pageNow(set.parent)} and ${k} on page ${pageNow(k)}: give ${k} page: ${JSON.stringify(pageNow(set.parent))} too`);
       }
       // A section that moves takes what it holds along.
@@ -674,7 +680,7 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
       }
       for (const [sid, ks] of into) for (const at of under(after, sid, ks)) shift(at.id, at.x - after.items[at.id].x, at.y - after.items[at.id].y);
       const locked = spots.find((o) => after.items[o.id].locked);
-      if (locked) throw new ToolError(`${locked.id} is locked; give it locked: false first`);
+      if (locked) throw new ToolError(`${locked.id} is locked. Only when the user asks, unlock it first, in a call of its own: update_items {items: [{"id": "${locked.id}", "locked": false}]}`);
       if (spots.length) { ops.push(...spots); after = apply(b, ops, name); }
       const sized = [...given].filter(([k, s]) => after.items[k].kind === "table" && "h" in s).map(([k]) => k);
       const more = growFor(after, [...new Set([...into.values()].flat().concat(sized))], notes);
@@ -700,7 +706,7 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
     async remove_items({ id: aid, ids }) {
       if (!Array.isArray(ids) || !ids.length) throw new ToolError("ids is a list of item ids");
       const { a, b } = await load(aid);
-      for (const k of ids) if (!b.items[k]) throw new ToolError(`no item ${JSON.stringify(k)}`);
+      for (const k of ids) if (!b.items[k]) throw new ToolError(`no item ${JSON.stringify(k)}; get_whiteboard shows the ids, a page at a time`);
       // Connectors first: one that hangs on another removed item would already be gone after it.
       const gone = new Set();
       const ops = [];
@@ -727,7 +733,7 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
 
     async whiteboard_ops({ id: aid, ops, timer }) {
       if (timer && !ops?.length) return setTimer((await load(aid)).a, timer).then((t) => lines(t));
-      if (!Array.isArray(ops) || !ops.length) throw new ToolError("ops is a list of board ops");
+      if (!Array.isArray(ops) || !ops.length) throw new ToolError('ops is a list with at least one op, e.g. [{"op": "item.update", "id": "…", "set": {"text": "…"}}]');
       if (timer) throw new ToolError("Nothing was done: timer goes in a call of its own, without ops");
       const { a, b } = await load(aid);
       // A table gets columns that suit its words here too.
@@ -767,6 +773,7 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
   // The clock everyone on the board sees. It is no part of the board: no version and no undo, so what it was is said.
   async function setTimer(a, { action, minutes, force }) {
     const path = `/api/artifacts/${enc(a.id)}/timer`, needs = ["add", "set"].includes(action);
+    if (!["start", "pause", "reset", "add", "set"].includes(action)) throw new ToolError("timer needs action: start, pause, reset, add or set");
     if (needs ? !isNum(minutes) : minutes != null && action !== "start") throw new ToolError(needs ? `${action} takes minutes` : `${action} takes no minutes; add, set and start do`);
     const { timer: was } = await client.call("GET", path);
     const { timer } = await client.call("POST", path, { action, ...(minutes != null ? { ms: minutes * 60000 } : {}), ...(force ? { force: true } : {}), as: "agent", name: agent() || "Agent" });

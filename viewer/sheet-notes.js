@@ -26,7 +26,7 @@ export function createNotes(X) {
   function open(r, c, html, name) {
     close();
     card = document.createElement("div");
-    card.className = "sx-card";
+    card.className = "sx-ncard";
     card.setAttribute("role", "dialog");
     card.setAttribute("aria-label", name);
     card.innerHTML = html;
@@ -86,8 +86,8 @@ export function createNotes(X) {
     const save = () => { const t = box.value.trim(); close(); if (t !== was && still()) X.apply([{ op: "cells.format", range: addr(r, c), note: t || null }]); };
     el.querySelector("form").addEventListener("submit", (e) => { e.preventDefault(); save(); X.focus(); });
     el.querySelector("button[type=button]").addEventListener("click", () => { close(); X.focus(); });
-    box.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); save(); X.focus(); } });
-    // a click elsewhere keeps what was written, as in Excel
+    // Escape and a click elsewhere keep what was written, as in Excel; only Cancel drops it
+    box.addEventListener("keydown", (e) => { if (e.isComposing || !(e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey)))) return; e.preventDefault(); e.stopPropagation(); save(); X.focus(); });
     outside(el, save);
   }
   function editLink(r, c) {

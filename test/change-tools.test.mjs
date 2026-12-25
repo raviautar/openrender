@@ -79,7 +79,7 @@ test("an agent undoes its own latest change, not another agent's", async () => {
   const id = await doc();
   name = "Codex";
   try {
-    await assert.rejects(T.call("undo_change", { id }), /Codex has no change here/);
+    await assert.rejects(T.call("undo_change", { id }), /You have no change here to undo\. list_changes/);
     clock += 1000;
     await T.call("edit_doc", { id, edits: [{ find: "Intro.", replace: "Intro by Codex." }] });
     await tool("undo_change", { id });

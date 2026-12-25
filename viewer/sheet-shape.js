@@ -19,6 +19,7 @@ export const CHART_TYPES = ["bar", "line", "stacked", "column", "area", "pie", "
 export const KIND_BASE = { donut: "pie", combo: "bar", waterfall: "bar", histogram: "bar", radar: "line" };
 export const chartSaved = (c) => (KIND_BASE[c?.type] ? { ...c, type: KIND_BASE[c.type], kind: c.type } : c);
 export const CELL_TYPES = ["checkbox", "dropdown", "date", "person"];
+const SAID = { b: "bold", i: "italic", u: "underline", st: "strike", al: "align", va: "valign" };
 const FLAGS = ["b", "i", "u", "st"], TEXTS = ["al", "va", "color", "fill", "wrap", "font", "bt", "bb", "bl", "br"];
 
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
@@ -41,10 +42,10 @@ function fitStyle(s, bad) {
   if (!isObj(s)) return bad('s is an object: {b: true, fill: "#fde68a", ...}');
   const out = {};
   for (const k of FLAGS) if (own(s, k) != null) {
-    if (![true, false, 1, 0].includes(s[k])) bad(`${k} is true or false`);
+    if (![true, false, 1, 0].includes(s[k])) bad(`${SAID[k]} is true or false, not ${JSON.stringify(s[k])}`);
     out[k] = s[k] ? true : undefined;
   }
-  for (const k of TEXTS) if (own(s, k) != null && typeof s[k] !== "string") out[k] = bad(`${k} is text`);
+  for (const k of TEXTS) if (own(s, k) != null && typeof s[k] !== "string") out[k] = bad(`${SAID[k] || k} is ${/^(color|fill)$/.test(k) ? 'a colour like "#fde68a"' : "text"}, not ${JSON.stringify(s[k])}`);
   if (own(s, "size") != null) { const n = numOf(s.size); out.size = n > 0 ? clamp(n, 1, 409) : bad("size is a number"); }
   return withFields(s, out);
 }
