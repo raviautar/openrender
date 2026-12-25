@@ -24,7 +24,7 @@ async function sendOut() {
   ] });
   const body = pptx({ title: "Shed plan", slides: [
     { id: "one", items: [text("A shed for six bikes", 100), text("Paying from month 7", 300)] },
-    { id: "two", items: [text("Three risks", 100), text("A builder is hard to find", 300)] },
+    { id: "two", items: [text("Three risks", 100), text("A builder is hard to find", 300)], notes: "Name the builder we asked." },
     { id: "three", items: [text("The ask", 100), text("€9,000 over 3 years", 300)] },
   ], source: `${a.id} k1` });
   openDeckBack({ store: S.app.store }).sent(a.id, body, "k1");
@@ -149,4 +149,15 @@ test("sent from Your renders (with the page's retry mark) a PowerPoint still com
   const fresh = await post("/api/artifacts/import?file=home.pptx&mid=deck-home-0002&new=1", back, "application/octet-stream");
   assert.notEqual(fresh.j.id, id);
   assert.ok(!fresh.j.back);
+});
+
+// Speaker notes changed in her copy: not brought in, but said with what they say now (25 Dec 2026: lost without a word).
+test("speaker notes changed in her copy are said, with what they say now", async () => {
+  const { id, body } = await sendOut();
+  const back = edited(body, (name, s) => (/notesSlide2\.xml$/.test(name) ? s.replace("Name the builder we asked.", "Name the builder we asked. Say he starts in May.") : s));
+  const r = await post("/api/artifacts/import?file=x.pptx", back, "application/octet-stream");
+  assert.deepEqual([r.j.id, r.j.edits], [id, 0]);
+  assert.ok(r.j.notes.some((n) => n === `Slide 2's speaker notes were changed in the file (now "…Say he starts in May."): notes don't come in by themselves, so put that in by hand if it should be here.`), JSON.stringify(r.j.notes));
+  const same = await post("/api/artifacts/import?file=y.pptx", body, "application/octet-stream");
+  assert.ok(!(same.j.notes || []).some((n) => /speaker notes/.test(n)));
 });
