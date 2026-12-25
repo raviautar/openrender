@@ -96,3 +96,14 @@ test("a toggle or code nobody closed doesn't grow at every save, words after </d
   for (const b of list) b.raw = null;
   assert.equal(serializeDoc(list), "0. zero\n1. one\n");
 });
+
+test("a long paragraph pasted over a long list, or a list joined into one: the other side's change merges in quickly", () => {
+  const W = "Rent for the shop in Leiden goes up this year and the lamps are paid by the owner".split(" "), line = (i, n) => Array.from({ length: n }, (_, k) => W[(i * 7 + k * 5) % W.length]).join(" ");
+  const list = Array.from({ length: 3000 }, (_, i) => `${line(i, 2)} ${i}`), long = Array.from({ length: 1700 }, (_, i) => line(i, 12)).join(" "), D = (l) => parseDoc(`${l.join("\n\n")}\n`);
+  for (const [what, was, now] of [["a paragraph over a list", list, [long]], ["the list joined", list, [list.join(" ")]], ["cut into a list", [list.join(" ")], list]]) {
+    const a = D(was), mine = D([...was, "Mine at the end"]), theirs = D(now), t0 = process.cpuUsage().user, { blocks } = merge3(a, mine, theirs), ms = (process.cpuUsage().user - t0) / 1000;
+    assert.ok(ms < 2500, `${what}: ${Math.round(ms)} ms`);
+    assert.equal(plainOf(blocks.at(-1)), "Mine at the end", what);
+    assert.ok(blocks.map(plainOf).join("\n").includes(now[0]), what);
+  }
+});

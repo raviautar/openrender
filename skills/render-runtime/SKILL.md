@@ -86,7 +86,7 @@ const tools = await window.openrender.mcp.tools("notes");                  // [{
 const r = await window.openrender.mcp.call("notes", "save_note", { text }); // {content, structuredContent, isError}
 ```
 
-Only servers the person listed in `<data folder>/runtime/mcp-servers.json` exist (the usual `{"mcpServers": {"notes": {"command", "args", "env"}}}`). The person allows each server, then each tool, once or always. Don't edit that file or ask for it unless the person wants a tool connected: each server is a program that runs on their computer. Their connectors on claude.ai aren't reachable.
+Only servers the person listed exist. One with an address they add on the render's page (··· > Details > What this render may do > Add a tool server); a program they write in `<data folder>/runtime/mcp-servers.json` (the usual `{"mcpServers": {"notes": {"command", "args", "env"}}}`). The person allows each server, then each tool, once or always. Don't edit that file or ask for it unless the person wants a tool connected: it names programs that run on their computer. Their connectors on claude.ai aren't reachable.
 
 ## When it doesn't work
 
