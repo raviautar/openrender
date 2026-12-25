@@ -26,6 +26,7 @@
 ### Whiteboards
 
 - A picture you add puts the pen away, so dragging it moves it. The pen drew a line across it.
+- With the arrow or another tool in hand, the bar of what you picked before is out of the way. On a phone it lay over the next note, and no arrow could start there.
 - When Undo can't take something back because an agent or somebody else changed it a moment before, the board says so. It just came back.
 - A column or row you add to a table is on the board once. When the board was read again in the same moment it could show twice, until the next change.
 - A board for a retro or a workshop comes ready to work on: the question on top, what you told as stickies, blank stickies to write on, votes laid out.
@@ -106,7 +107,7 @@
 - Find on a phone has a place of its own over the grid; it lay on the first rows, so in a small list the cell it found was under it. On a wide screen it steps aside from the cell. It finds what a pivot table shows as well.
 - A chart made from one cell of a pivot table is of the whole table, without its total. It drew that one cell.
 - Give your agent next month's Excel file and it adds the new rows to the list a tab holds, as it did with a CSV: each column under its own name, without the rows that are there already. It could only bring the file in as new tabs.
-- On a phone, Return goes on to the next cell with the keyboard up, so a whole column can be typed; it closed after every cell. The number pad has a ↓ for it. A deleted row or column says so, with an Undo.
+- On a phone, Return goes on to the next cell with the keyboard up, so a whole column can be typed; it closed after every cell. The keys over the number pad (−, =, abc) work under a finger, which they didn't, and stay on the screen in the last column; new there are ↓ and Σ, the total of the numbers above. A deleted row or column says so, with an Undo.
 - Next month's file for a list you have: paste it under the list, over it, or drop the file on the sheet, and it asks once before it adds. Each column goes under its own name, also when one is new, renamed or stands elsewhere; rows that are in the list already aren't added again; a row that now says something else, a customer written a little differently, and an order in your list that the new export no longer has are shown to you. Totals, pivots, charts, colour rules and dashboards take the new rows in, the message says which rows they are and how many your filter hides, and one Undo takes all of it back. The rows went in as they came, with their names once more in the middle and the values a column off, or into a sheet of their own, and the totals stayed last month's without a word. Your agent does the same with a CSV.
 - Rows pasted under a list without their names, a column off (words under Total, a figure past the last column), are asked about first. They went in without a word.
 - A chart over a whole pivot table goes along with it: next month's new product is in the chart, where it drew the first rows only and others fell off the end. One made before says how many rows it leaves out, with a press to take them in.

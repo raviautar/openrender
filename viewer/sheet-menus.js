@@ -243,6 +243,7 @@ export function createMenus(X) {
       { label: "Borders", iconHtml: si("borders"), onSelect: () => setTimeout(() => borders(b)) },
       { label: "Table", iconHtml: si("table"), onSelect: () => setTimeout(() => tableButton(b)) },
       { label: "Chart", iconHtml: si("chart"), onSelect: () => setTimeout(() => chartMenu(b)) },
+      { label: "Sum", iconHtml: "<b>Σ</b>", onSelect: () => X.sum() },
     ];
     if (kind === "number") items.push(
       { label: "Currency", iconHtml: si("dollar"), onSelect: () => fmtRanges({ fmt: /[$]/.test(curCell()?.fmt || "") ? null : "$#,##0.00" }) },
