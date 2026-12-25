@@ -18,7 +18,7 @@ const inFrame = (J, sel, fx, fy) => J.run(`(() => { const r = document.querySele
 // make: what is in it; there: its page can be read; type: words typed at once; kept: where they are on the server
 const KINDS = {
   sheet: {
-    make: (J, a) => J.call(`/api/artifacts/${a.id}/sheet/ops`, { ops: [{ op: "cells.set", cell: "A2", rows: [["Rye", 12]] }] }),
+    make: (J, a) => J.call(`/api/artifacts/${a.id}/sheet/ops`, { ops: [{ op: "cells.set", at: "A2", values: [["Rye", 12]] }] }),
     there: `document.querySelector(".sx-dock [data-a=b]")?.offsetWidth > 0`,
     type: (J) => J.type("Spelt\n"),
     kept: async (J, a) => JSON.stringify(await J.call(`/api/artifacts/${a.id}/sheet`)), word: "Spelt",
@@ -90,7 +90,7 @@ for (const [type, K] of Object.entries(KINDS)) test(`${type}: used in its first 
 test("a sheet's menus come before its charts, comments and the rest: they open while those are on their way, and what needs them follows", { skip, timeout: 60000 }, async () => {
   await journey(async (J) => {
     const a = await J.call("/api/artifacts", { type: "sheet", title: "Bread week" }), held = [];
-    await J.call(`/api/artifacts/${a.id}/sheet/ops`, { ops: [{ op: "cells.set", cell: "A1", rows: [["Bread", "Sold"], ["Rye", 12], ["Spelt", 9]] }] });
+    await J.call(`/api/artifacts/${a.id}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["Bread", "Sold"], ["Rye", 12], ["Spelt", 9]] }] });
     const off = J.b.on((e) => { if (e.method === "Fetch.requestPaused" && e.sessionId === J.S) held.push(e.params.requestId); });
     await J.b.send("Network.setCacheDisabled", { cacheDisabled: true }, J.S);
     await J.b.send("Fetch.enable", { patterns: [{ urlPattern: "*/viewer/sheet-side.js*" }] }, J.S);
