@@ -12,6 +12,7 @@ OpenRender installs nothing, so the libraries a React render can import, Tailwin
 ```sh
 node scripts/code-vendor/build.mjs          # installs the pinned packages in a new temp folder, then builds
 node scripts/code-vendor/build.mjs /tmp/cv  # the same in a folder of your choice, reused when it has node_modules
+node scripts/code-vendor/more.mjs /tmp/cv-more    # then the whole Plotly and three's add-ons, with LICENCES-MORE.md
 node --test test/code-vendor.test.mjs
 ```
 
