@@ -37,3 +37,16 @@ test("he undoes the agent's change to one paragraph: its 'done' in that comment 
   const msg = seen.find((t) => (t.thread ?? t.id) === long.id).messages.at(-1);
   assert.equal(msg.undone, "The user undid this change");
 });
+
+test("the same figure in two lines, both changed: only the comment on the line taken back says it was undone", async () => {
+  const { id } = await j("POST", "/api/artifacts", { type: "doc", title: "Rent" }), doc = `/api/artifacts/${id}/doc`;
+  await j("PUT", `${doc}/tabs/t1`, { markdown: "The rent for the shop is 900 a month.\n\nThe deposit for the shop is 900 once.\n" });
+  const on = (before, after) => j("POST", `/api/artifacts/${id}/comments`, { text: "per what?", anchor: { tab: "t1", quote: "900", before, after }, page: "t1" });
+  const rent = await on("The rent for the shop is ", " a month."), deposit = await on("The deposit for the shop is ", " once.");
+  await j("POST", `${doc}/tabs/t1/edits?as=agent&name=Claude`, { edits: [{ find: "900 a month", replace: "900 a year" }, { find: "900 once", replace: "900 twice" }] });
+  for (const t of [rent, deposit]) await j("POST", `/api/artifacts/${id}/comments/${t.id}/messages`, { text: "Done.", as: "agent", name: "Claude" });
+  const c = (await j("GET", `/api/artifacts/${id}/agent`)).changes[0];
+  await j("POST", `/api/artifacts/${id}/agent/changes/${c.id}/undo`, { only: [c.places.find((p) => /rent/.test(p.label)).key] });
+  const threads = (await j("GET", `/api/artifacts/${id}/comments`)).threads, last = (t) => threads.find((x) => x.id === t.id).messages.at(-1);
+  assert.equal(last(rent).undone?.by, "You"); assert.equal(last(deposit).undone, undefined);
+});

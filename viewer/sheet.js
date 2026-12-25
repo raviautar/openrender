@@ -40,10 +40,14 @@ import { createSources } from "./sheet-source.js";
 import { orderOf, shiftSegments, keepSegments } from "./sheet-order.js";
 import { createSaveQueue, bindSaveQueue, saveNotice } from "./save-queue.js";
 import { shown } from "./threads.js";
-import { compareBooks, compareValues, tabChanged, marksFor, cellText } from "./sheet-compare.js";
-import { takeOps, writtenIn, apartLine } from "./sheet-back.js";
 import { compareSelect, startWith, changesButton, setChanges, wireChanges, legend } from "./versions.js";
 import { askName, nameButton, verLabel as called } from "./version-name.js";
+
+// Two versions compared, and an Excel file that came back taken in: read when one is looked at.
+let compareBooks, compareValues, tabChanged, marksFor, cellText, takeOps, writtenIn, apartLine, comparing = null;
+const loadCompare = () => (comparing ||= Promise.all([import("./sheet-compare.js"), import("./sheet-back.js")]).then(([c, b]) => {
+  ({ compareBooks, compareValues, tabChanged, marksFor, cellText } = c); ({ takeOps, writtenIn, apartLine } = b);
+}, (e) => { comparing = null; throw e; }));
 
 const enc = encodeURIComponent;
 const $ = (s, el = document) => el.querySelector(s);
@@ -1259,6 +1263,7 @@ export async function startSheet(A, ctx) {
     return top || null;
   }
   let suggestIndex = 0;
+  X.suggest = suggest;
   function suggest() {
     const E = G.editing;
     const el = E?.from === "bar" ? inputEl : edText;
@@ -2584,6 +2589,7 @@ export async function startSheet(A, ctx) {
     const bar = stage.querySelector(".sx-version");
     let other = null;
     try {
+      await loadCompare();
       if (o?.current) other = V.liveModel;
       else if (o) other = V.cache.get(o.id) || V.cache.set(o.id, await req("GET", `${base}/versions/${enc(o.id)}`)).get(o.id);
     } catch (e) { toast(e.message, { error: true }); }
@@ -2714,18 +2720,20 @@ export async function startSheet(A, ctx) {
     renderBackBar();
     // evt.news: read again on the hosted site (no event): one that wasn't there before is said as its event would be
     const b = evt?.news ? backs.find((x) => !had.has(x.id)) : evt?.back && backs.find((x) => x.id === evt.back);
-    if (b && !G.viewing && !toldBack.has(b.id)) toldBack.add(b.id), toast(`${whose(b)} Excel file came back: ${saidOf(b).replace(/^./, (c) => c.toLowerCase())}. Nothing in the sheet changed.`, { action: { label: "Look at it", onClick: () => showBack(b.id) } });
+    if (b && !G.viewing && !toldBack.has(b.id)) toldBack.add(b.id), toast(`${whose(b)} Excel file came back: ${saidOf(b).replace(/^./, (c) => c.toLowerCase())}`, { action: { label: "Look", onClick: () => showBack(b.id) } });
   }
   function renderBackBar() {
     const b = backs[0];
     chip.hidden = !b || !!G.viewing;
     if (!b) return;
-    chip.textContent = `${b.by ? `${b.by}’s` : "Excel file’s"} changes${backs.length > 1 ? ` (${backs.length})` : ""}`;
-    chip.title = `${whose(b)} Excel file came back. ${saidOf(b)}. Look at it, take it or leave it.`;
+    const says = `${b.by ? `${b.by}’s` : "Excel file’s"} changes${backs.length > 1 ? ` (${backs.length})` : ""}`;
+    chip.innerHTML = `${icon("sheet", 16)}<span>${esc(says)}</span>`;      // a phone shows the mark alone: the title and ··· need the room
+    chip.setAttribute("aria-label", says);
+    chip.title = `${whose(b)} Excel file came back: ${saidOf(b)}`;
   }
   async function showBack(bid) {
     let d;
-    try { d = await req("GET", `${base}/back/${enc(bid)}`); } catch (e) { toast(e.message, { error: true }); loadBacks(); return; }
+    try { [d] = await Promise.all([req("GET", `${base}/back/${enc(bid)}`), loadCompare()]); } catch (e) { toast(e.message, { error: true }); loadBacks(); return; }
     if (G.editing) commitEdit();
     X.tryout.close();
     if (!G.viewing) G.viewing = { liveModel: G.model, liveEngine: G.engine, cache: new Map() };

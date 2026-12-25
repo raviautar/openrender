@@ -4,6 +4,21 @@ export type News = { date: string; items: string[] };
 
 export const news: News[] = [
   {
+    date: "25 December 2026",
+    items: [
+      "Renders open faster. On a slow phone you see the title after 0.7 seconds, with a doc's first lines or a sheet's first rows under it. It was a white page for 3.6 to 5 seconds. (Measured on a copy of this site.)",
+      "Big sheets stay quick. In a sheet of 40,000 rows, a cell you type is saved in 1 to 1.4 seconds; it took 5 to 14 (on the same copy). Sorting and filling no longer stop the page. A CSV can have 500,000 cells, an Excel file 200,000.",
+      "Send a sheet as Excel or a deck as PowerPoint, let a colleague change it, and drop their file on Your renders: their changes wait on your own render, to take or leave. A change that could belong in two places is listed apart. For files you download from today on. A doc sent as Word comes back the same way, as suggestions.",
+      "One design system for designs, whiteboards, docs, decks, sheets and dashboards. Change a colour in the system, and it changes wherever it's used.",
+      "Search on Your renders looks inside them: words in docs, cells, slides, artboards, comments and chat. “Last week”, a colour, or a name with a slip in it works too.",
+      "Pick several renders at once to open them together, pin them or delete them. Deleted ones stay in the Trash for 30 days.",
+      "When your agent is done, a card says what it changed, with Undo. If you changed something it hasn't seen yet, its write there is stopped and it's shown what you wrote.",
+      "In a sheet, ask for a formula, a filter or a chart in plain words (“total of cost where status is paid”). When the words are clear it's made at once, without an agent.",
+      "Right-click a result in a sheet, then Follow the numbers and Where it comes from: every part of it with its name and value, down to what somebody typed.",
+      "In the local app: web pages, React, diagrams and 3D parts, animations with your own voice and music, folders and an archive. That's OpenRender on your own computer, free, see Install.",
+    ],
+  },
+  {
     date: "24 December 2026",
     items: [
       "Versions: open an older version of a doc, a sheet or a deck and compare it with the one before, with now, or with any other. A sheet marks changed cells (both values on hover) and rows and columns put in or taken out; a deck marks slides new, gone, moved and changed.",

@@ -59,8 +59,8 @@ export function createChecks(X) {
       <div class="sx-line"><span>May hold</span>${pick("holds", HOLDS, rule.holds)}</div>
       <div class="sx-line cmp"><span></span>${pick("op", OPS, rule.op || "between")}</div>
       <div class="sx-cfrow"><input class="v1" aria-label="Value" value="${esc(typed("value"))}" autocomplete="off" spellcheck="false"><span class="and">and</span><input class="v2" aria-label="Second value" value="${esc(typed("value2"))}" autocomplete="off" spellcheck="false"></div>
-      <label class="sx-tick"><input type="checkbox" class="no"${old ? (rule.refuse ? " checked" : "") : " checked"}> Refuse anything else. Without it, the cell is marked.</label>
-      <label class="sx-line"><span>Message</span><input class="words" value="${esc(rule.words || "")}" maxlength="255" placeholder="Optional: what it says then"></label>
+      <label class="sx-tick"><input type="checkbox" class="no"${old ? (rule.refuse ? " checked" : "") : " checked"}> Refuse anything else</label>
+      <label class="sx-line"><span>Message</span><input class="words" value="${esc(rule.words || "")}" maxlength="255" placeholder="Optional: what it says when it doesn't fit"></label>
       <p class="bad" role="alert" hidden></p>
       <div class="actions">${old ? `<button type="button" class="btn" value="off">Remove</button>` : ""}<button type="button" class="btn" value="no">Cancel</button><button type="button" class="btn primary" value="yes">Save</button></div>`;
     document.body.append(d);

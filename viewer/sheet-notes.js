@@ -8,7 +8,10 @@ import { K } from "./keys.js";
 import { addr, parseRange, sheetRef } from "./sheet-formula.js";
 import { fitLink, linkOf } from "./sheet-shape.js";
 import { renderOf, followRender } from "./tabs.js";
-import { whyError } from "./sheet-why.js";
+
+// What an error means and what mends it (sheet-why.js): loaded with the first one picked or pointed at.
+let whyError = null, loading = null;
+const loadWhy = (X) => (loading ||= Promise.all([import("./sheet-why.js"), X.said?.load()]).then(([m]) => { whyError = m.whyError; }, () => { loading = null; }));
 
 // Prices!B4 or B4:C9 typed as a link: a place in this book
 const asPlace = (t, tabs) => {
@@ -19,13 +22,13 @@ const asPlace = (t, tabs) => {
 
 export function createNotes(X) {
   const { G, grid } = X;
-  let card = null, at = null, wait = null, edits = false;
+  let card = null, at = null, wait = null, edits = false, asked = null;      // asked: a card waiting for its words
   const key = (r, c) => `${G.sid} ${r} ${c}`;
   const link = (r, c) => { const cell = X.cell(r, c); return linkOf(cell, { value: cell?.f ? G.engine.value(G.sid, r, c) : null, evalText: (t) => G.engine.evalText(t, G.sid, r, c) }); };
   const wrong = (r, c) => { const v = G.engine.value(G.sid, r, c); return v && typeof v === "object" && typeof v.error === "string" ? v.error : null; };
   const has = (r, c) => { const cell = X.cell(r, c); if (wrong(r, c) || (cell && (cell.note || link(r, c)))) return true; const k = X.checks?.says(r, c); return !!k && (!k.fits || !!k.ask); };
 
-  function close() { clearTimeout(wait); wait = null; if (!card) return; const el = card; card = null; at = null; edits = false; el.remove(); }
+  function close() { clearTimeout(wait); wait = null; asked = null; if (!card) return; const el = card; card = null; at = null; edits = false; el.remove(); }
   function open(r, c, html, name) {
     close();
     card = document.createElement("div");
@@ -63,10 +66,16 @@ export function createNotes(X) {
 
   // ---------- the card
 
-  function show(r, c, { focus = false } = {}) {
+  function show(r, c, how = {}) {
+    if (whyError || !wrong(r, c)) { cardOf(r, c, how); return; }
+    const me = asked = { pressed: !!how.focus, sid: G.sid };
+    loadWhy(X).then(() => { if (asked === me && G.sid === me.sid && !G.editing && !edits) cardOf(r, c, how); });
+  }
+  const forget = () => { if (asked && !asked.pressed) asked = null; };      // the pointer went on before it could be said
+  function cardOf(r, c, { focus = false } = {}) {
     const cell = X.cell(r, c), l = link(r, c), ro = G.readOnly;
     const b = (a, label, ic) => `<button type="button" class="icon-btn" data-a="${a}" aria-label="${label}" data-tip="${label}">${icon(ic, 14)}</button>`;
-    const w = wrong(r, c) ? whyError(G.engine, G.model, G.sid, r, c, { words: (f, at) => X.said?.formula(f, at, {}) }) : null;
+    const w = whyError && wrong(r, c) ? whyError(G.engine, G.model, G.sid, r, c, { words: (f, at) => X.said?.formula(f, at, {}) }) : null;
     const k = X.checks?.says(r, c), check = k && !k.fits ? `<div class="sx-nt no"><div class="tx">${esc([k.own, k.words].filter(Boolean).join("\n"))}</div></div>` : k?.ask ? `<div class="sx-nt"><div class="tx">${esc(k.ask)}</div></div>` : "";
     const el = open(r, c, `${w ? whyHtml(w, ro, cell?.f) : ""}${check}${l ? `<div class="sx-lk">${icon(l.href.startsWith("#") ? "link" : "globe", 14)}<a class="to" href="${esc(l.href)}" title="${esc(l.href)}">${esc(said(l.href))}</a>${b("copy", "Copy link", "copy")}${ro || !l.own ? "" : b("link", "Edit link", "edit") + b("unlink", "Remove link", "x")}</div>` : ""}
       ${cell?.note ? `<div class="sx-nt"><div class="tx">${esc(cell.note)}</div>${ro ? "" : `<div class="do">${b("note", "Edit note", "edit")}${b("unnote", "Delete note", "trash")}</div>`}</div>` : ""}`, w ? "What's wrong" : cell?.note ? "Note" : "Link");
@@ -149,16 +158,17 @@ export function createNotes(X) {
   }
 
   return {
-    close, editNote, editLink, why: show,
+    close, editNote, editLink, why: show, ready: () => { loadWhy(X); },
     hover(h) {
       if (edits || touchOnly()) return;
       const on = h?.area === "cell" && !G.editing && !G.versionMarks && has(h.r, h.c);
       if (on && at === key(h.r, h.c)) { clearTimeout(wait); wait = null; return; }
+      if (!on) forget();
       if (!on) { if (card) { if (!wait) later(); } else { clearTimeout(wait); wait = null; } return; }
       clearTimeout(wait);
       wait = setTimeout(() => { wait = null; if (!G.editing && !edits) show(h.r, h.c); }, 350);
     },
-    leave() { if (!card) { clearTimeout(wait); wait = null; } else later(); },
+    leave() { forget(); if (!card) { clearTimeout(wait); wait = null; } else later(); },
     // a finger's tap: at once, and gone at the next
     tap(h) { close(); if (h?.area === "cell" && !G.editing && has(h.r, h.c)) setTimeout(() => { if (!G.editing) show(h.r, h.c); }, 60); },
     key(e) {
@@ -166,14 +176,14 @@ export function createNotes(X) {
       if (e.key === "F2" && e.shiftKey && !mod) { e.preventDefault(); editNote(r, c); return true; }
       if (mod && !e.shiftKey && e.key.toLowerCase() === "k") { e.preventDefault(); if (G.readOnly) toast("This sheet is read only here"); else editLink(r, c); return true; }
       if (e.key === "Enter" && e.altKey && !mod) { const l = link(r, c); if (l) { e.preventDefault(); follow(l.href); return true; } }
-      if (card && !edits) close();
+      if ((card || asked) && !edits) close();
       return false;
     },
     items(r, c) {
       const cell = X.cell(r, c), l = link(r, c), ro = G.readOnly;
       return [
         ...(wrong(r, c) ? [{ label: "What's wrong here", iconHtml: `<b class="sx-q" aria-hidden="true">?</b>`, onSelect: () => show(r, c, { focus: true }) }] : []),
-        { label: cell?.note ? "Edit note" : "Note", icon: "page", hint: "⇧F2", disabled: ro, onSelect: () => editNote(r, c) },
+        ...(cell?.note ? [{ label: "Edit note", icon: "page", hint: "⇧F2", disabled: ro, onSelect: () => editNote(r, c) }] : []),      // a new one: ⇧F2; beside Comment the menu would say one thing twice
         ...(l ? [{ label: "Open link", icon: "link", hint: K("⌥↩"), onSelect: () => follow(l.href) }] : []),
         ...(l && !l.own && cell?.f ? [] : [{ label: l?.own ? "Edit link" : "Link", icon: "link", hint: K("⌘K"), disabled: ro, onSelect: () => editLink(r, c) }]),
       ];

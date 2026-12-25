@@ -704,6 +704,18 @@ test("page: an agent's write waits until the letters being composed are done", a
   await until(() => S.text.get("t1") === "One, agent. a\u00e9\n\nTwo.\n\nThree.\n");
 });
 
+test("page: find and replace with Match case and Whole words, as in Word; ⌘G steps on", async () => {
+  const S = server({ t1: "Cats and cat food. Concatenate the cat list.\n" }), d = await openPage(S);
+  assert.equal((await d.page.findIn("cat")).length, 4, "any case, any part of a word");
+  assert.equal((await d.page.findIn("cat", { case: true })).length, 3);
+  assert.equal((await d.page.findIn("cat", { whole: true })).length, 2);
+  assert.equal(await d.page.replaceIn("cat", "dog", true, null, { whole: true }), 2);
+  assert.deepEqual(d.lines(), ["Cats and dog food. Concatenate the dog list."]);
+  d.E.undo();
+  assert.equal(await d.page.replaceIn("Cat", "Dog", true, null, { case: true }), 1);
+  assert.deepEqual(d.lines(), ["Dogs and cat food. Concatenate the cat list."]);
+});
+
 test("page: a suggestion whose very figure he changed since says what is there now; Accept all leaves it, Accept on its card puts it in over his", async () => {
   const S = server({ t1: "The rent is 870 a month.\n\nOrder the lamps.\n" });
   const ag = { name: "Agent", kind: "agent" };
