@@ -306,6 +306,10 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     if (changed) { renderPins(); renderPop(); }
   }
   const goneFrom = (t) => { const f = followed.get(t.id); return !!f?.gone && f.key === keyOf(t.anchor || {}); };
+  // A comment on an artboard an agent changed after it was left, and not following words there (left before words were
+  // kept, or those words gone): what it was on may look different now. -> the time it was left, when so
+  const leftAt = (t) => Date.parse(t.createdAt || t.messages?.[0]?.at || "");
+  const changedUnder = (t) => { const a = t.anchor; return !!a?.board && !t.resolved && (!a.words || goneFrom(t)) && Number.isFinite(leftAt(t)) && !!host.changeSince?.(a.board, leftAt(t)); };
   // On an artboard, a note or an item that isn't there (deleted, or an earlier version restored without it): its pin stays
   // where it was, faded, and its card says so. -> what it was on, or null
   const lostFrom = (t) => { const { kind, it } = anchorTarget(t); return kind !== "canvas" && !it ? ({ board: host.kind === "slides" ? "slide" : "artboard", note: "note", item: "item" })[kind] : kind === "canvas" && overOf(t)?.on === null ? "area" : null; };
@@ -1187,11 +1191,13 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     const status = card.querySelector(".c-status");
     const ask = C.ask === t.id && !t.resolved && !t.messages.some((m) => m.author?.kind === "agent");
     const waits = t.waiting || t.messages.some((m) => m.waiting);
+    const see = `<button type="button" class="text-btn c-see-since">Before and after</button>`;
     const html = waits ? `<span class="c-note c-wait">No connection. ${t.waiting ? "This comment" : "Your reply"} waits here and goes by itself when you're back.</span>`
       : t.resolved ? `<span class="c-note">${icon("check", 13)}Resolved${t.resolvedBy ? ` by ${esc(t.resolvedBy.name)}` : ""}</span>`
-      : goneFrom(t) ? `<span class="c-note c-gone">The words this comment was on are no longer on the ${host.kind === "slides" ? "slide" : "page"}.</span>`
+      : goneFrom(t) ? `<span class="c-note c-gone">The words this comment was on are no longer on the ${host.kind === "slides" ? "slide" : "page"}.</span>${changedUnder(t) ? see : ""}`
       : lostFrom(t) === "area" ? `<span class="c-note c-gone">This comment was on ${esc(names(t.anchor.over))}, no longer there.</span>`
       : lostFrom(t) && host.kind !== "code" ? `<span class="c-note c-gone">The ${lostFrom(t)} this comment was on is no longer there.</span>`
+      : changedUnder(t) ? `<span class="c-note c-gone">An agent changed this artboard after the comment was left: what it is on may look different now.</span>${see}`
       : ask ? `<span class="c-note c-ask">Your agent reads comments when you ask it to. Tell it: <q>${esc(forAgent.dataset.words || askAgentWords(title()))}</q></span><button type="button" class="text-btn c-ask-copy">Copy</button>` : "";
     status.innerHTML = html;
     status.hidden = !html;
@@ -1275,6 +1281,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     const b = e.target.closest("button");
     if (!b) return;
     if (b.classList.contains("c-close")) closePop();
+    else if (b.classList.contains("c-see-since")) host.seeSince?.(t.anchor.board, leftAt(t));
     else if (b.classList.contains("c-see")) { const m = t.messages.find((x) => x.id === b.dataset.m); if (m) host.seeChange?.(t.anchor.board, m.at); }
     else if (b.classList.contains("c-ask-copy")) {
       const words = forAgent.dataset.words || askAgentWords(title());
