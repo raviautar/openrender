@@ -1166,16 +1166,17 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
 
     // What each render must hold inside: the words that aren't in its title, its type or its colours (kept on its card at
     // its last save). A sheet shows its numbers as formats and formulas make them, so a number is never looked for in its
-    // raw cells. One whose words are all there without its colours is read for where they are inside; one found by its
-    // colours isn't read at all.
+    // raw cells. A colour's name can be an ordinary word too ("peach", "rose"): one found by its colours is still read when
+    // its text holds the word, for where that is; if not, its colours are what is shown.
     const as = (r) => ({ id: r.id, type: r.kind, title: r.title || "" });
     const shown = (r) => colourPassage(r.colours);
     const groups = new Map();
     for (const r of rows) {
       const words = wantOf(r);
       if (words.every((w) => ONE_LETTER.test(w))) continue;
-      const need = words.filter((w) => pattern.get(w) && !(r.kind === "sheet" && /\p{N}/u.test(w)) && !searchPassages(as(r), shown(r), w)).map((w) => pattern.get(w));
-      if (!need.length && r.colours && words.some((w) => !searchPassages(as(r), [], w))) continue;
+      const inside = (known) => words.filter((w) => pattern.get(w) && !(r.kind === "sheet" && /\p{N}/u.test(w)) && !searchPassages(as(r), known, w)).map((w) => pattern.get(w));
+      let need = inside(shown(r));
+      if (!need.length && r.colours) need = inside([]);
       const key = need.join(" ");
       if (!groups.has(key)) groups.set(key, { need, ids: [] });
       groups.get(key).ids.push(r.id);

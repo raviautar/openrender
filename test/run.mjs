@@ -32,6 +32,7 @@ export const ONE_AT_A_TIME = ["letters-late-browser.test.mjs", "doc-table-turned
   "versions-compare-browser.test.mjs", "versions-bar-browser.test.mjs", "doc-by-hand-browser.test.mjs", "doc-lists-totals-browser.test.mjs", "doc-together-browser.test.mjs", "doc-tab-undo-browser.test.mjs", "doc-put-back-browser.test.mjs", "doc-split-twice-browser.test.mjs",
   "comment-reply-at-once-browser.test.mjs",
   "design-heading-dblclick-browser.test.mjs",
+  "picture-dblclick-browser.test.mjs",
   "render-links-browser.test.mjs",
   "journey-sheet.test.mjs", "journey-dashboard.test.mjs", "journey-doc.test.mjs", "journey-slides.test.mjs", "journey-page.test.mjs", "journey-design.test.mjs", "journey-whiteboard.test.mjs", "journey-animation.test.mjs",
   "deck-numbers-browser.test.mjs",
