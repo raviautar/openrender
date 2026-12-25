@@ -1267,12 +1267,20 @@ export function createMenus(X) {
   }
   let showFormulas = false;
   function toggleFormulas() { showFormulas = !showFormulas; G.showFormulas = showFormulas; grid.schedule(); }
+  // The tour of this sheet from the chat (sheet-tour.js); before there is one, a sheet of some size has the words to ask for it.
+  function tourItem() {
+    const was = X.tour.last(), chat = X.ctx.chat?.();
+    if (was) return [{ label: "Tour of this sheet", icon: "play", onSelect: () => X.tour.start(was) }];
+    if (!chat || G.readOnly || !(G.model.book.sheets.filter((s) => !s.hidden).length > 1 || G.engine.bounds(G.sid).rows > 60)) return [];
+    return [{ label: "Ask for a tour", icon: "play", onSelect: () => chat.open("Walk me through this sheet.") }];
+  }
   function titleMenu(anchor, H) {
     const A = X.A;
     openMenu(anchor, [
       { head: `Edited ${relTime(A.updatedAt) === "now" ? "just now" : relTime(A.updatedAt)}` },
       { label: "Version history", iconHtml: si("history"), onSelect: () => X.side.openHistory() },
       ...(H.agentChanges ? [{ label: "What agents changed", icon: "sparkle", onSelect: () => H.agentChanges() }] : []),
+      ...tourItem(),
       "-",
       { label: "Export", icon: "download", onSelect: () => X.side.openExport() },
       // Print where somebody looks for it in a spreadsheet's File menu (and ⌘P), as the Share menu has it

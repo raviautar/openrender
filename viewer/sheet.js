@@ -240,17 +240,20 @@ export async function startSheet(A, ctx) {
   // ---------- the sheets as tabs
 
   function sheetName(sid = G.sid) { return G.model.book.sheets.find((s) => s.id === sid)?.name || sid; }
+  // A hidden tab is one to be on only while a tour shows it (sheet-tour.js).
+  const inBar = (s) => !!s && (!s.hidden || s.id === X.tour?.tab?.());
   function renderTabs() {
     const box = foot.querySelector(".sx-tablist");
     box.innerHTML = "";
     for (const s of G.model.book.sheets) {
-      if (s.hidden) continue;
+      if (!inBar(s)) continue;
       const b = document.createElement("div");
       const vt = G.viewing?.cmp?.tabs.get(s.id), vm = G.versionMarks?.get(s.id);
       b.className = "sx-tab" + (s.id === G.sid ? " on" : "") + (vt && (vt.only || vm?.cells.size || vm?.rows.size || vm?.cols.size || vm?.gapRows.size || vm?.gapCols.size || vt.sorted || vt.was !== s.name) ? " v-chg" : "");
       b.setAttribute("role", "tab");
       b.setAttribute("aria-selected", String(s.id === G.sid));
       b.dataset.sid = s.id;
+      if (s.hidden) { b.classList.add("hid"); b.dataset.tip = "A hidden tab, here for the tour"; }
       if (s.color) { b.classList.add("tinted"); b.style.setProperty("--tab", s.color); }
       b.innerHTML = `<span class="nm">${esc(s.name)}</span>${s.protected ? icon("lock", 12) : ""}<button type="button" class="caret" aria-label="Sheet menu" aria-haspopup="menu">${icon("down", 12)}</button>`;
       box.append(b);
@@ -475,7 +478,7 @@ export async function startSheet(A, ctx) {
   function afterLocal(changed) {
     // (rows put in, taken out or moved, a tab put in: only those tabs, and what reads them, are worked out again)
     G.engine.follow(changed);
-    if (!G.model.sheets[G.sid] || G.model.book.sheets.find((s) => s.id === G.sid)?.hidden) {
+    if (!G.model.sheets[G.sid] || !inBar(G.model.book.sheets.find((s) => s.id === G.sid))) {
       G.sid = G.model.book.sheets.find((s) => !s.hidden)?.id || G.model.book.sheets[0].id;
       seeRows({ sort: true });
       grid.layout();
@@ -808,7 +811,7 @@ export async function startSheet(A, ctx) {
     // (a tab put in, the next month, or most of one changed: only those, and what reads them, are worked out again)
     // (the whole book fetched again too: a tab gone or renamed reads all of it again)
     G.engine.follow({ book: bookChanged || added || !!want.all, structure: big, cells: touched, layout: new Set(structure ? ["meta"] : []) });
-    if (!G.model.sheets[G.sid] || G.model.book.sheets.find((s) => s.id === G.sid)?.hidden) G.sid = G.model.book.sheets.find((s) => !s.hidden)?.id || G.model.book.sheets[0].id;
+    if (!G.model.sheets[G.sid] || !inBar(G.model.book.sheets.find((s) => s.id === G.sid))) G.sid = G.model.book.sheets.find((s) => !s.hidden)?.id || G.model.book.sheets[0].id;
     // Not while a cell is open: the row being typed in stays under the finger.
     seeRows({ sort: sortLater && !G.editing });
     grid.layout();
@@ -2209,7 +2212,7 @@ export async function startSheet(A, ctx) {
       return;
     }
     if (k === "F2") { e.preventDefault(); startEdit(); return; }
-    if (k === "Escape") { if (G.copied) { G.copied = null; grid.schedule(); } else if (X.tryout.on()) X.tryout.close(); else if (X.trace.on()) X.trace.close(); side.escape(); return; }
+    if (k === "Escape") { if (G.copied) { G.copied = null; grid.schedule(); } else if (X.tryout.on()) X.tryout.close(); else if (X.trace.on()) X.trace.close(); else if (X.tour.on()) X.tour.stop(); side.escape(); return; }
     // with Shift the selection reaches to there from the cell it began at
     if (e.shiftKey && (k === "Home" || k === "End")) {
       e.preventDefault();
@@ -2565,6 +2568,13 @@ export async function startSheet(A, ctx) {
   };
   G.filteredTables = () => (G.sheet().tables || []).filter((t) => { const x = mine.seen(t); return x.query || Object.keys(x.filters || {}).length; }).map((t) => parseRange(t.range)).filter(Boolean);
   const drawn = [];
+  // A guided tour of the sheet that the agent gave in the chat (sheet-tour.js): read when there is one to show.
+  let touring = null, toured = new Set();
+  const tours = () => ctx.threads.chats().flatMap((t) => t.messages.filter((m) => m.tour).map((m) => m.id));
+  X.tour = { on: () => false, last: () => ctx.threads.chats().flatMap((t) => t.messages.filter((m) => m.tour).map((m) => ({ thread: t.id, id: m.id, at: m.at }))).sort((a, b) => String(a.at).localeCompare(b.at)).at(-1), start: (m) => tour((T) => T.start(m.thread, m.id)) };
+  const tour = (fn) => (touring ||= whenUsed(import("./sheet-tour.js")).then(
+    (m) => m.createTour(X, { threads: ctx.threads, chat: ctx.chat, onDraw: (f) => drawn.push(f), chart: (id) => ({ box: () => side.chartBox(id), bring: () => side.bringChart(id) }), known: toured }),
+    (e) => { touring = null; throw e; })).then(fn).catch((e) => toast(e.message, { error: true }));
   G.afterDraw = () => { if (G.editing) placeEditor(); side.place(); X.fix.place(); X.trace.place(); X.tryout.place(); menus.place(); groups.place(); for (const fn of drawn) fn(); };
   G.onScroll = () => { closeMenu(); errTip(null); };
 
@@ -2868,9 +2878,17 @@ export async function startSheet(A, ctx) {
       if ((typeof v === "string" && v.trim() === want) || (typeof v === "number" && want !== "" && !Number.isNaN(n) && Math.abs(v - n) < 1e-9)) { setSel(r, c); grid.reveal(r, c); break find; }
     }
   }
-  // a comment linked from elsewhere
-  const cm = /^#comment-(.+)$/.exec(location.hash);
-  ctx.threads.load().then(() => { side.threadsLoaded(); if (cm) side.openThread(cm[1]); });
+  // a comment linked from elsewhere, or a tour of this sheet
+  const linked = () => /^#(comment|tour)-?=?(.+)$/.exec(location.hash), cm = linked();
+  // (a tour's link opened where the sheet is open already)
+  addEventListener("hashchange", () => { const to = linked(); if (to?.[1] === "tour") tour((T) => T.start(decodeURIComponent(to[2]))); });
+  ctx.threads.load().then(() => {
+    side.threadsLoaded();
+    toured = new Set(tours());
+    ctx.threads.subscribe(() => { if (touring || tours().some((m) => !toured.has(m))) tour((T) => T.news()); });
+    if (cm?.[1] === "comment") side.openThread(cm[2]);
+    else if (cm) tour((T) => T.start(decodeURIComponent(cm[2])));
+  });
   if (!A.readOnly) focusSink();
   // What an earlier visit left may have gone in while the sheet was read and drawn.
   SY.ready = true;
@@ -2893,6 +2911,7 @@ export async function startSheet(A, ctx) {
     // the design system it is on, or none: its colours, font and charts (lib/ds.mjs sheetLook)
     systemChanged: (look) => G.system.set(look),
     selectedWords,
+    tour: (thread, message) => tour((T) => T.start(thread, message)),
     // an Excel file of it came back, or one was taken or left (lib/http.mjs)
     onBack: (evt) => loadBacks(evt),
     onVersions: () => side.loadHistory(),

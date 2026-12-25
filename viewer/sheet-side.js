@@ -162,6 +162,8 @@ export function createSide(X) {
     grid.draw();
     placeCharts();
   }
+  // Where a chart is on the screen, or null when it isn't on this tab.
+  const chartBox = (id) => { const ch = chartsOf().find((c) => c.id === id), p = ch && parseAddr(ch.at), z = grid.zoom(); if (!p) return null; const b = grid.placeBox({ r1: p.r, c1: p.c, r2: p.r, c2: p.c }); return { x: b.x + (ch.dx || 0) * z, y: b.y + (ch.dy || 0) * z, w: ch.w * z, h: ch.h * z }; };
   function bindChart(el) {
     el.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
@@ -1155,7 +1157,7 @@ export function createSide(X) {
   renderCharts();
   return {
     place, changed, moved, sheetShown, selChanged, escape, hover, cellClicked, copySelected,
-    showChart: (id) => { selectChart(id); bringChart(id); }, filterClicked, addChart, putChart, changeChart, commentOn, openThread, openPanel, closePanel, threadsLoaded: () => { rebuildMarks(); renderPanel(); },
+    showChart: (id) => { selectChart(id); bringChart(id); }, bringChart, chartBox, filterClicked, addChart, putChart, changeChart, commentOn, openThread, openPanel, closePanel, threadsLoaded: () => { rebuildMarks(); renderPanel(); },
     openHistory, loadHistory, historySoon, versionClosed, cellHistory, importFile, openExport, exportItems, findIn, findOpened, findAfter, replaceIn,
   };
 }

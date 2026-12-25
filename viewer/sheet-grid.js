@@ -935,6 +935,7 @@ export function createGrid(G, stage) {
     const { sx, sy } = scrolled();
     const cx = px / Z - HW + sx, cy = py / Z - HH + sy;      // the sheet's point under it
     Z = z; W = cssW / Z; H = cssH / Z;
+    over.style.clipPath = Z === 1 ? "" : `inset(${HH * Z}px 0 0 ${HW * Z}px)`;      // what lies over the cells ends at the headers, however big they are (sheet.css: at 1)
     spacer.style.width = (HW + L.colX[L.nCols] + 200) * Z + "px";
     spacer.style.height = (HH + L.rowY[L.nRows] + under()) * Z + "px";
     scroller.scrollLeft = Math.max(0, (HW + cx - px / Z) * Z);

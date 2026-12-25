@@ -333,6 +333,8 @@ export function makeSheetTools({ when = (t) => t, client, artifactLink, agent, p
           out.push(`  ${p.formula}`);
         }
       }
+      // asked to explain a sheet of some size: on the page, not in the chat (lib/sheet-tour.mjs)
+      if (!range && !version && !a.readOnly && (v.sheets.filter((x) => !x.hidden).length > 1 || parseRange(v.used || "A1").r2 > 60)) out.push("", 'To walk the user through this sheet, show it on the page: add_comment with on: {tour: [{title, text, cells: "Costs!A1:D9", change: "Costs!B4:B9", from: "Rates!A1:B9"}, …]}, a step for each tab or block that matters, the answer the sheet gives first, a text of at most 500 characters; change: every cell in it to type in, from: where its figures come from.');
       return out.join("\n");
     },
 
