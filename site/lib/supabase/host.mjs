@@ -55,7 +55,8 @@ const BLOB_PARALLEL = 24;              // binary files fetched at once when a re
 const HISTORY_IN_ROW = 2 * 1024 * 1024;  // text of old versions a row carries; past it they go to the bucket, all at once
 const UPLOAD_PARALLEL = 8;
 const UNZIPPED_MAX = 48 << 20;   // what a page may send zipped (a CSV, a big paste), unzipped
-const UNZIP_AT_ONCE = 3;         // such bodies unzipped at the same time in one instance
+const UNZIP_AT_ONCE = 4;         // such bodies held at the same time in one instance, unzipped until the answer is out
+const UNZIP_MINE = 2;            // and so many of them one person's, so one can't keep the others' out
 const gunzip = promisify(zlib.gunzip);
 const TMP_MAX = (Number(process.env.OPENRENDER_TMP_MB) || 256) * 1024 * 1024;   // renders kept in the temp folder; a serverless instance has 512 MB of it
 const TMP_FRESH_MS = 30000;            // one used this recently stays: a request may still read it
@@ -2060,7 +2061,14 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // The site's way in. request: a web Request; supabase: a client acting as the person; user: {id, email, name?}
   // or null. signal: the request's, aborted when the page drops it (a search stops then). Answers {status, headers, body}.
   let unzipping = 0;
-  async function handle({ method, url, headers = {}, body = null, signal = null }, { supabase, user }) {
+  const unzippingBy = new Map();     // user id -> how many of theirs
+  async function handle(req, ctx) {
+    const slot = { user: null };
+    try { return await handleIn(req, ctx, slot); } finally {
+      if (slot.user) { unzipping--; const n = unzippingBy.get(slot.user) - 1; if (n > 0) unzippingBy.set(slot.user, n); else unzippingBy.delete(slot.user); }
+    }
+  }
+  async function handleIn({ method, url, headers = {}, body = null, signal = null }, { supabase, user }, slot) {
     const u = new URL(url, "http://localhost");
     const p = u.pathname, pathAndQuery = p + u.search;
     const h = { host: u.host, ...Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v])) };
@@ -2071,11 +2079,12 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       }
       if (!user) return jsonOut(401, { error: "You're signed out. Sign in again to save your changes.", signedOut: true });
       // A long CSV or paste, zipped by the page to fit one request (viewer/zip-long.js): only for someone signed in (a
-      // few KB of zeros unzip to the 48 MB), and a few at once an instance, so they can't fill its memory together.
+      // few KB of zeros unzip to the 48 MB), and a few at once an instance and fewer of one person's, held until the answer
+      // is out (handle), so they can't fill its memory together or keep everybody else's out.
       if (body?.length && h["x-oa-zip"] === "gzip") {
-        if (unzipping >= UNZIP_AT_ONCE) return jsonOut(503, { error: "Busy with other big pastes just now. Try again in a moment." });
-        unzipping++;
-        try { body = await gunzip(body, { maxOutputLength: UNZIPPED_MAX }); } catch (e) { return e.code === "ERR_BUFFER_TOO_LARGE" ? jsonOut(413, { error: `That's too big: at most ${UNZIPPED_MAX >> 20} MB at once here` }) : jsonOut(400, { error: "What was sent can't be read. Try again." }); } finally { unzipping--; }
+        if (unzipping >= UNZIP_AT_ONCE || (unzippingBy.get(user.id) || 0) >= UNZIP_MINE) return jsonOut(503, { again: true, error: "Busy with other big pastes just now. Try again in a moment." });
+        unzipping++; unzippingBy.set(user.id, (unzippingBy.get(user.id) || 0) + 1); slot.user = user.id;
+        try { body = await gunzip(body, { maxOutputLength: UNZIPPED_MAX }); } catch (e) { return e.code === "ERR_BUFFER_TOO_LARGE" ? jsonOut(413, { error: `That's too big: at most ${UNZIPPED_MAX >> 20} MB at once here` }) : jsonOut(400, { error: "What was sent can't be read. Try again." }); }
         delete h["content-length"];
       }
       if (p === "/api/events") {

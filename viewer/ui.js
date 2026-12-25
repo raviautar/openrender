@@ -794,6 +794,9 @@ export function say(text) {
   sayT = setTimeout(() => { box.textContent = text; }, 40);
 }
 
+// The page's letters are in (viewer/artifact.html goes on without them when they are slow): what measures words does it again.
+export const fontsIn = () => Promise.resolve(globalThis.oaFonts).then(() => document.fonts.ready);
+
 // A part of the page loaded when it is used: whenUsed(import("./x.js")). Offline, or with the site updated since the page
 // opened, it says what to do instead of the browser's own words.
 export const whenUsed = (part) => part.catch((e) => { console.error(e); throw new Error("This part of the page couldn't be loaded. Reload the page and try again"); });

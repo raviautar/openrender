@@ -12,7 +12,7 @@ Follow the loop in the openrender skill. Read with `get_canvas` and `read_file`;
 ## Start
 
 1. One page per flow or topic. The design starts with "Page 1"; `add_page` adds more, `rename_page {id, page, name}` renames one, with `at` it goes to another place (from 0), and `board.add` and `note.add` take a `page` id.
-2. Add boards left to right in the order a person goes through them, the first in a `design_ops` of its own before you plan the others, so the user watches the flow fill in instead of an empty page. Of a web page that is its top, the header and the first section with the styles the rest will use; the other sections go under it with `edit_file`, and `board.update` makes it taller. Leave `x` and `y` out and `board.add` puts each one 80 px right of the last board on the page. Make room in free space, never by moving what the user put down, and never over their open comments on the canvas: put a board a comment asks for beside its pin. A write that does either is refused.
+2. Add boards left to right in the order a person goes through them, the first in a `design_ops` of its own as soon as it is written, so the user watches the flow fill in instead of an empty page. Of a web page that is its first screen, as good as it will be, with the styles the rest will use; the other sections go under it with `edit_file`, and `board.update` makes it taller. A web page gets a phone board beside it (390 wide) when it is done. Leave `x` and `y` out and `board.add` puts each one 80 px right of the last board on the page. Make room in free space, never by moving what the user put down, and never over their open comments on the canvas: put a board a comment asks for beside its pin. A write that does either is refused.
 
 ## Boards
 

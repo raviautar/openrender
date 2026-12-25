@@ -290,8 +290,8 @@ test("on a phone a picked figure shows its small bar, and its source only when a
   try {
     from({ t: "pick", info }); await sleep(50);
     assert.equal(p.q(".doc-panel"), null);
-    from({ t: "bar", action: "source", info }); await sleep(50);
-    assert.ok(p.q(".doc-panel"));
+    from({ t: "pick", key: true, info }); await sleep(50);      // what the bar's Source sends (dash-runtime.js)
+    assert.ok(p.q(".doc-panel"), "Source in the bar opens it");
     p.q(".dp-close").click();
   } finally { innerWidth = 1200; }
   from({ t: "pick", info }); await sleep(50);
