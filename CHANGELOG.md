@@ -20,6 +20,7 @@
 
 - A name in a logo your agent makes is drawn in its real typeface, from Google Fonts or the kit's own .ttf or .woff, so it looks the same in a picture, in print and on a sign. Only the typeface's name is asked of Google Fonts, never your words.
 - The contrast shown by a colour counts only the grounds it is said to carry words on, not those it says never to use.
+- ⌘Z pressed right after a file, a component or a set is deleted or added takes that back. Until it was saved, it took back the change before.
 
 ### The hosted site
 
