@@ -26,7 +26,7 @@ Paths are under `project/`, given without that prefix.
 | `*.md`, `guides/*.md` | Further sections, shown after the Overview, titled by their first heading. |
 | `tokens.json` | Every token (the grammar below). |
 | `design-system.json` | The index: `{title, namespace, libraries: [{name, version, global, file}], groups, assetGroups: {Group: {name, tile: "l"\|"m"\|"s"\|"xs", order: [file names]}}}`. `groups` orders component groups and asset sets. |
-| `components/<Comp>/preview.html` | A live preview. Line 1 is the marker: `<!-- @dsCard group="Actions" height=88 -->` (height 40 to 4000, 120 if left out). |
+| `components/<Comp>/preview.html` | A live preview. Line 1 is the marker: `<!-- @dsCard group="Actions" height=88 -->` (height 40 to 4000, 120 if left out). It is shown about 700 wide on a computer, less in a small window: let its parts wrap. |
 | `components/<Comp>/README.md` | Usage notes; the first sentence is the summary agents read. |
 | `components/bundle.css` | The components' styles, as classes made of `var(--name)`, every state included (`:hover`, `:focus-visible`, `[disabled]`, an error). Loaded into every preview, and into every design, deck and web page on this system, so a component there follows it. |
 | `components/bundle.js` | Only for components that need a script. Loaded into every preview; one classic script that assigns `window.<namespace>`. |
