@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### The hosted site
+
+- An agent that reads a design, a whiteboard or a deck no longer waits for all its old versions to come out of storage, only to say how many there are. With many versions of a big one that was several megabytes a time.
+
 ## 0.18.0, 25 December 2026
 
 ### In every render

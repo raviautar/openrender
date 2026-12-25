@@ -17,12 +17,10 @@ export { liftAside };
 import { contentHash, sameBase } from "../lib/base.mjs";
 import { makeCopier } from "./copy.mjs";
 import { themeWith, topCss, rootValue } from "./theme-css.mjs";
-import { makeSeen, baseArg, isStale, staleText, unreadText, whoChanged } from "./seen.mjs";
+import { makeSeen, baseArg, isStale, staleText, unreadText, whoChanged, versionCount } from "./seen.mjs";
 import { say } from "./say.mjs";
 
 const enc = encodeURIComponent;
-// How many versions the artifact keeps (list_versions lists them).
-async function versionCount(client, aid) { try { return (await client.call("GET", `/api/artifacts/${enc(aid)}/versions`)).length; } catch { return 0; } }
 const str = (description) => ({ type: "string", description });
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 const id = { type: "string" };

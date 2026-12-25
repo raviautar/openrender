@@ -12,10 +12,9 @@ import { votesOn, itemName, byText } from "../viewer/votes.js";
 import { STICKER_NAMES } from "../viewer/stickers.js";
 import { pictureTrouble } from "../viewer/doc-text.js";
 import { nearest } from "./args.mjs";
+import { versionCount } from "./seen.mjs";
 
 const enc = encodeURIComponent;
-// How many versions the artifact keeps (list_versions lists them).
-async function versionCount(client, aid) { try { return (await client.call("GET", `/api/artifacts/${enc(aid)}/versions`)).length; } catch { return 0; } }
 const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 const newId = () => "i" + [...crypto.randomBytes(10)].map((b) => B58[b % 58]).join("");
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
