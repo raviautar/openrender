@@ -43,8 +43,10 @@ export function freeId(name, datasets = {}) {
 
 // ---------- the scripts in the page's frame that are the dashboard's own
 
-// chart-say.js is a module here and for docs; the frame runs plain scripts, so there its exports are one object.
-export const frameScript = (say, runtime, read, trace = "") => `${trace ? `window.__oaTrace = (() => {\n${trace.replace(/^export /gm, "")}\nreturn { traceOf, runsOf };\n})();\n` : ""}window.__oaSay = (() => {\n${say.replace(/^export /gm, "")}\nreturn { chartSays, chartRows, sayNumber, sayShown };\n})();\n${runtime}\n${read}`;
+// chart-say.js and dash-trace.js are modules here; the frame runs plain scripts, so there their exports are one object.
+// On the hosted site a file is one long line (site/scripts/copy-viewer.mjs --small): an export starts after a ; or a } too.
+const plainScript = (text) => text.replace(/(^|[;}])\s*export (?=(?:async )?function\b|const\b)/gm, "$1\n");
+export const frameScript = (say, runtime, read, trace = "") => `${trace ? `window.__oaTrace = (() => {\n${plainScript(trace)}\nreturn { traceOf, runsOf };\n})();\n` : ""}window.__oaSay = (() => {\n${plainScript(say)}\nreturn { chartSays, chartRows, sayNumber, sayShown };\n})();\n${runtime}\n${read}`;
 
 // ---------- a look with its fonts in it, for a page that is opened away from this server
 

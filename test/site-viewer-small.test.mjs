@@ -30,11 +30,19 @@ test("a style file goes up without its comments and indentation, its strings and
   }
 });
 
-test("what a dashboard's frame takes apart by its lines stays as written", () => {
-  const say = fs.readFileSync(new URL("../viewer/chart-say.js", import.meta.url), "utf8"), copy = fs.readFileSync(new URL("../site/scripts/copy-viewer.mjs", import.meta.url), "utf8");
-  assert.doesNotMatch(frameScript(say, "", ""), /^export /m);
-  assert.match(copy, /BY_LINES = new Set\(\["chart-say\.js"\]\)/);
-  // No other script of the viewer is read that way: one that is goes into BY_LINES too.
-  const readers = fs.readdirSync(new URL("../viewer/", import.meta.url)).filter((f) => f.endsWith(".js") && /replace\(\/\^export/.test(fs.readFileSync(new URL(`../viewer/${f}`, import.meta.url), "utf8")));
-  assert.deepEqual(readers, ["dash-page.js"]);
+// The scripts of a dashboard's frame are read as text and put in one plain script: an export left in it stops every
+// dashboard, on the hosted site alone, where each file is one line.
+test("a dashboard's frame starts with its scripts as the site puts them up, each on one line", () => {
+  const file = (f) => fs.readFileSync(new URL(`../viewer/${f}.js`, import.meta.url), "utf8");
+  const oneLine = (src) => src.replace(/^\s*\/\/.*$/gm, "").replace(/\s+(?=export )/g, "");
+  assert.match(oneLine(file("chart-say")), /\}export function/);
+  assert.match(oneLine(file("dash-trace")), /;export const[^]*\}export async function/);
+  for (const as of [(x) => x, oneLine]) {
+    const window = {}, all = frameScript(as(file("chart-say")), "", "", as(file("dash-trace")));
+    new Function("window", all)(window);
+    assert.deepEqual(Object.values(window.__oaSay).concat(Object.values(window.__oaTrace)).map((f) => typeof f), Array(6).fill("function"));
+  }
+  // Another file of the frame with an export in it has to go through the same.
+  const names = JSON.parse(/FRAME_TEXTS = (\[[^\]]*\])/.exec(file("dash"))[1]);
+  assert.deepEqual(names.filter((f) => /^export /m.test(file(f))), ["chart-say", "dash-trace"]);
 });
