@@ -63,7 +63,7 @@ plugin:openrender:openrender: node /…/openrender/mcp/server.mjs - ✔ Connecte
 
 In a folder Claude Code doesn't trust yet it says "Not checked" instead. For the MCP server alone, without the skills: `claude mcp add --scope user openrender -- node "$PWD/mcp/server.mjs"`.
 
-**Where your renders are.** In `~/.openrender/data`, however you installed it, so the plugin, a clone and the CLI all see the same renders. A clone that already kept renders in its own `data/` keeps using that; nothing is ever moved. `node server.mjs` prints the folder it uses and names any other folder that holds renders, and so does the home page. `OPENRENDER_DATA` picks a folder.
+**Where your renders are.** In `~/.openrender/data`, however you installed it, so the plugin, a clone and the CLI all see the same renders. A clone that already kept renders in its own `data/` keeps using that; nothing is ever moved. `node server.mjs` prints the folder it uses and names any other folder that holds renders, and so does the home page. `OPENRENDER_DATA` picks a folder. Each render is a folder of its own in `artifacts/`: your agent tells you which when you ask, and ··· > Details > Storage copies its path.
 
 **Codex**, in the clone: `codex mcp add openrender -- node "$PWD/mcp/server.mjs"`.
 

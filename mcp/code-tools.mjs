@@ -86,7 +86,7 @@ export function kindFor(code, { kind: k, language: l } = {}) {
   return { kind: same ? guess.kind : "code", language: lang.id };
 }
 
-export function makeCodeTools({ when = (t) => t, client, artifactLink, agent, ToolError }) {
+export function makeCodeTools({ when = (t) => t, client, artifactLink, placeOf = async () => ({ at: {}, says: "" }), agent, ToolError }) {
   const pretty = say;
   const as = () => ({ as: "agent", name: agent() || "Agent", client: "mcp" });
   const base = (aid) => `/api/artifacts/${enc(aid)}/code`;
@@ -150,8 +150,9 @@ export function makeCodeTools({ when = (t) => t, client, artifactLink, agent, To
         try { await client.call("PATCH", `/api/artifacts/${enc(page)}`, { loads: { [String(a.title).trim()]: a.id } }); linked = `${page} loads it as ${String(a.title).trim()}.`; }
         catch (e) { linked = `Not linked to ${page}: ${e.message}`; }
       }
-      if (code == null) return pretty({ id: a.id, title: a.title, kind: r.kind, language: r.language, hash: r.hash, url: artifactLink(a.id), ...(linked ? { page: linked } : {}), tell: `${giveLink(artifactLink(a.id))} now: its title stands there while you write. Its text next: edit_code {id, code, base: the hash}, a long page's styles and first screen first.` });
-      return pretty({ title: a.title, ...JSON.parse(written(a.id, r)), ...(linked ? { page: linked } : {}), tell: `${giveLink(artifactLink(a.id))} now; the page updates live while you work.` });
+      const place = await placeOf(a.id);
+      if (code == null) return pretty({ id: a.id, title: a.title, kind: r.kind, language: r.language, hash: r.hash, url: artifactLink(a.id), ...place.at, ...(linked ? { page: linked } : {}), tell: `${giveLink(artifactLink(a.id))} now: its title stands there while you write. Its text next: edit_code {id, code, base: the hash}, a long page's styles and first screen first.` });
+      return pretty({ title: a.title, ...JSON.parse(written(a.id, r)), ...place.at, ...(linked ? { page: linked } : {}), tell: `${giveLink(artifactLink(a.id))} now; the page updates live while you work.${place.says}` });
     },
 
     async get_code({ id: aid, version, from, to, run, wait }) {
