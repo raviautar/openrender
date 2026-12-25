@@ -15,7 +15,7 @@
 //   hit({x, y}) -> {board} | {note} | {item} | null, onView(fn), onRender(fn), focusOpen() -> bool, leaveFocus(), clearSelection()
 // }
 
-import { icon, esc, decoded, toast, openMenu, confirmDialog, menuButton, touchOnly, keyboardUp, shownBottom, shownTop } from "./ui.js";
+import { icon, esc, decoded, toast, openMenu, confirmDialog, touchOnly, keyboardUp, shownBottom, shownTop } from "./ui.js";
 import { avatarColor, initial, face, shown, shortTime, statusOf, asksQuestion } from "./threads.js";
 import { pressed } from "./keys.js";
 import { draftStore } from "./comment-drafts.js";
@@ -1493,7 +1493,8 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
   // ---------- the page bar's button, keys, live
 
   btn?.addEventListener("click", () => setMode(!C.on));
-  if (more) menuButton(more, () => { const n = markButton(); return [{ label: n ? `Show all comments · ${n} ask${n === 1 ? "s" : ""} you` : "Show all comments", icon: "list", checked: !!C.panel, onSelect: () => togglePanel() }]; }, { align: "right" });
+  // The rows of the arrow beside it (artifact.js opens them, before this file is in as well).
+  const menu = () => { const n = markButton(); return [{ label: n ? `Show all comments · ${n} ask${n === 1 ? "s" : ""} you` : "Show all comments", icon: "list", checked: !!C.panel, onSelect: () => togglePanel() }]; };
 
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || e.isComposing) return;
@@ -1626,7 +1627,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
   }
 
   return {
-    setMode, togglePanel, commentOn, commentAt, commentOnElement, commentOnWords, focusThread, openThread, recount: () => readOthers(),
+    setMode, togglePanel, menu, commentOn, commentAt, commentOnElement, commentOnWords, focusThread, openThread, recount: () => readOthers(),
     closePanel: () => togglePanel(false),
     get on() { return C.on; },
   };
