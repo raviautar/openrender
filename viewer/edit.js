@@ -9,7 +9,7 @@
 // click on anything in a group then selects the whole group (⌘-click picks one thing in it). ⌥A ⌥H ⌥D, ⌥W ⌥V ⌥S
 // line up a selection, ⇧⌥H ⇧⌥V space it out, and the bar above several things aligns, spaces out evenly and groups them.
 
-import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle, placeUnder, barLeft, onPanels, keyboardUp, shownBottom } from "./ui.js";
+import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle, placeUnder, barLeft, onPanels, keyboardUp, shownBottom, touchOnly } from "./ui.js";
 import { randomId, BLANK_BOARD, relinkNames, retype, BOX_KINDS } from "./canvas-ops.js";
 import { textHash } from "./board-source.js";
 import { drawNote, noteBox, kindOf, penPoints, strokeWidth, textStyle, boxStyle, isBox, FILL, FILL_NAMES, stickyFill, PEN_STROKE, PEN_WIDTH, LABEL_PAD } from "./notes.js";
@@ -933,7 +933,12 @@ export function initEdit(D) {
         setSel([]);
         // On a board: words of the board, typed in where they were placed (inspect-more.js).
         const file = tool === "text" ? boardAt(w) : null;
-        if (file) { D.inside.addDrawn(file, "text", { x: round(w.x), y: round(w.y - 28 * 0.6) }); return; }
+        if (file) {
+          const keys = lastPointer === "touch";
+          if (keys) touchKeyboard.raise(e.clientX, e.clientY);
+          D.inside.addDrawn(file, "text", { x: round(w.x), y: round(w.y - 28 * 0.6) }).then((ok) => { if (!ok) touchKeyboard.drop(); else if (keys) wordsInSight(); });
+          return;
+        }
         startEdit({ note, isNew: true });
       },
     });
@@ -941,7 +946,7 @@ export function initEdit(D) {
 
   function startDraw(e, w) {
     const kind = E.tool === "artboard" ? "artboard" : E.tool;
-    let draft = null, g = null, moved = false;
+    let draft = null, g = null, moved = false, on = null;
     const geom = (p, shift) => {
       if (kind === "line" || kind === "arrow") {
         let [x2, y2] = [p.x, p.y];
@@ -976,14 +981,17 @@ export function initEdit(D) {
         const tiny = !g || ((kind === "line" || kind === "arrow") ? Math.hypot(g.x2 - g.x, g.y2 - g.y) * S.z < 4 : g.w * S.z < 4 || g.h * S.z < 4);
         if (tiny) {
           // A click: a thing of a standard size, from where it was clicked.
-          if (kind === "artboard") g = { x: round(w.x), y: round(w.y), ...lastSize() };
+          // An artboard on another one (a phone shows little else): as large as that one, in the free space beside it.
+          on = kind === "artboard" && S.boardsOnPage.map((x) => x.b).filter((b) => w.x > b.x && w.x < b.x + b.w && w.y > b.y && w.y < b.y + b.h).pop();
+          if (on) { g = { x: on.x, y: on.y, w: on.w, h: on.h }; const { dx, dy } = roomOn(S.pageId, g); g.x += dx; g.y += dy; }
+          else if (kind === "artboard") g = { x: round(w.x), y: round(w.y), ...lastSize() };
           else if (kind === "line" || kind === "arrow") g = { x: round(w.x), y: round(w.y), x2: round(w.x + 160), y2: round(w.y) };
           else g = { x: round(w.x), y: round(w.y), w: 120, h: 120 };
         }
         if (kind === "artboard") {
           const file = newBoardFile("Artboard");
           const entry = { page: S.pageId, x: g.x, y: g.y, w: g.w, h: g.h, title: nextArtboardTitle(), handmade: true };
-          if (D.commit([{ op: "board.add", file, entry, html: BLANK_BOARD }], { label: "New artboard" })) setSel(["b:" + file]);
+          if (D.commit([{ op: "board.add", file, entry, html: BLANK_BOARD }], { label: "New artboard" })) { D.inside?.exit(); setSel(["b:" + file]); if (on) bringIntoView(g); }
         } else if ((kind === "rect" || kind === "oval") && boardAt(w)) {
           // Drawn on a board: an element of that board, not a note over it (inspect-more.js).
           setSel([]);
@@ -997,7 +1005,7 @@ export function initEdit(D) {
             if (from) note.from = from;
             if (to) note.to = to;
           }
-          if (D.commit([{ op: "note.add", id, note }], { label: `New ${SHAPES[kind].label.toLowerCase()}` })) setSel(["n:" + id]);
+          if (D.commit([{ op: "note.add", id, note }], { label: `New ${SHAPES[kind].label.toLowerCase()}` })) { D.inside?.exit(); setSel(["n:" + id]); }
         }
         placed();
       },
@@ -1582,7 +1590,7 @@ export function initEdit(D) {
     // What went meanwhile (an agent deleted it) needs no op.
     const ops = gone.filter((k) => itemOf(k, S.data)).map((k) => keyType(k) === "board" ? { op: "board.remove", file: keyName(k), ...(typeof html[keyName(k)] === "string" ? { was: { html: textHash(html[keyName(k)]) } } : {}) } : { op: "note.remove", id: keyName(k) });
     // Out of sight (the view was moved away from what stayed selected): it says so, with an Undo, since nothing on the
-    // screen changed.
+    // screen changed. On a phone, which has no ⌘Z, always.
     const vw = stage.clientWidth, vh = stage.clientHeight, view = { x: -S.tx / S.z, y: -S.ty / S.z, w: vw / S.z, h: vh / S.z };
     const away = gone.filter((k) => { const b = boundsOf(k); return b && !intersects(b, view); });
     const one = named === 1 && keyType(gone[0]) === "board" ? S.data.boards[keyName(gone[0])] : null;
@@ -1594,7 +1602,7 @@ export function initEdit(D) {
       setSel([...E.sel].filter((k) => !gone.includes(k)));
       // Its Undo takes back only this delete: after another step (words typed, an Undo meanwhile) it says so and does nothing.
       const step = D.lastStep?.();
-      if (away.length || with_) toast(`Deleted ${what}${with_}${away.length ? ", out of sight" : ""}`, { action: { label: "Undo", onClick: () => {
+      if (away.length || with_ || (label === "Delete" && touchOnly())) toast(`Deleted ${what}${with_}${away.length ? ", out of sight" : ""}`, { action: { label: "Undo", onClick: () => {
         if (!step || D.lastStep() === step) D.undo();
         else toast(`Couldn't undo that: something changed since. ${K("⌘Z")} undoes the latest`);
       } } });

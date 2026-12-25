@@ -5,7 +5,7 @@
 // placed element with snapping, corner and side handles, arrow keys). Every change is a list of edits written
 // into the board's file through inspect.js (commit, commitEdits), with one undo step each.
 
-import { icon, esc, toast, openMenu, store, whenUsed } from "./ui.js";
+import { icon, esc, toast, openMenu, store, whenUsed, touchOnly } from "./ui.js";
 import * as B from "./board-source.js";
 import * as T from "./board-edits.js";
 import { serverInfo } from "./server-info.js";
@@ -432,7 +432,8 @@ export function initInspectMore(X) {
     const step = D.lastStep?.();
     return { label: "Undo", onClick: () => { if (!step || D.lastStep() === step) D.undo(); else toast(`Couldn't undo that: something changed since. ${K("⌘Z")} undoes the latest`); } };
   };
-  const saidGone = (n) => toast(`Deleted ${n === 1 ? "1 layer" : `${n} layers`}, out of sight`, { action: undoOnly() });
+  // (On a phone, which has no ⌘Z, every delete.)
+  const saidGone = (n, away) => { if (away || touchOnly()) toast(`Deleted ${n === 1 ? "1 layer" : `${n} layers`}${away ? ", out of sight" : ""}`, { action: undoOnly() }); };
 
   // On a slide a copy placed by position goes a little down and to the right of its original, as in Keynote.
   // ⌘D on a design: beside it, and on the copy again the same step (M.dup: the copy, and where the one it came from was).
@@ -450,7 +451,7 @@ export function initInspectMore(X) {
       if (all.some((p) => !p)) { toast("A script made one of them: ask your agent to change it"); return; }
       const later = (a, b) => { for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) return b[i] - a[i]; return b.length - a.length; };
       const res = await X.commitEdits(I.file, () => ({ edits: all.sort(later).map((path) => ({ op: "remove", path })), select: null }), `Delete ${all.length} layers`);
-      if (res && !res.same && away) saidGone(all.length);
+      if (res && !res.same && (away || label === "Delete")) saidGone(all.length, away);
       return;
     }
     // Several picked (Shift-click, or a box drawn over them): Group takes them all, as one thing (T.groupMany).
@@ -465,7 +466,7 @@ export function initInspectMore(X) {
     const file = I.file;
     const res = await X.commitEdits(file, (text) => { const r = T.elementEdits(text, src, action, arg); made = r; return r; }, label);
     if (action === "duplicate") M.dup = res && !res.same && made?.placed ? { file, path: made.select, placed: made.placed } : null;
-    if (res && !res.same && away) saidGone(1);
+    if (res && !res.same && (away || label === "Delete")) saidGone(1, away);
   }
 
   function toggleLock() {

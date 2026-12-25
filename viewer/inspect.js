@@ -491,22 +491,25 @@ export function initInspect(D, { readOnly = false } = {}) {
       const btn = (b, inner, label, extra = "", style = true) => `<button type="button" class="icon-btn" data-b="${b}" aria-label="${esc(label)}" data-tip="${esc(style && off ? off : label)}"${style && off ? ' aria-disabled="true"' : ""}${extra}>${inner}</button>`;
       const dis = off ? ` aria-disabled="true" data-tip="${esc(off)}"` : "";
       const parts = [];
+      // What has a fill of its own (a button, a card), a cell and a shape: its fill, beside the colour of its words.
+      const c = cs(), bg = c["background-color"] || "transparent", bare = toHex(bg) === "transparent";
+      const fill = cellish || (!bare && I.info?.tag !== "img") ? btn("fill", `<span class="swatch${bare ? " none" : ""}" style="background:${esc(bg)}"></span>`, "Fill", ' aria-haspopup="menu"') : "";
       if (textual()) {
-        const ts = textStyleNow(), c = cs();
+        const ts = textStyleNow();
         const bold = Number(c["font-weight"]) >= 600, italic = c["font-style"] === "italic", under = /underline/.test(c["text-decoration-line"] || "");
         parts.push(
           `<button type="button" class="text-btn size-btn" data-b="textstyle" aria-haspopup="menu" aria-label="Text style"${dis}><span>${esc(ts.name)}</span><span class="num">${ts.size}</span>${icon("down", 12)}</button>`,
           btn("bold", icon("bold", 16), `Bold  ${K("⌘B")}`, ` aria-pressed="${bold}"`),
           btn("italic", icon("italic", 16), `Italic  ${K("⌘I")}`, ` aria-pressed="${italic}"`),
           `<span class="split">${btn("underline", icon("underline", 16), `Underline  ${K("⌘U")}`, ` aria-pressed="${under}"`)}<button type="button" class="icon-btn caret" data-b="decoration" aria-label="Text decoration" aria-haspopup="menu"${dis}>${icon("down", 11)}</button></span>`,
-          btn("color", `<span class="swatch" style="background:${esc(c.color || "#000")}"></span>`, "Text colour", ' aria-haspopup="menu"'),
-          ...(cellish ? [btn("fill", `<span class="swatch${toHex(c["background-color"]) === "transparent" ? " none" : ""}" style="background:${esc(c["background-color"] || "transparent")}"></span>`, "Fill", ' aria-haspopup="menu"')] : []),
+          btn("color", fill && !bare ? `<span class="swatch" style="background:${esc(bg)};color:${esc(c.color || "#000")}">A</span>` : `<span class="swatch" style="background:${esc(c.color || "#000")}"></span>`, "Text colour", ' aria-haspopup="menu"'),
+          fill,
           `<button type="button" class="icon-btn wide" data-b="list" aria-label="List" data-tip="${esc(off || "List")}" aria-haspopup="menu"${off ? ' aria-disabled="true"' : ""}>${icon("list", 16)}${icon("down", 11)}</button>`,
           `<button type="button" class="icon-btn wide" data-b="align" aria-label="Align" data-tip="${esc(off || "Align")}" aria-haspopup="menu"${off ? ' aria-disabled="true"' : ""}>${icon(alignIcon(c["text-align"]), 16)}${icon("down", 11)}</button>`,
           btn("link", icon("link", 16), `Link  ${K("⇧⌘U")}`, ' aria-haspopup="dialog"'),
           '<span class="sep"></span>',
         );
-      }
+      } else if (fill) parts.push(fill);
       // A layout's empty picture: fill it from the computer.
       // A picture: another in its place.
       const pic = I.info?.attrs && "data-oa-image" in I.info.attrs ? "Add picture" : I.info?.tag === "img" && I.src ? "Replace picture" : null;

@@ -215,3 +215,27 @@ test("a new slide on a phone: one tap on its title brings the keyboard, and a si
   await run(`${item("Move left")}.click()`);
   await until(`document.querySelector(".strip-item.on")?.dataset.file === document.querySelectorAll(".strip-item")[1].dataset.file && ${JSON.stringify(file)}.endsWith(document.querySelectorAll(".strip-item")[1].dataset.file.split("/").pop())`, "the new slide one place to the left");
 }));
+
+test("a text box and a table put on a slide on a phone: the keyboard comes with the tap, and what is typed is in it", { skip, timeout: 120000 }, () => phone(async ({ s, post, open, run, until, box, tap }) => {
+  const id = await deck(post), slide = async () => (await fetch(`${s.url}/api/artifacts/${id}/files/project/slide-two.html`)).text();
+  const saved = async (re, what) => { for (let i = 0; i < 100; i++) { if (re.test(await slide())) return; await sleep(50); } assert.fail(`never saved: ${what}`); };
+  const typed = async (words) => {
+    await until(`document.activeElement?.className === "kb-catcher"`, "the keyboard, from that tap");
+    await run(`document.execCommand("insertText", false, ${JSON.stringify(words)})`);      // (at once: before the box is open for typing)
+    await until(`!!document.querySelector(".inspect-softkeys")`, "typing in it");
+    await sleep(400);
+    await run(`document.activeElement.blur()`);
+    await until(`!document.querySelector(".inspect-editing")`, "the typing over");
+  };
+  await open(`/a/${id}#slide-two`);
+  await until(`!!document.querySelector('.slide-box iframe.on.ready')`, "the slide drawn");
+  await tap('.toolbar [aria-label="Add"]');
+  await tap('.toolbar [data-tool="text"]');
+  await tap(`(() => { const r = document.querySelector(".slide-box").getBoundingClientRect(), at = [r.left + r.width * 0.3, r.top + r.height * 0.8]; return { getBoundingClientRect: () => ({ left: at[0], top: at[1], right: at[0], bottom: at[1], width: 0, height: 0, x: at[0], y: at[1] }) }; })()`);
+  await typed("Ask Sam first");
+  await saved(/>Ask Sam first</, "the words of the text box");
+  await sleep(600);      // the slide goes back to its whole size
+  await tap('.toolbar [data-tool="table"]');
+  await typed("Who");
+  await saved(/<th[^>]*>Who</, "the words of the table's first cell");
+}));

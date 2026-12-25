@@ -22,7 +22,7 @@ import { isPaletteKey } from "./palette-key.js";
 import { initKeyboard } from "./keyboard.js";
 import { cutTo } from "./comment-area.js";
 import { composing, canFullScreen, canPresenterView, presentingAfterReload } from "./present-parts.js";
-import { pinchGesture, noPageZoom } from "./pinch.js";
+import { pinchGesture, noPageZoom, touchKeyboard } from "./pinch.js";
 import { createSaveQueue, bindSaveQueue, saveNotice } from "./save-queue.js";
 import { textFrom } from "./save-wait.js";
 import { mostFor, fitsHere } from "./import-kinds.js";
@@ -314,6 +314,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     if (t && (t.dataset.tool === "chart" || t.dataset.tool === "table") && current() && !readOnly && S.view === "one") {
       setTool(null);
       const file = curFile(), big = t.dataset.tool === "chart" ? { w: 1100, h: 605 } : { w: 960, h: 240 };
+      if (t.dataset.tool === "table" && touchOnly()) touchKeyboard.raise(e.clientX, e.clientY);      // (a phone's keyboard, for its first cell)
       pictureSpot(file, big).then((r) => insertThing(t.dataset.tool, r, { x: r.x, y: r.y + 20 }));
     } else if (t) setTool(S.tool === t.dataset.tool ? null : t.dataset.tool);
     else if (a?.dataset.act === "media") openMenu(a, [
@@ -1617,7 +1618,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       let x = Math.min(w0.x, w1.x), y = Math.min(w0.y, w1.y), w = Math.abs(w1.x - w0.x), h = Math.abs(w1.y - w0.y);
       const small = w < 12 && h < 12;
       setTool(null);
-      insertThing(tool, small ? null : { x, y, w, h }, w0);
+      insertThing(tool, small ? null : { x, y, w, h }, w0, ev);
     };
     addEventListener("pointermove", mv);
     addEventListener("pointerup", up);
@@ -1625,7 +1626,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   }
 
   const px = (n) => `${Math.round(n)}px`;
-  function insertThing(tool, r, at) {
+  function insertThing(tool, r, at, ev) {
     const file = curFile();
     if (!file) return;
     // A click: text and tables start at the point, shapes sit around it.
@@ -1658,7 +1659,10 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       html = `<div data-oa-shape="${tool}" style="${p.css}; height: ${px(h)}${fill}"></div>`;
       label = "Add shape";
     }
-    addToSlide(file, html, label, { edit: edit || tool === "table", cell: tool === "table" });
+    edit ||= tool === "table";
+    // (a phone raises its keyboard only in the tap itself)
+    if (edit && ev?.pointerType === "touch") touchKeyboard.raise(ev.clientX, ev.clientY);
+    addToSlide(file, html, label, { edit, cell: tool === "table" }).then((ok) => { if (!ok) touchKeyboard.drop(); });
   }
   // The deck's colours and font for a chart (theme.css), on this deck's background.
   async function chartLook(sy = null) {
