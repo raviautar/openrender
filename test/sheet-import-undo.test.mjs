@@ -38,6 +38,37 @@ function budget() {
 }
 const held = async (p) => { const d = await p.model(); return { book: d.book, sheets: d.sheets }; };
 
+function overview(names, crossed) {
+  const m = { book: emptyBook(names[0]), sheets: { s1: emptySheet() } };
+  m.book.sheets[0].name = names[0];
+  applySheetOps(m, [
+    { op: "sheet.add", name: names[1], id: "s2" },
+    { op: "cells.set", sheet: "Data", at: "A1", values: [["Shop", "Sales"], ["Delft", 120], ["Gouda", 80]] },
+    { op: "cells.set", sheet: "Overview", at: "A1", values: [["Total", "=SUM(Data!B2:B3)"]] },
+    { op: "chart.add", sheet: "Overview", type: "bar", title: "Sales", range: "Data!A1:B3" },
+    ...(crossed ? [{ op: "chart.add", sheet: "Data", type: "bar", title: "Total", range: "Overview!A1:B1" }] : []),
+  ]);
+  const engine = createEngine(m);
+  return xlsx(m, { value: engine.value, engine, left: [] });
+}
+test("a file's overview tab with a chart over its data tab: one Undo takes both out whichever comes first, Redo puts them back with the chart", async () => {
+  for (const [names, crossed] of [[["Data", "Overview"], false], [["Overview", "Data"], false], [["Data", "Overview"], true]]) {
+    const p = await openSheet([{ op: "cells.set", at: "A1", values: [["mine", 5]] }]), before = await held(p);
+    bring("overview.xlsx", overview(names, crossed));
+    await until(async () => (await held(p)).book.sheets.length === 3);
+    await until(() => said().some((t) => t.startsWith("Imported 2 tabs")));
+    const full = await held(p);
+    press("Undo");
+    await until(async () => (await held(p)).book.sheets.length === 1 || said().some((t) => /Can.t undo/.test(t)));
+    assert.deepEqual(await held(p), before, `${names}: ${said().at(-1)}`);
+    p.page.history.redo();
+    await until(async () => (await held(p)).book.sheets.length === 3);
+    assert.deepEqual(await held(p), full, `${names}, again`);
+    await p.stop();
+    for (const t of document.querySelectorAll(".toast")) t.remove();
+  }
+});
+
 test("an Excel file into a sheet with work in it: one Undo takes its tabs, chart, rule and name out, Redo puts them back", async () => {
   const p = await openSheet([{ op: "cells.set", at: "A1", values: [["mine", "=Data!B4"]] }]);
   const before = await held(p);

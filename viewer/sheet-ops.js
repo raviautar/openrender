@@ -2796,7 +2796,7 @@ function deleteSheet(model, s, R, keep = new Set()) {
     const f = dropSheetIn(cell.f, s.name);
     if (f !== cell.f) setCell(model, x.id, a, { ...cell, f }, R);
   }
-  eachChart(model, R, (ch) => dropFromChart(ch, s.name));
+  if (keep) eachChart(model, R, (ch, x) => (keep.has(x.id) ? ch : dropFromChart(ch, s.name)));
   const gone = [];
   for (const [n, ref] of Object.entries(model.book.names)) { const r = dropName(ref, s.name); if (r) model.book.names[n] = r; else { delete model.book.names[n]; gone.push(n); } }
   leaveNames(model, gone, R);
