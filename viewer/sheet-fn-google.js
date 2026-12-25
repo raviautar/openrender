@@ -46,10 +46,9 @@ def("EPOCHTODATE", "timestamp, [unit]", "The date and time (UTC) of a Unix times
 
 // ---------- counting and averages
 
-def("ISBETWEEN", "value, lower, upper, [lower_included], [upper_included]", "TRUE when a value lies between two others; each end counts unless you say FALSE.", lift(([v, lo, hi, a, b]) => {
+def("ISBETWEEN", "value, lower, upper, [lower_included], [upper_included]", "TRUE when a value lies between two others; each end counts unless you say FALSE.", lift(([v, lo, hi, a, b], X) => {
   const withLo = a == null ? true : toBool(a), withHi = b == null ? true : toBool(b), bad = firstErr(v, lo, hi, withLo, withHi); if (bad) return bad;
-  const x = compareValues(v, lo), y = compareValues(v, hi);
-  return (withLo ? x >= 0 : x > 0) && (withHi ? y <= 0 : y < 0);
+  return X.op(withLo ? ">=" : ">", v, lo) === true && X.op(withHi ? "<=" : "<", v, hi) === true;      // to the 15 digits a number shows, as >= has it
 }, 5));
 def("COUNTUNIQUEIFS", "range, criteria_range1, criterion1, [criteria_range2, criterion2, …]", "How many different values there are where every condition holds.", (a, X) => {
   const t = cellsOf(a[0], X);

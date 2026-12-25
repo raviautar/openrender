@@ -89,8 +89,8 @@ eng("MROUND", "value, factor", "Rounds to the nearest multiple of a factor.", (n
   const q = n / s, twice = Math.round(2 * q);
   return steps(Math.abs(2 * q - twice) <= 8 * EPS * q ? Math.ceil(twice / 2) : Math.round(q), s);
 }, KEEPS);
-num("EVEN", "value", "Rounds away from zero to an even whole number.", (n) => Math.sign(n) * Math.ceil(Math.abs(n) / 2) * 2);
-num("ODD", "value", "Rounds away from zero to an odd whole number.", (n) => (n < 0 ? -1 : 1) * (Math.ceil((Math.abs(n) - 1) / 2) * 2 + 1));
+num("EVEN", "value", "Rounds away from zero to an even whole number.", (n) => Math.sign(n) * Math.ceil(asRead(Math.abs(n)) / 2) * 2);
+num("ODD", "value", "Rounds away from zero to an odd whole number.", (n) => (n < 0 ? -1 : 1) * (Math.ceil((asRead(Math.abs(n)) - 1) / 2) * 2 + 1));
 num("TRUNC", "value, [places]", "Cuts off the decimals past a number of places.", (n, d = 0) => roundTo(n, Math.trunc(d), "down"), KEEPS);
 num("SIGN", "value", "1 for a positive number, -1 for a negative one, 0 for zero.", Math.sign);
 eng("QUOTIENT", "dividend, divisor", "The whole part of a division.", (a, b) => (b === 0 ? E.DIV0 : Math.trunc(asRead(a / b))));

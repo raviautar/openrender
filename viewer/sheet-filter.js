@@ -53,14 +53,17 @@ export function filterColumn(X, t, k, { si }) {
   const title = (t.header !== false ? G.engine.show(G.sid, g.r1, c).text : "") || `Column ${colName(c)}`;
   // sorting by it, first, as from a column's menu in Sheets and Excel
   const [up, down] = dated ? ["Oldest first", "Newest first"] : nums > 0 ? ["Smallest first", "Largest first"] : ["A to Z", "Z to A"];
+  // the conditions, one of which must hold: one, or as many as were joined by or
+  const had = f.op === "either" ? f.tests : [f], MOST_TESTS = Math.max(4, had.length);
+  const testRow = (f, i) => `<div class="sx-ftest">${i ? '<span class="sx-forw">or</span>' : ""}<select aria-label="Condition">${TESTS.filter((x) => !dated || x[2]).map(([v, l, day]) => `<option value="${v}" ${f.op === v ? "selected" : ""}>${dated ? day : l}</option>`).join("")}</select>
+      <input class="v1" aria-label="Value" ${dated ? `placeholder="A day, like ${esc(formatValue(todayIn(G.model.book.timeZone), fmt && !/[hs]/i.test(fmt) ? fmt : "yyyy-mm-dd", locale).text)}"` : ""} value="${esc(was(f.value))}"><input class="v2" aria-label="And" placeholder="and" value="${esc(was(f.value2))}"></div>`;
   d.innerHTML = `<h2>Filter by ${esc(title)}</h2>${X.mine.switchHtml(X.mine.who(t))}
     <div class="sx-fsort"><button type="button" class="btn" data-sort="a">${si("sortUp")}Sort ${up}</button><button type="button" class="btn" data-sort="d">${si("sortDown")}Sort ${down}</button></div>
     <div class="dp-tabs" role="tablist"><button type="button" role="tab" data-t="values" aria-selected="${!f.op}">Values</button><button type="button" role="tab" data-t="cond" aria-selected="${!!f.op}">Condition</button></div>
     <div class="sx-fv" ${f.op ? "hidden" : ""}>${values.length > 8 ? `<input type="search" class="sx-ffind" placeholder="Find a value" aria-label="Find a value" autocomplete="off" spellcheck="false">` : ""}
       <div class="sx-fbtns"><button type="button" class="link-btn" data-all="1">Select all</button> · <button type="button" class="link-btn" data-all="0">Clear</button><span class="sx-fsay" role="status"></span></div>
       <div class="sx-vals"></div></div>
-    <div class="sx-fc" ${f.op ? "" : "hidden"}><select aria-label="Condition">${TESTS.filter((x) => !dated || x[2]).map(([v, l, day]) => `<option value="${v}" ${f.op === v ? "selected" : ""}>${dated ? day : l}</option>`).join("")}</select>
-      <input class="v1" aria-label="Value" ${dated ? `placeholder="A day, like ${esc(formatValue(todayIn(G.model.book.timeZone), fmt && !/[hs]/i.test(fmt) ? fmt : "yyyy-mm-dd", locale).text)}"` : ""} value="${esc(was(f.value))}"><input class="v2" aria-label="And" placeholder="and" value="${esc(was(f.value2))}"><p class="sx-fbad" role="alert" hidden></p></div>
+    <div class="sx-fc" ${f.op ? "" : "hidden"}><div class="sx-ftests">${had.map(testRow).join("")}</div><button type="button" class="link-btn sx-for" data-or>Or another condition</button><p class="sx-fbad" role="alert" hidden></p></div>
     <div class="actions"><button type="button" class="btn" value="clear">Clear filter</button><span class="grow"></span><button type="button" class="btn" value="no">Cancel</button><button type="button" class="btn primary" value="yes">Apply</button></div>`;
   document.body.append(d);
   X.mine.bindSwitch($(".sx-who"));
@@ -75,9 +78,10 @@ export function filterColumn(X, t, k, { si }) {
     $(".sx-fsay").textContent = !hits.length ? "Nothing like that here" : hits.length > MOST ? `The first ${MOST} of ${hits.length.toLocaleString("en-US")}` : w ? `${hits.length} of ${values.length.toLocaleString("en-US")}` : "";
   }
   list();
-  const sync = () => { const op = $("select").value; $(".v2").hidden = op !== "between"; $(".v1").hidden = op === "empty" || op === "notEmpty"; $(".sx-fbad").hidden = true; };
+  const tests = () => [...d.querySelectorAll(".sx-ftest")].map((row) => ({ op: row.querySelector("select"), v1: row.querySelector(".v1"), v2: row.querySelector(".v2") }));
+  const sync = () => { for (const x of tests()) { x.v2.hidden = x.op.value !== "between"; x.v1.hidden = x.op.value === "empty" || x.op.value === "notEmpty"; } $(".sx-fbad").hidden = true; $("[data-or]").hidden = tests().length >= MOST_TESTS; };
   sync();
-  $("select").addEventListener("change", sync);
+  $(".sx-ftests").addEventListener("change", sync);
   $(".sx-ffind")?.addEventListener("input", list);
   d.addEventListener("change", (e) => { const i = e.target.dataset?.i; if (i == null) return; touched = true; if (e.target.checked) on.add(values[i]); else on.delete(values[i]); });
   // Enter in a field is Apply
@@ -89,6 +93,7 @@ export function filterColumn(X, t, k, { si }) {
     if (so) { const w = X.mine.readSwitch(d); d.close(); if (still()) X.mine.set(t, { sort: [{ col: colName(c), ...(so.dataset.sort === "d" ? { desc: true } : {}) }] }, w); return; }
     const all = e.target.closest("[data-all]");
     if (all) { touched = true; for (const i of hits) if (all.dataset.all === "1") on.add(values[i]); else on.delete(values[i]); list(); return; }
+    if (e.target.closest("[data-or]")) { const box = document.createElement("div"); box.innerHTML = testRow({}, 1); $(".sx-ftests").append(box.firstElementChild); sync(); tests().at(-1).op.focus(); return; }
     const b = e.target.closest(".actions button");
     if (!b) return;
     const w = X.mine.readSwitch(d), set = (filter) => { d.close(); if (still()) X.mine.set(t, { col: colName(c), filter }, w); };
@@ -96,8 +101,10 @@ export function filterColumn(X, t, k, { si }) {
     if (b.value === "clear") { set(null); return; }
     if (b.value !== "yes") return;
     if (!$(".sx-fc").hidden) {
-      const test = typedTest($("select").value, $(".v1").value, $(".v2").value, { days: dated, times, locale });
-      if (!test) { const p = $(".sx-fbad"); p.textContent = "That isn't a day this sheet can read. Try 2026-03-01."; p.hidden = false; return; }
+      // (one added and left empty is none)
+      const typed = tests().filter((x, i) => !i || x.v1.hidden || x.v1.value.trim() !== "").map((x) => typedTest(x.op.value, x.v1.value, x.v2.value, { days: dated, times, locale }));
+      if (typed.some((x) => !x)) { const p = $(".sx-fbad"); p.textContent = "That isn't a day this sheet can read. Try 2026-03-01."; p.hidden = false; return; }
+      const test = typed.length > 1 ? { op: "either", tests: typed } : typed[0];
       set(test);
       return;
     }

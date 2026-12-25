@@ -7,6 +7,7 @@ import { createEngine } from "../viewer/sheet-engine.js";
 import { xlsx, readXlsx } from "../lib/xlsx.mjs";
 import { zip } from "../lib/zip.mjs";
 import { checkPackage } from "./xlsx-strict.mjs";
+import { readFilter } from "../lib/xlsx-tables.mjs";
 
 const book = (...ops) => { const m = { book: emptyBook(), sheets: { s1: emptySheet() } }; applySheetOps(m, ops); return m; };
 const file = (m) => { const engine = createEngine(m); const buf = xlsx(m, { engine, value: (s, r, c) => engine.value(s, r, c) }); return { buf, parts: checkPackage(buf) }; };
@@ -91,4 +92,11 @@ test("a filter that comes back with its table, and a group, aren't named among w
   assert.deepEqual(S.groups.map((g) => g.range), ["5:6"]);
   assert.deepEqual(S.rows, {}, "the rows it hides are its own, not hidden by hand");
   assert.ok(!(read.left || []).some((l) => /filter/i.test(l.what)), JSON.stringify(read.left));
+});
+
+test("Excel's two conditions with or on a column come in as they are; with and as a stretch", () => {
+  const of = (box) => readFilter(`<filterColumn colId="0">${box}</filterColumn>`)[0];
+  assert.deepEqual(of('<customFilters><customFilter operator="greaterThan" val="100"/><customFilter operator="lessThan" val="10"/></customFilters>'), { op: "either", tests: [{ op: "gt", value: 100 }, { op: "lt", value: 10 }] });
+  assert.deepEqual(of('<customFilters><customFilter val="*tea*"/><customFilter val="Mug"/></customFilters>'), { op: "either", tests: [{ op: "contains", value: "tea" }, { op: "eq", value: "Mug" }] });
+  assert.deepEqual(of('<customFilters and="1"><customFilter operator="greaterThanOrEqual" val="10"/><customFilter operator="lessThanOrEqual" val="100"/></customFilters>'), { op: "between", value: 10, value2: 100 });
 });

@@ -5,6 +5,7 @@
 import { makeSeen } from "./seen.mjs";
 import { isStarterPage, replaces } from "../lib/dash-files.mjs";
 import { own } from "../viewer/own.js";
+import { proof, bare } from "../viewer/sheet-read.js";
 import { say } from "./say.mjs";
 import { nextStep } from "./next-step.mjs";
 import { localFile } from "./local-file.mjs";
@@ -75,10 +76,13 @@ export const DASH_TOOLS = [
 ];
 
 // The columns of text that are mostly numbers, some of which + can't read: ["amount: 1 of 3 isn't a plain number, like
-// \"1,200\", so + gives NaN for it"].
+// \"1,200\", so + gives NaN for it"]. And those with 1.234 for a thousand and more, which Number() takes for one and a bit:
+// where a cell elsewhere can only have a comma for its decimals ("12,50") and none of the column's own says otherwise.
 const LOOKS = /^[-+−(]?\s*(?:\p{Sc}|[A-Z]{3}\s)?\s*[-−]?\d[\d.,'\s\u00a0]*\s*(?:%|\p{Sc}|[A-Z]{3})?\s*[)-]?$/u;
 export function oddNumbers(columns = [], rows = []) {
-  const out = [];
+  const out = [], mark = (v) => (typeof v === "string" && /^\D{0,5}\d[\d.,'\s]*\D{0,5}$/.test(v.trim()) ? proof(bare(v.trim())) : null);
+  let comma = null;
+  for (const c of columns) { const r = rows.find((x) => mark(x[c]) === ","); if (r) { comma = { c, like: r[c] }; break; } }
   for (const c of columns) {
     let plain = 0, odd = 0, other = 0, like = null;
     for (const r of rows) {
@@ -89,6 +93,8 @@ export function oddNumbers(columns = [], rows = []) {
       else other++;
     }
     if (odd && other <= plain + odd) out.push(`${c}: ${odd.toLocaleString("en-US")} of ${(plain + odd + other).toLocaleString("en-US")} ${odd === 1 ? "isn't a plain number" : "aren't plain numbers"}, like ${JSON.stringify(like)}, so + gives NaN for ${odd === 1 ? "it" : "them"}`);
+    const large = comma ? rows.filter((r) => typeof r[c] === "string" && r[c].includes(".") && Number.isFinite(Number(r[c])) && mark(r[c]) === "") : [];
+    if (large.length && other <= plain + odd && !rows.some((r) => mark(r[c]) === ".")) out.push(`${c}: ${large.length.toLocaleString("en-US")} of ${(plain + odd + other).toLocaleString("en-US")} ${large.length === 1 ? "is a thousand and more written" : "are thousands written"} with a point, like ${JSON.stringify(large[0][c])}${comma.c === c ? "" : `, as ${comma.c} has a comma for its decimals (${JSON.stringify(comma.like)})`}: Number() reads ${large.length === 1 ? "it" : "them"} as one and a bit, so take the points out first`);
   }
   return out;
 }

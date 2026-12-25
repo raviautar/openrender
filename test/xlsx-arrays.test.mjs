@@ -314,9 +314,9 @@ test("every kind of filter in an Excel file hides here what it hides there", () 
     [col(0, custom([["", "*x*"]])), [3, 5], 4, { 0: { op: "contains", value: "x" } }],
     [col(0, custom([["notEqual", " "]])), [5], 6, { 0: { op: "notEmpty" } }],
     [X1 + col(1, custom([["lessThan", 3]])), [3, 4, 5], 1, { 0: { values: ["x"] }, 1: { op: "lt", value: 3 } }],
+    [col(1, custom([["lessThan", 2], ["greaterThan", 3]])), [3, 4], 5, { 1: { op: "either", tests: [{ op: "lt", value: 2 }, { op: "gt", value: 3 }] } }],
     // these we have no words for: the values that show
     [col(1, '<top10 val="2"/>'), [2, 3], 7, { 1: { values: ["3", "4"] } }],
-    [col(1, custom([["lessThan", 2], ["greaterThan", 3]])), [3, 4], 5, { 1: { values: ["1", "4"] } }],
     [col(0, '<filters><dateGroupItem year="2026" dateTimeGrouping="year"/></filters>'), [3], 8, { 0: { values: ["x", ""] } }],
   ]) {
     const r = filtered(x, hidden);

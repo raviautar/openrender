@@ -3,7 +3,8 @@
 // with the cells named.
 //
 //   createSaid(X) -> {field(input, want, {close, plain}), formula(text), pop(anchor, want, openPop, close)}
-//     field    binds an input: want "chart", "rule" or "filter". plain(understood): called on each change
+//     field    binds an input: want "chart", "rule" or "filter". plain(understood): called on each change. chart: a chart that is
+//              there, {id, title, r, c: a cell of its data, was(T): what said() is to change}
 //     formula  "total of cost where status is paid" typed after = -> {f, say} or null
 import { esc } from "./ui.js";
 import { parseRange, colName, rangeText } from "./sheet-formula.js";
@@ -28,21 +29,21 @@ export function createSaid(X) {
 
   // ---------- a field in a menu
 
-  function field(input, want, { close, plain = () => false } = {}) {
+  function field(input, want, { close, plain = () => false, chart = null } = {}) {
     const line = document.createElement("div");
     line.className = "sx-said"; line.setAttribute("role", "status"); line.hidden = true;
     input.after(line);
-    const at = { r: G.sel.r, c: G.sel.c };
+    const at = chart ? { r: chart.r, c: chart.c } : { r: G.sel.r, c: G.sel.c };
     let T = null, x = null;
     const read = () => { if (T == null) { const a = around(at.r, at.c); T = a ? { ...readTable(G.engine, G.model, G.sid, a.g), t: a.t } : false; } return T; };
     const agent = () => !!X.ctx.chat?.() && !G.readOnly;
     const look = () => {
       const text = input.value.trim();
-      x = text && read() ? said(text, T, { want, today: today(), col: at.c }) : null;
+      x = text && read() ? said(text, T, { want, today: today(), col: chart ? null : at.c, was: chart?.was(T) || null }) : null;
       if (x && x.left != null) x = { why: x.why || (x.left ? `“${x.left}” doesn't fit here` : "") };
       const hide = !text || plain(x?.say ? x : null, text);
       line.hidden = hide;
-      line.innerHTML = hide ? "" : x?.say ? `<b>${esc(x.say)}</b><span>Enter ${want === "chart" ? "makes it" : want === "rule" ? "adds it" : "shows them"}</span>`
+      line.innerHTML = hide ? "" : x?.say ? `<b>${esc(x.say)}</b><span>Enter ${chart ? "changes it" : want === "chart" ? "makes it" : want === "rule" ? "adds it" : "shows them"}</span>`
         : `<span>${esc(T ? x.why ? `${x.why[0].toUpperCase()}${x.why.slice(1)}.` : "" : "There is no table with column names around this cell.")}${agent() ? " Enter asks your agent." : ""}</span>`;
     };
     input.addEventListener("input", look);
@@ -54,12 +55,13 @@ export function createSaid(X) {
       if (x?.say) { const done = x; close(); act(done); return true; }
       if (!agent()) return false;
       close();
-      X.askAgent(`${T ? `, the table ${rangeText(T.g)}` : ""}: ${{ chart: "make a chart", rule: "colour cells by a rule", filter: "show only some rows" }[want]}. ${text}`, "");
+      X.askAgent(`${T ? `, the table ${rangeText(T.g)}` : ""}: ${chart ? `change the chart ${chart.title ? `“${chart.title}”` : chart.id}` : { chart: "make a chart", rule: "colour cells by a rule", filter: "show only some rows" }[want]}. ${text}`, "");
       return true;
     };
     return { go, look, understood: () => !!x?.say, act };
     function act(x) {
-      if (x.kind === "chart") X.side.putChart(x.type, x.range, x.group);
+      if (chart) X.side.changeChart(chart.id, x);
+      else if (x.kind === "chart") X.side.putChart(x.type, x.range, x.group, x.top);
       else if (x.kind === "rule") { if (apply([{ op: "cf.add", range: x.range, rule: x.rule }])) X.undoToast("Colour rule added"); } else {
         // rows can be shown and hidden in a table: a block that is none becomes one
         let t = T.t;

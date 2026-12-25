@@ -84,6 +84,46 @@ test("Remove duplicates judged by the selected columns only", () => {
   assert.deepEqual(repeatsIn(m, "s1", { r1: 0, c1: 0, r2: 3, c2: 2 }, value, [1]).map((x) => x.r), [2]);
 });
 
+test("Remove duplicates compares what the cells hold: worked-out values, and words whatever their capitals", () => {
+  const { m, value } = book([["Name", "Hours", "Rate", "Pay"], ["Anna", 2, 5, "=B2*C2"], ["Anna", 2, 5, "=B3*C3"], ["anna", 2, 5, 10], ["Bo", 2, 5, "=B5*C5"], ["Bo", "'2", 5, "=C6*2"], ["Cy", 0.3, 1, 0.3], ["Cy", "=0.1+0.2", 1, "=B8"]]);
+  assert.equal(m.sheets.s1.cells.B6.v, "2");
+  const g = { r1: 0, c1: 0, r2: 7, c2: 3 };
+  assert.deepEqual(repeatsIn(m, "s1", g, value).map((x) => [x.r, x.first]), [[2, 1], [3, 1], [7, 6]]);
+  const line = findIssues(m, "s1", value).find((x) => x.kind === "repeats");
+  assert.equal(line.text, "3 rows are there twice (row 3, 4, 8)");
+  // an error is the same as an error of its kind only, and two rows apart in one value stay
+  const e = book([["A", "B"], ["x", "=1/0"], ["x", "=NA()"], ["x", "=2/0"], ["x", "=1+1"], ["x", "=1+2"]]);
+  assert.deepEqual(repeatsIn(e.m, "s1", { r1: 0, c1: 0, r2: 5, c2: 1 }, e.value).map((x) => [x.r, x.first]), [[3, 1]]);
+});
+test("formulas filled down under a list, subtotals that come to the same and a list a formula spreads are no repeats", () => {
+  const { m, value } = book([["Name", "Hours", "Pay"], ["Anna", 2, "=B2*5"], ["Bo", 3, "=B3*5"], ["", "", "=B4*5"], ["", "", "=B5*5"], ["", "", '=IF(A6="","",1)'], ["", "", '=IF(A7="","",1)']]);
+  assert.deepEqual(findIssues(m, "s1", value).filter((x) => x.kind === "repeats"), []);
+  assert.deepEqual(repeatsIn(m, "s1", { r1: 0, c1: 0, r2: 6, c2: 2 }, value).map((x) => x.r), [4], "asked for by hand, a row that holds 0 like the one above it is one");
+  const t = book([["Shop", "Sales"], ["North", 10], ["South", 4], ["Total", "=SUM(B2:B3)"], ["East", 8], ["West", 6], ["Total", "=SUM(B5:B6)"]]);
+  assert.deepEqual(findIssues(t.m, "s1", t.value).filter((x) => x.kind === "repeats"), []);
+  const s = book([["Name", "", "", "=A1:A4"], ["Ann"], ["Bo"], ["Ann"]]);
+  assert.equal(s.value(3, 3), "Ann");
+  assert.deepEqual(repeatsIn(s.m, "s1", { r1: 0, c1: 3, r2: 3, c2: 3 }, s.value).map((x) => x.r), []);
+});
+test("codes under a later heading in their column aren't offered as numbers; amounts kept as text under one are", () => {
+  const { m, value } = asTextBook([
+    ["Row", "Line", "Jan"], [11, "Income", 320], [18, "Costs", 135], ["", "", ""],
+    ["", "Costs over the year", ""], ["Code", "Item", "Budget"], ["5000", "Wood", 1176], ["5010", "Fittings", "258"], ["", "", ""], ["Running costs", "", ""], ["6000", "Wages", "1344"], ["6100", "Rent", 312],
+    ["", "", ""], ["Amount", "Paid by", "Phone"], ["12.50", "Ann", "612345678"], ["30", "Bo", "687654321"],
+  ]);
+  const t = findIssues(m, "s1", value).find((x) => x.kind === "text");
+  assert.deepEqual(t.cells, ["A15", "A16", "C8", "C11"]);
+  // an id with a zero in front keeps its own list's ids, not the amounts of the list above it
+  const two = asTextBook([["Item", "Cost"], ["Pen", 4], ["Ink", "12.5"], ["Tape", 3], ["", ""], ["Item", "Ref"], ["Pen", "0071"], ["Ink", "122"]]);
+  assert.deepEqual(findIssues(two.m, "s1", two.value).find((x) => x.kind === "text").cells, ["B3"]);
+});
+test("counts over 999 have their comma", () => {
+  const { m, value } = book([["Region", "Amount"], ...Array.from({ length: 5200 }, (_, i) => [i % 3 ? "North" : "north", i + 0.5])]);
+  const x = findIssues(m, "s1", value).find((i) => i.kind === "names");
+  assert.match(x.text, /^1,734 names are written another way/);
+  assert.match(x.warn, /, and 1,731 more$/);
+});
+
 test("Split into columns: at the separator most cells have, numbers as numbers, the columns to the right make room", () => {
   const { m, value } = book([["Name;Age", "Note"], ["Ann;30", "x"], ["Bo;41", "y"], ["Cy", "z"]]);
   const p = splitPlan(m, "s1", { r1: 0, c1: 0, r2: 3, c2: 0 }, value);

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Designs, decks, docs, whiteboards, dashboards, web pages and animations that are on a design system look after the update exactly as they did, in the page, on their card and in every file. The new look (a font the system only names comes from Google Fonts, a doc's links, table lines and charts are in its colours, a better pick of the ground and the accent) is for what is put on a system from now on. One that was on it before gets it when the system itself changes, or with one press: ···, Use the system's new look. Undo of either brings the old look back.
+- Whiteboards: a colour of the design system in a note or a shape shows again on a system that names a font without a file; the note was white.
+- Dashboards: a style picked in Properties no longer takes the design system's classes out of a dashboard made on it.
+- Slides: several slides picked in the strip (a click, then Shift or ⌘ and a click) and dragged go together, in their order, with one Undo; before, only the one under the pointer moved. Their menu has Move N slides to…. Find (⌘F) has Replace, as docs and sheets have: in the words every slide shows and in the notes, not in a style or a script, every slide in one step with one Undo; 440 words in a deck of 120 slides in 2 s.
+- Slides, a PowerPoint file that comes back: a line she took out that was changed here since, and maybe moved, is shown with the words it has here now, not let go; a line that stands fewer times than when it went out is only taken where both lines round it are word for word what they were; a line that was the slide's first and has a line over it now waits for you.
 - On the site, an artboard an agent writes in while the design is still opening shows the new words within seconds; it kept the old ones until you reloaded the page.
 - Docs: a suggestion's words are found only where they still stand as whole words: when he and she changed the same figure or word (9% he made 19%, she 21%), hers waits apart and, taken by hand, stands whole in place of his (21%, never 121%; Femke, never Femkeneke); the same for an agent's suggestion on a figure he changed since. A reply in Word under a comment whose words were taken out there comes back under that comment.
 - On the site, an agent reads the signed-in person's own versions and comments as the user's ("Tom Aarts (the user)"), as it reads "You" on a computer of one's own, so it suggests changes to their own text instead of rewriting it.
@@ -18,9 +23,9 @@
 - Sheets: 7 typed where the cells are percentages is 7%, as in Excel and Google Sheets, no longer 700%.
 - Docs: 20,000 toggles in a file are read in a fifth of a second; it took 18 and everybody on the server waited.
 - Animations: Add, Music and effects: a piece of music as long as the animation in one of six moods, and twelve effects, each heard with one press. They are made by code on your computer, so there is no file to find and nothing to pay for. Pick one on the timeline to change its mood, tune or pitch. Agents make them too, or write their own notes.
-- Animations: Export, Video with a clear background (MOV): everything but the background, with its sound, to lay over a film in Final Cut, Premiere, DaVinci Resolve or Keynote.
+- Animations: Export, Video (MOV): the MP4's picture (H.264) in a QuickTime file, its sound not squeezed.
 - Animations: Add, All captions: all of them in one card, as a text with a line for each. Paste what is said and it is cut into captions and timed to the pauses in your voice on the timeline; nothing is sent anywhere. Change words there and the others keep their times. Recorded your voice after writing them? “Fit the captions to it” does that.
-- Animations: an agent makes the MP4, the GIF and the MOV with a clear background too, and gives captions as plain lines, timed to a voice in the animation.
+- Animations: an agent makes the MP4, the MOV, the GIF and the PNG frames with a clear background too, and gives captions as plain lines, timed to a voice in the animation.
 - Animations: an agent without the skill's files is told how one is written when it makes its first; it used to find out from refusals.
 - Animations: ⌘C, ⌘V, ⌘D and S (split) work on a sound and on a caption; they did nothing. An effect used more than once has one row on the timeline.
 - On the site, an agent's refresh of a web address that answers slowly no longer holds up your own edits of that sheet, and the address is read once.
@@ -49,7 +54,7 @@
 - Sheets: a colour rule that looks at a whole column (more than once, above the average, the highest ten) no longer slows a long sheet down: the column is read once for every cell the grid or the PDF draws, not again for each row.
 - Sheets: a CSV of up to a million cells comes in whole, as one step; over 500,000 it had to be split first. (The hosted site takes 500,000.)
 - Dashboards: a fifth format, Letter: the numbers told in a page of words, with a small chart or two, and as a plain page in print.
-- Animations: Export, Frames for a video editor: a PNG for each frame with a clear background, in a .zip with the sound beside them, for DaVinci Resolve, Premiere or After Effects. All of it or one scene.
+- Animations: Export, Clear background (PNG frames): a numbered PNG for each frame, in a .zip with the sound beside them and the frames a second in its name. DaVinci Resolve, Premiere and After Effects open them as an image sequence, to lay over a film. All of it or one scene.
 - Animations: Add, Record: your voice, talked while the animation plays from where you are; your camera, round in the corner over every scene; or your screen, as a scene of its own. One Undo takes it out. The browser asks first, and the recording stays on this OpenRender.
 - Version history: a version of any kind can have a name ("Sent to Anna"), as a doc's could: Name the current version, or Name while you look at an older one. A named version stays when old ones are thinned, and what is changed after it is a version of its own. Your agent sees the names in list_versions.
 - Notify me when my agent is done, under Details in the ··· menu: when an agent finishes or answers while you're in another window, your computer says so. Off until you turn it on; the browser asks then.
