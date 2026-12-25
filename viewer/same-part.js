@@ -166,18 +166,23 @@ function through(news, sN, mines, sM, W) {
 }
 const esc = (v) => String(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;");
 const CARRY = ["href", "aria-current", "aria-selected"];
-function openTag(n, attrs) { return `<${n.tag}${attrs.map(([k, v]) => (v == null ? ` ${k}` : ` ${k}="${esc(v)}"`)).join("")}>`; }
+// (one written <use/> stays so: in an svg an open <use> would take in what follows it)
+function openTag(n, attrs) { return `<${n.tag}${attrs.map(([k, v]) => (v == null ? ` ${k}` : ` ${k}="${esc(v)}"`)).join("")}${n.selfClose ? "/>" : ">"}`; }
 const norm = (t) => String(t || "").replace(/\s+/g, " ").trim();
-// What a board has of its own in an element, beyond its words: pictures, values typed in, what a press does.
-function extras(root) {
+// What a board has of its own in an element, beyond its words: pictures, fields, buttons without words (an icon), values
+// typed in, what a press does.
+const named = (e) => attrOf(e, "aria-label") || attrOf(e, "title") || attrOf(e, "placeholder") || attrOf(e, "name") || "";
+function extras(root, s) {
   const out = [];
   for (const e of elements(root)) {
     if (e.tag === "img") out.push(["picture", attrOf(e, "src") || ""]);
+    if (/^(input|select|textarea)$/.test(e.tag) && attrOf(e, "type") !== "hidden") out.push(["field", named(e) || attrOf(e, "type") || e.tag]);
+    if ((e.tag === "button" || e.tag === "a" || attrOf(e, "role") === "button") && !norm(textOf(e, s))) out.push(["button", named(e)]);
     for (const a of e.attrs) if (/^on/i.test(a.name) || (a.name === "value" && /^(input|textarea|option)$/.test(e.tag)) || a.name === "action") out.push([a.name === "value" ? "value" : a.name, a.value]);
   }
   return out;
 }
-const sayExtra = ([k, v]) => (k === "picture" ? `its own picture (${v.split("/").pop() || "one"})` : k === "value" ? `the value typed in it (“${v}”)` : `what a press on it does (${k})`);
+const sayExtra = ([k, v]) => (k === "picture" ? `its own picture (${v.split("/").pop() || "one"})` : k === "field" ? `its own field (“${v}”)` : k === "button" ? (v ? `its own button (“${v}”)` : "its own icon button") : k === "value" ? `the value typed in it (“${v}”)` : `what a press on it does (${k})`);
 // The new element as it goes onto one board: {html, lost}. Where a piece of text on that board was not the same as on
 // the board it was picked on (a screen's own title), that board's words stay, and so do its links and which tab is its
 // current one, on every element. was: the picked element's html before; or, when that is gone (changed by hand
@@ -217,6 +222,7 @@ export function keepOwn(newHtml, mineHtml, was, { words = true } = {}) {
   for (const [n, m] of elMine) {
     const attrs = n.attrs.map((a) => [a.name, a.value]);
     for (const k of CARRY) {
+      if (k === "href" && n.tag !== "a") continue;      // an icon's <use href> is the new one's
       const v = attrOf(m, k), at = attrs.findIndex(([x]) => x === k);
       if (v != null) { if (at >= 0) attrs[at][1] = v; else attrs.push([k, v]); }
       else if (at >= 0 && k !== "href") attrs.splice(at, 1);
@@ -234,14 +240,14 @@ export function keepOwn(newHtml, mineHtml, was, { words = true } = {}) {
   // words, can't be told apart (which one is new?): left alone rather than guessed
   if (!W && unclear(np, newHtml, mp, mineHtml)) return { html, lost: [], unclear: true };
   // what is this board's own: not in the picked element as it was; with the list, in fewer than half of them
-  const outEl = kids(parse(html))[0], outWords = new Set(pieces(outEl, html).map((p) => norm(textOf(p, html)))), outX = new Set(extras(outEl).map((x) => JSON.stringify(x)));
-  const others = W ? [{ words: new Set(W.of.map((p) => norm(textOf(p, W.h)))), x: new Set(extras(W.el).map((x) => JSON.stringify(x))) }]
-    : olds.map((o) => ({ words: new Set(o.of.map((p) => norm(textOf(p, o.h)))), x: new Set(extras(o.el).map((x) => JSON.stringify(x))) }));
+  const outEl = kids(parse(html))[0], outWords = new Set(pieces(outEl, html).map((p) => norm(textOf(p, html)))), outX = new Set(extras(outEl, html).map((x) => JSON.stringify(x)));
+  const others = W ? [{ words: new Set(W.of.map((p) => norm(textOf(p, W.h)))), x: new Set(extras(W.el, W.h).map((x) => JSON.stringify(x))) }]
+    : olds.map((o) => ({ words: new Set(o.of.map((p) => norm(textOf(p, o.h)))), x: new Set(extras(o.el, o.h).map((x) => JSON.stringify(x))) }));
   // (one other board only: what isn't in the new one is its own)
   const own = (has) => (W ? !has(others[0]) : others.length < 2 || others.filter(has).length * 2 <= others.length);
   const lost = [];
   for (const p of mp) { const t = norm(textOf(p, mineHtml)); if (!outWords.has(t) && own((o) => o.words.has(t))) lost.push(`its own words “${t.length > 30 ? t.slice(0, 29) + "…" : t}”`); }
-  for (const x of extras(mine)) { const k = JSON.stringify(x); if (!outX.has(k) && own((o) => o.x.has(k))) lost.push(sayExtra(x)); }
+  for (const x of extras(mine, mineHtml)) { const k = JSON.stringify(x); if (!outX.has(k) && own((o) => o.x.has(k))) lost.push(sayExtra(x)); }
   return { html, lost: [...new Set(lost)] };
 }
 
