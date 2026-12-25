@@ -356,6 +356,13 @@ test("the menu says Not set for a sheet without a time zone, and has the sheet's
   assert.deepEqual([none.set, none.said], [null, "Not set"]);
   assert.deepEqual([kolkata.set, kolkata.said, kolkata.list.filter((z) => z === "Asia/Kolkata").length], ["Asia/Kolkata", "Asia/Kolkata", 1]);
   assert.ok(zoneChoices(null, "Africa/Lagos").list.includes("Africa/Lagos"));
+  const p = await openSheet([{ op: "book.update", timeZone: null }]);
+  try {
+    const said = () => { $('[data-a="numfmt"]').dispatchEvent({ type: "click", bubbles: true, preventDefault() {}, stopPropagation() {} }); return [...document.querySelectorAll(".sx-numfmt button")].map((b) => b.textContent).find((t) => /Time zone/.test(t)); };
+    assert.match(said(), /Not set/);
+    X().apply([{ op: "book.update", timeZone: "Asia/Kolkata" }]);
+    assert.match(said(), /Asia\/Kolkata/);
+  } finally { await p.stop(); }
 });
 
 test("a new dropdown under a header like Paid starts as Yes / No; under Priority as High, Medium, Low; else Status as before", async () => {
