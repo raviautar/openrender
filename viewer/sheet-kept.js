@@ -114,7 +114,7 @@ export function lookUp(range, value, mode, X, along = false) {
 function asked(k, test, X) {
   const p = test.one === undefined ? null : placesOf(k, 0, "values", X);
   if (!p) return null;
-  const key = keyOf(test.one), had = listed(p.at.get(key)), texts = typeof test.one === "number" ? listed(placesOf(k, 0, "texts", X).at.get(key)) : NONE;
+  const key = keyOf(test.one), had = listed(p.at.get(key)), texts = typeof test.one === "number" ? listed(placesOf(k, 0, "texts", X).at.get(key)) : test.also === undefined ? NONE : listed(p.at.get(keyOf(test.also)));
   return { lists: [had, texts], sure: !texts.length && sure(p, test.one), n: before(had, k.n) + before(texts, k.n) };
 }
 function rowsOf(k, test, { lists, sure, n }) {

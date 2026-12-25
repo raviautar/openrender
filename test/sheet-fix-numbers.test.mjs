@@ -218,3 +218,23 @@ test("€ 10 and € 5,50 are € 15,50 in a Dutch sheet, as $10 and $5.50 are $
     assert.deepEqual([e.show("s1", 0, 3).text, e.show("s1", 0, 4).text], want, locale);
   }
 });
+
+test("campaign numbers of 18 digits that differ in the last ones are not one campaign for SUMIF and COUNTIF, also down a long list", () => {
+  const id = (k) => "1202081234567" + (80000 + k), n = 2000, rows = Array.from({ length: n }, (_, k) => [{ v: id(k) }, k]);
+  const cells = {};
+  rows.forEach(([a, b], r) => { cells["A" + (r + 1)] = a; cells["B" + (r + 1)] = { v: b }; });
+  for (let k = 1; k <= 60; k++) { cells["D" + k] = { f: `=SUMIF(A:A,A${k},B:B)` }; cells["E" + k] = { f: `=COUNTIF(A$1:A$2000,A${k})` }; cells["F" + k] = { f: `=SUMIFS(B:B,A:A,A${k})` }; }
+  cells.H1 = { f: `=COUNTIF(A1:A3,"<>${id(1)}")` }; cells.I1 = { f: `=COUNTIF(A1:A3,"${id(1)}")` };
+  cells.A2001 = { v: 1234567890123457 };      // one that is a number is still asked for by its digits
+  for (let k = 1; k <= 5; k++) cells["J" + k] = { f: "=COUNTIF(A:A,\"1234567890123457\")" };
+  const e = createEngine({ book: emptyBook(), sheets: { s1: { ...emptySheet(), cells } } });
+  for (let k = 0; k < 5; k++) assert.equal(e.value("s1", k, 9), 1);
+  for (let k = 0; k < 60; k++) assert.deepEqual([3, 4, 5].map((c) => e.value("s1", k, c)), [k, 1, k], id(k));
+  assert.deepEqual([e.value("s1", 0, 7), e.value("s1", 0, 8)], [2, 1]);
+});
+
+table("a number kept as text still counts as that number up to 15 digits, and a larger round one does", [
+  [{ v: "5" }, 5, 0.000123456789012345], [{ v: "1,200" }, 1200, 1e20], [{ v: "123456789012345" }, 123456789012345, 3],
+], [
+  ["=COUNTIF(A1:B3,5)", 2], ["=COUNTIF(A1:B3,\"1200\")", 2], ["=COUNTIF(A1:B3,\"123456789012345\")", 2], ["=COUNTIF(C1:C3,\"=\"&C1)", 1], ["=COUNTIF(C1:C3,\">=\"&C2)", 1], ["=COUNTIF(C1:C3,\"<\"&C2)", 2],
+]);

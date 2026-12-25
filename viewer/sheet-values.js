@@ -66,7 +66,13 @@ const kept = (read, seen = new Map()) => (s, locale = readingAs()) => {
   seen.set(key, n);
   return n;
 };
-const textNum = kept((s, locale) => { const v = parseInput(s.trim(), locale).v; return typeof v === "number" ? v : null; });
+// Not a campaign, account or parcel number: past 15 digits two of them could be one number, so they are compared as texts.
+function isLong(s) {
+  const m = s.length > 15 && /^\D*(\d[\d\s.,]*)\D*$/.exec(s), d = m ? m[1].replace(/\D/g, "").replace(/^0+/, "") : "";
+  return d.length > 15 && /[1-9]/.test(d.slice(15));
+}
+const readNum = kept((s, locale) => { const v = parseInput(s.trim(), locale).v; return typeof v === "number" ? v : null; });
+const textNum = (s, locale) => (isLong(s) ? null : readNum(s, locale));
 // In a sum, and wherever a function asks for a number: also 05 and MARCH 1, which a condition keeps apart from 5 and a day.
 const numberIn = kept(textNumber);
 export function toNum(v, locale) {
@@ -274,7 +280,7 @@ function small(s) { const t = s.toLowerCase(); return t.length === s.length ? t 
 // A test for one cell. An equals condition on a number also takes text that reads as that number; "=" and "<>" alone ask
 // whether the cell is empty, "" also takes empty text; an empty criterion cell is 0. A number joined to a sign has the 15
 // digits a text gets (">="&A1 with 9:15 in A1 is ">=0.385416666666667", a hair above 9:15), so those are what is compared.
-// The test says what it goes by, for sheet-kept.js: `one`, the only value it takes, or `side`, 1 when it takes the numbers
+// The test says what it goes by, for sheet-kept.js: `one`, the only value it takes (`also`: or this number), or `side`, 1 when it takes the numbers
 // from one on up and -1 when it takes those down from one.
 const only = (one, test) => Object.assign(test, { one });
 export function criterion(c, locale) {
@@ -282,11 +288,12 @@ export function criterion(c, locale) {
   if (typeof c !== "string") return only(c ?? 0, equals(c ?? 0, locale));
   const [, op, rhs] = /^(<=|>=|<>|<|>|=)?([\s\S]*)$/.exec(c);
   if (rhs === "") return op === "=" ? (v) => v == null : op === "<>" ? (v) => v != null : op ? () => false : (v) => v == null || v === "";
-  const n = textNum(rhs, locale);
+  const n = readNum(rhs, locale);
   const bool = /^(true|false)$/i.test(rhs), want = n ?? (bool ? rhs.toLowerCase() === "true" : rhs);
   if (n != null && op && op !== "=" && op !== "<>") return Object.assign((v) => typeof v === "number" && cmpOp(op, alike(v, n) ? 0 : v - n), { side: op[0] === ">" ? 1 : -1 });
   if (op && op !== "=" && op !== "<>") return (v) => typeof v === typeof want && cmpOp(op, compareValues(v, want));
-  const is = n != null ? only(n, (v) => (typeof v === "number" ? alike(v, n) : typeof v === "string" && textNum(v, locale) === n))
+  const text = n != null && isLong(rhs) && sameText(rhs);
+  const is = text ? Object.assign(only(rhs, (v) => (typeof v === "number" ? alike(v, n) : text(v))), { also: n }) : n != null ? only(n,(v) => (typeof v === "number" ? alike(v, n) : typeof v === "string" && textNum(v, locale) === n))
     : bool ? only(want, (v) => v === want) : ERRS.has(rhs.toUpperCase()) ? only(err(rhs.toUpperCase()), (v) => v === err(rhs.toUpperCase())) : sameText(rhs);
   return op === "<>" ? (v) => !is(v) : is;
 }
