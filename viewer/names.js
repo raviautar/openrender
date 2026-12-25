@@ -20,11 +20,14 @@ export const nameLeft = (url, fn) => HERE().then((m) => hereOf(m, url).take(fn))
 export const renamed = (now, back) => toast(`Renamed to “${now}”`, { action: { label: "Undo", onClick: back } });
 
 const going = new Map();      // url -> the name on its way, {title} or {name}
+const before = new Map();     // url -> the server's name before those on their way
 
 export const withName = (url, x) => (going.has(url) ? { ...x, ...going.get(url) } : x);
 
 export async function saveName(url, body, { was = null } = {}) {
+  was = going.has(url) ? before.get(url) : was;
   going.set(url, body);
+  before.set(url, was);
   let here = null;
   const mine = () => going.get(url) === body;
   let broken = 0;
