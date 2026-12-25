@@ -53,6 +53,7 @@ function planOf(model, sid, g, c, desc, { value, include = false, over = false, 
   const follows = [], outside = [];       // with follow: who reads a row on its own, and the ranges read from outside the block
   const who = (s, a) => (s.id === sid ? a : `${/^[A-Za-z_][\w.]*$/.test(s.name) ? s.name : `'${s.name.replace(/'/g, "''")}'`}!${a}`);
 
+  const said = (r) => { const t = []; for (let k = g.c1; k <= g.c2; k++) { const v = value(r, k); if (typeof v === "string" && v) t.push(v); } return t; };
   // ---- what the formulas of the whole book read in this block
   const lower = String(name).toLowerCase();
   let formulas = false;
@@ -108,20 +109,30 @@ function planOf(model, sid, g, c, desc, { value, include = false, over = false, 
   const rows = []; for (let r = from; r <= g.r2; r++) rows.push(r);
   const counts = rows.map(filled).filter(Boolean).sort((a, b) => a - b), typical = counts[counts.length >> 1] || 0;
   const blanks = rows.filter((r) => !filled(r));
+  const near = (x, y) => Math.abs(x - y) <= 0.005 + 1e-9 * Math.abs(y);
+  const sum = (k, r1, r2) => { let n = 0; for (let r = r1; r <= r2; r++) { const v = value(r, k); if (typeof v === "number") n += v; } return n; };
+  const sumsUp = (t) => { let any = false; for (let k = g.c1; k <= g.c2; k++) { const v = value(t, k); if (typeof v !== "number") continue; if (!near(sum(k, from, t - 1), v)) return false; any ||= v !== 0; } return any; };
   for (const r of rows) {
     const n = filled(r);
     if (!n) { fixed.add(r); continue; }
     if (fixed.has(r)) { stays.set(r, readBy.has(r) && !own.has(r) ? "read" : "formula"); continue; }
-    const said = []; let number = false;
-    for (let k = g.c1; k <= g.c2; k++) { const v = value(r, k); if (typeof v === "string") said.push(v); else if (typeof v === "number") number = true; }
-    if (TOTAL.test(said.join(" ")) && number && n < typical) { stays.set(r, "total?"); continue; }
+    let number = false;
+    for (let k = g.c1; k <= g.c2; k++) if (typeof value(r, k) === "number") number = true;
+    // (with every column filled it is one when its numbers are what the rows above come to, whoever is called Total)
+    if (TOTAL.test(said(r).join(" ")) && number && n >= typical && r - from > 1 && sumsUp(r)) { stays.set(r, "total"); fixed.add(r); continue; }
+    if (TOTAL.test(said(r).join(" ")) && number && n < typical) { stays.set(r, "total?"); continue; }
     // over a group after an empty row: one cell of words, with rows of more cells under it
     const w = words(r);
     // a sentence alone on the last row: a note under the list, or a long entry of it
     if (w && n === 1 && typical >= 2 && r === g.r2 && r > from && /\S+\s+\S+\s+\S+/.test(w[0]) && w[0].length > 24) { stays.set(r, "note?"); continue; }
     if (blanks.length && w && n === 1 && typical >= 2 && (r === from || !filled(r - 1)) && r < g.r2 && filled(r + 1) >= 2) stays.set(r, "heading?");
   }
-  const unsure = [...stays.values()].some((w) => w.endsWith("?"));
+  // a typed total in row t that is what the rows since the last empty one come to, not all from a on: a group's own
+  const lastOnly = (t, a, b) => {
+    let from = b; while (from > a && filled(from - 1)) from--;
+    for (let k = g.c1; k <= g.c2; k++) { const v = value(t, k); if (typeof v === "number" && v && from > a && near(sum(k, from, b), v) && !near(sum(k, a, b), v)) return true; }
+    return false;
+  };
   const still = (r) => fixed.has(r) || (stays.has(r) && !(include && stays.get(r).endsWith("?")));
   // with include, the unsure rows are sorted with the others; doubtful names and titles on top then sort too
   let start = from; if (include) while (start - 1 >= g.r1 && stays.get(start - 1)?.endsWith("?")) start--;
@@ -140,11 +151,20 @@ function planOf(model, sid, g, c, desc, { value, include = false, over = false, 
   // one list with empty rows in it: a single run over them, when nothing but they parts it
   let gaps = 0;
   if (over && runs.length) {
-    const [a, b] = [runs[0][0], g.r2], none = new Set(blanks);
-    let one = true;
+    // the total of the whole list, or a note, under it (an export mostly ends with one) stays there and parts nothing
+    const a = runs[0][0], none = new Set(blanks), foot = [];
+    let b = g.r2;
+    for (; b > a; b--) {
+      if (none.has(b)) continue;
+      if (!/^(total\??|note\?|formula)$/.test(stays.get(b) || "") || (stays.get(b) === "formula" && filled(b) >= typical && !TOTAL.test(said(b).join(" ")))) break;
+      foot.push(b);
+    }
+    let one = !foot.some((r) => stays.get(r) === "total?" && lastOnly(r, a, b));
     for (let r = a; r <= b && one; r++) if ((edges.has(r) && r > a) || (still(r) && !(none.has(r) && !readBy.has(r)))) one = false;
-    if (one) { gaps = blanks.filter((r) => r > a).length; runs.splice(0, runs.length, [a, b]); }
+    if (one) gaps = blanks.filter((r) => r > a && r < b).length;
+    if (gaps) { runs.splice(0, runs.length, [a, b]); for (const r of foot) stays.set(r, stays.get(r).replace("?", "")); }
   }
+  const unsure = [...stays.values()].some((w) => w.endsWith("?"));
   const ops = gaps ? [oneList(runs[0], new Set(blanks), g, by, value, follow)] : runs.length > MANY ? [oneSort(runs, g, by, value, follow)] : runs.map(([r1, r2]) => ({ op: "sort", range: rangeText({ r1, r2, c1: g.c1, c2: g.c2 }), header: false, by, ...(follow ? { follow: true } : {}) }));
   const out = { ops, runs, ...(gaps ? { gaps } : {}), stays: [...stays].filter(([r]) => still(r) || r < start).sort((a, b) => a[0] - b[0]).map(([r, why]) => ({ r, why: why.replace("?", ""), unsure: why.endsWith("?"), ...(why === "read" ? { by: readBy.get(r) } : {}) })), unsure };
   // a range from outside over part of the rows that move would read other rows after it: no sort, unless forced

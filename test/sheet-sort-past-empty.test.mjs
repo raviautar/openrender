@@ -38,6 +38,19 @@ test("groups with totals under them aren't one list", () => {
   assert.deepEqual([x.engine.value("s1", 4, 2), x.engine.value("s1", 9, 2)], [18, 10]);
 });
 
+test("a total of all of it under the list, typed or a sum, parts nothing: it stays there, and all rows are sorted", () => {
+  const H = ["Item", "Qty", "Amount"], one = [["a", 1, 5], ["b", 2, 9], ["c", 3, 4]], two = [["d", 1, 12], ["e", 2, 1], ["f", 2, 8]], order = (x) => x.col(0).filter(Boolean).join(" ");
+  for (const [what, foot] of [["typed", [["Total", "", 39]]], ["typed in every column", [["Total", 11, 39]]], ["sums", [["Total", "=SUM(B2:B8)", "=SUM(C2:C8)"]]], ["after an empty row", [[], ["Total", "", 39]]]]) {
+    const x = plan([H, ...one, [], ...two, ...foot]);
+    assert.deepEqual([x.p.gaps, x.p.unsure, order(x)], [1, false, "Item d b f a c e Total"], what);
+  }
+  // a total of only the last rows is their group's
+  for (const own of [21, "=SUM(C6:C8)"]) assert.equal(order(plan([H, ...one, [], ...two, ["Total", "", own]])), "Item b a c d f e Total");
+  // without an empty row: a typed total with every column filled is one by its sums; a client called Total is a row
+  assert.equal(order(plan([H, ...one, ...two, ["Total", 11, 39]])), "Item d b f a c e Total");
+  assert.equal(order(plan([H, ["a", 1, 5], ["Total", 2, 9], ["c", 3, 4]])), "Item Total a c");
+});
+
 const X = () => hooks.X;
 const names = () => Array.from({ length: 10 }, (_, r) => X().G.engine.show(X().G.sid, r, 0).text);
 const item = (w) => [...document.querySelectorAll(".menu button")].find((b) => (b.querySelector(".label") || b).textContent.trim() === w);
@@ -71,5 +84,22 @@ test("from the cell's menu: Sort asks which rows, and Sort all takes all of them
     d = await menu("Remove duplicates");
     assert.match(d.textContent, /Remove 1 repeated row\?/);
     assert.match(d.textContent, /Row 7 has the same/);
+  } finally { await p.stop(); }
+});
+
+test("from the menu: the total under the list is named; a group sorted on its own says which rows that were", async () => {
+  const p = await openSheet([{ op: "cells.set", at: "A1", values: [["Item", "Qty", "Amount"], ["a", 1, 5], ["b", 2, 9], ["c", 3, 4], [], ["d", 1, 12], ["e", 2, 1], ["Total", "", 31]] }]);
+  try {
+    const d = await menu("Sort", "Sort by column C: Largest first");
+    assert.match(d.textContent, /Sort all 5 rows\?/); assert.match(d.textContent, /to its end\. “Total” stays under it\./);
+    answer(d, "yes"); await sleep(30);
+    assert.deepEqual(names().slice(0, 8), ["Item", "d", "b", "a", "c", "e", "", "Total"]);
+    X().undo(); document.querySelectorAll("dialog").forEach((x) => x.remove());
+    await p.post(`${p.at}/ops`, { ops: [{ op: "cells.set", at: "C8", values: [[13]] }] });
+    await until(() => X().G.engine.value(X().G.sid, 7, 2) === 13);
+    X().setSel(1, 2); click(X().grid.scroller, "contextmenu", { clientX: HW + 2 * 92 + 40, clientY: HH + 23 + 10 });
+    for (const w of ["Sort", "Sort by column C: Largest first"]) { await sleep(10); press(item(w)); }
+    await until(() => /Sorted rows 2 to 4\. What is past the empty row stays as it was/.test([...document.querySelectorAll(".toast")].map((t) => t.textContent).join()));
+    assert.deepEqual(names().slice(0, 8), ["Item", "b", "a", "c", "", "d", "e", "Total"]);
   } finally { await p.stop(); }
 });
