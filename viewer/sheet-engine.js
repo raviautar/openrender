@@ -1407,6 +1407,7 @@ export function createEngine(model, opts = {}) {
     spillArea(sid, r, c) { const rec = sheets.get(sid)?.cells.get(KEY(r, c)); const g = rec?.area || rec?.want; return g ? { r1: r, c1: c, r2: g.r2, c2: g.c2 } : null; },
     // a pivot table's whole result, as values (rows of the array the formula spills)
     arrayAt(sid, r, c) { const rec = sheets.get(sid)?.cells.get(KEY(r, c)); return rec?.arr || null; },
+    stamp: () => settled,       // another number once any value was worked out again
     sheetId: (name) => byName.get(String(name).toLowerCase()) || null,
     // the formulas that show #ERROR! as there was no time to work them out (opts.budget): {count, first: {sid, r, c}} or null
     late() {

@@ -82,12 +82,12 @@ export const SHEET_TOOLS = [
     name: "edit_sheet",
     description: [
       "In order, all or none; each takes sheet (else the first); | is or.",
-      "cells.set {at, values}, cells.clear {range}, cells.format {range, fmt?: 0.00|0%|yyyy-mm-dd|@, bold, italic, color, fill, size, align, wrap, type?: checkbox|dropdown|date|person, options?}, cells.borders {range, kind: all|outer|none}, cells.fill {from, to}, cells.copy {from, to}, cells.replace {find, replace}",
+      "cells.set {at, values}, cells.clear {range}, cells.format {range, fmt?: 0.00|0%|yyyy-mm-dd|@, bold, italic, color, fill, size, align, wrap, type?: checkbox|dropdown|date|person, options?, note?, link?}, cells.borders {range, kind: all|outer|none}, cells.fill {from, to}, cells.copy {from, to}, cells.replace {find, replace}",
       "rows|cols.insert|delete|group|ungroup|move|fold|resize|hide {at: 5|C, count?, to?, size?}, freeze {rows?, cols?}, merge|unmerge {range}",
-      "sheet.add|rename|move|duplicate|delete|hide|protect, protect.range {range, on}, sheet.print {landscape?, fit?: page}",
+      "sheet.add|rename|move|duplicate|delete|hide|protect|color, protect.range {range, on}, sheet.print {landscape?, fit?: page}",
       "table.add {range}, table.update|remove {table}, sort {range|table, by: [{col, desc?}]}, filter.set|clear {table, col, values?}, view.add|update|remove|apply, source.update|remove {source, url?, every?: minutes, 0: when asked}",
       "chart.add {type: column|bar across|stacked|line|area|pie|donut|combo|waterfall|histogram|radar|scatter, range: \"A1:A9,C1:C9\" (or in rows), title?, group?: label|month}, chart.update|remove {chart}",
-      "cf.add {range, rule: {kind: scale|gt|lt|between|contains|eq|formula, value?, fill?}} (\"=B3\" on C3:C20: by row; formula \"=$G3>0\": rows), cf.remove, name.set|remove {name, ref}, book.update",
+      "cf.add {range, rule: {kind: scale|bars|icons|gt|lt|between|contains|eq|formula, value?, fill?}} (\"=B3\" on C3:C20: by row; formula \"=$G3>0\": rows), cf.remove, name.set|remove {name, ref}, book.update",
       "pivot.add {from, rows: [field], values: [{field, by: sum|count|average}]}, pivot.update",
     ].join("\n"),
     inputSchema: obj({ id, ops: { type: "array", description: "[{op: rows.insert, at: 5}]", items: { type: "object" } }, base, over }, ["id", "ops"]),
@@ -282,6 +282,8 @@ export function makeSheetTools({ client, artifactLink, agent, platform, ToolErro
         out.push(`Protected (change these only when the user asks): ${[here, p.others.length ? `${here ? "and " : ""}cells on ${p.others.map((n) => `“${n}”`).join(", ")}` : ""].filter(Boolean).join(", ")}`);
       }
       if (v.names && Object.keys(v.names).length) out.push("Named ranges: " + Object.entries(v.names).map(([k, r]) => `${k} = ${r}`).join(", "));
+      if (v.notes) out.push("Notes: " + Object.entries(v.notes).map(([k, t]) => `${k} “${full ? t : oneLine(t).slice(0, 200)}”`).join("; "));
+      if (v.links) out.push("Links: " + Object.entries(v.links).map(([k, to]) => `${k} ${to}`).join("; "));
       if (v.cf?.length) out.push("Conditional formats: " + v.cf.map((f) => `${f.id} ${f.range} ${JSON.stringify(f.rule)}`).join("; "));
       if (v.pivots?.length) {
         out.push("", "Pivot tables (each is one PIVOT formula in its first cell; change it with pivot.update):");

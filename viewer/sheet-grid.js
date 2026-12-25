@@ -10,7 +10,10 @@
 // the drawing go by the places on the screen, everything asked and answered outside (a click, a selection) by the sheet's rows.
 
 import { parseRange, parseAddr, addr, colName, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
-import { DEFAULT_W, DEFAULT_H, mergeAt, tableAt, ruleLook, ruleHolds, foldedLines, totalsRow, quietTable } from "./sheet-ops.js";
+import { DEFAULT_W, DEFAULT_H, mergeAt, tableAt, foldedLines, quietTable } from "./sheet-ops.js";
+import { prepareRules, lookOf } from "./sheet-cf.js";
+import { isLinkFormula } from "./sheet-shape.js";
+import { webHref } from "./links.js";
 import { fitNumber } from "./sheet-fit.js";
 import { isDateFormat } from "./sheet-format.js";
 
@@ -407,6 +410,14 @@ export function createGrid(G, stage) {
           }
         }
       }
+      // notes: a mark in the cell's corner, beside a comment's
+      const talked = new Set([...comments].map(([k]) => k.join(" ")));
+      for (let p = p1; p <= p2; p++) for (let c = c1, r = rowAt(p); c <= c2; c++) {
+        if (!cells[addr(r, c)]?.note || !colW(c) || !heightAt(p)) continue;
+        const g = mergeAt(S, r, c), x = X(g ? g.c2 : c) + colW(g ? g.c2 : c) - (talked.has(`${r} ${c}`) ? 9 : 0), y = Y(p);
+        ctx.fillStyle = theme.muted;
+        ctx.beginPath(); ctx.moveTo(x - 6, y); ctx.lineTo(x, y); ctx.lineTo(x, y + 6); ctx.closePath(); ctx.fill();
+      }
       // comments: a mark in the cell's corner
       for (const [k, st] of comments) {
         const [r, c] = k;
@@ -462,30 +473,13 @@ export function createGrid(G, stage) {
 
   // ---------- conditional formats
 
+  // worked out once for the sheet as it is: 40,000 rows of a scale gone through at every scroll took its time
+  let cfHeld = null;
   function prepCf(S) {
-    const out = [];
-    for (const f of S.cf || []) {
-      const g = parseRange(f.range);
-      if (!g) continue;
-      const rule = f.rule || {};
-      const item = { g, rule };
-      if (rule.kind === "scale") {
-        let lo = Infinity, hi = -Infinity;
-        const b = G.engine.bounds(G.sid), S = G.sheet();
-        // a row that adds up the others (Q1 subtotal, TOTAL: its word may stand left of the coloured column) neither sets
-        // the scale nor gets a colour, or the total alone would be dark and every row of data the same pale
-        item.sums = new Set();
-        if (S && g.r2 - g.r1 >= 2) for (let r = g.r1; r <= Math.min(g.r2, b.rows - 1); r++) if (totalsRow(S, r, 0, g.c2)) item.sums.add(r);
-        for (let r = g.r1; r <= Math.min(g.r2, b.rows - 1); r++) for (let c = g.c1; c <= Math.min(g.c2, b.cols - 1); c++) {
-          if (item.sums.has(r)) continue;
-          const v = G.engine.value(G.sid, r, c);
-          if (typeof v === "number") { if (v < lo) lo = v; if (v > hi) hi = v; }
-        }
-        item.lo = rule.min ?? lo; item.hi = rule.max ?? hi;
-      }
-      out.push(item);
-    }
-    return out;
+    if (!S.cf?.length) return [];
+    const key = [S.cf, G.sid, G.engine, G.engine.stamp?.()];
+    if (!cfHeld || cfHeld.key.some((x, i) => x !== key[i])) cfHeld = { key, rules: prepareRules(S, { value: (r, c) => G.engine.value(G.sid, r, c), bounds: G.engine.bounds(G.sid) }) };
+    return cfHeld.rules;
   }
   // A rule's formula for a cell, worked out once a paint: the fill and the words' colour both asked for it, so a formula
   // of one's own reading a whole column (=COUNTIF($B$1:$B$100000,$B1)>1 over 200,000 cells) took twice its time, a second
@@ -498,21 +492,10 @@ export function createGrid(G, stage) {
     return v;
   }
   function cfOf(cfs, r, c) {
-    let out = null;
-    for (const f of cfs) {
-      if (r < f.g.r1 || r > f.g.r2 || c < f.g.c1 || c > f.g.c2) continue;
-      const v = G.engine.value(G.sid, r, c);
-      const rule = f.rule;
-      if (rule.kind === "scale") {
-        if (f.sums?.has(r)) continue;
-        if (typeof v !== "number" || !(f.hi > f.lo)) { if (typeof v === "number") out = { fill: mix(0.5) }; continue; }
-        out = { fill: mix((v - f.lo) / (f.hi - f.lo)) };
-        continue;
-      }
-      const ok = ruleHolds(rule, v, r, c, { evalAt: (t, rr, cc) => onePaint(cfs, t, rr, cc), text: () => G.engine.show(G.sid, r, c).text });
-      if (ok) { const look = ruleLook(rule); out = { fill: look.fill || out?.fill || null, color: look.color }; }
-    }
-    return out;
+    const memo = cfs.looks || (cfs.looks = new Map()), k = r * MAX_COLS + c;
+    let look = memo.get(k);
+    if (look === undefined) { look = lookOf(cfs, r, c, { value: (rr, cc) => G.engine.value(G.sid, rr, cc), evalAt: (t, rr, cc) => onePaint(cfs, t, rr, cc), text: () => G.engine.show(G.sid, r, c).text, mix }); memo.set(k, look); }
+    return look;
   }
   // white to our accent, a little lighter in dark mode
   function mix(t) {
@@ -535,9 +518,9 @@ export function createGrid(G, stage) {
 
   function drawCell(S, sid, r, c, x, y, w, h, cfs, tables, cLast, P, merged) {
     const cell = S.cells[addr(r, c)];
-    const st = cell?.s || {};
+    let st = cell?.s || {};
     const type = cell?.type;
-    const pad = 5;
+    let pad = 5;
     if (type === "checkbox") {
       const v = G.engine.value(sid, r, c) === true;
       const s = 13, bx = x + (st.al === "left" ? pad : st.al === "right" ? w - s - pad : (w - s) / 2), by = y + (h - s) / 2;
@@ -555,6 +538,13 @@ export function createGrid(G, stage) {
     let text = shown.text;
     if (!text && type !== "dropdown") return;
     const cf = cfs.length ? cfOf(cfs, r, c) : null;
+    if (cf && (cf.b || cf.i || cf.u || cf.st)) st = { ...st, ...(cf.b ? { b: true } : {}), ...(cf.i ? { i: true } : {}), ...(cf.u ? { u: true } : {}), ...(cf.st ? { st: true } : {}) };
+    // a link looks like one, unless the cell has a colour of its own (from Excel it brings its blue and its line along)
+    const linked = !!cell && !type && (!!cell.link || isLinkFormula(cell.f) || (typeof shown.value === "string" && shown.value.length < 2000 && !!webHref(shown.value)));
+    if (linked && !st.color && !shown.error) st = { ...st, u: true, color: theme.accent };
+    if (cf?.bar) drawBar(cf.bar, x, y, w, h);
+    if (cf?.icon) drawIcon(cf.icon, x + 4, y + h / 2 - 6, 12);
+    if (cf?.only) return;
     ctx.font = fontOf(shown.bold && !st.b ? { ...st, b: true } : st);
     const inTableHead = !st.color && tables.some(({ t, g }) => t.header !== false && r === g.r1 && c >= g.c1 && c <= g.c2);
     ctx.fillStyle = cf?.color || shown.color || st.color || (shown.error ? theme.danger : inTableHead ? theme.muted : theme.ink);
@@ -583,6 +573,7 @@ export function createGrid(G, stage) {
     }
     const isNum = typeof shown.value === "number" && !shown.error;
     const align = st.al || (shown.error || typeof shown.value === "boolean" ? "center" : isNum ? "right" : "left");
+    if (cf?.icon && align === "left") pad = 20;       // beside its icon
     const va = st.va || "bottom";
     ctx.textBaseline = "alphabetic";
     const size = ((Number(st.size) || 10) * 4) / 3;
@@ -629,6 +620,38 @@ export function createGrid(G, stage) {
     decorate(st, text, align, x, w, pad, ty);
     ctx.restore();
     if (scaled) ctx.font = scaled;
+  }
+  // a bar rule's bar, under the number
+  function drawBar(b, x, y, w, h) {
+    const x0 = x + 2, room = w - 5;
+    if (b.to > b.from) { ctx.fillStyle = hexA(b.color, theme.dark ? 0.55 : 0.5); ctx.fillRect(x0 + b.from * room, y + 3, Math.max(1, (b.to - b.from) * room), h - 7); }
+  }
+  // an icon rule's picture (viewer/sheet-cf.js ICON_SETS), s high and wide from x, y
+  function drawIcon(k, x, y, s) {
+    const cx = x + s / 2, cy = y + s / 2, R = s / 2, poly = (...p) => { ctx.beginPath(); for (let i = 0; i < p.length; i += 2) ctx[i ? "lineTo" : "moveTo"](cx + p[i] * R, cy + p[i + 1] * R); ctx.closePath(); ctx.fill(); };
+    ctx.save();
+    ctx.fillStyle = ctx.strokeStyle = k.color; ctx.lineWidth = 1.6; ctx.lineCap = "round"; ctx.lineJoin = "round";
+    if (k.turn) { ctx.translate(cx, cy); ctx.rotate((k.turn * Math.PI) / 180); ctx.translate(-cx, -cy); }
+    const line = (...p) => { ctx.beginPath(); for (let i = 0; i < p.length; i += 2) ctx[i ? "lineTo" : "moveTo"](cx + p[i] * R, cy + p[i + 1] * R); ctx.stroke(); };
+    if (k.shape === "arrow") poly(-0.9, -0.3, 0.1, -0.3, 0.1, -0.85, 0.95, 0, 0.1, 0.85, 0.1, 0.3, -0.9, 0.3);
+    else if (k.shape === "dot") { ctx.beginPath(); ctx.arc(cx, cy, R * 0.82, 0, Math.PI * 2); ctx.fill(); }
+    else if (k.shape === "diamond") poly(0, -0.95, 0.95, 0, 0, 0.95, -0.95, 0);
+    else if (k.shape === "triangle") poly(0, -0.8, 0.9, 0.75, -0.9, 0.75);
+    else if (k.shape === "dash") ctx.fillRect(cx - R * 0.85, cy - R * 0.2, R * 1.7, R * 0.4);
+    else if (k.shape === "cross") { line(-0.6, -0.6, 0.6, 0.6); line(0.6, -0.6, -0.6, 0.6); }
+    else if (k.shape === "tick") line(-0.7, 0.05, -0.2, 0.6, 0.7, -0.6);
+    else if (k.shape === "mark") { line(0, -0.75, 0, 0.2); ctx.beginPath(); ctx.arc(cx, cy + R * 0.7, 1.1, 0, Math.PI * 2); ctx.fill(); }
+    else if (k.shape === "flag") { line(-0.6, -0.9, -0.6, 0.9); poly(-0.6, -0.9, 0.8, -0.4, -0.6, 0.15); }
+    else if (k.shape === "star") {
+      const p = []; for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, q = i % 2 ? 0.42 : 1; p.push(Math.cos(a) * q, Math.sin(a) * q); }
+      if (k.part > 0) { ctx.save(); ctx.beginPath(); ctx.rect(x, y, s * k.part, s); ctx.clip(); poly(...p); ctx.restore(); }
+      ctx.lineWidth = 1; line(...p, p[0], p[1]);
+    } else if (k.shape === "pie") {
+      ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(cx, cy, R * 0.82, 0, Math.PI * 2); ctx.stroke();
+      if (k.part > 0) { ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, R * 0.82, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * k.part); ctx.closePath(); ctx.fill(); }
+    } else if (k.shape === "steps") for (let i = 0; i < 4; i++) { ctx.globalAlpha = i < Math.round(k.part * 4) ? 1 : 0.25; const hh = (s * (i + 1)) / 4; ctx.fillRect(x + i * 3, y + s - hh, 2.2, hh); }
+    else if (k.shape === "boxes") for (let i = 0; i < 4; i++) { ctx.globalAlpha = i < Math.round(k.part * 4) ? 1 : 0.25; ctx.fillRect(x + (i % 2) * 6, y + (i < 2 ? 6 : 0), 5, 5); }
+    ctx.restore();
   }
   function decorate(st, text, align, x, w, pad, ty) {
     if (!st.u && !st.st) return;

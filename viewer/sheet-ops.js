@@ -64,6 +64,7 @@
 //                                                  lines touch, or with neither every one
 //   sheet.add {name?, at?, id?}, sheet.rename {sheet, name}, sheet.move {sheet, to}, sheet.duplicate {sheet, name?, id?},
 //   sheet.hide {sheet, hidden}, sheet.protect {sheet, on}, sheet.delete {sheet}
+//   sheet.color {sheet, color: "#e5484d" | null}   the colour of its tab
 //   sheet.print {sheet, landscape?: true | false | null, fit?: "page" | "width" | null}   how its PDF and print go (null: as
 //                                       fits best): on its side or upright, on one page or as wide as the page; kept as
 //                                       the sheet's entry's print: {side?, fit?}, and in Excel's page setup
@@ -120,7 +121,7 @@ import { linesOf } from "./sheet-lines.js";
 import { readPivot, pivotFormula, PIVOT_VALUE_KINDS, PIVOT_GROUPS } from "./sheet-pivot.js";
 import { diffSheet, diffBook, undoSheet, undoBook, sheetSum } from "./sheet-undo.js";
 import { own } from "./own.js";
-import { CELL_TYPES, CHART_TYPES, chartSaved, fitCell, fitOptions, fitSizes, fitFrozen, fitTable, fitChart, fitRule } from "./sheet-shape.js";
+import { CELL_TYPES, CHART_TYPES, chartSaved, fitCell, fitOptions, fitSizes, fitFrozen, fitTable, fitChart, fitRule, fitLink, MAX_NOTE } from "./sheet-shape.js";
 
 export class SheetOpError extends Error {}
 const fail = (m) => { throw new SheetOpError(m); };
@@ -135,9 +136,10 @@ const NONE = /^(none|transparent)$/i;
 // A table the sheet made by itself from headers typed or pasted, that nobody has filtered or sorted: it works (totals,
 // growing, an agent's reading) but shows nothing, no outline, no filter marks, no button, until somebody asks for it.
 export { quietTable };
+export const RULE_FLAGS = ["b", "i", "u", "st"];       // bold, italic, underline, strikethrough, as a cell's style has them
 export function ruleLook(rule) {
-  const color = rule.color || null;
-  return { fill: rule.fill ? (NONE.test(rule.fill) ? null : rule.fill) : color ? null : RULE_FILL[rule.kind] || RULE_FILL_ELSE, color };
+  const color = rule.color || null, flags = Object.fromEntries(RULE_FLAGS.filter((k) => rule[k]).map((k) => [k, true]));
+  return { fill: rule.fill ? (NONE.test(rule.fill) ? null : rule.fill) : color || Object.keys(flags).length ? null : RULE_FILL[rule.kind] || RULE_FILL_ELSE, color, ...flags };
 }
 // A rule may compare with a formula instead of a number: "=B3", written for its cell at (its range's first when it was
 // made), so each cell compares with its own row's B, as in Excel ("Spent is more than Budget").
@@ -149,6 +151,9 @@ export function ruleBound(rule, k, r, c, evalAt) {
   const x = rule[k], a = isFormula(x) && rule.at && parseAddr(rule.at);
   return a ? evalAt(moveFormula(x, r - a.r, c - a.c), r, c) : x;
 }
+// how many steps Excel's icon sets have: the first figure of their name (viewer/sheet-cf.js draws them)
+const ICON_NAMES = "3Arrows, 3ArrowsGray, 3TrafficLights1, 3Signs, 3Symbols, 3Flags, 3Triangles, 3Stars, 4Arrows, 4ArrowsGray, 4TrafficLights, 4RedToBlack, 4Rating, 5Arrows, 5ArrowsGray, 5Rating, 5Quarters, 5Boxes";
+const ICON_STEPS = (s) => (typeof s === "string" && (`${ICON_NAMES}, 3TrafficLights2, 3Symbols2`).split(", ").includes(s) ? Number(s[0]) : 0);
 // Whether a rule (not a scale) holds for v, the value of cell r, c. text(): what the cell shows (contains).
 export function ruleHolds(rule, v, r, c, { evalAt, text }) {
   const n = (k) => { const x = ruleBound(rule, k, r, c, evalAt); return typeof x === "number" ? x : x == null || x === "" || typeof x === "object" ? NaN : Number(x); };
@@ -202,14 +207,15 @@ export function printOf(p) {
   const out = { ...(["landscape", "portrait"].includes(p.side) ? { side: p.side } : {}), ...(["page", "width"].includes(p.fit) ? { fit: p.fit } : {}) };
   return Object.keys(out).length ? out : null;
 }
+const tabColour = (v) => (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : null);
 export function normalizeBook(b) {
   const out = { v: 1, sheets: [], locale: typeof b?.locale === "string" ? b.locale : "en-US", timeZone: typeof b?.timeZone === "string" ? b.timeZone : null, names: {} };
   const seen = new Set();
   for (const s of Array.isArray(b?.sheets) ? b.sheets : []) {
     if (!s || !isSheetId(s.id) || seen.has(s.id)) continue;
     seen.add(s.id);
-    const pr = printOf(s.print);
-    out.sheets.push({ id: s.id, name: String(typeof s.name === "object" ? s.id : s.name || s.id).slice(0, 100), ...(s.hidden ? { hidden: true } : {}), ...(s.protected ? { protected: true } : {}), ...(pr ? { print: pr } : {}) });
+    const pr = printOf(s.print), color = tabColour(s.color);
+    out.sheets.push({ id: s.id, name: String(typeof s.name === "object" ? s.id : s.name || s.id).slice(0, 100), ...(s.hidden ? { hidden: true } : {}), ...(s.protected ? { protected: true } : {}), ...(pr ? { print: pr } : {}), ...(color ? { color } : {}) });
   }
   if (!out.sheets.length) out.sheets.push({ id: "s1", name: "Sheet1" });
   if (out.sheets.every((s) => s.hidden)) delete out.sheets[0].hidden;      // a workbook keeps at least one sheet shown
@@ -348,7 +354,7 @@ const rid = (p) => p + Math.random().toString(36).slice(2, 9);
 export const widthOf = (rows) => rows.reduce((n, r) => Math.max(n, r.length), 0);
 // The id an op gives for something new, else one made here.
 const idOr = (id, p) => (isSheetId(id) ? id : rid(p));
-const isEmptyCell = (c) => !c || (c.v == null && !c.f && !c.fmt && !c.s && !c.type && !c.options && !c.protected);
+const isEmptyCell = (c) => !c || (c.v == null && !c.f && !c.fmt && !c.s && !c.type && !c.options && !c.protected && !c.note && !c.link);
 const hasContent = (c) => !!c && (c.v != null && c.v !== "" || !!c.f);
 
 // ---------- applying
@@ -445,7 +451,7 @@ function recorder(model, changed) {
     undoWith(op) { R.back.unshift(op); },
     putBack() {
       for (const [sid, S] of snaps) { if (!S) delete model.sheets[sid]; else if (S.cells) model.sheets[sid] = S; else Object.assign(model.sheets[sid], S); }
-      for (const [sid, m] of cells) for (const [a, c] of m) { if (c == null) delete model.sheets[sid].cells[a]; else model.sheets[sid].cells[a] = c; }
+      for (const [sid, m] of cells) for (const [a, c] of m) putCell(model.sheets[sid].cells, a, c);
       if (R.book0) model.book = R.book0;
     },
   };
@@ -491,9 +497,31 @@ const entryOf = (model, sid) => { const { id, ...entry } = model.book.sheets.fin
 function setCell(model, sid, a, cell, R) {
   if (cell) cell = fitCell(cell, (why) => fail(`${a}: ${why}`));
   R.cell(sid, a);
-  const cells = model.sheets[sid].cells;
-  if (cell == null || isEmptyCell(cell)) delete cells[a];
-  else cells[a] = cell;
+  putCell(model.sheets[sid].cells, a, cell == null || isEmptyCell(cell) ? null : cell);
+}
+
+// What is looked up for every cell written, kept beside a sheet's cells so that a cell typed in a sheet of 40,000 rows
+// doesn't walk them all: a column none is right of, and the cells with a formula. Made at the first look, and kept
+// right by putCell, which every write to a sheet that is in use goes through (a new cells object starts anew).
+const KNOWN = new WeakMap();
+const knownOf = (cells) => {
+  let k = KNOWN.get(cells);
+  if (!k) { k = { wide: -1, formulas: new Set() }; for (const a in cells) { const p = parseAddr(a); if (p && p.c > k.wide) k.wide = p.c; if (cells[a]?.f) k.formulas.add(a); } KNOWN.set(cells, k); }
+  return k;
+};
+export function putCell(cells, a, cell) {
+  if (cell == null) delete cells[a]; else cells[a] = cell;
+  const k = KNOWN.get(cells);
+  if (!k) return;
+  if (cell?.f) k.formulas.add(a); else k.formulas.delete(a);
+  if (cell) { const p = parseAddr(a); if (p.c > k.wide) k.wide = p.c; }
+}
+// the columns of each of these rows that have something in them, into out (row -> Set, or null for none yet)
+function filledIn(S, out, none = () => new Set()) {
+  if (out.size > 2000) { for (const a in S.cells) { const p = parseAddr(a); if (out.has(p.r) && hasContent(S.cells[a])) (out.get(p.r) || out.set(p.r, none()).get(p.r)).add(p.c); } return out; }
+  const { wide } = knownOf(S.cells);
+  for (const r of out.keys()) for (let c = 0; c <= wide; c++) if (hasContent(S.cells[addr(r, c)])) (out.get(r) || out.set(r, none()).get(r)).add(c);
+  return out;
 }
 
 function forRange(g, fn, limit = 2000000) {
@@ -513,7 +541,7 @@ function cellFromValue(old, val, { raw, locale }) {
   if (val === null || val === "") { delete c.v; delete c.f; return c; }
   if (typeof val === "object" && !Array.isArray(val)) {
     for (const [k, v] of Object.entries(val)) {
-      if (!["v", "f", "fmt", "s", "type", "options", "protected"].includes(k)) fail(`a cell has v, f, fmt, s, type, options or protected, not ${k}`);
+      if (!["v", "f", "fmt", "s", "type", "options", "protected", "note", "link"].includes(k)) fail(`a cell has v, f, fmt, s, type, options, protected, note or link, not ${k}`);
       if (v === null) delete c[k]; else c[k] = clone(v);
     }
     if (c.f != null) { if (typeof c.f !== "string" || !c.f.startsWith("=")) fail("f is a formula that starts with ="); delete c.v; }
@@ -577,8 +605,7 @@ function underData(S, cells) {
   const totals = new Map(), overTotals = (r) => (totals.has(r) ? totals.get(r) : totals.set(r, totalsRow(S, r, 0, 200)).get(r));
   for (const [r, c] of cells) if (r >= 1 && has(r - 1, c) && (!has(r + 1, c) || overTotals(r + 1))) rows.set(r, null);
   if (!rows.size) return null;
-  for (const a of Object.keys(S.cells)) { const p = parseAddr(a); if (rows.has(p.r) && hasContent(S.cells[a])) (rows.get(p.r) || rows.set(p.r, new Set()).get(p.r)).add(p.c); }
-  return rows;
+  return filledIn(S, rows);
 }
 // ---------- a column's formula in a new row
 // The formula of column c that rows r1 to r2 (new ones) take, as a spreadsheet fills a table's column: the one most of
@@ -639,9 +666,7 @@ function fillRows(model, sid, rows, c1, c2, lo, hi, plain, R) {
 // Before a write: for each row it writes, the columns that had something then.
 function rowsBefore(S, rows) {
   const out = new Map(rows.map((r) => [r, new Set()]));
-  if (!out.size) return out;
-  for (const a of Object.keys(S.cells)) { const p = parseAddr(a); if (out.has(p.r) && hasContent(S.cells[a])) out.get(p.r).add(p.c); }
-  return out;
+  return out.size ? filledIn(S, out) : out;
 }
 // After a write: a row inside a table that had nothing in it, or a row put in the middle of a block, gets the formula
 // of its columns (a row right under the data gets them with the growing: growUnder).
@@ -662,7 +687,7 @@ function fillWritten(model, sid, before, R) {
   // a plain block: a row that was empty, between two rows of it
   for (const [r, cols] of before) {
     if (done.has(r) || cols.size || r < 1) continue;
-    const mine = Object.keys(S.cells).map(parseAddr).filter((p) => p.r === r && has(r, p.c)).map((p) => p.c);
+    const mine = [...(filledIn(S, new Map([[r, null]])).get(r) || [])];
     if (!mine.length || !mine.some((c) => has(r - 1, c) && has(r + 1, c))) continue;
     let a = Math.min(...mine), b = Math.max(...mine);
     while (a > 0 && has(r - 1, a - 1) && has(r + 1, a - 1)) a--;
@@ -802,8 +827,9 @@ function growUnder(model, sid, rows, R, written = new Set(), reach = null, bare 
     for (const x of model.book.sheets) {
       const T = model.sheets[x.id];
       if (!T) continue;
-      for (const [a, cell] of Object.entries(T.cells)) {
-        if (!cell.f || (mark && !cell.f.includes(mark))) continue;
+      for (const a of [...knownOf(T.cells).formulas]) {
+        const cell = T.cells[a];
+        if (!cell?.f || (mark && !cell.f.includes(mark))) continue;
         const p = x.id === sid ? parseAddr(a) : null;
         if (p && p.r >= r && p.r <= (reach ?? r)) continue;
         read = false;
@@ -1719,8 +1745,9 @@ const OPS = {
       if (!old) return;
       let nc;
       if (what === "all") nc = null;
-      else if (what === "contents") { nc = { ...old }; delete nc.v; delete nc.f; if (nc.type === "checkbox") nc.v = false; }
-      else { nc = {}; if (old.v != null) nc.v = old.v; if (old.f) nc.f = old.f; }
+      // a link goes with the words it is on, a note stays with the cell
+      else if (what === "contents") { nc = { ...old }; delete nc.v; delete nc.f; delete nc.link; if (nc.type === "checkbox") nc.v = false; }
+      else { nc = {}; for (const k of ["v", "f", "note", "link"]) if (old[k] != null) nc[k] = old[k]; }
       setCell(model, s.id, a, nc, R);
     });
   },
@@ -1736,9 +1763,12 @@ const OPS = {
     for (const [k, v] of Object.entries(op.style || {})) { const key = STYLE_WORDS[k] || k; if (!STYLE_KEYS.includes(key)) fail(`style has no ${k}; its keys are ${STYLE_KEYS.join(", ")}, or ${Object.keys(STYLE_WORDS).join(", ")}`); style[key] = v; }
     for (const k of [...Object.keys(STYLE_WORDS), ...STYLE_KEYS]) if (op[k] !== undefined) style[STYLE_WORDS[k] || k] ??= op[k];
     if (op.fmt !== undefined && op.fmt !== null && typeof op.fmt !== "string") fail("fmt is a number format like 0.00 or yyyy-mm-dd, or null");
+    if (op.note != null && typeof op.note !== "string") fail("note is text, or null");
+    const note = op.note ? op.note.trim().slice(0, MAX_NOTE) : null, link = op.link ? fitLink(op.link, fail) : null;
     const each = (r, c, a) => {
       const old = S.cells[a];
       const nc = { ...(old || {}) };
+      if (op.link !== undefined) { if (link) nc.link = link; else delete nc.link; }
       if (op.fmt !== undefined) { if (op.fmt === null || op.fmt === "General") delete nc.fmt; else nc.fmt = op.fmt; }
       if (Object.keys(style).length) {
         const st = { ...(nc.s || {}) };
@@ -1767,6 +1797,10 @@ const OPS = {
     // there later takes, however far down (colLook)
     if (op.type !== undefined || (g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1) <= 200000) forRange(g, each);
     else forUsed(S, g, each);
+    // a note stands on one cell, the range's first; taken off, it goes from each
+    const annotate = (a, text) => { const nc = { ...(S.cells[a] || {}) }; if (text) nc.note = text; else delete nc.note; setCell(model, s.id, a, nc, R); };
+    if (note) annotate(addr(g.r1, g.c1), note);
+    else if (op.note !== undefined) forUsed(S, g, (r, c, a) => { if (S.cells[a]?.note) annotate(a, null); });
     if (g.r1 === 0 && g.r2 >= MAX_ROWS - 1 && (op.fmt !== undefined || Object.keys(style).length)) {
       R.meta(s.id);
       S.cols ||= {};
@@ -2007,7 +2041,7 @@ const OPS = {
     const at = op.at == null ? model.book.sheets.length : Math.max(0, Math.min(model.book.sheets.length, Number(op.at) || 0));
     R.sheet(id);
     model.sheets[id] = op.data ? normalizeSheet(op.data) : emptySheet();
-    model.book.sheets.splice(at, 0, { id, name });
+    model.book.sheets.splice(at, 0, { id, name, ...(printOf(op.print) ? { print: printOf(op.print) } : {}), ...(tabColour(op.color) ? { color: tabColour(op.color) } : {}) });
     R.undoWith({ op: "undo.added", sheet: id });
     return { id, name };
   },
@@ -2022,9 +2056,9 @@ const OPS = {
     R.renamed({ sheet: s.id, from, to: name });
     s.name = name;
     for (const x of model.book.sheets) for (const [a, cell] of Object.entries(model.sheets[x.id]?.cells || {})) {
-      if (!cell.f) continue;
-      const f = renameSheetIn(cell.f, from, name);
-      if (f !== cell.f) setCell(model, x.id, a, { ...cell, f }, R);
+      if (!cell.f && !cell.link?.startsWith("#")) continue;
+      const f = cell.f && renameSheetIn(cell.f, from, name), link = cell.link?.startsWith("#") ? `#${renameSheetIn(`=${cell.link.slice(1)}`, from, name).slice(1)}` : cell.link;
+      if (f !== cell.f || link !== cell.link) setCell(model, x.id, a, { ...cell, ...(f ? { f } : {}), ...(link ? { link } : {}) }, R);
     }
     eachChart(model, R, (ch) => renameInChart(ch, from, name));
     for (const [n, ref] of Object.entries(model.book.names)) model.book.names[n] = renameInName(ref, from, name);
@@ -2055,7 +2089,7 @@ const OPS = {
     const own = (x) => `${x}-${id}`.slice(0, 40);
     for (const v of data.views || []) v.tables = Object.fromEntries(Object.entries(v.tables).map(([t, x]) => [own(t), x]));
     for (const t of [...(data.tables || []), ...(data.sources || [])]) t.id = own(t.id);
-    const made = OPS["sheet.add"](model, { name: op.name || `${s.name} copy`, at, data, id }, R);
+    const made = OPS["sheet.add"](model, { name: op.name || `${s.name} copy`, at, data, id, print: s.print, color: s.color }, R);
     R.moved({ sheet: id, of: s.id });
     return made;
   },
@@ -2075,6 +2109,12 @@ const OPS = {
     if (op.fit !== undefined) { if (op.fit == null) delete pr.fit; else pr.fit = op.fit; }
     if (Object.keys(pr).length) s.print = pr; else delete s.print;
     return { sheet: s.id, print: s.print || null };
+  },
+  "sheet.color"(model, op, R) {
+    const s = sheetOf(model, op.sheet), color = tabColour(op.color);
+    if (op.color != null && !color) fail('color is like "#e5484d", or null for none');
+    R.book();
+    if (color) s.color = color; else delete s.color;
   },
   "sheet.protect"(model, op, R) {
     const s = sheetOf(model, op.sheet);
@@ -2390,8 +2430,10 @@ const OPS = {
   "cf.add"(model, op, R) {
     const s = sheetOf(model, op.sheet);
     const g = rangeOf(op.range);
-    const rule = op.rule;
-    if (!rule || typeof rule !== "object" || !["scale", "gt", "lt", "between", "contains", "eq", "formula"].includes(rule.kind)) fail("rule is {kind: scale | gt | lt | between | contains | eq | formula, value?, value2?, fill?, color?}; value may be a formula written for the range's first cell, as =B3");
+    let rule = op.rule;
+    // said short: {kind: "bars", color} and {kind: "icons", icons: "3Arrows"} are scales that show so
+    if (rule && typeof rule === "object" && (rule.kind === "bars" || rule.kind === "icons")) rule = { ...rule, kind: "scale", show: rule.kind };
+    if (!rule || typeof rule !== "object" || !["scale", "gt", "lt", "between", "contains", "eq", "formula"].includes(rule.kind)) fail("rule is {kind: scale | bars | icons | gt | lt | between | contains | eq | formula, value?, value2?, fill?, color?, bold?}; value may be a formula written for the range's first cell, as =B3");
     if (rule.kind !== "scale" && rule.value == null) fail("the rule needs value");
     if (rule.kind === "formula" && !isFormula(rule.value)) fail(`formula colours where its value, a formula written for ${addr(g.r1, g.c1)}, is true: =$G${g.r1 + 1}="No" for each row whose G says No`);
     if (rule.kind === "between" && rule.value2 == null) fail("between needs value and value2");
@@ -2399,7 +2441,13 @@ const OPS = {
     if (model.sheets[s.id].cf.some((x) => x.id === id)) fail(`there is a rule ${id} already`);
     R.meta(s.id);
     const clean = { kind: rule.kind };
-    for (const k of ["value", "value2", "fill", "color", "min", "max", "mid"]) if (rule[k] != null && rule[k] !== false) clean[k] = rule[k];
+    for (const k of ["value", "value2", "fill", "color", "min", "max", "mid", "name", "colors", "points", "show", "icons", "reverse", "bare", "stop", ...RULE_FLAGS]) if (rule[k] != null && rule[k] !== false) clean[k] = rule[k];
+    for (const [k, w] of [["b", "bold"], ["i", "italic"], ["u", "underline"], ["st", "strike"]]) if (rule[w]) clean[k] = true;
+    if (rule.kind === "scale") {
+      if (clean.show === "icons") { clean.icons ||= "3Arrows"; const n = ICON_STEPS(clean.icons); if (!n) fail(`icons is one of ${ICON_NAMES}`); clean.points ||= Array.from({ length: n }, (_, i) => (i ? `${Math.round((100 * i) / n)}%` : "min")); if (clean.points.length !== n) fail(`${clean.icons} has ${n} steps, so points has ${n}`); }
+      if (clean.colors && clean.colors.length === 3) clean.points ||= [clean.min ?? "min", clean.mid ?? "p50", clean.max ?? "max"];
+      if (clean.colors && clean.points && clean.points.length !== clean.colors.length) fail("a scale has a point for each colour");
+    }
     fitRule(clean, fail);
     // a formula, written for the range's first cell: each cell compares with what it gives for that cell ("=B3")
     if (rule.kind !== "contains" && rule.kind !== "scale") for (const k of BOUNDS) if (isFormula(rule[k])) {
@@ -2416,12 +2464,15 @@ const OPS = {
     let look = "white to blue, lowest to highest";
     if (rule.kind !== "scale") {
       if (rule.fill === null || rule.fill === false) clean.fill = "none";
-      const { fill, color } = ruleLook(clean);
-      if (!fill && !color) fail("the rule changes nothing: give a fill or a color");
+      const { fill, color, ...flags } = ruleLook(clean), said = Object.keys(flags).map((k) => ({ b: "bold", i: "italic", u: "underlined", st: "struck through" })[k]);
+      if (!fill && !color && !said.length) fail("the rule changes nothing: give a fill or a color");
       if (fill && !clean.fill) clean.fill = fill;
       else if (!fill) delete clean.fill;
-      look = [fill && `fill ${fill}${rule.fill ? "" : " (none was given)"}`, color && `text ${color}`].filter(Boolean).join(", ");
-    } else if (rule.fill || rule.color) look += " (a scale has no colours of its own)";
+      look = [fill && `fill ${fill}${rule.fill ? "" : " (none was given)"}`, color && `text ${color}`, ...said].filter(Boolean).join(", ");
+    } else if (clean.show === "bars") look = `bars as long as the number${clean.color ? `, ${clean.color}` : ""}`;
+    else if (clean.show === "icons") look = `icons ${clean.icons}, a third of the way up each, unless points says where`;
+    else if (clean.colors) look = `${clean.colors.join(" to ")}, lowest to highest`;
+    else if (rule.fill || rule.color) look += " (its colours go in colors: two or three, lowest to highest)";
     model.sheets[s.id].cf.push({ id, range: rangeText(g), rule: clean });
     return { id, sheet: s.id, range: rangeText(g), look };
   },
@@ -2579,7 +2630,7 @@ const OPS = {
     const prev = model.book.sheets.findIndex((x) => x.id === op.after);
     const at = prev >= 0 ? prev + 1 : Math.max(0, Math.min(model.book.sheets.length, Number(op.at) || 0));
     model.sheets[id] = normalizeSheet(clone(op.data));
-    model.book.sheets.splice(at, 0, { id, name: uniqueName(model, cleanName(entry?.name)), ...(entry?.hidden ? { hidden: true } : {}), ...(entry?.protected ? { protected: true } : {}), ...(printOf(entry?.print) ? { print: printOf(entry.print) } : {}) });
+    model.book.sheets.splice(at, 0, { id, name: uniqueName(model, cleanName(entry?.name)), ...(entry?.hidden ? { hidden: true } : {}), ...(entry?.protected ? { protected: true } : {}), ...(printOf(entry?.print) ? { print: printOf(entry.print) } : {}), ...(tabColour(entry?.color) ? { color: tabColour(entry.color) } : {}) });
     R.moved({ sheet: id, back: true });
     R.undoWith({ op: "undo.added", sheet: id });
     return { id, name: model.book.sheets[at].name };
