@@ -17,8 +17,10 @@ export function openSweep({ url, key, bucket = "render-assets", fetch: get = glo
   async function run(now = Date.now()) {
     if (!url || !key) return { folders: 0, removed: 0 };
     // a few people's folders (those without an id are folders), from where the last sweep stopped
-    let folders = (await list("", batch, at)).filter((f) => !f.id && /^[0-9a-f-]{8,64}$/i.test(f.name));
-    at = folders.length < batch ? 0 : at + batch;
+    // (on by what was listed, not by what is a person's folder: a stray file at the top would otherwise end the round)
+    const listed = await list("", batch, at);
+    const folders = listed.filter((f) => !f.id && /^[0-9a-f-]{8,64}$/i.test(f.name));
+    at = listed.length < batch ? 0 : at + batch;
     let removed = 0;
     for (const f of folders) {
       const dir = `${f.name}/.incoming`, old = (await list(dir, 1000).catch(() => [])).filter((x) => x.id && uploadUntil(x.name) + UPLOAD_KEEP_MS < now).map((x) => `${dir}/${x.name}`);

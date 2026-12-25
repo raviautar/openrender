@@ -57,3 +57,14 @@ test("the daily Trash job sweeps every folder in one go, batch after batch, and 
   const st2 = storage(people.map(old)), late = openSweep({ url: "http://storage.example", key: "k", fetch: st2.fetch, batch: 3 });
   assert.equal((await late.all(Date.now() - 1, now)).folders, 3);
 });
+
+test("a stray file at the top of the bucket doesn't end the round: every person's folder is still swept", async () => {
+  const now = Date.now(), s = (ms) => Math.floor(ms / 1000);
+  const people = Array.from({ length: 6 }, (_, i) => `0000000${i}-aaaa-bbbb-cccc-ffffffffffff`);
+  const old = (p) => `${p}/.incoming/${s(now - UPLOAD_KEEP_MS - 60000)}-oldoldoldold`;
+  const st = storage(["0-stray-at-the-top.txt", ...people.flatMap((p) => [old(p), `${p}/r1/project/index.html`])]);
+  const r = await openSweep({ url: "http://storage.example", key: "service-made-up", fetch: st.fetch, batch: 3 }).all(Date.now() + 10000, now);
+  assert.equal(r.removed, 6);
+  for (const p of people) assert.ok(!st.files.has(old(p)));
+  assert.ok(st.files.has("0-stray-at-the-top.txt"), "not a person's: left alone");
+});

@@ -132,7 +132,9 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   // When the list on screen was last the server's, for the line said offline.
   const [asOf, setAsOf] = useState(now);
   const [offline, setOffline] = useState(false);
-  const setItems: typeof setItemsNow = (v) => { changed.current = { n: changed.current.n + 1, at: Date.now() }; setItemsNow(v); };
+  // His own change (a rename, a pin, a delete): what waits behind Show was read before it and would bring the old back, so
+  // it goes; the next look reads it again with his change in it.
+  const setItems: typeof setItemsNow = (v) => { changed.current = { n: changed.current.n + 1, at: Date.now() }; if (pendingNow.current) setPending(null); setItemsNow(v); };
   const [local, setLocal] = useState(false);   // in the browser now, so local times can show
   useEffect(() => setLocal(true), []);
   const [q, setQ] = useState("");
@@ -330,7 +332,8 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   }
 
   // Several pinned, or unpinned, at once: all unpinned ones picked get pinned, else all are unpinned. One Undo.
-  async function pinMany(pinned: boolean, list = items.filter((r) => picks.has(r.id))) {
+  // Only those whose pin changes: one pinned already stays pinned after an Undo.
+  async function pinMany(pinned: boolean, list = items.filter((r) => picks.has(r.id) && !!r.pinned !== pinned)) {
     if (!list.length || busy) return;
     setBusy(true);
     const ids = new Set(list.map((x) => x.id));
