@@ -2,17 +2,22 @@
 // many files in one call (all or none), upload a binary (a font, a logo), and say which system a design or a deck
 // uses. Every call goes through the server's HTTP API as the agent, so the person's open page redraws at once.
 
-import { GENERATED, TEXT_EXT, unwritten } from "../viewer/ds-compile.js";
+import { GENERATED, TEXT_EXT, parseTokens, unwritten } from "../viewer/ds-compile.js";
 import { contentHash } from "../lib/base.mjs";
 import { makeSeen, isStale, staleText, goneText, unreadText } from "./seen.mjs";
 import { syncFolder, syncLines } from "./ds-sync.mjs";
-import { localFile } from "./local-file.mjs";
+import { allIn, isMedia, localFile } from "./local-file.mjs";
 import { shown } from "./show-file.mjs";
 
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 const id = { type: "string" };
+
+// What a folder brings into a design system in one call at most.
+const MANY = 200;
+// Is this a design system's tokens.json, and not a file of keys that has the same name?
+const isTokens = (text) => { const m = parseTokens(text); return !m.error && !!(m.colors.length || Object.keys(m.type.families).length || m.type.groups.length || m.spacing.length || m.radius.length || m.shadow || m.others.length); };
 
 export const DS_TOOLS = [
   {
@@ -123,12 +128,21 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       if (!files || typeof files !== "object" || Array.isArray(files)) throw new ToolError("files is {path: text | {base64} | null}");
       if (!given || typeof given !== "object" || Array.isArray(given)) throw new ToolError("bases is {path: the base get_design_system printed for it}");
       const rel = (p) => String(p).replace(/^\.\//, "").replace(/^project\//, "");
-      // {from}: files on this computer, all in the one call
-      files = Object.fromEntries(Object.entries(files).map(([p, v]) => {
-        if (!v || typeof v !== "object" || v.from == null) return [p, v];
-        let buf;
-        try { buf = localFile(v.from, { hosted: platform === "hosted", kind: TEXT_EXT.test(rel(p)) ? "file" : "media", ToolError }); } catch (e) { throw new ToolError(`Nothing was written: ${rel(p)}: ${e.message}`); }
-        return [p, TEXT_EXT.test(rel(p)) ? buf.toString("utf8") : { base64: buf.toString("base64") }];
+      // {from}: files on this computer, all in the one call; a folder there: every file in it, under the path given
+      const left = [];
+      files = Object.fromEntries(Object.entries(files).flatMap(([p, v]) => {
+        if (!v || typeof v !== "object" || v.from == null) return [[p, v]];
+        const no = (why) => new ToolError(`Nothing was written: ${rel(p).replace(/^\.?\/?$/, "") ? `${rel(p)}: ` : ""}${why}`), hosted = platform === "hosted";
+        const read = (to, from) => { const text = TEXT_EXT.test(to), buf = localFile(from, { hosted, kind: text ? "file" : "media", tokens: to === "tokens.json" ? isTokens : null, ToolError }); return [to, text ? buf.toString("utf8") : { base64: buf.toString("base64") }]; };
+        try {
+          const all = hosted ? null : allIn(v.from, (n) => TEXT_EXT.test(n) || isMedia(n), MANY);
+          if (!all) return [read(rel(p), v.from)];
+          if (!all.names.length) throw new ToolError(`${all.at} holds nothing a design system takes`);
+          if (all.names.length > MANY) throw new ToolError(`${all.at} holds more than ${MANY} files: give the folders in it that belong to the design system, each as its own path`);
+          const into = rel(p).replace(/^\.?\/*$/, "").replace(/([^/])\/*$/, "$1/"), made = all.names.filter((n) => GENERATED(into + n));
+          left.push(...all.others.map((n) => into + n));
+          return all.names.filter((n) => !made.includes(n)).map((n) => read(into + n, `${all.at}/${n}`));
+        } catch (e) { throw no(e.message); }
       }));
       let fonts = null;
       const bases = Object.fromEntries(Object.entries(given).map(([p, b]) => [rel(p), b]));
@@ -170,6 +184,7 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       const out = [`Wrote ${r.wrote.length} file${r.wrote.length === 1 ? "" : "s"}${r.removed.length ? `, removed ${r.removed.length}` : ""} · ${artifactLink(aid)}`];
       if (r.wrote.length) out.push(`wrote: ${r.wrote.join(", ")}`);
       if (r.removed.length) out.push(`removed: ${r.removed.join(", ")}`);
+      if (left.length) out.push(`not taken from the folder: ${left.slice(0, 12).join(", ")}${left.length > 12 ? ` and ${left.length - 12} more` : ""}`);
       // (a call to the hosted site remembers nothing of this one, and its next write of these files needs them)
       const next = platform === "hosted" ? Object.fromEntries(Object.entries(r.hashes || {}).filter(([p]) => r.wrote.includes(p) && !GENERATED(p) || p === "README.md")) : {};
       if (Object.keys(next).length) out.push(`bases, to write them again: ${JSON.stringify(next)}`);
@@ -189,6 +204,7 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       if (typeof path !== "string" || !path) throw new ToolError("path is needed, e.g. fonts/Brand.woff2");
       if (file == null && (typeof base64 !== "string" || !base64)) throw new ToolError("from is needed (the file's path on this computer), or base64: its bytes");
       if (file == null && /[^A-Za-z0-9+/=_\s-]/.test(base64.replace(/^data:[^,]*;base64,/, ""))) throw new ToolError("base64 isn't the file's bytes in base64: give from, the file's path on this computer");
+      if (file != null && platform !== "hosted" && allIn(file, () => true, 0)) return this.write_design_system({ id: aid, files: { [`${path.replace(/\/*$/, "")}/`]: { from: file } } });
       const buf = file != null ? localFile(file, { hosted: platform === "hosted", ToolError }) : bytesOf(base64), p = path.replace(/^\.\//, "").replace(/^project\//, "");
       let from = given ?? seen.get(aid, `project/${p}`);
       if (from == null) {
