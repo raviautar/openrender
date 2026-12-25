@@ -124,6 +124,11 @@ export function initDocBars(ctx) {
     E.root.focus({ preventScroll: true });
     E.restoreSel();
     const P = (type, extra = {}) => ({ type, inl: [], indent: 0, attrs: {}, ...extra });
+    // A finger's tap puts the caret anywhere in a line: what stands on a line of its own goes under it, not in its middle.
+    if (touchOnly.matches && /^(table|code|math|chart|sheetchart|diagram|timeline|divider|pagebreak|toc|media|image|video)$/.test(id)) {
+      const s = E.getSel(), b = s && !s.a.cell && E.byId(s.a.bid), n = b && TEXT_TYPES.includes(b.type) ? plainOf(b).length : 0;
+      if (n && s.a.off < n) E.caret(b.id, n);
+    }
     switch (id) {
       case "p": case "h1": case "h2": case "h3": case "h4": case "h5": case "h6": E.setType(id, { force: true }); break;
       case "bullet": case "number": case "check": case "toggle": case "quote": E.setType(id, { force: true }); break;

@@ -70,6 +70,7 @@
 
 ### Docs
 
+- On a phone or a tablet a table, a picture, a divider and the like go under the line you tapped. They cut that line in two where the tap had put the caret.
 - An equation with one } too many inside a matrix, cases or aligned lines no longer stops the page, and the server when that doc is exported or checked: it shows as typed, in red, with what isn't understood.
 - An equation with a full stop or dots in it (x = 1. or 1, 2, ..., n) is drawn, and its doc exports to Word and HTML again; it failed on the first dot that isn't part of a number.
 - On a phone, the bar at the bottom makes a line a heading (with the lists). Deleting a line, a table or a picture says so, with an Undo beside it.
@@ -120,6 +121,7 @@
 
 ### Sheets
 
+- Pick an empty cell and ask for a chart: it is of the one list on the tab, and stands where you picked. It only said to select the numbers first.
 - A row you put in right under the names of a list is counted by every total that reads those rows. On an invoice the total took it in and the VAT by rate gave a wrong amount or an error.
 - A row typed under a list whose columns are named by a month, a year or a week number (Jan 26, 2026, 1) counts in the totals, the colours and the other tabs. Only the chart took it in; the totals left it out without a word.
 - A row you type right under the names gets its own amount, as one in the middle does; it stayed empty, and the total was too low. The same beside a month with nothing in it yet.
