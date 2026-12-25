@@ -6,8 +6,7 @@ import assert from "node:assert/strict";
 import { xlsx, readXlsx } from "../lib/xlsx.mjs";
 import { zip, readZip } from "../lib/zip.mjs";
 import { createEngine } from "../viewer/sheet-engine.js";
-import { emptyBook, emptySheet } from "../viewer/sheet-shape.js";
-import { applySheetOps } from "../viewer/sheet-ops.js";
+import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
 
 const ROWS = [["Room", "Status", "Cost", "On"], ["Hall", "Paid", 120, 46000], ["Attic", "Open", 80, 46001], ["Hall", "Open", 30, 46002], ["Cellar", "Paid", 300, 46003], ["Attic", "Paid", 20, 46004]];
 const FIELDS = ["Room", "Status", "Cost", "On"], ITEMS = { 0: ["Attic", "Cellar", "Hall"], 1: ["Open", "Paid"] };

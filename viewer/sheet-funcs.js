@@ -3,8 +3,8 @@
 //
 // FUNCS[name] = {args, desc, fn(args, X)}; see sheet-values.js for what a function gets.
 
-import { formatValue, toSerial, fromSerial, roundTo, calendarOrder, isDateFormat, textDay } from "./sheet-format.js";
-import { F, def, isErr, E, Ref, isRef, toArr, scalar, toNum, toStr, toBool, each, nums, eachNum, least, most, many, lift, spread, firstErr, num1, finite, compareValues, wild, criterion, size, ifsCollect, matchAll, day, dateArgs, addMonths, lookupIn, textOf, longest } from "./sheet-values.js";
+import { formatValue, toSerial, fromSerial, dayParts, roundTo, calendarOrder, isDateFormat, textDay, englishCode } from "./sheet-format.js";
+import { F, def, isErr, E, Ref, isRef, toArr, scalar, toNum, toStr, toBool, each, nums, eachNum, least, most, many, lift, spread, firstErr, num1, finite, compareValues, wild, criterion, size, ifsCollect, matchAll, day, dateArgs, addMonths, lookupIn, longest } from "./sheet-values.js";
 
 export * from "./sheet-values.js";
 import "./sheet-fn-math.js";
@@ -183,12 +183,24 @@ def("HLOOKUP", "search_key, range, index, [is_sorted]", "Looks along the first r
   const i = lookupIn(t[0] || [], key, sorted ? 1 : 0);
   return i < 0 ? E.NA : t[Math.trunc(idx) - 1][i] ?? null;
 }));
+// A lookup goes along one row or column and gives from cells that lie just as long beside it: anything else is a slip in a
+// range, and would give the figure of another row. A whole column next to a list worked out from one ends where that ends.
+const sizeOf = (v, X) => { if (isRef(v)) return [v.rows, v.cols]; const t = toArr(v, X); return [t.length, t[0]?.length || 0]; };
+const endless = (v) => isRef(v) && (v.rows > 200000 || v.cols > 2000);
+function lookupFault(from, into, match, search, X) {
+  const bad = firstErr(from, into, match, search); if (bad) return bad;
+  const [R, C] = sizeOf(from, X), [r, c] = sizeOf(into, X);
+  if ((R > 1 && C > 1) || ![-1, 0, 1, 2].includes(match) || ![-2, -1, 1, 2].includes(search)) return E.VALUE;
+  if ((endless(from) && !isRef(into)) || (endless(into) && !isRef(from))) return null;
+  return (R > 1 ? r === R : C > 1 ? c === C : r === 1 || c === 1) ? null : E.VALUE;
+}
 def("XLOOKUP", "search_key, lookup_range, result_range, [if_not_found], [match_mode], [search_mode]", "Finds a value and gives what sits beside it.", spread((i) => i === 0, (a, X) => {
   const key = scalar(a[0], X); if (isErr(key)) return key;
+  const mm = a[4] == null ? 0 : toNum(scalar(a[4], X)), sm = a[5] == null ? 1 : toNum(scalar(a[5], X));
+  const fault = lookupFault(a[1], a[2], mm, sm, X); if (fault) return fault;
   const look = toArr(a[1], X), res = toArr(a[2], X);
   const vertical = look.length > 1 || (look[0]?.length || 0) === 1;
   const list = vertical ? look.map((r) => r[0]) : look[0];
-  const mm = a[4] == null ? 0 : toNum(scalar(a[4], X)), sm = a[5] == null ? 1 : toNum(scalar(a[5], X));
   let i = -1;
   const order = sm < 0 ? [...list.keys()].reverse() : [...list.keys()];
   if (mm === 2 && typeof key === "string") { const re = wild(key); i = order.find((k) => typeof list[k] === "string" && re.test(list[k])) ?? -1; }
@@ -214,6 +226,7 @@ def("XLOOKUP", "search_key, lookup_range, result_range, [if_not_found], [match_m
 }));
 def("MATCH", "search_key, range, [type]", "The position of a value in a row or column.", spread((i) => i === 0, (a, X) => {
   const key = scalar(a[0], X); if (isErr(key)) return key;
+  if (sizeOf(a[1], X).every((n) => n > 1)) return E.NA;
   const t = toArr(a[1], X);
   const list = t.length > 1 ? t.map((r) => r[0]) : t[0] || [];
   const type = a[2] === undefined ? 1 : toNum(scalar(a[2], X)); if (isErr(type)) return type;
@@ -244,18 +257,22 @@ def("INDEX", "range, row, [column], [area]", "The value at a row and column of t
 def("CONCAT", "value1, [value2, …]", "Joins values into one text.", (a, X) => { let s = ""; for (const { v } of each(a, X, null)) { if (isErr(v)) return v; s += toStr(v, X.locale); if (s.length > 32767) return E.VALUE; } return s; });
 def("CONCATENATE", "value1, [value2, …]", "Joins values into one text.", (a, X) => F.CONCAT.fn(a, X));
 def("TEXTJOIN", "delimiter, ignore_empty, value1, [value2, …]", "Joins values with the same text between each, like a comma.", (a, X) => {
-  const d = textOf(a[0], X), skip = toBool(scalar(a[1], X));
+  // several texts to put between go round: {", ","; "}
+  const between = toArr(a[0], X).flat().map((v) => toStr(v, X.locale)), skip = toBool(scalar(a[1], X));
+  if (firstErr(...between)) return firstErr(...between);
   const parts = [];
   for (const { v } of each(a.slice(2), X, null)) { if (isErr(v)) return v; const s = toStr(v, X.locale); if (skip && s === "") continue; parts.push(s); }
-  return parts.reduce((n, s) => n + s.length + d.length, 0) > 40000 ? E.VALUE : longest(parts.join(d));
+  const put = (k) => between[k % between.length] ?? "";
+  return parts.reduce((n, s, k) => n + s.length + put(k).length, 0) > 40000 ? E.VALUE : longest(between.length > 1 ? parts.map((s, k) => (k ? put(k - 1) : "") + s).join("") : parts.join(put(0)));
 });
-def("LEFT", "text, [count]", "The first characters.", lift(([t, n], X) => { const s = toStr(t, X.locale), k = n == null ? 1 : toNum(n); if (firstErr(s, k)) return firstErr(s, k); return k < 0 ? E.VALUE : s.slice(0, k); }, 2));
-def("RIGHT", "text, [count]", "The last characters.", lift(([t, n], X) => { const s = toStr(t, X.locale), k = n == null ? 1 : toNum(n); if (firstErr(s, k)) return firstErr(s, k); return k < 0 ? E.VALUE : s.slice(Math.max(0, s.length - Math.trunc(k))); }, 2));
+def("LEFT", "text, [count]", "The first characters.", lift(([t, n], X) => { const s = toStr(t, X.locale), k = n === undefined ? 1 : toNum(n); if (firstErr(s, k)) return firstErr(s, k); return k < 0 ? E.VALUE : s.slice(0, k); }, 2));
+def("RIGHT", "text, [count]", "The last characters.", lift(([t, n], X) => { const s = toStr(t, X.locale), k = n === undefined ? 1 : toNum(n); if (firstErr(s, k)) return firstErr(s, k); return k < 0 ? E.VALUE : s.slice(Math.max(0, s.length - Math.trunc(k))); }, 2));
 def("MID", "text, start, count", "Characters from the middle.", lift(([t, st, n], X) => { const s = toStr(t, X.locale), a0 = toNum(st), k = toNum(n); if (firstErr(s, a0, k)) return firstErr(s, a0, k); return a0 < 1 || k < 0 ? E.VALUE : s.substr(a0 - 1, k); }, 3));
 def("LEN", "text", "How many characters.", lift(([t], X) => { const s = toStr(t, X.locale); return isErr(s) ? s : s.length; }));
 def("UPPER", "text", "In capitals.", lift(([t], X) => { const s = toStr(t, X.locale); return isErr(s) ? s : s.toUpperCase(); }));
 def("LOWER", "text", "In small letters.", lift(([t], X) => { const s = toStr(t, X.locale); return isErr(s) ? s : s.toLowerCase(); }));
-def("PROPER", "text", "Each word with a capital.", lift(([t], X) => { const s = toStr(t, X.locale); return isErr(s) ? s : s.toLowerCase().replace(/(^|[^\p{L}'])(\p{L})/gu, (m, a, b) => a + b.toUpperCase()); }));
+// O'Neil and D'Angelo, but It's: after an apostrophe a capital only where one letter stands before it
+def("PROPER", "text", "Each word with a capital.", lift(([t], X) => { const s = toStr(t, X.locale); return isErr(s) ? s : s.toLowerCase().replace(/(?<!\p{L}|\p{L}\p{L}['\u2019])\p{L}/gu, (m) => m.toUpperCase()); }));
 def("TRIM", "text", "Without extra spaces.", lift(([t], X) => { const s = toStr(t, X.locale); return isErr(s) ? s : s.replace(/ +/g, " ").trim(); }));
 def("SUBSTITUTE", "text, search_for, replace_with, [occurrence]", "Replaces text.", lift(([t, f, r, n], X) => {
   const s = toStr(t, X.locale), a0 = toStr(f, X.locale), b = toStr(r, X.locale);
@@ -279,7 +296,7 @@ def("SEARCH", "search_for, text, [start]", "Where text starts (any case, * and ?
   const i = wild(a0).find(s.slice(k - 1));
   return i < 0 ? E.VALUE : i + k;
 }, 3));
-def("TEXT", "value, format", "A number as text in a format.", lift(([v, f], X) => { const fs = toStr(f, X.locale); if (firstErr(v, fs)) return firstErr(v, fs); X.step(50 + fs.length); const n = typeof v === "string" ? toNum(v, X.locale) : v ?? 0; const out = formatValue(isErr(n) ? v : n, fs, X.locale); return out.error ? E.VALUE : out.text; }, 2));
+def("TEXT", "value, format", "A number as text in a format.", lift(([v, f], X) => { const fs = toStr(f, X.locale); if (firstErr(v, fs)) return firstErr(v, fs); X.step(50 + fs.length); const n = typeof v === "string" ? toNum(v, X.locale) : v ?? 0; if (!fs && typeof n === "number") return ""; const out = formatValue(isErr(n) ? v : n, englishCode(fs, X.locale), X.locale); return out.error ? E.VALUE : out.text; }, 2));
 def("VALUE", "text", "Text that reads as a number, as that number.", lift(([v], X) => (typeof v === "boolean" ? E.VALUE : toNum(v, X.locale))));
 def("REPT", "text, times", "Text repeated.", lift(([t, n], X) => { const s = toStr(t, X.locale), k = toNum(n); if (firstErr(s, k)) return firstErr(s, k); return k < 0 || s.length * k > 32767.5 ? E.VALUE : s.repeat(Math.trunc(k)); }, 2));
 def("EXACT", "text1, text2", "TRUE when two texts are the same, case and all.", lift(([a, b], X) => { const s = toStr(a, X.locale), t = toStr(b, X.locale); return firstErr(s, t) || s === t; }, 2));
@@ -310,7 +327,7 @@ def("WEEKDAY", "date, [type]", "The day of the week: 1 (Sunday) to 7 by default.
 def("EDATE", "start_date, months", "The date that many months later, or earlier with a minus.", lift(([s, m], X) => { const a0 = toNum(s, X.locale), k = toNum(m); return firstErr(a0, k, day(a0)) || day(addMonths(a0, Math.trunc(k))); }, 2));
 def("EOMONTH", "start_date, months", "The last day of the month that many months later. 0 is this month.", lift(([s, m], X) => {
   const a0 = toNum(s, X.locale), k = toNum(m); if (firstErr(a0, k, day(a0))) return firstErr(a0, k, day(a0));
-  const t = fromSerial(a0);
+  const t = dayParts(a0);
   const total = t.y * 12 + (t.m - 1) + Math.trunc(k);
   const y = Math.floor(total / 12), mo = total % 12 + 1;
   return day(toSerial(y, mo, new Date(Date.UTC(y, mo, 0)).getUTCDate()));

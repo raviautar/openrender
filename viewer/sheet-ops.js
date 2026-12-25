@@ -29,7 +29,8 @@
 //
 // The ops (sheet is a sheet's id or name; leave it out for the first sheet):
 //   cells.set {sheet, at, values: [[...]], raw?, rows?: the row of each}   a block from at: "=..." is a formula, text is read as typed ("12%",
-//                                                  "2026-12-10") unless raw, null clears, an object sets the cell's fields; rows written right
+//                                                  "2026-12-10") unless raw, null clears, an object sets the cell's fields and
+//                                                  leaves the ones it doesn't name ({fmt, s}: only the look); rows written right
 //                                                  under the data grow the ranges over all of it (grow: false: says what
 //                                                  could grow, for a ranges.grow of its own; cells.fill down and
 //                                                  cells.copy too)
@@ -111,9 +112,9 @@
 // model) gives the values a sort or a pivot's headers go by; without it they are the cells' own.
 
 import { ownForm, tableRefs, parseAddr, parseRange, inRange, shiftIndex, moveSpan, addr, colName, colIndex, rangeText, parse, moveFormula, shiftFormula, shiftFormulaRun, runIndex, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
-import { parseInput, isDateFormat, dateKind, finer, editText, loc } from "./sheet-format.js";
+import { parseInput, isDateFormat, dateKind, finer, editText, loc, fromSerial, dayAndMonthNames } from "./sheet-format.js";
 import { readColumns } from "./sheet-read.js";
-import { compareValues, FUNCS } from "./sheet-funcs.js";
+import { compareValues, addMonths, FUNCS } from "./sheet-funcs.js";
 import { chartParts, partsText, partsProblem, madeByRows, shiftChart, renameInChart, dropFromChart, moveInChart } from "./sheet-chart-range.js";
 import { fitColumns, quietTable } from "./sheet-fit.js";
 import { rangesWithout, shownCells, headed, TOTAL } from "./sheet-op-parts.js";
@@ -1707,38 +1708,44 @@ export function carryRuns(move, op) {
 
 // ---------- series for the fill handle
 
-const WEEKDAYS = [["sun", "mon", "tue", "wed", "thu", "fri", "sat"], ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]];
-const MONTHS = [["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"]];
 function caseLike(sample, word) {
   if (sample === sample.toUpperCase()) return word.toUpperCase();
   if (sample[0] === sample[0].toUpperCase()) return word[0].toUpperCase() + word.slice(1);
   return word;
 }
-function cycleOf(s) {
-  const t = s.trim().toLowerCase();
-  for (const lists of [WEEKDAYS, MONTHS]) for (const list of lists) { const i = list.indexOf(t); if (i >= 0) return { list, i }; }
-  return null;
+// the days or months, in the workbook's language or in English, that all of these are
+function cycleOf(src, locale) {
+  const words = src.map((c) => (c && !c.f && typeof c.v === "string" ? c.v.trim().toLowerCase() : null));
+  const list = words.length && !words.includes(null) ? dayAndMonthNames(locale).find((l) => words.every((w) => l.includes(w))) : null;
+  return list && { list, at: words.map((w) => list.indexOf(w)) };
 }
 
+// Days that are the same one of their months, or the last one, as far apart in months each time -> the day k steps on:
+// after 1 January and 1 February comes 1 March, not the 4th, which is 31 days on.
+function byMonths(days) {
+  if (days.length < 2 || !days.every(Number.isInteger)) return null;
+  const at = days.map(fromSerial), nth = at.map((t) => t.y * 12 + t.m), step = nth[1] - nth[0];
+  if (!step || nth.some((m, i) => i && m - nth[i - 1] !== step)) return null;
+  const last = days[days.length - 1], same = at.every((t) => t.d === at[0].d), ends = days.every((v) => fromSerial(v + 1).d === 1);
+  return same ? (k) => addMonths(last, step * k) : ends ? (k) => addMonths(last + 1, step * k) - 1 : null;
+}
 // The values that continue src (raw cells in fill order) for n more cells. Each output: a cell, with its offset from
 // the source cell it came from (for moving formulas).
-export function seriesFrom(src, n) {
+export function seriesFrom(src, n, locale = "en-US") {
   const k = src.length;
   const vals = src.map((c) => c?.v);
   const out = [];
   const allNum = k >= 1 && src.every((c) => c && !c.f && typeof c.v === "number");
   const dates = allNum && src.every((c) => c.fmt && isDateFormat(c.fmt));
   if (allNum && (k >= 2 || dates)) {
-    let step;
-    if (k === 1) step = 1;
-    else step = (vals[k - 1] - vals[0]) / (k - 1);
-    for (let i = 0; i < n; i++) out.push({ cell: { ...src[(k + i) % k], v: Number((vals[k - 1] + step * (i + 1)).toPrecision(15)) }, from: (k + i) % k });
+    const step = k === 1 ? 1 : (vals[k - 1] - vals[0]) / (k - 1), on = (dates && byMonths(vals)) || ((i) => Number((vals[k - 1] + step * i).toPrecision(15)));
+    for (let i = 0; i < n; i++) out.push({ cell: { ...src[(k + i) % k], v: on(i + 1) }, from: (k + i) % k });
     return out;
   }
-  if (k >= 1 && src.every((c) => c && !c.f && typeof c.v === "string" && cycleOf(c.v))) {
-    const cy = cycleOf(src[k - 1].v);
-    const step = k >= 2 ? ((cycleOf(src[k - 1].v).i - cycleOf(src[k - 2].v).i) + cy.list.length) % cy.list.length || 1 : 1;
-    for (let i = 0; i < n; i++) out.push({ cell: { ...src[(k + i) % k], v: caseLike(src[k - 1].v, cy.list[(cy.i + step * (i + 1)) % cy.list.length]) }, from: (k + i) % k });
+  const names = cycleOf(src, locale);
+  if (names) {
+    const { list, at } = names, step = k >= 2 ? (at[k - 1] - at[k - 2] + list.length) % list.length || 1 : 1;
+    for (let i = 0; i < n; i++) out.push({ cell: { ...src[(k + i) % k], v: caseLike(src[k - 1].v, list[(at[k - 1] + step * (i + 1)) % list.length]) }, from: (k + i) % k });
     return out;
   }
   if (k >= 1 && src.every((c) => c && !c.f && typeof c.v === "string" && /^(.*?)(\d+)$/.test(c.v))) {
@@ -1762,8 +1769,10 @@ const OPS = {
     if (op.values.length * widthOf(op.values) > 500000) fail("at most 500,000 cells at once");
     const S = model.sheets[s.id], rows = rowList(op.rows, "rows");
     if (rows && rows.length !== op.values.length) fail("rows names one row for each row of values");
-    const under = op.values.length <= 5000 ? underData(S, op.values.flatMap((row, i) => row.map((v, j) => (v == null || v === "" ? null : [rows ? rows[i] : p.r + i, p.c + j])).filter(Boolean))) : null;
-    const before = op.values.length <= 5000 && !op.raw ? rowsBefore(S, op.values.flatMap((row, i) => (row.some((v) => v != null && v !== "") ? [rows ? rows[i] : p.r + i] : []))) : new Map();
+    // (a cell given only a look, or nothing at all, is not written under the data)
+    const puts = (v) => v != null && v !== "" && (typeof v !== "object" || v.v != null || v.f != null);
+    const under = op.values.length <= 5000 ? underData(S, op.values.flatMap((row, i) => row.map((v, j) => (puts(v) ? [rows ? rows[i] : p.r + i, p.c + j] : null)).filter(Boolean))) : null;
+    const before = op.values.length <= 5000 && !op.raw ? rowsBefore(S, op.values.flatMap((row, i) => (row.some(puts) ? [rows ? rows[i] : p.r + i] : []))) : new Map();
     op.values.forEach((row, i) => row.forEach((val, j) => {
       const r = rows ? rows[i] : p.r + i, c = p.c + j;
       if (r >= MAX_ROWS || c >= MAX_COLS) fail("the values run off the sheet");
@@ -1776,7 +1785,7 @@ const OPS = {
       if (nc !== S.cells[a]) setCell(model, s.id, a, nc, R);
     }));
     const filled = fillWritten(model, s.id, before, R);
-    const more = growOrSay(model, s.id, op, under, new Set(op.values.flatMap((row, i) => (row.some((v) => v != null && v !== "") ? [rows ? rows[i] : p.r + i] : []))), R);
+    const more = growOrSay(model, s.id, op, under, new Set(op.values.flatMap((row, i) => (row.some(puts) ? [rows ? rows[i] : p.r + i] : []))), R);
     if (filled.length) more.filled = [...filled, ...(more.filled || [])];
     return { sheet: s.id, range: rangeText({ r1: p.r, c1: p.c, r2: p.r + op.values.length - 1, c2: p.c + Math.max(1, widthOf(op.values)) - 1 }), ...more };
   },
@@ -1937,7 +1946,7 @@ const OPS = {
       else if (dir === "down") for (let r = f.r2 + 1; r <= t.r2; r++) { if (!skip.has(r)) rows.push(r); }
       else if (dir === "up") for (let r = f.r1 - 1; r >= t.r1; r--) { if (!skip.has(r)) rows.push(r); }
       const n = vertical ? rows.length : (t.c2 - t.c1) - (f.c2 - f.c1);
-      const seq = src.some((x) => x && (x.v != null || x.f)) ? seriesFrom(src, n) : Array.from({ length: n }, (_, i) => ({ cell: src[i % src.length] ? { ...src[i % src.length] } : null, from: i % src.length }));
+      const seq = src.some((x) => x && (x.v != null || x.f)) ? seriesFrom(src, n, model.book?.locale) : Array.from({ length: n }, (_, i) => ({ cell: src[i % src.length] ? { ...src[i % src.length] } : null, from: i % src.length }));
       seq.forEach((o, i) => {
         const step = i + 1;
         const [r0, c0] = srcPos[srcPos.length - 1];

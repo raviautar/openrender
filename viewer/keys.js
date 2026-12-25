@@ -5,7 +5,7 @@
 import { icon, esc, store } from "./ui.js";
 
 export const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
-export const K = (s) => (IS_MAC ? s : s.replace(/⇧/g, "Shift+").replace(/⌥/g, "Alt+").replace(/⌘/g, "Ctrl+").replace("⌫", "Del"));
+export const K = (s) => (IS_MAC ? s : s.replace(/⇧/g, "Shift+").replace(/⌥/g, "Alt+").replace(/[⌘⌃]/g, "Ctrl+").replace("⌫", "Del"));
 export const singleKeys = () => store("oa-single-keys") !== "off";
 export const setSingleKeys = (on) => store("oa-single-keys", on ? "on" : "off");
 export const guidesOn = () => store("oa-guides") !== "off";
@@ -86,14 +86,18 @@ const SLIDES = [
 ];
 const SHEET = [
   ["Move around", [["move", "One cell along", "Arrows"], ["extend", "Select more cells", "⇧Arrows"], ["jump", "To the edge of the cells filled in", "⌘Arrows"], ["jumpExtend", "Select to that edge", "⇧⌘Arrows"],
-    ["cellNext", "Cell to the right", "⇥"], ["cellPrev", "Cell to the left", "⇧⇥"], ["cellUp", "Cell above", "⇧↵"], ["rowStart", "Start of the row", "Home"], ["rowEnd", "End of the row", "End"], ["sheetStart", "First cell", "⌘Home"], ["sheetEnd", "Last cell filled in", "⌘End"],
+    ["cellNext", "Cell to the right", "⇥"], ["cellPrev", "Cell to the left", "⇧⇥"], ["cellUp", "Cell above", "⇧↵"], ["inside", "Round inside the cells selected", "↵", "⇥", "⇧↵", "⇧⇥"], ["rowStart", "Start of the row", "Home"], ["rowEnd", "End of the row", "End"], ["rowExtend", "Select to the start or end of the row", "⇧Home", "⇧End"],
+    ["sheetStart", "First cell", "⌘Home"], ["sheetEnd", "Last cell filled in", "⌘End"], ["sheetExtend", "Select to the first or last cell", "⇧⌘Home", "⇧⌘End"],
     ["pageDown", "A screen down", "Page Down"], ["pageUp", "A screen up", "Page Up"], ["row", "Select the row", "⇧Space"], ["column", "Select the column", "⌃Space"],
-    ["all", "Select all", "⌘A"]]],
-  ["Cells", [["edit", "Edit the cell", "↵", "F2"], ["clear", "Empty the cells", "⌫"], ["bold", "Bold", "⌘B"], ["italic", "Italic", "⌘I"], ["underline", "Underline", "⌘U"],
-    ["fillDown", "Fill down", "⌘D"], ["fillRight", "Fill right", "⌘R"], ["today", "Today's date", "⌘;"], ["tick", "Tick the checkbox", "Space"], ["at", "A date, person or render", "@"]]],
+    ["all", "Select the block around the cell, then everything", "⌘A"], ["toCell", "Scroll to the selected cell", "⌘⌫"], ["tabNext", "Next tab", "⌥↓", "⌃Page Down"], ["tabPrev", "Tab before", "⌥↑", "⌃Page Up"],
+    ["menu", "Menu of the cell", "⇧F10"]]],
+  ["Cells", [["edit", "Edit the cell", "↵", "F2"], ["clear", "Empty the cells", "⌫"], ["choose", "Open its dropdown, date or filter", "⌥↓"], ["bold", "Bold", "⌘B"], ["italic", "Italic", "⌘I"], ["underline", "Underline", "⌘U"], ["strike", "Strikethrough", "⇧⌘X"],
+    ["fillDown", "Fill down", "⌘D"], ["fillRight", "Fill right", "⌘R"], ["sum", "Add up the numbers above, or to the left", "⌥="], ["insert", "Insert as many rows or columns as are selected", "⌥⌘="], ["remove", "Delete the rows or columns selected", "⌥⌘-"],
+    ["today", "Today's date", "⌘;"], ["now", "The time now", "⇧⌘;"], ["tick", "Tick the checkbox", "Space"], ["at", "A date, person or render", "@"], ["note", "Note", "⇧F2"], ["link", "Link", "⌘K"], ["openLink", "Open the link", "⌥↵"]]],
+  ["How a number shows", [["asNumber", "With two decimals", "⌃⇧1"], ["asTime", "As a time", "⌃⇧2"], ["asDate", "As a date", "⌃⇧3"], ["asMoney", "As money", "⌃⇧4"], ["asPercent", "As a percent", "⌃⇧5"], ["asScience", "Scientific, 1.23E+03", "⌃⇧6"]]],
   ["While typing in a cell", [["done", "Done, and one cell down", "↵"], ["fillTyped", "Into every selected cell", "⌘↵"], ["newline", "New line in the cell", "⌥↵"], ["dollar", "Fix a reference in a formula: $A$1", "F4"], ["cancel", "Leave it as it was", "Esc"]]],
-  ["General", [...UNDO, ["cut", "Cut", "⌘X"], ["copy", "Copy", "⌘C"], ["paste", "Paste", "⌘V"], ["pasteValues", "Paste the values only", "⇧⌘V"],
-    ["comment", "Comment on the cell", "⌥⌘M"], ...ALWAYS, ["replace", "Find and replace", "⇧⌘H"], ["print", "Print the tab as you see it", "⌘P"], FULL, ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."], HELP]],
+  ["General", [...UNDO, ["cut", "Cut", "⌘X"], ["copy", "Copy", "⌘C"], ["paste", "Paste", "⌘V"], ["pasteValues", "Paste the values only", "⇧⌘V"], ["pasteFormats", "Paste the formats only", "⌥⌘V"], ["formulas", "Show formulas, and back", "⌃`"],
+    ["comment", "Comment on the cell", "⌥⌘M"], ["find", "Find", "⌘F"], ["search", "Search every render", "⇧⌘K"], ["replace", "Find and replace", "⇧⌘H"], ["print", "Print the tab as you see it", "⌘P"], FULL, ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."], HELP]],
 ];
 const DATA_WALK = [...AREAS, ["next", "Next figure, chart, table or field", "⇥"], ["prev", "The one before", "⇧⇥"], ["in", "Go in: a figure’s source and comments, a chart’s numbers, a table’s cells", "↵"],
   ["cells", "One cell along, inside a table", "Arrows"], ["rowEnds", "First or last cell of the row", "Home", "End"],
@@ -151,7 +155,8 @@ const TABLES = { motion: MOTION, design: DESIGN, whiteboard: WHITEBOARD, slides:
 // Read-only: only the keys that look, move the view or copy out; the rest would only say "Read-only".
 const LOOKS = new Set(["area", "areaBack", "next", "prev", "in", "up", "menu", "nextBoard", "prevBoard", "copy", "all", "find", "search", "comment", "copyLink", "copyPng", "help", "full",
   "select", "hand", "nextSlide", "prevSlide", "first", "last", "ask", "copyProps", "print", "cancel", "leave", "nextPage", "prevPage",
-  "move", "extend", "jump", "cellNext", "cellPrev", "cellUp", "rowStart", "rowEnd", "jumpExtend", "sheetStart", "sheetEnd", "pageDown", "pageUp", "row", "column"]);
+  "move", "extend", "jump", "cellNext", "cellPrev", "cellUp", "rowStart", "rowEnd", "jumpExtend", "sheetStart", "sheetEnd", "pageDown", "pageUp", "row", "column",
+  "inside", "rowExtend", "sheetExtend", "toCell", "tabNext", "tabPrev", "formulas", "openLink"]);
 export function keyList(kind, { readOnly = false } = {}) {
   if (readOnly && kind === "doc") return DOC_READ;
   if (readOnly && kind === "data") return DATA_READ;
@@ -190,7 +195,12 @@ export function isKey(k, e) {
   if (k.base === "]" || k.base === "[") return !e.shiftKey && bracketOf(e) === k.base;
   // Signs come with or without Shift, as the keyboard has them.
   if (k.base === "+") return key === "+" || key === "=";
-  if (k.base === "-") return key === "-" || key === "_" || key === "−";
+  if (k.base === "-") return key === "-" || key === "_" || key === "−" || (k.alt && !e.shiftKey && key === "–");
+  // (Option types ≠ and – on a Mac. The minus goes by its sign alone, since it deletes: its place is ß on a German keyboard.)
+  if (k.base === "=") return key === "=" || (k.alt && (key === "≠" || (code === "Equal" && !e.shiftKey)));
+  if (k.base === "`") return !e.shiftKey && (key === "`" || code === "Backquote");
+  // ; and : wherever the keyboard has them: Shift+; is : on an American one, and ; needs Shift itself on a German one.
+  if (k.base === ";") return key === (k.shift ? ":" : ";");
   if (["?", "@", ":", "#"].includes(k.base)) return key === k.base;
   // (By its place only where the keyboard has no Latin signs: on a German or Nordic one that key is the minus.)
   if (k.base === "/") return key === "/" || (code === "Slash" && !e.shiftKey && /[^\x00-\x7f]/.test(key));
