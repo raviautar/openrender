@@ -27,7 +27,7 @@
 // LAMBDA or deep in names that name each other, and a cell made out of nothing that has to be kept. Calls of a LAMBDA
 // go DEPTH deep, then #NUM!. Counting steps, not time, the page and the server give up at the same formula.
 
-import { parse, parseAddr, parseRange, parseOpen, addr, inBook, shortNames, readKey, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
+import { parse, parseAddr, parseRange, parseOpen, addr, inBook, shortNames, readKey, sameNumber, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
 import { FUNCS, PIVOT_VALUE_KINDS, Ref, isRef, isErr, E, err, toNum, toStr, scalar, compareValues, pick, longest, argRange, Lambda, OMITTED, resized, power } from "./sheet-funcs.js";
 import { criterion } from "./sheet-values.js";
 import { forget, productOf } from "./sheet-kept.js";
@@ -323,8 +323,8 @@ export function createEngine(model, opts = {}) {
       rec.f = raw.f;
       rec.ast = ofBook(parsed, raw.f);
     } else rec.lit = raw.v === undefined ? null : raw.v;
-    // letters that need a higher row: which cells have them is looked up when it is asked for (bigIn)
-    rec.big = Number(raw.s?.size) > BIG ? Number(raw.s.size) : 0;
+    // letters that need a higher row, or words turned in their cell: which cells have them is looked up when it is asked for (bigIn)
+    rec.big = Number(raw.s?.size) > BIG || raw.s?.ro ? Number(raw.s.size) || 10 : 0;
     if (rec.big) S.big = null;
     rec.sign = raw.fmt && (rec.f || typeof rec.lit === "number") ? signOf(raw.fmt) : "";
     priced(S, rec, 1);
@@ -885,8 +885,6 @@ export function createEngine(model, opts = {}) {
     step(v.length * (v[0]?.length || 0) * 2);
     return v.map((row) => row.map(fn));
   }
-  // Two numbers that agree on the 15 digits spreadsheets count are equal, and their difference is 0: 0.1 + 0.2 = 0.3.
-  const sameNumber = (a, b) => a === b || (typeof a === "number" && typeof b === "number" && Math.abs(a - b) < 1e-14 * Math.abs(a) && a.toPrecision(15) === b.toPrecision(15));
   function op(o, x, y) {
     if (isErr(x)) return x;
     if (isErr(y)) return y;
