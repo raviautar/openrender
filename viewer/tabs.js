@@ -463,12 +463,14 @@ export const EMPTY = {
   motion: () => shown(document.querySelector(".mo-note")),
   sheet: () => shown(document.querySelector(".sx-strip")),
   doc: () => { const e = document.querySelector(".doc-editor"); return !!e && !e.innerText.trim() && !e.querySelector("img, table, hr, .atom"); },
-  // these two know it themselves (blank() of dash.js and ds.js)
+  // these know it themselves (blank() of dash.js, ds.js and code.js)
   data: (page) => !!page?.blank?.(),
   "design-system": (page) => !!page?.blank?.(),
+  code: (page) => !!page?.blank?.(),
 };
 // Shown as a frame with its title and what it will show, not as a small note: the ones whose empty page has no title of its own.
-const FRAMED = new Set(["design", "whiteboard", "slides", "motion", "data", "design-system"]);
+const FRAMED = new Set(["design", "whiteboard", "slides", "motion", "data", "design-system", "code"]);
+const CALLED = { slides: "deck", motion: "animation", data: "dashboard", "design-system": "design system", html: "web page", react: "component", svg: "picture", mermaid: "diagram", part: "3D part", code: "file" };
 
 // page(): the kind's own module, once it runs.
 export function initMaking(a, page = () => null) {
@@ -485,7 +487,7 @@ export function initMaking(a, page = () => null) {
       el.setAttribute("role", "status");
       document.body.append(el);
     }
-    const what = ({ slides: "deck", motion: "animation", data: "dashboard", "design-system": "design system" })[a.type] || a.type, says = `${esc(a.agent || "Your agent")} is making this ${esc(what)}`;
+    const what = CALLED[a.type === "code" ? a.kind : a.type] || a.type, says = `${esc(a.agent || "Your agent")} is making this ${esc(what)}`;
     el.innerHTML = FRAMED.has(a.type) && a.title && !/^Untitled/.test(a.title)
       ? `<div class="card mk-frame"><p class="mk-title">${esc(a.title)}</p>${a.about ? `<p class="mk-about">${esc(a.about)}</p>` : ""}<div class="mk-foot">${inkOf(a, 18)}<p class="mk-says">${says}</p><p class="mk-sub">It shows here as it comes.</p></div></div>`
       : `<div class="card">${inkOf(a, 22)}<p class="mk-says">${says}</p><p class="mk-sub">It shows here as it comes.</p></div>`;

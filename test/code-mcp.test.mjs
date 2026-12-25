@@ -124,7 +124,15 @@ test("create_code makes and writes each kind in one call", async () => {
   // The kind is told from the text when it's left out.
   for (const c of cases.slice(0, 4)) assert.equal((await C.ok("create_code", { code: c.args.code })).kind, c.kind);
   assert.equal((await C.ok("create_code", { code: "select 1;\n", language: "sql" })).language, "sql");
-  await C.no("create_code", { kind: "html" }, /code is needed/);
+  await C.no("create_code", { title: "What kind" }, /code is needed/);
+  // Without code: the page, its link and title at once, what it will show beside it, and the hash its text is written on.
+  const early = await C.ok("create_code", { kind: "html", title: "Uncle's knives", about: "What he sharpens, where he is and when" });
+  assert.deepEqual([early.kind, early.title], ["html", "Uncle's knives"]);
+  assert.match(early.url, new RegExp(`/a/${early.id}$`));
+  assert.match(early.tell, /edit_code \{id, code, base/);
+  assert.equal((await http("GET", `/api/artifacts/${early.id}`)).about, "What he sharpens, where he is and when");
+  await C.ok("edit_code", { id: early.id, code: "<h1>Knives</h1>", base: early.hash });
+  assert.equal((await http("GET", `/api/artifacts/${early.id}/code`)).text, "<h1>Knives</h1>");
   await C.no("create_code", { kind: "pdf", code: "x" }, /unknown kind "pdf"/);
   const before = (await http("GET", "/api/artifacts")).length;
   await C.no("create_code", { kind: "code", language: "klingon", code: "x" }, /unknown language/);

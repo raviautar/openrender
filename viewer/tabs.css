@@ -106,5 +106,5 @@ body.has-tabs:not(.oa-full):not(.picture):not(.oa-noheader) .topbar :is(#type-ma
 .making-note .mk-about { margin: 0; max-width: 34em; color: var(--ink); font-size: clamp(16px, 2.4vw, 19px); line-height: 1.45; overflow-wrap: anywhere; }
 .making-note .mk-foot { margin-top: auto; display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: center; }
 .making-note .mk-foot .type-ink { margin: 0; grid-row: span 2; }
-body.oa-making #empty, body.oa-making .sx-strip, body.oa-making .mo-note, body.oa-making.is-dash #dash-stage, body.oa-making #ds-stage .ds-col { visibility: hidden; }
+body.oa-making #empty, body.oa-making .sx-strip, body.oa-making .mo-note, body.oa-making.is-dash #dash-stage, body.oa-making #ds-stage .ds-col, body.oa-making #code-stage > * { visibility: hidden; }
 body.oa-making .doc-blocks.is-empty .tx.empty::before { content: none; }

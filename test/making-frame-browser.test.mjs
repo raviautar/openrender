@@ -46,6 +46,14 @@ test("a frame with its title and what it will show, from the first second until 
     assert.ok(await until(frame));
     await call("POST", `/api/artifacts/${ids["design-system"]}/ds/files`, { files: { "tokens.json": JSON.stringify({ color: { tokens: [{ name: "ink", value: "#123456" }] } }) }, as: "agent", name: "Claude Code" });
     assert.ok(await until(gone), "the kit's colours are written");
+    // a web page: its frame, not the words of a new page; gone with its first text, and never while the code is open
+    const web = await call("POST", "/api/artifacts", { type: "code", kind: "html", title: "Knives", about });
+    await b.load(sessionId, `${s.url}/a/${web.id}`, { settle: 200 });
+    assert.deepEqual(await until(frame), ["Knives", about, "Claude Code is making this web page"]);
+    assert.equal(await run(`[...document.querySelectorAll("#code-stage > *")].every((e) => getComputedStyle(e).visibility === "hidden")`), true);
+    const old = (await fetch(`${s.url}/api/artifacts/${web.id}/code`).then((r) => r.json())).hash;
+    await call("PUT", `/api/artifacts/${web.id}/code`, { text: "<!doctype html><h1>Sharp by Friday</h1>", base: old, as: "agent", name: "Claude Code" });
+    assert.ok(await until(gone), "the page is written");
     // a person's own new dashboard says what to do, and what a person sends as about is nobody's
     const own = await call("POST", "/api/artifacts", { type: "data", title: "Mine", about }, {});
     assert.equal(own.about, undefined);
