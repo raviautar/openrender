@@ -837,6 +837,7 @@ export async function startMotion(A, ctx = {}) {
   }
   const exportItems = () => [
     { label: "Video (MP4)", icon: "video", onSelect: () => video("mp4") }, { label: "GIF", icon: "image", onSelect: () => video("gif") },
+    { label: "Frames for a video editor (PNG)", icon: "layers", desc: "With a clear background, in a .zip", onSelect: () => video("frames") },
     { label: "This frame (PNG)", icon: "image", onSelect: async () => { pause(); try { saveBlob(await makePng({ m: m(), t: shownT(), picture }), `${safeName(A.title)} ${clock(S.t, { part: true }).replace(/[:.]/g, "-")}.png`); } catch (e) { toast(`That didn't work: ${e.message}`, { error: true }); } } },
     { label: "Web page that plays by itself (HTML)", icon: "globe", onSelect: () => take("html") },
     ...(m().captions.length ? [{ label: "Captions (SRT)", icon: "caption", onSelect: () => take("srt") }, { label: "Captions (VTT)", icon: "caption", onSelect: () => take("vtt") }] : []),
