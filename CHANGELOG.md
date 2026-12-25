@@ -34,6 +34,7 @@
 
 ### Design systems
 
+- On a phone a colour has its name and buttons on one line and its values under them. A name was cut after seven letters, and the second theme was out of sight.
 - A colour, type style or font family takes a name as you type it: "Moss green" becomes Moss-green. It was refused. On a phone, the window for a type style fits the screen.
 - A name in a logo your agent makes is drawn in its real typeface, from Google Fonts or the kit's own .ttf or .woff, so it looks the same in a picture, in print and on a sign. Only the typeface's name is asked of Google Fonts, never your words.
 - Ask your agent for a brand kit or a house style and it makes a design system, with its page open in a few seconds, and draws the shirts, the van and the sign with it. It sometimes made a loose design, which nothing made later could use.
@@ -79,6 +80,7 @@
 
 ### Designs
 
+- Picking an empty design's first artboard on a phone brings the keyboard, and what you type replaces its heading.
 - On a phone or a tablet, an artboard's own buttons (···, open full window) can be pressed again. The artboard's name lay over them.
 - On a phone, a double tap on an artboard's words brings the keyboard, one tap when they are picked already, and a tap in them moves the caret; the text tool brings it too. The words looked open for typing and no keyboard came. Deleting something says so, with an Undo.
 - A button, a card and whatever else has a fill shows it in its bar, to change with one press; the bar had only the colour of the words. On a phone the colours to choose from no longer run off the screen.
