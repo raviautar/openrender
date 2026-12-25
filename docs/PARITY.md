@@ -183,6 +183,6 @@ Short animations made from code. This section says what OpenRender does, and was
 | MCP connector: artifacts, files, boards, notes and pages as tools | ✅ |
 | Claude Code plugin with skills | ✅ |
 | A command line for scripts (`openrender`) | ✅ |
-| Export and import by an agent | ✅ `export_artifact` and `import_file` (PowerPoint, Word, Markdown, Excel, CSV, TSV, a design's .zip, a Figma tokens .json), or `openrender export` and `import` |
+| Export and import by an agent | ✅ `export_artifact` and `import_file` (PowerPoint, Word, Markdown, plain text, Excel, CSV, TSV, a design's .zip, a Figma tokens .json), or `openrender export` and `import` |
 | Comments and chat that reach the agent | 🟡 the agent reads them when you ask (list_comments), then replies, resolves or opens it again, and puts its own question on the spot (`add_comment`); nothing sends them to it yet |
 | Everything a person can do | ✅ by tool, and with `openrender tool` from a shell, as the same change with the same Undo, save a few small things: fit a sheet's row to its text, one cell's history, one chart or one element as a picture, tidying a whiteboard, renaming a design system's file. Yours alone, on purpose: what a render may ask Claude or a server for, deleting for good, accepting a suggestion, saving or discarding a draft you see, the values you turned a tweak to |
