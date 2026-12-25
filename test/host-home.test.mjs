@@ -62,6 +62,23 @@ test("hosted search: a design is found by the colour it shows, kept on its card 
   assert.ok(doc);
 });
 
+test("hosted search: a word that is a colour's name too is still shown where it stands in the render", async (t) => {
+  const ann = setup(t).person("ann");
+  const make = async (title, text) => {
+    const { id } = (await ann.call("POST", "/api/artifacts", { type: "design", title })).body;
+    const file = await ann.call("PUT", `/api/artifacts/${id}/files/project/menu.html`, Buffer.from('<html><body style="background:#ff7f6b"><h1 style="color:#ff6f5e">Tarts</h1></body></html>'));
+    const note = await ann.call("POST", `/api/artifacts/${id}/canvas/ops`, { ops: [{ op: "note.add", note: { text, x: 0, y: 0, w: 200, h: 200 } }] });
+    assert.ok(file.status < 300 && note.status < 300, JSON.stringify([file.body, note.body]));
+    return id;
+  };
+  const menu = await make("Menu", "Peach tart with cream"), sign = await make("Sign", "Open from nine");
+  const r = await ann.find("peach");
+  assert.deepEqual(ids(r).sort(), [menu, sign].sort(), "the one that says it, and the one in that colour");
+  const hits = (id) => r.results.find((x) => x.id === id).hits.map((h) => `${h.where}: ${h.text}`).join(" | ");
+  assert.match(hits(menu), /Peach tart/, hits(menu));
+  assert.match(hits(sign), /^Colours: /);
+});
+
 test("hosted search: a comment is its own kind and links to itself", async (t) => {
   const { db, person } = setup(t), ann = person("ann");
   const id = await ann.doc("Plan", "# Plan\n\nShip the pricing page.");

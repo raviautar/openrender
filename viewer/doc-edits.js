@@ -187,16 +187,32 @@ export function diffBlocks(a, b, key = blockKey) {
 
 export const norm = (s) => String(s || "").replace(/^#+\s*/, "").replace(/[\s:]+$/, "").replace(/\s+/g, " ").trim().toLowerCase();
 
+// The heading an edit names by its words: all of them, else how it starts. Where several read so it is told by its level
+// ("### Costs") or by a heading over it ("Leiden > Costs"); a name that fits more than one is refused, with the names that
+// do tell them apart, as words that stand there twice are for find.
 function findHeading(blocks, name) {
-  const want = norm(name);
-  const hs = blocks.map((b, i) => ({ b, i })).filter(({ b }) => /^h[1-6]$/.test(b.type));
-  let hit = hs.find(({ b }) => norm(readText(b.inl)) === want);
-  if (!hit) hit = hs.find(({ b }) => norm(readText(b.inl)).startsWith(want));
-  if (!hit) {
-    const names = hs.map(({ b }) => JSON.stringify(readText(b.inl).trim())), more = names.length - 30;
+  const hs = blocks.map((b, i) => ({ b, i })).filter(({ b }) => /^h[1-6]$/.test(b.type)).map(({ b, i }) => ({ i, lvl: Number(b.type[1]), depth: b.indent || 0, says: readText(b.inl).replace(/\s+/g, " ").trim(), t: norm(readText(b.inl)) }));
+  const over = (h) => { const up = []; let { lvl, depth } = h; for (let k = hs.indexOf(h) - 1; k >= 0; k--) if (hs[k].lvl < lvl && hs[k].depth <= depth) { up.unshift(hs[k]); ({ lvl, depth } = hs[k]); } return up; };
+  const fit = (want, path = []) => {
+    const under = (h) => { let k = 0; for (const u of over(h)) if (k < path.length && u.t.startsWith(path[k])) k++; return k === path.length; };
+    const all = want ? hs.filter((h) => h.t === want && under(h)) : [];
+    return all.length || !want ? all : hs.filter((h) => h.t.startsWith(want) && under(h));
+  };
+  const named = (n) => {
+    let hits = fit(norm(n));
+    if (!hits.length && /\S\s*>\s*\S/.test(n)) { const parts = n.split(">").map(norm).filter(Boolean); hits = fit(parts.at(-1), parts.slice(0, -1)); }
+    const lvl = /^\s*(#{1,6})\s/.exec(n)?.[1].length, at = hits.length > 1 && lvl ? hits.filter((h) => h.lvl === lvl) : [];
+    return at.length ? at : hits;
+  };
+  const hits = named(String(name ?? ""));
+  if (hits.length === 1) return hits[0].i;
+  if (!hits.length) {
+    const names = hs.map((h) => JSON.stringify(h.says)), more = names.length - 30;
     throw new EditError(`no heading ${JSON.stringify(String(name))}; the headings are ${names.slice(0, 30).join(", ") || "none yet"}${more > 0 ? ` and ${more} more (get_doc shows them)` : ""}`);
   }
-  return hit.i;
+  const tell = hits.slice(0, 10).map((h) => { const up = over(h).map((u) => u.says); return [...up.map((u) => `${u} > ${h.says}`).reverse(), [...up, h.says].join(" > "), `${"#".repeat(h.lvl)} ${h.says}`].find((n) => { const r = named(n); return r.length === 1 && r[0] === h; }); });
+  const some = tell.filter(Boolean).map((n) => JSON.stringify(n));
+  throw new EditError(`${hits.length} headings read ${JSON.stringify(String(name))}: ${some.length ? `name the one you mean, ${some.join(" or ")}${some.length < hits.length ? ` (${hits.length - some.length} more: use find and replace with words from that section)` : ""}` : "nothing over them tells them apart, so use find and replace with words from the section"}`);
 }
 
 // The block after a heading's section: the next heading of its level or above. A heading inside a toggle ends with the toggle,
@@ -892,7 +908,16 @@ const MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|jul
 const SPACED = new RegExp(`(?<![\\d.,])\\d{1,3}(?:[ \u00a0\u2009\u202f]\\d{3})+(?!\\d)(?:[.,]\\d+)?|\\b\\d{1,2}(?:[:.]\\d{2})?[ \u00a0]?[ap]\\.?m\\b|\\b${DAY} (?:\\p{L}{3,12}\\.? \\d{4}\\b|${MONTH})|\\b(?:\\p{L}{3,12}\\.? ${DAY}, \\d{4}\\b|${MONTH} ${DAY}(?!\\d))`, "giu");
 const spaced = (t, i, j) => { const o = Math.max(0, i - 40); for (const m of t.slice(o, j + 40).matchAll(SPACED)) { const a = o + m.index, z = a + m[0].length; if (a < j && z > i) return [Math.min(i, a), Math.max(j, z)]; } return [i, j]; };
 function locateSg(blocks, s, plains = null) {
-  const at = locate(blocks, s, false, plains);
+  let at = locate(blocks, s, false, plains);
+  // Found on another line by the words its own line had whole ("Rent 1.250 a month" also starts "Rent 1.250 a month
+  // without heating"): while its own line still reads much like it did, and more so than that one, it is on its own line,
+  // the words there now or none, never the other line's.
+  const h = s.hint, bt = typeof s.blockText === "string" ? s.blockText : null;
+  let onHint = false;
+  if (at && !at.cell && bt && Number.isInteger(h) && at.bi !== h && blocks[h] && isText(blocks[h])) {
+    const pl = (bi) => (plains ? plains[bi] ?? plainOf(blocks[bi]) : plainOf(blocks[bi])), k = alike(pl(h), bt);
+    if (k >= 0.6 && k > alike(pl(at.bi), bt)) { onHint = true; at = locate(blocks, s, false, blocks.map((_, bi) => (bi === h ? pl(h) : ""))); }
+  }
   const q = s.quote || "";
   if (!q || at?.cell) return at;
   // The word or number its words are in, then and now ("1.250", "9:30": with what stands inside a number).
@@ -927,7 +952,7 @@ function locateSg(blocks, s, plains = null) {
     };
     const own = Number.isInteger(s.hint) && blocks[s.hint] ? find(s.hint) : [];
     if (own.length === 1) return own[0];
-    if (own.length > 1) return null;
+    if (own.length > 1 || onHint) return null;
     const all = blocks.flatMap((_, bi) => (bi === s.hint ? [] : find(bi)));
     return all.length === 1 ? all[0] : null;
   }
