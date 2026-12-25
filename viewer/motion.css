@@ -53,6 +53,14 @@ body.motion-playing #pins > .pin { display: none; }
 .mo-words[hidden] { display: none; }
 .mo-more { display: none; }      /* with a mouse it is the right click */
 
+/* a message: over the picture, not on these buttons or the timeline; on a phone above an agent's card too */
+body.is-motion .toasts { bottom: calc(clamp(150px, 32vh, 300px) + 44px + 12px); }
+body.is-motion.mo-filled .toasts { bottom: 60px; }
+@media (max-width: 640px) {
+  body.is-motion .toasts { bottom: calc(136px + 56px + 12px + env(safe-area-inset-bottom)); }
+  html body.is-motion:has(.al-card:not([hidden])) .toasts { bottom: calc(136px + 56px + 76px + env(safe-area-inset-bottom)); }
+}
+
 /* ---------- the timeline */
 .mo-time { flex: none; height: clamp(150px, 32vh, 300px); background: var(--surface); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
 .mt-scroll { height: 100%; overflow: auto; overscroll-behavior: contain; }
