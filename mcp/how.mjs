@@ -23,7 +23,18 @@ files/index.html {text}: the page; .js and .css files beside it load when it nam
 datasets/<id> {title, description?, link?, source}: source is {kind: "file", url, name, format: csv|tsv|json|text, more?: [{url, name}], key?: [columns]} (upload_dashboard_file gives the url; more and key take later exports: the data skill), {kind: "sheet", artifact, sheet?, range?}, {kind: "url", url, format?, headers?}, {kind: "sqlite", file, query} or {kind: "store", path}. {{name}} in a url, range or query is a filter, with source.rules {name: {enum | pattern | type: number, minimum?, maximum? | items, minItems?, maxItems?}}
 dash/meta {title, lang?}, dash/params {name: default}, dash/look {system: {name: Harbor|Iris|Sky|Default look}, tweaks?: {chartColors, pageColor, font, corners, textSize}}: make it this business's (its name, its colours in chartColors, its currency, a first sentence on what changed); no data: sample rows with the page saying so at the top, or ask when the numbers are the point
 data/<collection>/<doc>: a saved row; under data/users/ only data/users/me/...
-The page's scripts (dash.data, dash.draw, dash.calc, dash.params): the data skill; look_at with steps uses the page.
+The page, here for a source invoices and dash/params {today: "2026-04-15"} (plain scripts, no imports; d3 and dash are there; look_at with steps uses it):
+<meta name="dash-one-writer"><style>.card{background:var(--color-panel);border:1px solid var(--color-border-line);border-radius:var(--cds-radius);padding:var(--cds-pad-lg)}</style>
+<h1>Who to chase</h1><p><b data-draw="total" data-source="total"></b> is late.</p>
+<section class="card" id="late"><h2>Late, by client</h2><table data-source="late" data-row-key="Client"><thead><tr><th data-field="Client">Client</th><th data-field="Amount">Amount</th></tr></thead><tbody data-draw="late"></tbody></table></section>
+<script>
+const eur = (n) => "€" + d3.format(",.0f")(n);
+dash.calc("late", {inputs: ["invoices"], title: "Late", description: "Due and not paid", fn: (rows) => d3.rollups(rows.filter((r) => !r.Paid && r.Due < dash.params().today), (v) => d3.sum(v, (r) => +r.Amount), (r) => r.Client).map(([Client, Amount]) => ({Client, Amount}))});
+dash.calc("total", {inputs: ["late"], fn: (rows) => d3.sum(rows, (r) => r.Amount)});
+dash.draw("total", (el) => { const t = dash.data("total"); el.textContent = t.status === "ok" ? eur(t.data) : t.message || "…"; });
+dash.draw("late", (el) => d3.select(el).selectAll("tr").data(dash.data("late").data || []).join("tr").selectAll("td").data((r) => [r.Client, eur(r.Amount)]).join("td").text(String));
+</script>
+dash.data(id): {status: ok|loading|error|missing, data, columns, message}. Dates and a CSV's numbers are text as shown (give a sheet's dates yyyy-mm-dd, and they compare). dash.setParams({today}) sets a filter. A calc or drawing runs again when what it read changes. The check compares each marked number with its data. A chart: data-source on its box, your own SVG with d3 in var(--dash-chart-1) to 8, and dash.describe(el, {type, title}, {labels, series: [{name, values}]}). Say under the title what was counted and left out.
 drafts/<draft>/...: a proposal the person saves or discards, started by new_draft {kind, from?}.`,
   code: `A page people look at: ${DIRECTION} Its choices as CSS variables at the top.
 Data between visits: window.storage, text only (localStorage doesn't last), this render's alone (pages that share data are one page with views):
