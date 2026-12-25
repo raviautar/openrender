@@ -113,7 +113,7 @@
 // model) gives the values a sort or a pivot's headers go by; without it they are the cells' own.
 
 import { ownForm, tableRefs, parseAddr, parseRange, inRange, shiftIndex, moveSpan, addr, colName, colIndex, rangeText, parse, moveFormula, shiftFormula, shiftFormulaRun, runIndex, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
-import { parseInput, isDateFormat, dateKind, finer, editText, loc, fromSerial, dayAndMonthNames } from "./sheet-format.js";
+import { parseInput, isDateFormat, isPercentFormat, dateKind, finer, editText, loc, fromSerial, dayAndMonthNames } from "./sheet-format.js";
 import { readColumns } from "./sheet-read.js";
 import { compareValues, addMonths, FUNCS } from "./sheet-funcs.js";
 import { chartParts, partsText, partsProblem, madeByRows, shiftChart, renameInChart, dropFromChart, moveInChart } from "./sheet-chart-range.js";
@@ -645,6 +645,15 @@ export function formatAbove(S, r, c) {
   const fmt = up[0]?.fmt;
   if (!fmt || fmt === "General" || fmt === "@" || isDateFormat(fmt)) return null;
   return up.every((x) => x && x.fmt === fmt && (typeof x.v === "number" || !!x.f)) ? fmt : null;
+}
+
+// 7 typed by hand where the cell shows percentages is 7%, not 700%, as in Excel and Google Sheets: the cell to put, or
+// null. Less than one is as it stands there: 0.07 is 7% too. Only for the page: an agent's or a file's 7 is 7.
+export function percentTyped(text, S, r, c, locale) {
+  const cell = S.cells[addr(r, c)], fmt = cell ? cell.fmt : colLook(S, c)?.fmt || formatAbove(S, r, c);
+  if (cell?.type || !fmt || !isPercentFormat(fmt)) return null;
+  const p = parseInput(text, locale);
+  return typeof p.v === "number" && !p.fmt && Math.abs(p.v) >= 1 ? { v: parseInput(`${text.trim()}%`, locale).v, fmt } : null;
 }
 
 // Table1[Amount] and [@Amount] in a formula typed at (r, c) of the sheet s, as the cells they are now.
@@ -1786,21 +1795,28 @@ const OPS = {
     const p = addrOf(op.at);
     if (!Array.isArray(op.values) || !op.values.every(Array.isArray)) fail("values is a list of rows, e.g. [[\"Day\", \"Run km\"], [\"Mon\", 5]]");
     if (op.values.length * widthOf(op.values) > 500000) fail("at most 500,000 cells at once");
-    const S = model.sheets[s.id], rows = rowList(op.rows, "rows");
+    // file: a file's rows brought in: as the file has them, nothing taken from the cells around them (a 7 under 12%, 5% and
+    // 3% is 7, not 700%; a cell the file leaves empty stays so)
+    const S = model.sheets[s.id], rows = rowList(op.rows, "rows"), file = op.file === true;
     if (rows && rows.length !== op.values.length) fail("rows names one row for each row of values");
+    // (cells of this write whose words say their own format: 12%. One under them that says none is as it stands: a pasted
+    // 7 under 12%, 5% and 3% is 7, not 700%)
+    const said = new Set();
     // (a cell given only a look, or nothing at all, is not written under the data)
     const puts = (v) => v != null && v !== "" && (typeof v !== "object" || v.v != null || v.f != null);
-    const under = op.values.length <= 5000 ? underData(S, op.values.flatMap((row, i) => row.map((v, j) => (puts(v) ? [rows ? rows[i] : p.r + i, p.c + j] : null)).filter(Boolean))) : null;
-    const before = op.values.length <= 5000 && !op.raw ? rowsBefore(S, op.values.flatMap((row, i) => (row.some(puts) ? [rows ? rows[i] : p.r + i] : []))) : new Map();
+    const under = !file && op.values.length <= 5000 ? underData(S, op.values.flatMap((row, i) => row.map((v, j) => (puts(v) ? [rows ? rows[i] : p.r + i, p.c + j] : null)).filter(Boolean))) : null;
+    const before = op.values.length <= 5000 && !op.raw && !file ? rowsBefore(S, op.values.flatMap((row, i) => (row.some(puts) ? [rows ? rows[i] : p.r + i] : []))) : new Map();
     op.values.forEach((row, i) => row.forEach((val, j) => {
       const r = rows ? rows[i] : p.r + i, c = p.c + j;
       if (r >= MAX_ROWS || c >= MAX_COLS) fail("the values run off the sheet");
       const a = addr(r, c);
       if (val === undefined) return;
       let nc = cellFromValue(S.cells[a], val, { raw: !!op.raw, locale: model.book.locale });
+      const words = typeof val === "string";
+      if (words && !S.cells[a] && nc?.fmt) said.add(`${i} ${j}`);
       if (nc?.f?.includes("[") && nc.f !== S.cells[a]?.f) nc = { ...nc, f: tableNames(model, s, r, c, nc.f) };
       if (!op.raw && !S.cells[a] && nc && (nc.v != null || nc.f)) nc = withLook(nc, colLook(S, c));
-      if (!op.raw && !S.cells[a] && typeof nc?.v === "number" && !nc.fmt && !nc.f) { const fmt = formatAbove(S, r, c); if (fmt) nc = { ...nc, fmt }; }
+      if (!op.raw && !file && !(words && said.has(`${i - 1} ${j}`)) && !S.cells[a] && typeof nc?.v === "number" && !nc.fmt && !nc.f) { const fmt = formatAbove(S, r, c); if (fmt) nc = { ...nc, fmt }; }
       if (nc !== S.cells[a]) setCell(model, s.id, a, nc, R);
     }));
     const filled = fillWritten(model, s.id, before, R);
@@ -2499,7 +2515,8 @@ const OPS = {
     const n = String(op.name || "");
     if (!isName(n) || parseAddr(n) || /^(TRUE|FALSE)$/i.test(n)) fail(parseAddr(n) ? `${n} can't be a name, it is a cell: ${n}_total would do` : `${JSON.stringify(n)} can't be a name: letters, digits, _ and . only, and a letter first`);
     const ref = ownForm(String(op.ref || "").trim(), loc(model.book.locale).dec);
-    const put = (text) => { R.book(); for (const k of Object.keys(model.book.names)) if (k.toLowerCase() === n.toLowerCase()) delete model.book.names[k]; model.book.names[n] = text; };
+    const low = n.toLowerCase();
+    const put = (text) => { R.book(); for (const k in model.book.names) if (k.length === n.length && k.toLowerCase() === low) delete model.book.names[k]; model.book.names[n] = text; };
     if (ref.startsWith("=")) {
       if (Object.hasOwn(FUNCS, n.toUpperCase())) fail(`${n} is a function already`);
       const here = sheetOf(model, op.sheet).name;

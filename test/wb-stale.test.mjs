@@ -84,7 +84,7 @@ test("a picture dropped on one page lands there, also when another page shows be
   let go;
   const real = globalThis.fetch;
   globalThis.fetch = async (u, o = {}) => (o.method === "PUT" ? new Promise((r) => { go = () => r({ ok: true, json: async () => ({}) }); }) : real(u, o));
-  globalThis.Image = class { set src(v) { setTimeout(() => this.onerror()); } };
+  globalThis.Image = class { set src(v) { setTimeout(() => this.onload()); } };
   URL.createObjectURL = () => "blob:x"; URL.revokeObjectURL = () => {};
   const file = { type: "image/png", arrayBuffer: async () => new ArrayBuffer(4) };
   fire(stage, "drop", { ...at(50, 50), dataTransfer: { files: [file] } });

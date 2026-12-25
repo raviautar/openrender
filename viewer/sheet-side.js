@@ -4,6 +4,7 @@
 
 import { tellLeft, askDateOrder, isSheetFile, keepAside } from "./design-files.js";
 import { icon, esc, openMenu, closeMenu, toast, confirmDialog, shownBottom, touchOnly } from "./ui.js";
+import { fitsHere } from "./import-kinds.js";
 import { askName, nameLine, nameNow } from "./version-name.js";
 import { K } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText } from "./sheet-formula.js";
@@ -855,6 +856,7 @@ export function createSide(X) {
     const fmt = /\.xlsx$/i.test(f.name) ? "xlsx" : /\.tsv$/i.test(f.name) ? "tsv" : "csv";
     let busy = toast("Importing…", { ms: 60000 });
     try {
+      await fitsHere(f);
       const body = await f.arrayBuffer();
       const send = async (order) => {
         const res = await fetch(`${X.base}/import?format=${fmt}&name=${enc(f.name)}&sheet=${enc(G.sid)}${order ? `&order=${order}` : "&ask=1"}`, { method: "POST", body });

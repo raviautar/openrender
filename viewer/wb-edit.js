@@ -13,6 +13,7 @@
 import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle, shownBottom, barLeft, onPanels } from "./ui.js";
 import { randomId, FILLS, INKS, SHAPES, TURNS, ordered, STICKY_SIZE, PAGECARD, pasteOps, pastedWords, TABLE_COL, TABLE_ROW, TABLE_MAX, FIELDS } from "./board-ops.js";
 import { keepAside } from "./design-files.js";
+import { wordsBeside } from "./doc-pictures.js";
 import { serverInfo } from "./share.js";
 import { distributeMoves } from "./board-edits.js";
 import { nearestSide, sidePoint, sectionAt, union, contains, defaultSize, titleRoom, clearSpot } from "./board-geom.js";
@@ -2029,8 +2030,8 @@ export function initBoardEdit(D) {
     let near = at;
     for (const f of files) {
       if (/\.(csv|tsv)$/i.test(f.name) && f.size < 200000) {
-        const { parseDelimited } = await import("./sheet-io.js");
-        const rows = parseDelimited(await f.text(), /\.tsv$/i.test(f.name) ? "\t" : null).filter((r) => r.some((c) => String(c).trim()));
+        const [{ parseDelimited }, { decodeText }] = await Promise.all([import("./sheet-io.js"), import("./dash-page.js")]);
+        const rows = parseDelimited(decodeText(await f.arrayBuffer()), /\.tsv$/i.test(f.name) ? "\t" : null, {}).filter((r) => r.some((c) => String(c).trim()));
         const n = Math.max(0, ...rows.map((r) => r.length));
         if (rows.length && rows.length <= TABLE_MAX.rows && n <= TABLE_MAX.cols) {
           const cut = (t) => (t.length > TABLE_MAX.cell ? t.slice(0, TABLE_MAX.cell - 1) + "…" : t);
@@ -2052,7 +2053,7 @@ export function initBoardEdit(D) {
   document.addEventListener("paste", (e) => {
     if (e.target.closest?.("input, textarea, [contenteditable]") || document.body.classList.contains("play-open")) return;
     const files = [...(e.clipboardData?.files || [])];
-    if (files.some((f) => /^image\//.test(f.type))) { e.preventDefault(); addImages(files, E.hover && D.toWorld(E.hover.x, E.hover.y)); return; }
+    if (files.some((f) => /^image\//.test(f.type)) && !wordsBeside(e.clipboardData)) { e.preventDefault(); addImages(files, E.hover && D.toWorld(E.hover.x, E.hover.y)); return; }
     if (files.some((f) => /^video\//.test(f.type))) { e.preventDefault(); more.addVideos(files); return; }
     e.preventDefault();
     const plain = e.clipboardData?.getData("text/plain") || "", own = readClip();

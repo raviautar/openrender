@@ -58,6 +58,12 @@ test("a line of three million stars is a line of stars, not a crash", () => {
   assert.notEqual(parseDoc("**a")[0]?.type, "divider");
 });
 
+test("20,000 toggles under each other (a long list of questions) are read in a moment", () => {
+  const md = "<details><summary>Q</summary>\n\nAnswer here.\n\n</details>\n\n".repeat(20000), t = performance.now(), blocks = parseDoc(md), ms = performance.now() - t;
+  assert.deepEqual([blocks.length, blocks[39998].type, blocks[39999].indent], [40000, "toggle", 1]);
+  assert.ok(ms < 5000, `${Math.round(ms)} ms (each toggle copied the rest of the file: 18 s)`);
+});
+
 let S;
 before(async () => { S = await startServer({ watch: false, browser: null }); });
 after(async () => { await S?.stop(); });

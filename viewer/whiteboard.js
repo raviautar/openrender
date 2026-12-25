@@ -20,6 +20,8 @@ import { pinchGesture, noPageZoom } from "./pinch.js";
 import { initKeyboard } from "./keyboard.js";
 import { pressed } from "./keys.js";
 import { inRows } from "./walk.js";
+import { webPicture } from "./doc-pictures.js";
+import { mostFor, fitsHere } from "./import-kinds.js";
 import { votesOn, voteItems, initTotals, totalText, stickersOn } from "./votes.js";
 
 const $ = (s) => document.querySelector(s);
@@ -741,6 +743,7 @@ const api = {
     if (el && S.shown.items[id]?.kind === "text") S.measured.set(id, { w: el.offsetWidth, h: el.offsetHeight });
   },
   async upload(file, ext = null) {
+    try { file = await webPicture(file, { most: await mostFor(file) }); await fitsHere(file); } catch (e) { throw new Error(`Couldn't add ${file.name || "it"}: ${e.message}`); }
     const buf = await file.arrayBuffer();
     const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", buf))].slice(0, 16).map((b) => b.toString(16).padStart(2, "0")).join("");
     ext ||= ({ "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov", "video/ogg": "ogv", "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp", "image/svg+xml": "svg", "image/avif": "avif" })[file.type] || "png";

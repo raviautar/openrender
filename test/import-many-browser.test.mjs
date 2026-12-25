@@ -56,7 +56,7 @@ test("home: a drop of files and a folder brings in what it can, keeps the folder
     assert.deepEqual(said.made.sort(), ["Moving over/Costs.csv", "Moving over/Notes/Ideas.md", "Moving over/Pictures/Garden.png", "Moving over/Pictures/Hall.png", "Moving over/Plan.md", "Readme.md"]);
     assert.deepEqual(said.left, [
       "Moving over/Notes/Scan.pdf: a PDF can't be read yet. Open it and copy its words into a doc, or save it as Word (.docx) and bring that in",
-      "Photo.png: the file isn't a picture OpenRender can read: a PNG, JPEG, GIF, WebP or SVG",
+      "Photo.png: the file isn't a picture OpenRender can read: a PNG, JPEG, GIF, WebP, AVIF, BMP or SVG",
       "Data.xyz: OpenRender doesn't bring in .xyz files",
       "Empty.md: the file is empty",
     ]);
