@@ -119,6 +119,8 @@ A sheet someone keeps using (a budget, dues, a rota, a tracker):
 - Every cell they type in has the same light fill, also the ones they fill in each month, and one line at the top says so. The rest is worked out.
 - Nothing yet looks like nothing: a format such as `#,##0.00;-#,##0.00;` keeps a page of 0.00 away, and a status is a word ("paid up", "paid ahead", "nothing due yet"), not a minus sign.
 - Prices or amounts that are your guess say so beside the total, not only in the chat.
+
+The sheet opens on its first tab, so the answer goes there; the list or the imported file it adds up comes after it (`sheet.move`, `to: 0`).
 Then `look_at {id, sheet}`: text cut off at a column's edge, a chart on top of cells, a legend nobody can read. Fix what you see.
 
 ## Into a dashboard

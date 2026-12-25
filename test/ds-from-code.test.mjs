@@ -249,7 +249,7 @@ test("Tokens Studio, Style Dictionary and plain maps", (t) => {
   let k = read({ "tokens.json": JSON.stringify({ $themes: [], $metadata: { tokenSetOrder: [] }, global: { blue: { value: "#1f5fa8", type: "color" }, md: { value: "16", type: "spacing" }, big: { value: "{md} * 2", type: "spacing" }, card: { value: [{ x: 0, y: 2, blur: 4, spread: 0, color: "rgba(0,0,0,0.2)", type: "dropShadow" }, { x: 0, y: 0, blur: 1, spread: 0, color: "{blue}", type: "innerShadow" }], type: "boxShadow" } }, dark: { blue: { value: "#6aa5ea", type: "color" } } }) });
   assert.deepEqual(valueOf(k, "color", "blue"), { light: "#1f5fa8", dark: "#6aa5ea" });
   assert.equal(valueOf(k, "spacing", "md"), "16px");
-  assert.equal(valueOf(k, "spacing", "big"), undefined);
+  assert.equal(valueOf(k, "spacing", "big"), "32px", "a sum is worked out");
   assert.deepEqual(valueOf(k, "shadow", "card"), { light: "0 2px 4px 0 rgba(0,0,0,0.2), inset 0 0 1px 0 #1f5fa8", dark: "0 2px 4px 0 rgba(0,0,0,0.2), inset 0 0 1px 0 #6aa5ea" });
   k = read({ "tokens/color.json": JSON.stringify({ color: { base: { red: { value: "#b42318", comment: "Only for harm" } }, bad: { value: "{color.base.red.value}" } } }) });
   assert.equal(k.color.tokens[0].usage, "Only for harm");
@@ -360,4 +360,13 @@ test("a component's own stylesheet comes along in components/bundle.css, and wha
     assert.match(ds.useCss(a.id), /\.x\{\}\n\}\n$/);
     assert.ok(Date.now() - t0 < 1000, `${Date.now() - t0} ms`);
   }
+});
+
+test("a size a stylesheet puts in another family with @apply comes in with it", (t) => {
+  const k = tokensOf(readCodeFolder(folder(t, {
+    "tailwind.config.js": `module.exports = { theme: { extend: { fontFamily: { sans: ["Karla", "sans-serif"], serif: ["Charter", "serif"] }, fontSize: { body: ["15px", { lineHeight: "1.6" }], display: ["48px", { lineHeight: "1.1" }], lead: "17px" } } } };`,
+    "app/globals.css": "@tailwind base;\n@layer base { body { @apply bg-white font-sans text-body; } h1 { @apply font-serif font-bold text-display; } .lead { @apply font-medium text-lead; } }",
+  })));
+  assert.equal(styleOf(k, "text-display").family, "serif");
+  assert.deepEqual([styleOf(k, "text-body").family, styleOf(k, "text-lead").family], [undefined, undefined], "the family of the group, and a weight is no family");
 });

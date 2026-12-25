@@ -200,7 +200,7 @@ function tabWords(t) {
 // from the sheet's only by how Excel keeps them (lib/xlsx-back.mjs). The same tabs as compareBooks', and match: the pairs,
 // with which of them are certain, for takeOps (viewer/sheet-back.js).
 export function compareValues(older, newer) {
-  const match = matchBooks(older, newer), was = new Map(older.book.sheets.map((s) => [s.id, s.name])), tabs = [];
+  const match = matchBooks(older, newer, { inPlace: true }), was = new Map(older.book.sheets.map((s) => [s.id, s.name])), tabs = [];
   const axis = (X) => { const o2n = new Map(), n2o = new Map(); X.a2b.forEach((j, i) => { if (j >= 0) { o2n.set(i, j); n2o.set(j, i); } }); return { o2n, n2o, onlyO: X.onlyA, onlyN: X.onlyB }; };
   for (const s of newer.book.sheets) {
     const M = match.tabs.get(s.id);

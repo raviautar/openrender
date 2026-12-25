@@ -106,3 +106,35 @@ test("on the site: Supabase Realtime, on a channel for this person and deck only
   delete process.env.NEXT_PUBLIC_SUPABASE_URL;
   assert.deepEqual((await ann.call("GET", `/api/artifacts/${deck}/talk`, null, h)).body, { via: "none" });
 });
+
+// A deck's page hears its own name and that of the design system it is on, on one socket (viewer/artifact.js hearSystem):
+// an agent's change of the system is looked for at once. After the socket was cut both are heard again.
+test("on the site a page hears a second name on the same socket, again after the socket was cut, and no more once it leaves it", async () => {
+  const sockets = [], keep = globalThis.WebSocket, tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
+  globalThis.WebSocket = class {
+    constructor() { this.readyState = 0; this.names = new Set(); sockets.push(this); setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); }
+    send(raw) {
+      const m = JSON.parse(raw);
+      if (m.event === "phx_leave") this.names.delete(m.topic);
+      if (m.event === "phx_join") { this.names.add(m.topic); setTimeout(() => this.onmessage?.({ data: JSON.stringify({ topic: m.topic, event: "phx_reply", payload: { status: "ok" } }) }), 0); }
+    }
+    close() { this.readyState = 3; }
+  };
+  const say = (name, payload) => { for (const s of sockets) if (s.readyState === 1 && s.names.has(`realtime:${name}`)) s.onmessage({ data: JSON.stringify({ topic: `realtime:${name}`, event: "broadcast", payload: { type: "broadcast", event: "agent", payload } }) }); };
+  const { realtimeLink } = await import("../viewer/talk.js"), link = realtimeLink({ url: "https://made-up.supabase.co", key: "k", topic: "deck" });
+  try {
+    const own = [], system = [];
+    link.on((w) => own.push(w.n));
+    const stop = link.also("system", (w) => system.push(w.n));      // asked for before the socket is up
+    await tick();
+    say("deck", { n: 1 }); say("system", { n: 2 }); say("somebody", { n: 3 });
+    assert.deepEqual([own, system, sockets.length], [[1], [2], 1]);
+    sockets[0].readyState = 3; sockets[0].onclose();
+    await tick(1100);
+    say("deck", { n: 4 }); say("system", { n: 5 });
+    assert.deepEqual([own, system, sockets.length], [[1, 4], [2, 5], 2]);
+    stop();
+    say("system", { n: 6 }); say("deck", { n: 7 });
+    assert.deepEqual([own, system], [[1, 4, 7], [2, 5]]);
+  } finally { link.close(); globalThis.WebSocket = keep; }
+});

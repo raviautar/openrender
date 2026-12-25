@@ -31,7 +31,7 @@ A placeholder you leave out is a grey hint while editing, hidden when presenting
 
 ## Your own html
 
-`add_slide {id, html}` takes markup for the slide's body, or a whole HTML file. The slide's `<body class="slide">` is a column with 104 px top and bottom and 128 px left and right padding. A picture in the deck's `assets/` is `<img src="../assets/name.png">`. Place things freely with `position: absolute; left; top; width; height` in slide pixels.
+`add_slide {id, html}` takes markup for the slide's body, or a whole HTML file. The slide's `<body class="slide">` is a column with 104 px top and bottom and 128 px left and right padding and 28 px between its parts. The text styles have no space of their own: in a `<div>` of yours the title, the line above it and the line under it touch until the `<div>` has a gap (`display: flex; flex-direction: column; gap: 28px`). A picture in the deck's `assets/` is `<img src="../assets/name.png">`. Place things freely with `position: absolute; left; top; width; height` in slide pixels.
 
 Use the text styles as classes, not font sizes: the user's Style menu shows them, and `theme.css` restyles every slide.
 
