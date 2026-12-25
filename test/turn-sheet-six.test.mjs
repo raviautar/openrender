@@ -184,7 +184,7 @@ test("what is still to be done is said as a person would: none of them is open, 
   assert.equal(await say("Orders", [["Order", "Item", "Status"], ["O-1", "Mug", "To ship"], ["O-2", "Vase", "To ship"], ["O-3", "Bowl", "Shipped"]]), "2 of 3 orders are still to ship: Mug and Vase.");
   const paid = (title, head, names) => say(title, [[head, "Team", "Joined", "Paid 2026"], ...names.map((n, i) => [n, "AB"[i % 2], day(`2024-0${i + 1}-05`), i < 2 ? "No" : "Yes"])]);
   assert.match(await paid("Club members", "Name", ["Ann", "Bo", "Cy", "Di", "Ed"]), /^2 of 5 members (haven't paid|aren't paid yet) \(“Paid 2026” says No\): Ann and Bo\.$/);
-  assert.equal(await say("Invoices", [["Invoice", "Client", "Paid"], ["F-1", "Acme", "No"], ["F-2", "Beta", "Yes"], ["F-3", "Cato", "Yes"]]), "1 of 3 invoices isn't paid yet: F-1.");
+  assert.equal(await say("Invoices", [["Invoice", "Client", "Paid"], ["F-1", "Acme", "No"], ["F-2", "Beta", "Yes"], ["F-3", "Cato", "Yes"]]), "1 of 3 invoices isn't paid yet: Acme.");
   // a word nobody says that way stays as the sheet has it
   assert.equal(await say("Stock", [["Item", "In stock", "Status"], ["Honey", 2, "Order"], ["Jam", 9, "OK"], ["Tea", 8, "OK"]]), "1 of 3 say Order: Honey.");
 });

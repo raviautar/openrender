@@ -24,6 +24,7 @@ const orders = Array.from({ length: 300 }, (_, i) => {
 });
 const file = [["Order", "Date", "Region", "Qty", "Amount", "Note", "Postcode"], ...orders.flatMap((o, i) => ((i + 1) % 60 || i === 299 ? [o.line] : [o.line, []]))].map((r) => r.join(",")).join("\n");
 const total = orders.reduce((s, o) => s + o.amount, 0), money = (n) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const whole = (n) => Math.round(n).toLocaleString("en-US");      // from a thousand on the page says it without cents
 
 function made() {
   const id = app.store.create({ type: "sheet", title: "Orders" }).id;
@@ -60,7 +61,7 @@ test("its dashboard counts every row once, by month, in money, and takes no post
   await tick(60);
   const by = [0, 0, 0, 0, 0]; for (const o of orders) by[o.m] += o.amount;
   const top = by.indexOf(Math.max(...by));
-  assert.match(said("#lede"), new RegExp(`Amount comes to ${money(total)} in all\\. The highest is ${MONTHS[top]} 2026, with ${money(by[top])}\\.`));
+  assert.match(said("#lede"), new RegExp(`Amount comes to ${whole(total)} in all\\. The highest is ${MONTHS[top]} 2026, with ${whole(by[top])}\\.`));
   assert.match(said("#counted"), /^300 rows counted\./);
   assert.ok(!/07773/.test(said("#counted")), said("#counted"));
   // every day once in the rows, written one way

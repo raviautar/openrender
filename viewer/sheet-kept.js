@@ -4,10 +4,10 @@
 // change, and drops them with all that is kept here as soon as one of them changes.
 //
 // What comes out is to the last digit what going through the cells gives. So whatever isn't plain goes through them: a
-// pattern with * or ?, a range of a few cells, a table read along its rows. test/sheet-kept.test.mjs holds the two ways
+// pattern with ? or with a * in the middle, a range of a few cells, a table read along its rows. test/sheet-kept.test.mjs holds the two ways
 // against each other on random sheets.
 
-import { E, Sum, isRef, isErr, toArr, scalar, nums, digits15, folded, numberOf, criterion, size, firstErr, lookupIn, halve } from "./sheet-values.js";
+import { E, Sum, isRef, isErr, toArr, scalar, nums, digits15, folded, numberOf, criterion, size, firstErr, lookupIn, halve, small, runOf, toNum } from "./sheet-values.js";
 
 // The cells of a range many formulas read, {cells: {rows}, n}: the first n of the rows are its own. null: a small one.
 function keptOf(ref, X) {
@@ -24,8 +24,10 @@ export function forget(cells, n) {
   cells.text *= n / had;
   cells.rows = cells.rows.slice(0, n);
   cells.out = false;
-  for (const all of [cells.places, cells.kinds]) if (all) for (const [name, p] of all) if (p.n > n) all.delete(name);
+  for (const all of [cells.places, cells.kinds, cells.sorted]) if (all) for (const [name, p] of all) if (p.n > n) all.delete(name);
   if (cells.order?.n > n) cells.order = null;
+  if (cells.texts?.n > n) cells.texts = null;
+  if (cells.plain?.n > n) { const p = cells.plain; p.n = n; if (p.err >= n) p.err = Infinity; if (p.text >= n) p.text = Infinity; }
   for (const [kind, t] of Object.entries(cells.soFar || {})) if (t.at.length > n) {
     t.at.length = n;
     t.v = n ? t.at[n - 1] : SO_FAR[kind][0];
@@ -98,11 +100,81 @@ function nearest(ref, c, value, mode, X) {
   const at = p[typeof value];
   return halve(at, before(at, k.n), (r) => rows[r][c], value, mode);
 }
+// The row of the next smaller number (mode -1) or the next larger one (1) in a column in any order, for a number that
+// isn't in it (rowOf gave -1): the first of equal ones, or the last. -1: there is none; undefined: go through the cells.
+export function rowBeside(ref, value, mode, X, last = false) {
+  if (typeof value !== "number" || ref.cols !== 1) return undefined;
+  const k = keptOf(ref, X);
+  if (!k) return undefined;
+  const all = (k.cells.sorted ||= new Map());
+  let p = all.get(k.n);
+  if (!p) { if (all.size > 3) return undefined; all.set(k.n, (p = { n: k.n, list: null })); }      // (a range that grows by the row is another one on each)
+  if (!p.list) {
+    if (!later(p)) return undefined;
+    const list = [];
+    for (let r = 0; r < k.n; r++) { const v = k.cells.rows[r][0]; if (typeof v === "number") list.push(v); }
+    X.step(k.n + list.length * 6);
+    p.list = Float64Array.from(list).sort();
+  }
+  let lo = 0, hi = p.list.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (mode < 0 ? p.list[m] < value : p.list[m] <= value) lo = m + 1; else hi = m; }
+  const found = p.list[mode < 0 ? lo - 1 : lo];
+  X.step(8);
+  return found === undefined ? -1 : rowOf(ref, 0, found, X, last);
+}
+
+// The texts of a column one after the other, in small letters, each between two \0: a word is found in all of them in one
+// go. {all, rows: the row of each, at: where each starts}. null: go through the cells.
+function textsOf(k, X) {
+  const p = (k.cells.texts ||= { all: "\0", rows: [], at: [], n: 0 }), { rows } = k.cells;
+  if (p.odd || (!p.n && !later(p))) return null;
+  if (p.n < rows.length) {
+    const more = [];
+    let end = p.all.length;
+    X.step((rows.length - p.n) * 4);
+    for (; p.n < rows.length; p.n++) {
+      const v = rows[p.n][0];
+      if (typeof v !== "string") continue;
+      if (v.includes("\0")) { p.odd = true; return null; }
+      p.rows.push(p.n); p.at.push(end); end += v.length + 1;
+      more.push(small(v), "\0");
+    }
+    p.all += more.join("");
+  }
+  X.step(8 + (p.all.length >> 8));
+  return p;
+}
+// which of the texts stands at a place of them all
+const textAt = (p, i) => before(p.at, i + 1) - 1;
+// The rows of a column whose texts fit a pattern, as many as `most`, or undefined.
+function rowsLike(k, pattern, X, most = Infinity) {
+  const run = runOf(pattern), p = run === null ? null : textsOf(k, X);
+  if (!p) return undefined;
+  const out = [];
+  for (let i = p.all.indexOf(run); i >= 0;) {
+    const t = textAt(p, i + (run[0] === "\0" ? 1 : 0));
+    if (p.rows[t] >= k.n) break;
+    out.push(p.rows[t]);
+    if (out.length >= most) break;
+    if (t + 1 >= p.at.length) break;
+    i = p.all.indexOf(run, p.at[t + 1] - 1);
+  }
+  X.step(out.length * 2);
+  return out;
+}
+// The first row (or the last) of a column whose text fits a pattern; -1: none, undefined: go through the cells.
+export function rowLike(ref, pattern, X, last = false) {
+  const k = keptOf(ref, X);
+  if (!k || (last && ref.cols !== 1)) return undefined;
+  const rows = rowsLike(k, pattern, X, last ? Infinity : 1);
+  return rows && (rows.at(-1) ?? -1);
+}
+
 // Where a value stands in the first column of a range (along: in its row, when it has one row): lookupIn, by what is kept
 // where that can be.
 export function lookUp(range, value, mode, X, along = false) {
   const key = value ?? 0;
-  const at = mode ? nearest(range, 0, key, mode, X) : typeof key === "string" && /[*?~]/.test(key) ? undefined : rowOf(range, 0, key, X);
+  const at = mode ? nearest(range, 0, key, mode, X) : typeof key === "string" && /[*?~]/.test(key) ? rowLike(range, key, X) : rowOf(range, 0, key, X);
   if (at !== undefined) { X.step(8); return at; }
   const t = toArr(range, X);
   return lookupIn(along && t.length < 2 ? t[0] || [] : t.map((r) => r[0]), key, mode);
@@ -112,6 +184,7 @@ export function lookUp(range, value, mode, X, along = false) {
 
 // The rows under a condition that asks for one value (criterion's `one`): their lists by place, and whether each is one.
 function asked(k, test, X) {
+  if (test.like !== undefined) { const rows = rowsLike(k, test.like, X); return rows ? { lists: [rows, NONE], sure: true, n: rows.length } : null; }
   const p = test.one === undefined ? null : placesOf(k, 0, "values", X);
   if (!p) return null;
   const key = keyOf(test.one), had = listed(p.at.get(key)), texts = typeof test.one === "number" ? listed(placesOf(k, 0, "texts", X).at.get(key)) : test.also === undefined ? NONE : listed(p.at.get(keyOf(test.also)));
@@ -156,7 +229,7 @@ export function eachMatch(args, X, from, fn, part = null) {
   // by the condition the fewest rows meet, of those that ask for one value
   let best = null;
   if (refs.every((x) => isRef(x) && x.cols === 1)) refs.forEach((x, i) => {
-    const k = tests[i].one === undefined ? null : keptOf(x, X), q = k && asked(k, tests[i], X);
+    const k = tests[i].one === undefined && tests[i].like === undefined ? null : keptOf(x, X), q = k && asked(k, tests[i], X);
     if (q && (!best || q.n < best.q.n)) best = { k, q, i };
   });
   if (best) {
@@ -180,6 +253,86 @@ export function eachMatch(args, X, from, fn, part = null) {
 }
 // The rows of a range to look something up in: there may be more of them than it has.
 export const cellsOf = (range, X) => keptOf(range, X)?.cells.rows ?? toArr(range, X);
+
+// ---------- SUMPRODUCT of conditions and columns
+
+// =SUMPRODUCT((A$2:A$9000=A2)*(C$2:C$9000="Paid")*B$2:B$9000) on every row: only the rows where a value asked for stands
+// are gone through, as for SUMIFS; without such a condition every row, but no list is made of any step. What is in one:
+// columns as long as each other, comparisons of one with a single value, and numbers, multiplied. Anything else, an error
+// or a text to multiply is left to what works out any formula.
+const PLANS = new WeakMap(), ASKS = new Set(["=", "<>", "<", ">", "<=", ">="]);
+const single = (n) => ["num", "str", "bool"].includes(n.t) || (n.t === "ref" && n.sheetTo == null) || ((n.t === "neg" || n.t === "pct") && single(n.a)) || (n.t === "bin" && single(n.a) && single(n.b)) || (n.t === "fn" && n.name === "DATE" && n.args.every(single));
+const column = (n) => n.t === "range" && n.sheetTo == null;
+function planOf(n) {
+  if (n.t === "bin" && n.op === "*") { const a = planOf(n.a), b = planOf(n.b); return a && b && { a, b }; }
+  if (n.t === "neg" && n.a.t === "neg") { const a = planOf(n.a.a); return a && { ...a, plus: true }; }
+  if (n.t === "bin" && ASKS.has(n.op)) return column(n.a) && single(n.b) ? { op: n.op, of: n.a, is: n.b } : column(n.b) && single(n.a) ? { op: n.op, of: n.b, is: n.a, turned: true } : null;
+  return column(n) ? { of: n } : single(n) ? { is: n } : null;
+}
+// How far a column is without an error, and without a text.
+function plainOf(k, X) {
+  const p = (k.cells.plain ||= { n: 0, err: Infinity, text: Infinity }), { rows } = k.cells;
+  if (p.n < rows.length) X.step(rows.length - p.n);
+  for (; p.n < rows.length; p.n++) { const v = rows[p.n][0]; if (typeof v === "string") { if (p.text > p.n) p.text = p.n; } else if (p.err > p.n && isErr(v)) p.err = p.n; }
+  return p;
+}
+// node: the function in the formula, valueOf(node): what a part of it gives. undefined: work it out as any other.
+export function productOf(node, valueOf, X) {
+  let plans = PLANS.get(node);
+  if (!plans) {
+    const long = (p) => (p.a ? long(p.a) || long(p.b) : !!p.of);
+    // (conditions alone, not multiplied, count as nothing; numbers alone are no list)
+    plans = node.args.map((a) => { const p = planOf(a); return p && long(p) && (p.a || p.plus || !p.op) ? p : null; });
+    PLANS.set(node, plans);
+  }
+  if (!plans.length || plans.includes(null)) return undefined;
+  let n = null, tall = null, parts = 0, best = null;
+  const column = (at, asks = false) => {
+    const ref = valueOf(at), k = isRef(ref) && ref.cols === 1 && (tall ??= ref.rows) === ref.rows ? keptOf(ref, X) : null;
+    parts++;
+    if (asks && k) X.ends(ref);      // (an empty cell can be what is asked for)
+    return k && (n ??= k.n) === k.n && plainOf(k, X).err >= n ? k : null;
+  };
+  const one = (at) => { const v = valueOf(at); return isRef(v) ? (v.single ? X.cellOf(v) : E.VALUE) : Array.isArray(v) ? E.VALUE : v; };
+  // what a part gives in a row, or null
+  const make = (p, alone) => {
+    if (p.a) { const a = make(p.a), b = a && make(p.b); return b && ((r) => a(r) * b(r)); }
+    if (p.op) {
+      const k = column(p.of, p.op === "=" || p.op === "<>"), v = k && one(p.is);
+      if (!k || isErr(v)) return null;
+      const { rows } = k.cells;
+      // (numbers this long are alike by their first 15 digits, which their places don't go by)
+      if (p.op === "=" && v && !(typeof v === "number" && !(Math.abs(v) < 1e15))) {
+        const at = placesOf(k, 0, "values", X), list = at && listed(at.at.get(keyOf(v))), count = list && before(list, n);
+        if (list && (!best || count < best.count)) best = { list, count };
+      }
+      return p.turned ? (r) => (X.op(p.op, v, rows[r][0]) ? 1 : 0) : (r) => (X.op(p.op, rows[r][0], v) ? 1 : 0);
+    }
+    if (p.of) {
+      const k = column(p.of);
+      if (!k) return null;
+      const { rows } = k.cells;
+      // (a column that is an argument by itself: what is no number in it is 0)
+      if (alone && !p.plus) return (r) => { const v = rows[r][0]; return typeof v === "number" ? v : 0; };
+      return plainOf(k, X).text < n ? null : (r) => { const v = rows[r][0]; return typeof v === "number" ? v : v == null ? 0 : toNum(v, X.locale); };
+    }
+    const v = toNum(one(p.is), X.locale);
+    return isErr(v) ? null : () => v;
+  };
+  const made = [];
+  for (const p of plans) { const f = make(p, true); if (!f) return undefined; made.push(f); }
+  if (n === null) return undefined;
+  const count = best ? best.count : n;
+  X.step(8 + count * parts);
+  let s = 0;
+  for (let i = 0; i < count; i++) {
+    const r = best ? best.list[i] : i;
+    let p = 1;
+    for (const f of made) p *= f(r);
+    s += p;
+  }
+  return s;
+}
 
 // ---------- totals so far, and the numbers in order
 
