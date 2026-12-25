@@ -157,6 +157,7 @@ const SENT = /^\.sheet-(sent|back)\//, READS_SENT = /^\/api\/artifacts\/[^/?]+\/
 const SENT_WORD = /^doc\/\.sent-history\/[^/]+\.docx$/, SENT_LIST = /^doc\/\.sent-history\/[^/]+\.json$/;
 const SENDS_WORD = /^\/api\/artifacts\/[^/?]+\/doc\/export\?(.*&)?format=docx(&|$)/, BACK_WORD = /^\/api\/artifacts\/(import|[^/?]+\/doc\/word)(\?|$)/;
 const SHEET_PULL = /^\/api\/artifacts\/[^/?]+\/sheet\/pull(\?|$)/;
+const SHEET_FILL = /^\/api\/artifacts\/[^/?]+\/sheet\/sources(\/[^/?]+\/refresh)?(\?|$)/;
 const READS_ASIDE = /\/(versions|v|history|changes)(\/|$|\?)|[?&](kept|restore|version|from)=/;
 // What a render is made of, big or small: without one of these the app would take it for empty and save that.
 const WRITTEN = /\.(json|md|html|css|js)$/;
@@ -1762,6 +1763,17 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       const row = await serial(`${user.id}/${id}`, () => ensureLoaded(supabase, user, p, id, { full: true, light: false }));
       if (!row) throw new HostError(404, `no artifact ${id}`, { gone: true });
       return later(await runApp(p.app, method, url, headers, body));
+    }
+    // An agent's refresh of a range that fills from an address, or a new one: the same, and the write takes its turn with
+    // what was read (also when it has to go again because somebody saved in between).
+    if (method === "POST" && SHEET_FILL.test(url)) {
+      const row = await serial(`${user.id}/${id}`, () => ensureLoaded(supabase, user, p, id, { full: true, light: false }));
+      if (!row) throw new HostError(404, `no artifact ${id}`, { gone: true });
+      const by = (v) => `${url}${url.includes("?") ? "&" : "?"}ahead=${v}`, r = later(await runApp(p.app, method, by("read"), headers, body));
+      let held;
+      try { held = JSON.parse(r.body.toString()).held; } catch {}
+      if (held === undefined) return r;      // refused, or read a moment ago by the open page: said as it is
+      if (held) url = by(held);
     }
     if (method === "POST" && /\/turn-into(\?|$)/.test(url)) {
       let mid = null;
