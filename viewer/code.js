@@ -231,8 +231,11 @@ export async function startCode(A, ctx = {}) {
 
   const steps = { done: [], undone: [] };
   const byStep = () => kind() === "part" && S.view === "preview";
-  let paramTurn = Promise.resolve();
-  const keepParam = (name, value, o) => (paramTurn = paramTurn.then(() => putParam(name, value, o)).catch((e) => toast(`Not saved: ${e.message}`, { error: true })));
+  let paramTurn = Promise.resolve(), coming = 0;       // coming: changes whose save hasn't answered yet, so steps.done hasn't got them
+  const keepParam = (name, value, o = {}) => {
+    if (o.step !== false) coming++;
+    return (paramTurn = paramTurn.then(() => putParam(name, value, o)).catch((e) => toast(`Not saved: ${e.message}`, { error: true })).finally(() => { if (o.step !== false) coming--; }));
+  };
   async function putParam(name, value, { step = true } = {}) {
     if (ro() || bare) return;
     if (S.dirty || S.saving) await flush();
@@ -250,7 +253,9 @@ export async function startCode(A, ctx = {}) {
       return;
     }
   }
-  function step(back) {
+  // ⌘Z right after a change waits for that change's save: else it finds nothing to take back, or takes back the one before.
+  const step = (back) => (coming ? paramTurn.then(() => stepNow(back)) : stepNow(back));
+  function stepNow(back) {
     const s = (back ? steps.done : steps.undone).pop();
     if (!s || ro()) return;
     (back ? steps.undone : steps.done).push(s);

@@ -77,6 +77,7 @@
 ### Code
 
 - An agent can take a web page out as `html`, as it asks for it; only `file` worked.
+- 3D parts: ⌘Z pressed right after a size takes that size back. For a moment after each change it did nothing, or took back the change before.
 
 ### For developers
 

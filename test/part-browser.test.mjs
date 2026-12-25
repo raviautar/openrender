@@ -42,6 +42,12 @@ test("a 3D part is turned, measured, changed beside it and taken out", { skip, t
     await says(FOOT, /^60 × 40 × 10 mm/, "⌘Z takes it back"); await J.server(text, (t) => t === PLATE, "in the code too");
     await J.click(`document.querySelector("#cv-redo")`, "Redo"); await J.server(text, (t) => t.includes("value: 80"), "Redo brings it again");
     await J.click(`document.querySelector("#cv-undo")`, "Undo"); await J.server(text, (t) => t === PLATE, "Undo");
+    // ⌘Z before the save has answered takes that change back, not nothing and not the change before it
+    await J.run(`(() => { const f = window.fetch; window.fetch = (u, o) => (o?.method === "PUT" ? new Promise((r) => setTimeout(r, 900)).then(() => f(u, o)) : f(u, o)); window.quick = () => { window.fetch = f; }; })()`);
+    await J.clickAt(await at(BOX), { count: 3 }); await J.type("70"); await J.key("Enter"); await J.server(text, (t) => t.includes("value: 70"), "70 in the code"); await J.wait(300);
+    await J.type("90"); await J.key("Enter"); await says(FOOT, /^90 × /, "90 is shown"); await J.key("meta+z");
+    await says(FOOT, /^70 × 40 × 10 mm/, "⌘Z at once: the last change is back"); await J.server(text, (t) => t.includes("value: 70"), "in the code too"); await J.wait(1200);
+    assert.match(await text(), /value: 70/, "and stays"); await J.key("meta+z"); await says(FOOT, /^60 × /, "the one before it"); await J.server(text, (t) => t === PLATE, "as it began"); await J.run("quick()");
     // dragged: many sizes on the way, one step back
     const s = await at(`document.querySelectorAll(".p-panel input[type=range]")[1]`), from = s[0] - s[2] / 2 + 8 + (s[2] - 16) * (8 / 18);
     await J.drag([from, s[1]], [from + 30, s[1]], 10);
