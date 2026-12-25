@@ -213,7 +213,7 @@
   }
 
   // The chart an <svg> of ours draws (data-oa-chart, viewer/sheet-chart.js), when PowerPoint has the kind: its numbers.
-  var CHARTS = { bar: 1, column: 1, stacked: 1, line: 1, area: 1, pie: 1, scatter: 1 };
+  var CHARTS = { bar: 1, column: 1, stacked: 1, line: 1, area: 1, pie: 1, donut: 1, radar: 1, scatter: 1 };
   function chartOf(el) {
     var raw = el.getAttribute("data-oa-chart"), c;
     if (!raw || raw.length > 200000) return null;
