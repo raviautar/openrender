@@ -1143,7 +1143,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // many. near: when nothing has the words as typed, names a slip away ("sordough", "croisant", "loaves" for "loaf"),
   // each said as near, as on the laptop. signal: as for search.
   async function searchWords(supabase, q, { types = null, limit = 50, user = null, then = null, near = false, signal = null } = {}) {
-    const { wordsOf, fold, passagesOf, commentPassages, searchPassages, nearName } = await loadSearch();
+    const { wordsOf, fold, passagesOf, commentPassages, searchPassages, nearName, colourPassage } = await loadSearch();
     const want = wordsOf(q), wantThen = then ? wordsOf(then.q) : null;
     if (!want.length) return { q, total: 0, results: [] };
     const isThen = (r) => !!then?.ids.has(r.id);
@@ -1160,18 +1160,23 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       return heeding(types?.length ? query.in("kind", types) : query, signal);
     };
     const heads = (more) => live(`id, rev, kind, title, pinned, updated_at, opened_at${more}`).order("updated_at", { ascending: false });
-    let { data: rows, error } = await heads(cardsOff ? "" : ICON);
+    let { data: rows, error } = await heads(cardsOff ? "" : ICON + COLOURS);
     if (error && !cardsOff && noCards(error) && !signal?.aborted) { cardsOff = true; ({ data: rows, error } = await heads("")); }
     if (error) throw failed(error, signal);
 
-    // What each render must hold inside: the words that aren't in its title or type. A sheet shows its numbers as
-    // formats and formulas make them, so a number is never looked for in its raw cells.
+    // What each render must hold inside: the words that aren't in its title, its type or its colours (kept on its card at
+    // its last save). A sheet shows its numbers as formats and formulas make them, so a number is never looked for in its
+    // raw cells. A colour's name can be an ordinary word too ("peach", "rose"): one found by its colours is still read when
+    // its text holds the word, for where that is; if not, its colours are what is shown.
     const as = (r) => ({ id: r.id, type: r.kind, title: r.title || "" });
+    const shown = (r) => colourPassage(r.colours);
     const groups = new Map();
     for (const r of rows) {
       const words = wantOf(r);
       if (words.every((w) => ONE_LETTER.test(w))) continue;
-      const need = words.filter((w) => pattern.get(w) && !(r.kind === "sheet" && /\p{N}/u.test(w)) && !searchPassages(as(r), [], w)).map((w) => pattern.get(w));
+      const inside = (known) => words.filter((w) => pattern.get(w) && !(r.kind === "sheet" && /\p{N}/u.test(w)) && !searchPassages(as(r), known, w)).map((w) => pattern.get(w));
+      let need = inside(shown(r));
+      if (!need.length && r.colours) need = inside([]);
       const key = need.join(" ");
       if (!groups.has(key)) groups.set(key, { need, ids: [] });
       groups.get(key).ids.push(r.id);
@@ -1233,7 +1238,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
 
     const found = [];
     for (const r of rows) {
-      const hit = searchPassages(as(r), known.get(r.id) || [], qOf(r));
+      const hit = searchPassages(as(r), known.get(r.id) || shown(r), qOf(r));
       if (hit) found.push({ r, hit, then: isThen(r) });
     }
     if (!found.length && near) for (const r of rows) if (nearName(r.title || "", want)) found.push({ r, hit: { rank: 0, near: true, titleMarks: [], hits: [], more: 0 }, then: false });
@@ -1509,6 +1514,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
 
   let cardsOff = false;
   const ICON = ", icon:card->icon";      // a render's own icon, from its card (cardOf)
+  const COLOURS = ", colours:card->>colours";      // the words for its colours, from its card (cardOf)
   const noCards = (error) => /card/.test(error.message) && /does not exist|schema cache/.test(error.message);
   const drop = (p, id) => {
     as(p, () => fs.rmSync(path.join(p.dataDir, "artifacts", id), { recursive: true, force: true }));   // trim drops other people's too
@@ -1567,6 +1573,12 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     // agent's takes the name off. In the card, so no column is needed for it.
     if (typeof a.session === "string") card.job = a.session;
     card.maker = makerIn(a);
+    // the colours it shows, in words, for search ("blue"): read from its files here, where they are, at each save
+    try {
+      const { coloursIn, folderFiles } = await loadSearch();
+      const colours = coloursIn(a, folderFiles(path.join(p.dataDir, "artifacts", id)));
+      if (colours) card.colours = colours;
+    } catch (e) { console.error(`renders: colours ${id}`, e.message); }
     const by = savedBy.getStore();
     if (by) card.by = { name: by, at: new Date().toISOString() };
     let threads = null;
@@ -1917,7 +1929,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
 
   // ---------- a render's page gets going at once: its scripts preloaded (the kind's whole module graph, instead of
   // one import after another) and, at its end, the answers to its first reads (firstAnswers below). Its scripts and
-  // styles come from /at/<the viewer's version>/viewer/, kept by the browser for good (site/next.config.ts):
+  // styles come from /of/<the viewer's version>/viewer/, kept by the browser for good (site/next.config.ts):
   // the next open asks for none of them. A module imports the others by ./name, so they all come from there.
 
   const graphs = new Map();   // entry -> the /viewer/ modules it imports, itself included
@@ -1941,20 +1953,22 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
 
   function withHeadStart(r, head, q, more) {
     const kind = head.kind;
-    if (q.has("version") || q.has("export") || q.has("embed")) return r;
-    const mods = [...new Set([...moduleGraph("artifact.js"), ...(KIND_MODULE[kind] ? moduleGraph(KIND_MODULE[kind]) : [])])];
     let kept = null;
-    try { kept = `/at/${viewerVersion(path.join(repoRoot, "viewer"))}/viewer/`; } catch (e) { console.error("viewer version:", e.message); }
+    try { kept = `/of/${viewerVersion(path.join(repoRoot, "viewer"))}/viewer/`; } catch (e) { console.error("viewer version:", e.message); }
     const fromKept = (m) => (kept ? kept + m.slice("/viewer/".length) : m);
-    const links = mods.map((m) => `<link rel="modulepreload" href="${fromKept(m)}">`).join("");
     let html = r.body.toString("utf8");
     if (kept) html = html.replace(/(<script\b[^>]*?\ssrc="|<link rel="stylesheet" href=")\/viewer\//g, `$1${kept}`);
-    const at = html.indexOf("</head>");
-    if (at < 0) return r;
-    html = firstLook(html.slice(0, at) + links + html.slice(at), head);
     const headers = { ...r.headers };
     delete headers.etag;
     delete headers["content-length"];
+    // An older version of it, an export and a card's small picture (embed) read what they show themselves; their files
+    // are of one version all the same, also in the minutes two versions of the site answer.
+    if (q.has("version") || q.has("export") || q.has("embed")) return { ...r, headers, body: Buffer.from(html) };
+    const mods = [...new Set([...moduleGraph("artifact.js"), ...(KIND_MODULE[kind] ? moduleGraph(KIND_MODULE[kind]) : [])])];
+    const links = mods.map((m) => `<link rel="modulepreload" href="${fromKept(m)}">`).join("");
+    const at = html.indexOf("</head>");
+    if (at < 0) return r;
+    html = firstLook(html.slice(0, at) + links + html.slice(at), head);
     const end = html.lastIndexOf("</body>");
     if (end < 0) return { ...r, headers, body: Buffer.from(html) };
     return { ...r, headers, body: Buffer.from(html.slice(0, end)), more: more().then((x) => Buffer.from(x + html.slice(end)), (e) => { console.error("renders: first answers", e.message); return Buffer.from(html.slice(end)); }) };

@@ -29,7 +29,7 @@ test("a page whose files don't come: loads itself again, says so in the end, and
       assert.equal(loads, 3);
       // they never come: it stops, and says so
       gone = (p) => p.endsWith("/viewer/artifact.js"); loads = 0;
-      await J.run(`sessionStorage.removeItem("oa-again")`);
+      await J.run(`sessionStorage.clear()`);
       J.b.send("Page.navigate", { url: new URL(b.url, J.s.url).href }, J.S).catch(() => {});
       await J.until(`/couldn't load all of its files/.test(document.body.innerText)`, "it says that its files don't come", 20000);
       assert.equal(loads, 4, "the first load and three more");
