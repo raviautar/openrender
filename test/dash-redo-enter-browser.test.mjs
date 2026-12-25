@@ -43,7 +43,7 @@ test("a dashboard's edited words come back with Redo; Return sends a comment, Sh
     // nothing) until it is told to go, the second "save" it gets, and the page is busy for a moment as the new one is ready.
     await J.run(`(() => { window.HEARD = 0; window.LOST = 0;
       addEventListener("message", (e) => { const m = e.data; if (m?.t === "key" && m.key === "F13") { if (e.source) HEARD++; else LOST++; } if (m?.t === "ready") for (const end = performance.now() + 200; performance.now() < end;); }, true); return true; })()`);
-    await J.frameSpot(`(() => { let saves = 0; const t = setInterval(() => parent.postMessage({ oa: "dash", t: "key", key: "F13" }, "*"), 2); addEventListener("message", (e) => { if (e.data?.t === "save" && ++saves === 2) clearInterval(t); }); return document.body; })()`);
+    await J.frameSpot(`(() => { if (document.visibilityState !== "visible") return null; let saves = 0; const t = setInterval(() => parent.postMessage({ oa: "dash", t: "key", key: "F13" }, "*"), 2); addEventListener("message", (e) => { if (e.data?.t === "save" && ++saves === 2) clearInterval(t); }); return document.body; })()`);
     await J.key("meta+shift+z");
     await J.server(page, (h) => h.includes("Bread rolls today"), "⇧⌘Z once more");
     await J.until(`document.querySelectorAll(".dx-frame").length === 1 && HEARD > 0`, "keys came from the frame");
