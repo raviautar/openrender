@@ -36,13 +36,17 @@ test("the rarer functions held back: a sheet with one waits, one without is ther
       for (const r of [2, 3, 4]) await J.type(`=QUOTIENT(B${r},3)\n`);
       await J.server(() => seen("C2:C4"), (v) => v.join() === "10,4,7", "right on the server");
       assert.equal(await at(1, 2), "#NAME?"); assert.ok(held.length, "asked for by the formula typed");
+      await J.click(`document.querySelector(".sx-name")`, "the name box"); await J.type("A2:B3\n"); await J.key("meta+c"); await J.wait(200);
+      assert.equal((await J.readClipboard())["text/plain"], "Red\t30\nBlue\t12", "plain cells go at once");
       await J.clipboard({ text: "before" });
       await J.click(`document.querySelector(".sx-name")`, "the name box"); await J.type("C2:C4\n"); await J.key("meta+c"); await J.wait(700);
       assert.equal((await J.readClipboard())["text/plain"], "before", "no #NAME? on the clipboard");
+      // pasted at once, elsewhere: the copy's figures, not what the clipboard had before
+      await J.click(`document.querySelector(".sx-name")`, "the name box"); await J.type("E2\n"); await J.key("meta+shift+v"); await J.wait(300);
+      assert.equal((await seen("E2:E4")).join(""), "", "it waits for the copy");
       release();
-      await J.server(async () => (await J.readClipboard())["text/plain"], (t) => t === "10\n4\n7", "copied once they are in");
-      await J.click(`document.querySelector(".sx-name")`, "the name box"); await J.type("E2\n"); await J.key("meta+shift+v");
       await J.server(() => seen("E2:E4"), (v) => v.join() === "10,4,7", "Values only: the figures");
+      await J.server(async () => (await J.readClipboard())["text/plain"], (t) => t === "10\n4\n7", "copied once they are in");
       // the menus come with them, so a sort or a filter from there never reads #NAME?
       assert.equal(await J.run(`import("/viewer/sheet-menus.js").then(() => import("/viewer/sheet-funcs.js")).then((m) => m.MORE.in)`), true);
       // a sheet that has one: nothing is drawn before they are in

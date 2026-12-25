@@ -2379,44 +2379,52 @@ export async function startSheet(A, ctx) {
 
   // ---------- copy, cut and paste: tab-separated text and an HTML table for other apps; formulas move within the sheet
 
-  function blockOf(list, g) {
+  function blockOf(list, g, sid = G.sid) {
     const rows = [], vals = [], fmts = [];
     for (const r of list) {
       const row = [], vrow = [], frow = [];
-      for (let c = g.c1; c <= g.c2; c++) { const sh = G.engine.show(G.sid, r, c); row.push(sh.text ?? ""); const v = sh.value; vrow.push(v && typeof v === "object" ? sh.text : v ?? null); frow.push(v && typeof v === "object" ? null : sh.fmt); }
+      for (let c = g.c1; c <= g.c2; c++) { const sh = G.engine.show(sid, r, c); row.push(sh.text ?? ""); const v = sh.value; vrow.push(v && typeof v === "object" ? sh.text : v ?? null); frow.push(v && typeof v === "object" ? null : sh.fmt); }
       rows.push(row); vals.push(vrow); fmts.push(frow);
     }
     return { rows, vals, fmts };
   }
-  let clip = null;
-  function copySelection(cut, ev = null, late = false) {
-    if (!MORE.in && asksMore(G.model)) {
-      const at = JSON.stringify([G.sid, G.sel]);
-      use(FNS, () => { if (JSON.stringify([G.sid, G.sel]) === at) copySelection(cut, null, true); });
-      return;
-    }
+  // copying: a copy whose figures wait for the functions that aren't in yet; what is pasted meanwhile waits for it
+  let clip = null, copying = null;
+  function copySelection(cut, ev = null) {
     const runs = blockRuns().map(X.clip), list = blockRows(runs), g = { ...runs[0], r1: Math.min(...runs.map((x) => x.r1)), r2: Math.max(...runs.map((x) => x.r2)) };
     // the rows one by one, where the sheet has them in another order or apart
     const apart = G.order.on && !(runs.length === 1 && list.every((r, i) => !i || r > list[i - 1]));
     if (cut && apart) { toast("You sorted these rows just for you, and in the sheet they don't lie together. Copy them instead, or sort for everyone first.", { error: true }); return; }
-    const { rows, vals, fmts } = blockOf(list, g);
-    const tsv = rows.map((r) => r.map((x) => (/[\t\n"]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x)).join("\t")).join("\n");
     const S = G.sheet();
     // the cells themselves (formulas, formats), as they are now: what a paste puts down, also from an older version, once
     // the tab changed, in another sheet or window
     const W = g.c2 - g.c1 + 1, raw = list.length * W <= 200000;
     const own = (r, c) => { const x = S.cells[addr(r, c)]; return x ? JSON.parse(JSON.stringify(x)) : null; };
     const widths = Array.from({ length: W }, (_, j) => S.cols?.[colName(g.c1 + j)]?.w ?? null);
-    const html = `<meta charset="utf-8"><table${raw ? ` data-or-c="${g.c1}" data-or-w="${widths.map((w) => w ?? "").join()}"` : ""}>${rows.map((r, i) => `<tr${raw ? ` data-or-r="${list[i]}"` : ""}>${r.map((x, j) => { const st = S.cells[addr(list[i], g.c1 + j)]?.s || {}; const css = [st.b ? "font-weight:bold" : "", st.i ? "font-style:italic" : "", st.fill ? `background:${st.fill}` : "", st.color ? `color:${st.color}` : ""].filter(Boolean).join(";"); const c = raw ? own(list[i], g.c1 + j) : null; return `<td${css ? ` style="${esc(css)}"` : ""}${copiedCell(vals[i][j], fmts[i][j])}${c ? ` data-or-x="${esc(JSON.stringify(c))}"` : ""}>${esc(x)}</td>`; }).join("")}</tr>`).join("")}</table>`;
     // Copied with a filter on, the rows it hides stay behind; cut, the whole block moves.
     const skip = cut ? {} : hiddenIn(g), gone = new Set((skip.skip || []).map((r) => r - 1));
     const taken = apart ? list : Array.from({ length: g.r2 - g.r1 + 1 }, (_, i) => g.r1 + i).filter((r) => !gone.has(r));
-    clip = { sid: G.sid, g, cut, tsv, vals, fmts, widths, skip, ...(apart ? { rows: list } : {}), taken, cells: raw ? taken.map((r) => Array.from({ length: W }, (_, j) => own(r, g.c1 + j))) : null };
+    const held = clip = { sid: G.sid, g, cut, tsv: null, vals: [], fmts: [], widths, skip, ...(apart ? { rows: list } : {}), taken, cells: raw ? taken.map((r) => Array.from({ length: W }, (_, j) => own(r, g.c1 + j))) : null };
     G.copied = { sid: G.sid, g, ...(apart ? { gs: runs } : {}) };
-    if (ev) { ev.clipboardData.setData("text/plain", tsv); ev.clipboardData.setData("text/html", html); }
-    else {
-      const not = () => { if (late) { clip = null; G.copied = null; toast("Not copied. Copy it once more", { error: true }); } };      // (some browsers only take it right at the key)
-      try { navigator.clipboard.write([new ClipboardItem({ "text/plain": new Blob([tsv], { type: "text/plain" }), "text/html": new Blob([html], { type: "text/html" }) })]).catch(not); } catch { navigator.clipboard?.writeText(tsv); }
+    // what the cells show: for other apps, and for Values only here
+    const texts = () => {
+      const at = held.g, from = list.map((r) => r + at.r1 - g.r1), cells = G.model.sheets[held.sid].cells, { rows, vals, fmts } = blockOf(from, at, held.sid);
+      const tsv = rows.map((r) => r.map((x) => (/[\t\n"]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x)).join("\t")).join("\n");
+      const html = `<meta charset="utf-8"><table${raw ? ` data-or-c="${at.c1}" data-or-w="${widths.map((w) => w ?? "").join()}"` : ""}>${rows.map((r, i) => `<tr${raw ? ` data-or-r="${from[i]}"` : ""}>${r.map((x, j) => { const st = cells[addr(from[i], at.c1 + j)]?.s || {}; const css = [st.b ? "font-weight:bold" : "", st.i ? "font-style:italic" : "", st.fill ? `background:${st.fill}` : "", st.color ? `color:${st.color}` : ""].filter(Boolean).join(";"); const c = raw ? cells[addr(from[i], at.c1 + j)] : null; return `<td${css ? ` style="${esc(css)}"` : ""}${copiedCell(vals[i][j], fmts[i][j])}${c ? ` data-or-x="${esc(JSON.stringify(c))}"` : ""}>${esc(x)}</td>`; }).join("")}</tr>`).join("")}</table>`;
+      Object.assign(held, { tsv, vals, fmts });
+      return html;
+    };
+    const write = (html, not) => {
+      try { navigator.clipboard.write([new ClipboardItem({ "text/plain": new Blob([held.tsv], { type: "text/plain" }), "text/html": new Blob([html], { type: "text/html" }) })]).catch(not); } catch { navigator.clipboard?.writeText(held.tsv); }
+    };
+    if (MORE.in || !asksMore(G.model) || list.every((r) => widths.every((_, j) => { const x = S.cells[addr(r, g.c1 + j)]; return x && !x.f; }))) {
+      const html = texts();
+      copying = null;
+      if (ev) { ev.clipboardData.setData("text/plain", held.tsv); ev.clipboardData.setData("text/html", html); } else write(html);
+    } else {
+      const slow = setTimeout(() => toast("One moment, this is still loading"), 1200);
+      const not = () => { if (clip !== held) return; if (held.tsv == null) clip = null; G.copied = null; toast("Not copied. Copy it once more", { error: true }); };      // (some browsers take it only right at the key)
+      const mine = copying = FNS().then(() => { if (clip === held) write(texts(), not); }).catch(not).finally(() => { clearTimeout(slow); if (copying === mine) copying = null; });
     }
     grid.schedule();
     tickCopy();
@@ -2428,11 +2436,20 @@ export async function startSheet(A, ctx) {
     if (document.activeElement !== sink || G.editing) return;
     e.preventDefault();
     const text = e.clipboardData.getData("text/plain"), html = e.clipboardData.getData("text/html");
-    paste(text, html, pasteHow);
+    if (copying) pasteCopied(pasteHow); else paste(text, html, pasteHow);
     pasteHow = "";
   });
+  // The copy is on its way still: that is what this paste is for, not what was on the clipboard before it.
+  async function pasteCopied(how) {
+    const at = here(), held = clip;
+    await copying;
+    if (clip !== held || held.tsv == null) return;      // (said there)
+    if (here() !== at) { toast("Not pasted: another cell was selected meanwhile. Paste it once more", { error: true }); return; }
+    await paste(held.tsv, "", how);
+  }
   // how: "" as it is, or a kind of Paste special (sheet-paste.js PASTES)
   async function pasteFromClipboard(how = "") {
+    if (copying) return pasteCopied(how);
     const read = async () => {
       let text = "", html = "";
       try {

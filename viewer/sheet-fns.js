@@ -17,4 +17,4 @@ export { noFunction } from "./sheet-fn-google.js";
 for (const name of ["IRR", "NETWORKDAYS"]) F[name].loose = true;
 export const FUNC_NAMES = Object.keys(F).sort();
 MORE.in = true;
-for (const f of MORE.then.splice(0)) f();
+for (const f of MORE.then.splice(0)) try { f(); } catch (e) { console.error(e); }      // (thrown here, no part that imports this would come)
