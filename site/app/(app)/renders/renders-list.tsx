@@ -12,7 +12,7 @@ import type { HostFound, HostSearch } from "@/lib/supabase/host.mjs";
 import { usePicks, PickBox, PickBar, SureButton } from "./pick-bar";
 import { eachOf, many, postFor, said } from "./picks.mjs";
 import { AFTER_CHANGE, freshList, LOOK_EVERY } from "./fresh.mjs";
-import { searchOn } from "./search-on.mjs";
+import { INSIDE_AFTER, lettersToGo, looksInside, searchOn } from "./search-on.mjs";
 import { DropToImport, ImportFile } from "../import-file";
 import { NewRender } from "../new-render";
 import { MadeLine } from "./made-line";
@@ -177,7 +177,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     if (u.href !== location.href) history.replaceState(history.state, "", u.pathname + u.search + u.hash);
   }, [term]);
   useEffect(() => {
-    if (term.length < 2) return;
+    if (!looksInside(term)) return;
     const ctl = new AbortController();
     // tz: this browser's clock, so "yesterday" and "tuesday" are its days, not the server's.
     const get = () => fetch(`/api/search?limit=200&tz=${new Date().getTimezoneOffset()}&q=${encodeURIComponent(term)}`, { signal: ctl.signal })
@@ -186,13 +186,13 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
       // Past the newest renders: asked again while it gets further (search-on.mjs).
       searchOn(get, (j) => setAnswer({ q: term, hits: new Map(j.results.map((r) => [r.id, r])), total: j.total, unread: j.unread || 0, stuck: !!j.stuck, failed: false, day: j.day || "", inDay: !!j.results[0]?.day, near: !!j.results[0]?.near }), () => ctl.signal.aborted)
         .catch((e) => { if (e?.name !== "AbortError" && !ctl.signal.aborted) setAnswer({ ...NOTHING_FOUND, q: term, failed: true }); });
-    }, 350);
+    }, INSIDE_AFTER);
     return () => { clearTimeout(t); ctl.abort(); };
   }, [term]);
   // While a word is being finished, the answer for its beginning stays (what holds "roadmap" holds "road"), so the list
   // doesn't empty and fill again with every letter. Under other words an old answer never shows.
-  const answered = term.length > 1 && answer.q === term;
-  const found = term.length > 1 && answer.q && term.startsWith(answer.q) ? answer : NOTHING_FOUND;
+  const answered = looksInside(term) && answer.q === term;
+  const found = looksInside(term) && answer.q && term.startsWith(answer.q) ? answer : NOTHING_FOUND;
 
   const [renaming, setRenamingState] = useState<string | null>(null);
   const renamingNow = useRef<string | null>(null);   // Enter and the blur that follows it save once
@@ -478,9 +478,9 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
           <img className="app-empty-art" src={items.length ? "/art/empty/empty-search.svg" : "/art/empty/empty-renders.svg"} alt="" width={160} height={107} />
           <p className="app-empty-title">{!items.length ? "Nothing here yet" : term ? `Nothing matches “${term}”` : "Nothing here matches the filter"}</p>
           <p className="app-empty-help">{!items.length ? "Make something new above, or connect your agent and ask it."
-            : term.length > 1 && !answered ? "No name matches. Looking inside your renders…"
+            : looksInside(term) && !answered ? "No name matches. Looking inside your renders…"
             : on ? `The filter shows only ${inWords(choice, kinds)}.`
-            : term.length < 2 ? "Type one more letter and search looks inside your renders too."
+            : !looksInside(term) ? `Type ${lettersToGo(term) > 1 ? "two more letters" : "one more letter"} and search looks inside your renders too.`
             : found.failed ? "No name matches, and we couldn't look inside your renders just now. Try again in a moment."
             : "Try another word, or clear the search."}</p>
           {items.length > 0 && <button type="button" className="app-chip" onClick={on ? clearFilters : () => setQ("")}>{on ? "Clear filters" : "Clear search"}</button>}
