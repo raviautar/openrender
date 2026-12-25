@@ -115,3 +115,13 @@ test("moved without tracking under a line she changes: nothing taken out without
   assert.ok(now.some((t) => /The shop in Gouda/.test(t)), `the shop line stays in some form: ${JSON.stringify(now)}`);
   if (!waits) assert.deepEqual(now, hers);
 });
+
+test("a line moved right beside a line she rewrote (TBD to Budget): never both, never neither", async () => {
+  const lines = ["Intro.", "TBD", "Rent goes up in May.", "Ask Noor about the permit.", "End."];
+  for (const tracked of [false, true]) for (const hers of [["Intro.", "Ask Noor about the permit.", "Budget", "Rent goes up in May.", "End."], ["Intro.", "Budget", "Ask Noor about the permit.", "Rent goes up in May.", "End."]]) {
+    const { now, waits } = await session(lines, hers, { tracked });
+    for (const t of new Set(now)) assert.equal(now.filter((v) => v === t).length, 1, JSON.stringify(now));
+    assert.ok(now.filter((t) => t === "TBD" || t === "Budget").length === 1, `TBD or Budget, once: ${JSON.stringify(now)} (tracked ${tracked})`);
+    if (!waits) assert.deepEqual(now, hers);
+  }
+});
