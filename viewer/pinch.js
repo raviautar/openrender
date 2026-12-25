@@ -37,14 +37,21 @@ export function pinchView(v0, a0, b0, a1, b1, min = 0, max = Infinity) {
 // zoomAt(x, y, factor): Safari's trackpad pinch on a Mac, in stage coordinates.
 // win: the window the pointers come through (a test passes its own).
 export function pinchGesture({ stage, view, setView, min = 0.02, max = 64, start, end, skip, zoomAt, win = window }) {
-  const touches = new Map();   // touch pointers down on the stage: id → {x, y} (stage coordinates)
-  const owned = new Set();     // touches a pinch has had: theirs until they lift
-  let pinch = null;            // {a, b, v0, a0, b0}: the two fingers and where they and the view started
-  let held = null;             // a lone finger's press held back: {id, target, x, y, events, timer}
-  let firstDown = null;        // the first finger's press, which went on to the page
-  let replaying = false;       // events of ours under way to the page (held ones, or a pointercancel)
+  // touch pointers down on the stage: id → {x, y} (stage coordinates)
+  const touches = new Map();
+  // touches a pinch has had: theirs until they lift
+  const owned = new Set();
+  // {a, b, v0, a0, b0}: the two fingers and where they and the view started
+  let pinch = null;
+  // a lone finger's press held back: {id, target, x, y, events, timer}
+  let held = null;
+  // the first finger's press, which went on to the page
+  let firstDown = null;
+  // events of ours under way to the page (held ones, or a pointercancel)
+  let replaying = false;
   let lastCtrlWheel = -Infinity;
-  let fingers = 0;             // touches down anywhere: gesture events then come from them, not a trackpad
+  // touches down anywhere: gesture events then come from them, not a trackpad
+  let fingers = 0;
 
   const local = (e) => {
     const r = stage.getBoundingClientRect();
@@ -195,8 +202,10 @@ export function noPageZoom(doc = document) {
 // scroller: the element that scrolls; page: the one that zooms; image: what counts as an image.
 export function pinchPage({ scroller, page, min = 0.8, max = 2.5, image = ".blk img", win = window }) {
   const doc = scroller.ownerDocument;
-  let g = null;                 // the gesture: {img, ...} or {anchor, f, z0, d0}
-  let raf = 0, last = null;     // the latest two points, drawn once per frame
+  // the gesture: {img, ...} or {anchor, f, z0, d0}
+  let g = null;
+  // the latest two points, drawn once per frame
+  let raf = 0, last = null;
   let z = 1;
 
   const pts = (t) => [{ x: t[0].clientX, y: t[0].clientY }, { x: t[1].clientX, y: t[1].clientY }];

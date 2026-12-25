@@ -22,7 +22,8 @@ const FIELD = "input, textarea, [contenteditable]:not([contenteditable=false])",
 
 export function longPress(win = window, { ios = isIOS(), hold = HOLD } = {}) {
   if (!ios) return;
-  let press = null, opened = false;      // opened: this touch opened a menu; what its lift would do is off
+  // opened: this touch opened a menu; what its lift would do is off
+  let press = null, opened = false;
   // A double-tap on a sticky opens its words with the first tap. With its keyboard coming up, iOS may never tell the
   // page that the second finger lifted: no menu out of that, it would end the typing.
   let typing = -Infinity;
@@ -33,7 +34,8 @@ export function longPress(win = window, { ios = isIOS(), hold = HOLD } = {}) {
     press = null;
     if (!target.isConnected || Date.now() - typing < JUST_OPENED) return;
     const e = new win.MouseEvent("contextmenu", { bubbles: true, cancelable: true, composed: true, view: win, button: 2, clientX: x, clientY: y, screenX: x, screenY: y });
-    e.held = true;      // from a finger, as Android's says by its pointerType
+    // from a finger, as Android's says by its pointerType
+    e.held = true;
     target.dispatchEvent(e);
     opened = e.defaultPrevented;
   };

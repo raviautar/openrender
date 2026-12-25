@@ -14,7 +14,8 @@ import { isPictureFile } from "./import-kinds.js";
 import { clearSpot } from "./clear-spot.js";
 
 export const ACCEPT = "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,image/avif,.png,.jpg,.jpeg,.gif,.webp,.svg,.avif";
-const MAX = 20 << 20, MAX_HOSTED = 4 << 20;     // the hosted site takes requests of 4.5 MB at most
+// the hosted site takes requests of 4.5 MB at most
+const MAX = 20 << 20, MAX_HOSTED = 4 << 20;
 const MAX_AT_ONCE = 20;
 const KINDS = "PNG, JPEG, GIF, WebP, SVG or AVIF";
 
@@ -66,7 +67,8 @@ async function asJpeg(img, max) {
     const k = Math.min(1, side / Math.max(img.w, img.h)), c = document.createElement("canvas");
     c.width = Math.max(1, Math.round(img.w * k)); c.height = Math.max(1, Math.round(img.h * k));
     const g = c.getContext("2d");
-    g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);      // a JPEG has no see-through
+    // a JPEG has no see-through
+    g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
     g.drawImage(img.im, 0, 0, c.width, c.height);
     const b = await new Promise((resolve) => c.toBlob(resolve, "image/jpeg", 0.88));
     if (b && b.size <= max) return b;
@@ -206,7 +208,8 @@ export function initPictures(D, { boardAt, select, boxes = () => [] }) {
     input.hidden = true;
     input.addEventListener("change", () => { const f = [...input.files]; input.remove(); if (f.length) then(f); });
     input.addEventListener("cancel", () => input.remove());
-    document.body.append(input);      // Safari opens the picker only for an input on the page
+    // Safari opens the picker only for an input on the page
+    document.body.append(input);
     input.click();
   }
 
@@ -224,12 +227,15 @@ export function initPictures(D, { boardAt, select, boxes = () => [] }) {
     const box = b ? { x: r.left + p.x, y: r.top + p.y, w: b.w * D.z, h: b.h * D.z } : { x: r.left + 6, y: r.top + 6, w: r.width - 12, h: r.height - 12 };
     Object.assign(mark.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.w}px`, height: `${box.h}px` });
   }
-  const old = () => document.body.classList.contains("vh-viewing");      // an old version over the design: hands off it
+  // an old version over the design: hands off it
+  const old = () => document.body.classList.contains("vh-viewing");
   const onStage = (e) => !old() && D.stage.contains(e.target);
   document.addEventListener("dragover", (e) => {
     if (e.defaultPrevented || !holds(e)) return;
-    e.preventDefault();                 // a file dropped beside the design must not replace the page
-    const fine = !old() && !D.readOnly && !document.querySelector("dialog[open]");      // (over the bars too: see drop)
+    // a file dropped beside the design must not replace the page
+    e.preventDefault();
+    // (over the bars too: see drop)
+    const fine = !old() && !D.readOnly && !document.querySelector("dialog[open]");
     e.dataTransfer.dropEffect = fine ? "copy" : "none";
     if (fine && onStage(e)) showMark(e); else unmark();
   });

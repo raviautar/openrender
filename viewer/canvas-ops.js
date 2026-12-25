@@ -101,7 +101,8 @@ export function movePageIn(pages, id, at) {
 }
 
 export const siblingIndex = (pages, id) => siblingsOf(pages, id).findIndex((q) => q.id === id);
-export const NOTE_KINDS = ["title1", "arrow", "line", "rect", "oval", "pen", "image"];   // a sticky has no kind
+// a sticky has no kind
+export const NOTE_KINDS = ["title1", "arrow", "line", "rect", "oval", "pen", "image"];
 
 // The notes that turn into each other in place (a sticky has no kind): same id, so its comments and the arrows stuck to
 // it stay; same place, words, size of words and colour.
@@ -525,7 +526,8 @@ export function invertOps(canvas, ops, htmlOf = () => undefined) {
   ops.forEach((op, i) => {
     const inv = [];
     switch (op?.op) {
-      case "note.add": break;   // like page.add: its id is known once applied
+      // like page.add: its id is known once applied
+      case "note.add": break;
       case "note.update": {
         const n = c.notes[op.id] || {};
         inv.push({ op: "note.update", id: op.id, set: prevValues(n, op.set) });
@@ -550,7 +552,8 @@ export function invertOps(canvas, ops, htmlOf = () => undefined) {
         if (html !== undefined) inv.push({ op: "board.html", file: op.file, html });
         break;
       }
-      case "page.add": break;   // its id is known once applied: see below
+      // its id is known once applied: see below
+      case "page.add": break;
       case "page.update": {
         const p = c.pages.find((q) => q.id === op.id) || {};
         inv.push({ op: "page.update", id: op.id, set: prevValues(p, op.set) });
