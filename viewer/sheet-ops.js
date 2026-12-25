@@ -120,11 +120,10 @@
 
 import { inBook, bracketNames, ownForm, tableRefs, parseAddr, parseRange, inRange, shiftIndex, moveSpan, addr, colName, colIndex, rangeText, parse, tokenize, moveFormula, shiftFormula, shiftFormulaRun, runIndex, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef, sameNumber } from "./sheet-formula.js";
 import { parseInput, isDateFormat, isPercentFormat, dateKind, finer, editText, loc, fromSerial, dayAndMonthNames } from "./sheet-format.js";
-import { readColumns } from "./sheet-read.js";
 import { compareValues, addMonths, FUNCS } from "./sheet-funcs.js";
 import { chartParts, partsText, partsProblem, madeByRows, shiftChart, renameInChart, dropFromChart, moveInChart } from "./sheet-chart-range.js";
 import { fitColumns, quietTable } from "./sheet-fit.js";
-import { rangesWithout, shownCells, headed, emptyBox } from "./sheet-op-parts.js";
+import { rangesWithout, shownCells, headed, emptyBox, READ } from "./sheet-op-parts.js";
 import { hexOf } from "./sheet-ink.js";
 import { totalRow } from "./sheet-totals.js";
 import { readPivot, pivotFormula, PIVOT_VALUE_KINDS, PIVOT_GROUPS } from "./sheet-pivot.js";
@@ -3222,7 +3221,7 @@ function fillOp(model, s, op, x, R, was = null) {
   for (const y of S.sources || []) if (y.id !== x.id) { const h = parseRange(y.range); if (h.r1 <= to.r2 && h.r2 >= to.r1 && h.c1 <= to.c2 && h.c2 >= to.c1) fail(`it would run into ${y.range}, which fills from ${y.url || y.name}`); }
   const merge = (S.merges || []).find((m) => { const h = parseRange(m); return h.r1 <= to.r2 && h.r2 >= to.r1 && h.c1 <= to.c2 && h.c2 >= to.c1; });
   if (merge) fail(`the merged cells ${merge} are in the way; unmerge them first`);
-  const read = op.raw ? null : readColumns(values.slice(1), model.book.locale), is = (r, c) => (read && r > to.r1 ? read.rows[r - to.r1 - 1][c - to.c1] : null);
+  const read = op.raw ? null : READ.columns(values.slice(1), model.book.locale), is = (r, c) => (read && r > to.r1 ? read.rows[r - to.r1 - 1][c - to.c1] : null);
   forRange(to, (r, c, a) => {
     const val = values[r - to.r1][c - to.c1] ?? null, old = S.cells[a], known = is(r, c);
     if (val !== null && typeof val === "object") fail("a value is a number, text, true/false or null");

@@ -1,5 +1,6 @@
 import { applySheetOps, fillOver, sourceGrew } from "./sheet-ops.js";
 import { addr, parseRange } from "./sheet-formula.js";
+import "./sheet-read.js";
 
 // What a reading of a source would do to the sheet, before it is put in: {kind, room?, rows, had, columns?}. kind: "same"
 // (nothing would change: nothing is written), "fewer" (fewer rows than it has), "columns" (other columns, or another

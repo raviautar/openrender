@@ -3,6 +3,10 @@
 import { addr } from "./sheet-formula.js";
 import { isDateFormat } from "./sheet-format.js";
 
+// How a table from elsewhere is read by column (sheet-read.js readColumns, which puts itself here): only what fills cells
+// from an address or a file needs it, so the page's first look goes without. The server has it always (lib/sheets.mjs).
+export const READ = { columns: null };
+
 // Ranges without the cells of g: each stays, or what is left of it does, in up to four pieces (above, left, right, below).
 export function rangesWithout(list, g) {
   return list.flatMap((x) => {

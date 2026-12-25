@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
+import "../viewer/sheet-read.js";
 import { createEngine } from "../viewer/sheet-engine.js";
 
 // stock: A SKU, B product, C in stock, D reorder at, E price; F =C*E, G =IF(C<=D,"Order","OK"); totals beside it

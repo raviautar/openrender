@@ -173,6 +173,7 @@ export async function startSheet(A, ctx) {
   const back = A.readOnly ? { saved: 0, refused: [], waiting: [] } : await Q.recover();
   const first = await req("GET", base);
   if (!FNS.now() && asksMore(first)) await whenIn(FNS);
+  if (back.waiting.length) await import("./sheet-read.js").catch(() => {});      // (a filling from an address may be among them)
   const G = {
     A, model: { book: first.book, sheets: first.sheets }, engine: null, sid: null,
     sel: { r: 0, c: 0, ranges: [{ r1: 0, c1: 0, r2: 0, c2: 0 }], end: { r: 0, c: 0 } },
