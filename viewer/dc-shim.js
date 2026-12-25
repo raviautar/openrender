@@ -188,7 +188,11 @@
     if (p && p.catch) p.catch(function () {});
     return "playing";
   }
+  // In a show the slides ahead are loaded beforehand: a film there doesn't play (nor sound) until its slide shows.
+  var FILMS_ON = !/[?&]present\b/.test(QUERY);
+  if (!FILMS_ON) document.addEventListener("play", function (e) { if (!FILMS_ON && e.target && e.target.tagName === "VIDEO") e.target.pause(); }, true);
   function filmsShown(on) {
+    FILMS_ON = !!on;
     var vs = films();
     for (var i = 0; i < vs.length; i++) {
       if (!on) { vs[i].pause(); continue; }
