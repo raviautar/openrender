@@ -334,6 +334,31 @@ test("the presenter window: quick Next presses all count, and the room never goe
   room.close();
 });
 
+test("B or . makes the room's screen black, W or , white; the same key or any way on brings the slide back where it was", async () => {
+  const w = show();
+  const room = play();
+  await until(() => w.count() === "1 / 5");
+  const blank = () => { const b = w.$(".pl-blank"); return b.hidden ? null : /is-white/.test(b.className) ? "white" : "black"; };
+  w.key("ArrowRight");
+  await until(() => w.count() === "2 / 5");
+  w.key("b");
+  assert.equal(blank(), "black");
+  w.key("b");
+  assert.equal(blank(), null);
+  w.key(".");
+  assert.equal(blank(), "black");
+  // a way on while black: the slide comes back, and stays the one it was
+  w.key("ArrowRight");
+  assert.equal(blank(), null);
+  await sleep(30);
+  assert.equal(w.count(), "2 / 5");
+  w.key("w");
+  assert.equal(blank(), "white");
+  w.key(",");
+  assert.equal(blank(), null);
+  room.close();
+});
+
 // A finger from one point to another on the slide, with others down too when told.
 function drag(w, x0, y0, x1, y1, { fingers = 1, click = false } = {}) {
   const st = w.$(".pl-stage"), timeStamp = performance.now();

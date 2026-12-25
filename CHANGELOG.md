@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Slides, presenting: B or . makes the room's screen black, W or , white, as in PowerPoint and Keynote, also from the presenter window, which says so; the same key, or any way on, brings the slide back where it was.
 - Slides, a PowerPoint file that comes back: a changed figure with a comma or a full stop right behind it keeps its bold, and the line its other looks; a change that would run across two looks waits on the line, to do by hand, instead of making the line plain.
 - Docs: lines kept from a window closed before it could save, taken in by another window, no longer come back twice when an agent changes them meanwhile (a line it split stood once split and once whole).
 - Slides: Replace keeps a sign written as a code (€, —, é in a slide's file) as it was, and leaves the words drawn in a chart alone, as Find does. A slide number from PowerPoint says the number the slide has now: after a move, in a copy.
