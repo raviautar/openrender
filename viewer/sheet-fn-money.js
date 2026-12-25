@@ -78,7 +78,10 @@ const worthBefore = (r, n, due = 0) => (r === 0 ? n : (-gain(r, -n) / r) * (1 + 
 const fv = (r, n, pmt, pv, due) => -(pv * grow(r, n) + pmt * worthAfter(r, n, due));
 // The same sum two ways, so that neither a long loan nor a rate below 0 runs out of numbers
 const pmt = (r, n, pv, fv, due) => (r < 0 ? -(pv * grow(r, n) + fv) / worthAfter(r, n, due) : -(pv + fv * grow(r, -n)) / worthBefore(r, n, due));
-const ipmt = (r, per, n, pv, fv1, due) => (per < 1 || per > n || n <= 0 ? E.NUM : due && per === 1 ? 0 : (r * fv(r, per - 1, pmt(r, n, pv, fv1, 0), pv, 0)) / (due ? 1 + r : 1));
+// fv after k of the n periods. At a high rate over many of them (12% where 1% a month was meant) that is a small difference
+// of two huge numbers: there it is counted back from the payments still to come.
+const owed = (r, k, n, p, pv, fv1) => (r > 0 && grow(r, k) > 1e4 ? fv1 * grow(r, k - n) + p * worthBefore(r, n - k) : fv(r, k, p, pv, 0));
+const ipmt = (r, per, n, pv, fv1, due) => (per < 1 || per > n || n <= 0 ? E.NUM : due && per === 1 ? 0 : (r * owed(r, per - 1, n, pmt(r, n, pv, fv1, 0), pv, fv1)) / (due ? 1 + r : 1));
 
 fin("PMT", "rate, nper, pv, [fv], [type]", "The payment each period for a loan or savings.", "n n n n=0 z=0", pmt, money);
 fin("FV", "rate, nper, pmt, [pv], [type]", "What savings or a loan come to at the end.", "n n n n=0 z=0", fv, money);
@@ -102,7 +105,7 @@ function cumulative(r, n, pv, from, to, type, interest) {
   const s = Math.ceil(from), e = Math.floor(to);
   if (r <= 0 || n <= 0 || pv <= 0 || from < 1 || to < 1 || from > to || to > n || (type !== 0 && type !== 1)) return E.NUM;
   const p = pmt(r, n, pv, 0, 0), k = type && s === 1 ? 2 : s, by = type ? 1 + r : 1;
-  const int = k > e ? 0 : (p * (e - k + 1) - fv(r, k - 1, p, pv, 0) + fv(r, e, p, pv, 0)) / by;
+  const int = k > e ? 0 : (p * (e - k + 1) - owed(r, k - 1, n, p, pv, 0) + owed(r, e, n, p, pv, 0)) / by;
   return interest ? int : s > e ? 0 : (p * (e - s + 1)) / by - int;
 }
 bond("CUMIPMT", "rate, nper, pv, start_period, end_period, type", "The interest paid between two periods.", "n n n n n i", (r, n, pv, s, e, t) => cumulative(r, n, pv, s, e, t, true), money);

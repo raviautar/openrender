@@ -266,6 +266,9 @@ export async function startDash(A, ctx = {}) {
   // ---------- frames
 
   const frames = new Set();
+  // The bottom toolbar floats over the page: one that scrolls goes on this far under its end, so its last row can be read.
+  const roomBelow = () => { const r = document.querySelector(".dx-toolbar")?.getBoundingClientRect?.(); return r?.height ? Math.round(innerHeight - r.top + 12) : 0; };
+  new MutationObserver(() => { for (const f of frames) if (f.ready && !f.version) post(f, { t: "room", px: roomBelow() }); }).observe(document.body, { attributes: true, attributeFilter: ["class"] });
   const post = (f, msg) => { try { f?.el.contentWindow?.postMessage({ oa: "dash", ...msg }, "*"); } catch {} };
   const live = () => S.frame;
   let onReport = () => {};
@@ -531,7 +534,7 @@ export async function startDash(A, ctx = {}) {
       case "ready":
         f.ready = true; f.embeddable = m.embeddable || [];
         if (f === S.next) swapIn(f);
-        if (!f.version) { sendPins(); post(f, { t: "mode", mode: frameMode(), arrange: canArrange(f) }); }
+        if (!f.version) { sendPins(); post(f, { t: "mode", mode: frameMode(), arrange: canArrange(f) }); post(f, { t: "room", px: roomBelow() }); }
         // a part just added: in view and picked
         if (!f.version && !f.draft && S.showWhenReady) { post(f, { t: "select", el: S.showWhenReady }); S.showWhenReady = null; }
         if (taking) post(f, { t: "take" });

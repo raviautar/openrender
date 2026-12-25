@@ -18,7 +18,9 @@ export function createTidyLine(X) {
   el.setAttribute("role", "status");
   el.setAttribute("aria-label", "What's off in the file");
   document.body.append(el);
-  let sids = new Set(), issues = [], soon = 0;
+  // stale: the sheet changed since these were found, so their cells may be others now (rows taken out move all under them):
+  // a press waits for them to be found again (want: which one)
+  let sids = new Set(), issues = [], soon = 0, stale = false, want = null;
   // the fixes made: {sid, kind, key (its issue's cells, to know it again when undone), text, at: ["D7", ...]}
   let done = [];
   const keyOf = (x) => `${x.kind}:${(x.cells || []).join(",")}`;
@@ -56,7 +58,7 @@ export function createTidyLine(X) {
     go(60);
   }
   function found(sid, list) {
-    issues = list;
+    issues = list; stale = false;
     // a fix whose issue is there again was undone
     const again = new Set(issues.map(keyOf));
     for (const u of done.filter((d) => d.sid === sid && d.rows && again.has(d.key))) for (const d of done) if (d.sid === sid) d.at = d.at.map((a) => { const p = parseAddr(a); if (!p) return a; let r = p.r; for (const q of u.rows) if (q <= r) r++; return addr(r, p.c); });
@@ -69,22 +71,42 @@ export function createTidyLine(X) {
     el.innerHTML = `<span class="sx-tidy-items">${issues.map((x, i) => `<span class="it">${esc(x.text)}. ${buttons(x, i)}</span>`).join("")}${changed}</span>
       <button type="button" class="icon-btn sx-tidy-x" aria-label="Close" data-tip="Close">${icon("x", 14)}</button>`;
     el.hidden = false;
+    const w = want; want = null;
+    const i = w ? issues.findIndex((x) => x.kind === w.kind) : -1;
+    if (i >= 0) press(i, w.k);
   }
-  el.addEventListener("click", async (e) => {
+  el.addEventListener("click", (e) => {
     if (e.target.closest(".sx-tidy-x")) { close(); return; }
     const go = e.target.closest("[data-at]");
     if (go) { X.goTo(go.dataset.at); return; }
     const b = e.target.closest("[data-i]");
-    if (!b) return;
-    const x = issues[Number(b.dataset.i)], pick = x?.choices ? x.choices[Number(b.dataset.k)] : x;
+    if (b) press(Number(b.dataset.i), Number(b.dataset.k));
+  });
+  // what the cells a fix is for hold now
+  const holds = (x) => {
+    const S = G.model.sheets[G.sid], cols = G.engine.bounds(G.sid).cols, one = (a) => { const c = S?.cells[a]; return c ? [c.f ?? null, c.v ?? null] : 0; };
+    return JSON.stringify(x.kind === "repeats" ? x.cells.map((r) => Array.from({ length: cols }, (_, c) => one(addr(r, c)))) : x.cells.map(one));
+  };
+  async function press(i, k) {
+    if (stale) {
+      const kind = issues[i]?.kind;
+      if (!kind || G.readOnly) return;
+      want = { kind, k };
+      el.querySelectorAll("[data-i]").forEach((x) => { x.disabled = true; });
+      clearTimeout(soon); render();
+      return;
+    }
+    const x = issues[i], pick = x?.choices ? x.choices[k] : x;
     if (!x || !pick || G.readOnly) return;
-    const still = X.still();
+    const still = X.still(), held = holds(x);
     const ch = valueChanges(G.model, pick.ops, G.engine), said = [ch.length ? `${sayChanges(ch)}: a formula reads ${x.kind === "repeats" ? "these rows" : "these cells"}` : "", x.warn || ""].filter(Boolean);
     if (said.length) {
       const title = { repeats: x.cells.length === 1 ? "Remove the repeated row?" : `Remove ${x.cells.length} repeated rows?`, spaces: "Take the spaces off?", text: "Make them numbers?", total: "Make the total a sum?", twoways: `${pick.label}?`, names: "Write the names one way?", dates: x.cells.length === 1 ? "Make it a date?" : "Make them dates?" }[x.kind];
       const yes = await confirmDialog({ title, body: `${said.join(". ")}.`, confirm: pick.label });
       X.focus?.();
       if (!yes || !still()) return;
+      // somebody wrote in one of these cells while it was asked: found anew, and asked anew
+      if (holds(x) !== held) { stale = true; press(i, k); return; }
     }
     const sid = G.sid;
     if (!X.apply(pick.ops)) return;
@@ -92,12 +114,13 @@ export function createTidyLine(X) {
     if (x.kind === "repeats") for (const d of done) if (d.sid === sid) d.at = d.at.map((a) => { const p = parseAddr(a); return p ? addr(p.r - x.cells.filter((r) => r < p.r).length, p.c) : a; });
     done.push({ sid, kind: x.kind, key: keyOf(x), ...doneOf(x, pick) });
     X.undoToast(x.kind === "repeats" ? `Removed ${x.cells.length === 1 ? "the repeated row" : `${x.cells.length} repeated rows`}` : x.kind === "spaces" ? "Spaces taken off" : x.kind === "text" ? "Made numbers" : x.kind === "twoways" ? `Read as ${pick.label.includes("thousands") ? "thousands" : "decimals"}` : x.kind === "names" ? "Names written one way" : x.kind === "dates" ? (x.cells.length === 1 ? "Made a date" : "Made dates") : "The total is a sum now");
+    stale = true;
     render();
-  });
+  }
   // after an import into these tabs: say what's off on the one shown, if anything
   function show(list) { sids = new Set([].concat(list)); render(); }
-  function close() { turn++; sids = new Set(); issues = []; done = []; el.hidden = true; X.grid?.schedule(); }
+  function close() { turn++; sids = new Set(); issues = []; done = []; want = null; el.hidden = true; X.grid?.schedule(); }
   // the sheet changed (a fix, an undo, someone's edit) or another tab shows
-  function changed() { if (!sids.size) return; const big = (G.engine.bounds(G.sid)?.rows || 0) > 5000; turn++; if (big) { clearTimeout(soon); soon = 0; } if (!soon) soon = setTimeout(render, big ? 700 : 120); }
+  function changed() { if (!sids.size) return; stale = true; const big = (G.engine.bounds(G.sid)?.rows || 0) > 5000; turn++; if (big) { clearTimeout(soon); soon = 0; } if (!soon) soon = setTimeout(render, big ? 700 : 120); }
   return { show, close, changed, get open() { return !el.hidden; } };
 }

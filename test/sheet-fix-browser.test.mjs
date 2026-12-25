@@ -1,5 +1,5 @@
 // What a formula can't do by itself goes to the agent from its cell (viewer/sheet-fix.js), with a real mouse and keys: a
-// cell with an error has a button beside it, its menu says what the error means and writes the request into the chat;
+// cell with an error has a button beside it, its card says what is wrong and Ask agent writes the request into the chat;
 // "=total of the north column" offers the agent first and Return hands it over, the cell stays as it was; a formula typed
 // as a formula offers nothing. On a phone the same.
 import { test } from "node:test";
@@ -8,6 +8,7 @@ import { journey, skip } from "./journey-kit.mjs";
 
 const chat = `document.querySelector("#chat-panel textarea")?.value || ""`;
 const row = (label) => `[...document.querySelectorAll(".menu [role^=menuitem]")].find((b) => (b.querySelector(".label")?.firstChild?.textContent || b.textContent).trim() === ${JSON.stringify(label)})`;
+const inCard = (label) => `[...document.querySelectorAll(".sx-ncard button")].find((b) => b.textContent.trim() === ${JSON.stringify(label)})`;
 async function sheet(J) {
   const id = (await J.call("/api/artifacts", { type: "sheet", title: "Costs" })).id;
   const r = await J.call(`/api/artifacts/${id}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["Item", "North", "Share"], ["Seeds", 40, "=B2/B9"], ["Pots", 25, "=B3/B2"], ["Soil", 15, null]] }] });
@@ -27,9 +28,10 @@ test("an error's button and menu, and a formula in plain words, reach the agent'
     await J.clickAt([at[0] - 30, at[1]]);
     assert.equal(await J.run(`document.querySelector(".sx-name").value`), "C2", "left of the button is its own cell");
     await J.click(`document.querySelector(".sx-fix")`, "the button");
-    await J.until(`/#DIV\\/0! It divides by zero, or by an empty cell/.test(document.querySelector(".menu .menu-head")?.textContent || "")`, "the menu says what it means");
-    await J.click(row("Ask agent to fix #DIV/0!"), "Ask agent to fix it");
-    await J.until(`(${chat}) === "In the sheet “Sheet1”, cell C2 shows #DIV/0! (=B2/B9): find out why and fix it"`, "the chat's box has the cell, the error and the formula");
+    await J.until(`/#DIV\\/0! .*B9.*empty/.test(document.querySelector(".sx-ncard")?.textContent || "")`, "the card says what is wrong");
+    assert.ok(await J.run(`document.activeElement.closest(".sx-ncard") && [...document.querySelectorAll(".sx-ncard button")].some((b) => b.textContent === "Edit the formula")`), "its first button has the focus");
+    await J.click(inCard("Ask agent"), "Ask agent");
+    await J.until(`/^In the sheet “Sheet1”, C2 shows #DIV\\/0!: .*B9.* Please fix it\\. $/.test(${chat})`, "the chat's box has the cell, the error and what is wrong");
     await J.run(`document.querySelector("#chat-panel textarea").value = ""`);
     await J.key("Escape");
 
@@ -37,7 +39,8 @@ test("an error's button and menu, and a formula in plain words, reach the agent'
     await go(J, "C3");
     await J.until(`document.querySelector(".sx-fix").hidden`, "no button beside a cell that is fine");
     await J.clickAt([at[0] - 30, at[1]], { button: "right" });
-    await J.until(`!!${row("Ask agent to fix #DIV/0!")}`, "the cell's own menu has it");
+    await J.click(row("What's wrong here"), "the cell's own menu has it");
+    await J.until(`/#DIV\\/0!/.test(document.querySelector(".sx-ncard")?.textContent || "")`, "the same card");
     await J.key("Escape");
 
     // plain words after =

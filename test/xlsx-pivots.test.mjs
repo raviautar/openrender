@@ -14,7 +14,7 @@ const NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xm
 const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
 // a workbook with Data and Pivot, the pivot's last figures in its cells (from A3) and its parts as Excel writes them
-function file({ cells, ref, rows = [0], across = [], data = [["Sum of Cost", 2]], pages = [], first = 1, source = 'ref="A1:D6" sheet="Data"', field = () => "", hidden = {}, extra = [], more = [] }) {
+function file({ cells, ref, rows = [0], across = [], data = [["Sum of Cost", 2]], pages = [], first = 1, source = 'ref="A1:D6" sheet="Data"', field = () => "", hidden = {}, extra = [], more = [], swap = null }) {
   const m = { book: emptyBook(), sheets: {} };
   const a = m.book.sheets[0]; a.name = "Data"; m.sheets[a.id] = emptySheet();
   applySheetOps(m, [{ op: "cells.set", sheet: a.id, at: "A1", values: ROWS, raw: true }, { op: "sheet.add", name: "Pivot" }]);
@@ -28,6 +28,7 @@ function file({ cells, ref, rows = [0], across = [], data = [["Sum of Cost", 2]]
   put("xl/pivotCache/pivotCacheDefinition1.xml", `<?xml version="1.0"?><pivotCacheDefinition ${NS}><cacheSource type="worksheet"><worksheetSource ${source}/></cacheSource><cacheFields count="4">${FIELDS.map((n, i) => `<cacheField name="${n}" numFmtId="0">${ITEMS[i] ? `<sharedItems count="${ITEMS[i].length}">${ITEMS[i].map((v) => `<s v="${v}"/>`).join("")}</sharedItems>` : "<sharedItems/>"}</cacheField>`).join("")}</cacheFields></pivotCacheDefinition>`);
   const axis = (i) => (rows.includes(i) ? ' axis="axisRow"' : across.includes(i) ? ' axis="axisCol"' : pages.some(([f]) => f === i) ? ' axis="axisPage"' : "");
   put("xl/pivotTables/pivotTable1.xml", `<?xml version="1.0"?><pivotTableDefinition ${NS} name="P" cacheId="1"><location ref="${ref}" firstHeaderRow="1" firstDataRow="${first}" firstDataCol="1"/><pivotFields count="4">${FIELDS.map((_, i) => (axis(i) ? `<pivotField${axis(i)} showAll="0"${field(i)}><items>${ITEMS[i].map((_, x) => `<item${hidden[i]?.includes(x) ? ' h="1"' : ""} x="${x}"/>`).join("")}<item t="default"/></items>${field(i) ? "<autoSortScope><pivotArea/></autoSortScope>" : ""}</pivotField>` : "<pivotField showAll=\"0\"/>")).join("")}</pivotFields><rowFields>${rows.map((x) => `<field x="${x}"/>`).join("")}</rowFields>${across.length || data.length > 1 ? `<colFields>${[...across, ...(data.length > 1 ? [-2] : [])].map((x) => `<field x="${x}"/>`).join("")}</colFields>` : ""}${pages.length ? `<pageFields>${pages.map(([f, i]) => `<pageField fld="${f}"${i == null ? "" : ` item="${i}"`} hier="-1"/>`).join("")}</pageFields>` : ""}<dataFields>${data.map(([n, f, by]) => `<dataField name="${n}" fld="${f}"${by ? ` subtotal="${by}"` : ""}/>`).join("")}</dataFields>${extra.join("")}</pivotTableDefinition>`);
+  if (swap) for (const p of parts) if (/^xl\/worksheets\/sheet\d+\.xml$/.test(p.name)) p.data = Buffer.from(String(p.data).replace(swap[0], () => swap[1]));
   const m2 = readXlsx(zip(parts)), e = createEngine({ book: m2.book, sheets: m2.sheets }), sid = m2.book.sheets.find((s) => s.name === "Pivot").id;
   const show = (ref) => { const p = /([A-Z]+)(\d+)/.exec(ref); return e.show(sid, Number(p[2]) - 1, p[1].charCodeAt(0) - 65).text; };
   const works = Object.values(m2.sheets[sid].cells).some((c) => /^=PIVOT\(/.test(c.f || ""));
@@ -86,4 +87,16 @@ test("figures that aren't the data's any more, or counted another way, stay as t
     assert.equal(f.show("B6"), String(o.cells[3][1]), what);
     assert.equal(f.left.length, 1, what);
   }
+});
+
+test("a GETPIVOTDATA in the file goes on reading a pivot that works here; else its last value stays, and that is said", () => {
+  const more = [{ op: "cells.set", sheet: "Data", at: "F1", values: [["=SUM(149,1)", "=SUM(F1,1)"]] }], f = '<f>GETPIVOTDATA("Cost",Pivot!$A$3,"Room","Hall")</f>', swap = [/<f>SUM\(149,1\)<\/f>(<v>[^<]*<\/v>)?/, `${f.replace(/"/g, "&quot;")}<v>150</v>`];
+  const works = file({ cells: PLAIN, ref: "A3:B7", more, swap }), data = works.m.book.sheets[0].id, at = (m, c) => createEngine({ book: m.book, sheets: m.sheets }).value(data, 0, c);
+  assert.equal(works.m.sheets[data].cells.F1.f, '=GETPIVOTDATA("Cost",Pivot!$A$3,"Room","Hall")'); assert.equal(at(works.m, 5), 150); assert.equal(works.m.left.length, 0);
+  applySheetOps(works.m, [{ op: "cells.set", sheet: "Data", at: "C4", values: [[50]] }]);
+  assert.equal(at(works.m, 6), 171);
+  // figures that aren't those of the data any more: the pivot stays its values, and so does what reads it
+  const not = file({ cells: PLAIN.map((r, i) => (i === 1 ? ["Attic", 99] : r)), ref: "A3:B7", more, swap });
+  assert.equal(not.works, false); assert.deepEqual(not.m.sheets[data].cells.F1, { v: 150 }); assert.equal(at(not.m, 6), 151);
+  assert.match(not.m.left.map((x) => `${x.what}: ${x.why}`).join("\n"), /The formula on “Data” \(F1\): only the last value came in: it reads a pivot table, and that came in as its values/);
 });
