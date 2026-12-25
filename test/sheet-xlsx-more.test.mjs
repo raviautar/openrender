@@ -211,5 +211,22 @@ test("a tab takes a colour and gives it up, and a copy of it has it", () => {
   assert.deepEqual(one(), [null, "#e5484d"]);
   applySheetOps(m, undo);
   assert.deepEqual(one(), ["#e5484d"]);
-  assert.throws(() => applySheetOps(m, [{ op: "sheet.color", sheet: "s1", color: "red" }]), /color is like/);
+  assert.throws(() => applySheetOps(m, [{ op: "sheet.color", sheet: "s1", color: "redish" }]), /color is like "#e5484d", or a name like red/);
+});
+
+test("a colour by its name is the same on the screen, on paper and in Excel; what is no colour is refused in words", () => {
+  const m = book({ op: "cells.set", at: "A1", values: [[5], [20], [{ v: 1, s: { fill: "Light Green", b: true } }]] }, { op: "cells.format", range: "A1", fill: "yellow", color: "rgb(255, 0, 0)" }, { op: "cells.borders", range: "A1", kind: "top", color: "navy" },
+    { op: "cf.add", range: "A1:A2", rule: { kind: "gt", value: 10, fill: "orange" } }, { op: "cf.add", range: "C1:C2", rule: { kind: "scale", colors: ["white", "green"] } }, { op: "sheet.color", sheet: "s1", color: "Red" });
+  const want = (S, name) => assert.deepEqual([S.cells.A1.s.fill, S.cells.A1.s.color, S.cells.A1.s.bt, S.cells.A3.s.fill, S.cf.find((x) => x.range === "A1:A2").rule.fill, S.cf.find((x) => x.range === "C1:C2").rule.colors], ["#ffff00", "#ff0000", "thin #000080", "#90ee90", "#ffa500", ["#ffffff", "#008000"]], name);
+  want(m.sheets.s1, "kept"); assert.equal(m.book.sheets[0].color, "#ff0000");
+  want(Object.values(readXlsx(write(m)).sheets)[0], "in Excel and back");
+  // one that was kept by its name before goes out as that colour too
+  const old = structuredClone(m); Object.assign(old.sheets.s1.cells.A1.s, { fill: "yellow", color: "red", bt: "thin navy" }); old.sheets.s1.cf[0].rule.fill = "orange";
+  want(Object.values(readXlsx(write(old)).sheets)[0], "by its name in the file");
+  const paper = printPage(old, createEngine(old), "s1", { title: "" }).html;
+  assert.match(paper, /background:#ffff00/); assert.match(paper, /background:#ffa500/);
+  // the colour taken off, and what is none
+  applyOps(m, [{ op: "cells.format", range: "A1", fill: "none" }]); assert.equal(m.sheets.s1.cells.A1.s.fill, undefined);
+  for (const op of [{ op: "cells.format", range: "A1", fill: "brand/accent" }, { op: "cells.format", range: "A1", style: { color: "reddish" } }, { op: "cells.set", at: "A1", values: [[{ v: 1, s: { fill: "reddish" } }]] }, { op: "cells.borders", range: "A1", color: "reddish" }, { op: "cf.add", range: "A1", rule: { kind: "gt", value: 1, fill: "reddish" } }])
+    assert.throws(() => applyOps(m, [op]), /is a colour like "#fde68a", or a name like yellow, not "(reddish|brand\/accent)"/, JSON.stringify(op));
 });

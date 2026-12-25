@@ -279,11 +279,13 @@ function notFound(X, n, { ev, cellOf, typed, said, setF, setCell, blank, body, f
   const have = list.filter((x) => x.v != null && x.v !== "" && !isErr(x.v));
   if (!have.length) return { say: `${place}, where it looks, is empty.`, go: { sid: g.sid, r: g.r1, c: g.c1 }, fixes: [orWord] };
   const norm = (v) => String(v).replace(/[\s\u00a0]+/g, " ").trim().toLowerCase();
+  // the word itself is there (a lookup doesn't tell Fig from fig): nothing is wrong with how it's written
+  const itself = have.find((x) => (typeof want === "string" ? typeof x.v === "string" && x.v.toLowerCase() === want.toLowerCase() : x.v === want));
   // a number here, the same digits as text there, or the other way round
   if (typeof want === "number") {
     const as = have.find((x) => typeof x.v === "string" && (norm(x.v) === String(want) || Number(norm(x.v)) === want));
     if (as) { const g2 = instead(f, n, 0, `${textOf(n.args[0])}&""`); return { say: `It looks for the number ${quoted(want)}, and ${X.where(as)} has it as text.`, go: as, fixes: [...(g2 ? [setF("Look for it as text", g2)] : []), orWord] }; }
-  } else {
+  } else if (!itself) {
     const num = want.trim() !== "" && Number.isFinite(Number(want.trim())) ? Number(want.trim()) : null, as = num != null && have.find((x) => x.v === num);
     if (as) { const g2 = instead(f, n, 0, `VALUE(${textOf(n.args[0])})`); return { say: `${said(n.args[0])} is ${quoted(want)} as text, and ${X.where(as)} has it as a number.`, go: as, fixes: [...(typed(p) ? [setCell(`Make ${X.where(p)} a number`, p, num)] : g2 ? [setF("Look for it as a number", g2)] : []), orWord] }; }
     // only a space apart
@@ -296,8 +298,7 @@ function notFound(X, n, { ev, cellOf, typed, said, setF, setCell, blank, body, f
     if (like != null) { const q = have.find((x) => x.v === like); return { say: `${quoted(want)} isn't in ${place}. ${quoted(like)} is, in ${X.where(q)}.`, go: q, fixes: [...(typed(p) ? [setCell(`Make ${X.where(p)} ${quoted(like)}`, p, like)] : []), orWord] }; }
   }
   // the nearest smaller one was asked for, in a list that isn't in order, and the word itself is there
-  const same = have.find((x) => (typeof want === "string" ? norm(x.v) === norm(want) : x.v === want));
-  if (same) { const i = n.name === "VLOOKUP" || n.name === "HLOOKUP" ? 3 : n.name === "MATCH" ? 2 : -1, g2 = i > 0 && instead(f, n, i, i === 3 ? "FALSE" : "0"); return { say: `${quoted(want)} is in ${X.where(same)}, but the formula goes through ${place} as if it were in order.`, go: same, fixes: [...(g2 ? [setF("Look for the exact one", g2)] : []), orWord] }; }
+  if (itself) { const i = n.name === "VLOOKUP" || n.name === "HLOOKUP" ? 3 : n.name === "MATCH" ? 2 : -1, g2 = i > 0 && instead(f, n, i, i === 3 ? "FALSE" : "0"); return { say: `${quoted(want)} is in ${X.where(itself)}, but the formula goes through ${place} as if it were in order.`, go: itself, fixes: [...(g2 ? [setF("Look for the exact one", g2)] : []), orWord] }; }
   return { say: `${quoted(want)} isn't in ${place}.`, go: { sid: g.sid, r: g.r1, c: g.c1 }, fixes: [orWord] };
 }
 // The formula with argument i of this function written otherwise; null when its text can't be found again in it.
