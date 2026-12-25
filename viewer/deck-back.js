@@ -1,5 +1,5 @@
 // A deck's PowerPoint come back from someone (lib/deck-back.mjs): over the slide in view, one quiet line says what they
-// changed in its words, with Take it and Keep this. Taking is an ordinary edit of the slide (its paragraphs' words, by the
+// changed in its words, with Take it and Keep mine. Taking is an ordinary edit of the slide (its paragraphs' words, by the
 // page's own commit, so Undo takes it back); keeping it as it is says no. Either way it goes from the list. A change whose
 // words are on the slide already (taken another way) goes quietly; one whose words changed here since says so, to be done
 // by hand.
@@ -53,7 +53,7 @@ export function backLine({ stage, id, readOnly = false, slide, slides, commit, g
     const here = s && waiting.find((w) => w.slide === s.id), others = waiting.filter((w) => w !== here && (slides() || []).some((x) => x.id === w.slide));
     if (readOnly || (!here && !others.length)) line.hidden = true;
     else {
-      const who = (w) => esc(w.by || "Someone"), file = (w) => (w.file ? ` (${esc(w.file)})` : "");
+      const who = (w) => esc(w.by || "Someone"), file = (w) => (w.file && mine.length > 1 ? ` (${esc(w.file)})` : "");
       const more = others.length ? `<button type="button" class="text-btn" data-go="${esc(others[0].slide)}">${here ? `${others.length} more slide${others.length === 1 ? "" : "s"}` : `${others.length} slide${others.length === 1 ? "" : "s"} changed in ${who(others[0])}'s copy: show`}</button>` : "";
       const ok = here ? sure(here) : [], odd = here ? here.edits.filter((e) => !ok.includes(e)) : [], mine = here ? waiting.filter((w) => w.slide === here.slide) : [];
       line.innerHTML = here
@@ -61,7 +61,7 @@ export function backLine({ stage, id, readOnly = false, slide, slides, commit, g
           + (ok.length ? `<span class="it">${esc(ok.map(say).join("; "))}</span>` : "")
           + (odd.length ? `<span class="it apart">${ok.length ? "And, not sure where, to do by hand: " : "Not sure where, to do by hand: "}${esc(odd.map(sayApart).join("; "))}</span>` : "")
           + (ok.length ? `<button type="button" class="text-btn" data-take ${busy ? "disabled" : ""}>${busy ? "Taking it…" : "Take it"}</button>` : "")
-          + `<button type="button" class="text-btn" data-leave ${busy ? "disabled" : ""}>${ok.length ? "Keep this" : "Done"}</button>${more}`
+          + `<button type="button" class="text-btn" data-leave ${busy ? "disabled" : ""}>${ok.length ? "Keep mine" : "Done"}</button>${more}`
         : `<span class="lead">A PowerPoint came back:</span>${more}`;
       line.hidden = false;
     }

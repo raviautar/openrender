@@ -1,4 +1,4 @@
-// Ask agent sits by what is picked, in every kind that has a bar or a menu there: on a slide's heading, an artboard's, a
+// The dock's Ask agent, and the one in the right-click menu, are about what is picked: a slide's heading, an artboard's, a
 // sticky, two stickies of a whiteboard, a thing of an animation. The chat's box starts with what it is and where, nothing is
 // sent; and the agent's own read says what is picked (get_deck, get_doc, get_code ...), so "this" typed to it in a terminal
 // lands there too. A real mouse in a real Chrome (test/journey-kit.mjs).
@@ -21,7 +21,7 @@ test("Ask agent by what is picked starts the chat with it, and the agent's read 
     // where something inside a frame is drawn: the frame's place and its scale, and the element's place in it
     const inFrame = (sel) => J.run(`(() => { const f = [...document.querySelectorAll("iframe")].find((x) => x.offsetParent && x.getBoundingClientRect().width > 200); const r = f.getBoundingClientRect(); return [r.left, r.top, r.width]; })()`).then(([x, y, w]) => [x + sel[0] * (w / sel[2]), y + sel[1] * (w / sel[2])]);
 
-    // a slide: a click on its heading, the button in the bar over it; the dock's own Ask agent too
+    // a slide: a click on its heading, then the dock's Ask agent
     const deck = await make({ type: "slides", title: "Harvest" });
     await agent.call("add_slide", { id: deck, layout: "title", text: { title: "Beans did well", subtitle: "A made-up year" } });
     const slide = (await J.call(`/api/artifacts/${deck}/deck`)).deck.slides.at(-1), n = (await J.call(`/api/artifacts/${deck}/deck`)).deck.slides.length;
@@ -30,18 +30,14 @@ test("Ask agent by what is picked starts the chat with it, and the agent's read 
     const at = await J.until(`(() => { const D = window.openRender; const f = [...document.querySelectorAll("#stage iframe, iframe")].find((x) => x.getBoundingClientRect().width > 500); if (!f) return null; const r = f.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()`, "the slide's frame");
     await J.clickAt([at[0] + at[2] * 0.15, at[1] + at[3] * 0.58]);
     await J.until(`!!document.querySelector("#el-bar")`, "a click on the heading picks it");
-    const name = await J.run(`document.querySelector("#el-bar [data-b=ask]")?.getAttribute("aria-label")`);
-    assert.equal(name, "Ask agent about this");
     const said = await told(deck, /on slide \d+ \(/, "the server knows what is picked on the slide");
     const what = said.replace(/ on slide.*$/, "");
     assert.match(what, /^(Heading|Text) "(Beans did well|A made-up year)"$/);
     assert.ok((await agent.call("get_deck", { id: deck })).includes(`${what.replace(/"/g, '\\"')} on slide ${n} (${slide.id}): picked in the open page`), "get_deck says it");
-    await J.click(`document.querySelector("#el-bar [data-b=ask]")`, "Ask agent in the bar");
-    await asked(`About ${what} on slide ${n}: `, "a slide's heading");
     await J.click(`document.querySelector('#toolbar [data-act="ask"]')`, "the dock's Ask agent");
     await asked(`About ${what} on slide ${n}: `, "the dock, with the heading picked");
 
-    // a design: right-click a heading of an artboard; then a sticky's bar
+    // a design: right-click a heading of an artboard; then a sticky
     const design = await make({ type: "design", title: "Poster" });
     await J.call(`/api/artifacts/${design}/canvas/ops`, { ops: [{ op: "board.add", file: "Home.dc.html", entry: { x: 0, y: 0, w: 800, h: 500, title: "Home" }, html: html('<h1 style="margin:60px;font-size:80px">Grow food</h1>') }, { op: "note.add", id: "n1", note: { x: 860, y: 40, w: 200, text: "Darker green" } }] });
     await J.open(`/a/${design}`, 1500);
@@ -51,7 +47,7 @@ test("Ask agent by what is picked starts the chat with it, and the agent's read 
     await J.click(row("Ask agent"), "the element's menu has Ask agent");
     await asked('About Heading "Grow food" in Home: ', "a heading in an artboard");
     await J.click(`[...document.querySelectorAll(".note, [data-note]")].find((x) => x.textContent.includes("Darker green"))`, "the sticky");
-    await J.click(`document.querySelector("#float-bar [data-b=ask]")`, "Ask agent by the sticky");
+    await J.click(`document.querySelector('#toolbar .ask, #toolbar [data-act="ask"]')`, "the dock, with the sticky picked");
     await asked("About the sticky “Darker green”: ", "a sticky");
 
     // a whiteboard: two stickies at once
@@ -60,10 +56,10 @@ test("Ask agent by what is picked starts the chat with it, and the agent's read 
     await J.open(`/a/${board}`, 1500);
     const sticky = (words) => `[...document.querySelectorAll("#stage [data-id], #stage .wb-item")].find((x) => x.textContent.includes(${JSON.stringify(words)}))`;
     await J.click(sticky("Order seeds"), "the first sticky");
-    await J.click(`document.querySelector("#float-bar [data-b=ask]")`, "Ask agent by one sticky");
+    await J.click(`document.querySelector('#toolbar .ask, #toolbar [data-act="ask"]')`, "the dock, with one sticky picked");
     await asked("About the sticky “Order seeds”: ", "one sticky");
     await J.key("meta+a");
-    await J.click(`document.querySelector("#float-bar [data-b=ask]")`, "Ask agent by two");
+    await J.click(`document.querySelector('#toolbar .ask, #toolbar [data-act="ask"]')`, "the dock, with two picked");
     const both = await J.until(chat, "the chat's box");
     assert.deepEqual(both.replace(/^About |: $/g, "").split(", ").sort(), ["the sticky “Dig beds”", "the sticky “Order seeds”"]);
 
