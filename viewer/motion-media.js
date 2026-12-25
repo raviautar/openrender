@@ -22,8 +22,9 @@ const seen = (tag, blob, ready) => new Promise((resolve, reject) => {
   el.src = url;
 });
 
+// seconds: how long it is, for a file that doesn't say (a browser's own recording).
 // Stored with the animation -> {kind: "image" | "video" | "sound", src, name, w, h, seconds, alt}. Throws a plain message.
-export async function storeMedia(id, file, { sound = false } = {}) {
+export async function storeMedia(id, file, { sound = false, seconds = null } = {}) {
   const name = file.name ? `“${file.name.length > 40 ? `${file.name.slice(0, 38)}…` : file.name}”` : "That file";
   if (file.size > MAX) throw new Error(`${name} is ${Math.ceil(file.size / (1 << 20))} MB; a file can be at most ${MAX >> 20} MB`);
   // (the hosted site takes 4 MB: a photo is made to fit, anything else says so)
@@ -39,5 +40,5 @@ export async function storeMedia(id, file, { sound = false } = {}) {
   const hash = crypto.subtle ? [...new Uint8Array(await crypto.subtle.digest("SHA-256", buf))].slice(0, 16).map((b) => b.toString(16).padStart(2, "0")).join("") : `file-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
   const src = `assets/${hash}.${type}`, res = await fetch(`/api/artifacts/${encodeURIComponent(id)}/files/${src}`, { method: "PUT", body: buf, headers: { "content-type": "application/octet-stream" } });
   if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || `couldn't save it (${res.status})`);
-  return { kind: pic ? "image" : !sound && info.w > 0 ? "video" : "sound", src, name: String(file.name || "").replace(/\.[^.]+$/, "").slice(0, 120), alt: altFrom(file.name), ...info };
+  return { kind: pic ? "image" : !sound && info.w > 0 ? "video" : "sound", src, name: String(file.name || "").replace(/\.[^.]+$/, "").slice(0, 120), alt: altFrom(file.name), ...info, seconds: info.seconds ?? seconds };
 }
