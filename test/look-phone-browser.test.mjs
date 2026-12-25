@@ -33,7 +33,13 @@ test("look_at says what runs off the side on a phone, and nothing when all fits"
     assert.match(await look(id), /On a phone \(390 px wide\) these can't be read: the drawing in “Hours so far”: its words are 6 px high, since it is drawn wider than its place and shrunk \(draw it as wide as its element, el\.clientWidth, with fewer names\)\. width: 390 shows it/);
     await T.call("write_file", { id, path: "project/files/index.html", content: chart(200) });
     assert.match(await look(id), /these can't be read: the drawing in “Hours so far”: “Jan 2026”, “Feb 2026”, “Mar 2026”, “Apr 2026” stand over each other \(leave some out\)/);
-    await T.call("write_file", { id, path: "project/files/index.html", content: chart(360) });
+    await T.call("write_file", { id, path: "project/files/index.html", content: chart(420) });
+    assert.doesNotMatch(await look(id), /On a phone/);
+    // names side by side without a space between them read as one: "AugSep"
+    const months = (step) => `<div class="card"><h2>Profit a month</h2><svg width="280" height="60" viewBox="0 0 280 60">${["Jul", "Aug", "Sep", "Oct"].map((m, i) => `<text x="${10 + i * step}" y="50" font-size="11" textLength="24">${m}</text>`).join("")}</svg></div>`;
+    await T.call("write_file", { id, path: "project/files/index.html", content: months(24.5) });
+    assert.match(await look(id), /these can't be read: the drawing in “Profit a month”: “Jul”, “Aug”, “Sep”, “Oct” run into each other \(leave some out\)/);
+    await T.call("write_file", { id, path: "project/files/index.html", content: months(30) });
     assert.doesNotMatch(await look(id), /On a phone/);
     const web = JSON.parse(await T.call("create_code", { kind: "html", title: "Menu", code: '<!doctype html><html><head><meta name="viewport" content="width=device-width"></head><body style="margin:0"><h1 style="white-space:nowrap;font-size:60px">Our whole long menu for today</h1></body></html>' }));
     assert.match(await look(web.id), /On a phone \(390 px wide\) this runs off the side: “Our whole long menu for today”, by \d+ px/);
