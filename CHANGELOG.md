@@ -99,6 +99,7 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 - Same on the other artboards: a header, a button or a tab bar changed on one artboard is changed on every artboard that has it, each keeping its own words, with one Undo. The ones it leaves alone say why.
 - Arrows and lines hold on to what they point at and follow it. Rectangles and ellipses take a label. Size and position are fields you can type in, with the common screens a pick away.
 - On a page of many artboards a small map stands in the corner, and every artboard still shows the start of its name.
+- With nothing selected, the arrow keys move around the page. Pictures of the artboards come about three times sooner in the app on your computer.
 - ⌘Z takes back only your own change. Words typed just before you close the page are saved.
 - Artboards, slides and whiteboards can be used by keyboard, and tell a screen reader what is selected (not tried with one yet).
 - A comment on words that stand on an artboard more than once (Book now on three cards) stays where you put it when those words change.
@@ -108,6 +109,7 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 - Export has SVG and PDF beside PNG, with words you can select in both. What you selected can go out alone or be copied as a picture.
 - Votes are counted: a total on each item with two stickers or more, and a list of everything voted on.
 - Cells from a sheet or Excel paste as a table.
+- On a phone a whiteboard opens with all of it in view, or on its first section when all of it would be too small to read.
 
 ### Design systems
 
@@ -172,6 +174,7 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 - `import_file` brings in PowerPoint, Word, Markdown, Excel, CSV, a design's .zip and Figma tokens, `export_artifact` saves one in any of its formats, `turn_into`, `search_artifacts`, `add_comment` and `restore_artifact` do what you do on the page.
 - The descriptions of the tools take less of your agent's context, and every skill was rewritten.
 - The plugin's hooks tell the OpenRender on your computer when you send your agent a message and when it stops, so its pages show it at work at once, and hand the agent the slide you have in view. Nothing you type is sent. `OPENRENDER_AT_WORK=off` turns them off.
+- On a design, an agent is told the page and the artboard you have in view, so "this one" means the one you are looking at.
 
 ### For developers
 
