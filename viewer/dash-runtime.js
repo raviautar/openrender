@@ -1786,6 +1786,22 @@
     if (theme) document.documentElement.dataset.theme = theme;
     rerunAll();
   }
+  // The app's toolbar floats over the end of the page: one longer than its frame goes on that far. Not on paper.
+  let room = 0;
+  const endRoom = () => {
+    const d = document.documentElement, on = room > 0 && d.scrollHeight - (d.hasAttribute("data-oa-room") && !d.classList.contains("oa-print") ? room : 0) > d.clientHeight + 1;
+    if (on !== d.hasAttribute("data-oa-room")) d.toggleAttribute("data-oa-room", on);
+  };
+  function setRoom(px) {
+    if (px === room) return;
+    let st = document.getElementById("dash-room");
+    if (!st) {
+      document.head.append(st = Object.assign(document.createElement("style"), { id: "dash-room" }));
+      if (globalThis.ResizeObserver) { const ro = new ResizeObserver(() => endRoom()); ro.observe(document.body); ro.observe(document.documentElement); }
+    }
+    room = px; st.textContent = `@media screen{html[data-oa-room]:not(.oa-print){padding-bottom:${px}px!important}}`;
+    endRoom();
+  }
   function hl(source) {
     for (const el of document.querySelectorAll(".oa-hl")) el.classList.remove("oa-hl");
     if (!source) return;
@@ -1923,6 +1939,7 @@
       case "data": for (const [id, raw] of Object.entries(m.results || {})) receive(id, raw); break;
       case "params": setVals = dict(copyOf(m.params || {})); rerunAll(); break;
       case "mode": setMode(m.mode); if ("arrange" in m) { arrangeOn = !!m.arrange; placeGrips(); } break;
+      case "room": setRoom(Number(m.px) || 0); break;
       case "look": setLook(m.css, m.theme); setTimeout(() => threadMarks(pins), 50); break;
       case "clear": select(null, { quiet: true }); break;
       case "select": { const el = m.el ? document.getElementById(m.el) : null; if (el) { el.scrollIntoView({ block: "center" }); select(el); } break; }
