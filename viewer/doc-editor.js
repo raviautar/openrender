@@ -23,6 +23,7 @@ import { safeHref, runsScript } from "./links.js";
 import { isMedia } from "./doc-pictures.js";
 import { isArt, freshArt } from "./doc-art.js";
 import { drawArt } from "./doc-art-view.js";
+import { columnShares } from "./doc-columns.js";
 
 // Equations are drawn by doc-math.js, loaded the first time a doc shows one.
 let MATH = null, mathLoad = null;
@@ -1668,19 +1669,8 @@ export function createEditor(root, opts = {}) {
     return chNow;
   };
   function colWidths(b, n) {
-    const PAGE_CH = pageCh();
-    const want = [], least = [];
-    for (let c = 0; c < n; c++) {
-      let long = 0, w = 0;
-      for (const row of b.rows) { const t = plainRuns(row[c] || []); long = Math.max(long, t.length); for (const x of t.split(/\s+/)) w = Math.max(w, x.length); }
-      least.push(Math.min(w, 24) + 3); want.push(Math.max(Math.min(long, 36), Math.min(w, 24), 3));
-    }
-    if (least.reduce((a, x) => a + x, 0) > PAGE_CH) return "";
-    const sum = want.reduce((a, x) => a + x, 0);
-    let pct = want.map((x, c) => Math.max(100 * x / sum, 100 * least[c] / PAGE_CH));
-    const tot = pct.reduce((a, x) => a + x, 0);
-    pct = pct.map((x) => (100 * x / tot).toFixed(2) + "%");
-    return pct.join(" ");
+    const w = columnShares(Array.from({ length: n }, (_, c) => b.rows.map((row) => plainRuns(row[c] || []))), pageCh());
+    return w ? w.map((x) => x.toFixed(2) + "%").join(" ") : "";
   }
   function colsHtml(b, n) {
     const inIt = !E.still && E.lastSel?.a.bid === b.id && E.lastSel.a.cell && heldCols.has(b.id);
