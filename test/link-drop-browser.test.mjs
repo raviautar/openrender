@@ -13,7 +13,8 @@ test("a link dragged in from another page is never opened over the work: a link 
   await journey(async (J) => {
     const made = async (type, title, more = {}) => J.call("/api/artifacts", { type, title, ...more });
     const tabs = async () => (await J.b.send("Target.getTargets")).targetInfos.filter((t) => t.type === "page").length;
-    const frames = async () => (await J.b.send("Target.getTargets")).targetInfos.filter((t) => t.type === "iframe").map((t) => t.url).sort();
+    // (Chrome's own empty tab has frames of its own, which come in late.)
+    const frames = async () => (await J.b.send("Target.getTargets")).targetInfos.filter((t) => t.type === "iframe" && !/^chrome(-untrusted)?:/.test(t.url)).map((t) => t.url).sort();
     const drop = async ([x, y]) => {
       const data = { items: [{ mimeType: "text/uri-list", data: LINK }, { mimeType: "text/plain", data: LINK }], dragOperationsMask: 1 };
       for (const type of ["dragEnter", "dragOver", "drop"]) await J.b.send("Input.dispatchDragEvent", { type, x, y, data }, J.S);
