@@ -89,6 +89,8 @@ export function sortNames(show, r1, r2) {
   return days * 2 > nums ? ["Oldest first", "Newest first"] : nums > words ? ["Smallest first", "Largest first"] : ["A to Z", "Z to A"];
 }
 
+const PRINT_ICON = '<svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V4.5h10V9M7 16.5H5.5a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1h13a1 1 0 0 1 1 1v5.5a1 1 0 0 1-1 1H17M7 13.5h10v6H7z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+
 export function createMenus(X) {
   const { G, grid, apply } = X;
   const $ = (s, el = document) => el.querySelector(s);
@@ -213,7 +215,7 @@ export function createMenus(X) {
         { label: "Fewer decimal places", iconHtml: si("decLess"), onSelect: () => decimals(-1) },
         { label: "More decimal places", iconHtml: si("decMore"), onSelect: () => decimals(1) },
         "-",
-        { label: "More actions", icon: "more", onSelect: () => { const r = b.getBoundingClientRect(); cellMenu(r.left, r.top - 8, true); } },
+        { label: "More actions", icon: "more", onSelect: () => { const r = b.getBoundingClientRect(); X.menus.cellMenu(r.left, r.top - 8, true); } },
       ]),
     }[a];
     act?.();
@@ -860,13 +862,13 @@ export function createMenus(X) {
   X.makeTable = makeTable;
   function tableButton(anchor) {
     const t = tableAt(G.sheet(), G.sel.r, G.sel.c);
-    if (t) tableMenu(anchor, t); else makeTable();
+    if (t) X.menus.tableMenu(anchor, t); else makeTable();
   }
   function tableMenuAt(t) {
     const g = parseRange(t.range);
     const b = grid.boxOf({ r1: g.r1, c1: g.c2, r2: g.r1, c2: g.c2 });
     const rect = grid.canvas.getBoundingClientRect();
-    tableMenu(null, t, { x: rect.left + b.x + b.w + 6, y: rect.top + b.y });
+    X.menus.tableMenu(null, t, { x: rect.left + b.x + b.w + 6, y: rect.top + b.y });
   }
   X.tableMenuAt = tableMenuAt;
   // the table's menu: which rows to show, sort, filter by column
@@ -1116,6 +1118,20 @@ export function createMenus(X) {
   function newMenu(anchor) {
     openNewMenu(anchor);
   }
+  // The rows as they are on this screen: the view's own, or what the filters everyone has leave. null when every row shows
+  // in the sheet's order.
+  function seenNow() {
+    const S = G.sheet(), n = G.engine.bounds(G.sid).rows, mine = S.mine?.tables && Object.keys(S.mine.tables).length ? S.mine : null, rows = [];
+    for (let p = 0; p < n; p++) { const r = G.order.row(p); if (!G.hiddenRows.has(r)) rows.push(r); }
+    if (rows.length === n && rows.every((r, i) => r === i)) return null;
+    const v = (S.views || []).find((x) => x.id === S.mine?.view);
+    return { rows, n, name: v ? v.name : mine ? "Just you" : "filtered", says: `${v ? `The view “${v.name}”` : mine ? "Your own filters and order" : "The filters everyone sees"}: ${rows.length.toLocaleString("en-US")} of ${n.toLocaleString("en-US")} rows` };
+  }
+  X.seenNow = seenNow;
+  function printItem() {
+    const seen = seenNow();
+    return { label: seen ? `Print as you see it (${seen.name})` : `Print (${X.sheetName()})`, iconHtml: PRINT_ICON, hint: K("⌘P"), onSelect: () => X.side.printTab() };
+  }
   function titleMenu(anchor, H) {
     const A = X.A;
     openMenu(anchor, [
@@ -1125,7 +1141,7 @@ export function createMenus(X) {
       "-",
       { label: "Export", icon: "download", onSelect: () => X.side.openExport() },
       // Print where somebody looks for it in a spreadsheet's File menu (and ⌘P), as the Share menu has it
-      X.side.exportItems().at(-1),
+      printItem(),
       "-",
       { label: "Edit", icon: "undo", items: [
         { label: "Undo", hint: K("⌘Z"), onSelect: () => X.undo() },
@@ -1159,6 +1175,6 @@ export function createMenus(X) {
 
   return {
     dockAct, place, atMenu, pickOption, datePicker, headerMenu, cellMenu, tabMenu, sheetList, nameMenu, newMenu, titleMenu, splitColumn,
-    tableMenu, tableMenuAt, filterColumn, closePop, editOptions,
+    tableMenu, tableMenuAt, filterColumn, closePop, editOptions, printItem,
   };
 }

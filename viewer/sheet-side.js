@@ -3,14 +3,14 @@
 // Comments panel), version history and a cell's own history, and import and export.
 
 import { FILES, keepAside } from "./file-parts.js";
-import { icon, esc, openMenu, closeMenu, toast, confirmDialog, shownBottom, touchOnly, whenUsed } from "./ui.js";
+import { icon, esc, openMenu, toast, confirmDialog, shownBottom, touchOnly, whenUsed } from "./ui.js";
 import { fitsHere, tooBig, isSheetFile } from "./import-kinds.js";
 import { askName, nameLine, nameNow } from "./version-name.js";
 import { K } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText } from "./sheet-formula.js";
 import { chartData, chartSvg, autoTitle, titleOf, CHART_LABELS } from "./sheet-chart.js";
 import { chartParts, partsText } from "./sheet-chart-range.js";
-import { avatarColor, initial, face, shown, shortTime, statusOf } from "./threads.js";
+import { avatarColor, face, shown, shortTime, statusOf } from "./threads.js";
 import { CHART_TYPES, followAnchor, replacements, shiftRangeText, quietTable } from "./sheet-ops.js";
 import { sameName } from "./sheet-table.js";
 import { serverInfo } from "./server-info.js";
@@ -27,8 +27,6 @@ import { followOps, othersSince } from "./sheet-follow.js";
 
 const enc = encodeURIComponent;
 const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-
-const PRINT_ICON = '<svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V4.5h10V9M7 16.5H5.5a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1h13a1 1 0 0 1 1 1v5.5a1 1 0 0 1-1 1H17M7 13.5h10v6H7z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
 
 const files = () => whenUsed(FILES());
 
@@ -969,17 +967,8 @@ export function createSide(X) {
     const a = await confirmDialog({ title: `Import ${f.name}`, body: `${why ? `${why}.` : "This sheet has something in it already."} Put the file in a new tab here, or in a sheet of its own?`, confirm: "New tab here", other: "Sheet of its own" });
     if (a === true) importHere(f); else if (a === "other") keepAside(f);
   }
-  // The rows as they are on this screen: the view's own, or what the filters everyone has leave. null when every row shows
-  // in the sheet's order.
-  function seenNow() {
-    const S = G.sheet(), n = G.engine.bounds(G.sid).rows, mine = S.mine?.tables && Object.keys(S.mine.tables).length ? S.mine : null, rows = [];
-    for (let p = 0; p < n; p++) { const r = G.order.row(p); if (!G.hiddenRows.has(r)) rows.push(r); }
-    if (rows.length === n && rows.every((r, i) => r === i)) return null;
-    const v = (S.views || []).find((x) => x.id === S.mine?.view);
-    return { rows, n, name: v ? v.name : mine ? "Just you" : "filtered", says: `${v ? `The view “${v.name}”` : mine ? "Your own filters and order" : "The filters everyone sees"}: ${rows.length.toLocaleString("en-US")} of ${n.toLocaleString("en-US")} rows` };
-  }
   function downloadSeen() {
-    const seen = seenNow(), cols = G.engine.bounds(G.sid).cols;
+    const seen = X.seenNow(), cols = G.engine.bounds(G.sid).cols;
     // the file goes without the page's words, so its totals count the rows in it
     const E = X.whose.list().length ? createEngine(asViewed(G.model, G.sid, G.sheet().mine)) : G.engine;
     const body = toDelimited(seen.rows.map((r) => Array.from({ length: cols }, (_, c) => { const sh = E.show(G.sid, r, c); return csvDay(sh) ?? sh.text; })));
@@ -1006,7 +995,7 @@ export function createSide(X) {
     } catch (e) { busy.remove(); toast(`Not exported: ${e.message}`, { error: true }); }
   }
   async function openExport() {
-    const seen = seenNow(), pdf = !!(await serverInfo()).browser;       // a PDF takes Chrome where OpenRender runs
+    const seen = X.seenNow(), pdf = !!(await serverInfo()).browser;       // a PDF takes Chrome where OpenRender runs
     const d = document.createElement("dialog");
     d.className = "oa-dialog doc-export";
     d.setAttribute("aria-label", "Export");
@@ -1027,13 +1016,13 @@ export function createSide(X) {
       { label: "Excel (.xlsx)", icon: "download", onSelect: () => download("xlsx") },
       { label: `PDF (${X.sheetName()})`, icon: "download", onSelect: () => download("pdf") },
       { label: `CSV (${X.sheetName()})`, icon: "download", onSelect: () => download("csv") },
-      ...(seenNow() ? [{ label: `CSV as you see it (${seenNow().name})`, icon: "download", onSelect: downloadSeen }, { label: `PDF as you see it (${seenNow().name})`, icon: "download", onSelect: () => download("pdf", true) }] : []),
-      { label: seenNow() ? `Print as you see it (${seenNow().name})` : `Print (${X.sheetName()})`, iconHtml: PRINT_ICON, hint: K("⌘P"), onSelect: () => printTab() },
+      ...(X.seenNow() ? [{ label: `CSV as you see it (${X.seenNow().name})`, icon: "download", onSelect: downloadSeen }, { label: `PDF as you see it (${X.seenNow().name})`, icon: "download", onSelect: () => download("pdf", true) }] : []),
+      X.menus.printItem(),
     ];
   }
   // The rows as you see them, for the server's print page: "0-4,9,12-20", in your order, and what that is called.
   function seenQuery() {
-    const seen = seenNow();
+    const seen = X.seenNow();
     if (!seen) return "";
     const runs = [];
     for (const r of seen.rows) { const last = runs.at(-1); if (last && r === last[1] + 1) last[1] = r; else runs.push([r, r]); }
@@ -1048,7 +1037,7 @@ export function createSide(X) {
     f.addEventListener("load", () => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch { toast("This browser wouldn't print the tab: download it as a PDF instead", { error: true }); } });
     f.src = `${X.base}/export?format=print&sheet=${enc(G.sid)}${seenQuery()}`;
     document.body.append(f);
-    toast(`Printing “${X.sheetName()}”${seenNow() ? " as you see it" : ""}…`, { ms: 3000 });
+    toast(`Printing “${X.sheetName()}”${X.seenNow() ? " as you see it" : ""}…`, { ms: 3000 });
   }
 
   // ---------- find and replace: in this tab, every tab or what is selected; in what cells show and, asked to, in formulas

@@ -10,7 +10,7 @@
 // the selected cells; and after the first look (sheet-parts.js) sheet-menus.js holds the menus, sheet-side.js the charts
 // over the grid, comments on cells, version history, import and export.
 
-import { api, whenUsed, use, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, say, relTime, touchOnly, keyboardUp, keyboardBar, shownTop, shownBottom } from "./ui.js";
+import { whenUsed, use, icon, esc, openMenu, closeMenu, confirmDialog, toast, say, relTime, touchOnly, keyboardUp, keyboardBar, shownTop, shownBottom } from "./ui.js";
 import { later } from "./later.js";
 import { K, pressed } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, parse, ownForm, editForm, refRange, shiftFormula, moveFormula, bookHere, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
@@ -18,7 +18,7 @@ import { editText as plainEdit, typedDay, displayGeneral, formatValue, isDateFor
 import { FUNCS, FUNC_NAMES } from "./sheet-funcs.js";
 import { sheetSystem } from "./sheet-system.js";
 import { createEngine } from "./sheet-engine.js";
-import { applySheetOps, putCell, percentTyped, totalsRow, shiftSteps, moveBack, shiftRangeText, shiftIndex, shiftView, filteredRows, viewOrder, tableAt, mergeAt, regionAround, looksLikeTable, quietTable, widthOf, foldedLines, DEFAULT_W, DEFAULT_H } from "./sheet-ops.js";
+import { applySheetOps, putCell, percentTyped, shiftSteps, moveBack, shiftRangeText, shiftIndex, shiftView, filteredRows, viewOrder, tableAt, mergeAt, regionAround, looksLikeTable, quietTable, widthOf, foldedLines } from "./sheet-ops.js";
 import { linkOf } from "./sheet-shape.js";
 import { copiedCell, pastedCell } from "./sheet-io.js";
 import { specialOps, COUNTS } from "./sheet-paste.js";
@@ -84,17 +84,19 @@ export function cycleRef(v, p) {
 // The page's controller, and what comes after its first look, for the tests.
 export const hooks = {};
 
-// What comes after the first look: the menus, the charts and the rest. Until it is in, X has these in their places. A
-// press waits for its part (use: the last press counts), unless another cell is selected by then; a call that only tells a
-// part of a change is left out, as each draws the sheet as it is when it is made.
-const LATE = hooks.parts = later("./sheet-parts.js", { first: true, plain: true });
+// What comes after the first look: the menus first, then the charts and the rest. Until it is in, X has these in their
+// places. A press waits for its part (use: the last press counts), unless another cell is selected by then; a call that
+// only tells a part of a change is left out, as each draws the sheet as it is when it is made. A cell's own menu and a
+// table's hold lines of the other parts, so those two wait for all of it.
+const MENUS = later("./sheet-menus.js", { first: true, plain: true });
+const LATE = hooks.parts = later("./sheet-parts.js", { next: true, plain: true });
 function standIn(X) {
   const here = () => JSON.stringify([X.G.sid, X.G.sel]);
-  const pressed = (part, what) => { const f = (...a) => { const at = here(); use(LATE, () => { if (here() === at && X[part][what] !== f) X[part][what](...a); }); }; return f; };
+  const pressed = (part, what, from = LATE) => { const f = (...a) => { const at = here(); use(from, () => { if (here() === at && X[part][what] !== f) X[part][what](...a); }); }; return f; };
   const then = (part, what) => { const f = (...a) => { const at = here(); LATE.when(() => { if (here() === at && X[part][what] !== f) X[part][what](...a); }); }; return f; };
-  const all = (part, how, names) => Object.fromEntries(names.split(" ").map((n) => [n, how(part, n)])), told = () => () => {};
-  X.menus = { ...all("menus", told, "place closePop"), ...all("menus", pressed, "dockAct sheetList nameMenu newMenu titleMenu headerMenu cellMenu atMenu pickOption datePicker filterColumn splitColumn tabMenu") };
-  X.side = { ...all("side", told, "changed moved sheetShown selChanged place escape historySoon loadHistory versionClosed closePanel copySelected"), ...all("side", then, "cellClicked"), ...all("side", pressed, "openPanel openThread commentOn openHistory openExport importFile printTab dropped") };
+  const all = (part, how, names) => Object.fromEntries(names.split(" ").map((n) => [n, how(part, n)])), told = () => () => {}, menu = (part, what) => pressed(part, what, MENUS);
+  X.menus = { ...all("menus", told, "place closePop"), ...all("menus", menu, "dockAct sheetList nameMenu newMenu titleMenu headerMenu atMenu pickOption datePicker filterColumn splitColumn tabMenu"), ...all("menus", pressed, "cellMenu tableMenu") };
+  X.side = { ...all("side", told, "changed moved sheetShown selChanged place escape historySoon loadHistory versionClosed closePanel copySelected"), ...all("side", then, "cellClicked"), ...all("side", pressed, "openPanel openThread commentOn openHistory openExport importFile printTab dropped addChart") };
   X.pivot = { ...all("pivot", told, "changed sheetShown"), ...all("pivot", then, "clicked") };
   X.notes = {
     ...all("notes", told, "hover leave close"), ...all("notes", then, "tap"),
@@ -111,7 +113,14 @@ function standIn(X) {
   X.tryout = { on: () => false, place() {}, close() {} };
   X.fix = { place() {}, wanted: pressed("fix", "wanted") };
   X.whose = { update() {} };
-  X.said = { formula: () => null };
+  X.said = {
+    formula: () => null, pop: pressed("said", "pop"),
+    field(input, ...a) {
+      let real = null;
+      LATE.when(() => { if (input.isConnected) real = X.said.field(input, ...a); });
+      return { go: () => use(LATE, () => real?.go()) };
+    },
+  };
   X.sources = { kept: (...a) => LATE.when(() => X.sources.kept(...a)) };
 }
 
@@ -2889,6 +2898,11 @@ export async function startSheet(A, ctx) {
   renderTabs();
   updateBars();
   mine.draw();
+  MENUS.when((m) => {
+    if (X.ownMenus) return;
+    X.ownMenus = m.createMenus(X);
+    X.menus = { ...X.ownMenus, cellMenu: X.menus.cellMenu, tableMenu: X.menus.tableMenu };
+  });
   LATE.when((m) => {
     for (const t of ["dragover", "drop"]) document.removeEventListener(t, drop);
     m.createParts(X, { redraw: redrawAll });
@@ -2896,7 +2910,10 @@ export async function startSheet(A, ctx) {
     grid.schedule();
     if (G.editing) suggest();
   });
-  LATE().catch(() => {});      // (asked for again once the page is quiet: viewer/later.js)
+  // (asked for again once the page is quiet: viewer/later.js). A tab with charts is read with them: they don't wait.
+  const menus = MENUS();
+  (G.sheet()?.charts?.length ? LATE() : menus.then(() => LATE())).catch(() => {});
+  menus.catch(() => {});
   // a cell linked from a dashboard by what it shows (#sheet=…&look=85 cash): the first one on the tab, read down the columns
   const look = h0.get("look");
   if (look != null && look !== "") {

@@ -30,8 +30,9 @@ test("the page names what comes after the first look, part by part: the ··· m
   const [sheet, doc, deck] = await Promise.all([a.make("sheet", "Costs"), a.make("doc", "Plan"), a.make("slides", "Season")].map(async (id) => page(w, a, `/a/${await id}`)));
   const parts = (html) => /<meta name="oa-later" content="([^"]*)"/.exec(html)[1].split("||").map((x) => x.split("|").map((l) => l.trim().split(" ")).filter((l) => l[0]));
   const [first, rest] = parts(sheet);
-  assert.deepEqual(first.map((l) => l[0]), ["artifact-more.js", "sheet-parts.js"]);
-  assert.ok(first[0].includes("details.js") && first[1].includes("sheet-menus.js") && first[1].includes("sheet-side.js"), "with what each brings");
+  assert.deepEqual(first.map((l) => l[0]), ["artifact-more.js", "sheet-menus.js"]);
+  assert.ok(first[0].includes("details.js") && first[1].includes("sheet-filter.js") && !first[1].includes("sheet-side.js"), "with what each brings");
+  assert.ok(rest[0][0] === "sheet-parts.js" && rest[0].includes("sheet-side.js"), "a sheet's charts and comments right after its menus");
   assert.ok(rest.some((l) => l[0] === "chat.js") && rest.at(-1)[0] === "agent-live.js", rest.map((l) => l[0]).join(" "));
   const now = new Set([...sheet.matchAll(/rel="modulepreload" href="[^"]*\/([\w-]+\.js)"/g)].map((m) => m[1]));
   assert.deepEqual([...first, ...rest].flat().filter((f) => now.has(f)), [], "nothing the page has from the start");

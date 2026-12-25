@@ -87,6 +87,33 @@ for (const [type, K] of Object.entries(KINDS)) test(`${type}: used in its first 
   });
 });
 
+test("a sheet's menus come before its charts, comments and the rest: they open while those are on their way, and what needs them follows", { skip, timeout: 60000 }, async () => {
+  await journey(async (J) => {
+    const a = await J.call("/api/artifacts", { type: "sheet", title: "Bread week" }), held = [];
+    await J.call(`/api/artifacts/${a.id}/sheet/ops`, { ops: [{ op: "cells.set", cell: "A1", rows: [["Bread", "Sold"], ["Rye", 12], ["Spelt", 9]] }] });
+    const off = J.b.on((e) => { if (e.method === "Fetch.requestPaused" && e.sessionId === J.S) held.push(e.params.requestId); });
+    await J.b.send("Fetch.enable", { patterns: [{ urlPattern: "*/viewer/sheet-side.js*" }] }, J.S);
+    try {
+      J.b.send("Page.navigate", { url: new URL(a.url, J.s.url).href }, J.S).catch(() => {});
+      await J.until(`!!document.body && !document.body.classList.contains("opening") && ${KINDS.sheet.there}`, "it can be read", 20000);
+      const items = `[...document.querySelectorAll(".menu [role^=menuitem]")].map((x) => x.textContent.trim())`;
+      await J.click(`document.querySelector("#more-btn")`, "the ··· button");
+      await J.until(`${items}.some((x) => /^Export/.test(x)) && ${items}.some((x) => /^Print \\(Sheet ?1\\)/.test(x))`, "the ··· menu is all there");
+      await J.key("Escape");
+      await J.click(`document.querySelector(".sx-dock [data-a=chart]")`, "Chart");
+      await J.until(`[...document.querySelectorAll(".sx-pop, .menu")].some((x) => /Column chart/.test(x.textContent))`, "the chart menu is there");
+      await J.click(`[...document.querySelectorAll("button, [role^=menuitem]")].find((x) => x.offsetWidth && /^Column chart/.test(x.textContent.trim()))`, "Column chart");
+      await J.toast(/One moment, this is still loading/, "a chart waits for its part, and it says so", 4000);
+      assert.ok(held.length, "that part is still held back");
+      await J.b.send("Fetch.disable", {}, J.S);
+      await J.until(`!!document.querySelector(".sx-chart")`, "the chart comes with it", 8000);
+      const at = await J.run(`(() => { const r = document.querySelector(".sx-grid canvas, .sx canvas, canvas").getBoundingClientRect(); return [r.left + 90, r.top + 60]; })()`);
+      await J.clickAt(at, { button: "right" });
+      await J.until(`${items}.some((x) => /^Comment/.test(x)) && ${items}.some((x) => /^Pivot table/.test(x))`, "and a cell's own menu has all its lines");
+    } finally { off(); await J.b.send("Fetch.disable", {}, J.S); }
+  });
+});
+
 test("Google's letters don't come: a render opens without them, and takes them once they do", { skip, timeout: 60000 }, async () => {
   await journey(async (J) => {
     const a = await J.call("/api/artifacts", { type: "doc", title: "Bread week" }), held = [];
