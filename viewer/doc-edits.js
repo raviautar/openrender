@@ -930,11 +930,10 @@ export function ownLine(blocks, o, plains = null) {
   const h = Number.isInteger(o.hint) ? o.hint : -1;
   if (blocks[h] && w(h) === o.line) return h;
   // (a page not saved yet: lines put in over it, or its words being changed)
-  let best = -1;
-  for (let bi = 0; bi < blocks.length; bi++) if (w(bi) === o.line && (best < 0 || Math.abs(bi - h) < Math.abs(best - h))) best = bi;
-  if (best >= 0 || h < 0) return best >= 0 ? best : null;
+  for (let d = h < 0 ? 0 : 1; d < Math.max(blocks.length - h, h + 1); d++) for (const bi of [h - d, h + d]) if (blocks[bi] && w(bi) === o.line) return bi;
+  if (h < 0) return null;
   // (the empty lines a page has and the file doesn't put it a few further down)
-  let top = 0, next = 0;
+  let best = -1, top = 0, next = 0;
   for (let bi = Math.max(0, h - 20); bi < Math.min(blocks.length, h + 21); bi++) { const k = alike(w(bi), o.line); if (k > top) { next = top; top = k; best = bi; } else if (k > next) next = k; }
   return top >= 0.5 && top - next >= 0.15 ? best : null;
 }
