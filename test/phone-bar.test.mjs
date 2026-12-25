@@ -83,6 +83,8 @@ test("what left the bar is in ···, after its heading, and does what the butto
   $("#jump-btn").remove();
   rows.at(-1).onSelect(); rows[1].onSelect();
   assert.deepEqual([chats, all], [1, 1]);
+  $("#panel-btn").dataset.folded = "Look and properties";
+  assert.equal(foldedItems(document)[0].label, "Look and properties", "a deck's, where its colours, font and layout are");
   $("#panel-btn").hidden = true;
   assert.ok(!foldedItems(document).some((r) => r.label === "Properties"));
   document.documentElement.classList.add("in-app");

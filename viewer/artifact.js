@@ -456,7 +456,8 @@ function startTalk(host) {
 function sidePanel(host, opts) {
   const b = $("#panel-btn");
   b.hidden = false;
-  if (A.type === "whiteboard") { b.setAttribute("aria-label", "Layers"); b.dataset.tip = "Layers"; }
+  if (A.type === "whiteboard") { b.setAttribute("aria-label", "Layers"); b.dataset.tip = b.dataset.folded = "Layers"; }
+  if (A.type === "slides") b.dataset.folded = "Look and properties";      // (its row in a phone's ···: phone-bar.js)
   const ready = held(parts.panel, { button: $("#panel-btn") }).then(({ v, clicked }) => {
     panel = v.initPanel(host(), opts);
     if (clicked) panel.open();
