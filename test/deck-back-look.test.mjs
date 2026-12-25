@@ -3,7 +3,7 @@
 // paragraph plain words. Made-up words.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { edited } from "../viewer/deck-back.js";
+import { edited } from "../viewer/deck-take.js";
 
 const slide = `<!doctype html><html><body><section><h1 class="t-h1">Grow <span class="accent">faster</span> in 2027</h1><p>Revenue is <b>up 12%</b> this year.</p><p>Two <i>runs</i> changed <b>both</b></p><p>Plain &amp; simple.</p></section></body></html>`;
 
@@ -36,6 +36,9 @@ test("a link, a dot and two bold figures kept; a change across them waits, to do
   assert.equal(one(`<p>From <b>12%</b> to <b>14%</b> in June</p>`, "From 12% to 14% in June", "From 13% to 15% in June").edits[0].html, `<p>From <b>13%</b> to <b>15%</b> in June</p>`);
   const across = one(`<p>See <a href="https://x.example">the plan</a> on Monday</p>`, "See the plan on Monday", "Seethe plans on Monday");
   assert.deepEqual([across.edits.length, across.apart.map((e) => e.apart)], [0, ["look"]]);
-  // with nothing a plain line would drop, a change across runs still goes in as plain words
-  assert.equal(one(`<p>Up <b>12</b>% now</p>`, "Up 12% now", "Up 14 % now").edits[0].html, "<p>Up 14 % now</p>");
+  // a mark right behind a changed word is a piece of its own: both bolds and the colour stay
+  assert.equal(one(`<p>Lane hire up <b>12%</b>, lessons <b>full</b> since <span style="color: red">March</span>.</p>`, "Lane hire up 12%, lessons full since March.", "Lane hire up 14%, lessons full since March.").edits[0].html, `<p>Lane hire up <b>14%</b>, lessons <b>full</b> since <span style="color: red">March</span>.</p>`);
+  // a change across two looks, with only bold to lose, waits too
+  const two = one(`<p>Up <b>12</b> now</p>`, "Up 12 now", "Up12now");
+  assert.deepEqual([two.edits.length, two.apart.map((e) => e.apart)], [0, ["look"]]);
 });

@@ -859,6 +859,7 @@ export function createMenus(X) {
     const t = tableAt(S, G.sel.r, G.sel.c);
     const prot = X.isProtected(G.sel.r, G.sel.c);
     const cell = curCell();
+    const nums = [...(G.viewing?.trying ? [] : X.trace.items(G.sel.r, G.sel.c)), ...X.tryout.items(G.sel.r, G.sel.c)], follow = nums.length > 1 ? [{ label: "Follow the numbers", icon: "link", items: nums }] : nums;
     const items = [
       ...(G.viewing && !G.viewing.trying ? [{ label: "Put these cells back", icon: "undo", onSelect: () => X.putBack() }, "-"] : []),
       { label: "Comment", icon: "comment", hint: K("⌥⌘M"), onSelect: () => X.side.commentOn(G.sel.r, G.sel.c) },
@@ -868,15 +869,14 @@ export function createMenus(X) {
       { label: "Cut", hint: K("⌘X"), onSelect: () => X.cutSel() },
       { label: "Copy", icon: "copy", hint: K("⌘C"), onSelect: () => X.copySel() },
       { label: "Paste", icon: "page", hint: K("⌘V"), onSelect: () => X.pasteSel(false) },
-      { label: "Paste special", disabled: G.readOnly, items: PASTES.flatMap(([how, label]) => [...(how === "add" ? ["-", { head: "With the numbers copied" }] : []),
+      { label: "Paste special", disabled: G.readOnly, items: PASTES.flatMap(([how, label]) => [...(how === "add" ? ["-"] : []),
         { label, hint: { values: K("⇧⌘V"), formats: K("⌥⌘V") }[how] || "", onSelect: () => X.pasteSel(how) }]) },
       "-",
       { label: "Insert rows or columns", iconHtml: si("insRow"), items: [...insertRowItems(), "-", ...insertColItems()] },
       { label: "Make chart", iconHtml: si("chart"), onSelect: () => quickChart() },
       { label: "Pivot table", iconHtml: si("pivot"), disabled: G.readOnly, onSelect: () => X.pivot.make() },
       ...X.sources.items(G.sel.r, G.sel.c),
-      ...(G.viewing?.trying ? [] : X.trace.items(G.sel.r, G.sel.c)),
-      ...X.tryout.items(G.sel.r, G.sel.c),
+      ...follow,
       t ? { label: "Table settings", iconHtml: si("table"), onSelect: () => tableMenuAt(t) } : { label: "Make table", iconHtml: si("table"), onSelect: () => makeTable() },
       "-",
       { label: "Clear", icon: "x", items: [
@@ -917,6 +917,8 @@ export function createMenus(X) {
         { label: "Dropdown", iconHtml: si("dropdown"), checked: cell?.type === "dropdown", onSelect: () => setType("dropdown") },
         { label: "Date", iconHtml: si("calendar"), checked: cell?.type === "date", onSelect: () => setType("date") },
         { label: "Person", icon: "person", checked: cell?.type === "person", onSelect: () => setType("person") },
+        "-",
+        { label: "Data validation", hint: X.checks.on(G.sel.r, G.sel.c) ? "On" : "", disabled: G.readOnly, onSelect: () => X.checks.open() },
       ] },
       { label: "Formatting", icon: "bold", items: [
         { label: "Bold", icon: "bold", checked: !!curStyle().b, hint: K("⌘B"), onSelect: () => toggleStyle("b") },
@@ -928,7 +930,6 @@ export function createMenus(X) {
         { label: "Custom number format", onSelect: () => customFormat() },
       ] },
       { label: "Conditional formatting", iconHtml: si("scale"), items: cfItems() },
-      { label: "Data validation", iconHtml: si("dropdown"), hint: X.checks.on(G.sel.r, G.sel.c) ? "On" : "", disabled: G.readOnly, onSelect: () => X.checks.open() },
       { label: "Named ranges", iconHtml: si("name"), items: nameItems() },
       "-",
       { label: "View history", iconHtml: si("history"), disabled: g.r1 !== g.r2 || g.c1 !== g.c2, onSelect: () => X.side.cellHistory(G.sel.r, G.sel.c) },
@@ -1248,7 +1249,7 @@ export function createMenus(X) {
       { label: "Duplicate tab", icon: "copy", disabled: G.readOnly, onSelect: () => { const id = X.nextSheetId(); if (apply([{ op: "sheet.duplicate", sheet: sid, id }])) X.switchSheet(id); } },
       { label: "Copy link to tab", icon: "link", hint: K("⌥⌘L"), onSelect: () => navigator.clipboard?.writeText(`${location.origin}/a/${encodeURIComponent(X.A.id)}#sheet=${encodeURIComponent(sid)}`).then(() => toast("Link to the tab copied")) },
       "-",
-      { label: "Colour", iconHtml: si("fill"), disabled: G.readOnly, items: [{ label: "None", checked: !s.color, onSelect: () => apply([{ op: "sheet.color", sheet: sid, color: null }]) },
+      { label: "Tab colour", iconHtml: si("fill"), disabled: G.readOnly, items: [{ label: "None", checked: !s.color, onSelect: () => apply([{ op: "sheet.color", sheet: sid, color: null }]) },
         ...TAB_COLOURS.map(([label, color]) => ({ label, iconHtml: `<svg viewBox="0 0 24 24" width="16" height="16"><circle cx="12" cy="12" r="7" fill="${color}"/></svg>`, checked: s.color === color, onSelect: () => apply([{ op: "sheet.color", sheet: sid, color }]) }))] },
       { label: s.protected ? "Unprotect tab" : "Protect tab", icon: s.protected ? "unlock" : "lock", disabled: G.readOnly, onSelect: () => apply([{ op: "sheet.protect", sheet: sid, on: !s.protected }]) },
       { label: "Hide tab", icon: "eyeOff", disabled: shown < 2 || G.readOnly, onSelect: () => apply([{ op: "sheet.hide", sheet: sid, hidden: true }]) },

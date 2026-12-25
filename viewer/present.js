@@ -21,6 +21,8 @@ export const composing = (e) => !!e.isComposing || e.keyCode === 229;
 function slideFrame(id, file, w, h, after = null) {
   const f = document.createElement("iframe");
   f.setAttribute("sandbox", "allow-scripts");
+  // a film on the slide plays from the show's own clicks, with its sound
+  f.setAttribute("allow", "autoplay; fullscreen");
   f.setAttribute("scrolling", "no");
   f.setAttribute("tabindex", "-1");
   f.width = w;
@@ -81,7 +83,7 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
   root.setAttribute("role", "dialog");
   root.setAttribute("aria-label", "Presenting");
   root.tabIndex = -1;
-  root.innerHTML = `<div class="pl-stage"><div class="pl-box"></div></div><div class="pl-notes" hidden></div>
+  root.innerHTML = `<div class="pl-stage"><div class="pl-box"></div></div><div class="pl-blank" hidden></div><div class="pl-notes" hidden></div>
     <div class="pl-pill" role="toolbar" aria-label="Presenting">
       <button type="button" class="pl-btn" data-a="prev" aria-label="Previous slide">${icon("left", 18)}</button>
       <span class="pl-count"></span>
@@ -155,16 +157,24 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
       f.animate([{ opacity: 0.6 }, { opacity: 1 }], { duration: 120 });
       await new Promise((r) => setTimeout(r, MS + 200));
     }
-    if (shown && shown !== f) shown.classList.remove("on");
+    if (shown && shown !== f) { shown.classList.remove("on"); ask(shown, "shown", { on: false }).catch(() => {}); }
     shown = f;
     links = [];
+    films = [];
     ask(f, "links").then((l) => { if (shown === f && Array.isArray(l)) links = l.slice(0, 300); });
+    ask(f, "films").then((l) => { if (shown === f && Array.isArray(l)) films = l.slice(0, 20); }).catch(() => {});
+    ask(f, "shown", { on: true }).catch(() => {});
     keep();
     render();
   }
 
   // The link under the pointer, if any: the slide's own frame takes no clicks.
-  let links = [];
+  let links = [], films = [];
+  // A film under the pointer: a click plays or pauses it, and doesn't go on
+  function filmAt(e) {
+    const b = boxEl.getBoundingClientRect(), z = b.width / w || 1, x = (e.clientX - b.left) / z, y = (e.clientY - b.top) / z;
+    return films.findLast?.((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) || null;
+  }
   function linkAt(e) {
     const b = boxEl.getBoundingClientRect(), z = b.width / w || 1, x = (e.clientX - b.left) / z, y = (e.clientY - b.top) / z;
     const l = links.findLast?.((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h);
@@ -225,6 +235,8 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
       // Where the faded pill is, the first tap brings it back: it was meant for a button.
       const p = root.querySelector(".pl-pill").getBoundingClientRect();
       if (asleep && e.clientX >= p.left - 6 && e.clientX <= p.right + 6 && e.clientY >= p.top - 6 && e.clientY <= p.bottom + 6) return;
+      const film = filmAt(e);
+      if (film && shown) { ask(shown, "film", { i: film.i, act: "toggle" }).catch(() => {}); return; }
       const to = linkAt(e);
       if (to) return follow(to);
       if (e.pointerType ? e.pointerType !== "touch" : !matchMedia("(hover: none)").matches) { step(1); return; }
@@ -240,10 +252,23 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
     else if (a === "exit") close();
   });
 
+  // A black or a white screen (B or ., W or ,, as in PowerPoint and Keynote, and from the presenter window): the room
+  // sees nothing of the slide; the same key, or any way on, brings it back where it was.
+  const blankEl = root.querySelector(".pl-blank");
+  let blank = null;
+  function setBlank(v) {
+    blank = v || null;
+    blankEl.hidden = !blank;
+    blankEl.className = `pl-blank${blank ? ` is-${blank}` : ""}`;
+    chan?.postMessage({ type: "blank", v: blank });
+  }
   function onKey(e) {
     if (closed || composing(e)) return;
     const k = e.key;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const shade = { b: "black", B: "black", ".": "black", w: "white", W: "white", ",": "white" }[k];
+    if (shade) { e.preventDefault(); setBlank(blank === shade ? null : shade); return; }
+    if (blank && !["Shift", "Control", "Alt", "Meta"].includes(k)) { e.preventDefault(); if (k !== "Escape" || !document.fullscreenElement) setBlank(null); if (k !== "Escape") return; }
     if (["ArrowRight", "ArrowDown", "PageDown", " ", "n"].includes(k)) { e.preventDefault(); step(1); }
     else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace", "p"].includes(k)) { e.preventDefault(); step(-1); }
     else if (k === "Home") { e.preventDefault(); goTo(0); }
@@ -280,9 +305,10 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
   // The presenter window drives this one. Its words are numbered, and the answer says which was the last one heard.
   chan?.addEventListener("message", (ev) => {
     const m = ev.data || {};
-    if (m.type === "go") { heard = m.n; const i = list.findIndex((s) => s.id === m.slide); if (i >= 0) goTo(i); if (walk.settled) render(); }
+    if (m.type === "go") { heard = m.n; if (blank) setBlank(null); const i = list.findIndex((s) => s.id === m.slide); if (i >= 0) goTo(i); if (walk.settled) render(); }
     else if (m.type === "hello") { heard = 0; chan.postMessage({ type: "slides", slides: list }); render(); }
     else if (m.type === "end") close();
+    else if (m.type === "blank") { if ((m.v || null) !== blank) setBlank(m.v); }
   });
 
   // The same person's phone in this deck is the talk's remote (viewer/talk.js): it hears where the talk is, and says
@@ -357,7 +383,7 @@ export async function startPresenter() {
       <button type="button" class="pr-btn quiet" data-a="rehearse" aria-pressed="false" title="Time each slide and the whole talk, and keep the run">Rehearse</button>
       <button type="button" class="pr-btn" data-a="prev">${icon("left", 16)}Previous</button><button type="button" class="pr-btn primary" data-a="next">Next${icon("right", 16)}</button>
       <button type="button" class="pr-btn" data-a="end">End</button></header>
-    <div class="pr-rh" hidden></div>
+    <div class="pr-rh" hidden></div><p class="pr-blank" role="status" hidden></p>
     <main class="pr-main"><section class="pr-cur"><div class="pr-label">This slide</div><div class="pr-frame" data-k="cur"></div></section>
       <aside class="pr-side"><div class="pr-label">Next</div><div class="pr-frame small" data-k="next"></div><div class="pr-label">Notes</div><div class="pr-notes"></div></aside></main>`;
   const chan = new BroadcastChannel(`oa-present-${id}`);
@@ -466,7 +492,14 @@ export async function startPresenter() {
     if (["ArrowRight", "ArrowDown", "PageDown", " "].includes(e.key)) { e.preventDefault(); go(at + 1); }
     else if (["ArrowLeft", "ArrowUp", "PageUp"].includes(e.key)) { e.preventDefault(); go(at - 1); }
     else if (e.key === "Home") go(0); else if (e.key === "End") go(list.length - 1);
+    else if (!e.metaKey && !e.ctrlKey && !e.altKey) {
+      // black or white in the room, from here; the room says what it shows
+      const shade = { b: "black", B: "black", ".": "black", w: "white", W: "white", ",": "white" }[e.key];
+      if (shade) { e.preventDefault(); chan.postMessage({ type: "blank", v: blanked === shade ? null : shade }); blanked = blanked === shade ? null : shade; paintBlank(); }
+    }
   });
+  let blanked = null;
+  function paintBlank() { const b = app.querySelector(".pr-blank"); if (b) { b.hidden = !blanked; b.textContent = blanked ? `The room sees a ${blanked} screen. ${blanked === "black" ? "B" : "W"} brings the slide back.` : ""; } }
   chan.addEventListener("message", (ev) => {
     const m = ev.data || {};
     // The slides the room goes through, its notes too: the deck may have changed since it began.
@@ -478,6 +511,7 @@ export async function startPresenter() {
     const i = m.type === "at" && m.n >= sent ? list.findIndex((s) => s.id === m.slide) : -1;
     if (i >= 0 && i !== at) { at = i; render(); }
     if (m.type === "closed") window.close();
+    if (m.type === "blank") { blanked = m.v || null; paintBlank(); }
   });
   setInterval(() => {
     const s = Math.floor((Date.now() - t0) / 1000);

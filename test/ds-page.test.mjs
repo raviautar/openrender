@@ -294,10 +294,10 @@ test("a value an agent changes shows in the field that has the focus, when nothi
 
 test("Undo and Redo: a colour added by hand, its name, its value, by the buttons and by keys, saved each time", async () => {
   const p = await open(), undo = p.$("#ds-undo"), redo = p.$("#ds-redo");
-  assert.ok(undo.disabled && redo.disabled, "nothing to undo yet");
+  assert.ok(undo.hidden && redo.hidden, "nothing to undo yet: they aren't there");
   p.act("add-color");
   await p.saved("ink #111111, sea #222222, color-1 #7f8a99");
-  assert.ok(!undo.disabled);
+  assert.ok(!undo.disabled && !undo.hidden);
   p.click(undo);
   await p.saved("ink #111111, sea #222222");
   assert.ok(undo.disabled && !redo.disabled);

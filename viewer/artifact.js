@@ -27,7 +27,6 @@ import { initNotices } from "./notices.js";
 import { initRelated } from "./together.js";
 import { initTabs, initMaking } from "./tabs.js";
 import { ownIcon, ownIconUrl } from "./render-icon.js";
-import { changeIcon } from "./icon-pick.js";
 import { initFullScreen, canFill } from "./full-screen.js";
 import { hereNow, signFrom, askedHere } from "./said.js";
 import { knowing, newsOf } from "./known.js";
@@ -267,7 +266,8 @@ async function start() {
     });
     if (A.designSystem) systemSoon(0);
     tellSelected(A, () => design.selectedWords());
-    find = initFind({ search: (q) => design.findIn(q), replace: A.readOnly ? null : (q, w, all, hit) => design.replaceIn(q, w, all, hit), closed: () => design.refocus?.() });
+    // (Match case and Whole words, as in Word; Google Docs has Match case)
+    find = initFind({ search: (q, o) => design.findIn(q, o), replace: A.readOnly ? null : (q, w, all, hit, o) => design.replaceIn(q, w, all, hit, o), closed: () => design.refocus?.(), setup: { toggles: [["case", "Match case"], ["whole", "Whole words"]] } });
   } else if (A.type === "sheet") {
     await threads.load();
     const mod = await import("./sheet.js");
@@ -665,7 +665,7 @@ function tabIcon(own) {
   if (el) { el.type = own ? "image/svg+xml" : "image/png"; el.href = own ? ownIconUrl(own) : `/viewer/icons/${A.type}-192.png`; }
   tabs?.again(A);
 }
-const pickItsIcon = () => { if (!A.readOnly) changeIcon(A, (a) => { Object.assign(A, { icon: undefined }, a); renderBar(); }); };
+const pickItsIcon = async () => { if (!A.readOnly) (await import("./icon-pick.js")).changeIcon(A, (a) => { Object.assign(A, { icon: undefined }, a); renderBar(); }); };
 
 // What a copy was made from, beside its title: a link while that one exists, its name alone once it's gone.
 // A phone's bar has no room: there it's under Details in the ··· menu (details.js).

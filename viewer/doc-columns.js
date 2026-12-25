@@ -3,9 +3,10 @@
 // cols: a column's cells as plain text, one list a column. page: how many characters fit across the table.
 // -> each column's part of the table in percent, or null when not even the longest words fit (then it scrolls sideways)
 export function columnShares(cols, page) {
+  const wide = (x) => x.length + 0.16 * (x.match(/\d/g) || []).length;   // a figure's digits are all as wide as its widest, more than a letter, in bold most
   const want = [], least = [], add = (l) => l.reduce((a, x) => a + x, 0);
   for (const cells of cols) {
-    const long = Math.max(0, ...cells.map((t) => t.length)), word = Math.min(24, Math.max(0, ...cells.flatMap((t) => t.split(/\s+/).map((x) => x.length))));
+    const long = Math.max(0, ...cells.map((t) => t.length)), word = Math.min(24, Math.max(0, ...cells.flatMap((t) => t.split(/\s+/).map(wide))));
     least.push(word + 3); want.push(Math.max(Math.min(long, 36), word, 3));
   }
   if (add(least) > page) return null;

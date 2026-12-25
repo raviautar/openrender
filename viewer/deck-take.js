@@ -131,15 +131,16 @@ export function edited(text, changes) {
 // A paragraph with words of its own look in it (a coloured word, a bold figure, a link, a mark without words): each
 // stretch of words that changed is changed in the run it lies in, so the looks stay ("up 12%" in bold becomes "up 14%"
 // in bold, "See the plan on Monday" with a link on "the plan" keeps it when Monday becomes Tuesday). Null: nothing in it
-// to keep, the paragraph takes the new words as plain ones. {lose: true}: a change runs across two looks and the line
-// has a link or a mark without words, which plain words would drop: to do by hand.
+// to keep, the paragraph takes the new words as plain ones. {lose: true}: a change runs across two looks (a bold word, a
+// colour, a link, a mark without words), which plain words would drop: to do by hand.
 function keepingLook(text, n, was, now) {
   if (!n.children.some((k) => !k.text)) return null;
   const segs = [];
-  let odd = false, keeps = false;
-  const walk = (x) => { for (const k of x.children) { if (k.text) { if (!k.raw) segs.push({ start: k.start, end: k.end, t: readText(text.slice(k.start, k.end)) }); } else if (k.tag === "br" || B.SKIP.has(k.tag) || k.tag === "svg") odd = true; else { if (k.tag === "a" || k.tag === "img" || !k.children.some(function has(y) { return y.text ? /\S/.test(text.slice(y.start, y.end)) : y.children?.some(has); })) keeps = true; walk(k); } } };
+  let odd = false;
+  const walk = (x) => { for (const k of x.children) { if (k.text) { if (!k.raw) segs.push({ start: k.start, end: k.end, t: readText(text.slice(k.start, k.end)) }); } else if (k.tag === "br" || B.SKIP.has(k.tag) || k.tag === "svg") odd = true; else walk(k); } };
   walk(n);
-  const lose = keeps ? { lose: true } : null;
+  // a change across two looks would drop them (a bold word, a colour, a link): to do by hand
+  const lose = { lose: true };
   if (odd || !segs.length) return lose;
   // the words as one line, spaces collapsed, each letter knowing its run and place in it
   let flat = "";
@@ -148,7 +149,8 @@ function keepingLook(text, n, was, now) {
   while (flat.endsWith(" ")) { flat = flat.slice(0, -1); at.pop(); }
   if (flat !== was) return lose;
   // what changed, word by word: stretches [from, to) of the old words and what goes there
-  const tok = (t) => t.match(/\s+|[^\s]+/g) || [], A = tok(was), Bt = tok(now);
+  // (a mark beside a word is a piece of its own: "12%," is 12, % and ,)
+  const tok = (t) => t.match(/\s+|[\p{L}\p{N}]+|[^\s\p{L}\p{N}]/gu) || [], A = tok(was), Bt = tok(now);
   const L = Array.from({ length: A.length + 1 }, () => new Array(Bt.length + 1).fill(0));
   for (let x = A.length - 1; x >= 0; x--) for (let y = Bt.length - 1; y >= 0; y--) L[x][y] = A[x] === Bt[y] ? L[x + 1][y + 1] + 1 : Math.max(L[x + 1][y], L[x][y + 1]);
   const hunks = [];

@@ -90,7 +90,7 @@ export function diffSheet(was, now, { cells = [], meta = true } = {}) {
   return filled(w) ? { was: w, now: n, ...(filled(at) ? { at } : {}) } : null;
 }
 const bookParts = (b) => ({
-  sheets: Object.fromEntries(b.sheets.map(({ id, ...s }) => [id, s])), names: dict({ ...b.names }), locale: b.locale ?? null, timeZone: b.timeZone ?? null,
+  sheets: Object.fromEntries(b.sheets.map(({ id, ...s }) => [id, s])), names: dict({ ...b.names }), locale: b.locale ?? null, timeZone: b.timeZone ?? null, words: b.words ?? null,
 });
 export function diffBook(was, now) {
   const a = bookParts(was), b = bookParts(now), w = {}, n = {};
@@ -98,7 +98,7 @@ export function diffBook(was, now) {
     if (same(a[kind][k], b[kind][k]) || (kind === "sheets" && (!a.sheets[k] || !b.sheets[k]))) continue;
     (w[kind] ||= {})[k] = a[kind][k] ?? null; (n[kind] ||= {})[k] = b[kind][k] ?? null;
   }
-  for (const k of ["locale", "timeZone"]) if (a[k] !== b[k]) { w[k] = a[k]; n[k] = b[k]; }
+  for (const k of ["locale", "timeZone", "words"]) if ((a[k] ?? null) !== (b[k] ?? null)) { w[k] = a[k] ?? null; n[k] = b[k] ?? null; }
   return filled(w) ? { was: w, now: n } : null;
 }
 
@@ -116,11 +116,12 @@ export function undoSheet(S, op, { setCell, meta, fits = () => true }) {
   });
   let told = false;
   const tell = () => { any = true; if (!told) { told = true; meta(); } };
+  const copied = new Set();      // (once for all of them: the heights of 40,000 rows, copied for each, took 4 s)
   for (const kind of ["cols", "rows", "frozen"]) each(kind, (k, w, n) => {
     const cur = S[kind]?.[k] ?? null, next = kind === "frozen" ? revert(cur ?? 0, w ?? 0, n ?? 0) : revert(cur ?? {}, w ?? {}, n ?? {});
     if (same(cur ?? (kind === "frozen" ? 0 : {}), next)) return;
     tell();
-    S[kind] = { ...S[kind] };
+    if (!copied.has(kind)) { copied.add(kind); S[kind] = { ...S[kind] }; }
     if ((isObj(next) && !filled(next)) || (k === "colsSet" && !next)) delete S[kind][k]; else S[kind][k] = next;
   });
   // What goes, goes first, then what only changes: a part that comes back may take the place either leaves.
@@ -158,9 +159,9 @@ export function undoBook(book, op, nameFree) {
     any = true;
     if (next == null) delete book.names[k]; else book.names[k] = next;
   });
-  for (const k of ["locale", "timeZone"]) if (k in was || k in now) {
+  for (const k of ["locale", "timeZone", "words"]) if (k in was || k in now) {
     const next = revert(book[k] ?? null, was[k] ?? null, now[k] ?? null);
-    if (next !== (book[k] ?? null)) { any = true; book[k] = next; }
+    if (next !== (book[k] ?? null)) { any = true; if (next == null && k === "words") delete book[k]; else book[k] = next; }
   }
   return any;
 }

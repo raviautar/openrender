@@ -14,7 +14,7 @@ export const posts: Post[] = [
 <p>Now you can sign in and keep your renders hosted. Every design, doc and whiteboard you make while signed in is stored for you, and only you can see it. Nobody else can list it, open it or guess its link.</p>
 <ul><li>Sign in with Google or a link by email, and you're in. No password to remember.</li><li>Your renders are listed in one place, newest first.</li><li>Open one and it's the same OpenRender page you know: live, editable, with comments and versions.</li></ul>
 <h2>What stays the same</h2>
-<p>Local OpenRender is still one Node process, no account, no npm packages. The file formats are the same in both, so a render can move between your disk and your account.</p>
+<p>Local OpenRender is still one Node process, no account, no npm packages. Designs, slides, sheets and docs can move between your disk and your account as files.</p>
 <p>It's free while it's in beta. <a href="/signup">Start here</a>.</p>`,
   },
   {
@@ -43,9 +43,9 @@ export const posts: Post[] = [
     dek: "Why feedback on the thing itself beats a paragraph in a chat box.",
     html: `<p>The slowest part of working with an agent on something visual is explaining <em>where</em>. "The second card, no, the one under the heading, make the button…" It's a game of telephone.</p>
 <h2>Point at it instead</h2>
-<p>In OpenRender a comment sits on the screen, the element or the sticky it's about. Queue a few, send them, and the agent reads each one where it sits, makes the change, replies and resolves it.</p>
+<p>In OpenRender a comment sits on the screen, the element or the sticky it's about. Pin a few, ask your agent to read them, and it takes each one where it sits, makes the change and replies. You read the answer and resolve it.</p>
 <h2>On the agent's side</h2>
-<p>These are plain MCP tools: wait for comments, reply, resolve. Nothing special about any one agent, so Claude Code, Codex and any other MCP client get the same loop.</p>
+<p>These are plain MCP tools: list comments, reply, resolve. Nothing special about any one agent, so Claude Code, Codex and any other MCP client get the same loop.</p>
 <p>Every change is a version, named for whoever made it, person or agent. If a fix goes sideways, restore the one before.</p>`,
   },
   {

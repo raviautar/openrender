@@ -8,7 +8,7 @@ import { startServer } from "./helpers.mjs";
 import { pptx } from "../lib/pptx.mjs";
 import { readZip, zip } from "../lib/zip.mjs";
 import { openDeckBack, readBack, slideChanges } from "../lib/deck-back.mjs";
-import { edited } from "../viewer/deck-back.js";
+import { edited } from "../viewer/deck-take.js";
 import * as B from "../viewer/board-source.js";
 import { rng, makeCase } from "./fixtures/deck-fuzz.mjs";
 
@@ -101,6 +101,18 @@ test("tables: a row put in or taken out there, a row of his alike, fewer rows al
   r = take(T([["Power", "300"], ["Staff", "0"]]), slideChanges(sent(rows), file([["Power", "300"], ["Staff", "0"], ["Power", "301"]])));
   assert.equal(r.edits.length, 0);
   assert.deepEqual(said(r).map((x) => x[2]), ["many"]);
+  // she put a row in at the top, took North out and changed South: read as North turned into South, so its last cell waits too
+  rows = [["South", "1.250", "200", "9%"], ["North", "1.250", "0", "300"], ["South", "200", "300", "100"]];
+  r = take(T([rows[0], ...rows]), slideChanges(sent(rows), file([["HersRow2", "7004", "7006", "7008"], ["South", "1.250", "200", "7009"], rows[2]])));
+  assert.equal(r.edits.length, 0);
+  // Rent 1.250 first in two tables of the slide; she changed the second table's, he took that row out: the first table's isn't hers
+  const one = [["Rent", "1.250"], ["Power", "100"]], two = [["Rent", "1.250"], ["Water", "100"], ["North", "12%"]];
+  const both = (b) => { const x = file(one), y = file(b); return { paras: [...x.paras, ...y.paras], keys: [...x.keys, ...y.keys.map((k) => k.replace("5:", "6:"))] }; };
+  const page = (b) => T(one).replace("</section>", `${/<table>.*<\/table>/.exec(T(b))[0]}</section>`), out = both(two);
+  const her = slideChanges({ ...out, dom: out.paras.map((_, x) => x) }, both([["Rent", "7001"], ...two.slice(1)]));
+  r = take(page(two.slice(1)), her);
+  assert.equal(r.edits.length, 0);
+  assert.equal(said(r).length, 1);
 });
 
 test("random slides changed in PowerPoint (4,500 with FULL=1): every change taken is in its place, every other one is shown", () => {
