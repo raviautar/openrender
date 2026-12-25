@@ -5,6 +5,7 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { HW, HH } from "../viewer/sheet-grid.js";
 import { openSheet, $, net, type, until, sleep, fire } from "./sheet-page.mjs";
+import { hooks } from "../viewer/sheet.js";
 
 let p = null;
 const done = async () => { net.gate = null; fire("online"); await sleep(100); await p.stop(); };
@@ -74,4 +75,22 @@ test("a title in a frozen column runs on past the line, also over filled cells a
 test("a header's words end before its filter mark", async () => {
   const d = await drawn([{ op: "cells.set", at: "A1", values: [["Customer no."], [1], [2]] }, { op: "table.add", range: "A1:A3" }, { op: "cols.resize", at: "A", count: 1, size: W }], "Customer no.");
   assert.ok(d.of("Customer no.")[0].r <= HW + W - 16, `cut at ${d.of("Customer no.")[0].r}`);
+});
+
+test("a row grows with larger letters, also in a picture for an agent and in print, unless somebody gave it a height", async () => {
+  const { createEngine } = await import("../viewer/sheet-engine.js"), { emptyBook, emptySheet, applySheetOps } = await import("../viewer/sheet-ops.js"), { letterRows } = await import("../viewer/sheet-fit.js"), { gridOf } = await import("../lib/sheet-look.mjs");
+  const model = { book: emptyBook(), sheets: { s1: emptySheet() } }, e = createEngine(model), high = () => [...letterRows({ S: model.sheets.s1, engine: e, sid: "s1" })];
+  const go = (...ops) => { const r = applySheetOps(model, ops); e.follow ? e.touch("s1", ["A1", "A2", "B3"]) : e.rebuild(); return r; };
+  go({ op: "cells.set", at: "A1", values: [["Wedding budget"], ["Venue"]] }); assert.deepEqual(high(), []);
+  go({ op: "cells.format", range: "A1", style: { size: 16 } }); assert.deepEqual(high(), [[0, 36]]);
+  assert.equal(gridOf(model, "s1").Y[1], 36);
+  go({ op: "cells.format", range: "B3", style: { size: 30 } }); assert.deepEqual(high(), [[0, 36]], "an empty cell's letters count for nothing");
+  go({ op: "cells.format", range: "A1", style: { size: 10 } }); assert.deepEqual(high(), []);
+  go({ op: "cells.format", range: "A1", style: { size: 20 } }, { op: "rows.resize", at: 1, size: 25 }); assert.deepEqual(high(), []);
+  // on the page
+  const p2 = await openSheet([{ op: "cells.set", at: "A1", values: [["Title"], ["x"]] }, { op: "cells.format", range: "A1", style: { size: 16 } }]);
+  assert.equal(hooks.X.grid.cellBox(1, 0).y - hooks.X.grid.cellBox(0, 0).y, 36);
+  hooks.X.apply([{ op: "cells.format", range: "A1", style: { size: 10 } }]); await sleep(60);
+  assert.equal(hooks.X.grid.cellBox(1, 0).y - hooks.X.grid.cellBox(0, 0).y, 23);
+  p = p2; await done();
 });

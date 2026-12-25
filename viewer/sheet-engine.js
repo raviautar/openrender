@@ -88,6 +88,8 @@ function parsed(f) {
   return ast;
 }
 
+// letters up to this size (in points) fit a row as it comes (sheet-ops.js DEFAULT_H)
+const BIG = 13, NO_BIG = new Map();
 export function createEngine(model, opts = {}) {
   // opts.budget: the ms one recalculation may take; the formulas not worked out by then show #ERROR! (late()), for a server
   // that has others waiting. Finding which formulas a change reaches goes on past it: that is quick, and without it a
@@ -112,7 +114,7 @@ export function createEngine(model, opts = {}) {
   // ---------- reading the model
 
   function newSheet(id, name) {
-    return { id, name, cells: new Map(), maxR: -1, maxC: -1, spills: new Map(), anchors: new Map(), news: new Map(), single: new Map(), blocks: new Map(), tall: new Map(), wide: new Set() };
+    return { id, name, cells: new Map(), maxR: -1, maxC: -1, spills: new Map(), anchors: new Map(), news: new Map(), single: new Map(), blocks: new Map(), tall: new Map(), wide: new Set(), big: new Map() };
   }
   let vols = new Set();              // the formulas worked out on every change
   let totals = new Set();            // SUBTOTAL and AGGREGATE, which go by what is hidden
@@ -178,6 +180,7 @@ export function createEngine(model, opts = {}) {
       for (const rec of S.cells.values()) { if (rec.f) unregister(rec); unanchor(S, rec); }
       for (const k of S.spills.keys()) positions.push([sid, Math.floor(k / MAX_COLS), k % MAX_COLS]);
       S.cells.clear(); S.spills.clear(); S.anchors.clear();
+      S.big = null;
       const was = { r: S.maxR, c: S.maxC };
       S.maxR = -1; S.maxC = -1;
       for (const [a, raw] of Object.entries(model.sheets[sid].cells || {})) {
@@ -204,6 +207,7 @@ export function createEngine(model, opts = {}) {
   // A cell's formula read again from what the model holds now (its text, or the tabs it names, may be another now).
   function remake(S, old, raw, dirty, positions) {
     unregister(old); unanchor(S, old); S.cells.delete(old.key); dirty.delete(old);
+    if (old.big) S.big = null;
     if (old.area) for (let r = old.r; r <= old.area.r2; r++) for (let c = old.c; c <= old.area.c2; c++) if (S.spills.get(KEY(r, c)) === old) { S.spills.delete(KEY(r, c)); positions.push([S.id, r, c]); }
     if (!raw) return;
     const rec = makeRec(S, old.r, old.c, raw);
@@ -274,6 +278,9 @@ export function createEngine(model, opts = {}) {
       rec.f = raw.f;
       rec.ast = parsed(raw.f);
     } else rec.lit = raw.v === undefined ? null : raw.v;
+    // letters that need a higher row: which cells have them is looked up when it is asked for (bigIn)
+    rec.big = Number(raw.s?.size) > BIG ? Number(raw.s.size) : 0;
+    if (rec.big) S.big = null;
     return rec;
   }
 
@@ -1004,6 +1011,7 @@ export function createEngine(model, opts = {}) {
         }
         unanchor(S, old);
         S.cells.delete(k);
+        if (old.big) S.big = null;
       }
       const raw = cells[a] || cells[addr(p.r, p.c)];
       if (raw) {
@@ -1337,6 +1345,13 @@ export function createEngine(model, opts = {}) {
     },
     rebuild, rebuildSheets, newSheets, follow, touch, show, bounds, leftOut: (sid, r, c) => leftOut(sid, r, c), leftOutKnown: (sid, r, c) => (loSeen === settled ? loMemo.get(sid + " " + r + " " + c) : undefined), apart, evalText, evalAll: (text, sid, r, c) => evalText(text, sid, r, c, true), fmtOf,
     value: valueAt,
+    // the cells with letters larger than a row as it comes holds: Map(row -> [[column, size]]), the same Map until they change
+    bigIn(sid) {
+      const S = sheets.get(sid);
+      if (!S) return NO_BIG;
+      if (!S.big) { S.big = new Map(); for (const rec of S.cells.values()) if (rec.big && (rec.f || (rec.lit != null && rec.lit !== ""))) { const at = S.big.get(rec.r); if (at) at.push([rec.c, rec.big]); else S.big.set(rec.r, [[rec.c, rec.big]]); } }
+      return S.big;
+    },
     read: (sid, g) => read(new Ref(sid, g.r1, g.c1, g.r2, g.c2)),
     spillAt(sid, r, c) { const o = sheets.get(sid)?.spills.get(KEY(r, c)); return o ? { r: o.r, c: o.c, f: o.f } : null; },
     isSpill(sid, r, c) { const rec = sheets.get(sid)?.cells.get(KEY(r, c)); return !!rec?.area; },

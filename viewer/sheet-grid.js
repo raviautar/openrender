@@ -14,7 +14,7 @@ import { DEFAULT_W, DEFAULT_H, mergeAt, tableAt, foldedLines, quietTable } from 
 import { prepareRules, lookOf } from "./sheet-cf.js";
 import { isLinkFormula } from "./sheet-shape.js";
 import { webHref } from "./links.js";
-import { fitNumber } from "./sheet-fit.js";
+import { fitNumber, letterRows } from "./sheet-fit.js";
 import { isDateFormat } from "./sheet-format.js";
 
 export const MIN_ZOOM = 0.5, MAX_ZOOM = 3;
@@ -103,6 +103,7 @@ export function createGrid(G, stage) {
     const rowY = new Float64Array(nRows + 1), colX = new Float64Array(nCols + 1);
     folded = { rows: foldedLines(S, "rows", S.mine?.folds), cols: foldedLines(S, "cols", S.mine?.folds) };
     const colMeta = S.cols || {};
+    bigSeen = G.engine.bigIn(G.sid); lettersH = letterRows({ S, engine: G.engine, sid: G.sid });
     for (let p = 0; p < nRows; p++) rowY[p + 1] = rowY[p] + heightOf(S, rowAt(p));
     for (let c = 0; c < nCols; c++) {
       const m = colMeta[colName(c)];
@@ -130,7 +131,9 @@ export function createGrid(G, stage) {
   }
   // the row at a place on the screen, and the place a row is at
   const rowAt = (p) => (G.order?.on ? G.order.row(p) : p), placeOf = (r) => (G.order?.on ? G.order.place(r) : r);
-  const heightOf = (S, r) => { const m = S.rows?.[r + 1]; return (m && m.hidden) || G.hiddenRows?.has(r) || folded.rows.has(r) ? 0 : (m && m.h) || DEFAULT_H; };
+  const heightOf = (S, r) => { const m = S.rows?.[r + 1]; return (m && m.hidden) || G.hiddenRows?.has(r) || folded.rows.has(r) ? 0 : (m && m.h) || lettersH.get(r) || DEFAULT_H; };
+  // the rows larger letters make higher, and what they were worked out from (viewer/sheet-fit.js)
+  let lettersH = new Map(), bigSeen = null;
   const heightAt = (p) => L.rowY[p + 1] - L.rowY[p], rowH = (r) => heightAt(placeOf(r));
   const colW = (c) => L.colX[c + 1] - L.colX[c];
   // the index whose span holds pos (running sums, binary search)
@@ -282,7 +285,7 @@ export function createGrid(G, stage) {
 
   function draw() {
     if (!L || !theme) return;
-    if (L.sid !== G.sid) layout();
+    if (L.sid !== G.sid || G.engine.bigIn(G.sid) !== bigSeen) layout();
     const S = G.sheet();
     const sid = G.sid;
     const { sx, sy } = scrolled();
