@@ -38,12 +38,22 @@ function entries(t, i) {
   }
   return null;
 }
+// The text with blanks for its comments and strings, so what is only written in one isn't taken for code.
+function bare(t) {
+  let out = "";
+  for (let i = 0; i < t.length;) {
+    const n = skip(t, i), one = n === i + 1 && !/["'`]/.test(t[i]);
+    out += one ? t[i] : " ".repeat(Math.min(n, t.length) - i);
+    i = n;
+  }
+  return out;
+}
 const PLAIN = /^(?:-?\s*(?:\d[\d_]*\.?\d*|\.\d+)(?:[eE][-+]?\d+)?|true|false|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\$]|\\.)*`)$/;
 const valueOf = (s) => (/^(true|false)$/.test(s) ? s === "true" : /^["'`]/.test(s) ? s.slice(1, -1).replace(/\\(.)/g, "$1") : Number(s.replace(/[\s_]/g, "")));
 
 export function setParam(text, name, value) {
   const t = String(text);
-  for (const m of t.matchAll(/\b(?:params|defaultParams)\s*(?::[^=\n]{0,200})?=\s*(?=\{)/g)) {
+  for (const m of bare(t).matchAll(/\b(?:params|defaultParams)\s*(?::[^=\n]{0,200})?=\s*(?=\{)/g)) {
     const all = entries(t, m.index + m[0].length), one = all?.out.find((e) => e.key === name);
     if (!one) continue;
     let { from, to } = one;

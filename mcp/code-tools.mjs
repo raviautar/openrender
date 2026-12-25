@@ -15,22 +15,22 @@ const str = (description) => ({ type: "string", description });
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 const id = { type: "string" };
 const kind = { type: "string", enum: KIND_ORDER };
-const language = str("A code file's language (python, .py); react with types: tsx.");
+const language = str("A code file's language (python, .py); typed react: tsx.");
 
 export const CODE_TOOLS = [
   {
     name: "create_code",
-    description: "Make a code render: a web page (html), React component, SVG or Mermaid diagram, or a file in any language (code). Pages keep data (window.storage), own or shared; onChange hears others' edits.",
+    description: "Make a code render: a web page (html), React component, SVG, Mermaid diagram, 3D part (CAD, STL) or a file in any language (code). Pages keep data (window.storage), own or shared; onChange hears others' edits.",
     inputSchema: obj({
       kind, language,
       title: { type: "string" },
-      code: str("react: a default export, no props; html: one page."),
+      code: str("react: a default export, no props; html: one page; part: replicad, the first answer tells how."),
       page: { type: "string" },
     }, ["code"]),
   },
   {
     name: "get_code",
-    description: "A code render: kind, hash (its base), problems, then its text after ---. from, to: a diff of versions. run: how it runs now, errors with their lines; after every write.",
+    description: "A code render: hash (its base), problems, its text after ---. from, to: a diff. run: how it runs now, errors with their lines; after every write.",
     inputSchema: obj({ id, version: { type: "string" }, from: { type: "string" }, to: str("Else as it is now."), run: { type: "boolean" }, wait: { description: "run: seconds (3, up to 60)." } }, ["id"]),
   },
   {
@@ -40,7 +40,7 @@ export const CODE_TOOLS = [
   },
   {
     name: "edit_code",
-    description: "Find and replace in a render as it is now, so the user's edits elsewhere stay; all or none. code instead: the whole text.",
+    description: "Find and replace; the user's edits elsewhere stay; all or none. code instead: the whole text.",
     inputSchema: obj({
       id,
       edits: { type: "array", items: obj({ find: str("Exact, there once unless all."), replace: { type: "string" }, all: { type: "boolean" } }, ["find", "replace"]) },
@@ -79,7 +79,7 @@ export function kindFor(code, { kind: k, language: l } = {}) {
   }
   if (!lang) return { kind: guess.kind, language: guess.language };
   // A language on its own says "a file in that language", unless it is the language of what the text plainly is.
-  const same = { html: ["html"], svg: ["svg", "xml"], mermaid: ["mermaid"], react: ["jsx", "tsx", "javascript", "typescript"] }[guess.kind]?.includes(lang.id);
+  const same = { html: ["html"], svg: ["svg", "xml"], mermaid: ["mermaid"], react: ["jsx", "tsx", "javascript", "typescript"], part: ["javascript"] }[guess.kind]?.includes(lang.id);
   return { kind: same ? guess.kind : "code", language: lang.id };
 }
 

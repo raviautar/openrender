@@ -47,6 +47,7 @@ export function fileOf(kind, language) {
 export function editorLanguage(kind, language) {
   if (kind === "react") return language === "tsx" || language === "typescript" ? "tsx" : "jsx";
   if (kind === "svg") return languageOf("svg") ? "svg" : "xml";
+  if (kind === "part") return "javascript";
   return kind === "code" ? languageOf(language)?.id || "text" : kind;
 }
 

@@ -14,7 +14,7 @@ if (!isMainThread && workerData?.part) {
   Object.assign(globalThis, { self: globalThis, process: undefined, importScripts() {}, location: { href: "http://127.0.0.1/part-worker.js" }, WorkerGlobalScope: Object });
   globalThis.fetch = async () => new Response(zlib.brotliDecompressSync(fs.readFileSync(file("vendor/cad/opencascade.wasm.br"))), { headers: { "content-type": "application/wasm" } });
   globalThis.postMessage = async (m) => parentPort.postMessage(m.blob ? { ...m, blob: Buffer.from(await m.blob.arrayBuffer()), kind: m.blob.type } : m);
-  for (const f of ["vendor/cad/replicad.js", "vendor/cad/opencascade.js", "part-worker.js"]) run(f);
+  for (const f of ["vendor/cad/replicad.js", "vendor/cad/opencascade.js", "vendor/cad/lettering.js", "part-worker.js"]) run(f);
   parentPort.on("message", (data) => globalThis.onmessage({ data }));
 }
 

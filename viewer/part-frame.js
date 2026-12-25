@@ -35,7 +35,7 @@
     ".p-foot{padding:10px 14px;border-top:1px solid var(--p-line);color:var(--p-soft);font-variant-numeric:tabular-nums}.p-foot b{color:var(--p-ink);font-weight:600}.p-foot .p-btn{margin:6px 0 0 -8px}",
     ".p-btn{border:0;border-radius:7px;padding:5px 8px;background:none;color:var(--p-ink);font:inherit;font-weight:500;cursor:pointer}.p-btn:hover{background:rgba(120,140,180,.18)}.p-btn[aria-pressed=true]{background:rgba(120,140,180,.24)}",
     ".p-views{position:absolute;left:14px;top:14px;display:flex;gap:2px;padding:3px;border-radius:10px;background:var(--p-panel);box-shadow:0 0 0 1px var(--p-line)}",
-    ".p-say{position:absolute;left:14px;bottom:14px;max-width:min(420px,calc(100% - 28px));box-sizing:border-box;padding:9px 12px;border-radius:10px;background:var(--p-panel);box-shadow:0 0 0 1px var(--p-line)}.p-say[hidden]{display:none}.p-say b{font-weight:600}.p-say span{color:var(--p-soft)}",
+    ".p-say{position:absolute;left:14px;bottom:14px;max-width:min(420px,calc(100% - 28px));box-sizing:border-box;display:flex;gap:6px;align-items:flex-start;padding:9px 6px 9px 12px;border-radius:10px;background:var(--p-panel);box-shadow:0 0 0 1px var(--p-line)}.p-say[hidden]{display:none}.p-x{flex:none;margin:-3px 0;padding:0;width:28px;height:28px;font-size:17px;line-height:1;color:var(--p-soft)}.p-say b{font-weight:600}.p-say span{color:var(--p-soft)}",
     ".p-busy{position:absolute;left:50%;top:18px;transform:translateX(-50%);padding:6px 12px;border-radius:99px;background:var(--p-panel);box-shadow:0 0 0 1px var(--p-line)}.p-busy[hidden]{display:none}",
     "@media (max-width:640px){.p-panel{top:auto;bottom:0;right:0;left:0;width:auto;max-height:42%;border-radius:14px 14px 0 0}.p-say{bottom:calc(42% + 10px)}.p-num input{width:72px;font-size:16px}.p-views{left:8px;top:8px}}",
   ].join("\n");
@@ -51,7 +51,7 @@
   function boot() {
     // (whole addresses: the thread's own is a blob:)
     var ours = function (f) { return new URL("/viewer/" + f, location.href).href; };
-    var src = "importScripts(" + ["vendor/cad/opencascade.js", "vendor/cad/replicad.js", "part-worker.js"].map(function (f) { return JSON.stringify(ours(f)); }).join(",") + ");";
+    var src = "importScripts(" + ["vendor/cad/opencascade.js", "vendor/cad/replicad.js"].concat(/\b(drawText|sketchText|textBlueprints)\b/.test(code.js) ? "vendor/cad/lettering.js" : [], "part-worker.js").map(function (f) { return JSON.stringify(ours(f)); }).join(",") + ");";
     var url = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
     worker = new Worker(url);
     worker.onmessage = function (ev) { hear(ev.data || {}); };
@@ -103,8 +103,17 @@
 
   var root = document.getElementById("part"), canvas, views, side, foot, sayBox, busyBox, dims = [], fields = {};
   var say = function (t) { if (!busyBox) return; busyBox.textContent = t; busyBox.hidden = !t; };
-  function trouble(t) { sayBox.replaceChildren(el("b", "", "Not with these sizes. "), el("span", "", t + " Shown is the last one that worked.")); sayBox.hidden = false; sayBox.dataset.bad = "1"; }
-  function warn(t) { sayBox.replaceChildren(el("span", "", t)); sayBox.hidden = false; sayBox.dataset.bad = "1"; }
+  function trouble(t) { tell([el("b", "", "Not with these sizes. "), el("span", "", t + " Shown is the last one that worked.")], true); }
+  // (closed, it stays away until the part's code is another)
+  var quiet = false;
+  function warn(t) { if (!quiet) tell([el("span", "", t)], true, function () { quiet = true; }); }
+  function tell(what, bad, onClose) {
+    var x = el("button", "p-btn p-x", "×"), words = el("div");
+    x.type = "button"; x.setAttribute("aria-label", "Close");
+    x.addEventListener("click", function () { if (onClose) onClose(); if (!bad) pick(null); sayBox.hidden = true; delete sayBox.dataset.bad; });
+    words.append.apply(words, what); sayBox.replaceChildren(words, x); sayBox.hidden = false;
+    if (bad) sayBox.dataset.bad = "1"; else delete sayBox.dataset.bad;
+  }
   function clearError() { if (sayBox.dataset.bad) { sayBox.hidden = true; delete sayBox.dataset.bad; } }
   function theme(d) {
     dark = d; C = d ? LOOK.dark : LOOK.light;
@@ -373,7 +382,7 @@
       } else if (moved > 3) { if (p.b === 2 || p.b === 1 || e.altKey) shift(dx, dy); else turn((dx * Math.PI) / Math.max(300, innerHeight * 0.8), (dy * Math.PI) / Math.max(300, innerHeight * 0.8)); }
       p.x = e.clientX; p.y = e.clientY;
     });
-    var up = function (e) { var p = down.get(e.pointerId); down.delete(e.pointerId); if (!down.size) canvas.classList.remove("turning"); if (p && e.type === "pointerup" && moved <= 3 && !down.size && p.b === 0) hit(e.clientX, e.clientY, e.shiftKey); };
+    var up = function (e) { var p = down.get(e.pointerId); down.delete(e.pointerId); if (!down.size) canvas.classList.remove("turning"); if (p && e.type === "pointerup" && moved <= 3 && !down.size && p.b === 0) { touch = e.pointerType === "touch"; hit(e.clientX, e.clientY, touch ? !!picked && !picked.b : e.shiftKey); } };
     canvas.addEventListener("pointerup", up); canvas.addEventListener("pointercancel", up);
     canvas.addEventListener("wheel", function (e) { e.preventDefault(); near(Math.exp(-Math.max(-80, Math.min(80, e.deltaY * (e.deltaMode === 1 ? 16 : 1))) / (e.ctrlKey ? 100 : 500))); }, { passive: false });
     canvas.addEventListener("dblclick", fit);
@@ -391,7 +400,7 @@
       F.say("step", { back: !e.shiftKey });
     });
   }
-  var picked = null;
+  var picked = null, touch = false;
   function hit(x, y, second) {
     if (!group || busy) return;
     var at = nearEdge(x, y) || faceAt(x, y);
@@ -444,10 +453,8 @@
     var mine = picked;
     ask({ type: "look", a: a, b: b || undefined }).then(function (m) {
       if (picked !== mine || !m || m.type !== "looked" || !m.a) return;
-      sayBox.replaceChildren();
-      if (m.b) sayBox.append(el("b", "", m.distance != null ? len(m.distance) + " mm between them" : "Two picked"), el("div", "", words(m.a) + "; " + words(m.b).replace(/^./, function (c) { return c.toLowerCase(); })));
-      else sayBox.append(el("b", "", words(m.a)), el("div", "p-about", "Shift-click another to measure between the two."));
-      delete sayBox.dataset.bad; sayBox.hidden = false;
+      if (m.b) tell([el("b", "", m.distance != null ? len(m.distance) + " mm between them" : "Two picked"), el("div", "", words(m.a) + "; " + words(m.b).replace(/^./, function (c) { return c.toLowerCase(); }))]);
+      else tell([el("b", "", words(m.a)), el("div", "p-about", (touch ? "Tap" : "Shift-click") + " another to measure between the two.")]);
     });
   }
   function words(m) {

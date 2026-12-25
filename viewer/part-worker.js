@@ -52,7 +52,7 @@
   function said(e) {
     var stack = String((e && e.stack) || "").slice(0, 4000), at = /\bpart\.[jt]s[^\s:)]*:(\d+)(?::(\d+))?/.exec(stack);
     var text = wordless(e) ? "The geometry can't be made with these sizes. A radius bigger than its edge is the usual cause." : String((e && e.message) || e);
-    if (/This object has been deleted/.test(text)) text = "A shape is used after it was used up: cutting, joining, moving or rounding a shape takes it away. Keep one with .clone() first.";
+    if (/This object has been deleted/.test(text)) text = "A shape is used after it was used up: translate, rotate, mirror and scale take the shape they are called on, and extrude its sketch. Keep one with .clone() first.";
     if (e && e.name && !/^Error$/.test(e.name) && !wordless(e)) text = e.name + ": " + text;
     return { message: text.slice(0, 1500), stack: stack, line: at ? Number(at[1]) : undefined };
   }
@@ -90,6 +90,9 @@
     return ready.then(function (oc) {
       OC = oc;
       R.setOC(OC);
+      // (only a part that writes text comes with the font)
+      return self.__orPartFont && R.loadFont(Uint8Array.from(atob(self.__orPartFont), function (c) { return c.charCodeAt(0); }).buffer);
+    }).then(function () {
       wordAll();
       var module = { exports: {} };
       var require = function (name) { if (name === "replicad") return R; throw new Error("“" + name + "” isn't included. A part can import from replicad only."); };
