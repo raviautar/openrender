@@ -33,7 +33,7 @@ const weight = (f) => zlib.gzipSync(fs.readFileSync(path.join(V, f), "utf8").rep
 const LATER = {
   "inspect-text.js": "the menus for words",
   "icon-pick.js": "choosing an icon", "toast-place.js": "a message shown", "code-diff.js": "what an agent changed in code", "same-part.js": "the same piece on other artboards", "zip-long.js": "sending more than a megabyte",
-  "sheet-compare.js": "two versions compared", "sheet-back.js": "an Excel file that came back", "sheet-match.js": "an Excel file that came back", "sheet-said.js": "a formula, a rule or a chart in words", "sheet-why.js": "an error's card",
+  "sheet-compare.js": "two versions compared", "sheet-versions.js": "two versions compared", "sheet-back.js": "an Excel file that came back", "sheet-match.js": "an Excel file that came back", "sheet-said.js": "a formula, a rule or a chart in words", "sheet-why.js": "an error's card",
   "deck-take.js": "a PowerPoint file that came back", "sheet-figures.js": "a slide's numbers from a sheet", "slide-replace.js": "Find and replace in a deck",
   "artifact-more.js": "the ··· menu", "details.js": "the ··· menu", "share.js": "sharing and export", "design-files.js": "files brought in", "import-many.js": "files brought in", "agent-live.js": "what an agent did",
   "tell-selected.js": "telling the agent what is selected", "comments.js": "comments", "panel.js": "the side panel", "chat.js": "the chat", "find.js": "Find", "versions.js": "the version history", "broken.js": "what doesn't work in an artboard",

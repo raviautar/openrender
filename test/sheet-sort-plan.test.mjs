@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applySheetOps, emptyBook, emptySheet, regionAround } from "../viewer/sheet-ops.js";
 import { sortPlan } from "./sort-plan.mjs";
+import { planSort } from "../viewer/sheet-sort.js";
 import { fillCrosses } from "../viewer/sheet-lines.js";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { rangeText } from "../viewer/sheet-formula.js";
@@ -159,4 +160,20 @@ test("a row dragged from one region into another is counted by the total it land
     applySheetOps(s.m, undo);
     assert.deepEqual(s.m.sheets.s1, before.sheets.s1);
   }
+});
+
+// a budget by month or by year, sorted: its names row stays where it is
+test("months as dates and years over the columns are names; prices and years of birth in a list without names are not", () => {
+  const made = (values, fmt) => { const m = { book: emptyBook(), sheets: { s1: emptySheet() } }; applySheetOps(m, [{ op: "cells.set", at: "A1", values }, ...(fmt ? [{ op: "cells.format", range: fmt, fmt: "mmm yy" }] : [])]); return m; };
+  const rows = [["Rent", 100, 110], ["Gas", 20, 21], ["Bus", 5, 6]], plan = (m, r2) => sortPlan(m.sheets.s1, { r1: 0, c1: 0, r2, c2: 2 }, (r, c) => createEngine(m).value("s1", r, c));
+  for (const [names, fmt] of [[["Post", "2026-01-01", "2026-02-01"], "B1:C1"], [["Post", 2025, 2026]], [[null, 2025, 2026]], [[null, "2026-01-01", "2026-02-01"], "B1:C1"], [["Post", 2026, 2025]]]) {
+    const m = made([names, ...rows], fmt); assert.deepEqual(plan(m, 3), { head: 0, runs: [[1, 3]] }, String(names));
+    const p = planSort(m, "s1", { r1: 0, c1: 0, r2: 3, c2: 2 }, 1, false, { value: (r, c) => createEngine(m).value("s1", r, c) }); assert.deepEqual(p.runs, [[1, 3]]);
+    applySheetOps(m, [{ op: "sort", range: "A1:C4", by: [{ col: "B" }] }], { headed: true }); assert.deepEqual(["A2", "A3", "A4"].map((a) => m.sheets.s1.cells[a].v), ["Bus", "Gas", "Rent"]);
+  }
+  // one year alone may be a price: asked; years of birth, days and figures: no names
+  assert.equal(plan(made([["Sofa", 2000, 1], ["Lamp", 50, 2], ["Desk", 300, 9]]), 2).head, null);
+  assert.equal(plan(made([["Post", 2026, null], ...rows]), 3).ask, 0);
+  assert.deepEqual(plan(made([["Ada", 1980, 1981], ["Ben", 1975, 1990], ["Cleo", 2001, 2002]]), 2), { head: null, runs: [[0, 2]] });
+  assert.deepEqual(plan(made([["Ada", "2026-01-01", 5], ["Ben", "2026-02-01", 6], ["Cleo", "2026-03-01", 7]], "B1:B3"), 2), { head: null, runs: [[0, 2]] });
 });

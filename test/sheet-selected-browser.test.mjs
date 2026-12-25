@@ -18,3 +18,21 @@ test("the cells selected in the open sheet reach the server for the agent; not t
     assert.match(items[0], /^the cells A5:C6 on “Till” \([\w-]+\)$/);
   });
 });
+
+test("Return after a tab's new name ends there: the cell under it keeps what it has", { skip, timeout: 90000 }, async () => {
+  await journey(async (J) => {
+    const { body: { id } } = await J.reimport("till.csv", Buffer.from("Item,Net\nRye loaf,4.50\n"), "Till");
+    const sheet = async () => (await J.call(`/api/artifacts/${id}/sheet`));
+    await J.open(`/a/${id}`);
+    await J.until(`document.querySelector(".sx-name")?.value === "A1"`, "the sheet opens on A1");
+    await J.click(`document.querySelector(".sx-tab.on .caret")`, "the tab's menu");
+    await J.click(`[...document.querySelectorAll('[role="menuitem"]')].find((x) => /Rename tab/.test(x.textContent))`, "Rename tab");
+    await J.until(`!!document.querySelector(".sx-tab-input")`, "its name open for typing");
+    await J.type("January"); await J.key("Enter");
+    await J.until(`/January/.test(document.querySelector(".sx-tab.on")?.textContent || "")`, "the new name");
+    await J.wait(200);
+    await J.key("ArrowDown"); await J.key("ArrowDown");
+    await J.until(`document.querySelector(".sx-name")?.value === "A3"`, "the arrows go on from A1, with no cell open for typing");
+    assert.match(JSON.stringify(await sheet()), /"Item"/);
+  });
+});

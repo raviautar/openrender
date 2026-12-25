@@ -5,7 +5,6 @@
 //   linesOf(sheet, g, value, names) -> {titles, head, ask?, from, kind(r), totals, runs}
 //   fillCrosses(sheet, from, to, value, block) -> the total rows a fill down or up goes over
 //   headedBlock(sheet, block, value) -> the block from its names row down, for a table
-//   sortOps(sheet, g, value, c, desc, names) -> {ask?} or {ops, runs, head}: Sort by column c, as the menu does it
 //     g        the block: {r1, c1, r2, c2}, 0-based
 //     value    (r, c) => what a cell gives (a number, words, a date as a number, or nothing)
 //     names    true or false once someone said whether the first row of two or more cells names the columns
@@ -15,7 +14,7 @@
 //     kind(r)  "title" | "head" | "blank" | "note" | "total" | "data", for a row in g
 //     totals   the total rows, in order
 //     runs     [[r1, r2], ...]: the rows of data between the rest, two or more each, to be sorted each on its own
-import { addr, refsIn, rangeText, colName } from "./sheet-formula.js";
+import { addr, refsIn } from "./sheet-formula.js";
 import { headed, TOTAL, emptyBox } from "./sheet-op-parts.js";
 
 const empty = (v) => v == null || v === "";
@@ -24,15 +23,15 @@ export function linesOf(sheet, g, value, names) {
   // (a row of empty tick boxes alone is an empty one)
   const filled = (r) => { let n = 0, some = g.c1 === g.c2; for (let c = g.c1; c <= g.c2; c++) { const v = value(r, c); if (!empty(v)) { n++; some ||= v !== false || !emptyBox(sheet.cells[addr(r, c)]); } } return some ? n : 0; };
   const words = (r) => { let n = 0, t = []; for (let c = g.c1; c <= g.c2; c++) { const v = value(r, c); if (empty(v)) continue; if (typeof v !== "string") return null; n++; t.push(v); } return t; };
-  // the names: the first row of two or more cells, all words, over rows that have numbers under them
+  // the names: the first row of two or more cells, all words (or months and years), over rows that have numbers under them
   let head = null, ask = null, from = g.r1;
   for (let r = g.r1; r <= g.r2; r++) {
     const n = filled(r);
     if (!n) continue;
     const w = words(r);
     if (n < 2 && g.c2 > g.c1) { if (w) continue; break; }      // a title over the table, or a lone number: the data start here (one column wide, a word is its name)
-    if (!w) { from = r; break; }
-    let h = headed({ ...g, r1: r }, value);
+    let h = headed({ ...g, r1: r }, value, sheet);
+    if (!w && h === "no") { from = r; break; }
     // one column of words: a list, unless its first word is set apart in bold
     if (h === "maybe" && g.c1 === g.c2 && names == null) h = sheet.cells?.[addr(r, g.c1)]?.s?.b ? "yes" : "no";
     if (h === "yes" || (h === "maybe" && names === true)) { head = r; from = r + 1; } else if (h === "maybe" && names == null) { ask = r; from = r; } else from = r;
@@ -105,14 +104,4 @@ export function headedBlock(sheet, b, value) {
   const lines = linesOf(sheet, b, value, true);
   const r1 = lines.head ?? lines.from;
   return r1 > b.r1 && r1 < b.r2 ? { ...b, r1 } : b;
-}
-
-// Sort the rows of g by column c: each run of data rows on its own, titles, names, empty rows, notes and totals where they
-// are. {ask: row} when nobody said whether that row names the columns; a list nothing can be told of is sorted whole.
-export function sortOps(sheet, g, value, c, desc, names) {
-  const plan = linesOf(sheet, g, value, names);
-  if (plan.ask != null) return { ask: plan.ask };
-  let runs = plan.runs;
-  if (!runs.length) { const r1 = plan.head != null ? plan.head + 1 : plan.from; runs = g.r2 > r1 ? [[r1, g.r2]] : []; }
-  return { head: plan.head, runs, ops: runs.map(([r1, r2]) => ({ op: "sort", range: rangeText({ r1, r2, c1: g.c1, c2: g.c2 }), header: false, by: [{ col: colName(c), desc }] })) };
 }

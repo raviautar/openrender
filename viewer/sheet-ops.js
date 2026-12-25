@@ -2494,7 +2494,7 @@ const OPS = {
       return { c, desc: !!k.desc };
     });
     const value = opts.values ? opts.values() : (sid, r, c) => model.sheets[sid].cells[addr(r, c)]?.v ?? null;
-    if (opts.headed && !op.table && op.header == null) { first = headed({ ...g, r2: Math.min(g.r2, usedOf(S).rows - 1) }, (r, c) => value(s.id, r, c)); header = first === "yes"; }
+    if (opts.headed && !op.table && op.header == null) { first = headed({ ...g, r2: Math.min(g.r2, usedOf(S).rows - 1) }, (r, c) => value(s.id, r, c), S); header = first === "yes"; }
     const r1 = g.r1 + (header ? 1 : 0);
     g = { ...g, r2: lastDataRow(S, g, r1) };
     if (r1 > g.r2) return;

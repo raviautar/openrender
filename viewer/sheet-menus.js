@@ -359,7 +359,7 @@ export function createMenus(X) {
       tb.addEventListener("click", () => subBeside(tb, zone.list.map((z) => ({ label: z.replace(/_/g, " "), checked: z === zone.set, onSelect: () => apply([{ op: "book.update", timeZone: z }]) }))));
     }
     input.addEventListener("input", render);
-    input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.isComposing || e.keyCode === 229) return; if (e.key === "Enter") list.querySelector("button")?.click(); if (e.key === "Escape") { closePop(); X.focusSink(); } });
+    input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.isComposing || e.keyCode === 229) return; if (e.key === "Enter") { e.preventDefault(); list.querySelector("button")?.click(); } if (e.key === "Escape") { closePop(); X.focusSink(); } });
     render();
     P.place();
     input.focus();
@@ -665,7 +665,7 @@ export function createMenus(X) {
   async function sortList({ rows, all }, by) {
     const plan = all && planSort(G.model, G.sid, all, by, false, { value: (r, cc) => G.engine.value(G.sid, r, cc), engine: G.engine, follow: true, over: true });
     // (totals or headings between the empty rows: groups, each sorted on its own as before)
-    if (!plan?.gaps || plan.unsure || plan.blocked || plan.danger) { sortRows(rows, by, { part: !!all }); return; }
+    if (!plan?.gaps || plan.unsure || plan.blocked || plan.danger) { sortRows(rows, by, { part: !!all && (all !== rows || all.r2 - plan.runs.at(-1)?.[1] > 1) }); return; }
     const foot = plan.stays.filter((x) => x.r > plan.runs[0][1] && x.why !== "note").map((x) => { for (let cc = all.c1; cc <= all.c2; cc++) { const v = G.engine.value(G.sid, x.r, cc); if (typeof v === "string" && v.trim()) return v.trim().slice(0, 40); } return `row ${x.r + 1}`; });
     const still = X.still(), n = plan.runs[0][1] - plan.runs[0][0] + 1 - plan.gaps, count = (x) => x.toLocaleString("en-US");
     const a = await confirmDialog({
@@ -932,7 +932,7 @@ export function createMenus(X) {
     let qt = null;
     const S = X.said.field(input, "filter", { close: () => { clearTimeout(qt); closePop(); }, plain: (x, text) => !x || !/\s|[<>=]/.test(text) });
     input.addEventListener("input", () => { clearTimeout(qt); P.place(); if (!list.previousElementSibling?.hidden && list.previousElementSibling?.classList.contains("sx-said")) return; qt = setTimeout(() => X.mine.set(t, { query: input.value.trim() || null }), 250); });
-    input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.isComposing || e.keyCode === 229) return; if (e.key === "Enter" && P.el.querySelector(".sx-said:not([hidden])")) { S.go(); X.focusSink(); return; } if (e.key === "Enter" || e.key === "Escape") { closePop(); X.focusSink(); } });
+    input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.isComposing || e.keyCode === 229) return; if (e.key !== "Enter" && e.key !== "Escape") return; e.preventDefault(); if (e.key === "Enter" && P.el.querySelector(".sx-said:not([hidden])")) S.go(); else closePop(); X.focusSink(); });
     P.place();
     input.focus();
   }
@@ -1034,7 +1034,7 @@ export function createMenus(X) {
       <div class="menu-head">Fill</div><div class="cc-grid sx-cc">${PALETTE.map(([n, , bg]) => `<button type="button" class="cc${bg === fill ? " on" : ""}" data-c="${bg}" aria-label="${n}"><span style="background:${bg}"></span></button>`).join("")}</div>
       <div class="actions"><button type="button" class="btn" value="no">Cancel</button><button type="button" class="btn primary" value="yes">Add rule</button></div>`;
     document.body.append(d);
-    d.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.isComposing || e.keyCode === 229) return; if (e.key === "Enter") d.querySelector('[value="yes"]').click(); });
+    d.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.isComposing || e.keyCode === 229) return; if (e.key === "Enter" && e.target.tagName === "INPUT") { e.preventDefault(); d.querySelector('[value="yes"]').click(); } });
     d.addEventListener("click", (e) => {
       const c = e.target.closest("[data-c]"); if (c) { fill = c.dataset.c; d.querySelectorAll("[data-c]").forEach((x) => x.classList.toggle("on", x === c)); return; }
       const b = e.target.closest(".actions button"); if (!b) return;
@@ -1109,7 +1109,7 @@ export function createMenus(X) {
     add(row({ label: "Quick chart", icon: "sparkle" }), () => { closePop(); addChart(null); });
     const input = P.el.querySelector("input"), S = X.said.field(input, "chart", { close: closePop });
     input.addEventListener("input", () => P.place());
-    input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.isComposing || e.keyCode === 229) return; if (e.key === "Enter") S.go(); if (e.key === "Escape") { closePop(); X.focusSink(); } });
+    input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.isComposing || e.keyCode === 229) return; if (e.key === "Enter") { e.preventDefault(); S.go(); } if (e.key === "Escape") { closePop(); X.focusSink(); } });
     P.place();
   }
   function addChart(type) {

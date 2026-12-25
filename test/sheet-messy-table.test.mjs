@@ -6,7 +6,7 @@ import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { tableFrom, dataRows, goesOn } from "../viewer/sheet-table.js";
 import { chartData } from "../viewer/sheet-chart.js";
-import { sortOps } from "../viewer/sheet-lines.js";
+import { sortOps } from "./sort-plan.mjs";
 import { MESSY_OPS } from "./messy-sales.mjs";
 
 function book() {
