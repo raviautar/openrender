@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { safeNext } from "@/lib/supabase/next-path.mjs";
+import { keepCopiesFor } from "@/lib/supabase/copies.mjs";
 
 type Method = "google" | "github" | "email";
 
@@ -96,7 +97,8 @@ export function AuthForm() {
     // Shown once: a refresh gives a clean card (the sent state stays while this tab is open).
     if (err && !sp.has("sent")) history.replaceState(null, "", location.pathname + (nextOk ? `?next=${encodeURIComponent(nextOk)}` : ""));
     else if (err) history.replaceState(null, "", location.pathname + `?sent=1${nextOk ? `&next=${encodeURIComponent(nextOk)}` : ""}`);
-    if (sp.has("signedout")) history.replaceState(null, "", location.pathname + (nextOk ? `?next=${encodeURIComponent(nextOk)}` : ""));
+    // (what was copied in a render goes with the person who signed out: copies.mjs)
+    if (sp.has("signedout")) { keepCopiesFor(""); history.replaceState(null, "", location.pathname + (nextOk ? `?next=${encodeURIComponent(nextOk)}` : "")); }
     const l = localStorage.getItem(LAST);
     if (l === "google" || l === "github" || l === "email") setLast(l);
     // Back/forward cache can restore a busy button; reset it.
