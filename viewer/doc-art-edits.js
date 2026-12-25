@@ -65,6 +65,7 @@ function locateCell(blocks, an) {
 const picName = (b) => String(b.alt || "").trim().slice(0, 200) || "picture";
 
 // The name of the heading a block is under.
+export const headingOver = (blocks, bi) => under(blocks, bi);
 const under = (blocks, bi) => { for (let i = bi - 1; i >= 0; i--) if (/^h[1-6]$/.test(blocks[i].type)) return readText(blocks[i].inl).trim().slice(0, 200); return ""; };
 
 // The block an anchor means now, or null: the one with its id, else the one of its kind that is it by its name and its

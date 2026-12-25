@@ -29,7 +29,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const ONE_AT_A_TIME = [
   "link-drop-browser.test.mjs", "undo-inside-browser.test.mjs",
   "code-empty-browser.test.mjs", "design-habits-browser.test.mjs", "canvas-gone-browser.test.mjs", "comment-adopt-browser.test.mjs", "agent-away-browser.test.mjs", "made-from-board-browser.test.mjs", "hosted-board-written-browser.test.mjs",
-  "versions-compare-browser.test.mjs", "versions-bar-browser.test.mjs", "doc-by-hand-browser.test.mjs", "doc-lists-totals-browser.test.mjs", "doc-together-browser.test.mjs",
+  "versions-compare-browser.test.mjs", "versions-bar-browser.test.mjs", "doc-by-hand-browser.test.mjs", "doc-lists-totals-browser.test.mjs", "doc-together-browser.test.mjs", "doc-tab-undo-browser.test.mjs", "doc-put-back-browser.test.mjs", "doc-split-twice-browser.test.mjs",
   "comment-reply-at-once-browser.test.mjs",
   "design-heading-dblclick-browser.test.mjs",
   "render-links-browser.test.mjs",
