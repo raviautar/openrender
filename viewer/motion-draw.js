@@ -123,11 +123,15 @@ function drawText(g, el, s, lt, c, L, box) {
         const dx = L.digit && /\d/.test(b.t) ? (b.w - L.gap - g.width(b.t, weight, L.size)) / 2 : 0;
         const put = (to) => {
           to.textBaseline = "alphabetic"; to.textAlign = "left";
-          setFont(to, res, el, r.mark?.weight ?? weight, L.size);
-          if (!single && "letterSpacing" in to) to.letterSpacing = `${L.gap}px`;
+          // Drawn as it was measured, large and made smaller: a font that runs wider when it is small (the Mac's own) would
+          // eat the space between the words.
+          const q = L.size < 100 ? L.size / 100 : 1;
+          setFont(to, res, el, r.mark?.weight ?? weight, L.size / q);
+          if (!single && "letterSpacing" in to) to.letterSpacing = `${L.gap / q}px`;
           to.fillStyle = r.mark?.color ? res.colour(r.mark.color) : ink;
           if ("direction" in to) to.direction = line.way < 0 ? "rtl" : "ltr";
-          to.fillText(b.t, b.x + dx, base);
+          if (q === 1) to.fillText(b.t, b.x + dx, base);
+          else { to.save(); to.translate(b.x + dx, base); to.scale(q, q); to.fillText(b.t, 0, 0); to.restore(); }
         };
         if (p?.b > 0.3 && !("filter" in ctx)) g.sheet(() => put(g.ctx), { blur: p.b });
         else { if (p?.b > 0.3) ctx.filter = `blur(${(p.b * g.k).toFixed(2)}px)`; put(ctx); }

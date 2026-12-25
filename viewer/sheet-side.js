@@ -4,7 +4,7 @@
 
 import { tellLeft, askDateOrder, isSheetFile, keepAside } from "./design-files.js";
 import { icon, esc, openMenu, closeMenu, toast, confirmDialog, shownBottom, touchOnly } from "./ui.js";
-import { fitsHere } from "./import-kinds.js";
+import { fitsHere, tooBig } from "./import-kinds.js";
 import { askName, nameLine, nameNow } from "./version-name.js";
 import { K } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText } from "./sheet-formula.js";
@@ -882,11 +882,11 @@ export function createSide(X) {
     let busy = toast("Importing…", { ms: 60000 });
     try {
       await fitsHere(f);
-      const body = await f.arrayBuffer();
+      const { body, headers } = await (await import("./zip-long.js")).zipLong(await f.arrayBuffer());      // a long CSV, on the hosted site
       const send = async (order) => {
-        const res = await fetch(`${X.base}/import?format=${fmt}&name=${enc(f.name)}&sheet=${enc(G.sid)}${order ? `&order=${order}` : "&ask=1"}`, { method: "POST", body });
-        const r = await res.json();
-        if (!res.ok) throw new Error(r.error || res.statusText);
+        const res = await fetch(`${X.base}/import?format=${fmt}&name=${enc(f.name)}&sheet=${enc(G.sid)}${order ? `&order=${order}` : "&ask=1"}`, { method: "POST", headers, body });
+        const r = await res.json().catch(() => null);
+        if (!res.ok || !r) throw new Error(r?.error || (res.status === 413 ? tooBig(f) : "something went wrong"));
         return r;
       };
       let r = await send(null);

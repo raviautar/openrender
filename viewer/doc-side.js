@@ -4,7 +4,9 @@
 // ctx: {E (doc-editor.js), threads (threads.js), id, window (this window's name), tab(), user(), stage, margin, toast,
 //       onPanel(which), showVersion}
 
-import { icon, esc, toast, say, openMenu, menuOpen, relTime, confirmDialog, promptDialog, glide, touchOnly } from "./ui.js";
+import { icon, esc, toast, say, openMenu, menuOpen, relTime, confirmDialog, glide, touchOnly } from "./ui.js";
+import { startWith } from "./versions.js";
+import { askWords } from "./version-name.js";
 import { K } from "./keys.js";
 import { pairBlocks, markWords, counted, saidOf } from "./doc-compare.js";
 import { avatarColor, initial, face, shown, shortTime, statusOf, sameName, PLAIN } from "./threads.js";
@@ -1439,8 +1441,8 @@ export function initDocSide(ctx) {
 
   // A name for a version ("handed in"), asked for; "" takes it off.
   async function nameVersion(v) {
-    const name = await promptDialog({ title: v.name ? "Rename this version" : "Name this version", label: "Name", placeholder: "Handed in", value: v.name || "", confirm: "Save" });
-    if (name == null) return null;
+    const name = await askWords(v);
+    if (name == null || name.trim() === (v.name || "")) return null;
     try {
       const r = await req("PATCH", `${base}/versions/${enc(v.id)}`, { name: name.trim() });
       if (r.name) v.name = r.name; else delete v.name;
@@ -1492,6 +1494,7 @@ export function initDocSide(ctx) {
   // two to the newer, the newer's words shown, with what came marked and what went struck through.
   async function showVersion(v, against = null) {
     const P = S.panel;
+    against ??= startWith(P.versions, v);
     if (v.current && !against) { P.open = null; ctx.closeVersion(); renderHistory(); return; }
     try {
       const data = await req("GET", `${base}/versions/${enc(v.id)}`);
@@ -1545,7 +1548,7 @@ export function initDocSide(ctx) {
       ctx.openVersion({
         v, tab, html, summary, label: verLabel(v),
         putBack: (k, was) => putBack(blocks, was ? ops[k].was : blocks[k]),
-        compare: { value: against || "", list: P.versions, labelOf: verLabel, pick: (to) => showVersion(v, to || null) },
+        compare: { value: against || "", list: P.versions, labelOf: verLabel, pick: (to) => showVersion(v, to) },
         name: !ctx.canName?.() ? null : async () => { const r = await nameVersion(v); if (r) showVersion(v, against); },
         restore: v.current ? null : async () => {
           try { await ctx.flush?.(); await own(async (made) => { await req("POST", `${base}/versions/${enc(v.id)}/restore`, {}); made(hashText(data.md[ctx.tab()] ?? "")); }); P.open = null; ctx.closeVersion(); toast("Restored. The text before is kept as a version too."); loadHistory(); }

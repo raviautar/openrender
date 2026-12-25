@@ -44,8 +44,17 @@ test("words picked on a Markdown file's page: Comment and Ask agent, in several 
     await press(".cv-pick [data-p=comment]");
     await say("Wednesday now");
     await until(`document.querySelector(".c-for-agent")?.innerText.includes("1 for your agent")`, "one for the agent");
+    // a press on the marked words opens their comment, as its pin does
+    const [mx, my] = await spotOf("evenings");
+    await mouse("mousePressed", mx + 4, my); await mouse("mouseReleased", mx + 4, my);
+    assert.equal(await until(`document.querySelector(".c-thread .c-where")?.textContent`, "the words open their comment"), "“Tuesday evenings in the shed”");
+    await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, S);
+    await until(`!document.querySelector(".c-thread")`, "Escape closes it");
     await pick("South");
+    const before = await run(`document.querySelectorAll(".cv-md .cv-marks > i").length`);
     await press(".cv-pick [data-p=comment]");
+    // while it is written, the words it is on stay marked
+    await until(`document.querySelectorAll(".cv-md .cv-marks > i").length > ${before}`, "the words are marked while you write");
     await say("call it the wall bed");
     await until(`document.querySelector(".c-for-agent")?.innerText.includes("2 for your agent")`, "two for the agent");
     const page = await run(`({ marks: [...document.querySelectorAll(".cv-md .cv-marks > i")].map((x) => Math.round(x.getBoundingClientRect().width)), view: document.querySelector("#code-stage").dataset.view, pins: [...document.querySelectorAll("#pins .pin:not(.draft)")].map((x) => { const r = x.getBoundingClientRect(); return [r.left, r.bottom]; }), words: (() => { const r = [...document.querySelectorAll(".cv-md td")].find((x) => x.textContent === "South").getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })() })`);

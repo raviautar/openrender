@@ -24,7 +24,7 @@ export function fakeCtx(w = 1920, h = 1080, log = []) {
   let s = state(), M = [1, 0, 0, 1, 0, 0];
   const stack = [], r = (v) => (typeof v === "number" ? Math.round(v * 1000) / 1000 : v?.width != null ? "canvas" : v);
   const ctx = { canvas: { width: w, height: h }, log, measureText: (t) => ({ width: [...t].length * Number(/([\d.]+)px/.exec(s.font)[1]) * 0.5 }), createLinearGradient: () => ({ addColorStop() {} }), createRadialGradient: () => ({ addColorStop() {} }), setLineDash() {},
-    save() { stack.push([{ ...s }, M]); }, restore() { if (!stack.length) throw new Error("restore without save"); [s, M] = stack.pop(); }, setTransform(...a) { M = a; }, get depth() { return stack.length; } };
+    save() { stack.push([{ ...s }, M]); }, restore() { if (!stack.length) throw new Error("restore without save"); [s, M] = stack.pop(); }, setTransform(...a) { M = a; }, translate(x, y) { const [a, b, c, d, e, f] = M; M = [a, b, c, d, a * x + c * y + e, b * x + d * y + f]; }, scale(x, y) { const [a, b, c, d, e, f] = M; M = [a * x, b * x, c * y, d * y, e, f]; }, get depth() { return stack.length; } };
   for (const k of Object.keys(s)) Object.defineProperty(ctx, k, { get: () => s[k], set: (v) => { s[k] = v; }, enumerable: true, configurable: true });
   for (const k of ["beginPath", "moveTo", "lineTo", "closePath", "rect", "clip", "clearRect"]) ctx[k] = () => {};
   for (const k of ["fill", "stroke", "fillText", "fillRect", "drawImage"]) ctx[k] = (...a) => { log.push([k, ...a.map(r), { a: r(s.globalAlpha), M: M.map(r), fill: s.fillStyle, font: s.font, filter: s.filter }]); };
