@@ -17,7 +17,8 @@ const MAX = 5000;
 //   a read that came in while the write was already on its way (calls sent side by side)
 export function makeSeen() {
   const map = new Map();      // key -> {hash, at, unsure}
-  const key = (aid, path) => `${aid}\0${path}`;
+  // (a dashboard's page is files/index.html to get_dashboard and edit_dashboard, project/files/index.html to the file tools)
+  const key = (aid, path) => `${aid}\0${String(path).replace(/^(\.?\/)*project\/+(?=files\/)/, "")}`;
   const calls = new AsyncLocalStorage();
   let clock = 0;
   const put = (k, v) => { v.t = Date.now(); map.delete(k); map.set(k, v); if (map.size > MAX) map.delete(map.keys().next().value); };

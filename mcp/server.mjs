@@ -136,7 +136,7 @@ async function ensureServer() {
       return;
     }
   }
-  if (!local) throw new ToolError(`OpenRender does not answer at ${wanted.origin}; check OPENRENDER_URL`);
+  if (!local) throw new ToolError(`OpenRender does not answer at ${wanted.origin}: ask the user to start it there, or to change OPENRENDER_URL where this MCP server is set up`);
   if (!named && !other) tell(othersLine(dataFolders().others));
   // A server for our data folder may run elsewhere (another port): use it rather than start a second one.
   const owner = await lockOwner(dataDir);
@@ -226,7 +226,7 @@ const client = {
         signal: AbortSignal.timeout(ms),
       });
       if (!res.ok) {
-        let data = null, msg = `${res.status} ${res.statusText}`;
+        let data = null, msg = `OpenRender gave no reason (${res.status} ${res.statusText}). Read what is there now before you send it again, and tell the user if it stays`;
         try { data = await res.json(); if (data.error) msg = data.error; } catch {}
         throw Object.assign(new ToolError(msg), { status: res.status, data });
       }
@@ -246,7 +246,7 @@ const client = {
     await whenReady(true);
     try { return await send(); } catch (e) {
       if (e instanceof ToolError) throw e;
-      throw new ToolError(neverSent(e) ? `cannot reach OpenRender at ${base}: ${e.cause?.code || e.message}`
+      throw new ToolError(neverSent(e) ? `cannot reach OpenRender at ${base} (${e.cause?.code || e.message}), so nothing was done. Try again in a minute; if it stays away, ask the user to start it`
         : method === "GET" ? broke(e, ms) : `${broke(e, ms)} while it was writing, so the change may or may not have been made. Read it again before you repeat it.`);
     }
   },
@@ -300,7 +300,7 @@ async function handle(msg) {
         return result(id, { content, isError: false });
       } catch (e) {
         if (!(e instanceof ToolError)) log(e.stack || e);
-        return result(id, { content: [{ type: "text", text: e instanceof ToolError ? e.message : `failed: ${e.message}` }], isError: true });
+        return result(id, { content: [{ type: "text", text: e instanceof ToolError ? e.message : `OpenRender made a mistake of its own in ${name} (${e.message}). Read what is there now before you send it again, and tell the user if it stays` }], isError: true });
       }
     }
     default:

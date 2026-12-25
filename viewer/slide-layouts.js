@@ -312,7 +312,7 @@ export function textFor(layout, text) {
     if (p) out[p.key] = text[k];
     return !p && text[k] != null && text[k] !== "";
   });
-  if (lost.length) throw new Error(`the layout ${layout.id} has no place for ${lost.join(", ")}; its text takes ${parts.map((p) => p.key).join(", ") || "nothing: give html"}`);
+  if (lost.length) throw new Error(`the layout ${layout.id} has no place for ${lost.join(", ")}; ${parts.length ? `its text takes ${parts.map((p) => p.key).join(", ")}` : `it takes no text: name a layout that does (${LAYOUT_IDS.filter((x) => x !== "blank").join(", ")}), or give html`}`);
   return out;
 }
 

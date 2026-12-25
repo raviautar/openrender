@@ -21,7 +21,7 @@ export function pick(want, all, what, fail, names = (x) => [x.id, x.name]) {
     if (same.length) return fail(`there are ${same.length} ${what}s called ${JSON.stringify(want)}; give the id: ${listed(same.map((x) => names(x)[0]))}`);
   }
   const near = nearest(want, all.flatMap((x) => names(x).filter(Boolean).map(String)));
-  return fail(`no ${what} ${JSON.stringify(want)}${near ? `; did you mean ${near}?` : ""} There ${all.length === 1 ? "is" : "are"} ${listed(all.map((x) => said(names(x).filter(Boolean))))}.`);
+  return fail(`no ${what} ${JSON.stringify(want)}${near ? `; did you mean ${near}?` : "."} There ${all.length === 1 ? "is" : "are"} ${listed(all.map((x) => said(names(x).filter(Boolean))))}.`);
 }
 
 // A design's board, by its file: c is the canvas.
