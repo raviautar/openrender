@@ -421,3 +421,14 @@ test("a file with a name nearly too long can be replaced and deleted, and an upl
   await sleep(300);
   assert.equal(w.db.files.size, before);
 });
+
+test("a sheet made on the site goes by the clock of the person who makes it, from the button and from the page's own call", async (t) => {
+  const w = hosted(t), a = w.person("ann"), zone = (id) => JSON.parse(w.row(id).content.files["project/sheet.json"]).timeZone;
+  const called = good(await a.call("POST", "/api/artifacts", { type: "sheet", title: "Called", timeZone: "Pacific/Auckland" }), "made");
+  assert.equal(zone(called.id), "Pacific/Auckland");
+  const pressed = await w.host().create(a.ctx.supabase, a.ctx.user, { kind: "sheet", title: "Pressed", timeZone: "America/Lima" });
+  assert.equal(zone(pressed.id), "America/Lima");
+  // one that is no zone is left out, not kept as it is
+  const odd = good(await a.call("POST", "/api/artifacts", { type: "sheet", title: "Odd", timeZone: "Mars/Olympus" }), "made");
+  assert.notEqual(zone(odd.id), "Mars/Olympus");
+});
