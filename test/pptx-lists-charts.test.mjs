@@ -78,8 +78,11 @@ test("a chart goes as a PowerPoint chart with its numbers in a workbook, and com
   assert.match(types, /Extension="xlsx" ContentType="application\/vnd.openxmlformats-officedocument.spreadsheetml.sheet"/);
   assert.match(parts["ppt/charts/chart1.xml"].toString(), /<c:barDir val="col"\/>[\s\S]*<c:v>12400<\/c:v>/);
   assert.match(parts["ppt/charts/chart1.xml"].toString(), /<a:defRPr sz="1200"\/>/, "its words as big as on the slide");
-  // bars across read top down, as here
-  assert.match(parts["ppt/charts/chart2.xml"].toString(), /<c:barDir val="bar"\/>[\s\S]*<c:catAx>[\s\S]*<c:orientation val="maxMin"\/>/);
+  // bars across read top down here, and go in PowerPoint's own order, bottom up, so a viewer that doesn't turn a label
+  // axis round (Quick Look) draws them the same way round too
+  const across = parts["ppt/charts/chart2.xml"].toString();
+  assert.match(across, /<c:barDir val="bar"\/>[\s\S]*<c:catAx>[\s\S]*<c:orientation val="minMax"\/>/);
+  assert.deepEqual([...(/<c:cat>([\s\S]*?)<\/c:cat>/.exec(across)[1]).matchAll(/<c:v>([^<]*)<\/c:v>/g)].map((m) => m[1]), [...charts[1].labels].reverse());
   // a line over the bars is a line chart on the same axes
   assert.match(parts["ppt/charts/chart5.xml"].toString(), /<c:barChart>(?:(?!<\/c:barChart>)[\s\S])*<c:v>North<\/c:v>(?:(?!<\/c:barChart>)[\s\S])*<\/c:barChart><c:lineChart>[\s\S]*<c:v>Goal<\/c:v>[\s\S]*<c:axId val="500"\/><c:axId val="501"\/><\/c:lineChart>/);
   // days along the bottom are dates, in the chart and in its workbook
