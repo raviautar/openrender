@@ -75,6 +75,8 @@
 ### Sheets
 
 - Next month's file for a list you have: paste it under the list, over it, or drop the file on the sheet, and it asks once before it adds. Each column goes under its own name, also when one is new, renamed or stands elsewhere; rows that are in the list already aren't added again; a row that now says something else and a customer written a little differently are shown to you. Totals, pivots, charts, colour rules and dashboards take the new rows in, the message says which rows they are and how many your filter hides, and one Undo takes all of it back. The rows went in as they came, with their names once more in the middle and the values a column off, or into a sheet of their own, and the totals stayed last month's without a word. Your agent does the same with a CSV.
+- Rows pasted under a list without their names, a column off (words under Total, a figure past the last column), are asked about first. They went in without a word.
+- An agent's pivot table is no longer written over a cell that holds something; it could take the place of a column's name.
 - Pasting many rows under a long list no longer stops the page: 300 rows under 1,000 took 6 seconds.
 - Import a file into an open sheet, and the message has an Undo (⌘Z too): its tabs go with their charts, rules and names, the empty tab it replaced comes back, and Redo brings the file in again. An agent’s undo of an import works too when the tabs read each other.
 - A CSV with amounts as India writes them (12,34,567.50, ₹1,00,000, Rs. 950/-) comes in as numbers, shown the way the file writes them; they were left out of every sum.

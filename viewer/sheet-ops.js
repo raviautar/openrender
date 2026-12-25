@@ -2780,8 +2780,10 @@ const OPS = {
       const out = OPS["sheet.add"](model, { name: op.name || "Pivot table", at: model.book.sheets.indexOf(after) + 1, id: op.id }, R);
       sid = out.id; a = "A1";
     }
-    const f = pivotFormula(spec);
-    const cell = { ...(model.sheets[sid].cells[a] || {}), f };
+    const f = pivotFormula(spec), there = model.sheets[sid].cells[a], name = () => model.book.sheets.find((x) => x.id === sid).name;
+    // (at with no tab is a cell of the data's own tab: it wrote over a column's name there)
+    if (op.at && (there?.f || (there?.v != null && there.v !== ""))) fail(readPivot(there.f) ? `${a} on “${name()}” holds a pivot table already: change it with pivot.update` : `${a} on “${name()}” holds ${JSON.stringify(String(there.f ?? there.v).slice(0, 40))}, and a pivot table there would write over it. Give an empty cell as at, with its tab when it isn't the data's (Overview!D1), or leave at out for a tab of its own`);
+    const cell = { ...(there || {}), f };
     delete cell.v;
     setCell(model, sid, a, cell, R);
     return { sheet: sid, name: model.book.sheets.find((x) => x.id === sid).name, at: a, formula: f };

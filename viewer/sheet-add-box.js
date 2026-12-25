@@ -8,7 +8,7 @@
 //     at     {r, c}: where it was pasted, so only the list there counts; left out: the list anywhere in the workbook
 //     more   [[key, words]]: the other buttons; note: a line said first
 //   offerFile(X, tabs, {name, more})        the same for a file's tabs [{name, rows}], its names maybe under a title
-import { esc } from "./ui.js";
+import { confirmDialog, esc } from "./ui.js";
 import { addr, parseAddr } from "./sheet-formula.js";
 import { listFor, namesRow, planAdd } from "./sheet-add-rows.js";
 import { valueChanges } from "./sheet-sort.js";
@@ -33,7 +33,13 @@ export async function offerAdd(X, rows, { at = null, more = [], note = "" } = {}
   const to = {}, same = {};
   let take = false, plan = planAdd(G.model, G.engine, list, given);
   // rows without their names go in as they are, unless some of them would count twice
-  if (!headed && plan.there + plan.differ.length < 2) return null;
+  if (!headed && plan.there + plan.differ.length < 2) {
+    // (or stand a column off: words under a column of numbers, or a value past the last name with numbers under one of words)
+    const off = plan.crossed.filter((x) => x.has !== "text"), over = plan.cols.some((x) => x.how === "out" && !x.empty), l = off.length || over ? [...off, ...plan.crossed.filter((x) => x.has === "text")] : [];
+    if (!l.length) return null;
+    const kind = { number: "numbers", date: "dates", text: "words" }, x = l[0], word = typeof x.v === "string" ? `“${x.v.slice(0, 30)}”` : kind[x.gets];
+    return (await confirmDialog({ title: "Paste a column off?", body: `${word[0].toUpperCase()}${word.slice(1)} would stand under “${x.name}”, where the list has ${kind[x.has]}${l.length > 1 ? `, and ${l.length - 1} more column${l.length > 2 ? "s are" : " is"} off too` : ""}. Copy the rows with their names on top, and each column goes under its own.`, confirm: "Paste as it is" })) ? "as" : "none";
+  }
   if (!plan.rows) return null;
   const still = X.still(), d = document.createElement("dialog");
   d.className = "oa-dialog sx-cf sx-add";

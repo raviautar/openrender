@@ -66,3 +66,13 @@ test("rows copied from another tab: asked too, with their figures as they are an
   assert.deepEqual([f("C5"), f("D5"), f("A6"), val("H1")], ["Mug", 7.126, undefined, 246.126]);
   await p.stop();
 });
+
+test("rows without their names that stand a column off: said before they go in, and in as they are when he says so", async () => {
+  const p = await open(), off = [["O-4", "5", "Ben Castell", "Mug", "12"], ["O-5", "0", "Ada Brook", "Vase", "80"]], ask = () => [...document.querySelectorAll("dialog")].at(-1);
+  paste("A5", off); await until(() => ask()?.innerHTML.includes("a column off"));
+  assert.match(ask().innerHTML, /“Mug” would stand under “Total”, where the list has numbers, and 1 more column is off too/);
+  click(ask().querySelector('[value="no"]')); await sleep(30); assert.equal(f("A5"), undefined);
+  paste("A5", off); await until(() => ask()?.innerHTML.includes("a column off")); click(ask().querySelector('[value="yes"]'));
+  await until(() => f("D5") === "Mug"); assert.equal(f("E6"), 80);
+  await p.stop();
+});
