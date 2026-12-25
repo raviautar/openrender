@@ -1117,7 +1117,7 @@ function parseFlow(lines, { shape = true } = {}) {
     for (const r of runs) pushRun(out, r);
     gap = "";
   };
-  const flush = () => { if (src.length) add(endRuns(parseInline(trimTail(src.join("\n"))))); src = []; };
+  const flush = () => { if (src.length) { const t = trimTail(src.join("\n")); add(endRuns(parseInline(t), "\n", t)); } src = []; };
   const keep = (from, to) => { flush(); if (out.length && !gap) gap = "\n"; add([{ text: lines.slice(from, to).join("\n").trimEnd(), md: true }]); own = true; };
   for (let i = 0; i < lines.length;) {
     const l = lines[i];
@@ -1149,18 +1149,20 @@ function parseFlow(lines, { shape = true } = {}) {
     i++;
   }
   flush();
-  return endRuns(out);
+  return endRuns(out, "\n", lines.join("\n"));
 }
 // A block's words start and end on a word: a space before it, a space or a line break after it have no Markdown.
-function endRuns(runs, line = "\n") {
-  for (let r = runs[0]; r && !r.atom && !r.code && /^[ \t]/.test(r.text); r = runs[0]) {
-    r.text = r.text.replace(/^[ \t]+/, "");
+// raw: the Markdown read; a tab at a block's edge that isn't in it was written &#9; (a tab from a Word file) and stays.
+function endRuns(runs, line = "\n", raw = null) {
+  const ws = raw != null && !/^[ \t]*\t|\t[ \t]*$/.test(raw) ? " " : " \t", lead = ws === " " ? /^ +/ : /^[ \t]+/;
+  for (let r = runs[0]; r && !r.atom && !r.code && lead.test(r.text); r = runs[0]) {
+    r.text = r.text.replace(lead, "");
     if (r.text) break;
     runs.shift();
   }
-  for (let r = runs[runs.length - 1]; r && !r.atom && !r.code && (" \t" + line).includes(r.text.at(-1) ?? " "); r = runs[runs.length - 1]) {
+  for (let r = runs[runs.length - 1]; r && !r.atom && !r.code && (ws + line).includes(r.text.at(-1) ?? " "); r = runs[runs.length - 1]) {
     let n = r.text.length;
-    while (n && (" \t" + line).includes(r.text[n - 1])) n--;
+    while (n && (ws + line).includes(r.text[n - 1])) n--;
     r.text = r.text.slice(0, n);
     if (r.text) break;
     runs.pop();
@@ -1325,7 +1327,7 @@ function parseLines(lines, from, to, base, top) {
     if (DIVIDER.test(l)) { block({ type: "divider" }, i + 1); continue; }
     if ((m = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/.exec(l))) {
       const { text, attrs } = takeAttrs(m[2] || "");
-      block({ type: "h" + m[1].length, inl: endRuns(parseInline(text)), attrs: blockAttrs(attrs) }, i + 1);
+      block({ type: "h" + m[1].length, inl: endRuns(parseInline(text), "\n", text), attrs: blockAttrs(attrs) }, i + 1);
       continue;
     }
     if (/^ {0,3}>/.test(l)) {
@@ -1400,7 +1402,7 @@ function parseLines(lines, from, to, base, top) {
         if (a && (!gap || Object.entries(a).every(([k, v]) => TABLE_SETS[k].includes(v)))) { attrs = a; z += gap + 1; }
       }
       const width = Math.max(n, ...rows.map((r) => r.length));
-      const cells = rows.map((r) => Array.from({ length: width }, (_, k) => endRuns(parseInline(r[k] ?? ""), "")));
+      const cells = rows.map((r) => Array.from({ length: width }, (_, k) => endRuns(parseInline(r[k] ?? ""), "", r[k] ?? "")));
       const tb = {
         type: "table", rows: cells, aligns: Array.from({ length: width }, (_, k) => aligns[k] || ""),
         header: attrs.header !== "off", borders: ["rows", "none"].includes(attrs.borders) ? attrs.borders : "all", width: attrs.width === "full" ? "full" : "",
@@ -1568,10 +1570,13 @@ function guardLine(s, later = false) {
 const guardLater = (l) => l.split(MD_NL + MD_Z).map((x, k) => (k ? guardLine(x, true) : x)).join(MD_NL + MD_Z);
 // (A picture alone on a later line would be a block of its own: the line break before it is written <br>.)
 const ALONE = /^ *(?:!\[[^\]]*\]\([^)]*\)|\uFDD0?<img\s[^>]*>\uFDD1?)\s*$/i;
-const guardStart = (s) => s.replace(/^[ \t]+/, "").split(/(\\\n|\uFDD3)/).map((l, k, all) => (k % 2 ? (l !== GAP && ALONE.test(all[k + 1]) ? "<br>" : l) : guardLater(guardLine(l, k > 0)))).join("");
+// (Spaces that start a block have no Markdown; a tab there, from a Word file, is written &#9; so it stays a tab.)
+const edgeTabs = (w) => w.replace(/ /g, "").replace(/\t/g, "&#9;");
+const guardStart = (s) => s.replace(/^[ \t]+/, edgeTabs).split(/(\\\n|\uFDD3)/).map((l, k, all) => (k % 2 ? (l !== GAP && ALONE.test(all[k + 1]) ? "<br>" : l) : guardLater(guardLine(l, k > 0)))).join("");
 function guardEnd(s) {
   // A line break at the very end of a block has no Markdown: written out it would come back as a stray backslash.
   s = s.replace(/(?:(?:\\\n|\uFDD3)[ \t]*)+$/, "");
+  if (/\t[ \t]*$/.test(s)) s = s.replace(/[ \t]+$/, edgeTabs);
   s = ATTR_TAIL.test(s) ? s.replace(/\{([^{}]*)\}[ \t]*$/, "\\{$1}") : s;
   return s;
 }
@@ -1832,7 +1837,7 @@ export function inlineHtml(runs, { footnotes = null, assetUrl, refs = null, math
     }
     let h = r.atom === "date" ? `<time datetime="${escHtml(r.value)}">${escHtml(prettyDate(r.value))}</time>`
       : r.atom === "select" ? `<span class="select">${escHtml(r.options[r.selected] ?? "")}</span>`
-        : r.atom === "img" ? picHtml(r, assetUrl) : r.atom === "math" ? (math ? `<span class="math-in">${math(r.tex, { display: false })}</span>` : `<code>${escHtml(`$${r.tex}$`)}</code>`) : escHtml(r.text).replace(/\n/g, "<br>");
+        : r.atom === "img" ? picHtml(r, assetUrl) : r.atom === "math" ? (math ? `<span class="math-in">${math(r.tex, { display: false })}</span>` : `<code>${escHtml(`$${r.tex}$`)}</code>`) : escHtml(r.text).replace(/\n/g, "<br>").replace(/\t/g, '<span class="tab">\t</span>');
     if (r.code) h = `<code>${h}</code>`;
     if (r.u) h = `<u>${h}</u>`;
     if (r.s) h = `<s>${h}</s>`;
@@ -2027,7 +2032,7 @@ table.many{font-size:8pt}table.lots{font-size:6.5pt}table.many th,table.many td{
 details.nums,.back{display:none}pre{overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere}
 hr.pagebreak{visibility:hidden;height:0;margin:0;border:0;break-after:page}
 nav.toc{line-height:1.25;border-left:0;padding-left:0}figure img{border-radius:0}p.notes-title{break-after:avoid}`;
-export const DOC_CSS = `.math-in math{font-family:math;font-size:1.05em}.math-in merror{color:#b42318}.math{text-align:center;margin:6px 0;padding:.6em 0;font-size:1.25em;overflow-x:auto;overflow-y:hidden}.math math{font-family:math}.math merror{color:#b42318}.math merror mtext{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.8em}
+export const DOC_CSS = `.tab{white-space:pre;tab-size:3.25em}.math-in math{font-family:math;font-size:1.05em}.math-in merror{color:#b42318}.math{text-align:center;margin:6px 0;padding:.6em 0;font-size:1.25em;overflow-x:auto;overflow-y:hidden}.math math{font-family:math}.math merror{color:#b42318}.math merror mtext{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.8em}
 
 body{margin:0;background:#fff;color:#1d2433;font:11pt/1.6 "Public Sans",system-ui,-apple-system,"Segoe UI",Arial,sans-serif}
 main{max-width:640px;margin:48px auto;padding:0 24px;overflow-wrap:break-word}main.wide{max-width:1040px}
