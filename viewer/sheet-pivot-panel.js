@@ -134,7 +134,7 @@ export function createPivotPanel(X) {
       const k = v == null || v === "" ? "" : typeof v === "string" ? "s:" + v.toLowerCase() : typeof v + ":" + v;
       if (!seen.has(k)) seen.set(k, { v: v == null ? "" : v, text: v == null || v === "" ? "(Blank)" : G.engine.show(s.id, r, c).text });
     }
-    return [...seen.values()].sort((x, y) => (x.v === "" ? 1 : y.v === "" ? -1 : String(x.text).localeCompare(String(y.text), undefined, { numeric: true })));
+    return [...seen.values()].sort((x, y) => (x.v === "" ? 1 : y.v === "" ? -1 : typeof x.v === "number" && typeof y.v === "number" ? x.v - y.v : String(x.text).localeCompare(String(y.text), undefined, { numeric: true })));
   }
   const same = (a, b) => (typeof a === "string" && typeof b === "string" ? a.toLowerCase() === b.toLowerCase() : a === b);
 

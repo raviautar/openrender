@@ -959,9 +959,41 @@ export function overWords(blocks, s, plains = null) {
   if (s.kind === "group") { for (const p of s.parts || []) { const w = overWords(blocks, p, plains); if (w != null) return w; } return null; }
   if (s.kind !== "text" || ofTable(s)) return null;
   const at = locateSg(blocks, s, plains);
-  if (!at?.moved || !blocks[at.bi]) return null;
+  if (!at || !blocks[at.bi]) return null;
   const p = plains ? plains[at.bi] ?? plainOf(blocks[at.bi]) : plainOf(blocks[at.bi]);
+  // (words that stood twice in its line, found where the words round them aren't the ones it had: maybe the other one)
+  if (!at.moved) {
+    if (!(standsIn(s.blockText || "", s.quote).length > 1 || standsIn(`${s.before || ""}${s.quote}${s.after || ""}`, s.quote).length > 1)) return null;
+    const b = s.before || "", a = s.after || "";
+    if (p.slice(Math.max(0, at.start - b.length), at.start) === b && p.slice(at.end, at.end + a.length) === a) return null;
+  }
   return p.slice(at.start, at.end).trim();
+}
+
+// Where words stand in a line (as whole words when they begin and end with letters or figures: "900", not the 900 of
+// "1900"): their starts.
+export function standsIn(t, q) {
+  q = String(q || "").trim();
+  const out = [];
+  if (!q || !t) return out;
+  const wordy = isWordCh(q[0]) && isWordCh(q[q.length - 1]);
+  for (let i = t.indexOf(q); i >= 0; i = t.indexOf(q, i + 1)) if (!wordy || (!isWordCh(t[i - 1]) && !isWordCh(t[i + q.length]))) out.push(i);
+  return out;
+}
+
+// A change whose words stand more than once in its line, as the line was when it was made or as it is now: which one
+// it was can't be told for sure (he may have changed the one it changes, and the other is left). Returns how many times
+// and where ("after “pay”", "at the start"), or null.
+export function twiceIn(blocks, s) {
+  if (s.kind !== "text" || ofTable(s) || !String(s.quote || "").trim()) return null;
+  const was = s.blockText || "", ctx = `${s.before || ""}${s.quote}${s.after || ""}`;
+  const at = locateSg(blocks, s), now = at && blocks[at.bi] ? plainOf(blocks[at.bi]) : "";
+  const nNow = standsIn(now, s.quote), nWas = standsIn(was, s.quote), nCtx = standsIn(ctx, s.quote);
+  const n = Math.max(nNow.length, nWas.length, nCtx.length);
+  if (n < 2) return null;
+  const [line, starts] = nNow.length > 1 ? [now, nNow] : nWas.length > 1 ? [was, nWas] : [ctx, nCtx];
+  const places = starts.map((i) => { const w = line.slice(0, i).trim().split(/\s+/).slice(-2).join(" "); return w ? `after “${w}”` : "at the start"; });
+  return { n, places };
 }
 
 export function placeOf(blocks, s, plains = null) {
