@@ -16,7 +16,7 @@ import { applyDeckOps, undoOf, normalizeDeck, sectionRuns, MAX_NOTES } from "./d
 import { withoutOwn, systemUsed } from "./system-use.js";
 import { systemLook } from "./chart-system.js";
 import { LAYOUTS, layoutOf, FIRST_LAYOUTS, SWITCH_LAYOUTS, TEXT_STYLES, styleOfClass, withStyleClass, SIZES, sizeOf, untouched, decorOf, themeCss } from "./slide-layouts.js";
-import { LOOKS, withLook, lookOf as deckLookOf, chartsInLook } from "./deck-looks.js";
+import { LOOKS, withLook, lookOf as deckLookOf, chartsInLook, chartsOnSystem } from "./deck-looks.js";
 import { randomId } from "./canvas-ops.js";
 import { pressed, K } from "./keys.js";
 import { isPaletteKey } from "./palette-key.js";
@@ -1669,10 +1669,30 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     addToSlide(file, html, label, { edit: edit || tool === "table", cell: tool === "table" });
   }
   // The deck's colours and font for a chart (theme.css), on this deck's background.
-  async function chartLook() {
+  async function chartLook(sy = null) {
     let css = "";
     try { const r = await fetch(fileUrl("theme.css")); if (r.ok) css = await r.text(); } catch {}
-    return systemLook({ ...lookOf(css, S.deck.background), slideW: S.w }, { kit: systemUsed() });
+    return systemLook({ ...lookOf(css, S.deck.background), slideW: S.w }, sy || { kit: systemUsed() });
+  }
+  // The charts that don't follow the deck's design system (deck-looks.js chartsOnSystem). chartsOff() -> how many, or null
+  // while that isn't known yet. recolour(sy) draws them in the colours the system has now, one Undo; sy: what the server
+  // says of the system, when it was just asked -> {n, undo()}, n 0 when there were none, or null when it wasn't saved.
+  async function chartsOff(ms = 700) {
+    if (readOnly || !systemUsed() || systemUsed().before) return 0;
+    const look = await chartLook(), all = Promise.all(slides().map(async (s) => chartsOnSystem(await textOf(s.file), look).n)).then((n) => n.reduce((x, y) => x + y, 0), () => null);
+    return Promise.race([all, new Promise((r) => setTimeout(r, ms, null))]);
+  }
+  async function recolour(sy = null) {
+    let n = 0;
+    const j = await run(async () => {
+      const look = await chartLook(sy), list = slides(), texts = await Promise.all(list.map((s) => textOf(s.file))), ops = [];
+      for (const [i, s] of list.entries()) if (/data-oa-chart/.test(texts[i])) {
+        const t = await textNow(s.file), r = chartsOnSystem(t, look);
+        if (r.n) { ops.push({ op: "slide.html", slide: s.id, html: r.html, base: B.textHash(t) }); n += r.n; }
+      }
+      return ops;
+    }, "Recolour the charts");
+    return j ? { n, undo: () => step("undo", "redo", "undo", j.entry) } : n ? null : { n: 0 };
   }
   // The selected chart, in the editor; Done draws it again in its place, the same size.
   // His sheets for a chart's From a sheet (slide-chart.js): the link is the one an agent's chart from a sheet has.
@@ -2348,7 +2368,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       };
     },
     history: { get canUndo() { return S.undo.length > 0; }, get canRedo() { return S.redo.length > 0; }, undo, redo },
-    viewItems,
+    viewItems, chartsOff, recolour,
     present,
     current: () => current(),
     saving: () => Q.size > 0,

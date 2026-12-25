@@ -40,7 +40,7 @@ A page people look at gets a direction before its first line: its colours, fonts
 
 - One file, with its CSS and JavaScript inside. 23 MB at most.
 - In several files, when the user wants them apart: the page is kind `html` and names them, `<link rel="stylesheet" href="style.css">`, `<script src="app.js" defer></script>`. Each is a render of kind `code` titled exactly that, made in the same session as the page; one made later or elsewhere is linked with `create_code {page}`. Another job's `style.css` is never taken. A folder of their own keeps the three together, `edit_folder {action: "create", name, artifacts: [ids]}`. The page runs with them, each file keeps its own versions and comments, and `export_artifact` on the page saves one file with them inside.
-- Scripts and styles load only from `cdnjs.cloudflare.com`, `cdn.jsdelivr.net`, `unpkg.com`, `code.jquery.com`, `cdn.tailwindcss.com` and `cdn.plot.ly`, and fonts from Google Fonts. The page then needs a connection, so do without them when you can.
+- Scripts and styles load only from `cdnjs.cloudflare.com`, `cdn.jsdelivr.net`, `unpkg.com`, `code.jquery.com`, `cdn.tailwindcss.com` and `cdn.plot.ly`, and fonts from Google Fonts. They are kept beside the page the first time it is opened with a connection, and it opens without one after that. Name the version in the address (`chart.js@4.4.4`), so everybody gets the same one.
 - Pictures, sound and video go in as `data:` addresses.
 
 ## A React component

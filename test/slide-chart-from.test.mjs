@@ -42,7 +42,7 @@ const SKILL = fs.readFileSync(new URL("../skills/slides/SKILL.md", import.meta.u
 test("the deck's how tells an agent how to make a chart, and the slides skill how from a sheet", () => {
   assert.match(HOW.slides, /data-oa-chart/);
   assert.match(HOW.slides, /a real chart in PowerPoint/);
-  assert.match(HOW.slides, /Numbers that follow a sheet \(from, data-oa-from\): the slides skill/);
+  assert.match(HOW.slides, /Numbers from a sheet: the slides skill/);
   assert.match(SKILL, /"from": \{"sheet"/);
 });
 

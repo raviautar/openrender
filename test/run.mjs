@@ -27,7 +27,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 // The files that start browsers, the longest first, so the lane ends about when the others do. (A file run on its own,
 // with the browsers it started counted: test/run-lanes.test.mjs checks that one that starts its own is here.)
 export const ONE_AT_A_TIME = [
-  "link-drop-browser.test.mjs", "files-dropped-browser.test.mjs", "page-files-gone-browser.test.mjs", "undo-inside-browser.test.mjs", "same-part-browser.test.mjs", "ds-preview-fit-browser.test.mjs", "design-draft-layer-browser.test.mjs", "design-forty-browser.test.mjs", "board-rewrite-browser.test.mjs",
+  "code-libs-browser.test.mjs", "link-drop-browser.test.mjs", "files-dropped-browser.test.mjs", "page-files-gone-browser.test.mjs", "undo-inside-browser.test.mjs", "same-part-browser.test.mjs", "ds-preview-fit-browser.test.mjs", "design-draft-layer-browser.test.mjs", "design-forty-browser.test.mjs", "board-rewrite-browser.test.mjs",
   "code-empty-browser.test.mjs", "part-browser.test.mjs", "motion-record-browser.test.mjs", "motion-films.test.mjs", "motion-music-browser.test.mjs", "motion-captions-browser.test.mjs", "design-habits-browser.test.mjs", "canvas-gone-browser.test.mjs", "comment-adopt-browser.test.mjs", "agent-away-browser.test.mjs", "made-from-board-browser.test.mjs", "hosted-board-written-browser.test.mjs",
   "versions-compare-browser.test.mjs", "versions-bar-browser.test.mjs", "doc-by-hand-browser.test.mjs", "doc-lists-totals-browser.test.mjs", "doc-together-browser.test.mjs", "doc-tab-undo-browser.test.mjs", "doc-put-back-browser.test.mjs", "doc-split-twice-browser.test.mjs",
   "comment-reply-at-once-browser.test.mjs",

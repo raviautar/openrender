@@ -82,15 +82,28 @@ export function systemRow(a, anchor, changed = () => {}) {
 }
 
 // In the ··· menu of a render that keeps the look it had on its system (uses.before, lib/ds.mjs earlier): one press for the
-// look the system gives now, and Undo. changed(): what is open is drawn anew.
-export function newLookItem(a, changed = () => {}) {
+// look the system gives now, and Undo. changed(): what is open is drawn anew. charts(): a deck's drawn charts take its
+// colours in the same press (slides.js recolour).
+export function newLookItem(a, changed = () => {}, charts = null) {
   if (a.readOnly || !a.uses?.before) return [];
-  const set = async (systemLook) => { await api.patch(a.id, { systemLook }); a.uses = { ...a.uses, before: !systemLook }; changed(); };
+  let drawn = null;
+  const set = async (systemLook) => { if (!systemLook) await drawn?.undo?.(); await api.patch(a.id, { systemLook }); a.uses = { ...a.uses, before: !systemLook }; if (systemLook) drawn = await charts?.(); changed(); };
   return [{ label: "Use the system’s new look", icon: "design-system", tip: `It keeps the look it had. This gives it the fonts and colours “${a.uses.title}” gives now.`, onSelect: async () => {
     try {
       await set("now");
       toast(`Drawn with the look “${a.uses.title}” gives now`, { ms: 8000, action: { label: "Undo", onClick: () => set(null).catch((e) => toast(e.message, { error: true })) } });
     } catch (e) { toast(e.message, { error: true }); }
+  } }];
+}
+
+// In a deck's ··· menu: its charts from before the deck had its design system, or from before a change of it, in the
+// colours it has now (slides.js chartsOff, recolour).
+export async function chartColoursItem(a, deck) {
+  const n = a.readOnly || !a.uses || a.uses.before ? 0 : await deck.chartsOff();
+  if (n === 0) return [];
+  return [{ label: "Recolour the charts", icon: "chart", hint: n ? String(n) : "", tip: `${n ? (n === 1 ? "One chart isn’t" : `${n} charts aren’t`) : "Charts that aren’t"} in the colours “${a.uses.title}” has now. This draws ${n === 1 ? "it" : "them"} in those, with the same numbers.`, onSelect: async () => {
+    const r = await deck.recolour();
+    if (r) toast(r.n ? `${r.n === 1 ? "One chart has" : `${r.n} charts have`} the colours of “${a.uses.title}” now` : "The charts have the system’s colours already", r.n ? { ms: 8000, action: { label: "Undo", onClick: () => r.undo() } } : {});
   } }];
 }
 
