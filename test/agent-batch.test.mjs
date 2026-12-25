@@ -384,6 +384,14 @@ test("use_design_system: undo says how the one before comes back, and takes noth
   assert.equal((await deckOf(id)).slides.length, slides);
   assert.match(await ok("use_design_system", { id, system: null }), new RegExp(`It had ${sys} before`));
   await refused("undo_change", { id }, new RegExp(`system: "${sys}"`));
+  // A dashboard's is in its look: undo brings back the one it had, of its own too.
+  const look = { system: { name: "Fair colours" }, light: { ground: "#fff7e6", charts: ["#cc5500", "#227755"] }, corners: 3 }, d = (await ok("create_artifact", { type: "dashboard", title: "Fair" })).id;
+  const lookNow = async () => (await client.call("GET", `/api/artifacts/${d}/dash`)).look;
+  await client.call("POST", `/api/artifacts/${d}/dash/write`, { writes: [{ op: "set", path: "dash/look", data: look }] });
+  assert.match(await ok("use_design_system", { id: d, system: sys }), /It had none before; undo_change takes this back, with the look it had\./);
+  assert.equal((await lookNow()).system.designSystem, sys);
+  assert.ok((await ok("undo_change", { id: d })).undone);
+  assert.deepEqual(await lookNow(), look);
   // A person's choice is nobody's last write.
   await ok("add_slide", { id });
   await client.call("PATCH", `/api/artifacts/${id}`, { designSystem: sys });

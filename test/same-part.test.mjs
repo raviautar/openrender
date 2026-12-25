@@ -142,3 +142,20 @@ test("a label put in front: each piece still lands on its own words", () => {
   const r = go(a, b, "header", (h) => h.replace('<span class="t">Home', '<span class="t">Back</span><span class="t">Home'));
   assert.match(r.out, /<span class="t">Back<\/span><span class="t">Swim<\/span><span class="t">9 lanes<\/span><\/header>/);
 });
+
+test("changed by hand, with one other board only: what that board has more is its own, so it is left alone", () => {
+  const tabsOf = (l) => `<nav class="tabs">${l.map((t) => `<a href="${t}.dc.html" class="tab">${t}</a>`).join("")}</nav>`;
+  const mine = tabsOf(["Home", "Swim", "Me", "Admin"]);
+  const s = page(mine), p = pick(s, { find: "nav.tabs" }).path;
+  assert.match(sameEdits(s, p, { html: tabsOf(["Home", "Swim", "Me"]).replace("tabs", "tabs pill"), was: [mine] }).why, /“Admin” would go/);
+  const pic = `<header class="bar"><img src="./mine.png" alt=""><h1>Pool</h1></header>`, sp = page(pic);
+  assert.match(sameEdits(sp, pick(sp, { find: "header" }).path, { html: `<header class="bar dark"><img src="./theirs.png" alt=""><h1>Pool</h1></header>`, was: [pic] }).why, /its own picture \(mine\.png\)/);
+});
+
+test("changed by hand: pieces of one kind not as many here, none the same words, are left alone rather than guessed", () => {
+  const hd = (l) => `<header class="bar">${l.map((t) => `<span class="t">${t}</span>`).join("")}</header>`;
+  const others = [hd(["Swim", "9 lanes"]), hd(["Gym", "2 rooms"])], s = page(others[0]);
+  assert.match(sameEdits(s, pick(s, { find: "header" }).path, { html: hd(["Back", "Home", "3 lanes"]), was: others }).why, /which of them is new isn't clear/);
+  // as many: each its own words, in order
+  assert.equal(outerOf(applyEdits(s, sameEdits(s, pick(s, { find: "header" }).path, { html: hd(["Home", "3 lanes"]).replace('"bar"', '"bar dark"'), was: others }).edits).text, pick(s, { find: "header" }).path), hd(["Swim", "9 lanes"]).replace('"bar"', '"bar dark"'));
+});
