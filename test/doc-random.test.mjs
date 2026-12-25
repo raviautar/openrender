@@ -50,6 +50,9 @@ export const DOC = {
     return bad;
   },
 
+  // Alone: what is said of a tab the person deleted, its answer lost or typed in again before it went.
+  fine: (w, m) => !!w.askedAway && /deleted|no tab|so it's still here/.test(m),
+
   // ---------- a page
 
   open(w, p) {
@@ -164,6 +167,7 @@ export const DOC = {
       busy: () => sync.dirty || doing > 0,
       edit(R) {
         const x = R(), tabs = D.info.tabs;
+        if (w.alone && (deletedHere.has(sync.tab) || !tabs.some((t) => t.id === sync.tab))) return null;          // (alone, nobody writes in a tab they have just deleted)
         if (x < 0.08 && tabs.length > 1) { const t = R.pick(tabs.filter((o) => o.id !== sync.tab)); if (!t) return null; slowly(openTab(t.id)); return `goes to ${t.id}`; }
         if (x < 0.10) { slowly((async () => { const r = await req("POST", `${base}/tabs`, { title: w.name() }); await reloadInfo(); return r; })()); return "adds a tab"; }
         if (x < 0.12 && tabs.length > 1) { const t = R.pick(tabs).id; slowly(removeTab(t)); return `deletes ${t}`; }
@@ -206,6 +210,7 @@ export const DOC = {
       if (t) for (const x of wordsOf(E.markdown())) (w.both ||= new Set()).add(x);
     }
     async function removeTab(tid) {
+      w.askedAway = true;
       const here = sync.tab === tid ? E.markdown() : null, s = sync.deleting(tid);
       for (const x of wordsOf(here)) w.gone.add(x);
       const go = async (again) => {
@@ -263,6 +268,11 @@ export const DOC = {
 
 if (process.argv[1]?.endsWith("doc-random.test.mjs")) {
   after(() => setTimeout(() => process.exit(), 100));       // (what a closed page still waits for)
+  // (before the hosted ones: a hosted server keeps this whole process to its own folders)
+  test("a doc with one page at a time and nobody else: nothing is refused, put beside or said to have changed", async () => {
+    const { runs, bad } = await seeds(DOC, { count: 4, alone: true });
+    assert.equal(bad.length, 0, `${bad.length} of ${runs} went wrong\n${bad[0]}`);
+  });
   for (const hosted of [false, true]) test(`a doc${hosted ? " on the hosted site, two instances" : ""}: everybody ends up with the same, and nothing typed is gone unsaid`, async () => {
     const { runs, edits, bad } = await seeds(DOC, { count: hosted ? 3 : 12, hosted });
     assert.ok(edits > runs * 5, `${edits} edits`);

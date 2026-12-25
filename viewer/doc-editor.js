@@ -1223,9 +1223,10 @@ export function createEditor(root, opts = {}) {
     // While an input method composes, the browser writes the letters; compositionend turns them into a suggestion.
     // (Only the letters: a line split or words pasted in the middle of it aren't left to the browser.)
     if (opts.suggesting?.() && (E.composing || e.isComposing || /Composition/.test(t)) && /^(insert(Text|ReplacementText|CompositionText|FromComposition|DictationResult)|delete.*)$/.test(t)) return;
-    // Words dragged with the mouse: the browser takes them out first and puts them in after, and the second half isn't
-    // done here, so neither is the first (the words would be gone).
-    if (t === "insertFromDrop" || t === "deleteByDrag") { e.preventDefault(); if (t === "insertFromDrop") held("move words"); return; }
+    // Words dragged with the mouse: moved where they are let go (with Option held, copied there), one Undo, as in
+    // Google Docs and Word. The browser's own halves (take out, put in) aren't left to it: dropWords does both.
+    if (t === "deleteByDrag") { e.preventDefault(); if (drag) drag.move = true; return; }
+    if (t === "insertFromDrop") { e.preventDefault(); if (!held("move words")) dropWords(e); return; }
     if (opts.suggesting?.()) { opts.onSuggestInput?.(e, suggestSel(e, sel), api); return; }
     const multi = sel.a.bid !== sel.f.bid;
     // A triple click (or a drag to the start of the next line) ends the selection at the very start of the next block.
@@ -2364,6 +2365,87 @@ export function createEditor(root, opts = {}) {
     if (pos) { const r = document.createRange(); r.setStart(pos.offsetNode || pos.startContainer, pos.offset ?? pos.startOffset); getSelection().removeAllRanges(); getSelection().addRange(r); }
     insertMediaAll(files);
   });
+
+  // ---------- words dragged within the doc
+
+  let drag = null;          // what is being dragged from here: {sel, lines (whole lines), md, runs (words in one line), move}
+  root.addEventListener("dragstart", (e) => {
+    drag = null;
+    if (E.readOnly || opts.suggesting?.() || e.target?.closest?.("[data-atom], .blk.picked, .drag-handle")) return;
+    const s = getSel();
+    if (!s || s.collapsed) return;
+    const tr = trimSel(s), sel = tr?.sel || s, frag = withoutPending(fragment(sel));
+    if (!frag.length) return;
+    const one = sel.a.bid === sel.f.bid && String(sel.a.cell || "") === String(sel.f.cell || "") && isText(byId(sel.a.bid));
+    // Whole lines (from the start of the first to the end of the last, or a triple-click): moved as lines.
+    const lenOf = (b) => (b?.type === "code" ? (b.text || "").length : isText(b) ? textOf(b).length : -1);
+    const ia = indexOf(sel.a.bid), ifi = indexOf(sel.f.bid);
+    const lines = tr?.whole ? { n: tr.n } : !sel.a.cell && !sel.f.cell && ifi > ia && sel.a.off === 0 && sel.f.off === lenOf(byId(sel.f.bid)) ? { n: ifi - ia + 1 } : null;
+    drag = { sel, lines, md: serializeDoc(frag), runs: one ? (sel.a.cell ? null : frag[0].inl) : null, move: false };
+    if (one && sel.a.cell) drag.runs = [{ text: plainRuns(byId(sel.a.bid).rows[sel.a.cell[0]][sel.a.cell[1]]).slice(sel.a.off, sel.f.off) }];
+    try { e.dataTransfer.setData("application/x-oa-doc", drag.md); } catch {}
+  });
+  root.addEventListener("dragend", () => setTimeout(() => { drag = null; }, 0));
+  const before = (p, q) => { const i = indexOf(p.bid), j = indexOf(q.bid); return i !== j ? i < j : p.off <= q.off; };
+  function dropWords(e) {
+    const r = e.getTargetRanges?.()[0], to = r && pointOf(r.startContainer, r.startOffset);
+    const d = drag;
+    drag = null;
+    if (!to) return;
+    if (d?.move) {
+      const s = d.sel, sameBox = (p) => p.bid === s.a.bid && String(p.cell || "") === String(s.a.cell || "");
+      // Let go inside the words dragged: nothing moves.
+      if (!before(to, s.a) && before(to, s.f) && !(to.bid === s.f.bid && to.off === s.f.off)) return;
+      if (d.runs) {
+        // Whole words moved take their space along and get one where they land, as Word's smart cut and paste does.
+        const boxText = (p) => { const b = byId(p.bid); return p.cell ? plainRuns(b.rows[p.cell[0]][p.cell[1]]) : textOf(b); };
+        const word = /[\p{L}\p{N}]/u, text = plainRuns(d.runs), T = boxText(s.a);
+        const whole = word.test(text[0] || "") && word.test(text.at(-1) || "") && !word.test(T[s.a.off - 1] || "") && !word.test(T[s.f.off] || "");
+        const from = whole && T[s.a.off - 1] === " " && (T[s.f.off] == null || /[\s.,;:!?)]/.test(T[s.f.off])) ? s.a.off - 1 : s.a.off;
+        const upto = whole && from === s.a.off && !T[s.a.off - 1] && T[s.f.off] === " " ? s.f.off + 1 : s.f.off;
+        if (sameBox(to) && to.off >= from && to.off <= upto) return;
+        const len = upto - from;
+        const at = sameBox(to) && to.off >= upto ? { ...to, off: to.off - len } : to;
+        remember(true);
+        deleteSelection({ ...s, a: { ...s.a, off: from }, f: { ...s.f, off: upto } });
+        const U = boxText(at), lead = whole && word.test(U[at.off - 1] || "") ? " " : "", tail = whole && word.test(U[at.off] || "") ? " " : "";
+        const runs = [...(lead ? [{ text: lead }] : []), ...d.runs, ...(tail ? [{ text: tail }] : [])];
+        insertTextAt({ a: at, f: at, collapsed: true }, plainRuns(runs), runs);
+        const w0 = { ...at, off: at.off + lead.length };
+        setSel(w0, { ...w0, off: w0.off + text.length });
+        changed();
+        return;
+      }
+      // Lines dragged: let go outside them (inside, the place is gone once they are taken out).
+      const i = indexOf(to.bid);
+      if (i >= indexOf(s.a.bid) && i <= indexOf(s.f.bid)) { opts.onToast?.("Let go outside the lines you drag to move them"); return; }
+      // Whole lines: moved as lines, above the line let go at its start, else below it (as Word does), one Undo.
+      if (d.lines) {
+        remember(true);
+        const ia = indexOf(s.a.bid), moved = E.blocks.splice(ia, d.lines.n);
+        const k = indexOf(to.bid) + (to.off === 0 ? 0 : 1);
+        E.blocks.splice(k, 0, ...moved);
+        reconcile();
+        const last = moved[moved.length - 1];
+        setSel({ bid: moved[0].id, off: 0 }, { bid: last.id, off: last.type === "code" ? (last.text || "").length : isText(last) ? textOf(last).length : 0 });
+        changed("shape");
+        return;
+      }
+      // Put in first, then taken out, so the two are one Undo (the paste opens the step, the take-out joins it).
+      pasteMarkdown(d.md, { a: to, f: to, collapsed: true });
+      const there = getSel();
+      deleteSelection(s);
+      if (there && byId(there.a.bid)) setSel(there.a, there.f && byId(there.f.bid) ? there.f : there.a);
+      changed("shape");
+      return;
+    }
+    // A copy (Option held), or words from another page or app: put in where let go, as pasted.
+    const md = e.dataTransfer?.getData("application/x-oa-doc") || plainBlocks(e.dataTransfer?.getData("text/plain") || "");
+    if (!md) return;
+    setSel(to);
+    pasteMarkdown(md, { a: to, f: to, collapsed: true });
+    changed("shape");
+  }
 
   // A link dragged in from another page: a link where it was let go, as one pasted (the browser would open it).
   function droppedLink(e) {
