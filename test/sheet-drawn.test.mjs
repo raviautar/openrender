@@ -64,6 +64,13 @@ test("words that begin in a column scrolled past still show where they run on", 
   assert.ok(d.of(LONG).some((w) => w.r > HW + 20), "the rest of the title is there");
 });
 
+test("a title in a frozen column runs on past the line, also over filled cells and with nothing scrolled", async () => {
+  const d = await drawn([{ op: "cells.set", at: "A1", values: [[LONG], [`${LONG} 2`, "stop"]] }, { op: "freeze", rows: 1, cols: 1 }, { op: "cells.format", range: "A1:F1", style: { fill: "#fde68a" } }], LONG);
+  const right = (t) => Math.round(Math.max(...d.of(t).map((w) => w.r)));
+  assert.ok(right(LONG) >= HW + 3 * W, `cut at ${right(LONG)}`);
+  assert.ok(right(`${LONG} 2`) <= HW + W, "and stops where the next cell holds something");
+});
+
 test("a header's words end before its filter mark", async () => {
   const d = await drawn([{ op: "cells.set", at: "A1", values: [["Customer no."], [1], [2]] }, { op: "table.add", range: "A1:A3" }, { op: "cols.resize", at: "A", count: 1, size: W }], "Customer no.");
   assert.ok(d.of("Customer no.")[0].r <= HW + W - 16, `cut at ${d.of("Customer no.")[0].r}`);

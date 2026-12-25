@@ -10,6 +10,7 @@ import { readZip, zip } from "../lib/zip.mjs";
 import { openDeckBack, readBack, slideChanges } from "../lib/deck-back.mjs";
 import { edited } from "../viewer/deck-back.js";
 import * as B from "../viewer/board-source.js";
+import { rng, makeCase } from "./fixtures/deck-fuzz.mjs";
 
 const clean = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
@@ -58,105 +59,15 @@ test("boxes brought forward, moved, or their words moved round; a table with equ
   assert.match(take(html, gone).html, /<tr><td>0<\/td><td><\/td><\/tr><tr><td>0<\/td><td>0<\/td><\/tr>/);
 });
 
-// ---------- a few thousand random slides, changed at random in PowerPoint
-function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
-const VOCAB = ["12%", "15%", "Q1", "Q2", "Growth", "Plan", "0", "Open in June", "North", "South", "€9,000", "Close in May"];
-
-function fuzzOne(rand, mode) {
-  const pick = (l) => l[Math.floor(rand() * l.length)];
-  const edit = (t) => pick([() => t.replace(/\d/, (d) => String((+d + 3) % 10)), () => `${t} more`, () => pick(VOCAB.filter((v) => v !== t)), () => t.replace(/[a-z]/, "x")])() || "z";
-  let q = 0;
-  const para = (t) => ({ t, q: q++ });
-  // the slide, in its own order: boxes of one to three paragraphs, and sometimes a table
-  const shapes = [];
-  const nBoxes = 2 + Math.floor(rand() * 4);
-  for (let b = 0; b < nBoxes; b++) shapes.push({ id: 2 + b, dom: shapes.length, paras: Array.from({ length: 1 + Math.floor(rand() * 3) }, () => para(pick(VOCAB))) });
-  if (rand() < 0.4) { const cols = 2 + Math.floor(rand() * 2); shapes.splice(Math.floor(rand() * shapes.length), 0, { id: 40, table: true, rows: Array.from({ length: 2 }, () => Array.from({ length: cols }, () => para(pick(["0", "0", "12%", "5"])))) }); shapes.forEach((s, i) => (s.dom = i)); }
-  const html = `<!doctype html><html><body><section>${shapes.map((s) => (s.table ? `<table>${s.rows.map((r) => `<tr>${r.map((c) => `<td data-q="${c.q}">${esc(c.t)}</td>`).join("")}</tr>`).join("")}</table>` : `<div>${s.paras.map((p) => `<p data-q="${p.q}">${esc(p.t)}</p>`).join("")}</div>`)).join("")}</section></body></html>`;
-  const orig = new Map(shapes.flatMap((s) => (s.table ? s.rows.flat() : s.paras)).map((p) => [p.q, p.t]));
-  // the file: the shapes back to front (not the slide's order), each paragraph with its place
-  const file = shapes.slice().sort(() => rand() - 0.5);
-  const flat = (list) => {
-    const paras = [], keys = [], dom = [];
-    for (const s of list) {
-      if (s.table) s.rows.forEach((r, ri) => r.forEach((c, ci) => { if (c.t) { paras.push(c.t); keys.push(`${s.id}:${ri}.${ci}:0`); dom.push(s.dom); } }));
-      else s.paras.filter((p) => p.t).forEach((p, n) => { paras.push(p.t); keys.push(`${s.id}:${n}`); dom.push(s.dom); });
-    }
-    return { paras, keys, dom };
-  };
-  const sent = flat(file);
-  // what she does in PowerPoint
-  const hers = file.map((s) => (s.table ? { ...s, rows: s.rows.map((r) => r.map((c) => ({ ...c }))) } : { ...s, paras: s.paras.map((p) => ({ ...p })) }));
-  const boxes = () => hers.filter((s) => !s.table);
-  const ops = [];
-  for (let n = 1 + Math.floor(rand() * 3); n > 0; n--) {
-    // a file whose shapes lost their ids (made over by another app) has only its words in order to go by: a line taken
-    // out of one box and another put in the next box at the same spot reads the same as a word changed, so there one
-    // line put in or taken out at most, with the other changes
-    // (words swapped between two boxes count as such a line too)
-    const structural = ops.some((o) => ["del", "ins", "delbox", "addbox", "swap"].includes(o));
-    const op = pick(mode === "keyed" ? ["edit", "edit", "edit", "del", "ins", "delbox", "addbox", "front", "swap", "cell", "empty", "inbox"] : structural ? ["edit", "edit", "cell", "empty"] : ["edit", "edit", "edit", "del", "ins", "delbox", "addbox", "swap", "cell", "empty"]);
-    ops.push(op);
-    const bx = boxes().filter((s) => s.paras.length), b = bx.length ? pick(bx) : null, tb = hers.find((s) => s.table);
-    // (there, words changed into the very words of another line read as those moved: not done)
-    const onSlide = () => hers.flatMap((x) => (x.table ? x.rows.flat() : x.paras)).map((p) => p.t);
-    const fresh = (t) => { if (mode === "keyed") return edit(t); for (let n = 0; n < 20; n++) { const e = edit(t); if (!onSlide().includes(e) && !orig.has(e) && ![...orig.values()].includes(e)) return e; } return `${t} ${q++}`; };
-    if (op === "edit" && b) { const p = pick(b.paras); p.t = fresh(p.t); }
-    else if (op === "del" && b) b.paras.splice(Math.floor(rand() * b.paras.length), 1);
-    else if (op === "ins" && b) b.paras.splice(Math.floor(rand() * (b.paras.length + 1)), 0, { t: pick(VOCAB), q: null });
-    else if (op === "delbox" && b) hers.splice(hers.indexOf(b), 1);
-    else if (op === "addbox") hers.splice(Math.floor(rand() * (hers.length + 1)), 0, { id: 100 + hers.length, paras: [{ t: pick(VOCAB), q: null }] });
-    else if (op === "front" && hers.length > 1) { const i = Math.floor(rand() * hers.length); hers.push(hers.splice(i, 1)[0]); }
-    else if (op === "swap" && bx.length > 1) { const [x, y] = [pick(bx), pick(bx)]; if (x !== y) { const p1 = pick(x.paras), p2 = pick(y.paras); [p1.t, p2.t] = [p2.t, p1.t]; } }
-    else if (op === "cell" && tb) { const c = pick(tb.rows.flat()); c.t = fresh(c.t || "0"); }
-    else if (op === "empty" && tb) pick(tb.rows.flat()).t = "";
-    else if (op === "inbox" && b && b.paras.length > 1) { const p = b.paras.splice(Math.floor(rand() * b.paras.length), 1)[0]; b.paras.splice(Math.floor(rand() * (b.paras.length + 1)), 0, p); }
-  }
-  const back = flat(hers);
-  const truth = new Map([...orig.keys()].map((k) => [k, null]));
-  // a box that says word for word what hers says is right, however it got there
-  const boxOf = new Map(shapes.flatMap((s) => (s.table ? [] : s.paras.map((p) => [p.q, s]))));
-  const sameBox = (k) => { const s = boxOf.get(k), h = s && hers.find((x) => x.id === s.id); return !!s && JSON.stringify(s.paras.map((p) => finals.get(p.q)).filter(Boolean)) === JSON.stringify(h ? h.paras.map((p) => p.t).filter(Boolean) : []); };
-  // what her copy has in the same place: the same box (by its id), the same line in it (or the same cell)
-  const inPlace = new Map();
-  for (const s of shapes) {
-    const h = hers.find((x) => x.id === s.id);
-    if (!h) continue;
-    if (s.table) s.rows.forEach((r, ri) => r.forEach((c, ci) => inPlace.set(c.q, h.rows[ri][ci].t || null)));
-    else s.paras.forEach((p, i) => inPlace.set(p.q, h.paras[i]?.t ?? null));
-  }
-  const added = [];
-  for (const s of hers) for (const p of s.table ? s.rows.flat() : s.paras) { if (p.q == null) { if (p.t) added.push(p.t); } else truth.set(p.q, p.t || null); }
-  const wasSent = mode === "old" ? { paras: sent.paras } : mode === "ids lost" ? { paras: sent.paras, dom: sent.dom } : sent;
-  const ch = slideChanges(wasSent, mode === "keyed" ? back : { paras: back.paras });
-  const r = take(html, ch);
-  const left = [...r.apart, ...r.gone];
-  const root = B.parse(r.html), finals = new Map();
-  const walk = (n) => { for (const k of B.kids(n)) { const qa = B.attrOf(k, "data-q"); if (qa != null) finals.set(+qa, clean(B.textOf(k, r.html)) || null); walk(k); } };
-  walk(B.nodeAt(root, []));
-  const bad = [];
-  for (const [k, o] of orig) {
-    const f = finals.has(k) ? finals.get(k) : null, t = truth.get(k);
-    // a paragraph taken out of a box and another put in its place is the same as one changed: the box says the same
-    if (f !== o && f !== t && f !== inPlace.get(k) && !sameBox(k)) bad.push(`wrong place: "${o}" became "${f}" (she made it "${t}")`);
-  }
-  // what is on the slide now and what her copy says, word for word: each difference is shown on the line
-  const now = [...finals.values()].filter(Boolean), hersAll = [...[...truth.values()].filter(Boolean), ...added];
-  const minus = (a, b) => { const l = [...b]; return a.filter((x) => { const i = l.indexOf(x); if (i < 0) return true; l.splice(i, 1); return false; }); };
-  for (const t of minus(now, hersAll)) if (!left.some((e) => e.was === t)) bad.push(`dropped: "${t}" stays and nothing says it went or changed`);
-  for (const t of minus(hersAll, now)) if (!left.some((e) => e.now === t)) bad.push(`dropped: her "${t}" isn't here and nothing says so`);
-  return { bad, ops, sent: sent.paras, back: back.paras, ch, html };
-}
-
 test("a few thousand random slides changed in PowerPoint: every change taken is in its place, every other one is shown", () => {
   const seen = {};
   for (const mode of ["keyed", "ids lost", "old"]) {
     const rand = rng(mode === "keyed" ? 19 : mode === "ids lost" ? 1919 : 191919);
     const n = (seen[mode] = { taken: 0, apart: 0 });
     for (let i = 0; i < 1500; i++) {
-      const r = fuzzOne(rand, mode);
-      n.taken += r.ch.filter((c) => !c.apart).length; n.apart += r.ch.filter((c) => c.apart).length;
-      assert.deepEqual(r.bad, [], `${mode} #${i}: ${r.ops.join(", ")}\n  sent ${JSON.stringify(r.sent)}\n  back ${JSON.stringify(r.back)}\n  changes ${JSON.stringify(r.ch)}`);
+      const c = makeCase(rand, mode), ch = slideChanges(c.wasSent, c.rs), r = take(c.html, ch);
+      n.taken += ch.filter((e) => !e.apart).length; n.apart += ch.filter((e) => e.apart).length;
+      assert.deepEqual(c.judge(r.html, [...r.apart, ...r.gone]), [], `${mode} #${i}: ${c.ops.join(", ")}\n  sent ${JSON.stringify(c.sent.paras)}\n  back ${JSON.stringify(c.back.paras)}\n  changes ${JSON.stringify(ch)}`);
     }
   }
   // from PowerPoint (its shapes keep their ids) most are certain, even with the same words all over the slide; with only

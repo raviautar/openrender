@@ -608,7 +608,7 @@ export function createGrid(G, stage) {
     // run over the empty cells beside it, as in any spreadsheet: to the right, a text put right to the left, one in the
     // middle to both sides; the lines between those cells don't show through the words
     let lw = 0;
-    if (tw > w - 2 * pad && st.wrap !== "clip" && typeof shown.value === "string" && !shown.error && !merged) {
+    if (tw > w - 2 * pad && st.wrap !== "clip" && typeof shown.value === "string" && !shown.error && !merged && (!mark || align === "right")) {
       const over = tw + 2 * pad - w;
       const run = (d, need) => {
         let got = 0;

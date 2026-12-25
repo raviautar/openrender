@@ -10,7 +10,7 @@ const listen = (map) => (type, fn) => (map[type] ||= []).push(fn);
 const fire = (map, type, e = {}) => { for (const fn of map[type] || []) fn(e); };
 const made = [];
 class Stream {
-  constructor() { made.push(this); this.readyState = 0; this.l = {}; }
+  constructor(url) { made.push(this); this.url = url; this.readyState = 0; this.l = {}; }
   addEventListener(t, fn) { (this.l[t] ||= []).push(fn); }
   close() { this.readyState = 2; this.closed = true; }
   say(t, data = "1") { this.readyState = 1; if (t === "message") this.onmessage({ data }); else for (const fn of this.l[t] || []) fn({ data }); }
@@ -127,4 +127,51 @@ test("a page opened in a tab that isn't shown asks for nothing until it is, then
   fire(doc.on, "visibilitychange");
   pass(11);
   assert.ok(made[0].closed, "hidden again, it lets go after a while, as before");
+});
+
+// The hosted site has no stream: each hello closes, and says what there is to read and how soon to come again.
+test("the hosted site's visits: the page says which render it shows, hands on what the hello says, and an agent's sign or the window's focus asks at once, once a second at most", (t) => {
+  mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: 1e12 });
+  made.length = 0;
+  for (const m of [on, doc.on]) for (const k in m) delete m[k];
+  doc.visibilityState = "visible";
+  const got = [];
+  const stop = onEvents(() => {}, (says) => got.push(says), () => {}, { of: "a b" });
+  t.after(() => { stop(); mock.timers.reset(); });
+  assert.equal(made[0].url, "/api/events?of=a%20b");
+  made[0].say("hello", JSON.stringify({ rev: 4, others: {} }));
+  made[0].fail(0);                 // the answer ended: the browser asks again by itself, on the same one
+  made[0].say("hello", JSON.stringify({ rev: 5, others: {} }));
+  assert.deepEqual(got, [{ rev: 5, others: {} }]);
+  made[0].fail(0);
+  for (let i = 0; i < 5; i++) stop.now();
+  assert.equal(made.length, 1);
+  pass(1);
+  assert.equal(made.length, 2);
+  assert.ok(made[0].closed);
+  made[1].say("hello", JSON.stringify({ rev: 6, others: {} }));
+  assert.equal(got.at(-1).rev, 6);
+  pass(20);
+  fire(on, "focus");
+  pass(1);
+  assert.equal(made.length, 3);
+});
+
+test("a laptop's stream is left as it is by both, and a hello that says nothing reads everything", (t) => {
+  mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: 1e12 });
+  made.length = 0;
+  for (const m of [on, doc.on]) for (const k in m) delete m[k];
+  doc.visibilityState = "visible";
+  const got = [];
+  const stop = onEvents(() => {}, (says) => got.push(says));
+  t.after(() => { stop(); mock.timers.reset(); });
+  assert.equal(made[0].url, "/api/events");
+  made[0].say("hello", "{}");
+  stop.now();
+  fire(on, "focus");
+  pass(5);
+  assert.equal(made.length, 1);
+  made[0].fail(0);
+  made[0].say("hello");
+  assert.deepEqual(got, [{}]);
 });
