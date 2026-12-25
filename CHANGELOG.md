@@ -27,6 +27,7 @@
 - A render opens about a second sooner on a slow phone, sheets and slides most of all. Menus, side panels and the like come right after: one you press before it is there opens as soon as it is, and when the connection drops the page says so and offers to try again.
 - On the hosted site, search finds a render by the colours it shows ("blue", "plum"), as it does on your computer. A render gets its colours the next time it is saved.
 - A render opened in the minutes the site gets a new version opens by itself. Its page could stay empty until it was reloaded, and so could a dashboard's picture in Your renders.
+- What you copied in a render (a slide, boards, an element, its look) goes from the browser when you sign out, or when someone else signs in on it, so the next person can't paste it. The sign-in method you used last stays.
 
 ### Docs
 
