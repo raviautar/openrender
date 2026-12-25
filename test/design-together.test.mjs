@@ -6,6 +6,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { startServer } from "./helpers.mjs";
 import { DESIGN } from "./design-random.test.mjs";
+import { openDesign, memoryStorage } from "./deck-page.mjs";
 import { createDesignSave } from "../viewer/design-save.js";
 import { applyEdits, undoOp } from "../viewer/canvas-undo.js";
 import { invertOps, normalize, shownOn, withWas } from "../viewer/canvas-ops.js";
@@ -122,4 +123,21 @@ test("Redo of words typed in a note after somebody else wrote in it: theirs stay
 test("what a page shows of a page of it", () => {
   const c = normalize({ v: 2, pages: [{ id: "p1", name: "One" }], boards: { "a.dc.html": entry("A") }, notes: { n1: note("kiwi", 0), l: { kind: "arrow", page: "p1", x: 0, y: 0, x2: 9, y2: 9, label: "to" } } });
   assert.deepEqual(shownOn(c, "p1", { "a.dc.html": "h" }), { "n:n1": "kiwi", "n:l": "to", "b:a.dc.html": "h" });
+});
+
+test("what an earlier visit left and the server refuses, while the design can't be read: said, and words for an artboard wait for the next visit", async () => {
+  const d = await design(), storage = memoryStorage();
+  const kept = [{ op: "note.update", id: "gone", set: { text: "my note" } }], words = [{ op: "board.html", file: "one.dc.html", html: html("fig mine"), base: "0123456789abcdef" }];
+  storage.setItem(`oa-unsaved:${d.id}:tab-gone`, JSON.stringify({ at: 1, batches: [{ id: "bearlier1", ops: kept }, { id: "bearlier2", ops: words }] }));
+  const opened = [];
+  await assert.rejects(openDesign(srv.url, d.id, { storage, net: (r) => { opened.push(r); return r.method === "GET" && /\/canvas(\?|$)/.test(r.url) ? "down" : "up"; } }));
+  const told = globalThis.document.querySelectorAll(".toast").map((t) => t.textContent).join(" | ");
+  assert.match(told, /A change from your last visit couldn't be saved/);
+  assert.equal(await d.file("one.dc.html"), html("fig"));
+  const p = await openDesign(srv.url, d.id, { storage });
+  await until(async () => Object.keys((await d.now()).boards).length === 3);
+  const beside = Object.keys((await d.now()).boards).find((f) => /^yours-/.test(f));
+  assert.match(await d.file(beside), /fig mine/);
+  await until(() => p.toasts().some((t) => /Your words are on an artboard beside it/.test(t)));
+  p.closed = true;
 });

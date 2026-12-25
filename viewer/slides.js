@@ -121,15 +121,33 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     S.known.set(file, html);
     b.done.then((j) => {
       if (onTheWay.get(file) === b) onTheWay.delete(file);
-      if (j) wrote(file, html, j);
+      if (j) wrote(file, html, j, b.meta.base);
     });
   }
-  function wrote(file, html, j) {
+  // base: the text it was made from, by its hash. Another than this page last had: someone else's change is under it.
+  function wrote(file, html, j, base) {
+    const behind = S.hashes?.[file] != null && S.hashes[file] !== base;
     S.texts.set(file, html);
     S.known.set(file, html);
-    if (j.hashes) S.hashes = j.hashes;
+    newHashes(j, [file]);
     markDirty(file);
+    if (behind && S.frames.get(file)) loadFrame(S.frames.get(file));
     queueMicrotask(() => { renderLayoutBar(); renderStripItem(file); });
+  }
+  // The slides' hashes, as the answer to a write of ours has them. ours: the files that write was about. Others that are
+  // new to this page were written by someone else a moment before: they load again. On the hosted site nothing else
+  // would say so: its next look (refreshIfChanged) finds the deck as this answer had it.
+  function newHashes(j, ours = (j.files || []).map((f) => f.replace(/^project\//, ""))) {
+    if (!j.hashes) return;
+    const was = S.hashes || {};
+    S.hashes = j.hashes;
+    for (const { file } of slides()) {
+      if (was[file] == null || j.hashes[file] == null || was[file] === j.hashes[file] || ours.includes(file)) continue;
+      forget(file);
+      markDirty(file);
+      if (S.frames.get(file)) loadFrame(S.frames.get(file));
+      fire("boardfile", file);
+    }
   }
   // Words the page went on with and the server then refused (someone changed or deleted the slide meanwhile): both
   // changes on the slide when they are in different places, else these words on a slide of their own, after it.
@@ -335,7 +353,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       const b = send([{ op: "slide.html", slide: file, html, base }], { file, html, base, from });
       const j = keepalive ? LATE : await answerTo(b);
       if (j === LATE && !b.meta.refused) { goesOn(b); return ok({}); }
-      if (j && j !== LATE) { wrote(file, html, j); return ok(j); }
+      if (j && j !== LATE) { wrote(file, html, j, base); return ok(j); }
       // Someone deleted the slide meanwhile: the words go on a new one.
       if (!undoing && /^no slide /.test(b.meta.refused.message)) { lose(b.ops, from); return ok({}); }
       return { ok: false, status: b.meta.refused.status, json: async () => ({ error: b.meta.refused.message }) };
@@ -883,8 +901,10 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
         if (j) {
           if (now) now.base = sent;
           if (now?.batch === b && now.timer == null) typedNotes.delete(id);
-          took(j); render(); return;
+          newHashes(j); took(j); render(); return;
         }
+        // (Typed on since, before the answer: the newer ones hold these too, and say what comes of them.)
+        if (now && now.batch !== b) return;
         // Someone wrote this slide's notes meanwhile: both, on top of theirs.
         if (b.meta.refused.status === 409 && now?.batch === b) {
           const theirs = await fetch(`/api/artifacts/${encodeURIComponent(A.id)}/deck`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((d) => d?.deck.slides.find((x) => x.id === id)?.notes ?? null, () => null);
@@ -1168,6 +1188,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       } catch { j = { ...j, results: [], files: slides().map((s) => s.file) }; }
     }
     j = { ...j, undo: undoOf(j.results) };
+    newHashes(j);
     took(j);
     freshen(j.files);
     return j;
@@ -1198,7 +1219,8 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       if (r) {
         // What the server took out is what Undo puts back: someone may have written on it meanwhile.
         if (j.entry && r.results && !r.repeated) j.entry.ops = undoOf(r.results);
-        took(r); freshen(j.files); return;
+        if (r.results && !r.repeated) j.landed?.(r.results);
+        newHashes(r, j.files.map((f) => f.replace(/^project\//, ""))); took(r); freshen(j.files); return;
       }
       S.undo = S.undo.filter((e) => e !== j.entry);
       S.redo = S.redo.filter((e) => e !== j.entry);
@@ -1306,36 +1328,53 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     }, "Duplicate slide", { refused: "Couldn't duplicate the slide" });
     if (j) go(indexOf(id));
   }
+  // What this page shows of a slide it deletes, and what went with the deleted ones (results) that someone changed since
+  // (deck-notes.js unseenChange), by what the server took out: Undo brings that back too.
+  const shownOf = (s) => ({ text: S.known.get(s.file) ?? S.texts.get(s.file) ?? null, hash: S.hashes?.[s.file] ?? null, notes: s.notes || "" });
+  function unseenIn(seen, results) {
+    const out = [];
+    for (const o of (results || []).flatMap((r) => r?.undo || [])) {
+      const was = o.op === "undo.removed" ? seen.get(o.slide?.id) : null;
+      const what = was && unseenChange({ text: was.text ?? was.hash, notes: was.notes }, { text: was.text != null ? o.html : B.textHash(o.html), notes: o.slide.notes || "" });
+      if (what) out.push(what);
+    }
+    return out.length > 1 ? `words or notes of ${out.length} of them` : out[0] || null;
+  }
+  // Deleted while the server was away, and it had more on it than this page knew: said once it is known.
+  const saysLater = (j, seen) => { if (j.ahead) j.landed = (results) => { const what = unseenIn(seen, results); if (what) toast(`What you deleted while OpenRender couldn't be reached went with ${what} as someone changed them since you saw it. Undo brings it back`, { ms: 15000 }); }; };
   // The slides picked in the strip, in one step that one Undo brings back.
   async function deletePicked() {
     const ids = pickedIds();
     if (!ids.length) return;
     if (ids.length >= slides().length) { toast("A deck keeps at least one slide"); return; }
     const first = Math.min(...ids.map((id) => slides().findIndex((x) => x.id === id)));
-    const j = await run(() => ids.filter((id) => slides().some((x) => x.id === id)).map((id) => ({ op: "slide.remove", slide: id })), `Delete ${ids.length} slides`, { refused: "Couldn't delete the slides" });
+    const seen = new Map();
+    const j = await run(() => slides().filter((x) => ids.includes(x.id)).map((s) => { seen.set(s.id, shownOf(s)); return { op: "slide.remove", slide: s.id }; }), `Delete ${ids.length} slides`, { refused: "Couldn't delete the slides" });
     if (!j) return;
+    saysLater(j, seen);
     picked.clear();
     go(Math.min(first, slides().length - 1));
-    const entry = j.entry, said = `${ids.length} slides deleted`;
+    const what = unseenIn(seen, j.results), entry = j.entry, said = `${ids.length} slides deleted${what ? `, with ${what} as someone changed them since you saw them` : ""}`;
     if (entry && S.undo.includes(entry)) entry.toast = toast(said, { action: { label: "Undo", onClick: () => step("undo", "redo", "undo", entry) } });
     else toast(said);
   }
   async function deleteSlide(i) {
     const id = slides()[i]?.id;
     if (!id) return;
-    let n = i + 1, seen = null;
+    let n = i + 1;
+    const seen = new Map();
     const j = await run(async () => {
       const k = indexOf(id), s = slides()[k];
       if (!s) return null;
       n = k + 1;
-      // What this page showed of it, to say so when someone changed it since (deck-notes.js unseenChange).
-      seen = { text: S.known.get(s.file) ?? S.texts.get(s.file) ?? null, notes: s.notes || "", now: null };
+      seen.set(id, shownOf(s));
       // Deleted only when its words are known, for Undo. A slide whose file is gone has none.
-      try { seen.now = await textNow(s.file); } catch (e) { if (e.status !== 404) throw e; }
+      try { await textNow(s.file); } catch (e) { if (e.status !== 404) throw e; }
       return [{ op: "slide.remove", slide: id }];
     }, "Delete slide", { refused: "Couldn't delete the slide" });
     if (!j) return;
-    const gone = j.results?.[0]?.undo?.[0]?.slide, what = seen && unseenChange(seen, { text: seen.now, notes: gone ? gone.notes || "" : null });
+    saysLater(j, seen);
+    const what = unseenIn(seen, j.results);
     const said = what ? `Slide ${n} deleted, with ${what} as someone changed them since you saw it` : `Slide ${n} deleted`;
     // The toast's Undo undoes this delete only, and goes once it is undone (⌘Z); the slide back is the one shown.
     const entry = j.entry;

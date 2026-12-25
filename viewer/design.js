@@ -133,7 +133,8 @@ export async function startDesign(artifact) {
     if (back.saved || back.refused.length) takePrefetch("canvas")?.catch(() => {});      // read before those were in
   }
   const waits = EXPORTING || SHOWN_VERSION ? null : waitsFor(S.a);
-  await Promise.all([loadData(), loadBackgrounds()]);
+  // (Said also when the design can't be read now: what was refused isn't kept any more.)
+  try { await Promise.all([loadData(), loadBackgrounds()]); } catch (e) { if (back) save.say(back); throw e; }
   S.openAt = waitingSpot(await waits, S.a.openedAt);
   if (S.openAt) setTimeout(() => { S.openAt = null; }, 8000);      // (the fonts' second look keeps it; later opens don't)
   E = initEdit(api);

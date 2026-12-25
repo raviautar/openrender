@@ -67,7 +67,9 @@ export const DESIGN = {
 
   // ---------- a page
 
+  end: (w) => (w.owed || []).filter((o) => !o.sent && o.p.toasts.length <= o.n && !(o.p.closed && o.p.private)).map((o) => `${o.x}, typed on ${o.p.name} (${o.what}), was never sent, and nobody was told`),
   open(w, p) {
+    w.owed ||= [];
     const S = { a: { id: w.id }, readOnly: false, pageId: "p1", server: null, data: null, rev: null, waiting: new Set(), ackSeq: 0, undo: [], redo: [] };
     const frames = new Map(), asked = new Map(), hist = `oa-undo:${w.id}`;
     let n = 0, typing = null, seenAt = null, hashes = null, behind = false, busy = 0, stopped = false;
@@ -129,7 +131,7 @@ export const DESIGN = {
       S.data = out.canvas;
       const batch = { files: [...out.files.write.keys()], entry: step, undoing: !!step, kept: out.kept };
       for (const f of batch.files) S.waiting.add(f);
-      if (!p.now) p.now = { adds: wordsOf(ops), label: label || "?" };      // (design-save.js: words that couldn't be put in, on an artboard beside it)
+      if (!p.now) p.now = { adds: wordsOf(ops), copies: wordsOf(ops), label: label || "?" };      // (design-save.js: words that couldn't be put in, on an artboard beside it)
       save.Q.add(ops, batch);
       p.now = null;
       if (record) { batch.entry = { ops, inverse, label }; S.undo.push(batch.entry); S.redo.length = 0; }
@@ -169,13 +171,33 @@ export const DESIGN = {
       const shown = frames.get(file), el = shown && words(shown)[i];
       if (!el) return;
       const path = B.pathOf(el), tag = el.tag, was = B.textOf(el, shown), t = retype(R, was, w);
+      const mine = draft = { file, path, tag, text: t.text, model: shown, edit: { ...t, label: `types “${t.text}” in ${file} (was “${was}”), leaving` } };
+      const owed = t.adds.map((x) => ({ x, p, n: p.toasts.length, what: `“${t.text}” in ${file}` }));
+      w.owed.push(...owed);
       const res = await write(file, (text) => {
         let at = path, as = tag, now = null;
         try { now = B.inverseChange(text, { path: at, tag: as, text: "" }).text; } catch {}
         if (now !== was) { const q = B.findByWords(text, as, was) || B.findByWords(text, null, was); if (q) { at = q; as = B.nodeAt(B.parse(text), q)?.tag || as; } }
         return [{ path: at, tag: as, text: t.text, was: { text: was } }];
       }, { ...t, label: `types “${t.text}” in ${file} (was “${was}”)` });
+      if (res) for (const o of owed) o.sent = true;
+      if (draft === mine) draft = null;
       if (res && res.before) { S.undo.push({ custom: { file, undo: res.before, redo: res.checked }, label: `types in ${file}` }); S.redo.length = 0; }
+    }
+
+    // Words not written yet when the page goes (inspect.js saveDraftNow).
+    let draft = null;
+    function saveDraftNow() {
+      const d = draft;
+      draft = null;
+      if (!d) return;
+      for (const o of w.owed) if (o.p === p) o.sent = true;
+      let next;
+      try { next = B.applyEdits(d.model, [{ path: d.path, tag: d.tag, text: d.text }]).text; } catch { return; }
+      if (next === d.model) return;
+      p.now = d.edit;
+      save.writeBoard(d.file, next, B.textHash(d.model), { keepalive: true });
+      p.now = null;
     }
 
     function finish() {
@@ -273,7 +295,7 @@ export const DESIGN = {
       async start() {
         const back = await save.start();
         await w.K.opened?.(save, back);
-        take(await fetchCanvas());
+        try { take(await fetchCanvas()); } catch (e) { save.say(back); throw e; }
         try { const h = JSON.parse(p.session.getItem(hist) || "null"); if (h?.rev === S.rev) { S.undo = h.undo; S.redo = h.redo; } } catch {}
         save.say(back);
       },
@@ -317,8 +339,8 @@ export const DESIGN = {
         seenAt = at ?? null;
       },
       async refresh() { S.ackSeq = 0; try { take(await fetchCanvas()); } catch { behind = true; } for (const f of Object.keys(S.data?.boards || {})) boardChanged(f); },
-      finish, leave() { finish(); save.Q.leave(); if (!S.undo.length && !S.redo.length) return; try { const pack = (l) => l.filter((e) => !e.custom).map((e) => ({ ops: e.ops, inverse: e.inverse, label: e.label })); p.session.setItem(hist, JSON.stringify({ rev: S.rev, undo: pack(S.undo), redo: pack(S.redo) })); } catch {} },
-      kill() { const ed = typing, ops = ed && S.data.notes[ed.id] && ed.text !== ed.note.text && ed.text.trim() ? [w.K.typedOp(ed)] : null; p.keep(save.Q, ops, { adds: ed?.adds, removes: ed?.removes, label: `types “${ed?.text}” in ${ed?.id}` }); },
+      finish, leave() { saveDraftNow(); finish(); save.Q.leave(); if (!S.undo.length && !S.redo.length) return; try { const pack = (l) => l.filter((e) => !e.custom).map((e) => ({ ops: e.ops, inverse: e.inverse, label: e.label })); p.session.setItem(hist, JSON.stringify({ rev: S.rev, undo: pack(S.undo), redo: pack(S.redo) })); } catch {} },
+      kill() { for (const o of w.owed) if (o.p === p) o.sent = true; const ed = typing, ops = ed && S.data.notes[ed.id] && ed.text !== ed.note.text && ed.text.trim() ? [w.K.typedOp(ed)] : null; p.keep(save.Q, ops, { adds: ed?.adds, removes: ed?.removes, label: `types “${ed?.text}” in ${ed?.id}` }); },
       stop() { stopped = true; save.Q.stop(); },
     };
     async function written() {

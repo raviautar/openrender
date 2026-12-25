@@ -161,6 +161,8 @@ export async function randomRun(K, seed, { hosted = false, steps = 70, log = [] 
   let nWord = 0, nName = 0, nPage = 0;
   const made = [];                        // [{b, id}]: the batches of the pages' queues, and the id each was noted by
   const batches = new Map();              // id -> {page, adds, removes, copies, undo, text, status, told}
+  const mustSay = [];                     // words that went unseen with an edit, which its page has to say: {x, ids, page, label, n}
+  w.batchesOf = (p, label) => [...batches.values()].filter((e) => e.page === p && e.label.includes(label));
   const twice = new Set();                // words that were copied: may be in more than once
   const typed = new Map();                // word -> who typed it
   const faults = [];
@@ -193,6 +195,8 @@ export async function randomRun(K, seed, { hosted = false, steps = 70, log = [] 
       if (after.has(x)) continue;
       const by = edits.find((e) => e.removes.includes(x) || (e.undo && wordsOf(e.text).includes(x)));
       const said = !by && (/went with|meanwhile|is removed: |"replaced"/.test(note) || (/"batches":/.test(req.body || "") && edits.length > 1));
+      // (a kind whose page finds that out from the answer: it has to say so then)
+      if (!by && !said && K.tells && edits[0]?.page) { mustSay.push({ x, ids: edits.map((e) => e.id), page: edits[0].page, label: edits.map((e) => e.label).join(", ") }); continue; }
       if (!by && !said) faults.push(`${x} (${typed.get(x)}) went with ${edits.map((e) => e.label).join(", ") || `${req.method} ${req.url}`}, which doesn't say so`);
     }
     for (const e of edits) {
@@ -245,6 +249,11 @@ export async function randomRun(K, seed, { hosted = false, steps = 70, log = [] 
   }
   // What the page is told of its edits: a refusal is an answer that says no.
   function arrived(p, f) {
+    if (f.method === "POST" && f.answer.status < 300 && mustSay.length) {
+      let q = null; try { q = JSON.parse(f.body); } catch {}
+      const again = /"repeated":true/.test(f.answer.text);
+      for (const m of mustSay) if (m.n == null && m.ids.includes(q?.batch)) { if (again) m.gone = true; else m.n = p.toasts.length; }      // (the first answer was lost: nothing is left to say it from)
+    }
     if (f.method !== "POST" || f.answer.status < 400 || f.answer.status >= 500) return;
     let j = null; try { j = JSON.parse(f.answer.text); } catch {}
     if (j?.again || [401, 408, 425, 429].includes(f.answer.status)) return;
@@ -304,7 +313,9 @@ export async function randomRun(K, seed, { hosted = false, steps = 70, log = [] 
     w.pages = w.pages.filter((x) => x !== p);
     say(`${p.name} ${how}`);
   }
-  const settleToasts = () => { for (const p of w.pages) if (p.ready || p.failed) { for (const e of p.owes.splice(0)) { if (e.told) continue; if (p.toasts.length > e.answered.n) e.told = true; else faults.push(`${e.id} (${e.label}) was refused, and ${p.name} says nothing`); } } };
+  const settleToasts = () => {
+    for (const m of mustSay.splice(0)) { if (m.gone || m.page.closed) continue; if (m.n == null) mustSay.push(m); else if (!m.page.toasts.slice(m.n).some((t) => K.tells.test(t))) { if (m.waits) faults.push(`${m.x} (${typed.get(m.x)}) went with ${m.label}, which doesn't say so`); else mustSay.push(Object.assign(m, { waits: true })); } }
+    for (const p of w.pages) if (p.ready || p.failed) { for (const e of p.owes.splice(0)) { if (e.told || e.status !== "refused") continue; if (p.toasts.length > e.answered.n) e.told = true; else if (p.ready && p.on.busy()) p.owes.push(e); else faults.push(`${e.id} (${e.label}) was refused, and ${p.name} says nothing`); } } };
 
   try {
     const first = K.start(R, w);

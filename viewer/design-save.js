@@ -91,9 +91,9 @@ export function createDesignSave({ S, id, client, toast, read, reload, commit, d
   // After the first read and the editor is there: says what came of it.
   function say(back) {
     if (back.saved) toast("Saved what was left from your last visit");
-    const html = (ops) => ops.length === 1 && ops[0].op === "board.html" && ops[0].base != null;
+    const html = (ops) => ops.length && ops.every((o) => o.op === "board.html" && o.base != null);
     back.refusedOps.forEach((ops, i) => {
-      if (html(ops)) lose({ ops, meta: { file: ops[0].file, html: ops[0].html } });
+      if (html(ops)) for (const o of ops) lose({ ops: [o], meta: { file: o.file, html: o.html } });
       else toast(`A change from your last visit couldn't be saved (${named(ops)}): ${plain(back.refused[i])}`, { error: true, ms: 15000 });
     });
   }
@@ -139,7 +139,9 @@ export function createDesignSave({ S, id, client, toast, read, reload, commit, d
   }
 
   const lost = new Map();        // file -> {html: the newest, from: the text the first was made from, entry}
+  const unplaced = [];           // the design couldn't be read: nowhere to put them now, so they are kept for the next visit
   function lose(b) {
+    if (!S.data) { unplaced.push(...b.ops); Q.keep(unplaced); return; }
     const { file, html } = b.meta;
     lost.set(file, { html, from: lost.has(file) ? lost.get(file).from : b.meta.from ?? null });
     if (!Q.pending.some((x) => x !== b && x.meta.file === file)) rescue(file);
