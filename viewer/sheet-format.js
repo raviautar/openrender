@@ -69,6 +69,8 @@ const NAMES = dict({
   fr: names("janvier f\u00e9vrier mars avril mai juin juillet ao\u00fbt septembre octobre novembre d\u00e9cembre", "janv f\u00e9vr mars avr mai juin juil ao\u00fbt sept oct nov d\u00e9c", "dimanche lundi mardi mercredi jeudi vendredi samedi", "dim lun mar mer jeu ven sam"),
 });
 export const langOf = (locale) => (loc(locale) === LOCALES[locale] ? locale.slice(0, 2) : "en");
+// The lists a row of days or months goes on in when it is filled, in small letters: the workbook's language's, then English.
+export const dayAndMonthNames = (locale) => [NAMES[langOf(locale)], NAMES.en].flatMap((x) => [x.ddd, x.days, x.mmm, x.months]).map((list) => list.map((w) => w.toLowerCase()));
 // The languages a format can ask for with Windows' number for them ([$-413]mmmm is Dutch). One of ours has its names above, another its
 // names from the browser.
 const LCIDS = { 0x05: "cs", 0x06: "da", 0x07: "de", 0x08: "el", 0x09: "en", 0x0a: "es", 0x0b: "fi", 0x0c: "fr", 0x0e: "hu", 0x10: "it", 0x13: "nl", 0x14: "nb", 0x15: "pl", 0x16: "pt", 0x18: "ro", 0x19: "ru", 0x1d: "sv", 0x1f: "tr", 0x22: "uk" };
@@ -653,6 +655,8 @@ export function editText(cell, locale = "en-US") {
         const s = Math.round(v * 86400), p = (n) => String(n).padStart(2, "0");
         return v >= 1 && /\[h+\]/i.test(cell.fmt) && s < 36e6 && Math.abs(v * 86400 - s) < 1e-4 ? `${Math.floor(s / 3600)}:${p(Math.floor(s / 60) % 60)}${s % 60 ? `:${p(s % 60)}` : ""}` : fullNumber(v, locale);
       }
+      // no day that can be typed: a 0 shown as a date
+      if (dateKind(cell.fmt) === "date" && v < 2) return fullNumber(v, locale);
       const t = fromSerial(v);
       const hasTime = Math.abs(v - Math.floor(v)) > 1e-9;
       const ds = cell.fmt.match(/[hs]/i) && !cell.fmt.match(/[yd]/i) ? "" : formatValue(v, "yyyy-mm-dd").text;

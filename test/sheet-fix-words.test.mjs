@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { sheet, calc, table } from "./sheet-fn.mjs";
 import { parseInput, formatValue, editText, toSerial } from "../viewer/sheet-format.js";
+import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
 
 const VALUE = "#VALUE!", d = toSerial;
 const DAY = d(2026, 12, 10);      // Thursday
@@ -122,3 +123,16 @@ table("GROUPBY shows the names it found by itself only with several fields, as i
   ["=GROUPBY(A1:A5,D1:D5,SUM)", [["East", 40], ["West", 120], ["Total", 160]]], ["=GROUPBY(A1:A5,D1:D5,SUM,3)", [["Region", "Amount"], ["East", 40], ["West", 120], ["Total", 160]]],
   ["=GROUPBY(A1:B5,D1:D5,SUM,,0)", [["Region", "Product", "Amount"], ["East", "Ink", 30], ["East", "Pen", 10], ["West", "Ink", 20], ["West", "Pen", 100]]],
 ]);
+
+test("a date or an amount shows as one through LET, SWITCH, LOOKUP, TAKE, DROP and SUBTOTAL", () => {
+  const D = (v) => ({ v, fmt: "yyyy-mm-dd" }), T = (h) => ({ v: h / 24, fmt: "hh:mm" }), M = (v) => ({ v, fmt: "\u20ac#,##0.00" });
+  const cases = [["=LET(d,A1,d+1)", "2026-12-11"], ["=LET(a,A1,b,A2,b-a)", "21"], ["=LET(d,A1,YEAR(d))", "2026"], ["=LET(t,SUM(B1:B2),r,0.1,t*r)", "\u20ac3.00"], ["=LET(a,B1,a,C1,a)", "5"], ["=SWITCH(3,1,B1,B2)", "\u20ac20.00"], ["=SWITCH(2,1,A1,2,B1)", "10"],
+    ["=LOOKUP(2,1/(A1:A2<>\"\"),A1:A2)", "2026-12-31"], ["=TAKE(A1:C2,-1,1)", "2026-12-31"], ["=TAKE(A1:C2,1,-2)", "\u20ac10.00"], ["=DROP(A1:C2,,1)", "\u20ac10.00"], ["=DROP(SORT(A1:C2),1)", "2026-12-31"], ["=TAKE(A1:C2,1,-1)", "5"],
+    ["=SUBTOTAL(9,B1:B2)", "\u20ac30.00"], ["=SUBTOTAL(4,A1:A2)", "2026-12-31"], ["=SUBTOTAL(103,A1:A2)", "2"], ["=SUBTOTAL(109,D1:D2)", "29:00"], ["=AGGREGATE(9,6,B1:B2)", "\u20ac30.00"]];
+  const e = sheet([[D(DAY), M(10), 5, T(20)], [D(DAY + 21), M(20), 6, T(9)], ...cases.flatMap(([f]) => [[null, null, null, null, null, f], [null], [null]])]);
+  cases.forEach(([f, want], i) => assert.equal(e.show("s1", 2 + i * 3, 5).text, want, f));
+});
+test("a cell with 0 in a date's format is edited as 0, so Enter leaves it a number", () => {
+  for (const [v, want] of [[0, "0"], [0.5, "0.5"], [DAY, "2026-12-10"]]) assert.equal(editText({ v, fmt: "d/m/yyyy" }), want);
+  assert.equal(editText({ v: 0.5, fmt: "hh:mm" }), "12:00");
+});
