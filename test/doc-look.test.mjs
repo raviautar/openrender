@@ -32,12 +32,13 @@ async function made(api) {
 let S;
 before(async () => { S = await startServer(); });
 after(() => S.stop());
+const api = async (url, { method = "GET", body } = {}) => { const r = await fetch(S.url + url, { method, ...(body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}) }); return { status: r.status, json: await r.json() }; };
 const out = async (id, format) => Buffer.from(await (await fetch(`${S.url}/api/artifacts/${id}/doc/export?format=${format}`)).arrayBuffer());
-const styles = (docx) => unzip(docx).find((e) => e.name === "word/styles.xml").data.toString();
+const styles = (docx) => unzip(docx)["word/styles.xml"].toString();
 
 test("a doc on a system: its page, its HTML and its Word file have the system's faces, inks, lines and chart colours", async () => {
-  const { s, make } = await made(S.api), id = await make({ designSystem: s });
-  const v = (await S.api(`/api/artifacts/${id}/system`)).json.vars;
+  const { s, make } = await made(api), id = await make({ designSystem: s });
+  const v = (await api(`/api/artifacts/${id}/system`)).json.vars;
   assert.deepEqual([v.ink, v["ink-2"], v["doc-head"], v["doc-link"], v.line, v["surface-2"], v["doc-chart-1"]], ["#16262b", "#52656b", "#0b3c49", "#0f7173", "#d9cfbd", "#f6f1e7", "#0f7173"]);
   for (const format of ["html", "print"]) {
     const html = (await out(id, format)).toString();
@@ -56,10 +57,10 @@ test("a doc on a system: its page, its HTML and its Word file have the system's 
 });
 
 test("a doc on no system goes out as it did; the faces picked in its Style go out with it", async () => {
-  const { make } = await made(S.api), id = await make({}), was = (await out(id, "html")).toString();
+  const { make } = await made(api), id = await make({}), was = (await out(id, "html")).toString();
   assert.doesNotMatch(was, /--doc-sans|--doc-chart/);
   assert.match(styles(await out(id, "docx")), /w:ascii="Arial".*w:styleId="Heading1".*w:ascii="Georgia"/s);
-  assert.equal((await S.api(`/api/artifacts/${id}/doc`, { method: "PATCH", body: { fonts: { headings: "sans", body: "serif" } } })).status, 200);
+  assert.equal((await api(`/api/artifacts/${id}/doc`, { method: "PATCH", body: { fonts: { headings: "sans", body: "serif" } } })).status, 200);
   const html = (await out(id, "html")).toString(), x = styles(await out(id, "docx"));
   assert.match(html, /body\{font-family:"Source Serif 4"/);
   assert.match(html, /\.doc-title\{font-family:"Public Sans"/);
