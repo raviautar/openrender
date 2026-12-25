@@ -795,6 +795,15 @@ function findBlock(blocks, key, hint, text, plains = null) {
   return best;
 }
 
+// The block a suggestion takes out. A table only as it was: known by its first words alone, a figure further down that
+// was changed since would go with it, and the table put in its place has the old one. (A Word file's keeps 20,000 letters.)
+function delAt(blocks, s, plains = null) {
+  const bi = findBlock(blocks, s.key, s.hint, s.blockText, plains), key = String(s.key || "");
+  if (bi < 0 || blocks[bi].type !== "table") return bi;
+  const now = keyFor(blocks[bi]);
+  return now === key || (key.length === 20000 && now.startsWith(key)) ? bi : -1;
+}
+
 // Apply a suggestion to blocks (changed in place). Throws EditError when its words are gone.
 export function acceptInto(blocks, s) {
   if (ofTable(s)) return acceptTable(blocks, s, spliceRuns, (m) => new EditError(m));
@@ -811,7 +820,7 @@ export function acceptInto(blocks, s) {
     return blocks;
   }
   if (s.kind === "del") {
-    const bi = findBlock(blocks, s.key, s.hint, s.blockText);
+    const bi = delAt(blocks, s);
     if (bi < 0) throw new EditError("the block this suggestion removes is no longer there");
     blocks.splice(bi, 1);
     return blocks;
@@ -872,7 +881,7 @@ export function placeOf(blocks, s, plains = null) {
   if (s.kind === "del") {
     const was = s.swap && locateArt(blocks, s.swap);
     if (was) return { bi: was.bi, swap: true };
-    const bi = findBlock(blocks, s.key, s.hint, s.blockText, plains);
+    const bi = delAt(blocks, s, plains);
     return bi < 0 ? null : { bi };
   }
   if (s.kind === "add") {

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Docs: accepting a suggestion that replaces a whole table no longer takes away a figure you changed in that table since. In a table of more than a few rows the old figure came back without a word; now the suggestion says its words are no longer there, and the table stays yours.
 - Dashboards: an agent that puts one with colours of its own on a design system is told the right way back, Undo of its change, which brings those colours back. It was told to take the system off, which left the dashboard with neither.
 - On the site, a doc sent out as Word many times stays as quick to save as before. A copy of each file sent is kept, to compare with when it comes back; they piled up without end and came down again for every save. Now the last eight are kept, they are fetched only when a Word file comes back, and sending the same doc again saves nothing.
 - Slides: an agent that gives a deck's theme a dark or a print version (in an @media) no longer turns the whole deck black: that part counts in the dark or in print only. A picture's address with a semicolon in the theme stays whole; cut there, it broke the styles after it.
