@@ -9,7 +9,7 @@
 // The parts: sheet-grid.js draws; sheet-menus.js holds the bottom toolbar and the menus; sheet-side.js the charts over
 // the grid, comments on cells, version history, import and export.
 
-import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, say, relTime, touchOnly, keyboardUp, keyboardBar, shownTop } from "./ui.js";
+import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, say, relTime, touchOnly, keyboardUp, keyboardBar, shownTop, shownBottom } from "./ui.js";
 import { K, pressed } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, parse, refRange, shiftFormula, moveFormula, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { editText, displayGeneral, formatValue, isDateFormat, parseInput, todayIn, nowIn, LOCALES } from "./sheet-format.js";
@@ -26,6 +26,7 @@ import { createGrid, REF_COLORS, openingZoom } from "./sheet-grid.js";
 import { createMenus, SI } from "./sheet-menus.js";
 import { createSide } from "./sheet-side.js";
 import { createNotes } from "./sheet-notes.js";
+import { createSaid } from "./sheet-saidbox.js";
 import { createPivotPanel } from "./sheet-pivot-panel.js";
 import { createWhose } from "./sheet-whose.js";
 import { createMine } from "./sheet-mine.js";
@@ -206,6 +207,7 @@ export async function startSheet(A, ctx) {
   const side = createSide(X);
   const pivot = createPivotPanel(X);
   const notes = X.notes = createNotes(X);
+  X.said = createSaid(X);
   // The rows of a tab its filters hide, for an op that leaves them alone.
   X.hiddenRows = (sid) => { const S = G.model.sheets[sid], set = sid === G.sid ? G.hiddenRows : S ? filteredRows(S, sid, (id, r, c) => G.engine.show(id, r, c)) : new Set(); return set.size ? { skip: [...set].map((r) => r + 1) } : {}; };
   hooks.X = X;
@@ -1226,7 +1228,13 @@ export async function startSheet(A, ctx) {
     const before = word ? text.slice(0, pos - word[0].length) : "";
     const fnPos = word && /[=(,;+\-*/^&<>:\s]$/.test(before);
     let html = "";
-    if (fnPos && word[0].length >= 1) {
+    // words after the =: "total of cost where status is paid", as the formula it is
+    const said = pos === text.length ? X.said.formula(text) : null;
+    if (said) {
+      suggestIndex = 0;
+      html = `<button type="button" class="key" data-said="${esc(said.f)}"><span class="label two"><span><b>${esc(said.say)}</b></span><span class="desc">${esc(said.f)}</span></span></button>`;
+      sugg.classList.add("list");
+    } else if (fnPos && word[0].length >= 1) {
       const w = word[0].toUpperCase();
       const list = FUNC_NAMES.filter((n) => n.startsWith(w)).slice(0, 8);
       if (list.length && !(list.length === 1 && list[0] === w && text[pos] === "(")) {
@@ -1251,9 +1259,19 @@ export async function startSheet(A, ctx) {
     sugg.hidden = false;
     const r = (E.from === "bar" ? $(".sx-field") : ed).getBoundingClientRect();
     sugg.style.left = Math.min(r.left, innerWidth - 340) + "px";
-    sugg.style.top = (r.bottom + 4) + "px";
+    // above the cell where there is no room under it
+    const h = sugg.offsetHeight, room = shownBottom() - 8;
+    sugg.style.top = (r.bottom + 4 + h > room && r.top - 4 - h > 8 ? r.top - 4 - h : r.bottom + 4) + "px";
   }
-  sugg.addEventListener("mousedown", (e) => { e.preventDefault(); const b = e.target.closest("[data-fn]"); if (b) pickFn(b.dataset.fn); });
+  sugg.addEventListener("mousedown", (e) => { e.preventDefault(); const b = e.target.closest("[data-fn], [data-said]"); if (b) pickSugg(b); });
+  function pickSugg(b) { if (b.dataset.said) pickSaid(b.dataset.said); else pickFn(b.dataset.fn); }
+  // the formula in the place of the words, to look at: Enter once more puts it in the cell
+  function pickSaid(f) {
+    const el = G.editing?.from === "bar" ? inputEl : edText;
+    el.value = f;
+    el.setSelectionRange(f.length, f.length);
+    onEditInput(el);
+  }
   function pickFn(name) {
     const el = G.editing?.from === "bar" ? inputEl : edText;
     const pos = el.selectionStart, w = sugg.dataset.word || "";
@@ -1271,9 +1289,9 @@ export async function startSheet(A, ctx) {
     e.stopPropagation();
     // Keys of a word being composed (Japanese, Chinese, Korean) are the keyboard's: its Enter ends the word, not the cell.
     if (e.isComposing || e.keyCode === 229) return;
-    const list = !sugg.hidden && sugg.classList.contains("list") ? [...sugg.querySelectorAll("[data-fn]")] : null;
+    const list = !sugg.hidden && sugg.classList.contains("list") ? [...sugg.querySelectorAll("[data-fn], [data-said]")] : null;
     if (list && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); suggestIndex = (suggestIndex + (e.key === "ArrowDown" ? 1 : list.length - 1)) % list.length; suggest(); return; }
-    if (list && (e.key === "Tab" || e.key === "Enter")) { e.preventDefault(); pickFn(list[suggestIndex].dataset.fn); return; }
+    if (list && (e.key === "Tab" || e.key === "Enter")) { e.preventDefault(); pickSugg(list[suggestIndex] || list[0]); return; }
     // Escape leaves the cell as it was, suggestions open or not (as in Excel and Google Sheets).
     if (e.key === "Escape") { e.preventDefault(); cancelEdit(); return; }
     if (e.key === "Enter" && (e.altKey || e.ctrlKey && !MAC)) {

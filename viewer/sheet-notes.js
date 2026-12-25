@@ -66,7 +66,7 @@ export function createNotes(X) {
   function show(r, c) {
     const cell = X.cell(r, c), l = link(r, c), ro = G.readOnly;
     const b = (a, label, ic) => `<button type="button" class="icon-btn" data-a="${a}" aria-label="${label}" data-tip="${label}">${icon(ic, 14)}</button>`;
-    const w = wrong(r, c) ? whyError(G.engine, G.model, G.sid, r, c) : null;
+    const w = wrong(r, c) ? whyError(G.engine, G.model, G.sid, r, c, { words: (f, at) => X.said?.formula(f, at, {}) }) : null;
     const el = open(r, c, `${w ? whyHtml(w, ro) : ""}${l ? `<div class="sx-lk">${icon(l.href.startsWith("#") ? "link" : "globe", 14)}<a class="to" href="${esc(l.href)}" title="${esc(l.href)}">${esc(said(l.href))}</a>${b("copy", "Copy link", "copy")}${ro || !l.own ? "" : b("link", "Edit link", "edit") + b("unlink", "Remove link", "x")}</div>` : ""}
       ${cell?.note ? `<div class="sx-nt"><div class="tx">${esc(cell.note)}</div>${ro ? "" : `<div class="do">${b("note", "Edit note", "edit")}${b("unnote", "Delete note", "trash")}</div>`}</div>` : ""}`, w ? "What's wrong" : cell?.note ? "Note" : "Link");
     el.addEventListener("click", (e) => {

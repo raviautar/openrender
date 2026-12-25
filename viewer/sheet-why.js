@@ -70,7 +70,8 @@ const LOCAL = new Set(["LET", "LAMBDA", "MAP", "REDUCE", "SCAN", "BYROW", "BYCOL
 const LOOKS = new Set(["VLOOKUP", "HLOOKUP", "XLOOKUP", "MATCH", "XMATCH", "LOOKUP"]);
 const MEANS = /^(AVERAGE|AVERAGEA|STDEV|STDEVA|STDEV\.S|STDEV\.P|STDEVP|VAR|VAR\.S|VAR\.P|VARP)$/;
 
-export function whyError(engine, model, sid, r, c) {
+// words: (text, {sid, r, c}) -> {f, say} for a formula typed in words (viewer/sheet-saidbox.js), on the page only
+export function whyError(engine, model, sid, r, c, { words = null } = {}) {
   const code = codeAt(engine, sid, r, c);
   if (!code) return null;
   const nameOf = (id) => model.book.sheets.find((s) => s.id === id)?.name || id;
@@ -84,7 +85,7 @@ export function whyError(engine, model, sid, r, c) {
     at = next;
   }
   const own = ownerOf(engine, model, at), here = at.sid === sid && at.r === r && at.c === c;
-  const X = { engine, model, at: own, code, nameOf, where: (p) => (p.sid === own.sid ? "" : `${sheetRef(nameOf(p.sid))}!`) + addr(p.r, p.c) };
+  const X = { engine, model, at: own, code, nameOf, words, where: (p) => (p.sid === own.sid ? "" : `${sheetRef(nameOf(p.sid))}!`) + addr(p.r, p.c) };
   const f = model.sheets[own.sid]?.cells[addr(own.r, own.c)]?.f;
   let out = null;
   try { out = f ? explain(X, f) : null; } catch { out = null; }
@@ -194,7 +195,11 @@ function explain(X, f) {
   const setCell = (label, p, v, fmt) => ({ label, ops: [{ op: "cells.set", sheet: p.sid, at: addr(p.r, p.c), values: [[fmt ? { v, fmt } : v]], ...(typeof v === "string" ? { raw: true } : {}) }] });
   const body = f.slice(1).trim();
   let ast;
-  try { ast = parse(f); } catch (e) { return unreadable(X, f, e, setF); }
+  try { ast = parse(f); } catch (e) {
+    const x = X.words?.(f, at);
+    if (x) return { say: `These are words. As a formula it is ${x.say[0].toLowerCase()}${x.say.slice(1)}.`, fixes: [setF(`Use ${/^=[A-Z]+/.exec(x.f)?.[0] || "="}(…)`, x.f, false)] };
+    return unreadable(X, f, e, setF);
+  }
   if (code === "#SPILL!") return inTheWay(X, f, ast);
   if (code === "#CYCLE!") return roundAndRound(X, f, ast, setF);
   if (code === "#ERROR!") return { say: "It takes too long to work out." };

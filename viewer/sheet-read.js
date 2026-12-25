@@ -39,7 +39,7 @@ export function amountIn(text, locale) {
 }
 // The figures of a cell without what stands around them: $, %, brackets, a sign and a currency's code.
 const AROUND = new RegExp(`^([-\u2212+(]?)\\s*${CODE}\\s?(?=[-\u2212]?\\d)|(?<=\\d)\\s?${CODE}(?=\\)?$)`, "g");
-export const bare = (t) => t.replace(AROUND, "$1").replace(/(?<=\d)\s?[-\u2212]$/, "").replace(/^[($€£¥\s+\u2212-]+|[)%$€£¥\s]+$/g, "").replace(/(\d)\s(?=\d{3}(\D|$))/g, "$1");
+export const bare = (t) => /^\d+(?:[.,]\d+)?$/.test(t) ? t : t.replace(AROUND, "$1").replace(/(?<=\d)\s?[-\u2212]$/, "").replace(/^[($€£¥\s+\u2212-]+|[)%$€£¥\s]+$/g, "").replace(/(\d)\s(?=\d{3}(\D|$))/g, "$1");
 export const NUMBER = /^(?:\d+[.,]?\d*|\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d{1,3}(?:,\d{3})+(?:\.\d+)?)$/;       // in one way of writing or the other: no 10.0.0.1
 // what a cell's figures prove about the mark before the decimals: "," or ".", "" when either could be, null when neither
 export function proof(b) {

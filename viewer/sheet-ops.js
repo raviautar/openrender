@@ -58,7 +58,8 @@
 //                                                  every formula, merge, chart, table, rule, size and frozen line goes along
 //   rows.resize | cols.resize {sheet, at, count?, size | null}; rows.hide | cols.hide {sheet, at, count?, hidden}
 //   cols.fit {sheet, ranges: ["A1:C9"]}            columns nobody sized, made as wide as the cells there need: a
-//                                                  number that shows ###, text cut off by the next cell (sheet-fit.js)
+//                                                  number that shows ###, text cut off by the next cell (sheet-fit.js);
+//                                                  edge: text stops at the ranges' edge too (a file brought in)
 //   rows.group | cols.group {sheet, at, count?, id?}   a group to fold, a level deeper where there is one already;
 //   rows.ungroup | cols.ungroup {sheet, at, count?}   a level less; rows.fold | cols.fold {sheet, group? | at?, count?, closed}
 //                                                  close or open that group, the innermost at that line, the ones those
@@ -2078,7 +2079,7 @@ const OPS = {
     for (const text of op.ranges) {
       const g = { ...rangeOf(text) };
       for (const spill of spillsOf(opts.engine, s.id, S, g)) { g.r2 = Math.max(g.r2, spill.r2); g.c2 = Math.max(g.c2, spill.c2); }
-      const wide = fitColumns({ S, g, engine: opts.engine, sid: s.id });
+      const wide = fitColumns({ S, g, engine: opts.engine, sid: s.id, box: op.edge === true ? g : null });
       if (!wide.size) continue;
       R.meta(s.id);
       S.cols ||= {};

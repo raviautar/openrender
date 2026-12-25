@@ -291,13 +291,16 @@ export function createSide(X) {
       const dated = d.labelCol && /\d{4}|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b|\/|-/i.test(d.labels.join(" "));
       type = dated || n > 12 ? "line" : d.series.length === 1 && n <= 6 && d.series[0].values.every((v) => v == null || v >= 0) ? "pie" : "bar";
     }
+    putChart(type, range, group, d);
+  }
+  function putChart(type, range, group, d = chartData(G.engine, G.sid, { range, group }, null, G.sheet())) {
     const title = autoTitle(d);
     const out = apply([{ op: "chart.add", type, range, title, auto: true, ...(group ? { group } : {}) }]);
     if (!out) return;
     chartSel = out.results[0]?.id || null;
     renderCharts();
     const ch = chartsOf().find((c) => c.id === chartSel);
-    if (ch) { const p = parseAddr(ch.at); X.reveal(p.r, Math.min(p.c + 3, 16383)); }
+    if (ch) { const p = parseAddr(ch.at); X.reveal(p.r, Math.min(p.c + 4, 16383)); }
     X.undoToast("Chart added");
   }
   // A chart as a person would draw it: of a whole table (lead), the money they lead with, not every number column on one
@@ -1085,7 +1088,7 @@ export function createSide(X) {
   renderCharts();
   return {
     place, changed, moved, sheetShown, selChanged, escape, hover, cellClicked, copySelected,
-    filterClicked, addChart, commentOn, openThread, openPanel, closePanel, threadsLoaded: () => { rebuildMarks(); renderPanel(); },
+    filterClicked, addChart, putChart, commentOn, openThread, openPanel, closePanel, threadsLoaded: () => { rebuildMarks(); renderPanel(); },
     openHistory, loadHistory, versionClosed, cellHistory, importFile, openExport, exportItems, findIn, findOpened, findAfter, replaceIn,
   };
 }

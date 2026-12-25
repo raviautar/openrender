@@ -4,7 +4,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { startServer } from "./helpers.mjs";
 import { makeWindow } from "./fake-dom.mjs";
-import { loadFrame, hear } from "./dash-ears.mjs";
+import { loadFrame } from "./dash-ears.mjs";
 import { makeTurnInto } from "../lib/turn-into.mjs";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { tableFrom, goesOn } from "../viewer/sheet-table.js";
@@ -49,7 +49,7 @@ test("its dashboard counts every row once, by month, in money, and takes no post
   const d = T.turnInto(made(), "data"), read = app.dash.read(d.id), html = read.files["index.html"];
   assert.equal(Object.keys(read.datasets).length, 1, "one table, one source");
   const dom = makeWindow({ html: html.replace(/<script[\s\S]*?<\/script>|<style>[\s\S]*?<\/style>|<meta[^>]*>/g, ""), init: { datasets: Object.fromEntries(Object.keys(read.datasets).map((k) => [k, { title: k }])), defaults: read.params, params: {}, user: "you" } });
-  hear(dom); loadFrame(dom);
+  loadFrame(dom);
   for (const [, src, text] of html.matchAll(/<script(?: src="([^"]+)")?>([\s\S]*?)<\/script>/g)) dom.run(src ? read.files[src] : text);
   await tick();
   const results = {};

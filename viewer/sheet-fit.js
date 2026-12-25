@@ -2,8 +2,9 @@
 // the page and the server (no DOM, no Node).
 //
 //   textWidth(text, size, bold) -> pixels, near enough and rather too wide: each letter counts by its kind
-//   fitColumns({S, g, engine, sid, max}) -> Map(column -> width): the columns that show too little of the cells in g
-//   cutTexts({S, g, engine, sid, hidden}) -> [{cell, text, why: next | frozen | number | cell}]: the cells in g that don't
+//   fitColumns({S, g, engine, sid, max, box}) -> Map(column -> width): the columns that show too little of the cells in g.
+//                                   box: a block whose own edge a text stops at too, as at a table's
+//   cutTexts({S, g, engine, sid, hidden}) -> [{cell, text, why: next | table | number | cell}]: the cells in g that don't
 //                                   show whole; hidden: rows a filter hides
 //   fitNumber(text, value, avail, measure, {locale, date}) -> {text, scale}: how the page draws a number wider than its cell,
 //                                   never as ###: a little smaller (to three quarters), else short ("€ 1.2M"), smaller
@@ -36,10 +37,11 @@ export function textWidth(s, size, bold = false) {
 // merged, a checkbox). wide(c): a column's width. why: what stops it:
 // "next" (a cell), "table" (the outline of a table it is in: past it the text reads as cut), "number"
 // or "cell" (its own edge).
-function sizesOf({ S, engine, sid }) {
+function sizesOf({ S, engine, sid, box = null }) {
   const merges = (S.merges || []).map(parseRange).filter(Boolean);
   const merged = (r, c) => merges.some((m) => r >= m.r1 && r <= m.r2 && c >= m.c1 && c <= m.c2);
   const boxes = (S.tables || []).filter((t) => !quietTable(t, S)).map((t) => parseRange(t.range)).filter(Boolean);
+  if (box) boxes.push(box);
   const edgeOf = (r, c) => boxes.find((g) => r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2)?.c2 ?? Infinity;
   const taken = (r, c) => { const x = S.cells[addr(r, c)]; return !!(engine.show(sid, r, c).text || x?.s?.fill || x?.type) || merged(r, c); };
   const need = (r, c, wide) => {
@@ -63,11 +65,11 @@ function sizesOf({ S, engine, sid }) {
   return { taken, need };
 }
 
-export function fitColumns({ S, g, engine, sid, max = FIT_MAX }) {
+export function fitColumns({ S, g, engine, sid, max = FIT_MAX, box = null }) {
   const out = new Map(), b = engine.bounds(sid);
   const sized = (c) => { const x = S.cols?.[colName(c)]; return !!x && (x.hidden || (x.w != null && !x.fit)); };
   const wide = (c) => { const x = S.cols?.[colName(c)]; return x?.hidden ? 0 : out.get(c) ?? x?.w ?? DEFAULT_W; };
-  const { taken, need } = sizesOf({ S, engine, sid });
+  const { taken, need } = sizesOf({ S, engine, sid, box });
   // from the right: a text may run on over empty columns, as wide as those are by then
   const look = (r, c) => {
     if (c < 0 || sized(c) || wide(c) >= max) return;

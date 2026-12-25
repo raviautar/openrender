@@ -263,6 +263,9 @@ body.chat-open .sx-pivot { right: 374px; }
 .menu.sx-pop { position: fixed; z-index: 62; max-width: 340px; }
 .menu.sx-sub { position: fixed; z-index: 63; max-height: 70vh; overflow: auto; }
 .sx-pop .sx-search { width: 100%; margin: 2px 0 4px; }
+/* what the sheet makes of the words in such a field */
+.sx-said { padding: 4px 8px 8px; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.sx-said b { display: block; font-weight: 500; color: var(--ink); }
 .sx-pop .sx-list { max-height: min(60vh, 520px); overflow: auto; }
 .sx-pop button .hint { white-space: nowrap; }
 .sx-cc { grid-template-columns: repeat(9, 28px); }
@@ -304,7 +307,10 @@ dialog.sx-options[open] { margin-top: 14vh; }
 .sx-dot { width: 18px; height: 18px; border-radius: 50%; border: 0; flex: none; cursor: pointer; }
 .sx-addopt, .sx-addsort { margin: 4px 0 14px; }
 .sx-filter .dp-tabs { padding: 4px 0 8px; }
-.sx-fbtns { font-size: 12.5px; color: var(--muted); margin-bottom: 6px; }
+.sx-ffind { width: 100%; margin-bottom: 8px; }
+.sx-fbtns { display: flex; gap: 6px; font-size: 12.5px; color: var(--muted); margin-bottom: 6px; }
+.sx-fsay { margin-left: auto; }
+.sx-filter .sx-fbad { margin: 0; font-size: 13px; color: var(--danger); }
 .sx-fsort { display: flex; gap: 8px; margin: 2px 0 12px; }
 .sx-fsort .btn { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .sx-fsort .btn svg { width: 15px; height: 15px; }
