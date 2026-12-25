@@ -759,7 +759,7 @@ export function initInspect(D, { readOnly = false } = {}) {
       emit();
     }
     if (patch.text != null) renamed(file, targets.map((t) => t.run));
-    const res = await write(file, edits);
+    const res = await shownWhile(file, () => write(file, edits));
     if (!res) { D.reloadFrame(file); return false; }
     if (!res.same) record(file, res.before, res.checked, label, merge);
     return true;
@@ -841,6 +841,18 @@ export function initInspect(D, { readOnly = false } = {}) {
     const info = await ask(file, "info", { path: I.run });
     if (info && I.active && I.file === file) { I.info = info; draw(); emit(); }
     return true;
+  }
+
+  // A change the live board shows already, while it is written. The board asked to load again meanwhile (someone else's
+  // change, a refresh) comes without it: it is drawn once more when all of them are in.
+  const under = new Map();            // file -> {n: how many, asked: how often its frame had been asked to load}
+  async function shownWhile(file, fn) {
+    const u = under.get(file) || { n: 0, asked: D.frameAsks?.(file) };
+    under.set(file, u);
+    u.n++;
+    try { return await fn(); } finally {
+      if (!--u.n) { under.delete(file); if (D.frameAsks?.(file) !== u.asked) D.drawAgain(file); }
+    }
   }
 
   // Writes to one board go one after another; each reads the file as it is, makes the edits there, and writes
@@ -1059,7 +1071,7 @@ export function initInspect(D, { readOnly = false } = {}) {
   // Written, the board's reload held back meanwhile (an agent wrote it) can go, unless it is typing on (Tab in a
   // table: the next cell).
   async function edited(m) {
-    try { await editedNow(m); } finally { if (!(I.editing && I.file === m.board)) D.editWritten?.(m.board); }
+    try { await shownWhile(m.board, () => editedNow(m)); } finally { if (!(I.editing && I.file === m.board)) D.editWritten?.(m.board); }
   }
   async function editedNow(m) {
     const file = m.board;
@@ -1186,6 +1198,7 @@ export function initInspect(D, { readOnly = false } = {}) {
   return {
     get active() { return I.active; },
     get state() { return I; },
+    writing: (file) => under.has(file),
     get readOnly() { return readOnly; },
     get editable() { return I.active && !readOnly && !!I.src && !I.node?.locked; },
     // A text element (or a table cell) is selected, not being typed in: a key typed goes into its words.

@@ -141,3 +141,28 @@ test("what an earlier visit left and the server refuses, while the design can't 
   await until(() => p.toasts().some((t) => /Your words are on an artboard beside it/.test(t)));
   p.closed = true;
 });
+
+for (const [what, theirs] of [["the page reads it all again (its connection is back)", null], ["an agent changes other words in it", "pear and plum"]]) test(`words typed in an artboard, and while they are being saved ${what}: the artboard shows them once they are in`, async () => {
+  const d = await design(), two = (a, b) => `<!doctype html><html><body><h1>${a}</h1><p>${b}</p></body></html>`;
+  await d.theirs({ op: "board.html", file: "one.dc.html", html: two("fig", "pear") });
+  const p = await openDesign(srv.url, d.id), I = p.D.inside, win = () => p.all("iframe").find((f) => f.contentWindow?.src?.includes("one.dc.html"))?.contentWindow;
+  await until(() => win() && p.D.frameReady("one.dc.html"));
+  await p.in(() => I.select("one.dc.html", [0]));
+  p.in(() => I.editText());
+  await until(() => win().editing);
+  p.in(() => win().type("fig jam"));
+  let go;
+  const held = new Promise((r) => { go = r; });
+  p.net = (r) => (r.method === "POST" && /canvas\/ops/.test(r.url) ? held : "up");
+  win().blur();
+  await until(() => p.requests.some((r) => r.method === "POST" && /fig jam/.test(r.body)));
+  if (theirs) {
+    await d.theirs({ op: "board.html", file: "one.dc.html", html: two("fig", theirs) });
+    p.in(() => p.design.onChange("project/canvas.json", { client: "agent", files: ["project/one.dc.html"] }));
+  } else await p.in(() => p.design.refresh());
+  await sleep(100);
+  go();
+  await until(async () => (await d.file("one.dc.html")) === two("fig jam", theirs || "pear"));
+  await until(() => win()?.shown([0]) === "fig jam" && win().shown([1]) === (theirs || "pear"));
+  p.closed = true;
+});

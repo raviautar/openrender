@@ -80,11 +80,19 @@ export const DESIGN = {
     const readFile = async (f) => { const r = await p.fetch(`/a/${w.id}/files/project/${f}`); if (r.status === 404) return null; if (!r.ok) throw Object.assign(new Error(String(r.status)), { status: r.status }); return r.text(); };
     // The artboard as its frame shows it: the last reload counts.
     async function reloadFrame(f) {
+      asks.set(f, (asks.get(f) || 0) + 1);
       const t = (asked.get(f) || 0) + 1; asked.set(f, t);
-      try { const text = await readFile(f); if (asked.get(f) === t) { if (text == null) frames.delete(f); else { frames.set(f, text); models.set(f, text); for (const [k, d] of unwritten) if (d.file === f) unwritten.delete(k); later.delete(f); } } } catch { if (asked.get(f) === t) later.add(f); }
+      try { const text = await readFile(f); if (asked.get(f) === t) { loaded.set(f, t); if (text == null) frames.delete(f); else { frames.set(f, text); models.set(f, text); for (const [k, d] of unwritten) if (d.file === f) unwritten.delete(k); later.delete(f); } } } catch { if (asked.get(f) === t) later.add(f); }
     }
     const later = new Set();          // a frame that couldn't load: the person reloads it
-    const boardChanged = (f) => { if (S.data?.boards[f]) reloadFrame(f); };
+    // An artboard with words typed in it on their way isn't loaded again until they are in (inspect.js shownWhile).
+    const under = new Map(), asks = new Map(), loaded = new Map();
+    const boardChanged = (f) => { if (!S.data?.boards[f]) return; if (under.has(f)) asks.set(f, (asks.get(f) || 0) + 1); else reloadFrame(f); };
+    async function shownWhile(f, fn) {
+      const u = under.get(f) || { n: 0, asked: asks.get(f) };
+      under.set(f, u); u.n++;
+      try { return await fn(); } finally { if (!--u.n) { under.delete(f); if (asks.get(f) !== u.asked && S.data?.boards[f]) reloadFrame(f); } }
+    }
 
     const save = createDesignSave({
       S, id: w.id, client: p.client, toast: p.toast, commit: (...a) => commit(...a), read: readFile, queue: p.queue,
@@ -143,7 +151,14 @@ export const DESIGN = {
     const make = (e, opts) => { p.now = e; try { return commit(e.ops, { label: e.label, ...opts }) ? e.label : null; } finally { p.now = null; } };
 
     // An edit inside an artboard (inspect.js writeOnce): on the file as it is, again when it changed meanwhile.
-    async function write(file, build, edit, why = {}) {
+    // Writes to one artboard go one after another.
+    const queues = new Map();
+    function write(file, ...more) {
+      const run = (queues.get(file) || Promise.resolve()).then(() => (stopped ? null : writeNow(file, ...more)));
+      queues.set(file, run.catch(() => {}));
+      return run;
+    }
+    async function writeNow(file, build, edit, why = {}) {
       let last = null;
       busy++;
       try {
@@ -175,9 +190,10 @@ export const DESIGN = {
       const shown = build.typed ? null : frames.get(file);
       if (shown != null) try { frames.set(file, B.applyEdits(shown, typeof build === "function" ? build(shown) : build).text); } catch {}
     }
-    async function retypeIn(file, i, R) {
+    const retypeIn = (file, i, R) => shownWhile(file, () => retypeNow(file, i, R));
+    async function retypeNow(file, i, R) {
       const shown = frames.get(file), el = shown && words(shown)[i];
-      if (!el) return;
+      if (!el || asked.get(file) !== loaded.get(file)) return;          // (nobody types in one that is loading)
       const path = B.pathOf(el), tag = el.tag, before = B.textOf(el, shown), t = retype(R, before, w);
       frames.set(file, B.applyEdits(shown, [{ path, tag, text: t.text }]).text);
       // Each element typed in waits until it is written; one typed in again has the newest words (inspect.js unwritten).
