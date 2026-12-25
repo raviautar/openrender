@@ -234,7 +234,7 @@ test("typed or written by an agent in a Dutch sheet: the right figure, kept in t
 });
 
 test("a decimal comma in a function that adds up or takes one number: =SUM(A1*1,21) in a Dutch sheet is a price with its tax, not the price and 21", () => {
-  const nl = (f) => ownForm(f, ",");
+  const nl = (f) => ownForm(f, ",", { typed: true });
   for (const [f, want] of [
     ["=SUM(A1*1,21)", "=SUM(A1*1.21)"], ["=SUM(A1/1,21)", "=SUM(A1/1.21)"], ["=SUM(A1:A3)*1,21-SUM(B1* 0,5)", "=SUM(A1:A3)*1.21-SUM(B1* 0.5)"], ["=SUM(A1*(1+0,21))", "=SUM(A1*(1+0.21))"], ["=SUMPRODUCT(A1:A3*B1:B3*1,21)", "=SUMPRODUCT(A1:A3*B1:B3*1.21)"],
     ["=ABS(A1*-1,21)", "=ABS(A1*-1.21)"], ["=INT(2,5)", "=INT(2.5)"], ["=sqrt(A1*2,25)", "=sqrt(A1*2.25)"], ["=ABS(SUM(A1*1,21))", "=ABS(SUM(A1*1.21))"],
@@ -244,7 +244,7 @@ test("a decimal comma in a function that adds up or takes one number: =SUM(A1*1,
   assert.equal(nl("=SUM(A1*2;5)"), "=SUM(A1*2, 5)"); assert.equal(nl("=SUM(A1*2, 5)"), "=SUM(A1*2, 5)", "two arguments stay two when it is saved again");
   assert.equal(ownForm("=SUM(A1*1,21)", "."), "=SUM(A1*1,21)", "an English sheet");
   const m = book([[250]], [{ op: "book.update", locale: "nl-NL" }]);
-  applySheetOps(m, [{ op: "cells.set", at: "B1", values: [["=SUM(A1*1,21)", "=ABS(A1*-1,21)", "=INT(A1*0,21)"]] }]);
+  applySheetOps(m, [{ op: "cells.set", at: "B1", values: [["=SUM(A1*1,21)", "=ABS(A1*-1,21)", "=INT(A1*0,21)"].map(nl)] }]);
   assert.deepEqual(["B1", "C1", "D1"].map((a) => shown(m, a)), [302.5, 302.5, 52]);
 });
 

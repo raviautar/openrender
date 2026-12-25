@@ -7,7 +7,7 @@ import { systemItem, systemRow, newLookItem, chartColoursItem, defaultItem, read
 import { setSystemUsed } from "./system-use.js";
 import { initBroken } from "./broken.js";
 import { guardLinkDrops } from "./link-drop.js";
-import { api, onEvents, icon, inkOf, typeMark, esc, decoded, openMenu, confirmDialog, toast, TYPES, oneOf, openNewMenu, alsoNew, leaveOut, relTime, noteChanged, SHOWN_VERSION, touchOnly } from "./ui.js";
+import { api, onEvents, icon, inkOf, typeMark, esc, decoded, openMenu, confirmDialog, toast, whenUsed, TYPES, oneOf, openNewMenu, alsoNew, leaveOut, relTime, noteChanged, SHOWN_VERSION, touchOnly } from "./ui.js";
 import { createThreads, statusOf } from "./threads.js";
 import { initChat } from "./chat.js";
 import { initFind, boardWords } from "./find.js";
@@ -27,7 +27,6 @@ import { initNotices } from "./notices.js";
 import { initRelated } from "./together.js";
 import { initTabs, initMaking } from "./tabs.js";
 import { ownIcon, ownIconUrl } from "./render-icon.js";
-import { changeIcon } from "./icon-pick.js";
 import { initFullScreen, canFill } from "./full-screen.js";
 import { hereNow, signFrom, askedHere } from "./said.js";
 import { knowing, newsOf } from "./known.js";
@@ -267,7 +266,8 @@ async function start() {
     });
     if (A.designSystem) systemSoon(0);
     tellSelected(A, () => design.selectedWords());
-    find = initFind({ search: (q) => design.findIn(q), replace: A.readOnly ? null : (q, w, all, hit) => design.replaceIn(q, w, all, hit), closed: () => design.refocus?.() });
+    // (Match case and Whole words, as in Word; Google Docs has Match case)
+    find = initFind({ search: (q, o) => design.findIn(q, o), replace: A.readOnly ? null : (q, w, all, hit, o) => design.replaceIn(q, w, all, hit, o), closed: () => design.refocus?.(), setup: { toggles: [["case", "Match case"], ["whole", "Whole words"]] } });
   } else if (A.type === "sheet") {
     await threads.load();
     const mod = await import("./sheet.js");
@@ -665,7 +665,12 @@ function tabIcon(own) {
   if (el) { el.type = own ? "image/svg+xml" : "image/png"; el.href = own ? ownIconUrl(own) : `/viewer/icons/${A.type}-192.png`; }
   tabs?.again(A);
 }
-const pickItsIcon = () => { if (!A.readOnly) changeIcon(A, (a) => { Object.assign(A, { icon: undefined }, a); renderBar(); }); };
+const pickItsIcon = async () => {
+  if (A.readOnly) return;
+  let P;
+  try { P = await whenUsed(import("./icon-pick.js")); } catch (e) { toast(e.message, { error: true }); return; }
+  P.changeIcon(A, (a) => { Object.assign(A, { icon: undefined }, a); renderBar(); });
+};
 
 // What a copy was made from, beside its title: a link while that one exists, its name alone once it's gone.
 // A phone's bar has no room: there it's under Details in the ··· menu (details.js).

@@ -104,7 +104,7 @@ test("while suggesting, no key, click or menu changes the doc, and each says so"
     if (re) assert.ok(said.length === 1 && re.test(said[0]), `${what} says why, once: ${JSON.stringify(said)}`);
   };
   const S = /^Switch to Editing to /;
-  for (const [key, o] of [["z", { metaKey: true }], ["z", { metaKey: true, shiftKey: true }], ["y", { ctrlKey: true }], ["b", { metaKey: true }], ["i", { metaKey: true }], ["u", { metaKey: true }], ["e", { metaKey: true }], ["x", { metaKey: true, shiftKey: true }], ["8", { metaKey: true, shiftKey: true, code: "Digit8" }], ["1", { metaKey: true, altKey: true, code: "Digit1" }], ["Tab", {}]])
+  for (const [key, o] of [["z", { metaKey: true }], ["z", { metaKey: true, shiftKey: true }], ["y", { metaKey: true }], ["b", { metaKey: true }], ["i", { metaKey: true }], ["u", { metaKey: true }], ["e", { metaKey: true }], ["x", { metaKey: true, shiftKey: true }], ["8", { metaKey: true, shiftKey: true, code: "Digit8" }], ["1", { metaKey: true, altKey: true, code: "Digit1" }], ["Tab", {}]])
     await says(`${key} ${JSON.stringify(o)}`, S, () => { d.select(p, 0, p, 3); d.key(key, o); });
   for (const t of ["historyUndo", "historyRedo"]) await says(t, S, () => { d.caret(p, 2); d.input(t); });
   for (const t of ["formatBold", "deleteByDrag", "insertParagraph", "insertLineBreak", "insertTranspose"]) await says(t, null, () => { d.select(p, 0, p, 3); d.input(t); });
@@ -118,7 +118,8 @@ test("while suggesting, no key, click or menu changes the doc, and each says so"
   await says("the table's + (row)", S, () => fire(el(".tbl-add.row"), "click"));
   const files = [{ name: "a.png", type: "image/png", size: 1 }];
   await says("a dropped picture", S, () => fire(d.root, "drop", { dataTransfer: { files } }));
-  await says("a paste", S, () => { d.caret(p, 2); fire(d.root, "paste", { clipboardData: { files: [], getData: () => "words" } }); });
+  // (words on one line pasted are a suggestion, test/doc-clip-keys.test.mjs; more than a line says so)
+  await says("a paste of more than a line", S, () => { d.caret(p, 2); fire(d.root, "paste", { clipboardData: { files: [], getData: () => "two\nlines" } }); });
   const copied = {};
   await says("a cut", /^Copied/, () => { d.select(p, 0, p, 3); fire(d.root, "cut", { clipboardData: { setData: (k, v) => { copied[k] = v; } } }); });
   assert.equal(copied["text/plain"], "One", "a cut still copies");

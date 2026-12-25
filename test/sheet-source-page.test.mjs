@@ -104,6 +104,8 @@ test("a file fills too; what can't be read changes nothing; a formula in it stay
   assert.equal(r.range, "A3:B4");
   assert.equal(val("B4"), "=A1");
   assert.equal(X.sources.items(3, 0)[0].label, "From people.csv");
+  // a file this browser can't read again by itself: no times to choose, as none would do anything
+  assert.deepEqual(X.sources.items(3, 0)[0].items.filter((x) => x.label).map((x) => x.label), ["Refresh now", "Pick another file", "Stop filling it"]);
   X.undo();
   assert.deepEqual([val("A3"), X.G.sheet().sources.length], [null, 0]);
   await p.stop();

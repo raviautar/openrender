@@ -92,7 +92,7 @@ export function sentFile({ path: from, name, content, base64 }, { hosted = false
   if (content != null && base64 != null) throw new ToolError("give content (a text file) or base64 (any other), not both");
   if (sent && from) throw new ToolError("give path, or the file itself as content or base64 with name; not both");
   if (!sent) {
-    if (hosted) throw new ToolError("a file can't be read from here: send it in the call, as content (the text of a .csv, .tsv or .md) or base64 (the bytes of an .xlsx, .pptx or .zip), with name (e.g. orders.csv)");
+    if (hosted) throw new ToolError("a file can't be read from here: send it in the call, as content (the text of a .csv, .tsv, .md or .txt) or base64 (the bytes of an .xlsx, .pptx or .zip), with name (e.g. orders.csv)");
     if (!from) throw new ToolError("path is needed: the file's path on this computer; or send the file as content or base64 with name");
     return null;
   }

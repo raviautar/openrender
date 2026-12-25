@@ -785,18 +785,20 @@ export function createMenus(X) {
   async function sortList({ rows, all }, by) {
     const plan = all && planSort(G.model, G.sid, all, by, false, { value: (r, cc) => G.engine.value(G.sid, r, cc), engine: G.engine, follow: true, over: true });
     // (totals or headings between the empty rows: groups, each sorted on its own as before)
-    if (!plan?.gaps || plan.unsure || plan.blocked || plan.danger) { sortRows(rows, by); return; }
+    if (!plan?.gaps || plan.unsure || plan.blocked || plan.danger) { sortRows(rows, by, { part: !!all }); return; }
+    const foot = plan.stays.filter((x) => x.r > plan.runs[0][1] && x.why !== "note").map((x) => { for (let cc = all.c1; cc <= all.c2; cc++) { const v = G.engine.value(G.sid, x.r, cc); if (typeof v === "string" && v.trim()) return v.trim().slice(0, 40); } return `row ${x.r + 1}`; });
     const still = X.still(), n = plan.runs[0][1] - plan.runs[0][0] + 1 - plan.gaps, count = (x) => x.toLocaleString("en-US");
     const a = await confirmDialog({
       title: `Sort all ${count(n)} rows?`,
-      body: `The list goes on past ${plan.gaps === 1 ? "an empty row, which then goes" : `${count(plan.gaps)} empty rows, which then go`} to its end.`,
+      body: `The list goes on past ${plan.gaps === 1 ? "an empty row, which then goes" : `${count(plan.gaps)} empty rows, which then go`} to its end.${foot.length ? ` “${foot.at(-1)}” stays under it.` : ""}`,
       confirm: "Sort all", other: all === rows ? "Each group on its own" : `Only rows ${rows.r1 + 1} to ${rows.r2 + 1}`,
     });
     if (a === false || !still()) return;
     if (a === "other") { sortRows(rows, by); return; }
     if (apply(plan.ops)) X.undoToast(`Sorted ${count(n)} rows`);
   }
-  async function sortRows(g, by, { force = false } = {}) {
+  // part: these rows are one group of a list that goes on past an empty row, and nobody was asked
+  async function sortRows(g, by, { force = false, part = false } = {}) {
     const value = (r, cc) => G.engine.value(G.sid, r, cc), opt = { value, engine: G.engine, follow: true, force };
     let plan = planSort(G.model, G.sid, g, by, false, opt);
     if (plan.unsure && !plan.danger) {
@@ -815,7 +817,7 @@ export function createMenus(X) {
     // a formula elsewhere reading part of these rows as a range would read others after it: not sorted, said, and offered
     if (plan.blocked) {
       const b = plan.blocked;
-      toast(`Not sorted: ${b.by} reads ${b.range}, part of these rows, and would read other rows after it${b.more ? ` (${b.more} more like it)` : ""}`, { error: true, ms: 15000, action: { label: "Sort anyway", onClick: () => sortRows(g, by, { force: true }) } });
+      toast(`Not sorted: ${b.by} reads ${b.range}, part of these rows, and would read other rows after it${b.more ? ` (${b.more} more like it)` : ""}`, { error: true, ms: 15000, action: { label: "Sort anyway", onClick: () => sortRows(g, by, { force: true, part }) } });
       return;
     }
     if (plan.danger) { toast(`Not sorted: it would change ${plan.danger[0].at.replace(/^.*!/, "")}${fromTo(plan.danger[0])}. Select the rows to sort and sort them`, { error: true, ms: 12000 }); return; }
@@ -825,6 +827,7 @@ export function createMenus(X) {
     const readers = [...new Set((plan.follows || []).map((x) => x.by))];
     if (readers.length) X.undoToast(`Sorted. ${readers[0]}${readers.length > 1 ? ` and ${readers.length - 1} more` : ""} ${readers.length > 1 ? "follow their rows and show" : "follows its row and shows"} the same`);
     else if (plan.runs.length > 1) toast(`Sorted each of the ${plan.runs.length} groups of rows on its own: empty rows and totals stay where they are`);
+    else if (part && plan.runs.length) X.undoToast(`Sorted rows ${plan.runs[0][0] + 1} to ${plan.runs[0][1] + 1}. What is past the empty row stays as it was`);
   }
   // A range someone selected, sorted as it is: only when no formula would show another value after.
   function sortRange(range, header, by) {
@@ -856,6 +859,7 @@ export function createMenus(X) {
     const t = tableAt(S, G.sel.r, G.sel.c);
     const prot = X.isProtected(G.sel.r, G.sel.c);
     const cell = curCell();
+    const nums = [...(G.viewing?.trying ? [] : X.trace.items(G.sel.r, G.sel.c)), ...X.tryout.items(G.sel.r, G.sel.c)], follow = nums.length > 1 ? [{ label: "Follow the numbers", icon: "link", items: nums }] : nums;
     const items = [
       ...(G.viewing && !G.viewing.trying ? [{ label: "Put these cells back", icon: "undo", onSelect: () => X.putBack() }, "-"] : []),
       { label: "Comment", icon: "comment", hint: K("⌥⌘M"), onSelect: () => X.side.commentOn(G.sel.r, G.sel.c) },
@@ -865,15 +869,14 @@ export function createMenus(X) {
       { label: "Cut", hint: K("⌘X"), onSelect: () => X.cutSel() },
       { label: "Copy", icon: "copy", hint: K("⌘C"), onSelect: () => X.copySel() },
       { label: "Paste", icon: "page", hint: K("⌘V"), onSelect: () => X.pasteSel(false) },
-      { label: "Paste special", disabled: G.readOnly, items: PASTES.flatMap(([how, label]) => [...(how === "add" ? ["-", { head: "With the numbers copied" }] : []),
+      { label: "Paste special", disabled: G.readOnly, items: PASTES.flatMap(([how, label]) => [...(how === "add" ? ["-"] : []),
         { label, hint: { values: K("⇧⌘V"), formats: K("⌥⌘V") }[how] || "", onSelect: () => X.pasteSel(how) }]) },
       "-",
       { label: "Insert rows or columns", iconHtml: si("insRow"), items: [...insertRowItems(), "-", ...insertColItems()] },
       { label: "Make chart", iconHtml: si("chart"), onSelect: () => quickChart() },
       { label: "Pivot table", iconHtml: si("pivot"), disabled: G.readOnly, onSelect: () => X.pivot.make() },
       ...X.sources.items(G.sel.r, G.sel.c),
-      ...(G.viewing?.trying ? [] : X.trace.items(G.sel.r, G.sel.c)),
-      ...X.tryout.items(G.sel.r, G.sel.c),
+      ...follow,
       t ? { label: "Table settings", iconHtml: si("table"), onSelect: () => tableMenuAt(t) } : { label: "Make table", iconHtml: si("table"), onSelect: () => makeTable() },
       "-",
       { label: "Clear", icon: "x", items: [
@@ -914,6 +917,8 @@ export function createMenus(X) {
         { label: "Dropdown", iconHtml: si("dropdown"), checked: cell?.type === "dropdown", onSelect: () => setType("dropdown") },
         { label: "Date", iconHtml: si("calendar"), checked: cell?.type === "date", onSelect: () => setType("date") },
         { label: "Person", icon: "person", checked: cell?.type === "person", onSelect: () => setType("person") },
+        "-",
+        { label: "Data validation", hint: X.checks.on(G.sel.r, G.sel.c) ? "On" : "", disabled: G.readOnly, onSelect: () => X.checks.open() },
       ] },
       { label: "Formatting", icon: "bold", items: [
         { label: "Bold", icon: "bold", checked: !!curStyle().b, hint: K("⌘B"), onSelect: () => toggleStyle("b") },
@@ -925,7 +930,6 @@ export function createMenus(X) {
         { label: "Custom number format", onSelect: () => customFormat() },
       ] },
       { label: "Conditional formatting", iconHtml: si("scale"), items: cfItems() },
-      { label: "Data validation", iconHtml: si("dropdown"), hint: X.checks.on(G.sel.r, G.sel.c) ? "On" : "", disabled: G.readOnly, onSelect: () => X.checks.open() },
       { label: "Named ranges", iconHtml: si("name"), items: nameItems() },
       "-",
       { label: "View history", iconHtml: si("history"), disabled: g.r1 !== g.r2 || g.c1 !== g.c2, onSelect: () => X.side.cellHistory(G.sel.r, G.sel.c) },
@@ -1245,7 +1249,7 @@ export function createMenus(X) {
       { label: "Duplicate tab", icon: "copy", disabled: G.readOnly, onSelect: () => { const id = X.nextSheetId(); if (apply([{ op: "sheet.duplicate", sheet: sid, id }])) X.switchSheet(id); } },
       { label: "Copy link to tab", icon: "link", hint: K("⌥⌘L"), onSelect: () => navigator.clipboard?.writeText(`${location.origin}/a/${encodeURIComponent(X.A.id)}#sheet=${encodeURIComponent(sid)}`).then(() => toast("Link to the tab copied")) },
       "-",
-      { label: "Colour", iconHtml: si("fill"), disabled: G.readOnly, items: [{ label: "None", checked: !s.color, onSelect: () => apply([{ op: "sheet.color", sheet: sid, color: null }]) },
+      { label: "Tab colour", iconHtml: si("fill"), disabled: G.readOnly, items: [{ label: "None", checked: !s.color, onSelect: () => apply([{ op: "sheet.color", sheet: sid, color: null }]) },
         ...TAB_COLOURS.map(([label, color]) => ({ label, iconHtml: `<svg viewBox="0 0 24 24" width="16" height="16"><circle cx="12" cy="12" r="7" fill="${color}"/></svg>`, checked: s.color === color, onSelect: () => apply([{ op: "sheet.color", sheet: sid, color }]) }))] },
       { label: s.protected ? "Unprotect tab" : "Protect tab", icon: s.protected ? "unlock" : "lock", disabled: G.readOnly, onSelect: () => apply([{ op: "sheet.protect", sheet: sid, on: !s.protected }]) },
       { label: "Hide tab", icon: "eyeOff", disabled: shown < 2 || G.readOnly, onSelect: () => apply([{ op: "sheet.hide", sheet: sid, hidden: true }]) },

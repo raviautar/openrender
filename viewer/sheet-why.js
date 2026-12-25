@@ -227,7 +227,7 @@ function explain(X, f) {
     const by = n.t === "bin" && n.op === "/" ? n.b : n.t === "fn" && /^(MOD|QUOTIENT)$/.test(n.name) ? n.args[1] : null;
     if (by) {
       const p = cellOf(by), v = p && engine.value(p.sid, p.r, p.c), empty = p && (v == null || v === ""), t = said(by);
-      if (by.t === "num") return { say: "It divides by 0, and nothing can be divided by 0." };
+      if (by.t === "num") return { say: "It divides by 0." };
       return { say: `It divides by ${t}, which is ${empty ? "empty" : "0"}.`, go: p, fixes: [blank(`while ${t} is ${empty ? "empty" : "0"}`, (v) => `=IF(${textOf(by)}=0,${v},${body})`), { ...orNothing("when there's an error")[0], or: true }] };
     }
     if (n.t === "fn" && MEANS.test(n.name)) return { say: `${n.name === "AVERAGE" ? "There are no numbers" : "There are too few numbers"} in ${n.args.map(textOf).filter(Boolean).join(", ")}.`, fixes: orNothing("until there are") };

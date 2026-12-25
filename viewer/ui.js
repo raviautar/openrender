@@ -794,6 +794,10 @@ export function say(text) {
   sayT = setTimeout(() => { box.textContent = text; }, 40);
 }
 
+// A part of the page loaded when it is used: whenUsed(import("./x.js")). Offline, or with the site updated since the page
+// opened, it says what to do instead of the browser's own words.
+export const whenUsed = (part) => part.catch((e) => { console.error(e); throw new Error("This part of the page couldn't be loaded. Reload the page and try again"); });
+
 // What went wrong, as a person reads it: the browser's and the API's own words for the two commonest failures, and a
 // reason that stands alone starts with a capital.
 export function plainError(text) {

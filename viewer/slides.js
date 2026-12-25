@@ -883,6 +883,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       { label: "Copy slide", icon: "copy", hint: K("⌘C"), onSelect: () => copySlide(i) },
       { label: "Paste slide", icon: "copy", hint: K("⌘V"), disabled: ro || !readClip(), onSelect: () => pasteSlide(i) },
       { label: "Copy link to slide", icon: "link", hint: K("⌥⌘L"), onSelect: () => copyLink(i) },
+      { label: "Copy link to present from here", icon: "play", onSelect: () => copyLink(i, true) },
       "-",
       { label: s.skip ? "Show slide" : "Skip slide", icon: "eyeOff", disabled: ro, onSelect: () => run([{ op: "slide.update", slide: s.id, skip: !s.skip }], s.skip ? "Show slide" : "Skip slide") },
       { label: "Set as thumbnail", icon: "image", disabled: ro, onSelect: () => hooks.setThumbnail?.(s.file) },
@@ -1468,10 +1469,10 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const ops = list.map((x) => { const id = randomId(8), op = { op: "slide.add", id, html: x.html, ...(x.layout ? { layout: x.layout } : {}), notes: x.notes || "", ...(after ? { after } : {}) }; after = id; return op; });
     run(ops, list.length > 1 ? `Paste ${list.length} slides` : "Paste slide", { refused: list.length > 1 ? "Couldn't paste the slides" : "Couldn't paste the slide" }).then((j) => { if (j) { picked.clear(); for (const o of ops) picked.add(o.id); go(indexOf(ops.at(-1).id)); paintPicked(); } });
   }
-  function copyLink(i) {
+  function copyLink(i, presents = false) {
     const s = slides()[i];
-    const url = `${location.origin}/a/${enc(A.id)}#slide-${s.id}`;
-    navigator.clipboard?.writeText(url).then(() => toast("Link to the slide copied"), () => toast(url, { ms: 6000 }));
+    const url = `${location.origin}/a/${enc(A.id)}${presents ? "?present" : ""}#slide-${s.id}`;
+    navigator.clipboard?.writeText(url).then(() => toast(presents ? "Link copied: it opens the show at this slide" : "Link to the slide copied"), () => toast(url, { ms: 6000 }));
   }
 
   // ---------- adding things from the toolbar, where they are dropped
@@ -2267,7 +2268,12 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     // This tab was presenting when it reloaded: back to the slides, not the editor (full screen needs a press: the pill has it).
     const was = presentingAfterReload(A.id);
     if (was && indexOf(was.slide) >= 0) setTimeout(() => { present({ mode: was.mode === "presenter" ? "presenter" : "window", from: indexOf(was.slide), rejoin: was.mode === "presenter" }); cover?.remove(); }, 0);
-    else cover?.remove();
+    // A link that presents (?present, from Copy link to present from here): the show opens at its slide, in the window
+    // (full screen needs a press: the pill has it); the link stays the slide's
+    else if (new URLSearchParams(location.search).has("present")) {
+      history.replaceState(null, "", location.pathname + location.hash);
+      setTimeout(() => { present({ mode: "window", from: S.cur }); cover?.remove(); }, 0);
+    } else cover?.remove();
     // A phone (or a tablet) in a deck that is being presented on another screen: it can be the talk's notes and clicker.
     if (typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches) talkLink(A.id).then((l) => { if (l) phoneRemote({ deck: () => S.deck, link: l }); });
     lose(refusedOps);

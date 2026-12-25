@@ -90,7 +90,7 @@ export function diffSheet(was, now, { cells = [], meta = true } = {}) {
   return filled(w) ? { was: w, now: n, ...(filled(at) ? { at } : {}) } : null;
 }
 const bookParts = (b) => ({
-  sheets: Object.fromEntries(b.sheets.map(({ id, ...s }) => [id, s])), names: dict({ ...b.names }), locale: b.locale ?? null, timeZone: b.timeZone ?? null,
+  sheets: Object.fromEntries(b.sheets.map(({ id, ...s }) => [id, s])), names: dict({ ...b.names }), locale: b.locale ?? null, timeZone: b.timeZone ?? null, words: b.words ?? null,
 });
 export function diffBook(was, now) {
   const a = bookParts(was), b = bookParts(now), w = {}, n = {};
@@ -98,7 +98,7 @@ export function diffBook(was, now) {
     if (same(a[kind][k], b[kind][k]) || (kind === "sheets" && (!a.sheets[k] || !b.sheets[k]))) continue;
     (w[kind] ||= {})[k] = a[kind][k] ?? null; (n[kind] ||= {})[k] = b[kind][k] ?? null;
   }
-  for (const k of ["locale", "timeZone"]) if (a[k] !== b[k]) { w[k] = a[k]; n[k] = b[k]; }
+  for (const k of ["locale", "timeZone", "words"]) if ((a[k] ?? null) !== (b[k] ?? null)) { w[k] = a[k] ?? null; n[k] = b[k] ?? null; }
   return filled(w) ? { was: w, now: n } : null;
 }
 
@@ -159,9 +159,9 @@ export function undoBook(book, op, nameFree) {
     any = true;
     if (next == null) delete book.names[k]; else book.names[k] = next;
   });
-  for (const k of ["locale", "timeZone"]) if (k in was || k in now) {
+  for (const k of ["locale", "timeZone", "words"]) if (k in was || k in now) {
     const next = revert(book[k] ?? null, was[k] ?? null, now[k] ?? null);
-    if (next !== (book[k] ?? null)) { any = true; book[k] = next; }
+    if (next !== (book[k] ?? null)) { any = true; if (next == null && k === "words") delete book[k]; else book[k] = next; }
   }
   return any;
 }

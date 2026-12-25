@@ -6,8 +6,8 @@ import assert from "node:assert/strict";
 import { openDoc, tick, fire } from "./doc-dom.mjs";
 import { document } from "./doc-dom.mjs";
 
-const up = (d) => d.key("ArrowUp", { metaKey: true, shiftKey: true });
-const down = (d) => d.key("ArrowDown", { metaKey: true, shiftKey: true });
+const up = (d) => d.key("ArrowUp", { ctrlKey: true, shiftKey: true });
+const down = (d) => d.key("ArrowDown", { ctrlKey: true, shiftKey: true });
 
 test("Cmd+Shift+Up and Down move the line, the caret goes along, and Undo puts it back", async () => {
   const d = openDoc("First line\n\nSecond line\n\nThird line\n");

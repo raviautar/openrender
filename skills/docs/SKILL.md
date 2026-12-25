@@ -27,6 +27,8 @@ The user sees a dashed "Still to come" box and can remove it. If a fill is refus
 
 ## Its look
 
+A fact only they know (an amount, a name) stands as a marked blank in the sentence that needs it, `up to [amount]{bg=yellow} without asking`, not in a table of blanks.
+
 A letter, notes, a proposal or a report stays plain: the words do it, and the figure that is the point stands large on a line of its own near the top (`[€12,960 a year]{size=28}`), not only in a table's last row. What gets hung on a wall, handed round or welcomes someone (house rules, a guide for new staff, a programme, a recipe) gets a look from its subject:
 
 - `set_doc_page {id, fonts: {headings, body}}`: serif, sans, mono, Arial, Courier New, Georgia, Helvetica, Times New Roman or Verdana. On a design system (`create_artifact` with `design_system`) it takes that one's faces and colours.
@@ -125,7 +127,7 @@ Any Mermaid: flowchart, sequence, state, class, entity, gantt, `timeline`, mindm
 ## Page and files
 
 - `set_doc_page {id, wide: true}` when wide tables, charts or diagrams need the room; print and PDF follow. `fonts: {headings, body}` too. `get_doc` says both at its top.
-- Word, PDF, HTML and Markdown files: `export_artifact {id, format: "docx"}` (`pdf`, `html`, `md`); in a terminal `openrender doc-export <id> --format pdf -o <file>`. In Word and PDF charts and diagrams are pictures with their alt text; in Markdown they are the blocks above and come back as the same ones. The Markdown file is for other readers: dates and dropdowns are words in it, and `[[toc]]`, colours and `{...}` settings are left out. To read a doc with its marks use `get_doc`; `get_doc {plain: true}` is the plain words.
+- Word, PDF, HTML, Markdown and text files: `export_artifact {id, format: "docx"}` (`pdf`, `html`, `md`, `txt`); in a terminal `openrender doc-export <id> --format pdf -o <file>`. In Word and PDF charts and diagrams are pictures with their alt text; in Markdown they are the blocks above and come back as the same ones. The Markdown file is for other readers: dates and dropdowns are words in it, and `[[toc]]`, colours and `{...}` settings are left out. To read a doc with its marks use `get_doc`; `get_doc {plain: true}` is the plain words.
 - In print a heading keeps with what follows, a table says its header row again on every page, and rows, pictures, charts and callouts stay whole. Put a page break only where a part must start on its own page (something to pin up).
 - A picture or a chart that doesn't fit what is left of a page moves to the next one whole and leaves that space white. Make it smaller (a picture's `width="60%"`, a chart's `width: 60`) or put it after the paragraph that follows.
 - Length: a page holds about 600 words of plain paragraphs, on a wide page and the usual one alike. With headings, tables and some pictures, as in a handbook, it's about 300: ten pages are some 3,000 words. A table row takes the room of one and a half lines, a full-width picture or chart 40% of a page. Plan with that. Over 1,500 words `write_doc` and `edit_doc` say the `length` (words and about how many pages); the PDF export says it exactly.

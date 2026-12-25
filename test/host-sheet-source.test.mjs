@@ -95,3 +95,37 @@ test("an address that can't be read is said to the agent, and nothing is written
   assert.ok(r.status >= 400 && r.body.error, JSON.stringify(r));
   assert.equal((await ann.call("GET", s.at)).body.seq, rev);
 });
+
+test("only the site reads ahead: ahead in an address is nothing, the range is written", async (t) => {
+  const w = hosted(t), ann = w.person("ann"), s = await sheetWith(ann);
+  for (const [k, q] of ["?ahead=read", "?ahead=h123", "?x=1&ahead=read"].entries()) {
+    const r = await ann.call("POST", `${s.at}/sources${q}`, { url: URL, at: `${"FIL"[k]}1`, author: "Claude" });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal("held" in r.body, false); assert.ok(r.body.source, JSON.stringify(r.body));
+  }
+  const { cells } = Object.values((await ann.call("GET", s.at)).body.sheets)[0];
+  assert.deepEqual([cells.G3?.v, cells.J3?.v, cells.M3?.v], [31, 31, 31]);
+});
+
+test("readings of slow addresses: two of a person's at a time and four in all, eight wait, one more is refused in a sentence; then there is room again", async (t) => {
+  const w = hosted(t), ann = w.person("ann"), s = await sheetWith(ann), others = [w.person("bob"), w.person("cy"), w.person("dee")];
+  const theirs = []; for (const o of others) theirs.push([o, await sheetWith(o)]);
+  const more = (who, x, n, from = 10) => Array.from({ length: n }, (_, i) => who.call("POST", `${x.at}/sources`, { url: URL, at: `A${from + i * 5}`, author: "Claude" }));
+  let free; hold = new Promise((ok) => { free = ok; }); most = 0;
+  const mine = more(ann, s, 12);
+  await sleep(600);
+  assert.equal(most, 2, "two of one person's at a time");
+  const rest = theirs.flatMap(([o, x]) => [...more(o, x, 1), o.call("POST", `${x.at}/pull`, { url: URL })]);      // an agent's, and a person's own
+  await sleep(600);
+  assert.equal(most, 4, "four in all");
+  free(); hold = null;
+  const r = await Promise.all(mine);
+  assert.deepEqual(r.map((x) => x.status).sort(), [...Array(10).fill(200), 429, 429]);
+  assert.match(r.find((x) => x.status === 429).body.error, /^Too many addresses are being read just now\. Nothing was changed; try again in a minute\.$/);
+  assert.deepEqual((await Promise.all(rest)).map((x) => x.status), Array(6).fill(200));
+  assert.equal(most, 4);
+  // each was let go of once it was in (it would hold its place for a minute)
+  const t0 = Date.now();
+  for (const x of await Promise.all(more(ann, s, 6, 200))) assert.equal(x.status, 200, JSON.stringify(x.body));
+  assert.ok(Date.now() - t0 < 20000, `${Date.now() - t0} ms`);
+});

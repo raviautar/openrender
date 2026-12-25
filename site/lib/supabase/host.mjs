@@ -307,8 +307,10 @@ const newSecret = () => crypto.randomBytes(32).toString("base64url");
 
 const HEAD = Symbol("a render's head, read for this request already");
 
-async function runApp(app, method, url, headers, body) {
+// ahead: a sheet's address read beside the render's turn (forRender). On the request itself, where no caller can write it.
+async function runApp(app, method, url, headers, body, ahead = null) {
   const req = nodeRequest(method, url, { ...headers, [SECRET_HEADER]: secrets.get(app) }, body);
+  req.ahead = ahead;
   const res = new CapturedResponse();
   app.server.emit("request", req, res);
   await res.done;
@@ -1798,18 +1800,17 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (method === "POST" && SHEET_PULL.test(url)) {
       const row = await serial(`${user.id}/${id}`, () => ensureLoaded(supabase, user, p, id, { full: true, light: false }));
       if (!row) throw new HostError(404, `no artifact ${id}`, { gone: true });
-      return later(await runApp(p.app, method, url, headers, body));
+      return later(await runApp(p.app, method, url, headers, body, "turn"));
     }
     // An agent's refresh of a range that fills from an address, or a new one: the same, and the write takes its turn with
-    // what was read (also when it has to go again because somebody saved in between).
+    // what was read (also when it has to go again because somebody saved in between), which is let go of after it.
+    let held;
     if (method === "POST" && SHEET_FILL.test(url)) {
       const row = await serial(`${user.id}/${id}`, () => ensureLoaded(supabase, user, p, id, { full: true, light: false }));
       if (!row) throw new HostError(404, `no artifact ${id}`, { gone: true });
-      const by = (v) => `${url}${url.includes("?") ? "&" : "?"}ahead=${v}`, r = later(await runApp(p.app, method, by("read"), headers, body));
-      let held;
+      const r = later(await runApp(p.app, method, url, headers, body, "read"));
       try { held = JSON.parse(r.body.toString()).held; } catch {}
       if (held === undefined) return r;      // refused, or read a moment ago by the open page: said as it is
-      if (held) url = by(held);
     }
     if (method === "POST" && /\/turn-into(\?|$)/.test(url)) {
       let mid = null;
@@ -1820,10 +1821,12 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     // other for good. One it turns out to name only then, or one that is
     // being read again when the turn comes, sends it back for that.
     const seen = new Map();       // a render it names -> whether it was there
-    for (let k = 0; ; k++) {
-      const r = await inTurn(supabase, user, p, id, method, url, headers, body, p.loaded.has(id) ? alsoFor(p, id, url, body) : [], seen, k < 4);
-      if (r) return r;
-    }
+    try {
+      for (let k = 0; ; k++) {
+        const r = await inTurn(supabase, user, p, id, method, url, headers, body, p.loaded.has(id) ? alsoFor(p, id, url, body) : [], seen, k < 4, held);
+        if (r) return r;
+      }
+    } finally { if (held) p.app.sheets.letGo(held); }
   }
   // What he has selected and in view on the render's open page, for an agent (GET selected, viewing): another instance
   // may have been told, so the page is asked (ask-page.mjs) and its answer told to this one's app as the page would.
@@ -1857,7 +1860,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (r.status !== 503 && r.status !== 507) return r;
     try { return jsonOut(r.status, { again: true, ...JSON.parse(r.body.toString()) }); } catch { return r; }
   }
-  async function inTurn(supabase, user, p, id, method, url, headers, body, also, seen, goBack) {
+  async function inTurn(supabase, user, p, id, method, url, headers, body, also, seen, goBack, ahead = null) {
     for (const x of also) { await loadAlso(supabase, user, p, x); seen.set(x, p.loaded.has(x)); }
     const early = fetchEarly(supabase, user, p, id, method, url);
     return serial(`${user.id}/${id}`, async () => {
@@ -1876,7 +1879,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         if (SENDS_WORD.test(url) || BACK_WORD.test(url)) await fetchAside(supabase, user, p, id, SENT_LIST);
         if (BACK_WORD.test(url)) await fetchAside(supabase, user, p, id, SENT_WORD);
         if (goBack && alsoFor(p, id, url, body).some((x) => !seen.has(x) || (seen.get(x) && !p.loaded.has(x)))) return null;
-        const before = p.loaded.get(id)?.rev, r = rowTime(later(await runApp(p.app, method, url, headers, body)), method, url, row);
+        const before = p.loaded.get(id)?.rev, r = rowTime(later(await runApp(p.app, method, url, headers, body, ahead)), method, url, row);
         let ok;
         // Said to have failed, so it must not be saved after all by a later request: this copy goes, the row is read again.
         try { ok = await flush(supabase, user, p, id); } catch (e) { drop(p, id); throw e; }

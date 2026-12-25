@@ -19,7 +19,21 @@ const textOf = (b) => (Array.isArray(b.inl) && TEXT_TYPES.includes(b.type) && !i
 // A block as it is put into this doc: its own copy, without the other doc's place in it.
 const copyOf = (b) => { const { id, raw, dirty, ...rest } = JSON.parse(JSON.stringify(b)); return rest; };
 
-export function initBeside({ A, E, stage, req, toast, say = () => {}, tabOf = () => null, tabs = () => [] }) {
+// Its pictures and videos are files of the other doc (assets/x.png there): each is copied into this doc first, else
+// the address would point at this doc's own files, where it isn't. bring(otherId, src) -> this doc's src.
+async function withOwnFiles(b, otherId, bring) {
+  const srcs = new Set();
+  const walk = (x) => { if (Array.isArray(x)) x.forEach(walk); else if (x && typeof x === "object") for (const [k, v] of Object.entries(x)) { if (k === "src" && typeof v === "string" && /^assets\//.test(v)) srcs.add(v); else walk(v); } };
+  walk(b);
+  if (!srcs.size || !bring) return b;
+  const to = new Map();
+  for (const s of srcs) to.set(s, await bring(otherId, s));
+  const put = (x) => { if (Array.isArray(x)) x.forEach(put); else if (x && typeof x === "object") for (const [k, v] of Object.entries(x)) { if (k === "src" && to.has(v)) x[k] = to.get(v); else put(v); } };
+  put(b);
+  return b;
+}
+
+export function initBeside({ A, E, stage, req, toast, say = () => {}, tabOf = () => null, tabs = () => [], bring = null }) {
   const S = { other: null, md: "", ops: [], left: [], timer: null, set: { left: null, right: null }, phoneThat: false };
   const pane = document.createElement("aside");
   pane.className = "doc-beside";
@@ -146,10 +160,13 @@ export function initBeside({ A, E, stage, req, toast, say = () => {}, tabOf = ()
     // Compared with another tab than the one shown, or with words no longer here: compared again, nothing put in.
     const stale = (tabOf()?.id ?? null) !== S.tab || (o.op === "add" && k > 0 && !S.left.slice(0, k).some(live) && S.left.slice(0, k).some(Boolean));
     if (stale) { draw(); toast("This doc changed since the two were compared: they are compared again, look once more"); return; }
+    // (its pictures copied over first; that can't be done, nothing is put in)
+    let own = null;
+    if (o.op !== "del") { try { own = await withOwnFiles(copyOf(o.block), S.other.id, bring); } catch { toast("Its picture couldn't be copied into this doc: nothing was put in. Try again", { error: true }); return; } }
     // What was typed just before is an Undo step of its own: Undo takes back the paragraph, not the words too.
     E.sealTyping?.();
     if (o.op === "chg" && live(o.was)) {
-      const id = o.was.id, b = copyOf(o.block);
+      const id = o.was.id, b = own;
       E.updateBlock(id, (x) => { for (const key of Object.keys(x)) if (key !== "id") delete x[key]; Object.assign(x, b); });
     } else if (o.op === "del" && live(o.block)) {
       E.removeBlock(o.block.id);
@@ -159,7 +176,7 @@ export function initBeside({ A, E, stage, req, toast, say = () => {}, tabOf = ()
       E.root.focus({ preventScroll: true });
       if (before) E.caret(before.id, before.type === "code" ? (before.text || "").length : textOf(before)?.length ?? 0);
       else if (E.blocks[0]) E.caret(E.blocks[0].id, 0);
-      E.insertBlocks([copyOf(o.block)]);
+      E.insertBlocks([own]);
     } else return;
     // The keys work on this doc again: ⌘Z takes it back, as the toast's Undo does.
     E.root.focus({ preventScroll: true });

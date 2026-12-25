@@ -12,7 +12,7 @@ Follow the loop in the openrender skill. Read with `get_canvas` and `read_file`;
 ## Start
 
 1. One page per flow or topic. The design starts with "Page 1"; `add_page` adds more, `rename_page {id, page, name}` renames one, with `at` it goes to another place (from 0), and `board.add` and `note.add` take a `page` id.
-2. Add boards left to right in the order a person goes through them, the first in a `design_ops` of its own as soon as it is written, so the user watches the flow fill in instead of an empty page. Leave `x` and `y` out and `board.add` puts each one 80 px right of the last board on the page. Make room in free space, never by moving what the user put down, and never over their open comments on the canvas: put a board a comment asks for beside its pin. A write that does either is refused.
+2. Add boards left to right in the order a person goes through them, the first in a `design_ops` of its own before you plan the others, so the user watches the flow fill in instead of an empty page. Of a web page that is its top, the header and the first section with the styles the rest will use; the other sections go under it with `edit_file`, and `board.update` makes it taller. Leave `x` and `y` out and `board.add` puts each one 80 px right of the last board on the page. Make room in free space, never by moving what the user put down, and never over their open comments on the canvas: put a board a comment asks for beside its pin. A write that does either is refused.
 
 ## Boards
 
@@ -24,7 +24,7 @@ Follow the loop in the openrender skill. Read with `get_canvas` and `read_file`;
 - `name` is the board's file name: `Home`, `Sign-up`, `Checkout-2`. Letters, digits, dot, dash, underscore. It's also what links use.
 - `title` is the name above the board ("1.1 Welcome"). It defaults to the name.
 - `interactive: true` on every board that links to another. Play starts at the first interactive board. `open_url {id, board, play: true}` gives the link that plays a board (`#play-<board>`).
-- A variant of a board: `{"op": "board.add", "name": "Home-dark", "copy_of": "Home"}`, then `edit_file` what differs. `from` names another design the board is in. `add_page {id, name, copy_of}` copies a page with all that is on it. Links between the copies and their pictures come along.
+- A variant of a board: `{"op": "board.add", "name": "Home-dark", "copy_of": "Home"}`, then `edit_file` what differs (a board added in the same call can't be copied yet: the next call). `from` names another design the board is in. `add_page {id, name, copy_of}` copies a page with all that is on it. Links between the copies and their pictures come along.
 
 ### The board file
 
@@ -70,7 +70,7 @@ Keep the screen the size of the board's `w` and `h`. On the canvas, anything pas
 - `pen`: `d`, an SVG path relative to (`x`, `y`), with `color` and `width`.
 - `image`: a picture beside the boards. Write it with `write_file` to `assets/<name>.png` first, then `src: "assets/<name>.png"`, `alt` (what it shows), `w` and `h` in its own proportions.
 
-`color` is the colour of the words (sticky, title), the stroke (arrow, line, pen) or the border (rect, oval); `bold` and `italic` go with words. In `note.update`, null takes one off.
+`color` is the colour of the words (sticky, title), the stroke (arrow, line, pen) or the border (rect, oval); `bold` and `italic` go with words. In `note.update`, null takes one off. `set: {kind}` turns a sticky, a title, a rect and an oval into each other in place; comments and arrows stay.
 
 ## Many things at once
 

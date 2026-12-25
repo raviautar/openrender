@@ -184,7 +184,13 @@ test("drop, ⌘D, a double-click between slides, Tab on a bullet and ⌘K on a s
     await wait(300);
     await key("g", { mod: CMD });
     await until(async () => /<div data-oa-group style="position: absolute; left: 200px; top: 300px; width: 800px; height: 200px">\s*<img[^>]*left: 0%[^>]*>\s*<p[^>]*left: 62\.5%[^>]*>Harbour at dawn<\/p>\s*<\/div>/.test(await file("five")), "the picture and its words in one group");
+    // (the slide's frame picks the new group again once it has its words: a press before that moves nothing, and is
+    // pressed again only while the group still stands where it was)
     await key("ArrowRight", { code: "ArrowRight", vk: 39 });
+    for (let k = 0; k < 4 && !/data-oa-group style="position: absolute; left: 201px/.test(await file("five")); k++) {
+      await wait(1500);
+      if (/data-oa-group style="position: absolute; left: 200px; top: 300px/.test(await file("five"))) await key("ArrowRight", { code: "ArrowRight", vk: 39 });
+    }
     await until(async () => /data-oa-group style="position: absolute; left: 201px; top: 300px/.test(await file("five")), "the group moved as one");
     // what the PowerPoint export reads off the slide (viewer/measure.js): the picture and its words in one group, the
     // title in none (lib/pptx.mjs writes them as a p:grpSp: test/slides-group)

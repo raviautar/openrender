@@ -85,7 +85,7 @@ const SLIDES = [
     ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."]]],
 ];
 const SHEET = [
-  ["Move around", [["move", "One cell along", "Arrows"], ["extend", "Select more cells", "⇧Arrows"], ["jump", "To the edge of the cells filled in", "⌘Arrows"], ["jumpExtend", "Select to that edge", "⇧⌘Arrows"],
+  ["Move around", [["area", "Next area: top bar, sheet, panel, tools", "F6", "⌘F6"], AREAS[1], ["move", "One cell along", "Arrows"], ["extend", "Select more cells", "⇧Arrows"], ["jump", "To the edge of the cells filled in", "⌘Arrows"], ["jumpExtend", "Select to that edge", "⇧⌘Arrows"],
     ["cellNext", "Cell to the right", "⇥"], ["cellPrev", "Cell to the left", "⇧⇥"], ["cellUp", "Cell above", "⇧↵"], ["inside", "Round inside the cells selected", "↵", "⇥", "⇧↵", "⇧⇥"], ["rowStart", "Start of the row", "Home"], ["rowEnd", "End of the row", "End"], ["rowExtend", "Select to the start or end of the row", "⇧Home", "⇧End"],
     ["sheetStart", "First cell", "⌘Home"], ["sheetEnd", "Last cell filled in", "⌘End"], ["sheetExtend", "Select to the first or last cell", "⇧⌘Home", "⇧⌘End"],
     ["pageDown", "A screen down", "Page Down"], ["pageUp", "A screen up", "Page Up"], ["row", "Select the row", "⇧Space"], ["column", "Select the column", "⌃Space"],
@@ -122,12 +122,12 @@ const DOC = [
     ["search", "Search every render", "⇧⌘K"], ["area", "Out of the text to the next area; in a table or on a chart, its menu first", "F6", "⌘F6"], ["areaBack", "Area before", "⇧F6", "⇧⌘F6"],
     ["bar", "To the toolbar, and back", "⌥F10"],
     ["close", "Close a menu, a card or a comment", "Esc"], FULL, ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."]]],
-  ["Insert while typing", [["slash", "A block: table, chart, diagram, list…", "/"], ["at", "A date, person, tab or render", "@"], ["emoji", "An emoji by name", ":"]]],
+  ["Insert while typing", [["slash", "A block: table, chart, diagram, list…", "/"], ["at", "A date, person, tab or render", "@"], ["emoji", "An emoji by name", ":"], ["pageBreak", "Page break (out of a checklist, a toggle or a table)", "⌘↵"], ["footnote", "Footnote", "⌥⌘F"]]],
   ["Text", [["bold", "Bold", "⌘B"], ["italic", "Italic", "⌘I"], ["underline", "Underline", "⌘U"], ["strike", "Strikethrough", "⇧⌘X", "⇧⌘S"], ["codeMark", "Code", "⌘E"], ["link", "Link", "⌘K"],
     ["openLink", "Open the link, date, dropdown or footnote", "⌥↵"]]],
   ["Blocks", [["plain", "Normal text", "⌥⌘0"], ["heading", "Heading 1 to 6", "⌥⌘1–6"], ["fold", "Fold or open the section", "⌥⌘↵"], ["numbers", "Numbered list", "⇧⌘7"],
     ["bullets", "Bulleted list", "⇧⌘8"], ["checks", "Checklist", "⇧⌘9"], ["tick", "Tick the item, or open the toggle", "⌘↵"], ["quote", "Quote", "⇧⌘B"], ["code", "Code block", "⌥⌘C"],
-    ["newline", "New line in the same block", "⇧↵"], ["indent", "Indent (F6 leaves the text)", "⇥", "⌘]"], ["outdent", "Outdent", "⇧⇥", "⌘["], ["moveup", "Move the line or block up (a heading's section, a table's row)", "⌘⇧↑"], ["movedown", "Move it down", "⌘⇧↓"]]],
+    ["newline", "New line in the same block", "⇧↵"], ["indent", "Indent (F6 leaves the text)", "⇥", "⌘]"], ["outdent", "Outdent", "⇧⇥", "⌘["], ["moveup", "Move the line or block up (a heading's section, a table's row)", "⌃⇧↑"], ["movedown", "Move it down", "⌃⇧↓"]]],
   ["Tables, charts and diagrams", [["cell", "Next cell, or a new row from the last", "⇥"], ["cellPrev", "Cell before", "⇧⇥"], ["again", "Do the last row or column change again", "F4", "⌥⌘Y"],
     ["editArt", "Change the chart or diagram, or see a chart’s numbers while suggesting", "↵", "F2"],
     ["deleteArt", "Delete the chart or diagram", "⌫"]]],

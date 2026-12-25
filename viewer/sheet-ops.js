@@ -1,7 +1,9 @@
 // OpenRender sheets: the workbook as files, and every change to it as an operation. Shared by the page and the
 // server: both apply the same ops, the server to the latest files, in order, all or none.
 //
-//   project/sheet.json        {v: 1, sheets: [{id, name, hidden?, protected?}], locale, timeZone, names: {Name: "Sheet1!A1:B4" | "=a formula"}}
+//   project/sheet.json        {v: 1, sheets: [{id, name, hidden?, protected?}], locale, timeZone, names: {Name: "Sheet1!A1:B4" | "=a formula"}, words?}
+//                             words: the locale whose names of days and months TEXT gives, set with the locale. A sheet that
+//                             got its locale before there was one keeps TEXT's English names, which its formulas may compare.
 //   project/sheets/<id>.json  {cells: {A1: cell}, cols: {A: {w?, hidden?, fit?: w is from cols.fit, look?: {fmt?, s?}}}, rows: {"1": {h?, hidden?: true | "filter"}}, frozen: {rows, cols},
 //                              merges: ["A1:B2"], tables: [table], charts: [chart], cf: [rule], protectedRanges: ["A1:B3"],
 //                              groups: [group], views: [view], sources: [source]}
@@ -110,7 +112,7 @@
 // they were made, with {sheet, of} for a tab copied from another and {sheet, back: true} for a deleted one put back}}.
 // A bad op throws SheetOpError and leaves the model as it was. undo is the list of ops that takes back what the batch
 // changed and nothing else (sheet-undo.js); opts.undo === false leaves it out. opts.engine (sheet-engine.js, on the same
-// model) gives the values a sort or a pivot's headers go by; without it they are the cells' own.
+// model) gives the values a sort or a pivot's headers go by; without it they are the cells' own. opts.agent: the ops are an agent's.
 
 import { inBook, bracketNames, ownForm, tableRefs, parseAddr, parseRange, inRange, shiftIndex, moveSpan, addr, colName, colIndex, rangeText, parse, tokenize, moveFormula, shiftFormula, shiftFormulaRun, runIndex, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { parseInput, isDateFormat, isPercentFormat, dateKind, finer, editText, loc, fromSerial, dayAndMonthNames } from "./sheet-format.js";
@@ -230,7 +232,7 @@ function stylesIn(s) {
 }
 const tabColour = (v) => (typeof v === "string" ? hexOf(v) : null);
 export function normalizeBook(b) {
-  const out = { v: 1, sheets: [], locale: typeof b?.locale === "string" ? b.locale : "en-US", timeZone: typeof b?.timeZone === "string" ? b.timeZone : null, names: {} };
+  const out = { v: 1, sheets: [], locale: typeof b?.locale === "string" ? b.locale : "en-US", timeZone: typeof b?.timeZone === "string" ? b.timeZone : null, names: {}, ...(typeof b?.words === "string" ? { words: b.words.slice(0, 20) } : {}) };
   const seen = new Set();
   for (const s of Array.isArray(b?.sheets) ? b.sheets : []) {
     if (!s || !isSheetId(s.id) || seen.has(s.id)) continue;
@@ -445,7 +447,7 @@ function applyAll(model, ops, opts) {
       if (R && (moves || moving)) close();
       if (!R) { R = recorder(model, changed); steps.push(R); }
       moving = moves;
-      const out = fn(model, op, R, { values: values || opts.values, engine: values && opts.engine, headed: opts.headed }) ?? null;
+      const out = fn(model, op, R, { values: values || opts.values, engine: values && opts.engine, headed: opts.headed, agent: opts.agent }) ?? null;
       results.push(out);
       if (op.op === "undo.deleted" && out.name !== op.entry.name) meansIt(op, i, out.name);
     }
@@ -2384,15 +2386,17 @@ const OPS = {
   },
   "source.fill"(model, op, R) {
     const { s, x } = sourceOp(model, op);
-    const said = fillOp(model, s, op, { ...x, ...originOf(op, x) }, R, x);
+    const said = fillOp(model, s, op, sourceNow(op, x), R, x);
     return { sheet: s.id, id: x.id, range: model.sheets[s.id].sources.find((y) => y.id === x.id).range, ...(said.length ? { said } : {}) };
   },
-  "source.update"(model, op, R) {
-    const { s, S, x } = sourceOp(model, op), next = { ...x, ...originOf(op, x) };
+  "source.update"(model, op, R, opts) {
+    const { s, S, x } = sourceOp(model, op), next = sourceNow(op, x);
     // read again by itself every so many minutes while the sheet is open somewhere (sheet-source.js); 0: only when asked
     if (op.every != null) {
       const m = Number(op.every);
       if (!Number.isInteger(m) || m < 0 || m > 1440) fail("every is the minutes between readings, 1 to 1440, or 0 for only when asked");
+      // (a file is only ever read again by the browser it was picked in: an agent's isn't, by anyone)
+      if (m && opts.agent && next.kind === "file") fail(`every is for a web address: the file ${next.name} is on a computer and isn't read again by itself. Fill it again with fill_from_source (source and path) when it changed, or give the range a url`);
       if (m) next.every = m; else delete next.every;
     }
     R.meta(s.id);
@@ -2649,7 +2653,7 @@ const OPS = {
 
   "book.update"(model, op, R) {
     R.book();
-    if (op.locale != null) { if (typeof op.locale !== "string" || op.locale.length > 20) fail("locale is like en-US"); model.book.locale = op.locale; }
+    if (op.locale != null) { if (typeof op.locale !== "string" || op.locale.length > 20) fail("locale is like en-US"); if (op.locale !== model.book.locale) model.book.words = op.locale; model.book.locale = op.locale; }
     if (op.timeZone !== undefined) { if (op.timeZone !== null && (typeof op.timeZone !== "string" || op.timeZone.length > 60)) fail("timeZone is like Europe/Amsterdam"); model.book.timeZone = op.timeZone; }
   },
 
@@ -2724,7 +2728,7 @@ const OPS = {
       if (!isName(n)) fail(`${JSON.stringify(n)} can't be a name`);
       if (!String(ref).startsWith("=")) rangeOf(String(ref).replace(/^('([^']|'')+'|[^!]+)!/, ""), "ref");
     }
-    if (typeof (op.was?.locale ?? "") !== "string" || typeof (op.was?.timeZone ?? "") !== "string") fail("locale and timeZone are text");
+    if (["locale", "timeZone", "words"].some((k) => typeof (op.was?.[k] ?? "") !== "string")) fail("locale and timeZone are text");
     if (!undoBook(book, op, (name, id) => typeof name === "string" && !model.book.sheets.some((x) => x.id !== id && x.name.toLowerCase() === name.toLowerCase()))) return;
     if (!book.sheets.some((s) => !s.hidden)) fail("a workbook keeps at least one sheet shown");
     R.book();
@@ -2967,6 +2971,12 @@ function originOf(op, was) {
   const format = op.format ?? (op.kind || op.url || op.name ? null : was.format);
   if (format) { if (!["csv", "tsv", "json"].includes(format)) fail("format is csv, tsv or json"); out.format = format; }
   return out;
+}
+// x as the op leaves it. From a web address to a file: the address goes, and so do the minutes it was read again after.
+function sourceNow(op, x) {
+  const y = { ...x, ...originOf(op, x) };
+  if (y.kind === "file" && x.kind === "url") { delete y.url; delete y.every; }
+  return y;
 }
 // What a fill of these values needs outside the range it has: the cells there that hold something. g: the range it has.
 export function fillOver(sheet, values, g) {

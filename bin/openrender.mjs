@@ -13,7 +13,8 @@ import { asMeant } from "../viewer/deck-ops.js";
 import { basedWrites } from "../mcp/dash-tools.mjs";
 import { syncFolder, syncLines } from "../mcp/ds-sync.mjs";
 import { exportUrl, getExport, downloaded, saveAs, leftLines, importUrl, imported } from "../mcp/file-tools.mjs";
-import { isSheetFile, importSheet, sheetImported } from "../mcp/sheet-file.mjs";
+import { isSheetFile, isSheetText, importSheet, sheetImported } from "../mcp/sheet-file.mjs";
+import { localFile } from "../mcp/local-file.mjs";
 
 // The API is reached at OPENRENDER_URL. Links handed out use OPENRENDER_PUBLIC_URL when set (a proxy, say), else the same
 // server written as localhost.
@@ -71,13 +72,16 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
                                            render names any more
   openrender export <id> [format] [--board f | --page p | --slide s | --tab t | --sheet s | --source d | --time 0:04] [--fonts basic|pictures] [--to path]
                                            save it as a file (in Downloads): a design as html (one file that works with no
-                                           network), source (.zip), pptx, pdf or png; slides as pdf, pptx, png or zip; a
-                                           whiteboard as png; a doc as docx, pdf, html or md; a sheet as xlsx, csv or tsv
-                                           (those two one tab: --sheet, its id or name; else the first); an animation as
+                                           network), source (.zip), pptx, pdf or png; slides as pdf, pptx, html,
+                                           png or zip; a whiteboard as png, svg or pdf; a doc as docx, pdf, html, md or txt;
+                                           a sheet as xlsx, csv, tsv or pdf (the last three one tab: --sheet, its id or name;
+                                           else the first); a dashboard as html, pdf, png or csv (--source); a design system
+                                           as zip or css; code as its own file, svg, png, stl, 3mf or step; an animation as
                                            html (plays by itself), mp4, mov, gif, zip (its frames, clear background), json, srt, vtt or png
                                            (the frame at --time)
-  openrender import <file> [title]         a deck from a PowerPoint file (.pptx), a doc from a Markdown file (.md), or a
-                                           design from a .zip that export source made; prints its id, its URL and what didn't come along
+  openrender import <file> [title]         a deck from a PowerPoint file (.pptx), a doc from a Word, Markdown or text file
+                                           (.txt), a design from a picture or a .zip that export source made, or a design system from a
+                                           Figma tokens .json; prints its id, its URL and what didn't come along
   openrender import <file> [title] [--into id] [--sheet s] [--text]   a sheet from an Excel (.xlsx), .csv or .tsv file, or
                                            new tabs in the sheet --into names (--sheet: a CSV into that tab, when it's
                                            empty; --text: its fields stay text, like 7.50)
@@ -144,7 +148,7 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
                                            JSON, fonts, components), and again when the code changed. Edits made here stay;
                                            where both changed the same thing it writes nothing and says what, unless --mine
                                            keeps yours or --code takes the code's
-  openrender ds-use <id> <system|none>     the design system a design or a deck uses
+  openrender ds-use <id> <system|none>     the design system a render uses
   openrender ds-default [id|none]          the design system new designs and decks use; prints it, or sets it
   openrender ds-write <id> [file|-]        write a design system's files in one call, all or none, from JSON:
                                            {"README.md": "...", "tokens.json": "{...}", "old.md": null}, or {"files": {...},
@@ -686,13 +690,15 @@ async function main(argv) {
     case "import": {
       const id = option(args, "--into"), sheet = option(args, "--sheet"), text = option(args, "--text", { flag: true });
       need(args, 1, "openrender import <file> [title] [--into id] [--sheet s] [--text]");
-      if (isSheetFile(args[0])) {
+      // (a plain text file is a doc of its words, unless it is plainly a table or goes into a sheet)
+      const txt = /\.txt$/i.test(args[0]) ? localFile(args[0], { kind: "sheet", arg: "import", ToolError: CliError }) : null;
+      if (txt ? isSheetText(txt, { id, sheet, text }) : isSheetFile(args[0])) {
         const r = await importSheet({ call: (method, p, body, type) => call(method, p, body, type ? { type } : undefined), name: AGENT, path: args[0], title: args.slice(1).join(" ") || null, id, sheet, text, Err: CliError });
         return show(r, sheetImported(r, LINK + r.url, { undo: `openrender undo ${r.id} --last 1 takes it back` }));
       }
       if (id || sheet || text) throw new CliError("--into, --sheet and --text are for an Excel, CSV or TSV file");
-      let body;
-      try { body = fs.readFileSync(args[0]); } catch (e) { throw new CliError(`cannot read ${args[0]}: ${e.code || e.message}`); }
+      let body = txt;
+      if (!body) try { body = fs.readFileSync(args[0]); } catch (e) { throw new CliError(`cannot read ${args[0]}: ${e.code || e.message}`); }
       const r = await call("POST", importUrl(args.slice(1).join(" "), args[0], AGENT), body, { type: "application/zip" });
       return show(r, imported(r, LINK + r.url));
     }
