@@ -1,6 +1,6 @@
 // A picture tapped in a doc on a phone: its menu opens (describe it, its size, replace, delete), as a right click gives
-// on a computer; with no right click and no keys nothing else offered them (viewer/doc-art-panel.js). A real Chrome
-// (test/journey-kit.mjs) as a phone with touch, made-up words.
+// on a computer; with no right click and no keys nothing else offered them (viewer/doc-art-panel.js). And a line made a
+// heading from the bar at the bottom. A real Chrome (test/journey-kit.mjs) as a phone with touch, made-up words.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { journey, skip } from "./journey-kit.mjs";
@@ -30,4 +30,28 @@ test("a picture tapped on a phone opens its menu: describe, size, replace, delet
     await J.run(`[...document.querySelectorAll(".toast")].find((t) => /Deleted/.test(t.textContent)).querySelector("button").click()`);
     await J.until(`!!document.querySelector(".doc-editor img")`, "the picture back");
   }, { width: 390, height: 844 });
+});
+
+test("a line made a heading on a phone, from the bar at the bottom, and typing goes on in it", { skip, timeout: 120000 }, async () => {
+  await journey(async (J) => {
+    const a = await J.call("/api/artifacts", { type: "doc", title: "Camping" });
+    await J.call(`/api/artifacts/${a.id}/doc/tabs/t1`, { markdown: "Tent and stove.\n\nWho drives\n\nNoor takes five.\n" }, "PUT");
+    await J.b.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 520, deviceScaleFactor: 0, mobile: true }, J.S);
+    await J.b.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }, J.S);
+    await J.open(a.url);
+    const tap = async (find, what) => {
+      const [x, y] = await J.until(`(() => { const r = ${find}?.getBoundingClientRect(); return r?.width && [r.left + Math.min(40, r.width / 2), r.top + r.height / 2]; })()`, what);
+      await J.b.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] }, J.S);
+      await J.wait(60);
+      await J.b.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }, J.S);
+      await J.wait(300);
+    };
+    const row = (t) => `[...document.querySelectorAll('.menu [role^="menuitem"]')].find((r) => r.textContent.trim() === ${JSON.stringify(t)})`;
+    await tap(`[...document.querySelectorAll(".doc-editor .blk")].find((x) => /Who drives/.test(x.textContent))`, "the line");
+    await tap(`document.querySelector('.doc-dock button[aria-label="Lists"]')`, "the bar's lists and headings");
+    assert.equal(await J.run(`${row("Body")}?.getAttribute("aria-checked")`), "true", "what the line is now is ticked");
+    await tap(row("Heading 2"), "Heading 2");
+    await J.key("End"); await J.type("?");
+    await J.server(async () => (await J.call(`/api/artifacts/${a.id}/doc/tabs/t1`)).markdown, (t) => /^## Who drives\?$/m.test(t), "the heading, with what was typed on");
+  }, { width: 390, height: 520 });
 });
