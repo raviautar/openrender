@@ -226,7 +226,7 @@ def("RANDARRAY", "[rows], [columns], [min], [max], [whole_numbers]", "A grid of 
 
 // ---------- sums of squares, series
 
-def("SUMSQ", "value1, [value2, …]", "Adds the squares of the numbers.", (a, X) => { const n = nums(a, X); return isErr(n) ? n : tidy(n.reduce((s, x) => s + x * x, 0)); }, { wide: true });
+def("SUMSQ", "value1, [value2, …]", "Adds the squares of the numbers.", (a, X) => { const n = nums(a, X); return isErr(n) ? n : tidy(n.reduce((s, x) => s + x * x, 0)); }, { wide: true, keeps: true });
 // Two arrays of one size, item by item; a pair that isn't two numbers is passed over.
 const pairSum = (fn) => (a, X) => {
   const x = toArr(a[0], X).flat(), y = toArr(a[1], X).flat();
@@ -364,7 +364,7 @@ def("SUBTOTAL", "function_number, range1, [range2, …]", "A total of the rows a
   if (fn < 1 || fn > 11 || !a.slice(1).every(isRef)) return a.slice(1).find(isErr) || E.VALUE;
   const hides = k > 100 ? (h) => h > 0 : (h) => h === 1;
   return total(fn, a.slice(1).flatMap((ref) => cellsOf(ref, X, hides, true, false)));
-}), { wide: true });
+}), { wide: true, keeps: true });
 function aggregate(a, X) {
   const n = toNum(scalar(a[0], X), X.locale), o = toNum(scalar(a[1], X), X.locale);
   if (firstErr(n, o)) return firstErr(n, o);
@@ -378,7 +378,7 @@ function aggregate(a, X) {
   return total(fn, isRef(a[2]) ? cells(a[2]) : toArr(a[2], X).flat().filter((v) => !(noErrors && isErr(v))), k);
 }
 const aggregateOne = spread((i) => i < 2, aggregate), aggregateK = spread((i) => i < 2 || i === 3, aggregate);
-def("AGGREGATE", "function_number, options, range1, [range2_or_k, …]", "A total that can skip hidden rows, errors and other totals.", (a, X) => (scalar(a[0], X) >= 14 ? aggregateK : aggregateOne)(a, X), { wide: true });
+def("AGGREGATE", "function_number, options, range1, [range2_or_k, …]", "A total that can skip hidden rows, errors and other totals.", (a, X) => (scalar(a[0], X) >= 14 ? aggregateK : aggregateOne)(a, X), { wide: true, keeps: true });
 
 // ---------- number systems
 

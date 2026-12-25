@@ -180,7 +180,7 @@ export const num1 = (fn) => lift(([a], X) => { const n = toNum(a, X.locale); ret
 // fractions make of it, so INT gives 29.
 export const asRead = (n) => (Number.isInteger(n) || Math.abs(n) >= 1e14 ? n : Number(n.toPrecision(15)));
 // Two numbers that are the same in 15 digits (whole numbers in all of theirs).
-const digits15 = (n) => (Number.isInteger(n) ? n : Number(n.toPrecision(15)));
+export const digits15 = (n) => (Number.isInteger(n) ? n : Number(n.toPrecision(15)));
 export const alike = (a, b) => a === b || (Math.abs(a - b) < 1e-14 * Math.abs(a) && digits15(a) === digits15(b));
 export const finite = (n) => (Number.isFinite(n) ? n : E.NUM);
 
@@ -249,42 +249,38 @@ function small(s) { const t = s.toLowerCase(); return t.length === s.length ? t 
 // A test for one cell. An equals condition on a number also takes text that reads as that number; "=" and "<>" alone ask
 // whether the cell is empty, "" also takes empty text; an empty criterion cell is 0. A number joined to a sign has the 15
 // digits a text gets (">="&A1 with 9:15 in A1 is ">=0.385416666666667", a hair above 9:15), so those are what is compared.
+// The test says what it goes by, for sheet-kept.js: `one`, the only value it takes, or `side`, 1 when it takes the numbers
+// from one on up and -1 when it takes those down from one.
+const only = (one, test) => Object.assign(test, { one });
 export function criterion(c, locale) {
-  if (isErr(c)) return (v) => v === c;
-  if (typeof c === "boolean") return (v) => v === c;
-  if (typeof c !== "string") return equals(c ?? 0, locale);
+  if (isErr(c) || typeof c === "boolean") return only(c, (v) => v === c);
+  if (typeof c !== "string") return only(c ?? 0, equals(c ?? 0, locale));
   const [, op, rhs] = /^(<=|>=|<>|<|>|=)?([\s\S]*)$/.exec(c);
   if (rhs === "") return op === "=" ? (v) => v == null : op === "<>" ? (v) => v != null : op ? () => false : (v) => v == null || v === "";
   const n = textNum(rhs, locale);
   const bool = /^(true|false)$/i.test(rhs), want = n ?? (bool ? rhs.toLowerCase() === "true" : rhs);
-  if (n != null && op && op !== "=" && op !== "<>") return (v) => typeof v === "number" && cmpOp(op, alike(v, n) ? 0 : v - n);
+  if (n != null && op && op !== "=" && op !== "<>") return Object.assign((v) => typeof v === "number" && cmpOp(op, alike(v, n) ? 0 : v - n), { side: op[0] === ">" ? 1 : -1 });
   if (op && op !== "=" && op !== "<>") return (v) => typeof v === typeof want && cmpOp(op, compareValues(v, want));
-  const is = n != null ? (v) => (typeof v === "number" ? alike(v, n) : typeof v === "string" && textNum(v, locale) === n) : bool ? (v) => v === want : ERRS.has(rhs.toUpperCase()) ? (v) => v === err(rhs.toUpperCase()) : sameText(rhs);
+  const is = n != null ? only(n, (v) => (typeof v === "number" ? alike(v, n) : typeof v === "string" && textNum(v, locale) === n))
+    : bool ? only(want, (v) => v === want) : ERRS.has(rhs.toUpperCase()) ? only(err(rhs.toUpperCase()), (v) => v === err(rhs.toUpperCase())) : sameText(rhs);
   return op === "<>" ? (v) => !is(v) : is;
 }
 export const equals = (n, locale) => (v) => v === n || (typeof v === "string" && textNum(v, locale) === n);
+// The number a text reads as in a condition, or null.
+export const numberOf = (s, locale) => textNum(s, locale);
+// Texts that are equal, whatever their capitals, are one when folded.
+export const folded = (s) => s.toLowerCase();
 export function sameText(s) {
-  const re = /[*?~]/.test(s) ? wild(s) : null, low = s.toLowerCase();
+  const re = /[*?~]/.test(s) ? wild(s) : null, low = folded(s);
   // in small letters a text is as long as it was, or longer
-  return (v) => typeof v === "string" && (re ? re.test(v) : v.length <= low.length && v.toLowerCase() === low);
+  return re ? (v) => typeof v === "string" && re.test(v) : only(s, (v) => typeof v === "string" && v.length <= low.length && folded(v) === low);
 }
 export const cmpOp = (op, k) => (op === "<" ? k < 0 : op === ">" ? k > 0 : op === "<=" ? k <= 0 : op === ">=" ? k >= 0 : op === "=" ? k === 0 : k !== 0);
 
 export const size = (v) => (isRef(v) ? `${v.rows}x${v.cols}` : isArr(v) ? `${v.length}x${v[0]?.length || 0}` : "1x1");
-export function ifsCollect(args, X, from, part = (a) => a) {
-  // pairs of (range, criterion) starting at index from; every range has the first one's size. A range that is an error
-  // itself (its tab or column deleted: =Gone!A:A is #REF!, or its name misspelt: #NAME?) is the answer, never 0.
-  const pairs = [], gone = firstErr(...args.filter((_, i) => i < from || (i - from) % 2 === 0));
-  if (gone) return gone;
-  for (let i = from; i + 1 < args.length; i += 2) {
-    if (size(args[i]) !== size(args[0])) return E.VALUE;
-    const t = toArr(part(args[i], X), X);
-    X.step(t.length * (t[0]?.length || 0));
-    pairs.push([t, criterion(scalar(args[i + 1], X), X.locale)]);
-  }
-  return pairs;
-}
-export function matchAll(pairs, r, c) { return pairs.every(([arr, test]) => test(arr[r]?.[c] ?? null)); }
+
+// The cells SUMIF adds: from sum_range's first cell, as many as the tested range has (the engine's depsOf reads the same).
+export const resized = (to, like) => (isRef(to) && isRef(like) ? new Ref(to.sheet, to.r1, to.c1, to.r1 + like.rows - 1, to.c1 + like.cols - 1) : to);
 
 // ---------- dates
 
@@ -313,11 +309,14 @@ export function lookupIn(list, value, mode) {
   }
   const at = [];
   for (let i = 0; i < list.length; i++) if (same(list[i])) at.push(i);
-  // binary search, as spreadsheets do on sorted data
-  let lo = 0, hi = at.length - 1, best = -1;
+  return halve(at, at.length, (i) => list[i], value, mode);
+}
+// Binary search, as spreadsheets do on sorted data, among the first n of the places at.
+export function halve(at, n, valueOf, value, mode) {
+  let lo = 0, hi = n - 1, best = -1;
   while (lo <= hi) {
     const mid = (lo + hi) >> 1;
-    if (compareValues(list[at[mid]], value) * mode <= 0) { best = at[mid]; lo = mid + 1; } else hi = mid - 1;
+    if (compareValues(valueOf(at[mid]), value) * mode <= 0) { best = at[mid]; lo = mid + 1; } else hi = mid - 1;
   }
   return best;
 }
@@ -332,6 +331,8 @@ export const F = {};
 // args: the signature shown while typing, optional ones in brackets: "value, [places]"; "…" when more may follow.
 // desc: one short line. fn(args, X): see the top. opts.lazy: fn gets the arguments unread ({node, get()}), for functions
 // that read only some of them or make names (IF, LET, LAMBDA). opts.gap: what an argument left empty between commas is (else null).
+// opts.keeps: what it gives goes by the values of its arguments alone (and the rows a filter hides), so the same question
+// about the same range is answered once until a cell changes; not for one that asks where a cell is or how it looks.
 export const def = (name, args, desc, fn, opts = null) => { F[name] = { args, desc, fn, ...(opts || {}) }; };
 
 // How many arguments a function takes, from its signature: "value, [places]" -> [1, 2].
