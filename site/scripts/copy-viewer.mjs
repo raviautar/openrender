@@ -6,7 +6,7 @@
 //
 // The version before this one stays for the pages that are open while this one goes up: they load some of their scripts
 // later (a menu, a panel), under their own version's name, and a new file doesn't fit the ones they have. So the files of
-// that version that are others now go into public/v/<its name>/viewer; the rest are the same and come from public/viewer
+// that version that are others now go into public/at/<its name>/viewer; the rest are the same and come from public/viewer
 // (next.config.ts). Which one that is: OPENRENDER_BEFORE=<commit that is live>, else origin/main. The names of both go
 // into .viewer-versions.json. Without git or that commit nothing is kept, and that is said.
 import fs from "node:fs";
@@ -76,11 +76,11 @@ async function main() {
     }
   }
   console.log(`viewer: ${names.length} files into public/viewer${said}`);
-  const v = path.join(site, "public", "v"), commit = process.env.OPENRENDER_BEFORE || "origin/main";
+  const v = path.join(site, "public", "at"), commit = process.env.OPENRENDER_BEFORE || "origin/main";
   fs.rmSync(v, { recursive: true, force: true });
   const before = process.argv.includes("--small") ? keepBefore({ repo: path.join(site, ".."), commit, now: from, v }) : {};
   fs.writeFileSync(path.join(site, ".viewer-versions.json"), JSON.stringify({ now: viewerVersion(from), ...(before.version ? { before: before.version } : {}) }) + "\n");
-  if (before.version) console.log(`viewer: ${before.files} files of the version before, ${before.commit}, stay under /v/${before.version}/ for the pages open now`);
+  if (before.version) console.log(`viewer: ${before.files} files of the version before, ${before.commit}, stay under /at/${before.version}/ for the pages open now`);
   else if (before.why) console.log(`viewer: no version before is kept (${commit}: ${before.why}); say which one is live with OPENRENDER_BEFORE=<commit>`);
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) await main();

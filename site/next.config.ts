@@ -40,6 +40,10 @@ const nextConfig: NextConfig = {
   async rewrites() {
     return {
       beforeFiles: [
+        // Pages from before 25 December 2026 ask under /v/. That version answers any version's name there with its own
+        // files, to keep for a year, so pages since then ask under /at/, which it doesn't know: a page of this version
+        // that meets it, for the moments both answer or after a step back, gets a 404 and keeps nothing wrong.
+        { source: "/v/:version/viewer/:path*", destination: "/at/:version/viewer/:path*" },
         { source: "/api/artifacts/:id/export", destination: "/api/browser/:id/export" },
         { source: "/api/artifacts/:id/thumbs", destination: "/api/browser/:id/thumbs" },
         // The picture a render's page names for a link to it (site/lib/supabase/host-page.mjs), for its owner.
@@ -52,8 +56,8 @@ const nextConfig: NextConfig = {
       ],
       // A render's page asks for the viewer's files under the viewer's version (site/lib/supabase/host.mjs), to keep them
       // for good (below). After the files: those of the version before that are others now are there under its name
-      // (public/v, scripts/copy-viewer.mjs), for the pages open while this one went up.
-      afterFiles: [{ source: "/v/:version/viewer/:path*", destination: "/viewer/:path*" }],
+      // (public/at, scripts/copy-viewer.mjs), for the pages open while this one went up.
+      afterFiles: [{ source: "/at/:version/viewer/:path*", destination: "/viewer/:path*" }],
       fallback: [],
     };
   },
@@ -67,8 +71,8 @@ const nextConfig: NextConfig = {
       // Under its version a file never changes: any change to the viewer is another version (lib/viewer-version.mjs).
       // Only for the versions this build has the files of: a page of another one (open for days, or after a step back) gets
       // what there is, and its browser doesn't keep that under the other's name.
-      { source: "/v/:version/viewer/:path*", headers: [{ key: "access-control-allow-origin", value: "*" }, { key: "cache-control", value: "no-store" }] },
-      ...versions.map((v) => ({ source: `/v/${v}/viewer/:path*`, headers: [{ key: "cache-control", value: "public, max-age=31536000, immutable" }] })),
+      { source: "/:at(v|at)/:version/viewer/:path*", headers: [{ key: "access-control-allow-origin", value: "*" }, { key: "cache-control", value: "no-store" }] },
+      ...versions.map((v) => ({ source: `/:at(v|at)/${v}/viewer/:path*`, headers: [{ key: "cache-control", value: "public, max-age=31536000, immutable" }] })),
     ];
   },
   // Teams, Pricing, Lab and the demo are gone for good: their old addresses go home instead of a 404.

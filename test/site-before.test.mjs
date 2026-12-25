@@ -31,9 +31,10 @@ test("the files of the version before that are others now stay under its name; w
 
 test("a page's files are kept for good only under a version the build has the files of, and the kept ones come first", () => {
   const s = fs.readFileSync(path.join(ROOT, "site/next.config.ts"), "utf8");
-  assert.ok(s.indexOf("afterFiles: [{ source: \"/v/:version/viewer/:path*\"") > 0, "the version's name is rewritten after the files are looked up");
-  assert.ok(!/beforeFiles: \[[^\]]*\/v\/:version/.test(s));
-  const any = s.indexOf('{ source: "/v/:version/viewer/:path*", headers:'), ours = s.indexOf("...versions.map(");
+  assert.ok(s.indexOf("afterFiles: [{ source: \"/at/:version/viewer/:path*\"") > 0, "the version's name is rewritten after the files are looked up");
+  // an open page of the live version asks under /v/, which is the same place
+  assert.match(s, /beforeFiles: \[[^\]]*\{ source: "\/v\/:version\/viewer\/:path\*", destination: "\/at\/:version\/viewer\/:path\*" \}/);
+  const any = s.indexOf('{ source: "/:at(v|at)/:version/viewer/:path*", headers:'), ours = s.indexOf("...versions.map(");
   assert.ok(any > 0 && ours > any, "the rule for known versions comes after the one for any, and wins");
   assert.match(s.slice(any, ours), /"no-store"/);
 });

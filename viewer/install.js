@@ -105,6 +105,10 @@ async function newerApp(gap = 20000) {
 // version put up since it was opened is offered as a reload all the same, looked for once in ten minutes, not as it opens.
 export const lookForNewer = () => { lookedNewer ||= Date.now(); return newerApp(10 * 60e3); };
 
+// A part of the page that doesn't come when it is asked for: most often the app's files are others now, and this page's own
+// are gone (an older version was put back). The reload is offered then, not at the next look.
+globalThis.addEventListener?.("unhandledrejection", (e) => { if (/dynamically imported module|importing a module script failed/i.test(e.reason?.message)) newerApp(0); });
+
 // ---------- in the app's own window
 
 export function initApp() {
