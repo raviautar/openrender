@@ -41,7 +41,7 @@ export function designFileItems(ctx, i, get) {
   });
   const items = [
     { label: "One HTML file", icon: "download", items: [
-      { label: ctx.playing?.() ? "This screen" : "Selected artboard", desc: "Opens on its own, pictures and fonts inside", disabled: !board, tip: board ? undefined : pick, onSelect: () => run({ format: "html", board }, "artboard.html") },
+      { label: ctx.playing?.() ? "This screen" : ctx.lone?.() ? "This artboard" : "Selected artboard", desc: "Opens on its own, pictures and fonts inside", disabled: !board, tip: board ? undefined : pick, onSelect: () => run({ format: "html", board }, "artboard.html") },
       { label: "This page", desc: "Links between its artboards work", onSelect: () => run({ format: "html", page }, "page.html") },
       { label: "Whole design", desc: "Every page, links between artboards work", onSelect: () => run({ format: "html" }, "design.html") },
     ] },

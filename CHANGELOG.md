@@ -95,6 +95,7 @@
 
 ### Designs
 
+- Export of a design whose page has one artboard gives that artboard as a PNG or an HTML file without selecting it first; the two rows were grey.
 - A picture added with nothing selected goes on the artboard when it is the only one in view, as on a phone, and so into its PNG and PDF. It went under the artboard.
 - Picking an empty design's first artboard on a phone brings the keyboard, and what you type replaces its heading.
 - On a phone or a tablet, an artboard's own buttons (···, open full window) can be pressed again. The artboard's name lay over them.

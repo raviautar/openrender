@@ -39,6 +39,8 @@ function exportCtx({ A, design }) {
   if (A.type === "sheet" || A.type === "data" || A.type === "design-system" || A.type === "code" || A.type === "motion") return { type: "doc", docItems: () => design.exportItems() };
   if (A.type === "slides") return { type: "slides", id: A.id, slide: () => design.current?.() || null };
   const D = A.type === "design" ? design.editorApi : null;
+  // With no artboard selected, the page's only one is meant.
+  const lone = (sel) => (!sel.length && D.S.boardsOnPage.length === 1 && D.S.boardsOnPage[0]?.file) || null;
   return {
     type: A.type,
     id: A.id,
@@ -54,8 +56,9 @@ function exportCtx({ A, design }) {
       if (D.playing?.()) return D.playing();      // played on the design: the screen it shows now
       if (D.inside?.active) return D.inside.state.file;
       const sel = D.E.selection().filter((k) => k.startsWith("b:"));
-      return sel.length === 1 ? sel[0].slice(2) : null;
+      return sel.length === 1 ? sel[0].slice(2) : lone(sel);
     },
+    lone: () => !!D && !D.play?.file && !D.playing?.() && !D.inside?.active && !!lone(D.E.selection().filter((k) => k.startsWith("b:"))),
     playing: () => !!D?.play?.file,
     saved: () => design?.settled?.(),
     picked: () => (A.type === "whiteboard" ? window.openRender?.selection || [] : []),

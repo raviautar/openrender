@@ -134,4 +134,15 @@ test("an empty design's first artboard on a phone: the keyboard comes with the t
   const words = async () => { const { boards } = (await (await fetch(`${s.url}/api/artifacts/${id}/canvas`)).json()).canvas || {}; const f = Object.keys(boards || {})[0]; return f ? (await fetch(`${s.url}/api/artifacts/${id}/files/project/${f}`)).text() : ""; };
   for (let i = 0; i < 60 && !/Garden lunch/.test(await words()); i++) await wait(100);
   assert.match(await words(), /<h1[^>]*>Garden lunch<\/h1>/);
+  // let go of, it is still the one that Export means: the page has no other
+  await run(`window.openRender.select?.([])`);
+  await tap([20, 90]);
+  await run(`document.querySelector("#share-btn").click()`);
+  const named = (re) => `[...document.querySelectorAll("dialog button, .menu button")].find((x) => x.offsetWidth && ${re}.test(x.textContent.trim()))`;
+  await until(`!!(${named("/^Export$/")})`, "Export in the Share window");
+  await run(`(${named("/^Export$/")}).click()`);
+  // (this server has no Chrome to draw a PNG with: the row for its HTML file says the same)
+  const row = named("/^One HTML file: (This|Selected) artboard/");
+  await until(`!!(${row})`, "its rows");
+  assert.deepEqual(await run(`[/: This artboard/.test((${row}).textContent), (${row}).disabled || (${row}).getAttribute("aria-disabled") === "true"]`), [true, false]);
 }));
