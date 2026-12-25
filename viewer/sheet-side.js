@@ -8,7 +8,7 @@ import { fitsHere, tooBig, isSheetFile } from "./import-kinds.js";
 import { askName, nameLine, nameNow } from "./version-name.js";
 import { K } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText } from "./sheet-formula.js";
-import { chartData, chartSvg, autoTitle, titleOf, CHART_LABELS } from "./sheet-chart.js";
+import { chartData, chartSvg, autoTitle, rangeNow, titleOf, wholeOf, CHART_LABELS } from "./sheet-chart.js";
 import { chartParts, partsText } from "./sheet-chart-range.js";
 import { avatarColor, face, shown, shortTime, statusOf } from "./threads.js";
 import { CHART_TYPES, followAnchor, replacements, shiftRangeText, quietTable } from "./sheet-ops.js";
@@ -65,7 +65,7 @@ export function createSide(X) {
         bindChart(el);
       }
       const d = chartData(G.engine, G.sid, ch, hidden, G.sheet(), G.model.sheets);
-      const note = X.whose.chart(ch, d), key = JSON.stringify([ch, d.labels, d.series, th, note]);
+      const note = X.whose.chart(ch, d) || leftOut(d), key = JSON.stringify([ch, d.labels, d.series, th, note]);
       if (key !== o.key || dirty) {
         o.el.querySelector(".sx-chart-svg").innerHTML = chartSvg(ch, d, { w: ch.w, h: ch.h - (note ? 24 : 0), ...th });
         o.el.querySelector(".sx-chart-note").innerHTML = X.whose.noteHtml(note);
@@ -77,6 +77,10 @@ export function createSide(X) {
     dirty = false;
     placeCharts();
   }
+  // A chart that stops short of the pivot table under it, one made before charts went along with it: said, and mended in one press.
+  const leftOut = (d) => d.left && { words: `${d.left.n === 1 ? "1 row" : `${d.left.n.toLocaleString("en-US")} rows`} of the ${d.left.of} ${d.left.n === 1 ? "isn't" : "aren't"} in it`, act: !G.readOnly && !G.viewing && "Take in", do: "whole" };
+  // (over all of a pivot table: it goes along with it; over a part, as picked, it doesn't)
+  const over = (range) => ({ range, whole: wholeOf(G.engine, G.sid, range) });
   function placeCharts() {
     for (const ch of chartsOf()) {
       const o = els.get(ch.id);
@@ -212,6 +216,10 @@ export function createSide(X) {
       if (!b) return;
       const id = el.dataset.id;
       if (b.dataset.c === "everyone") X.mine.showAll();
+      if (b.dataset.c === "whole") {
+        const d = chartData(G.engine, G.sid, chartsOf().find((c) => c.id === id), null, G.sheet(), G.model.sheets);
+        if (d.left && apply([{ op: "chart.update", chart: id, ...over(d.left.range) }])) X.undoToast(`The chart has the whole ${d.left.of} now, and its new rows later`);
+      }
       if (b.dataset.c === "delete") removeChart(id);
       if (b.dataset.c === "ask") askChart(id);
       if (b.dataset.c === "settings") chartSettings(id);
@@ -298,7 +306,7 @@ export function createSide(X) {
   }
   function putChart(type, range, group, top = null, d = chartData(G.engine, G.sid, { type, range, group, top }, null, G.sheet())) {
     const title = autoTitle(d);
-    const out = apply([{ op: "chart.add", type, range, title, auto: true, ...(group ? { group } : {}), ...(top ? { top } : {}) }]);
+    const out = apply([{ op: "chart.add", type, ...over(range), title, auto: true, ...(group ? { group } : {}), ...(top ? { top } : {}) }]);
     if (!out) return;
     chartSel = out.results[0]?.id || null;
     renderCharts();
@@ -368,7 +376,7 @@ export function createSide(X) {
   }
   function changeChart(id, x) {
     const ch = chartsOf().find((c) => c.id === id); if (!ch) return;
-    if (!apply([{ op: "chart.update", chart: id, type: x.type, ...(x.range ? { range: x.range } : {}), group: x.group || null, top: x.top || null }])) return;
+    if (!apply([{ op: "chart.update", chart: id, type: x.type, ...(x.range ? over(x.range) : {}), group: x.group || null, top: x.top || null }])) return;
     renderCharts();
     chartSettings(id);
     document.querySelector('.sx-chartset [name="say"]')?.focus();
@@ -385,7 +393,7 @@ export function createSide(X) {
     p.innerHTML = `<div class="dp-head"><span class="title">Chart</span><span class="grow"></span><button type="button" class="icon-btn" data-x aria-label="Close">${icon("x", 16)}</button></div>
       ${!G.readOnly && saidOf(ch) ? '<div class="sx-say"><input name="say" class="sx-search" placeholder="Say it: by month, the 10 largest" aria-label="Say what to change" autocomplete="off"></div>' : ""}
       <label>Type<select name="type">${CHART_TYPES.map((t) => `<option value="${t}" ${t === ch.type ? "selected" : ""}>${{ bar: "Column", stacked: "Stacked column", column: "Bar" }[t] || CHART_LABELS[t]}</option>`).join("")}</select></label>
-      <label>Data<input name="range" value="${esc(ch.range)}" spellcheck="false"></label>
+      <label>Data<input name="range" value="${esc(rangeNow(G.engine, G.sid, ch))}" spellcheck="false"></label>
       <label>Title<input name="title" value="${esc((ch.auto ? titleOf(ch, chartData(G.engine, G.sid, ch, null, G.sheet(), G.model.sheets)) : ch.title) || "")}" placeholder="No title"></label>
       <label>Rows<select name="group"><option value="" ${!ch.group ? "selected" : ""}>Each row</option><option value="label" ${ch.group === "label" ? "selected" : ""}>Summed by label</option><option value="month" ${ch.group === "month" ? "selected" : ""}>Summed by month</option></select></label>
       <label>Show<select name="top">${[[0, "All of them"], [5, "The 5 largest"], [10, "The 10 largest"], [20, "The 20 largest"], [-5, "The 5 smallest"], [-10, "The 10 smallest"]].concat([0, 5, 10, 20, -5, -10].includes(ch.top || 0) ? [] : [[ch.top, `The ${Math.abs(ch.top)} ${ch.top > 0 ? "largest" : "smallest"}`]]).map(([v, l]) => `<option value="${v}" ${v === (ch.top || 0) ? "selected" : ""}>${l}</option>`).join("")}</select></label>
@@ -399,7 +407,7 @@ export function createSide(X) {
       const n = e.target.name;
       if (n === "say") return;
       if (n === "type") { set({ type: e.target.value }); p.querySelector('[name="stacked"]').disabled = !STACKS.includes(e.target.value); p.querySelector('[name="values"]').disabled = NO_VALUES.includes(e.target.value); }
-      if (n === "range") { if (chartParts(e.target.value)) set({ range: e.target.value }); else toast("The data is a range like A1:C9, A1:A9,C1:C9 or Data!A1:C9", { error: true }); }
+      if (n === "range") { if (chartParts(e.target.value)) set(over(e.target.value)); else toast("The data is a range like A1:C9, A1:A9,C1:C9 or Data!A1:C9", { error: true }); }
       if (n === "title") set({ title: e.target.value.trim() || null });
       if (n === "group") set({ group: e.target.value || null });
       if (n === "top") set({ top: Number(e.target.value) || null });

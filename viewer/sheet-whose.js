@@ -66,7 +66,7 @@ export function createWhose(X) {
     }));
     return sorted ? { words: `In the sheet's order, not ${theirs()}`, act: act && "Sort for everyone" } : null;
   }
-  const noteHtml = (n) => (n ? `<span>${esc(n.words)}</span>${n.act ? `<button type="button" data-c="everyone">${esc(n.act)}</button>` : ""}` : "");
+  const noteHtml = (n) => (n ? `<span>${esc(n.words)}</span>${n.act ? `<button type="button" data-c="${n.do || "everyone"}">${esc(n.act)}</button>` : ""}` : "");
 
   return { update, place, chart, noteHtml, list: here, cell: (x) => colName(x.c) + (x.r + 1) };
 }

@@ -7,7 +7,7 @@
 //   e.show(sid, r, c) -> {text, color?, error?, fmt}   the value in its number format
 //   e.touch(sid, ["A1", ...])           after those cells changed in the model: recalculates only what depends on them
 //   e.rebuild()                         after rows, columns, sheets or names changed
-//   e.spillAt(sid, r, c) -> {r, c} | null   the formula a spilled value comes from
+//   e.spillAt(sid, r, c) -> {r, c, f, area: {r2, c2}} | null   the formula a spilled value comes from, and how far it fills
 //   e.apart(of) -> [{sid, r, c, v, on}]   the totals that count other rows than someone sees
 //   e.together(fn)                      many e.evalText in a row, as for a colour rule: what they all read, once
 //   e.errors() -> [{sid, r, c, error, f, from?}]   the cells that show an error
@@ -1649,7 +1649,7 @@ export function createEngine(model, opts = {}) {
       return S.big;
     },
     read: (sid, g) => read(new Ref(sid, g.r1, g.c1, g.r2, g.c2)),
-    spillAt(sid, r, c) { const o = sheets.get(sid)?.spills.get(KEY(r, c)); return o ? { r: o.r, c: o.c, f: o.f } : null; },
+    spillAt(sid, r, c) { const o = sheets.get(sid)?.spills.get(KEY(r, c)); return o ? { r: o.r, c: o.c, f: o.f, area: o.area } : null; },
     isSpill(sid, r, c) { const rec = sheets.get(sid)?.cells.get(KEY(r, c)); return !!rec?.area; },
     // the cells a formula spills into, or would if nothing were in the way: {r2, c2} (0-based, inclusive)
     spillArea(sid, r, c) { const rec = sheets.get(sid)?.cells.get(KEY(r, c)); const g = rec?.area || rec?.want; return g ? { r1: r, c1: c, r2: g.r2, c2: g.c2 } : null; },
