@@ -1712,19 +1712,6 @@ export async function startSheet(A, ctx) {
     if (dx || dy) autoScroll = setInterval(() => { sc.scrollLeft += dx * 24; sc.scrollTop += dy * 24; dragTo(e.clientX, e.clientY); }, 30);
   });
   // Hovering a cell that shows an error: what the error means, in a line.
-  const ERR_SAYS = {
-    "#DIV/0!": "It divides by zero, or by an empty cell.",
-    "#NAME?": "It uses a name the sheet doesn't know: check the function's spelling.",
-    "#REF!": "It points to a cell, row, column or tab that was deleted.",
-    "#VALUE!": "A value of the wrong kind, like text where a number goes.",
-    "#N/A": "The lookup found nothing.",
-    "#CALC!": "There's nothing to show: no rows are left, or a LAMBDA wasn't given its values.",
-    "#NUM!": "A number out of range, or a LAMBDA that calls itself without end.",
-    "#SPILL!": "Its result needs the cells below and to the right to be empty.",
-    "#CYCLE!": "The formula leads back to its own cell.",
-    "#ERROR!": "The formula can't be read: check its brackets, commas and quotes.",
-    "#NULL!": "Two ranges that don't meet.",
-  };
   let errTipEl = null;
   // What a total leaves out without a word (engine leftOut()): a line for the text it skips, one for amounts it nets.
   const where = (x) => (x.sid === G.sid ? "" : sheetRef(sheetName(x.sid)) + "!") + addr(x.r, x.c);
@@ -1760,9 +1747,7 @@ export async function startSheet(A, ctx) {
       errTipEl.style.top = (e.clientY + 18) + "px";
       return;
     }
-    const v = h && h.area === "cell" && !G.editing ? G.engine.value(G.sid, h.r, h.c) : null;
-    const code = v && typeof v === "object" && v.error;
-    const lo = !code && h && (h.area === "cell" || h.area === "leftout") && !G.editing ? G.engine.leftOutKnown?.(G.sid, h.r, h.c) : null;
+    const lo = h && (h.area === "cell" || h.area === "leftout") && !G.editing ? G.engine.leftOutKnown?.(G.sid, h.r, h.c) : null;
     if (lo) {
       if (!errTipEl) { errTipEl = document.createElement("div"); errTipEl.className = "sx-errtip"; document.body.append(errTipEl); }
       errTipEl.replaceChildren(...leftOutSays(lo).map((x) => { const d = document.createElement("div"), b = document.createElement("b"); b.textContent = x.head; if (x.head) d.append(b, " "); d.append(x.more); return d; }));
@@ -1770,21 +1755,8 @@ export async function startSheet(A, ctx) {
       errTipEl.style.top = (e.clientY + 18) + "px";
       return;
     }
-    if (!code) { errTipEl?.remove(); errTipEl = null; return; }
-    let say = ERR_SAYS[code] || "The formula gives an error.";
-    if (code === "#ERROR!") { const f = X.cell(h.r, h.c)?.f; try { if (f) { parse(f); say = "It takes too long to work out."; } } catch {} }
-    if (code === "#NAME?") {
-      const f = String(X.cell(h.r, h.c)?.f || "");
-      const unknown = [...f.matchAll(/([A-Za-z][A-Za-z0-9_.]*)\s*\(/g)].map((m) => m[1].toUpperCase()).find((n) => !FUNCS[n] && !Object.keys(G.model.book.names).some((x) => x.toUpperCase() === n));
-      if (unknown) {
-        const like = { AVG: "AVERAGE", MEAN: "AVERAGE", CONCATENATE: "CONCAT", LEN: "LEN", COUNTA: "COUNTA", AVERAGEA: "AVERAGE" }[unknown] || FUNC_NAMES.find((n) => n.startsWith(unknown.slice(0, 3)));
-        say = `There's no function called ${unknown}.` + (like ? ` Did you mean ${like}?` : "");
-      }
-    }
-    if (!errTipEl) { errTipEl = document.createElement("div"); errTipEl.className = "sx-errtip"; document.body.append(errTipEl); }
-    errTipEl.innerHTML = `<b>${esc(code)}</b> ${esc(say)}`;
-    errTipEl.style.left = Math.min(e.clientX + 14, innerWidth - 300) + "px";
-    errTipEl.style.top = (e.clientY + 18) + "px";
+    // (an error says what is wrong in a card one can press: viewer/sheet-notes.js)
+    errTipEl?.remove(); errTipEl = null;
   }
   sc.addEventListener("pointerleave", (e) => { if (e.pointerType !== "touch") { errTip(null); notes.leave(); } });
   // A finger has no hover: a tap on the cell says what its error means, until the next tap, a scroll or typing.

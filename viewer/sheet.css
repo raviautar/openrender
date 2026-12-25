@@ -343,6 +343,15 @@ dialog.oa-dialog .actions .grow { flex: 1; }
 .sx-nt { display: flex; align-items: flex-start; gap: 4px; padding-left: 6px; }
 .sx-nt .tx { flex: 1; min-width: 0; padding: 5px 0; max-height: 40vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.4; }
 .sx-nt .do { flex: none; display: flex; }
+.sx-why { padding: 4px 4px 4px 6px; max-width: 320px; }
+.sx-why .tx { line-height: 1.45; overflow-wrap: anywhere; }
+.sx-why .fx { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.sx-why .fx .btn { height: auto; min-height: 30px; padding-block: 4px; white-space: normal; text-align: left; }
+.sx-why .at { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; }
+.sx-why .more { display: flex; gap: 4px; margin: 6px 0 0 -8px; }
+.sx-why .more .text-btn { height: 28px; padding: 0 8px; font-size: 13px; }
+.sx-why .more:empty { display: none; }
+.sx-why + * { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
 .sx-ntform { width: 280px; max-width: calc(100vw - 28px); }
 .sx-ntform textarea { display: block; width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--surface); color: var(--ink); font: 13.5px/1.4 var(--sans); outline: 0; resize: vertical; }
 .sx-ntform .actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; }
