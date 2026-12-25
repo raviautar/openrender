@@ -415,7 +415,7 @@ export function whereOf(node, valueOf, X) {
   const from = name === "MATCH" ? null : valueOf(third), got = where(node, by, from, one, 1, valueOf, X);
   if (!got) return undefined;
   const [r] = got.rows;
-  if (r === undefined) return (from && fourth && fourth.t !== "blank" && valueOf(fourth)) ?? E.NA;
+  if (r === undefined) return (from && fourth && fourth.t !== "blank" ? valueOf(fourth) : null) ?? E.NA;
   return from ? X.uses(new Ref(from.sheet, from.r1 + r, from.c1, from.r1 + r, from.c2)) : r + 1;
 }
 // =SUM(IF(A$2:A$9000=E2,C$2:C$9000)): what SUM and its like get of the IF, without the FALSE for every other row. undefined: as any other.
