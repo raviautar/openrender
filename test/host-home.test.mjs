@@ -183,6 +183,55 @@ test("hosted search: a name with a day's word in it is still found when somethin
   assert.deepEqual([ids(r), r.day.split(",")[0], r.total], [[van, plan], name, 2], "that day's first, then the name as typed");
 });
 
+test("hosted search: weeks back and months on the person's clock; a day with words reads the list of renders once", async (t) => {
+  const { db, person, row } = setup(t), ann = person("ann");
+  const a = await ann.doc("Rye price list", "# Rye price list\n\nrye loaves");
+  const b = await ann.doc("Window display", "# Window display\n\nholly");
+  const c = await ann.doc("Monday rye plan", "# Monday rye plan\n\nrye");
+  const today = new Date(), sinceMonday = (today.getUTCDay() + 6) % 7;
+  const at = (back) => new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - back, 12)).toISOString();
+  const old = at(400);
+  for (const id of [a, b, c]) Object.assign(row(id), { created_at: old, updated_at: old, opened_at: null, activity: null });
+  Object.assign(row(a), { created_at: at(sinceMonday + 18) });                 // made three weeks ago
+  Object.assign(row(b), { opened_at: at(sinceMonday + 16) });                  // opened three weeks ago
+  const w = await ann.find("3 weeks ago", "&tz=0");
+  assert.deepEqual([new Set(ids(w)), w.day], [new Set([a, b]), "3 weeks ago"]);
+  assert.ok(w.results.every((x) => x.then));
+  const lists = () => db.calls.filter((x) => x.cols === "id, rev, kind, title, pinned, updated_at, opened_at").length;
+  const before = lists();
+  const rye = await ann.find("rye three weeks ago", "&tz=0");
+  assert.deepEqual([ids(rye), rye.day, rye.total], [[a], "3 weeks ago", 1], "the words in that week's renders");
+  assert.equal(lists() - before, 1, "one pass over the renders, not one for that week's and one for all");
+  // "monday rye": rye in Monday's renders first, then the name with all the words, from long ago
+  const name = new Date(at(sinceMonday + 18)).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" });
+  Object.assign(row(a), { created_at: old, updated_at: at(((today.getUTCDay() - new Date(at(sinceMonday + 18)).getUTCDay() + 7) % 7) || 7) });
+  Object.assign(row(c), { title: `${name} rye plan` });
+  const both = await ann.find(`${name} rye`, "&tz=0");
+  assert.deepEqual([ids(both), both.results.map((x) => !!x.then), both.total], [[a, c], [true, false], 2], "that day's first, then the name as typed");
+  const month = new Date(at(sinceMonday + 18)).toLocaleDateString("en-US", { month: "long", timeZone: "UTC" });
+  Object.assign(row(a), { created_at: at(sinceMonday + 18) });
+  const m = await ann.find(`in ${month.toLowerCase()}`, "&tz=0");
+  assert.ok(ids(m).includes(a) && m.day.startsWith(month), m.day);
+});
+
+test("hosted search: a search the page dropped stops, and reads no render", async (t) => {
+  const { db, person, host } = setup(t), ann = person("ann");
+  await ann.doc("Notes", "# Notes\n\nzebra crossing");
+  const reads = () => db.calls.filter((c) => c.cols === "id, files:content->files").length;
+  const ask = (signal) => host().handle({ method: "GET", url: "/api/search?q=zebra", signal }, ann.ctx);
+  const gone = new AbortController();
+  gone.abort();
+  assert.equal((await ask(gone.signal)).status, 499);
+  // dropped while the database answers the list of renders
+  const going = new AbortController();
+  db.H.wait = async (i) => { if (i.cols === "id, rev, kind, title, pinned, updated_at, opened_at") going.abort(); };
+  try { assert.equal((await ask(going.signal)).status, 499); } finally { db.H.wait = async () => {}; }
+  assert.equal(reads(), 0);
+  const kept = new AbortController();
+  const r = JSON.parse((await ask(kept.signal)).body.toString());
+  assert.deepEqual([r.total, reads()], [1, 1], "one nobody dropped answers as before");
+});
+
 test("hosted search: without the activity column a day word still answers, from when renders were made, changed or opened", async (t) => {
   const { db, person, row } = setup(t), ann = person("ann");
   const a = await ann.doc("Rota", "# Rota\n\nshifts");
