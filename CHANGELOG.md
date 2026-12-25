@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Docs: lines kept from a window closed before it could save, taken in by another window, no longer come back twice when an agent changes them meanwhile (a line it split stood once split and once whole).
 - Docs: a Word file that comes back with a change on words that stand twice in their line ("We pay 900 for the hall and 900 for the shop") waits for a look and says where they stand, and Accept all leaves it: he may have changed the one she changed, and hers would land on the other. An agent's suggestion on such words, where the words round them aren't the ones it had, is refused unasked and left by Accept all, as one over changed words.
 - Sheets in Dutch, German and French: a sum with a decimal comma in it counts as it is written. =SUM(B1*1,21) added 21 instead of taking 1.21 times; a formula saved that way before stays as it was until you type it again. € 10 and € 5,50 together show € 15,50, not € 16, and "400,-" in a file is 400, not minus 400.
 - Sheets: TODAY() is today for your agent, in a dashboard and in a file you download too; it stood still at the sheet's last change. A new sheet goes by the time zone of the person who makes it.
