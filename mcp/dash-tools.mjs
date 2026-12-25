@@ -163,8 +163,8 @@ export function makeDashTools({ platform, client, artifactLink, agent, ToolError
       const says = (k, text) => out.push(d.broken?.[`dash/${k}`] ? `dash/${k}: (can't be read, see below)` : read(`dash/${k}`, `dash/${k}: ${text}`));
       says("meta", JSON.stringify(d.meta));
       says("params", JSON.stringify(d.params));
-      says("look", `${d.look ? JSON.stringify(d.look) : "(none: the default look)"}`);
-      if (d.look?.system?.designSystem) out.push(`Uses the design system ${d.look.system.name || ""} (${d.look.system.designSystem}): ${artifactLink(d.look.system.designSystem)}. The page takes its colours, fonts and corners, and follows edits to it. Read it with get_design_system ${d.look.system.designSystem}.`);
+      says("look", `${d.look ? JSON.stringify({ ...d.look, names: undefined }) : "(none: the default look)"}`);
+      if (d.look?.system?.designSystem) out.push(`Uses the design system ${d.look.system.name || ""} (${d.look.system.designSystem}): ${artifactLink(d.look.system.designSystem)}. The page takes its colours, fonts and corners, and follows edits to it. ${Object.keys(d.look.names?.light || {}).length ? `Its own names work in the page: write ${Object.keys(d.look.names.light).filter((k) => !/^(font|space|radius|border|shadow)/.test(k)).slice(0, 3).map((k) => `var(--${k})`).join(", ") || "var(--name)"}, never a value copied from it. ` : ""}Read it with get_design_system ${d.look.system.designSystem}.`);
       if (d.settings) out.push(read("dash/settings", `dash/settings: ${JSON.stringify(d.settings)}`));
       const ds = Object.entries(d.datasets);
       out.push("", ds.length ? `Datasets (${ds.length}):` : "Datasets: none yet");

@@ -1175,6 +1175,16 @@ export function lookFromSystem(model, { name = "Design system", id = null, fontB
   const look = { system: { name, ...(id ? { designSystem: id } : {}) }, light: L, dark: D };
   if (sans || serif || body?.stack) look.fonts = { sans: body?.stack || sans || serif, serif: serif || body?.stack || sans };
   if (radius?.px != null && radius.px <= 32) look.corners = Math.round(radius.px);
+  // its own names, so var(--tide) on a dashboard is the system's: {light: {tide: "#0f7173"}, dark: {...}}
+  const steps = Object.fromEntries([...Object.entries(model.type.families || {}).map(([k, s]) => [`font-${k}`, s]), ...[...model.spacing, ...model.radius, ...model.others.flatMap((f) => f.tokens)].map((x) => [x.name, x.css])].filter(([, v]) => v));
+  const names = (theme) => {
+    const out = { ...steps }, first = model.themes[0].id;
+    for (const c of model.colors.slice(0, 300)) { const v = colorIn(model, c.name, theme.id); if (v) out[c.name] = v.css; }
+    for (const s of model.shadow?.tokens || []) { const v = s.values[theme.id] || s.values[first]; if (v) out[s.name] = v; }
+    for (const o of model.olds || []) if (o.kind !== "style" && out[o.to] != null) out[o.name] = out[o.to];
+    return out;
+  };
+  look.names = { light: names(light), dark: names(dark || light) };
   const faces = fontRules(model, fontBase);
   if (faces) look.fontFaces = faces;
   return look;

@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseTokens, lookFromSystem, toRgb, contrast } from "../viewer/ds-compile.js";
-import { resolveLook } from "../viewer/dash-looks.js";
+import { resolveLook, lookCss } from "../viewer/dash-looks.js";
 
 // {name: [light, dark]} or {name: one value}; one theme with its id, or light and dark.
 const system = (colors, one = null) => parseTokens({ color: {
@@ -122,4 +122,17 @@ test("what a colour's usage says outright goes before its name: the page's groun
   // words about something on the page say nothing of its ground
   const other = lookFromSystem(T([["background", "#ffffff", ""], ["cloud", "#eeeeee", "Page sections that stand out"], ["ink", "#111111", "Page titles"]])).light;
   assert.equal(other.ground, "#ffffff");
+});
+
+test("a dashboard on a system has the system's own names, in both appearances, beside the page's own; a look of ours has none", () => {
+  const m = parseTokens({
+    color: { themes: [{ id: "light" }, { id: "dark" }], tokens: [{ name: "tide", value: { light: "#0f7173", dark: "#4fb3b0" }, renamedFrom: ["sea"] }, { name: "focus", value: "{tide}" }, { name: "color-fg", value: "#ff0000" }] },
+    type: { families: { display: "Bitter, serif", sans: "Inter, sans-serif" } }, spacing: { tokens: [{ name: "space.1", value: 4 }] }, radius: { tokens: [{ name: "radius-md", value: 10 }] },
+  });
+  const css = lookCss(lookFromSystem(m, { id: "s1" })), [light, dark] = css.split(":root[data-theme=\"dark\"]");
+  for (const re of [/;--tide:#0f7173[;}]/, /;--sea:#0f7173[;}]/, /;--focus:#0f7173[;}]/, /;--font-display:Bitter, serif[;}]/, /;--space\\\.1:4px[;}]/, /;--radius-md:10px[;}]/]) assert.match(light, re);
+  assert.match(dark, /;--tide:#4fb3b0[;}]/);
+  assert.doesNotMatch(css, /--color-fg:#ff0000/, "the page's own names stay the page's");
+  assert.equal(lookCss({ system: { name: "Sky" }, names: { light: { tide: "#0f7173" } } }).includes("--tide"), false);
+  assert.equal(lookCss({ ...lookFromSystem(m, { id: "s1" }), names: { light: { "x;}body{": "red", tide: "red;}body{color:red" } } }).includes("body{"), false);
 });
