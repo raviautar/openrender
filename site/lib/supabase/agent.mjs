@@ -80,7 +80,7 @@ export function madeIn(ctx) {
 
 const PROTOCOL = "2025-06-18";
 const KNOWN = [PROTOCOL, "2025-03-26", "2024-11-05"];
-const INSTRUCTIONS = "OpenRender keeps this person's designs, whiteboards, docs, slides, sheets, dashboards and design systems on the hosted OpenRender site and shows them in their browser. "
+const INSTRUCTIONS = "OpenRender keeps this person's designs, whiteboards, docs, slides, sheets, dashboards and design systems (a brand kit is one) on the hosted OpenRender site and shows them in their browser. "
   + "What people keep, send or hang up (a staff checklist, a letter, a trip plan, a tracker, a board) is made here, named or not; a plan for code, a project's own files and answers to questions are not. "
   + "Make a render (create_artifact) or find one (search_artifacts), give the user its link right away, read how once (read_skill: openrender and the type's), then build: an open page shows each change within seconds. "
   + "The user edits too: read before you change something (get_doc, get_sheet, get_canvas...). Change a part (edit_doc, edit_file, set_cells, update_items) rather than replace a whole; edit_doc with suggest: true proposes a change the user accepts or rejects. 'Shorter' means the render, not your reply. "
