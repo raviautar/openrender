@@ -3,12 +3,13 @@
 // the rest pale, the cells to type in and the ones the figures come from in colours of their own, and a card with the words,
 // Back and Next. Nothing is written and nothing is selected; the sheet under it scrolls and takes typing as ever.
 //
-//   createTour(X, {threads, chat, onDraw, chart, known}) -> {start(thread, message?), news(), stop(), on()}
+//   createTour(X, {threads, chat, onDraw, chart, known}) -> {start(thread, message?), cells(places, about), news(), stop(), on()}
+//     cells("s1!E2:E13,E20", {value, of, more}): these cells lit up, as the ones a number on a dashboard comes from
 //     onDraw(fn): fn runs with every drawing of the grid; chart(id): {box(), bring()} of a chart on this tab;
 //     known: the messages that were there when the page opened (a later one with a tour starts by itself)
 //   regionOf(place) -> {r1, c1, r2, c2}; placeName(place, book, here) -> "Rates · A1:B9"      pure, tested alone
 
-import { parseAddr } from "./sheet-formula.js";
+import { parseAddr, parseRange, addr } from "./sheet-formula.js";
 import { HW, HH, chartZoom } from "./sheet-grid.js";
 import { esc, icon, toast } from "./ui.js";
 
@@ -38,7 +39,7 @@ export function createTour(X, { threads, chat = () => null, onDraw, chart, known
 
   const all = () => threads.chats().flatMap((t) => t.messages.filter((m) => m.tour?.steps?.length).map((m) => ({ tid: t.id, mid: m.id, tour: m.tour, by: m.author?.name })));
   // The tour as it is now: its cells go along when rows and columns move.
-  const now = () => on && all().find((x) => x.tid === on.tid && x.mid === on.mid)?.tour;
+  const now = () => on?.own || on && all().find((x) => x.tid === on.tid && x.mid === on.mid)?.tour;
   const step = () => now()?.steps[on.i];
   // The other places of a step, the cells to change first, and the one of them that is shown.
   const others = (s) => [...(s.change || []), ...(s.from || [])], shown = (s) => (on.k == null ? null : others(s)[on.k] || null);
@@ -51,10 +52,23 @@ export function createTour(X, { threads, chat = () => null, onDraw, chart, known
     if (phone()) chat()?.close();
     known.add(x.mid);
     if (!on) on = { zoom: grid.zoom(), home: G.sid };
-    Object.assign(on, { tid: x.tid, mid: x.mid, i: 0, k: null });
+    Object.assign(on, { own: null, tid: x.tid, mid: x.mid, i: 0, k: null });
     build();
     show();
     if (!quiet) card.querySelector("[data-t=next]").focus({ preventScroll: true });
+  }
+
+  // The cells a number on a dashboard comes from: one step, and no tour.
+  function cells(places, { value = "", of = "", more = 0 } = {}) {
+    const k = places.indexOf("!"), sheet = places.slice(0, k), list = places.slice(k + 1).split(",").map(parseRange).filter(Boolean).slice(0, 100);
+    if (!G.model.sheets[sheet] || !list.length) return toast("The cells of that number aren't in this sheet any more.");
+    if (G.viewing) X.closeVersion();
+    const at = list.map((g) => ({ sheet, cell: addr(g.r1, g.c1), ...(g.r2 > g.r1 || g.c2 > g.c1 ? { to: addr(g.r2, g.c2) } : {}) })), n = list.reduce((s, g) => s + (g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1), 0);
+    const title = value ? `${value} comes from here` : "It comes from here", text = `${of ? `“${of}” on the dashboard. ` : ""}${n.toLocaleString("en-US")} ${n === 1 ? "cell" : "cells"}${at.length > 1 ? ` in ${at.length} places` : ""}${more ? `, and ${more.toLocaleString("en-US")} more places further down` : ""}.`;
+    if (!on) on = { zoom: grid.zoom(), home: G.sid };
+    Object.assign(on, { own: { steps: [{ title, text, at: at[0], also: at.slice(1) }] }, i: 0, k: null });
+    build();
+    show();
   }
 
   function build() {
@@ -102,7 +116,7 @@ export function createTour(X, { threads, chat = () => null, onDraw, chart, known
     if (!on) return;
     const had = card.contains(document.activeElement), { zoom, home } = on, hid = (sid) => G.model.book.sheets.find((x) => x.id === sid)?.hidden, peek = hid(on.tab);
     on = null; said = "";
-    if (/^#tour=/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);      // (its link works again, and a reload doesn't start it)
+    if (/^#(tour|cells)=/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);      // (its link works again, and a reload doesn't start it)
     card.remove(); svg.remove(); card = svg = null;
     document.body.classList.remove("sx-touring");
     if (grid.zoom() !== zoom) grid.zoomTo(zoom, 0, 0);
@@ -137,8 +151,9 @@ export function createTour(X, { threads, chat = () => null, onDraw, chart, known
       <h2>${esc(s.title)}</h2><p>${esc(s.text)}</p>${no ? `<p class="to-no">${no}</p>` : ""}
       ${line("change", "Yours to change", s.change, 0)}${line("from", "Comes from", s.from, s.change?.length || 0)}`;
     if (said !== html) { card.querySelector(".to-body").innerHTML = said = html; card.querySelector(".to-body").scrollTop = 0; }
-    card.querySelector(".to-n").textContent = `Tour · ${on.i + 1} of ${n}`;
-    card.querySelector(".to-more").textContent = last ? "The tour stays in the chat." : "";
+    card.querySelector(".to-n").textContent = on.own ? "From a dashboard" : `Tour · ${on.i + 1} of ${n}`;
+    card.querySelector(".to-more").textContent = last && !on.own ? "The tour stays in the chat." : "";
+    card.querySelector("[data-t=back]").hidden = !!on.own;
     card.querySelector("[data-t=back]").disabled = on.i === 0;
     card.querySelector("[data-t=next]").textContent = last ? "Done" : "Next";
   }
@@ -159,6 +174,7 @@ export function createTour(X, { threads, chat = () => null, onDraw, chart, known
   function bring(p) {
     if (p.chart) return chart(p.chart).bring();
     const g = regionOf(p);
+    if (on.own && g.r1 < 12) g.r1 = 0;       // the names of the columns with them
     if (g.r2 >= grid.L.nRows || g.c2 >= grid.L.nCols) grid.layout();
     const L = grid.L, sc = grid.scroller, left = HW + (g.c1 >= L.fc ? L.fcW : 0), top = HH + (g.r1 >= L.fr ? L.frH : 0);
     const raw = () => { const l = grid.boxesOf(g), x = Math.min(...l.map((b) => b.x)), y = Math.min(...l.map((b) => b.y)); return { x, y, w: Math.max(...l.map((b) => b.x + b.w)) - x, h: Math.max(...l.map((b) => b.y + b.h)) - y }; };
@@ -172,7 +188,7 @@ export function createTour(X, { threads, chat = () => null, onDraw, chart, known
   // The card in the corner where it covers least of what is lit, the one it is in first.
   function settle() {
     if (phone()) { card.dataset.spot = "phone"; return; }
-    const v = grid.viewSize(), w = card.offsetWidth, h = card.offsetHeight, s = step(), lit = (shown(s) ? [shown(s)] : [s.at, ...(s.change || [])]).flatMap(boxes);
+    const v = grid.viewSize(), w = card.offsetWidth, h = card.offsetHeight, s = step(), lit = (shown(s) ? [shown(s)] : [s.at, ...(s.also || []), ...(s.change || [])]).flatMap(boxes);
     const at = { br: [v.w - w - 24, v.h - h - 20], bl: [HW + GAP, v.h - h - 20], tr: [v.w - w - 24, HH + GAP], tl: [HW + GAP, HH + GAP] };
     const over = ([x, y]) => lit.reduce((n, b) => n + Math.max(0, Math.min(b.x + b.w, x + w) - Math.max(b.x, x)) * Math.max(0, Math.min(b.y + b.h, y + h) - Math.max(b.y, y)), 0);
     spot = [spot, "br", "tr", "bl", "tl"].reduce((best, k) => (over(at[k]) < over(at[best]) ? k : best));
@@ -189,7 +205,7 @@ export function createTour(X, { threads, chat = () => null, onDraw, chart, known
     if (was && size.w > 0 && was.w !== size.w) return show();
     if (was && was.h !== size.h) settle();
     draw();
-    const s = step(), v = size, one = shown(s), main = boxes(one || s.at), ours = one && on.k < (s.change?.length || 0);
+    const s = step(), v = size, one = shown(s), main = one ? boxes(one) : [s.at, ...(s.also || [])].flatMap(boxes), ours = one && on.k < (s.change?.length || 0);
     const change = one ? (ours ? main : []) : (s.change || []).flatMap(boxes), from = one ? (ours ? [] : main) : (s.from || []).flatMap(boxes);
     const rect = (b, cls, grow = 0) => `<rect class="${cls}" x="${(b.x - grow).toFixed(1)}" y="${(b.y - grow).toFixed(1)}" width="${Math.max(0, b.w + 2 * grow).toFixed(1)}" height="${Math.max(0, b.h + 2 * grow).toFixed(1)}" rx="3"/>`;
     const lit = [...main, ...change, ...from], elsewhere = !lit.length;
@@ -210,5 +226,5 @@ export function createTour(X, { threads, chat = () => null, onDraw, chart, known
   }
 
   Object.assign(X.tour, { on: () => !!on, stop, tab: () => on?.tab });
-  return { start, stop, news, on: () => !!on };
+  return { start, cells, stop, news, on: () => !!on };
 }
