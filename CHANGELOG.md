@@ -70,6 +70,10 @@
 - A PDF of a sheet keeps the line breaks in a cell, draws the lines you gave cells, leaves out rows folded away in a group, and makes a number too long for its cell smaller instead of cutting it off.
 - A colour rule or a filter "over 8:00" no longer takes in a shift of exactly eight hours worked out over midnight.
 - Excel files written by a program (Python's openpyxl) are no longer said to be protected when they aren't.
+- A dropdown can take its options from cells, on another tab too: Dropdown, then Take them from cells (or Data validation, One of a list). It offers what stands there now. One from Excel keeps following its cells, with its message and what it refuses, and goes back so; it came in with that day's options as fixed words.
+- An option that is a number or a percentage goes in as one, so a column of them adds up. It went in as text.
+- A colour rule or a check that reads another tab follows it when rows go in there or the tab gets another name.
+- An Excel table keeps its colours, here, in a PDF and back in Excel, and a filter by a condition goes to Excel as one.
 
 ### Dashboards
 

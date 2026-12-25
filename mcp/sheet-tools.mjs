@@ -162,7 +162,7 @@ export const TAKES = Object.fromEntries(Object.entries({
   ...Object.fromEntries(["rows", "cols"].flatMap((x) => Object.entries(LINES).map(([k, v]) => [`${x}.${k}`, `${v} / id widen fit`]))),
   "sheet.add": "name at / id print color bare", "sheet.rename": "name", "sheet.move": "to / after", "sheet.duplicate": "name / id", "sheet.hide": "hidden", "sheet.protect": "on", "sheet.print": "landscape fit area", "sheet.color": "color", "sheet.gridlines": "on", "sheet.delete": "",
   freeze: "rows cols", merge: "range", unmerge: "range", sort: "range table by header / at col desc order c1 c2 follow",
-  "table.add": "range name header / id auto own", "table.update": "table range name header / at grow", "table.remove": "table / at",
+  "table.add": "range name header / id auto own", "table.update": "table range name header / at grow look", "table.remove": "table / at",
   "filter.set": "table col values test value value2 tests query / at", "filter.clear": "table col / at",
   "view.add": VIEW, "view.update": `view ${VIEW}`, "view.remove": "view", "view.apply": "view sort",
   "source.update": "source url every / name kind format", "source.remove": "source", "chart.add": CHART, "chart.update": `chart ${CHART}`, "chart.remove": "chart",

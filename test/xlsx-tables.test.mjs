@@ -76,7 +76,8 @@ test("what a file leaves out names a table only when it is plain cells there, or
   const said = (...ops) => { const m = book({ op: "cells.set", at: "A1", values: [["k", "v"], ["a", 1], ["b", 2]] }, ...ops), left = []; xlsx(m, { left }); return left.map((l) => l.why); };
   assert.deepEqual(said({ op: "table.add", range: "A1:B3" }), []);
   assert.deepEqual(said({ op: "table.add", range: "A1:B3", name: "T" }, { op: "filter.set", table: "T", col: "A", values: ["a"] }), []);
-  assert.deepEqual(said({ op: "table.add", range: "A1:B3", name: "T" }, { op: "filter.set", table: "T", col: "A", test: "contains", value: "a" }), ["the rows its filter hides are hidden rows"]);
+  assert.deepEqual(said({ op: "table.add", range: "A1:B3", name: "T" }, { op: "filter.set", table: "T", col: "A", test: "contains", value: "a" }), []);
+  assert.deepEqual(said({ op: "table.add", range: "A1:B3", name: "T" }, { op: "filter.set", table: "T", col: "A", test: "contains", value: "a*" }), ["the rows its filter hides are hidden rows"]);
   assert.deepEqual(said({ op: "cells.set", at: "B1", values: [["k"]] }, { op: "table.add", range: "A1:B3" }), ["its cells are there as plain cells"]);
 });
 
