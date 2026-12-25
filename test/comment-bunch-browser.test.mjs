@@ -59,6 +59,11 @@ test("zoomed out, pins on each other are one mark with their number; and all of 
     await wait(200);
     await run("window.openRender.centerOn(3000, 400, 0.1)");
     await until(shown, same(["2", ids[1], ids[3]]), "the open comment's pin stays");
+    // and its card lies over the others, also over those that come while it is open
+    for (const [x, y] of [[100, 800], [120, 830]]) await call(`${at}/comments`, { text: "Which boat", anchor: { board: "b1.dc.html", x, y }, page });
+    await until(shown, same(["2", "2", ids[1], ids[3]]), "two new ones, one mark");
+    const over = await run(`(() => { const c = document.querySelector(".c-card").getBoundingClientRect(); return [...document.querySelectorAll(".pin.bunch")].map((e) => e.getBoundingClientRect()).filter((r) => r.left > c.left && r.right < c.right && r.top > c.top && r.bottom < c.bottom).map((r) => !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).closest(".c-card")); })()`);
+    assert.deepEqual(over, [true], "the card over the mark that lies behind it");
 
     // Hide or show comments: every pin but the open one's; the comment tool shows them while it is in the hand
     const key = async (k, code, vk, modifiers) => { for (const type of ["rawKeyDown", "keyUp"]) await b.send("Input.dispatchKeyEvent", { type, key: k, code, windowsVirtualKeyCode: vk, modifiers }, S); };

@@ -51,8 +51,8 @@
 }
 .pin .pin-face { font: 600 12.5px/1 var(--sans); }
 .pin { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
-.pin.lifted { z-index: 1; transform-origin: 0 100%; scale: 1.2; box-shadow: 0 0 0 2px var(--pin), 0 6px 16px rgba(21, 32, 56, 0.35); }
-.pin.moving { z-index: 1; cursor: grabbing; box-shadow: 0 0 0 2px var(--pin), 0 6px 16px rgba(21, 32, 56, 0.35); }
+.pin.lifted { z-index: 2; transform-origin: 0 100%; scale: 1.2; box-shadow: 0 0 0 2px var(--pin), 0 6px 16px rgba(21, 32, 56, 0.35); }
+.pin.moving { z-index: 2; cursor: grabbing; box-shadow: 0 0 0 2px var(--pin), 0 6px 16px rgba(21, 32, 56, 0.35); }
 body.pin-moving, body.pin-moving * { cursor: grabbing !important; }
 /* Hanging below its point (it would stand on an artboard's name): the tip is the top left corner. */
 .pin.below, .pin.below img.av-img { border-radius: 0 50% 50% 50%; }
@@ -87,6 +87,7 @@ body.pin-near #stage, body.pin-near #stage * { cursor: pointer !important; }
 }
 
 .c-card {
+  z-index: 1;   /* over every pin, also one that comes while it is open */
   width: 300px; max-width: calc(100vw - 16px); border-radius: 12px; background: var(--surface); color: var(--ink); pointer-events: auto;
   box-shadow: var(--shadow-menu); font-size: 13.5px; user-select: text;
 }
