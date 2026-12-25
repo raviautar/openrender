@@ -36,7 +36,7 @@ const CODES = { Enter: ["Enter", 13], Escape: ["Escape", 27], Tab: ["Tab", 9], B
 // Windows key codes for the punctuation people type (a letter's own char code would read as another key: "." is 46, Delete)
 const PUNCT = { ".": ["Period", 190], ",": ["Comma", 188], "?": ["Slash", 191], "/": ["Slash", 191], "-": ["Minus", 189], "'": ["Quote", 222], ";": ["Semicolon", 186], ":": ["Semicolon", 186], "=": ["Equal", 187], "!": ["Digit1", 49], "&": ["Digit7", 55], "(": ["Digit9", 57], ")": ["Digit0", 48], "£": ["Digit3", 51], "$": ["Digit4", 52], "%": ["Digit5", 53] };
 const keyOf = (ch) => ch === " " ? ["Space", 32] : /[a-z]/i.test(ch) ? [`Key${ch.toUpperCase()}`, ch.toUpperCase().charCodeAt(0)] : /\d/.test(ch) ? [`Digit${ch}`, ch.charCodeAt(0)] : PUNCT[ch] || ["", 0];
-const COMMANDS = { "meta+a": "selectAll", "meta+c": "copy", "meta+x": "cut", "meta+v": "paste", "meta+z": "undo", "meta+shift+z": "redo" };
+const COMMANDS = { "meta+a": "selectAll", "meta+c": "copy", "meta+x": "cut", "meta+v": "paste", "meta+shift+v": "paste", "meta+z": "undo", "meta+shift+z": "redo" };
 
 // journey(async (J) => {...}, { width, height }): a server on a free port with a throwaway data folder, one Chrome page.
 export async function journey(fn, opts) {

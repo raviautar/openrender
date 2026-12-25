@@ -11,6 +11,7 @@
 //                                          (a Total they would be written over is kept, when he says so)
 //   offerSplit(X, rows, sel)               lines pasted in one column: a split offered
 //   offerFile(X, tabs, {name, more})        the same for a file's tabs [{name, rows}], its names maybe under a title
+import "./sheet-fns.js";      // what it writes comes from what the cells show: with every function in, or not at all
 import { confirmDialog, esc, toast } from "./ui.js";
 import { addr, parseAddr, parseRange, rangeText } from "./sheet-formula.js";
 import { listFor, namesRow, planAdd } from "./sheet-add-rows.js";

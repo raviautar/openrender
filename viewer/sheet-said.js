@@ -14,6 +14,7 @@
 //     filter  {kind: "filter", filters: [[column, {values} | {op, value, value2?}]], sort?: [{c, desc?}]}
 //     formula {kind: "formula", f}
 //     say     in words what it will do, with the table's own names
+import "./sheet-fns.js";      // what it writes comes from what the cells show: with every function in, or not at all
 import { addr, colName, rangeText, sheetRef } from "./sheet-formula.js";
 import { fromSerial, toSerial, isDateFormat, dayAndMonthNames, parseNumber, readDate } from "./sheet-format.js";
 import { leadScore } from "./sheet-lead.js";

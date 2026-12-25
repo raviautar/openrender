@@ -27,11 +27,32 @@ test("the rarer functions held back: a sheet with one waits, one without is ther
       assert.ok(held.length, "they were asked for"); assert.equal(await at(3), "#NAME?");
       release(); await J.until(`import("/viewer/sheet.js").then((m) => m.hooks.X.G.engine.value("s1", 3, 1) === 700 && m.hooks.X.G.engine.value("s1", 4, 1) === 10)`, "both are worked out once they are in", 8000);
       await J.type("=SUBT"); await J.until(`/SUBTOTAL/.test(document.querySelector(".sx-suggest")?.innerText || "")`, "and offered while typing", 4000); await J.key("Escape");
+      // held again, and a list with one in a column: what the page takes from that column waits for them too
+      hold = true; const list = await J.call("/api/artifacts", { type: "sheet", title: "Boxes" }), on = `/api/artifacts/${list.id}/sheet`;
+      const seen = async (range) => (await J.call(`${on}/values?range=${range}&sheet=s1`)).rows.map((r) => r[0]);
+      await J.call(`${on}/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["Box", "Eggs", "Rows"], ["Red", 30], ["Blue", 12], ["Green", 21]] }] });
+      go(list); await J.until(there, "the list is there", 20000);
+      await J.click(`document.querySelector(".sx-name")`, "the name box"); await J.type("C2\n");
+      for (const r of [2, 3, 4]) await J.type(`=QUOTIENT(B${r},3)\n`);
+      await J.server(() => seen("C2:C4"), (v) => v.join() === "10,4,7", "right on the server");
+      assert.equal(await at(1, 2), "#NAME?"); assert.ok(held.length, "asked for by the formula typed");
+      await J.clipboard({ text: "before" });
+      await J.click(`document.querySelector(".sx-name")`, "the name box"); await J.type("C2:C4\n"); await J.key("meta+c"); await J.wait(700);
+      assert.equal((await J.readClipboard())["text/plain"], "before", "no #NAME? on the clipboard");
+      release();
+      await J.server(async () => (await J.readClipboard())["text/plain"], (t) => t === "10\n4\n7", "copied once they are in");
+      await J.click(`document.querySelector(".sx-name")`, "the name box"); await J.type("E2\n"); await J.key("meta+shift+v");
+      await J.server(() => seen("E2:E4"), (v) => v.join() === "10,4,7", "Values only: the figures");
+      // the menus come with them, so a sort or a filter from there never reads #NAME?
+      assert.equal(await J.run(`import("/viewer/sheet-menus.js").then(() => import("/viewer/sheet-funcs.js")).then((m) => m.MORE.in)`), true);
       // a sheet that has one: nothing is drawn before they are in
       hold = true; const rare = await make("=SUBTOTAL(9,B1:B2)");
       go(rare); for (let i = 0; i < 80 && !held.length; i++) await J.wait(100);
       assert.ok(held.length, "asked for before the first look"); await J.wait(600); assert.equal(await J.run(there), false, "not drawn yet");
-      release(); await J.until(there, "there once they are in", 20000); assert.equal(await at(2), 700);
+      // and what an agent changes while it waits is there too
+      await J.call(`/api/artifacts/${rare.id}/sheet/ops`, { ops: [{ op: "cells.set", at: "B1", values: [[900]] }, { op: "rows.insert", at: 1 }] });
+      release(); await J.until(there, "there once they are in", 20000);
+      await J.until(`import("/viewer/sheet.js").then((m) => m.hooks.X.G.engine.value("s1", 3, 1) === 960)`, "with the agent's change and row", 8000);
     } finally { off?.(); await J.b.send("Fetch.disable", {}, J.S).catch(() => {}); }
   });
 });

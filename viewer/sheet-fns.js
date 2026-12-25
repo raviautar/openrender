@@ -2,6 +2,7 @@
 // look imports this one: with sheet-funcs.js alone XIRR would be #NAME?.
 
 export * from "./sheet-funcs.js";
+import { MORE } from "./sheet-funcs.js";
 import { F } from "./sheet-values.js";
 import "./sheet-fn-math.js";
 import "./sheet-fn-stats.js";
@@ -15,3 +16,5 @@ export { noFunction } from "./sheet-fn-google.js";
 // (there before arguments were counted, as those in sheet-funcs.js)
 for (const name of ["IRR", "NETWORKDAYS"]) F[name].loose = true;
 export const FUNC_NAMES = Object.keys(F).sort();
+MORE.in = true;
+for (const f of MORE.then.splice(0)) f();

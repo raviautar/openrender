@@ -612,9 +612,12 @@ export function pivotCompute(a, X) {
 def("PIVOT", "column_field, kind, range, [kind, range, …]", "A pivot table: row fields, values summed (or counted, averaged…) and filters, with a Total row.", (a, X) => pivotCompute(a, X));
 
 export const FUNCS = F;
+// sheet-fns.js says here that every function is in, before anything that imports it runs; then: what waits for that.
+export const MORE = { in: false, then: [] };
 const COMMON = new Set(Object.keys(F)), CALL = /([a-z_][\w.]*)\s*\(/gi;
-const more = (f) => { CALL.lastIndex = 0; for (let m; (m = CALL.exec(f)); ) if (!COMMON.has(m[1].toUpperCase())) return true; return false; };
-// Whether a formula of a book ({book, sheets}), its names or its rules calls anything but the functions above.
+// Whether a formula, or the text of some, calls anything but the functions above.
+export const more = (f) => { CALL.lastIndex = 0; for (let m; (m = CALL.exec(f)); ) if (!COMMON.has(m[1].toUpperCase())) return true; return false; };
+// The same of a book ({book, sheets}): its formulas, its names and its rules.
 export function asksMore({ book, sheets }) {
   if (more(JSON.stringify(book.names || ""))) return true;
   for (const { cells, rows, cols, ...S } of Object.values(sheets)) {

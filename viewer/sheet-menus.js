@@ -3,6 +3,7 @@
 // "@" menu, dropdown options, the date picker, tables (sort, filter, which rows to show), conditional formats, named
 // ranges and charts.
 
+import "./sheet-fns.js";      // what it writes comes from what the cells show: with every function in, or not at all
 import { icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, relTime, openNewMenu, shownBottom, subSpot, touchOnly } from "./ui.js";
 import { K } from "./keys.js";
 import { detailsItems } from "./details.js";
