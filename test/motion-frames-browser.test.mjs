@@ -12,7 +12,7 @@ const dots = (J, png) => J.run(`(async () => { const i = new Image(); i.src = "d
 test("frames for a video editor: a PNG each, clear where only the ground was; or with it", { skip, timeout: 150000 }, async () => {
   await journey(async (J) => {
     const id = (await J.call("/api/artifacts", { type: "motion", title: "Lower third" })).id;
-    const motion = { size: [640, 360], fps: 10, background: "#fdf3d8", scenes: [{ id: "one", name: "Name", length: 1, background: "#0a3d2c", elements: [{ id: "bar", type: "shape", shape: "rect", x: 320, y: 180, w: 300, h: 80, fill: "#e4572e" }] }, { id: "two", name: "End", length: 0.5, elements: [] }] };
+    const motion = { size: [640, 360], fps: 12, background: "#fdf3d8", scenes: [{ id: "one", name: "Name", length: 1, background: "#0a3d2c", elements: [{ id: "bar", type: "shape", shape: "rect", x: 320, y: 180, w: 300, h: 80, fill: "#e4572e" }] }, { id: "two", name: "End", length: 0.5, elements: [] }] };
     const now = await J.call(`/api/artifacts/${id}/motion`);
     const put = await J.call(`/api/artifacts/${id}/motion`, { motion, base: now.hash }, "PUT");
     assert.ok(!put.error, JSON.stringify(put).slice(0, 300));
@@ -26,7 +26,7 @@ test("frames for a video editor: a PNG each, clear where only the ground was; or
     const clear = await out();
     assert.equal(clear.name, "Lower third.zip");
     const files = readZip(clear.bytes);
-    assert.deepEqual([files.length, files[0].name, files.at(-1).name], [15, "Lower third_0001.png", "Lower third_0015.png"]);
+    assert.deepEqual([files.length, files[0].name, files.at(-1).name], [18, "Lower third_0001.png", "Lower third_0018.png"]);
     assert.deepEqual(await dots(J, files[4].data), [640, 360, [0, 0, 0, 0], [228, 87, 46, 255]], "clear in the corner, the bar in the middle");
     await J.until(`!document.querySelector("dialog.mo-export")`, "the window closes");
     const own = readZip((await out("own")).bytes);

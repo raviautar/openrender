@@ -153,7 +153,7 @@ Short animations made from code. This section says what OpenRender does, and was
 | Captions from an SRT or VTT file, and out as one | ✅ |
 | Warnings before anyone watches: text past the edge, too small, too brief, on top of other text, a colour or a file that isn't there | ✅ |
 | Out as a page that plays by itself, the file, the captions or one frame as PNG | ✅ `export_artifact` or `openrender export` |
-| MP4 and GIF, all of it or one scene | 🟡 made in the person's own browser, from Export on the page, with progress and a way to stop; an agent can't make them |
+| MP4 and GIF, and the frames as PNGs with a clear background, all of it or one scene | 🟡 made in the person's own browser, from Export on the page, with progress and a way to stop; an agent can't make them |
 | A made-up voice, music, or video from a model | ⬜ not planned: it uses the files you give it |
 | Turn an animation into something else, or something else into one | ⬜ ask an agent: it reads the one and makes the other |
 | Animations on the hosted site | ⬜ New and ⌘K don't offer one there, and an agent is told that they work on your own computer |
