@@ -19,6 +19,7 @@
 ### Design systems
 
 - A name in a logo your agent makes is drawn in its real typeface, from Google Fonts or the kit's own .ttf or .woff, so it looks the same in a picture, in print and on a sign. Only the typeface's name is asked of Google Fonts, never your words.
+- Ask your agent for a brand kit or a house style and it makes a design system, with its page open in a few seconds, and draws the shirts, the van and the sign with it. It sometimes made a loose design, which nothing made later could use.
 - The contrast shown by a colour counts only the grounds it is said to carry words on, not those it says never to use.
 - ⌘Z pressed right after a file, a component or a set is deleted or added takes that back. Until it was saved, it took back the change before.
 

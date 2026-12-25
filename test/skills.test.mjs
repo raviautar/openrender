@@ -167,5 +167,6 @@ test("the guide every agent reads says that a logo's name is set in its typeface
   const guide = fs.readFileSync(path.join(ROOT, "skills/openrender/SKILL.md"), "utf8");
   assert.match(guide, /A logo's name is set in a typeface, not drawn letter by letter.*<text font-family=.*in `assets\/`, in any kind/);
   assert.match(guide, /A brand kit.* is a `design-system`/);
+  assert.match(fs.readFileSync(path.join(ROOT, "skills/design-system/SKILL.md"), "utf8"), /^1\. `create_artifact \{type: "design-system", title, about\}` before you gather, decide or look for anything, and give the link/m);
   for (const f of ["mcp/server.mjs", "site/lib/supabase/agent.mjs"]) assert.match(fs.readFileSync(path.join(ROOT, f), "utf8"), /design systems \(a brand kit is one\)/, f);
 });
