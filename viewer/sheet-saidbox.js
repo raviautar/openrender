@@ -6,6 +6,7 @@
 //     field    binds an input: want "chart", "rule" or "filter". plain(understood): called on each change. chart: a chart that is
 //              there, {id, title, r, c: a cell of its data, was(T): what said() is to change}
 //     formula  "total of cost where status is paid" typed after = -> {f, say} or null
+//     load(), waiting(): what reads the words, and whether it is on its way
 import { esc } from "./ui.js";
 import { parseRange, colName, rangeText } from "./sheet-formula.js";
 import { todayIn } from "./sheet-format.js";
@@ -117,5 +118,5 @@ export function createSaid(X) {
     for (const T of tablesFor(k, at)) { const x = said(t, T, { want: "formula", today: today() }); if (x.f) return x; }
     return null;
   }
-  return { field, pop, formula, load };
+  return { field, pop, formula, load, waiting: () => !said && !!loading };
 }

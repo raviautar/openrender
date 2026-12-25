@@ -22,10 +22,10 @@ const obj = (properties, required = []) => ({ type: "object", properties, requir
 export const COMMENT_TOOLS = [
   {
     name: "add_comment",
-    description: "Comment on a thing: a question, or something to check.",
+    description: "Comment on a thing: a question or something to check.",
     inputSchema: obj({
       id, text: { type: "string" },
-      on: { type: "object", description: "{board, x, y}, {note}, {page, x, y}, {item}, {slide, x, y} (w, h: an area), {quote, tab}, {chart}, {picture}, {cell: B4 or B4:D9, sheet}, {line}, {element}, {scene, time}, {section, name}; else a chat message." },
+      on: { type: "object", description: "{board, x, y}, {note}, {page, x, y}, {item}, {slide, x, y} (w, h: an area), {quote, tab}, {chart}, {picture}, {cell: B4:D9, sheet}, {tour}, {line}, {element}, {scene, time}, {section, name}; else a chat message." },
     }, ["id", "text"]),
   },
   {
@@ -40,7 +40,7 @@ export const COMMENT_TOOLS = [
 
 const KEYS = {
   design: ["board", "note", "page", "x", "y", "w", "h", "element"], whiteboard: ["item", "page", "x", "y", "w", "h"],
-  slides: ["slide", "x", "y", "w", "h", "element"], doc: ["quote", "tab", "chart", "picture"], sheet: ["cell", "sheet"], code: ["line", "x", "y", "element"],
+  slides: ["slide", "x", "y", "w", "h", "element"], doc: ["quote", "tab", "chart", "picture"], sheet: ["cell", "sheet", "tour"], code: ["line", "x", "y", "element"],
   motion: ["scene", "time", "element", "x", "y", "w", "h"], data: ["element", "source", "field"], "design-system": ["section", "name"],
 };
 const SECTIONS = ["readme", "colors", "type", "spacing", "radius", "shadow", "components", "assets"];
@@ -193,6 +193,12 @@ export function makeCommentTools({ client, artifactLink, agent, ToolError }) {
         if (on == null || !Object.keys(on).length) {
           const t = await client.call("POST", `${at(aid)}/comments`, { kind: "chat", text, ...as() });
           return said(aid, t, { message: t.messages[0].id, kind: "chat" });
+        }
+        // a guided tour of the sheet: a chat message that carries it, which the page shows step by step (lib/sheet-tour.mjs)
+        if (a.type === "sheet" && on.tour !== undefined) {
+          if (Object.keys(on).length > 1) fail("on is {tour} alone: each step names its own cells");
+          const t = await client.call("POST", `${at(aid)}/comments`, { kind: "chat", text, tour: on.tour ?? [], ...as() });
+          return say({ thread: t.id, message: t.messages[0].id, steps: t.messages[0].tour.steps.length, shown: "in the sheet the user has open, else when they open the link", link: artifactLink(aid, `#tour=${enc(t.id)}`) });
         }
         const strange = Object.keys(on).filter((k) => !KEYS[a.type].includes(k));
         if (strange.length) fail(`on has no ${strange.join(", ")} for ${kindWords(a.type)}; it takes ${KEYS[a.type].join(", ")}`);

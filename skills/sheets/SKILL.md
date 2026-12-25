@@ -123,6 +123,19 @@ A sheet someone keeps using (a budget, dues, a rota, a tracker):
 The sheet opens on its first tab, so the answer goes there; the list or the imported file it adds up comes after it (`sheet.move`, `to: 0`).
 Then `look_at {id, sheet}`: text cut off at a column's edge, a chart on top of cells, a legend nobody can read. Fix what you see.
 
+## A guided tour
+
+"Walk me through this sheet", "what is all this?": show it on the page, step by step, with the cells lit up and the rest pale. Nothing is written into the sheet.
+
+`add_comment {id, text, on: {tour: [step, ...]}}`, a step being `{title, text, cells, change?, from?}`:
+
+- `cells`: the block it is about, `"Costs!A1:D9"`, `"'My data'!A1:C20"`, a tab's name for all of it, or a chart's id; a hidden tab too. `change`: every cell in it the user types in (what isn't named looks off limits). `from`: where the block's figures come from. Both may name several, with commas.
+- Read every tab with `formulas: true` first: what is typed and what is worked out decides `change` and `from`. A formula in `change`, an empty block or a tab that isn't there is refused, with what is wrong.
+- Start with the answer the sheet gives, then the way there: where the figures come from, what to type and where, what to leave alone. A step for each tab or block that matters, five to eight for most sheets, at most 20; the same cells may come back in a later step. A good last step is one to try ("make it 20 more here and see To pay"), with all the cells to type in as its `change`.
+- `text`: one to three plain sentences about this block (500 characters at most), with what follows from changing it. The user reads it on a small card beside the cells, so don't repeat the addresses. Say what looks wrong or unused where you come past it.
+
+It starts by itself in the open sheet; else give the user the `link` from the answer. It stays in the chat, and its cells go along when rows move. After a change to the sheet that makes it untrue, give a new one.
+
 ## Into a dashboard
 
 `turn_into {id, to: "data"}` makes a dashboard that reads this sheet live: the totals of the main table against the period before or with the highest, the sheet's own charts (or one its columns ask for), filters on columns whose words repeat, every row, and loose cells at the end. It needs a row of names over each table. Then check that the sentence at the top says what matters, and change it with the data skill when it doesn't.

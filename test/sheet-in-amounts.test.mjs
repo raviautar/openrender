@@ -8,8 +8,8 @@ import { findIssues } from "../viewer/sheet-tidy.js";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { applySheetOps, emptySheet } from "../viewer/sheet-ops.js";
 
-const filled = (rows, locale = "en-US") => {
-  const read = readColumns(rows, locale), model = { book: { v: 1, sheets: [{ id: "s1", name: "Sheet1" }], names: {}, locale: read.lang || locale, timeZone: "UTC" }, sheets: { s1: emptySheet() } };
+const filled = (rows, locale = "en-US", how = {}) => {
+  const read = readColumns(rows, locale, how), model = { book: { v: 1, sheets: [{ id: "s1", name: "Sheet1" }], names: {}, locale: read.lang || locale, timeZone: "UTC" }, sheets: { s1: emptySheet() } };
   applySheetOps(model, [{ op: "cells.set", sheet: "s1", at: "A1", values: read.rows }]);
   return { ...read, model, engine: createEngine(model) };
 };
@@ -20,6 +20,20 @@ test("amounts with a currency's code count, and show as they were written", () =
   assert.equal(sum(x, "=SUM(B2:B6)"), 22.5 + 306 - 6.5 - 10 + 4536.25);
   assert.equal(x.engine.show("s1", 2, 1).text, "EUR 306.00");
   assert.equal(x.engine.show("s1", 5, 1).text, "4,536.25 EUR");
+});
+test("amounts as India writes them, 12,34,567, in a file brought in: numbers, shown so", () => {
+  const rows = [["Party", "Amount", "Fee", "Rate", "Units"], ["Asha Traders", "12,34,567.50", "Rs. 1,200/-", "\u20b91,00,000", "1,234"], ["Rao & Sons", "99,999.00", "Rs. 950/-", "\u20b9950", "12"], ["Kiran", "(1,00,000.00)", "-", "\u20b912,500", "7"]];
+  const x = filled(rows, "en-US", { places: true }), show = (r, c) => x.engine.show("s1", r, c).text;
+  assert.deepEqual([1, 2, 3].map((r) => x.engine.value("s1", r, 1)), [1234567.5, 99999, -100000]);
+  assert.deepEqual([sum(x, "=SUM(C2:C4)"), sum(x, "=SUM(D2:D4)")], [2150, 113450]);
+  assert.deepEqual([show(1, 1), show(2, 1), show(1, 2), show(1, 3), show(2, 3)], ["12,34,567.50", "99,999.00", "Rs. 1,200", "\u20b91,00,000", "\u20b9950"]);
+  // a Dutch sheet, where 99,999 would be a hundred and a bit: the file proves what its comma is, for the units too
+  const nl = filled(rows, "nl-NL", { places: true });
+  assert.deepEqual([nl.engine.value("s1", 2, 1), nl.engine.value("s1", 1, 4), nl.engine.show("s1", 1, 1).text], [99999, 1234, "1.234.567,50"]);
+  // what a range fills from an address stays as it was; and 1,234,567 beside 12,34,567 is left as written, as are words
+  assert.equal(filled(rows).engine.value("s1", 1, 1), "12,34,567.50");
+  assert.equal(filled([["Party", "Amount"], ["a", "12,34,567"], ["b", "1,234,567"], ["c", "5"]], "en-US", { places: true }).engine.value("s1", 1, 1), "12,34,567");
+  assert.equal(filled([["Name", "Seats"], ["a", "rows 12,34,567"], ["b", "Rs"], ["c", "5"]], "en-US", { places: true }).engine.value("s1", 1, 1), "rows 12,34,567");
 });
 test("a minus at the end is a minus, in either way of writing decimals", () => {
   assert.equal(sum(filled([["Doc", "Amount"], ["a", "1.234,50"], ["b", "1.000,00-"], ["c", "34,50-"]]), "=SUM(B2:B4)"), 200);

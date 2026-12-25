@@ -42,7 +42,7 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export async function until(fn, ms = 20000) { const t = Date.now(); while (!(await fn())) { if (Date.now() - t > ms) throw new Error("waited too long for " + fn); await sleep(10); } }
 
 // {page, at: the sheet's address, agent(ops): someone else's edit, cells(sid), stop()}
-export async function openSheet(ops, { before = () => {}, threads: more = {}, parts = true } = {}) {
+export async function openSheet(ops, { before = () => {}, threads: more = {}, parts = true, ctx = {} } = {}) {
   document.body.innerHTML = BODY;
   heard.clear();
   s = await startServer({ watch: false });
@@ -51,8 +51,8 @@ export async function openSheet(ops, { before = () => {}, threads: more = {}, pa
   await post(`${at}/ops`, { ops });
   await before(a, post);
   const { startSheet, hooks } = await import("../viewer/sheet.js");
-  const threads = { load: async () => {}, comments: () => [], all: () => [], list: () => [], subscribe() {}, threads: [], get: () => null, state: { user: { name: "You" }, threads: [] }, ...more };
-  const page = await startSheet({ ...a }, { threads, user: "You", onPanel() {} });
+  const threads = { load: async () => {}, comments: () => [], chats: () => [], all: () => [], list: () => [], subscribe() {}, threads: [], get: () => null, state: { user: { name: "You" }, threads: [] }, ...more };
+  const page = await startSheet({ ...a }, { threads, user: "You", onPanel() {}, ...ctx });
   if (parts) await hooks.parts();         // the menus, the charts and the rest are there
   return {
     page, at, post, stop: () => s.stop(), app: s.app,

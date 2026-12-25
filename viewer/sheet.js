@@ -18,8 +18,9 @@ import { editText as plainEdit, typedDay, displayGeneral, formatValue, isDateFor
 import { FUNCS, FUNC_NAMES } from "./sheet-funcs.js";
 import { sheetSystem } from "./sheet-system.js";
 import { createEngine } from "./sheet-engine.js";
-import { applySheetOps, putCell, percentTyped, shiftSteps, moveBack, shiftRangeText, shiftIndex, shiftView, filteredRows, viewOrder, tableAt, mergeAt, regionAround, looksLikeTable, quietTable, widthOf, foldedLines } from "./sheet-ops.js";
+import { applySheetOps, putCell, percentTyped, shiftSteps, moveBack, shiftRangeText, shiftIndex, shiftView, filteredRows, viewOrder, tableAt, mergeAt, regionAround, looksLikeTable, quietTable, widthOf, foldedLines, usedBy } from "./sheet-ops.js";
 import { linkOf } from "./sheet-shape.js";
+import { importUndo } from "./sheet-undo.js";
 import { copiedCell, pastedCell } from "./sheet-io.js";
 import { specialOps, COUNTS } from "./sheet-paste.js";
 import { sumFor, sumsFor } from "./sheet-autosum.js";
@@ -99,7 +100,7 @@ function standIn(X) {
   X.side = { ...all("side", told, "changed moved sheetShown selChanged place escape historySoon loadHistory versionClosed closePanel copySelected"), ...all("side", then, "cellClicked"), ...all("side", pressed, "openPanel openThread commentOn openHistory openExport importFile printTab dropped addChart") };
   X.pivot = { ...all("pivot", told, "changed sheetShown"), ...all("pivot", then, "clicked") };
   X.notes = {
-    ...all("notes", told, "hover leave close"), ...all("notes", then, "tap"),
+    two: () => null, ready() {}, ...all("notes", told, "hover leave close"), ...all("notes", then, "tap"),
     // the keys of a note and a link (viewer/sheet-notes.js key)
     key(e) {
       const mod = (e.metaKey || e.ctrlKey) && !e.altKey, { r, c } = X.G.sel;
@@ -114,7 +115,7 @@ function standIn(X) {
   X.fix = { place() {}, wanted: pressed("fix", "wanted") };
   X.whose = { update() {} };
   X.said = {
-    formula: () => null, pop: pressed("said", "pop"),
+    formula: () => null, waiting: () => true, load: () => LATE().then(() => X.said.load(), () => {}), pop: pressed("said", "pop"),
     field(input, ...a) {
       let real = null;
       LATE.when(() => { if (input.isConnected) real = X.said.field(input, ...a); });
@@ -222,7 +223,7 @@ export async function startSheet(A, ctx) {
 
   // the controller the menus and side parts use
   const X = {
-    A, G, grid, base, req, ctx, CLIENT, apply, applyMore, applyFit, fitOps, undo, undoToast, redo, undoTop: () => U.undo.at(-1), setSel, selRange, selRanges, sheetName, switchSheet, startEdit, commitEdit, cancelEdit,
+    A, G, grid, base, req, ctx, CLIENT, apply, applyMore, applyFit, fitOps, undo, undoToast, redo, undoTop: () => U.undo.at(-1), asItIs, cameIn, setSel, selRange, selRanges, sheetName, switchSheet, startEdit, commitEdit, cancelEdit,
     reveal: (r, c) => { grid.reveal(r, c); grid.schedule(); }, guard, refetch: () => refetch(true), afterLocal, hiddenNow, updateBars, rid, blockRuns, blockRows,
     shown: (r, c, sid = G.sid) => G.engine.show(sid, r, c), cell: (r, c, sid = G.sid) => G.model.sheets[sid]?.cells[addr(r, c)] || null,
     copySel: () => copySelection(false), cutSel: () => copySelection(true), pasteSel: (how) => pasteFromClipboard(how),
@@ -271,17 +272,20 @@ export async function startSheet(A, ctx) {
   // ---------- the sheets as tabs
 
   function sheetName(sid = G.sid) { return G.model.book.sheets.find((s) => s.id === sid)?.name || sid; }
+  // A hidden tab is one to be on only while a tour shows it (sheet-tour.js).
+  const inBar = (s) => !!s && (!s.hidden || s.id === X.tour?.tab?.());
   function renderTabs() {
     const box = foot.querySelector(".sx-tablist");
     box.innerHTML = "";
     for (const s of G.model.book.sheets) {
-      if (s.hidden) continue;
+      if (!inBar(s)) continue;
       const b = document.createElement("div");
       const vt = G.viewing?.cmp?.tabs.get(s.id), vm = G.versionMarks?.get(s.id);
       b.className = "sx-tab" + (s.id === G.sid ? " on" : "") + (vt && (vt.only || vm?.cells.size || vm?.rows.size || vm?.cols.size || vm?.gapRows.size || vm?.gapCols.size || vt.sorted || vt.was !== s.name) ? " v-chg" : "");
       b.setAttribute("role", "tab");
       b.setAttribute("aria-selected", String(s.id === G.sid));
       b.dataset.sid = s.id;
+      if (s.hidden) { b.classList.add("hid"); b.dataset.tip = "A hidden tab, here for the tour"; }
       if (s.color) { b.classList.add("tinted"); b.style.setProperty("--tab", s.color); }
       b.innerHTML = `<span class="nm">${esc(s.name)}</span>${s.protected ? icon("lock", 12) : ""}<button type="button" class="caret" aria-label="Sheet menu" aria-haspopup="menu">${icon("down", 12)}</button>`;
       box.append(b);
@@ -506,7 +510,7 @@ export async function startSheet(A, ctx) {
   function afterLocal(changed) {
     // (rows put in, taken out or moved, a tab put in: only those tabs, and what reads them, are worked out again)
     G.engine.follow(changed);
-    if (!G.model.sheets[G.sid] || G.model.book.sheets.find((s) => s.id === G.sid)?.hidden) {
+    if (!G.model.sheets[G.sid] || !inBar(G.model.book.sheets.find((s) => s.id === G.sid))) {
       G.sid = G.model.book.sheets.find((s) => !s.hidden)?.id || G.model.book.sheets[0].id;
       seeRows({ sort: true });
       grid.layout();
@@ -839,7 +843,7 @@ export async function startSheet(A, ctx) {
     // (a tab put in, the next month, or most of one changed: only those, and what reads them, are worked out again)
     // (the whole book fetched again too: a tab gone or renamed reads all of it again)
     G.engine.follow({ book: bookChanged || added || !!want.all, structure: big, cells: touched, layout: new Set(structure ? ["meta"] : []) });
-    if (!G.model.sheets[G.sid] || G.model.book.sheets.find((s) => s.id === G.sid)?.hidden) G.sid = G.model.book.sheets.find((s) => !s.hidden)?.id || G.model.book.sheets[0].id;
+    if (!G.model.sheets[G.sid] || !inBar(G.model.book.sheets.find((s) => s.id === G.sid))) G.sid = G.model.book.sheets.find((s) => !s.hidden)?.id || G.model.book.sheets[0].id;
     // Not while a cell is open: the row being typed in stays under the finger.
     seeRows({ sort: sortLater && !G.editing });
     grid.layout();
@@ -884,14 +888,28 @@ export async function startSheet(A, ctx) {
   // A toast with an Undo for the step just done: it undoes that step only, and goes once the step is undone, or when the
   // next step has one (its Undo would say it can't any more, and lie over what is there to press).
   let undoSaid = null;
-  function undoToast(text) {
+  // ms: how long it stays; also: a second button beside Undo.
+  function undoToast(text, { ms, also } = {}) {
     const entry = U.undo.at(-1);
     if (undoSaid && undoSaid.entry !== entry) undoSaid.t.remove();
-    const t = toast(text, { action: { label: "Undo", onClick: () => { if (entry && U.undo.at(-1) === entry) undo(); else toast(`Couldn't undo that: something changed since. ${K("⌘Z")} takes back one step at a time`); } } });
+    const t = toast(text, { action: { label: "Undo", onClick: () => { if (entry && U.undo.at(-1) === entry) undo(); else toast(`Couldn't undo that: something changed since. ${K("⌘Z")} takes back one step at a time`); } }, ...(ms ? { ms } : {}), ...(also ? { also } : {}) });
     if (entry) entry.toast = t;
     undoSaid = { entry, t };
   }
   function redo() { step(U.redo, U.undo, "redo"); }
+  // What the server put into the sheet by itself, on this page's word (a file brought in), as a step to take back:
+  // asItIs() before it is asked, cameIn(was, r, tabs) once it is read; r: its answer {seq, run}, tabs: the ids it made
+  // or filled. False, and no step, when anything else was written around it: then the two can't be told apart.
+  function asItIs() { return { book: structuredClone(G.model.book), sheets: { ...G.model.sheets }, seq: SY.seq, run: SY.run, busy: !!(Q.size || SY.stale || SY.reading), back: snapSel() }; }
+  function cameIn(was, r, tabs) {
+    if (was.busy || G.readOnly || Q.size || SY.stale || r.run !== was.run || SY.run !== was.run || r.seq !== was.seq + 1 || SY.seq !== r.seq) return false;
+    if (tabs.some((id) => was.sheets[id] && Object.keys(G.model.sheets[id]?.cells || {}).length > 200000)) return false;      // too much to send
+    const undo = importUndo(was, G.model, tabs, (ids) => usedBy(G.model, ids));
+    if (!undo.length) return false;
+    U.undo.push({ undo, sid: was.back.sid, sel: was.back });
+    U.redo = [];
+    return true;
+  }
   function restoreSel(s) {
     if (!s) return;
     if (s.sid !== G.sid && G.model.sheets[s.sid]) switchSheet(s.sid, { keepSel: true });
@@ -1142,15 +1160,28 @@ export async function startSheet(A, ctx) {
     if (right > 0) sc.scrollLeft += Math.min(right, Math.max(0, b.x - 50));
     if (under > 0 || right > 0) grid.layout();
   }
-  // Held sideways, the keyboard and its bar leave a strip of the page too low for the grid: the formula bar, with the
-  // cell's name and what is being typed, moves up into that strip until the typing ends or the keyboard goes. (iPhone
-  // Safari makes the window itself as short as that strip now: the keyboard is told by the tallest it has been.)
+  // Held sideways, the keyboard and its bar leave a strip of the page (58 px on an iPhone) too low for the bars and the
+  // grid: the formula bar, made low, moves up into that strip, and the row being typed in stands right under it, with the
+  // rows over it as far as there is room, until the typing ends or the keyboard goes. (iPhone Safari makes the window
+  // itself as short as that strip now: the keyboard is told by the tallest it has been.)
   const subbar = $(".subbar");
+  let strip = false;
   function inKeyboardView() {
     const E = G.editing, vv = window.visualViewport;
     const on = !!(E && E.sid === G.sid && vv && touchOnly() && !ed.hidden && keyboardUp() && vv.height - keyboardBar() < 160);
     subbar.classList.toggle("sx-pinned", on);
     subbar.style.top = on ? shownTop() + "px" : "";
+    document.body.classList.toggle("sx-over-keys", on);
+    if (!on && !strip) return;
+    strip = on;
+    // (the grid keeps a height of its own: in a window as short as the strip it would have none and draw nothing)
+    Object.assign(stage.style, on ? { bottom: "auto", height: "320px" } : { top: "", bottom: "", height: "" });
+    grid.resize();
+    if (!on) return;
+    grid.reveal(E.r, E.c); grid.layout();
+    const b = grid.cellBox(E.r, E.c), bar = subbar.offsetHeight, over = Math.max(0, Math.min(b.y, vv.height - keyboardBar() - bar - b.h));
+    stage.style.top = shownTop() + bar + over - b.y + "px";
+    placeEditor();
   }
   // iOS tells of the keyboard before its last numbers are in: looked at again once it has settled
   let kbLater = null;
@@ -1386,7 +1417,14 @@ export async function startSheet(A, ctx) {
     if (e.isComposing || e.keyCode === 229) return;
     const list = !sugg.hidden && sugg.classList.contains("list") ? [...sugg.querySelectorAll("[data-fn], [data-said], [data-ask]")] : null;
     if (list && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); suggestIndex = (suggestIndex + (e.key === "ArrowDown" ? 1 : list.length - 1)) % list.length; suggest(); return; }
-    if (list && (e.key === "Tab" || e.key === "Enter")) { e.preventDefault(); pickSugg(list[suggestIndex] || list[0]); return; }
+    if (list && (e.key === "Tab" || e.key === "Enter")) {
+      e.preventDefault();
+      const b = list[suggestIndex] || list[0], text = el.value;
+      // (what reads words is still loading: it waits for that, else words the sheet knows went to the agent)
+      if (b.hasAttribute("data-ask") && X.said.waiting()) X.said.load().then(() => { if (G.editing !== E || el.value !== text) return; suggestIndex = 0; suggest(); const now = sugg.querySelector("[data-said], [data-ask]"); if (now) pickSugg(now); });
+      else pickSugg(b);
+      return;
+    }
     // Escape leaves the cell as it was, suggestions open or not (as in Excel and Google Sheets).
     if (e.key === "Escape") { e.preventDefault(); cancelEdit(); return; }
     if (e.key === "Enter" && (e.altKey || e.ctrlKey && !MAC)) {
@@ -2236,7 +2274,7 @@ export async function startSheet(A, ctx) {
       return;
     }
     if (k === "F2") { e.preventDefault(); startEdit(); return; }
-    if (k === "Escape") { if (G.copied) { G.copied = null; grid.schedule(); } else if (X.tryout.on()) X.tryout.close(); else if (X.trace.on()) X.trace.close(); X.side.escape(); return; }
+    if (k === "Escape") { if (G.copied) { G.copied = null; grid.schedule(); } else if (X.tryout.on()) X.tryout.close(); else if (X.trace.on()) X.trace.close(); else if (X.tour.on()) X.tour.stop(); X.side.escape(); return; }
     // with Shift the selection reaches to there from the cell it began at
     if (e.shiftKey && (k === "Home" || k === "End")) {
       e.preventDefault();
@@ -2592,6 +2630,16 @@ export async function startSheet(A, ctx) {
   };
   G.filteredTables = () => (G.sheet().tables || []).filter((t) => { const x = mine.seen(t); return x.query || Object.keys(x.filters || {}).length; }).map((t) => parseRange(t.range)).filter(Boolean);
   const drawn = [];
+  // A guided tour of the sheet that the agent gave in the chat (sheet-tour.js): read when there is one to show, with the
+  // charts it can lead to.
+  // (toured: the ones that were there when the comments were first read; a later one starts by itself)
+  let touring = null, counted = false;
+  const toured = new Set(), count = () => { if (!counted && ctx.threads.state?.loaded) { counted = true; for (const m of tours()) toured.add(m); } return counted; };
+  const tours = () => ctx.threads.chats().flatMap((t) => t.messages.filter((m) => m.tour).map((m) => m.id));
+  X.tour = { on: () => false, last: () => ctx.threads.chats().flatMap((t) => t.messages.filter((m) => m.tour).map((m) => ({ thread: t.id, id: m.id, at: m.at }))).sort((a, b) => String(a.at).localeCompare(b.at)).at(-1), start: (m) => tour((T) => T.start(m.thread, m.id)) };
+  const tour = (fn) => (touring ||= whenUsed(Promise.all([import("./sheet-tour.js"), LATE()])).then(
+    ([m]) => m.createTour(X, { threads: ctx.threads, chat: ctx.chat, onDraw: (f) => drawn.push(f), chart: (id) => ({ box: () => X.side.chartBox(id), bring: () => X.side.bringChart(id) }), known: toured }),
+    (e) => { touring = null; throw e; })).then(fn).catch((e) => toast(e.message, { error: true }));
   G.afterDraw = () => { if (G.editing) placeEditor(); X.side.place(); X.fix.place(); X.trace.place(); X.tryout.place(); X.menus.place(); groups.place(); for (const fn of drawn) fn(); };
   G.onScroll = () => { closeMenu(); errTip(null); };
 
@@ -2924,10 +2972,24 @@ export async function startSheet(A, ctx) {
       if ((typeof v === "string" && v.trim() === want) || (typeof v === "number" && want !== "" && !Number.isNaN(n) && Math.abs(v - n) < 1e-9)) { setSel(r, c); grid.reveal(r, c); break find; }
     }
   }
-  // a comment linked from elsewhere
-  const cm = /^#comment-(.+)$/.exec(location.hash);
-  ctx.threads.load().then(() => LATE.when(() => { X.side.threadsLoaded(); if (cm) X.side.openThread(cm[1]); }));
-  if (!A.readOnly) focusSink();
+  // a comment linked from elsewhere, or a tour of this sheet
+  const linked = () => /^#(comment|tour)-?=?(.+)$/.exec(location.hash), cm = linked();
+  // the cells a number on a dashboard comes from (#cells=s1!E2:E13,E20&value=…, viewer/dash-cells.js): lit up
+  const lit = () => { const h = new URLSearchParams(location.hash.slice(1)); if (!h.get("cells")) return false; tour((T) => T.cells(h.get("cells"), { value: h.get("value") || "", of: h.get("of") || "", more: Number(h.get("more")) || 0 })); return true; };
+  // (a tour's link opened where the sheet is open already)
+  addEventListener("hashchange", () => { const to = linked(); if (to?.[1] === "tour") tour((T) => T.start(decodeURIComponent(to[2]))); else lit(); });
+  lit();
+  ctx.threads.load().then(() => {
+    LATE.when(() => { X.side.threadsLoaded(); if (cm?.[1] === "comment") X.side.openThread(cm[2]); });
+    count();
+    ctx.threads.subscribe(() => { if (count() && (touring || tours().some((m) => !toured.has(m)))) tour((T) => T.news()); });
+    if (cm?.[1] === "tour") tour((T) => T.start(decodeURIComponent(cm[2])));
+  });
+  // The grid has the keys, unless a field was pressed while a long sheet was still read and drawn: what is typed next is
+  // meant for that one (it would go into A1).
+  const pressedField = document.activeElement?.matches?.("input, textarea, [contenteditable=true]") && document.activeElement !== sink ? document.activeElement : null;
+  if (!pressedField) { if (!A.readOnly) focusSink(); }
+  else if (pressedField === nameEl ? nameEl.value === addr(G.sel.r, G.sel.c) : pressedField === inputEl) { pressedField.blur(); pressedField.focus(); }      // (as if pressed now)
   // What an earlier visit left may have gone in while the sheet was read and drawn.
   SY.ready = true;
   if (SY.stale && !Q.size) refetch();
@@ -2949,6 +3011,7 @@ export async function startSheet(A, ctx) {
     // the design system it is on, or none: its colours, font and charts (lib/ds.mjs sheetLook)
     systemChanged: (look) => G.system.set(look),
     selectedWords,
+    tour: (thread, message) => tour((T) => T.start(thread, message)),
     // an Excel file of it came back, or one was taken or left (lib/http.mjs)
     onBack: (evt) => loadBacks(evt),
     onVersions: () => X.side.loadHistory(),

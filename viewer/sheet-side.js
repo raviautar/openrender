@@ -161,6 +161,8 @@ export function createSide(X) {
     grid.draw();
     placeCharts();
   }
+  // Where a chart is on the screen, or null when it isn't on this tab.
+  const chartBox = (id) => { const ch = chartsOf().find((c) => c.id === id), p = ch && parseAddr(ch.at), z = grid.zoom(); if (!p) return null; const b = grid.placeBox({ r1: p.r, c1: p.c, r2: p.r, c2: p.c }); return { x: b.x + (ch.dx || 0) * z, y: b.y + (ch.dy || 0) * z, w: ch.w * z, h: ch.h * z }; };
   function bindChart(el) {
     el.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
@@ -895,7 +897,10 @@ export function createSide(X) {
     try {
       await fitsHere(f);
       const { body, headers } = await (await import("./zip-long.js")).zipLong(await f.arrayBuffer());      // a long CSV, on the hosted site
+      await X.settled();
+      let was = null;
       const send = async (order) => {
+        was = X.asItIs();
         const res = await fetch(`${X.base}/import?format=${fmt}&name=${enc(f.name)}&sheet=${enc(G.sid)}${order ? `&order=${order}` : "&ask=1"}`, { method: "POST", headers, body });
         const r = await res.json().catch(() => null);
         if (!res.ok || !r) throw new Error(r?.error || (res.status === 413 ? tooBig(f) : "something went wrong"));
@@ -917,8 +922,9 @@ export function createSide(X) {
       const target = r.sheet || r.sheets?.[0]?.id;
       if (target && G.model.sheets[target]) { X.switchSheet(target); tidy.show(r.sheets?.length ? r.sheets.map((s) => s.id ?? s) : [target]); }
       const said = `${fmt === "xlsx" ? `Imported ${r.sheets.length} tab${r.sheets.length === 1 ? "" : "s"}` : `Imported ${r.rows} rows`}${r.note ? `. ${r.note}` : ""}`;
-      if (!r.left?.length) toast(said, r.note ? { ms: 15000 } : {});
-      else toast(`${said}, but not all of it`, { ms: r.note ? 15000 : 8000, action: { label: "See what", onClick: () => files().then((m) => m.listDialog("What isn't in the sheet", "The rest of the file came in. These didn't come in as they are there:", r.left.map(m.sentence)), (e) => toast(e.message, { error: true })) } });
+      const step = target && G.model.sheets[target] && X.cameIn(was, r, (r.sheets || []).map((s) => s.id ?? s));
+      if (!r.left?.length) (step ? X.undoToast : toast)(said, r.note ? { ms: 15000 } : step ? { ms: 8000 } : {});
+      else (step ? X.undoToast : toast)(`${said}, but not all of it`, { ms: r.note ? 15000 : 8000, [step ? "also" : "action"]: { label: "See what", onClick: () => files().then((m) => m.listDialog("What isn't in the sheet", "The rest of the file came in. These didn't come in as they are there:", r.left.map(m.sentence)), (e) => toast(e.message, { error: true })) } });
     } catch (e) { busy.remove(); toast(`Couldn't import it: ${e.message}`, { error: true }); }
   }
   // An Excel or CSV file dropped on the sheet: straight in when the sheet is still empty; else asked, a new tab here or a
@@ -1130,7 +1136,7 @@ export function createSide(X) {
   renderCharts();
   return {
     place, changed, moved, sheetShown, selChanged, escape, cellClicked, copySelected,
-    showChart: (id) => { selectChart(id); bringChart(id); }, addChart, putChart, changeChart, commentOn, openThread, openPanel, closePanel, threadsLoaded: () => { rebuildMarks(); renderPanel(); },
+    showChart: (id) => { selectChart(id); bringChart(id); }, bringChart, chartBox, addChart, putChart, changeChart, commentOn, openThread, openPanel, closePanel, threadsLoaded: () => { rebuildMarks(); renderPanel(); },
     openHistory, loadHistory, historySoon, versionClosed, cellHistory, importFile, openExport, exportItems, printTab, dropped, findIn, findOpened, findAfter, replaceIn,
   };
 }

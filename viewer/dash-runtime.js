@@ -135,8 +135,101 @@
     if (r.truncated) Object.defineProperty(out, "truncated", { enumerable: true, get() { if (!inside) cutRead = true; return true; } });
     return out;
   }
+  // What a calc gives with other rows in its sources (viewer/dash-trace.js): worked out beside the page, nothing of it kept.
+  let trial = null;           // id -> what data gives for it meanwhile
+  function tried(id) {
+    if (trial.has(id)) return trial.get(id);
+    const c = calcs.get(id);
+    if (!c) return results.get(id) || { ...loadingResult(), status: "missing" };
+    trial.set(id, { status: "error", data: null, columns: [], message: "it depends on itself" });
+    const ins = c.inputs.map((i) => tried(String(i))), off = ins.find((r) => r.status !== "ok");
+    let out = off;
+    if (!off) { const v = c.fn(...ins.map((r) => (Array.isArray(r.data) ? r.data.slice() : r.data))); out = { status: "ok", data: v, columns: Array.isArray(v) && v[0] && typeof v[0] === "object" ? Object.keys(v[0]) : [], message: null, refreshing: false, truncated: false }; }
+    trial.set(id, out);
+    return out;
+  }
+  // The sources beneath a calc, through the calcs in between and what those read by themselves.
+  function beneath(id, seen = new Set(), out = new Set()) {
+    if (seen.has(id)) return out;
+    seen.add(id);
+    const c = calcs.get(id);
+    if (!c) { if (datasets[id]) out.add(id); return out; }
+    calcResult(id);
+    for (const i of [...c.inputs, ...(c.reads || []).map(([i]) => i)]) beneath(String(i), seen, out);
+    return out;
+  }
+  async function traced(info) {
+    const id = String(info.source || ""), r = resultOf(id);
+    if (!window.__oaTrace || !r || r.status !== "ok") return { unknown: "loading" };
+    const ids = [...beneath(id)], got = ids.map((i) => results.get(i));
+    if (got.some((x) => x?.status !== "ok" || !Array.isArray(x.data) || !x.data.every(isRow))) return { unknown: "value" };
+    const work = (rows) => {
+      const was = trial;
+      trial = new Map(ids.map((i, k) => [i, { ...got[k], data: rows[i] }]));
+      try { const out = tried(id); return out.status === "ok" ? out.data : undefined; } finally { trial = was; }
+    };
+    const out = await window.__oaTrace.traceOf({ source: id, data: r.data, rows: Object.fromEntries(ids.map((i, k) => [i, got[k].data])), columns: Object.fromEntries(ids.map((i, k) => [i, got[k].columns])), work }, info.whole ? {} : { field: info.field, row: info.row, ...(info.where ? { key: info.where } : {}) });
+    // rows a loader made: the ones it let through are found among the source's own, others can't be led back further
+    for (const s of out.sources || []) {
+      const own = loaders.has(s.id) ? raws.get(s.id)?.rows : null;
+      if (!loaders.has(s.id)) continue;
+      const at = new Map((own || []).map((x, i) => [x, i])), data = results.get(s.id).data, list = s.rows.flatMap(([a, n]) => data.slice(a, a + n)).map((x) => at.get(x));
+      if (!own || list.some((i) => i === undefined)) Object.assign(s, { made: true, rows: [[0, own?.length || 0]], n: own?.length || 0, of: own?.length || 0 });
+      else Object.assign(s, { rows: window.__oaTrace.runsOf(list.sort((a, b) => a - b)), of: own.length });
+    }
+    return out;
+  }
+  // The row of its source that a mark of a drawing stands for (a bar, a slice, a point), and its column where that is sure:
+  // d3 leaves the row on the mark, by itself or within what its pie and its stack made of it.
+  function markAt(hit, box) {
+    const ids = [...new Set([sourceOf(box), ...depsOf(box)].filter(Boolean))];
+    for (let el = hit; el && el !== box; el = el.parentElement) {
+      const d = el.__data__;
+      if (!d || typeof d !== "object" || el.closest(".tick, .domain")) continue;
+      for (const source of ids) {
+        const rows = rowsOf(resultOf(source)), row = [d, d.data].map((x) => (x && typeof x === "object" ? rows.indexOf(x) : -1)).find((i) => i >= 0);
+        if (row === undefined) continue;
+        const r = rows[row], layer = el.parentElement?.__data__?.key, nums = Object.keys(r).filter((k) => typeof r[k] === "number");
+        const field = [d === r ? null : d.key, layer].find((k) => typeof k === "string" && Object.hasOwn(r, k)) || (nums.length === 1 ? nums[0] : null);
+        const says = (el.querySelector("title")?.textContent || Object.values(r).find((v) => typeof v === "string") || "").replace(/\s+/g, " ").trim().slice(0, 140);
+        return { source, row, field, value: field ? valueText(r[field]) : null, says };
+      }
+    }
+    return null;
+  }
+  // The value behind a number in words that says only where all of them come from ("44 came in and 29 got closed", from
+  // one row of ten numbers): the one of its sources' values that it is, when just one is. The very number before one it rounds.
+  function fieldOf(n, el, ids, own) {
+    const all = [];
+    for (const source of ids) {
+      const r = resultOf(source);
+      if (r?.status !== "ok" || !calcs.has(source)) continue;
+      if (!r.data || typeof r.data !== "object") { all.push({ source, field: null, row: null, v: r.data }); continue; }
+      const rows = rowsOf(r);
+      // (in a list some other number is 30 too, by chance: a short one counts only in the list the words name)
+      if (rows.length === 1 || (rows.length <= 200 && (source === own || n.replace(/\D/g, "").length > 2))) rows.forEach((x, row) => { if (isRow(x)) for (const field of Object.keys(x)) if (typeof x[field] === "number") all.push({ source, field, row, v: x[field], rows }); });
+    }
+    const digits = n.replace(/[^\d.]/g, ""), on = all.filter(({ source, field, v, rows }) => typeof v === "number" && fits(el, n, v, { source, field, rows }));
+    for (const some of [on.filter((x) => String(Math.abs(x.v)) === digits), on]) if (some.length) return some.length === 1 ? { source: some[0].source, field: some[0].field, row: some[0].row, value: valueText(some[0].v) } : null;
+    return null;
+  }
+  // The number under a press, as it stands in the words there; no year, no day of a month.
+  function numberAt({ x, y }, hit) {
+    if (!hit?.closest || hit.closest("button, label, th, .tick, .oa-ui")) return null;
+    const c = document.caretPositionFromPoint?.(x, y), g = c ? null : document.caretRangeFromPoint?.(x, y), n = c ? c.offsetNode : g?.startContainer;
+    if (n?.nodeType !== 3 || !hit.contains(n)) return null;
+    let a = c ? c.offset : g.startOffset, b = a;
+    while (a > 0 && /\S/.test(n.data[a - 1])) a--;
+    while (b < n.data.length && /\S/.test(n.data[b])) b++;
+    const box = document.createRange(); box.setStart(n, a); box.setEnd(n, b);
+    const r = box.getBoundingClientRect(), w = n.data.slice(a, b).replace(/^[("“‘[]+|[)"”’\].,;:!?]+$/g, "");
+    const MONTH = /^(jan|feb|mar|mrt|mär|apr|may|mei|mai|jun|jul|aug|sep|oct|okt|nov|dec|dez)/i, beside = [n.data.slice(0, a).trim().split(/\s+/).at(-1), n.data.slice(b).trim().split(/\s+/)[0]];
+    if (/^\d{1,2}$/.test(w) && beside.some((x) => MONTH.test(x || ""))) return null;
+    return x >= r.left - 3 && x <= r.right + 3 && y >= r.top - 3 && y <= r.bottom + 3 && /^[-+−~≈]?\p{Sc}?[-−]?\d[\d.,]*(%|\p{Sc}|[kKmMhx]|bn|mln)?$/u.test(w) && !/^(19|20)\d\d$/.test(w) ? w : null;
+  }
   function data(id) {
     id = String(id);
+    if (trial) return tried(id);
     if (reading) reading.ids.add(id);
     if (calcs.has(id)) { if (tracking) tracking.add(id); return watched(id, calcResult(id)); }
     if (!datasets[id]) return { status: "missing", data: [], columns: [], message: `no source ${id}`, refreshing: false, truncated: false };
@@ -656,12 +749,12 @@
   // What a text was read as is kept: a table shows the same texts again on every run.
   const kept = (fn) => { const m = new Map(); return (s) => { let v = m.get(s); if (v === undefined) { if (m.size > 20000) m.clear(); m.set(s, (v = fn(s))); } return v; }; };
 
-  // What the page's language and the browser's bring: whether a comma can be the decimal sign, the short words for
+  // What the page's language, the one it writes numbers in (data-numbers) and the browser's bring: whether a comma can be the decimal sign, the short words for
   // thousands and millions, and the names of months and weekdays. A page that names no language leaves the comma open.
   let LANG = null;
   function lang() {
     if (LANG) return LANG;
-    const page = document.documentElement.getAttribute("lang"), list = [...new Set([page, window.navigator && window.navigator.language].filter(Boolean))];
+    const page = document.documentElement.getAttribute("lang"), list = [...new Set([page, document.documentElement.getAttribute("data-numbers"), window.navigator && window.navigator.language].filter(Boolean))];
     LANG = { list, comma: !list.length, scales: new Map(), months: new Map(), days: new Map() };
     const word = (s) => clean(s).toLowerCase().replace(/[.\u0970]$/, "");
     const name = (map, s, i) => { const w = word(s); if (w && !/\d/.test(w) && !map.has(w)) map.set(w, i); };
@@ -1246,7 +1339,20 @@
   bar.setAttribute("role", "toolbar");
 
   function valueText(v) { return v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v); }
-  function infoOf(el) {
+  // at: the press, {x, y, hit}: which mark of a drawing it was on, or which number in words that nothing ties to the data
+  function infoOf(el, at = null) {
+    const info = whatIs(el);
+    if (!at?.hit || !el.contains(at.hit)) return info;
+    if (info.kind === "chart") { const mark = markAt(at.hit, el); if (mark) return { ...info, mark }; }
+    // (a sentence that names a record of ten numbers names none of them)
+    const record = info.kind === "figure" && !info.field && isRow(resultOf(info.source)?.data);
+    if (info.value != null && info.kind !== "chart" && !record) return info;
+    const drawn = at.hit.closest("[data-draw]"), ids = [...new Set([info.source, ...depsOf(at.hit)].filter(Boolean))], n = numberAt(at, at.hit), of = n && ids.length ? fieldOf(n, at.hit, ids, info.source) : null;
+    if (of) return { ...info, kind: "figure", untied: undefined, key: null, shown: n, ...of };
+    if (record || (n && drawn && !info.source && ids.length)) return { ...info, kind: "figure", source: info.source || ids[0], field: null, row: null, value: null, shown: n || info.text, untied: true };
+    return n && !(drawn && ids.length) && !at.hit.closest("h1, h2, h3, h4, h5, h6") ? { ...info, loose: n } : info;
+  }
+  function whatIs(el) {
     const idEl = el.closest("[id]:not(#dash-root)");
     const part = movableOf(el);
     // block: the heading over it, as the page has it: a chart and a table beside each other can be of the same numbers
@@ -1267,8 +1373,9 @@
         if (field) { const rows = rowsOf(r); row = rowIndex(el, rows); if (row >= 0 && Object.hasOwn(rows[row], field)) { value = valueText(rows[row][field]); off = !!base.text && !fits(el, shownOf(el), rows[row][field], { rows, source: src, field }); } }
         else if (!Array.isArray(r.data)) { value = valueText(r.data); off = !!base.text && !(r.data && typeof r.data === "object") && !fits(el, shownOf(el), r.data, { source: src }); }
       }
-      if (el.getAttribute("data-where")) key = whereOfRow(el.getAttribute("data-where")).map(([, v]) => decoded(v));
-      return { ...base, kind: "figure", source: src, field: field || null, row, key, value, shown: base.text, ...(value == null && r && r.status === "ok" ? { untied: true } : {}), ...(off ? { off: true } : {}) };
+      const at = el.getAttribute("data-where") ? whereOfRow(el.getAttribute("data-where")).map(([c, v]) => [c, decoded(v)]) : null;
+      if (at) key = at.map(([, v]) => v);
+      return { ...base, kind: "figure", source: src, field: field || null, row, key, ...(at ? { where: Object.fromEntries(at) } : {}), value, shown: base.text, ...(value == null && r && r.status === "ok" ? { untied: true } : {}), ...(off ? { off: true } : {}) };
     }
     // a chart: which drawing it is, for Show as (the page changes its kind by hand: dash.js setKind)
     if (src) return { ...base, kind: el.tagName === "TABLE" ? "table" : "chart", source: src, field: null, value: null, ...(el.tagName !== "TABLE" && el.getAttribute("data-draw") ? { draw: el.getAttribute("data-draw") } : {}) };
@@ -1299,8 +1406,8 @@
   }
 
   // key: picked with the keyboard, where the bar leads to the source too (a click opens it by itself)
-  function select(el, { quiet = false, key = false } = {}) {
-    sel = el ? { el, info: infoOf(el), key } : null;
+  function select(el, { quiet = false, key = false, at = null } = {}) {
+    sel = el ? { el, info: infoOf(el, at), key } : null;
     placeSel();
     if (!quiet) post({ t: "pick", info: sel ? { ...sel.info, rect: rectOf(sel.el) } : null });
   }
@@ -1318,7 +1425,7 @@
     const html = own ? `<span class="oa-said">These words follow the numbers</span>` + barButton("comment", "Comment") + barButton("ask", "Ask agent", true)
       : mode === "pencil" ? barButton("bold", "Bold") + barButton("italic", "Italic") + barButton("comment", "Comment")
       // (a phone: its source covers the page, so it waits to be asked for; by keyboard it is asked for too)
-      : ((sel.key || window.innerWidth <= 640) && sel.info.source ? barButton("source", "Source", true) : "") + (sel.key && threadOn(sel) ? barButton("thread", "Open the comment", true) : "") + (sel.info.kind === "chart" && sel.info.draw ? barButton("kind", "Show as", true) : "") + barButton("comment", "Comment") + barButton("ask", "Ask agent", true)
+      : (sel.info.loose ? `<span class="oa-said">${sel.info.loose} isn't tied to any data</span>` : "") + ((sel.key || window.innerWidth <= 640) && sel.info.source && !sel.info.loose ? barButton("source", "Source", true) : "") + (sel.key && threadOn(sel) ? barButton("thread", "Open the comment", true) : "") + (sel.info.kind === "chart" && sel.info.draw ? barButton("kind", "Show as", true) : "") + barButton("comment", "Comment") + barButton("ask", "Ask agent", true)
         // (no right click by hand on a phone: what its menu has, a picture of the part to save too)
         + (window.innerWidth <= 640 ? barButton("menu", "More") : "");
     if (html !== barHtml) bar.innerHTML = barHtml = html;      // the same buttons stay: one of them may have the focus
@@ -1357,7 +1464,7 @@
       return true;
     }
     if (e.target.closest && e.target.closest("input, select, textarea, button, a[href], label, summary, [contenteditable='true']")) return false;
-    select(pickTarget(e.target));
+    select(pickTarget(e.target), { at: { x: e.clientX, y: e.clientY, hit: e.target } });
     return true;
   }
   // A tap on a phone: Safari on an iPhone sends no click for a tap on what isn't made to be clicked (a figure, a heading,
@@ -2007,6 +2114,7 @@
       case "room": setRoom(Number(m.px) || 0); break;
       case "look": setLook(m.css, m.theme); setTimeout(() => { threadMarks(pins); markSideways(true); }, 50); break;
       case "clear": select(null, { quiet: true }); break;
+      case "trace": traced(m.info).catch((err) => ({ unknown: String(err && err.message || err) })).then((trace) => post({ t: "traced", n: m.n, trace })); break;
       case "select": { const el = m.el ? document.getElementById(m.el) : null; if (el) { el.scrollIntoView({ block: "center" }); select(el); } break; }
       case "hl": hl(m.source); break;
       case "agent": agentMarks(m); break;

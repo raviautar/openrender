@@ -16,7 +16,9 @@
 //                                       and cols name them one by one where they no longer lie together
 //   undo.added {sheet, sum, entry}      an added sheet goes; refused when it was worked in since (sum: sheetSum) or
 //                                       renamed, hidden or protected (entry: how it was in the book). data: what it
-//                                       holds, when it has formulas or charts; sum follows it
+//                                       holds, when it has formulas or charts; sum follows it. with: the tabs that came
+//                                       with it and go with it; used: how many formulas elsewhere already asked for a
+//                                       tab of its name: those keep their words
 //   undo.deleted {sheet, entry, after, data}   a deleted sheet comes back
 // Undoing one gives the ops that do it again, so redo is as careful.
 
@@ -164,6 +166,50 @@ export function undoBook(book, op, nameFree) {
     if (next !== (book[k] ?? null)) { any = true; if (next == null && k === "words") delete book[k]; else book[k] = next; }
   }
   return any;
+}
+
+// ---------- a change known only by its two ends
+
+// only: the ids of the tabs that can have changed, of those there before and after; all of them when not said.
+export function undoBetween(before, after, only = null) {
+  const out = [];
+  const has = (m, id) => m.book.sheets.some((s) => s.id === id);
+  for (const s of before.book.sheets) {
+    if (!has(after, s.id) || (only && !only.includes(s.id))) continue;
+    const B = before.sheets[s.id], A = after.sheets[s.id];
+    const d = diffSheet(B, A, { cells: new Set([...Object.keys(B.cells), ...Object.keys(A.cells)]) });
+    if (d) out.push({ op: "undo.sheet", sheet: s.id, ...d });
+  }
+  // Names let go of a sheet before it goes, and a sheet goes before another takes its name, while one is left to show.
+  const d = diffBook(before.book, after.book);
+  if (d) out.push({ op: "undo.book", ...d });
+  const gone = before.book.sheets.map(({ id, ...entry }, i) => (has(after, id) ? null : { op: "undo.deleted", sheet: id, entry, at: i, after: before.book.sheets[i - 1]?.id ?? null, data: clone(before.sheets[id]) })).filter(Boolean);
+  const added = after.book.sheets.filter((s) => !has(before, s.id)).map((s) => ({ op: "undo.added", sheet: s.id, sum: sheetSum(after.sheets[s.id]) }));
+  out.push(...(before.book.sheets.some((s) => !s.hidden && has(after, s.id)) ? [...added, ...gone] : [...gone, ...added]));
+  const order = (a, b) => a.book.sheets.filter((s) => has(b, s.id)).map((s) => s.id).join();
+  if (order(before, after) !== order(after, before)) before.book.sheets.forEach(({ id }, i) => out.push({ op: "sheet.move", sheet: id, to: i, after: before.book.sheets[i - 1]?.id ?? null }));
+  return out;
+}
+// A file that came into the workbook, as one step to take back: its tabs go together, the empty one they took the place of
+// comes back under its own name, and a tab it filled is emptied where it holds what the file put there.
+// used(ids): how many formulas elsewhere name each of its tabs (sheet-ops.js usedBy).
+export function importUndo(before, after, only, used = () => new Map()) {
+  const ops = undoBetween(before, after, only), added = ops.filter((o) => o.op === "undo.added"), ids = added.map((o) => o.sheet), n = added.length ? used(ids) : new Map();
+  for (const o of added) {
+    const { id, ...entry } = after.book.sheets.find((s) => s.id === o.sheet), S = after.sheets[id], cells = Object.values(S.cells);
+    o.entry = entry;
+    if (ids.length > 1) o.with = ids;
+    if (n.get(id)) o.used = n.get(id);
+    if ((S.charts?.length || cells.some((c) => c.f)) && cells.length < 200000) o.data = clone(S);      // as undoOf in sheet-ops.js
+  }
+  for (const o of ops.filter((x) => x.op === "undo.deleted")) {
+    const name = o.entry.name, taken = (x) => after.book.sheets.some((s) => s.name.toLowerCase() === x.toLowerCase());
+    if (!taken(name)) continue;
+    let k = 2; while (taken(`${name} ${k}`)) k++;
+    o.entry = { ...o.entry, name: `${name} ${k}` };
+    ops.push({ op: "sheet.rename", sheet: o.sheet, name });
+  }
+  return ops;
 }
 
 // What a sheet holds, as a short text: two that differ give different ones.

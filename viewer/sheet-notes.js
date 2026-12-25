@@ -5,7 +5,8 @@
 //   createNotes(X) -> {hover(h, e), leave(), tap(h), key(e), items(r, c), editNote(r, c), editLink(r, c), why(r, c), close()}
 import { icon, esc, toast, touchOnly } from "./ui.js";
 import { K } from "./keys.js";
-import { addr, parseRange, sheetRef } from "./sheet-formula.js";
+import { addr, parseRange, sheetRef, commaMeant } from "./sheet-formula.js";
+import { formatValue, loc } from "./sheet-format.js";
 import { fitLink, linkOf } from "./sheet-shape.js";
 import { renderOf, followRender } from "./tabs.js";
 
@@ -26,7 +27,9 @@ export function createNotes(X) {
   const key = (r, c) => `${G.sid} ${r} ${c}`;
   const link = (r, c) => { const cell = X.cell(r, c); return linkOf(cell, { value: cell?.f ? G.engine.value(G.sid, r, c) : null, evalText: (t) => G.engine.evalText(t, G.sid, r, c) }); };
   const wrong = (r, c) => { const v = G.engine.value(G.sid, r, c); return v && typeof v === "object" && typeof v.error === "string" ? v.error : null; };
-  const has = (r, c) => { const cell = X.cell(r, c); if (wrong(r, c) || (cell && (cell.note || link(r, c)))) return true; const k = X.checks?.says(r, c); return !!k && (!k.fits || !!k.ask); };
+  // 1,21 in its formula counted as two numbers, though it is far likelier one (sheet-formula.js commaMeant)
+  const two = (r, c) => { const f = X.cell(r, c)?.f; return f && !wrong(r, c) ? commaMeant(f, loc(G.model.book.locale).dec) : null; };
+  const has = (r, c) => { const cell = X.cell(r, c); if (wrong(r, c) || two(r, c) || (cell && (cell.note || link(r, c)))) return true; const k = X.checks?.says(r, c); return !!k && (!k.fits || !!k.ask); };
 
   function close() { clearTimeout(wait); wait = null; asked = null; if (!card) return; const el = card; card = null; at = null; edits = false; el.remove(); }
   function open(r, c, html, name) {
@@ -77,8 +80,8 @@ export function createNotes(X) {
     const b = (a, label, ic) => `<button type="button" class="icon-btn" data-a="${a}" aria-label="${label}" data-tip="${label}">${icon(ic, 14)}</button>`;
     const w = whyError && wrong(r, c) ? whyError(G.engine, G.model, G.sid, r, c, { words: (f, at) => X.said?.formula(f, at, {}) }) : null;
     const k = X.checks?.says(r, c), check = k && !k.fits ? `<div class="sx-nt no"><div class="tx">${esc([k.own, k.words].filter(Boolean).join("\n"))}</div></div>` : k?.ask ? `<div class="sx-nt"><div class="tx">${esc(k.ask)}</div></div>` : "";
-    const el = open(r, c, `${w ? whyHtml(w, ro, cell?.f) : ""}${check}${l ? `<div class="sx-lk">${icon(l.href.startsWith("#") ? "link" : "globe", 14)}<a class="to" href="${esc(l.href)}" title="${esc(l.href)}">${esc(said(l.href))}</a>${b("copy", "Copy link", "copy")}${ro || !l.own ? "" : b("link", "Edit link", "edit") + b("unlink", "Remove link", "x")}</div>` : ""}
-      ${cell?.note ? `<div class="sx-nt"><div class="tx">${esc(cell.note)}</div>${ro ? "" : `<div class="do">${b("note", "Edit note", "edit")}${b("unnote", "Delete note", "trash")}</div>`}</div>` : ""}`, w ? "What's wrong" : cell?.note ? "Note" : "Link");
+    const m = two(r, c), el = open(r, c, `${w ? whyHtml(w, ro, cell?.f) : ""}${m ? twoHtml(m, r, c, ro) : ""}${check}${l ? `<div class="sx-lk">${icon(l.href.startsWith("#") ? "link" : "globe", 14)}<a class="to" href="${esc(l.href)}" title="${esc(l.href)}">${esc(said(l.href))}</a>${b("copy", "Copy link", "copy")}${ro || !l.own ? "" : b("link", "Edit link", "edit") + b("unlink", "Remove link", "x")}</div>` : ""}
+      ${cell?.note ? `<div class="sx-nt"><div class="tx">${esc(cell.note)}</div>${ro ? "" : `<div class="do">${b("note", "Edit note", "edit")}${b("unnote", "Delete note", "trash")}</div>`}</div>` : ""}`, w || m ? "What's wrong" : cell?.note ? "Note" : "Link");
     el.addEventListener("click", (e) => {
       if (e.target.closest("a.to")) { e.preventDefault(); follow(l.href); return; }
       const a = e.target.closest("[data-a]")?.dataset.a, one = addr(r, c);
@@ -88,11 +91,23 @@ export function createNotes(X) {
       else if (a === "goto") { close(); X.goTo(e.target.closest("[data-to]").dataset.to); }
       else if (a === "ask") { close(); X.ctx.chat()?.open(`In the sheet “${X.sheetName()}”, ${one} shows ${w.code}${w.here ? "" : `, from ${placeOf(w.at)}`}: ${w.say} Please fix it. `); }
       else if (a === "fix") { const b = e.target.closest("[data-a]"); mend(w, w.fixes[Number(b.dataset.i)], b.dataset.all === "1"); }
+      else if (a === "one" || a === "oneall") {
+        const all = a === "one" ? [[one, m]] : twos(), many = all.length > 1;
+        close(); X.focus();
+        if (X.apply(all.map(([at, x]) => ({ op: "cells.set", sheet: G.sid, at, values: [[x.f]] })))) X.undoToast(many ? `Changed in ${all.length} cells` : `${one} shows ${G.engine.show(G.sid, r, c).text} now`);
+      }
+      else if (a === "two") { close(); X.focus(); X.apply([{ op: "cells.set", sheet: G.sid, at: one, values: [[m.keep]] }]); }
       else if (a === "edit") { close(); X.startEdit(); }
       else if (a === "unlink") { close(); X.apply([{ op: "cells.format", range: one, link: null }]); X.focus(); }
       else if (a === "unnote") { close(); X.apply([{ op: "cells.format", range: one, note: null }]); X.focus(); }
     });
     if (focus) el.querySelector(".fx button, .more button")?.focus();
+  }
+  const twos = () => Object.entries(G.sheet().cells).map(([at, cell]) => [at, cell.f ? commaMeant(cell.f, loc(G.model.book.locale).dec) : null]).filter(([, x]) => x);
+  function twoHtml(m, r, c, ro) {
+    const now = G.engine.show(G.sid, r, c), v = G.engine.evalText(m.f, G.sid, r, c), n = ro ? 0 : twos().length;
+    const text = `“${m.two}” counts as two numbers here, ${m.two.split(",").join(" and ")}.${typeof v === "number" ? ` As one number, ${addr(r, c)} would be ${formatValue(v, now.fmt, G.model.book.locale).text}, not ${now.text}.` : ""}`;
+    return `<div class="sx-why"><div class="tx">${esc(text)}</div>${ro ? "" : `<div class="fx"><button type="button" class="btn primary" data-a="one">Make it one number</button>${n > 1 ? `<button type="button" class="btn" data-a="oneall">In all ${n} on this tab</button>` : ""}</div><div class="more"><button type="button" class="text-btn" data-a="two">Keep two numbers</button></div>`}</div>`;
   }
   // ---------- an error: what is wrong, and the fix (the button beside a picked cell opens it: viewer/sheet-fix.js)
 
@@ -158,7 +173,7 @@ export function createNotes(X) {
   }
 
   return {
-    close, editNote, editLink, why: show, ready: () => { loadWhy(X); },
+    close, editNote, editLink, why: show, two, ready: () => { loadWhy(X); },
     hover(h) {
       if (edits || touchOnly()) return;
       const on = h?.area === "cell" && !G.editing && !G.versionMarks && has(h.r, h.c);

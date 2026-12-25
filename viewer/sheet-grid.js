@@ -9,7 +9,7 @@
 // Who sorted a table for themselves sees its rows in an order of their own (G.order, sheet-order.js): the running sums and
 // the drawing go by the places on the screen, everything asked and answered outside (a click, a selection) by the sheet's rows.
 
-import { parseRange, parseAddr, addr, colName, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
+import { parseRange, parseAddr, addr, colName, commaMeant, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
 import { DEFAULT_W, DEFAULT_H, mergeAt, tableAt, foldedLines, quietTable } from "./sheet-ops.js";
 import { prepareRules, lookOf } from "./sheet-cf.js";
 import { checksIn, fits } from "./sheet-check.js";
@@ -17,7 +17,7 @@ import { isLinkFormula } from "./sheet-shape.js";
 import { webHref } from "./links.js";
 import { fitNumber, letterRows } from "./sheet-fit.js";
 import { inkOn, lineOn } from "./sheet-ink.js";
-import { isDateFormat } from "./sheet-format.js";
+import { isDateFormat, loc } from "./sheet-format.js";
 
 export const MIN_ZOOM = 0.5, MAX_ZOOM = 3;
 // An older version's marks (G.versionMarks): changed cells amber, rows and columns put in green, taken out red.
@@ -230,7 +230,8 @@ export function createGrid(G, stage) {
     if (r >= L.nRows - 1 || c >= L.nCols - 1) layout();
     r = placeOf(r);
     const box = { y: L.rowY[r], h: heightAt(r), x: L.colX[c], w: colW(c) };
-    const viewH = H - HH - L.frH - 16 - inset(), viewW = W - HW - L.fcW - 16;
+    // (a view lower or narrower than the cell, as over a phone's keyboard held sideways: the cell's top and left)
+    const viewH = Math.max(box.h, H - HH - L.frH - 16 - inset()), viewW = Math.max(box.w, W - HW - L.fcW - 16);
     const { sx, sy } = scrolled();
     if (r >= L.fr) {
       const top = sy + L.frH;
@@ -453,12 +454,14 @@ export function createGrid(G, stage) {
         ctx.beginPath(); ctx.moveTo(x - 7, y); ctx.lineTo(x, y); ctx.lineTo(x, y + 7); ctx.closePath(); ctx.fill();
       }
       // a total that leaves something out without a word (text it skips, an amount of the other sign it nets): a small
-      // ring at its top left, worked out after the drawing for the formulas in view
+      // ring at its top left, worked out after the drawing for the formulas in view. So has a formula that counts 1,21 as
+      // two numbers (commaMeant), which its card says
+      const dec = loc(G.model.book.locale).dec;
       for (let p = p1; p <= p2; p++) for (let c = c1, r = rowAt(p); c <= c2; c++) {
         if (!cells[addr(r, c)]?.f || !colW(c) || !heightAt(p)) continue;
         const o = G.engine.leftOutKnown?.(sid, r, c);
-        if (o === undefined) { loWait.push([sid, r, c]); continue; }
-        if (!o) continue;
+        if (o === undefined) loWait.push([sid, r, c]);
+        if (!o && !commaMeant(cells[addr(r, c)].f, dec)) continue;
         ctx.strokeStyle = theme.comment; ctx.lineWidth = 1.5;
         ctx.beginPath(); ctx.arc(X(c) + 5.5, Y(p) + 5.5, 3, 0, Math.PI * 2); ctx.stroke();
       }
@@ -933,6 +936,7 @@ export function createGrid(G, stage) {
     const { sx, sy } = scrolled();
     const cx = px / Z - HW + sx, cy = py / Z - HH + sy;      // the sheet's point under it
     Z = z; W = cssW / Z; H = cssH / Z;
+    over.style.clipPath = Z === 1 ? "" : `inset(${HH * Z}px 0 0 ${HW * Z}px)`;      // what lies over the cells ends at the headers, however big they are (sheet.css: at 1)
     spacer.style.width = (HW + L.colX[L.nCols] + 200) * Z + "px";
     spacer.style.height = (HH + L.rowY[L.nRows] + under()) * Z + "px";
     scroller.scrollLeft = Math.max(0, (HW + cx - px / Z) * Z);
@@ -963,7 +967,7 @@ export function createGrid(G, stage) {
   for (const t of ["gesturestart", "gesturechange"]) scroller.addEventListener(t, (e) => e.preventDefault(), { passive: false });
 
   return {
-    canvas, scroller, over, layout, draw, schedule, hit, cellBox, boxOf, boxesOf, placeBox, rowAt, placeOf, reveal, visibleRows, viewSize, fitWidth, fitRows,
+    canvas, scroller, over, layout, resize, draw, schedule, hit, cellBox, boxOf, boxesOf, placeBox, rowAt, placeOf, reveal, visibleRows, viewSize, fitWidth, fitRows,
     zoom: () => Z, zoomTo,
     get L() { return L; }, rowH, colW, readTheme, tableAt: (r, c) => tableAt(G.sheet(), r, c),
   };

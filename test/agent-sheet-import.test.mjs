@@ -158,6 +158,21 @@ test("an Excel file's tabs go after the ones there, what has a taken name gets a
   assert.deepEqual([now.book, now.sheets], [before.book, before.sheets]);
 });
 
+test("tabs that read each other, and that a formula asked for before they were there, go back in one undo too", async () => {
+  const { id } = JSON.parse(await ok("create_artifact", { type: "sheet", title: "Budget" }));
+  await person(id, { op: "cells.set", sheet: "Sheet1", at: "A1", values: [["Mine", "=Data!A1"]] });
+  const before = await client.call("GET", `/api/artifacts/${id}/sheet`);
+  const file = put("both.xlsx", workbook({
+    Summary: { xml: `<sheetData><row r="1"><c r="A1"><f>Data!A1*2</f><v>6</v></c><c r="B1"><v>1</v></c></row></sheetData>` },
+    Data: { xml: `<sheetData><row r="1"><c r="A1"><v>3</v></c><c r="B1"><f>Summary!B1+1</f><v>2</v></c></row></sheetData>` },
+  }));
+  await ok("import_sheet", { path: file, id });
+  assert.equal(String((await values(id, "Summary")).rows[0][0]), "6");
+  await ok("undo_change", { id });
+  const now = await client.call("GET", `/api/artifacts/${id}/sheet`);
+  assert.deepEqual([now.book, now.sheets], [before.book, before.sheets]);
+});
+
 test("an Excel file takes the place of one empty tab, and its name", async () => {
   const id = idIn(await ok("import_sheet", { path: put("My plan.xlsx", workbook(PLAIN)) }));
   assert.equal((await client.call("GET", `/api/artifacts/${id}`)).title, "My plan");

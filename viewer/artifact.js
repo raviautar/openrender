@@ -70,7 +70,7 @@ let threads = null;      // comments and chat (threads.js)
 let comments = null, chat = null, panel = null, find = null, timer = null;
 let live = null;         // an agent at work, and undoing what it did (agent-live.js)
 let together = null;     // what it was made from, what was made from it, what its agent session made (together.js)
-const chatHost = { onPanel: (n) => onPanel(n), title: () => A.title, notify: () => page.notices?.item()[0] };
+const chatHost = { onPanel: (n) => onPanel(n), title: () => A.title, notify: () => page.notices?.item()[0], tour: (...m) => design?.tour?.(...m) };
 let tabs = null, making = null;      // the renders open in this browser tab, and the note while an agent makes it (tabs.js)
 let full = null;         // full screen (full-screen.js)
 let parts = null;        // what of the kind comes later: {comments, panel, versions, ...} (its module's parts)

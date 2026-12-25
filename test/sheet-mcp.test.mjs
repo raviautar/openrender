@@ -271,6 +271,12 @@ test("an agent fills a range from a file, refreshes it (rows going in over what 
   // the same again: nothing is written
   r = await C.tool("fill_from_source", { id, source: src, path: file });
   assert.match(r.text, /Nothing changed in B2:C4: It gives the same rows/);
+  // a file as Excel saves plain CSV, in Windows' letters
+  fs.writeFileSync(file, Buffer.from("Name,Amount\nZo\u00eb,5\n", "latin1"));
+  const other = await C.ok("create_artifact", { type: "sheet", title: "Names" });
+  r = await C.tool("fill_from_source", { id: other.id, path: file, at: "A1" });
+  assert.ok(!r.isError, r.text);
+  assert.equal((await (await fetch(`${S.url}/api/artifacts/${other.id}/sheet/values?range=A2`)).json()).rows[0][0], "Zo\u00eb");
   for (const [args, why] of [[{ id }, /give url or path/], [{ id, path: path.join(dir, "x.xlsx") }, /import_file brings an Excel file in/], [{ id, path: path.join(dir, "no.csv") }, /there is no file .*no\.csv/], [{ id, url: "http://127.0.0.1:1/" }, /private or local/], [{ id, source: "zz", url: "https://example.invalid" }, /no source "zz"/]]) {
     r = await C.tool("fill_from_source", args);
     assert.ok(r.isError);
