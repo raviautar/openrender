@@ -194,3 +194,14 @@ test("a form for a pen has room for a hand, and the words that explain a slide's
   assert.match(read("docs"), /by pen has room for a hand.*signs or describes something gets a `<br>`.*A box to tick is `\[☐\]\{size=18\}`/);
   assert.match(read("slides"), /read from the last row: the words that explain its picture .* `t-h2` at least/);
 });
+
+// Every dashboard came with three to five tiles, charts and a table of the same figures, brick red with grey bars on white, and its link after 45 to 58 s of sums.
+test("the dashboard guide: the page is there before the sums, nothing says a chart's figures again, and its look is the business's", () => {
+  const guide = fs.readFileSync(path.join(ROOT, "skills/data/SKILL.md"), "utf8");
+  assert.match(guide, /^1\. `create_artifact \{type: "data", title, about\}` before you work anything out, a script over their file included, and give the link/m);
+  assert.match(guide, /Beside them only what neither the sentence nor a chart says.* never the charts' numbers over again\. It ends with what is to be settled or done/);
+  assert.match(guide, /The amounts stand on its bars or points/);
+  assert.match(guide, /the next chart goes into that one .* the average hides it/);
+  assert.match(guide, /not a brick or orange red with grey bars on white.*`pageColor` a light tint as #hex, `font` the one that suits them/);
+  assert.doesNotMatch(guide, /then the detail table|headline figures, charts, a table/);
+});
