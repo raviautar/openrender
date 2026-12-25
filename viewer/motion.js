@@ -561,13 +561,19 @@ export async function startMotion(A, ctx = {}) {
     if (what === "duplicate") {
       if (sel.kind === "scene") { const d = duplicateScene(m(), sel.id); if (edit(d.ops)) select({ kind: "scene", id: d.id }, { at: "in" }); }
       else if (sel.kind === "el") { const d = duplicateElement(m(), sel.id); if (edit(d.ops)) select({ kind: "el", id: d.id }); }
-      else { const cap = sel.kind === "caption", long = cap ? 0 : lastsOf(x); onceMore(sel.kind, x, cap ? placed(x, L, "to") : (placed(x, L, "at") ?? 0) + long); }
+      else if (sel.kind === "caption") onceMore("caption", x, placed(x, L, "to"));
+      else known(x, (y) => onceMore("sound", y, (placed(y, L, "at") ?? 0) + lastsOf(y)));
     }
-    if (what === "split") { if (sel.kind === "sound" || sel.kind === "caption") splitThing(sel, x); else split(sel.kind === "scene" ? sel.id : openScene()); }
+    if (what === "split") { if (sel.kind === "sound" || sel.kind === "caption") known(x, (y) => splitThing(sel, y)); else split(sel.kind === "scene" ? sel.id : openScene()); }
     if (sel.kind === "el" && (what === "front" || what === "back")) { const f = findEl(m(), sel.id); edit([{ op: "el.move", el: sel.id, to: what === "front" ? f.list.length : 0 }]); }
   }
   // A caption or a sound once more: ⌘D puts it right after itself, a paste where the time stands. S cuts it there.
   const lastsOf = (x) => { const whole = sound.lasts(x.src); return x.length ?? (whole == null ? 0 : Math.max(0, whole - (x.start ?? 0))); };
+  // A sound just added is still being read: what needs its length waits for it, and takes the sound as it is then.
+  function known(x, then) {
+    if (!x.src || x.length != null || S.bad?.[x.src] || sound.lasts(x.src) != null) return then(x);
+    hear().catch(() => {}).then(() => { const y = m().sounds.find((s) => s.id === x.id); if (y) then(y); });
+  }
   function onceMore(kind, x, at) { const d = againSpan(m(), kind, x, at, L, kind === "sound" ? lastsOf(x) : null); if (edit(d.ops)) select({ kind, id: d.id }); }
   function splitThing(sel, x) {
     const d = splitSpan(m(), sel.kind, x, S.t, L, sel.kind === "sound" ? sound.lasts(x.src) : null);

@@ -53,7 +53,7 @@ const ask = (method, url, body, type, limit) => jsonFrom(url, {
 
 let LIBS = null;
 function libs() {
-  if (!LIBS) LIBS = Promise.all(["dash-d3", "dash-runtime", "dash-formats", "render-bridge", "chart-say", "dash-read"].map((f) => `/viewer/${f}.js`).map((u) => fetch(u).then((r) => { if (!r.ok) throw new Error(`${u} didn't load`); return r.text(); })))
+  if (!LIBS) LIBS = Promise.all(["dash-d3", "dash-runtime", "dash-formats", "render-bridge", "chart-say", "dash-read"].map((f) => new URL(`./${f}.js`, import.meta.url).href).map((u) => fetch(u).then((r) => { if (!r.ok) throw new Error(`${u} didn't load`); return r.text(); })))
     .then(([d3, runtime, formats, bridge, say, read]) => [d3, frameScript(say, runtime, read), formats, bridge]);
   return LIBS;
 }
@@ -194,7 +194,7 @@ export async function startDash(A, ctx = {}) {
   if (H.has("params") && asked) { try { const v = JSON.parse(H.get("params")); if (v && typeof v === "object" && !Array.isArray(v)) S.setVals = v; } catch {} }
   if (taking) {
     try { const v = JSON.parse(H.get("take") || "{}"); if (v && typeof v === "object" && !Array.isArray(v)) S.setVals = v; } catch {}
-    formats += "\n" + await fetch("/viewer/dash-take.js").then((r) => (r.ok ? r.text() : ""));
+    formats += "\n" + await fetch(new URL("./dash-take.js", import.meta.url)).then((r) => (r.ok ? r.text() : ""));
   }
   const hash = decoded(location.hash.slice(1));
   if (hash && !/^(comment-|chat$|sheet=|tab=)/.test(hash) && !bare) { S.embed = hash; document.body.classList.add("dx-embed"); }

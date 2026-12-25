@@ -63,7 +63,7 @@ test("deleted while it is still loading, then Undo, then an edit: all of it is t
   assert.deepEqual(names(), before);
 });
 
-test("two people saving a file past 1 MB at the same moment: both edits are in it, also for code from before the names", async (t) => {
+test("two people saving a file past 1 MB at the same moment: both edits are in it, and it is stored once", async (t) => {
   const w = hosted(t), a = w.person("ann"), id = await bigBoard(a), two = w.newHost(), at = `/api/artifacts/${id}/board/ops`;
   good(await a.call("GET", `/api/artifacts/${id}/board`, null, two), "both have it open");
   w.db.H.wait = () => sleep(2 + Math.random() * 8);
@@ -72,13 +72,17 @@ test("two people saving a file past 1 MB at the same moment: both edits are in i
   const held = Object.values(JSON.parse(textIn(w, id, "whiteboard.json")).items).map((x) => x.text).filter(Boolean).sort();
   assert.deepEqual(held, ["agent's", "person's"]);
   const info = w.row(id).content.blobs["whiteboard.json"];
-  assert.ok(info.key && info.twin);
-  assert.ok(w.db.files.has(`ann/${id}/whiteboard.json`), "under its path too");
-  // Put aside by another save, its old copy leaves the bucket; the path stays while the render has the file.
+  assert.ok(info.key && !info.twin);
+  assert.ok(!w.db.files.has(`ann/${id}/whiteboard.json`), "not under its path too");
+  // One stored under both, as it was for a while: put aside by another save, both leave the bucket.
+  w.db.files.set(`ann/${id}/whiteboard.json`, w.db.files.get(`ann/${id}/${info.key}`));
+  info.twin = true;
+  const three = w.newHost();
   w.db.H.wait = async () => {};
-  good(await a.call("POST", at, { ops: [sticky("third")] }), "once more");
+  good(await a.call("POST", at, { ops: [sticky("third")] }, three), "once more");
   assert.ok(!w.db.files.has(`ann/${id}/${info.key}`));
-  assert.ok(w.db.files.has(`ann/${id}/whiteboard.json`));
+  assert.ok(!w.db.files.has(`ann/${id}/whiteboard.json`));
+  assert.match(textIn(w, id, "whiteboard.json"), /third/);
 });
 
 test("a save whose answer got lost is not called failed, so nobody does it twice", async (t) => {
@@ -236,7 +240,7 @@ test("a file is read again only when it changed, also when its size and time say
 
 const texts = (s) => Object.values(JSON.parse(s).items).map((x) => x.text).filter(Boolean).sort();
 // The row as code from before the names wrote it: bucket files under their path only.
-function oldRow(w, id) { for (const i of Object.values(w.row(id).content.blobs)) { if (i.key) w.db.files.delete(`ann/${id}/${i.key}`); delete i.key; delete i.twin; } }
+function oldRow(w, id) { for (const [rel, i] of Object.entries(w.row(id).content.blobs)) { const at = `ann/${id}/${i.key}`; if (i.key) { w.db.files.set(`ann/${id}/${rel}`, w.db.files.get(at)); w.db.files.delete(at); } delete i.key; delete i.twin; } }
 
 test("a big file an older version of the site saved: a save that lost or failed isn't in it", async (t) => {
   const w = hosted(t), a = w.person("ann");

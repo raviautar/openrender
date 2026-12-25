@@ -38,7 +38,7 @@ test("a chart over hundreds of rows of a few labels says how to sum them, and gr
   const few = await A.run("edit_sheet", { id, ops: [{ op: "chart.add", type: "column", range: "B1:C9", at: "E60" }] });
   assert.doesNotMatch(few, /group/);
   const tools = (await import("../mcp/tools.mjs")).makeTools({ client: {}, link: (p) => p, agent: () => "x" }).list;
-  assert.match(tools.find((t) => t.name === "edit_sheet").description, /chart\.add \{[^}]*group\?: label\|month/);
+  assert.match(tools.find((t) => t.name === "edit_sheet").description, /chart\.add \{[^}]*group\??: label\|month/);
 });
 
 test("list_comments with nothing open says what there is, after the agent's own message too", async () => {

@@ -129,8 +129,10 @@ test("music and effects are picked by ear, changed beside the sound, and copied,
     await J.key("meta+z"); await J.server(sounds, (s) => s[0].name === "Music, bright" && s[0].src === list[0].src, "and one ⌘Z brings the first back");
 
     // an effect goes in where the time stands; ⌘D, ⌘C and ⌘V; they share a row
+    // (its file is read slowly here: ⌘D pressed before its length is known waits for it)
+    await J.run(`(() => { const P = (globalThis.OfflineAudioContext || webkitOfflineAudioContext).prototype, was = BaseAudioContext.prototype.decodeAudioData; P.decodeAudioData = async function (b) { await new Promise((r) => setTimeout(r, 1500)); return was.call(this, b); }; })()`);
     await at("1"); await card(); await J.click(`document.querySelector('[data-effect="pop"]')`, "Pop"); await ready(); await add();
-    await J.server(sounds, (s) => s[1]?.at === 1, "at 1 s"); await J.key("meta+d"); await J.server(sounds, (s) => s.length === 3, "⌘D"); await J.key("meta+c"); await at("4"); await J.run("document.activeElement.blur()"); await J.key("meta+v");
+    await J.server(sounds, (s) => s[1]?.at === 1, "at 1 s"); await J.key("meta+d"); const three = await J.server(sounds, (s) => s.length === 3, "⌘D"); assert.ok(three[2].at > 1.05, `the copy comes after it, not on top of it (at ${three[2].at})`); await J.key("meta+c"); await at("4"); await J.run("document.activeElement.blur()"); await J.key("meta+v");
     await J.server(sounds, (s) => s.length === 4 && s[3].at === 4, "pasted where the time stands");
     await J.until(`document.querySelectorAll(".mt-sound").length === 2`, "the three pops are in one row, the music in its own");
     // S cuts a caption with its words
