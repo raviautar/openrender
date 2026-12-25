@@ -2,7 +2,8 @@
 // multiply and divide onto the cells there; and a copied cell pasted over a bigger selection fills it. Made-up numbers.
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { turnFormula, parseAddr } from "../viewer/sheet-formula.js";
+import { parseAddr } from "../viewer/sheet-formula.js";
+import { turnFormula } from "../viewer/sheet-turn.js";
 import { openSheet, sleep, until, key, click, button, $ } from "./sheet-page.mjs";
 import { hooks } from "../viewer/sheet.js";
 

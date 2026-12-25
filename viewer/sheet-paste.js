@@ -13,7 +13,8 @@
 // Add, Subtract, Multiply and Divide count with each copied number: a number there becomes the result, a formula
 // =(what it was)*n, an empty cell counts as 0; text, dates, and cells over against an empty one or a text stay.
 
-import { addr, colName, parseRange, moveFormula, turnFormula } from "./sheet-formula.js";
+import { addr, colName, parseRange, moveFormula } from "./sheet-formula.js";
+import { turnFormula } from "./sheet-turn.js";
 import { isDateFormat, parseInput } from "./sheet-format.js";
 
 export const COUNTS = { add: "+", subtract: "-", multiply: "*", divide: "/" };
