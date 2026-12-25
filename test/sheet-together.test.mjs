@@ -37,6 +37,16 @@ test("a row dragged twice, or put in and dragged, and sent as one: what another 
   assert.deepEqual(rows(c.id), ["Name Amount", "Rent 100", "Food 31", "Fuel 50", "Phone 9", "Gym 20", "Books 16", ""]);
 });
 
+test("the last row dragged up and Undo while somebody puts a row in right under it: what is typed in it next stands in it", () => {
+  for (const back of [{ op: "undo.move", sheet: "s1", axis: "rows", at: 1, count: 1, to: 6 }, { op: "rows.move", sheet: "s1", at: 2, to: 7 }]) for (const together of [true, false]) {
+    const { id, one, two } = sheet();
+    one([{ op: "rows.insert", sheet: "s1", at: 7 }, { op: "cells.set", sheet: "s1", at: "A7", values: [["Zoo", 5]] }]);
+    const drag = [{ op: "rows.move", sheet: "s1", at: 6, to: 2 }, back], typed = [{ op: "cells.set", sheet: "s1", at: "B6", values: [[16]] }];
+    if (together) two([...drag, ...typed]); else { two(drag); two(typed); }
+    assert.deepEqual(rows(id).slice(5, 7).sort(), ["Books 16", "Zoo 5"], `${back.op}, ${together ? "one request" : "two"}`);
+  }
+});
+
 test("a number typed over one somebody just put there is said, also when something else happened after it", () => {
   for (const [what, ops, at] of [["a row put in lower down", [{ op: "rows.insert", sheet: "s1", at: 6 }], "B3"], ["a row put in above", [{ op: "rows.insert", sheet: "s1", at: 2 }], "B4"], ["a column made wider", [{ op: "cols.resize", sheet: "s1", at: "D", size: 200 }], "B3"], ["a tab added", [{ op: "sheet.add", name: "New" }], "B3"]]) {
     const { id, two } = sheet();
@@ -44,6 +54,14 @@ test("a number typed over one somebody just put there is said, also when somethi
     app.sheets.ops(id, ops, { author: { name: "Agent", kind: "agent" }, client: "agent-1" });
     assert.deepEqual(two([{ op: "cells.set", sheet: "s1", at: "B3", values: [[31]] }]).over?.map((o) => [o.cell, o.was, o.put?.v, o.by]), [[at, "42", 42, "Agent"]], what);
   }
+  // The page's own edits before it, in one go: a tab named and named back, a column put in.
+  const { id, two } = sheet();
+  app.sheets.ops(id, [{ op: "cells.set", sheet: "s1", at: "B3", values: [[42]] }], { author: { name: "Agent", kind: "agent" }, client: "agent-1" });
+  const { name } = app.sheets.read(id).book.sheets[0];
+  two([{ op: "sheet.rename", sheet: "s1", name: "Costs" }, { op: "sheet.rename", sheet: "s1", name }, { op: "cols.insert", sheet: "s1", at: "D" }]);
+  assert.deepEqual(two([{ op: "cells.set", sheet: "s1", at: "B3", values: [[31]] }]).over?.map((o) => [o.cell, o.was]), [["B3", "42"]]);
+  // Typed over once more before it heard of it: said the first time only.
+  assert.equal(two([{ op: "cells.set", sheet: "s1", at: "B3", values: [[32]] }]).over, undefined);
 });
 
 test("a row put in and a number typed in one go: said for the cell it was typed over, not for the one that was there before", () => {
