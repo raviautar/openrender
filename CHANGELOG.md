@@ -17,6 +17,9 @@
 - Dashboards: Export, Picture (PNG), and a right click on a chart or figure has Copy as picture and Download picture. The page draws it itself, so the hosted site has it too.
 - Dashboards: a cell you picked stays picked when Sources opens beside it, and the number over the tallest column of a chart made from a sheet is no longer cut off.
 - Code on a phone: the top bar fits (it ran over the edge with comments waiting for your agent), and a map drawn with Plotly is no longer said to be empty.
+- On the site, typing in a cell of a long sheet is saved in about a second. In one of 40,000 rows each edit took 5 to 14 seconds and was sent up twice.
+- On the site, an older version you put back shows in the open page at once, and so does a sheet whose file your agent wrote whole.
+- On the site, an agent whose token was deleted or cut off is told that, with the page where you make a new one.
 - On the site, a page left open asks one small question every five seconds, not four and more, and less often once nothing has changed for a while. An agent's change shows within a second of its answer (it took up to five), and your other window on the same render hears of a save at once.
 - On the site, an open design, deck or dashboard follows its design system, or the sheet or doc it was made from, when that changes in another tab; it did only after a reload.
 - On the site, changes sent at the same moment (an agent's calls side by side, your save beside them) are all saved. When each went to a server of its own, a third one was refused with "changed somewhere else meanwhile".
