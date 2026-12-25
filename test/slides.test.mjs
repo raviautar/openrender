@@ -497,3 +497,16 @@ test("a new slide in a deck with decor (a PowerPoint master's logo) starts with 
   assert.match(sw.files["slide-b.html"], /data-oa-master="master-1"/);
   assert.deepEqual(normalizeDeck(sw.deck).decor, decor, "the deck keeps it");
 });
+
+test("every slide's words in one answer: never more than 4 MB as it is sent, whatever the alphabet and however long the notes; a slide left out has its file", async () => {
+  for (const [what, line, notes] of [["Greek", "Καλημέρα κόσμε ", ""], ["Chinese", "面包房的一周", ""], ["many quotes", '<b class="x" id="y">a</b>\n', ""], ["long notes", "Bread for Monday ", "Say hello. ".repeat(700)]]) {
+    const a = (await call("POST", "/api/artifacts", { type: "slides", title: what })).json, long = `<!doctype html><html><head></head><body>${line.repeat(Math.ceil(400000 / line.length))}</body></html>`;
+    const ops = Array.from({ length: 14 }, (_, i) => [{ op: "slide.add", id: `s${i}`, layout: "blank" }, { op: "slide.update", slide: `s${i}`, set: { notes } }, { op: "slide.html", slide: `s${i}`, html: long }]).flat();
+    for (const some of [ops.slice(0, 21), ops.slice(21)]) { const r = await call("POST", `/api/artifacts/${a.id}/deck/ops`, { ops: some }); assert.equal(r.status, 200, r.text.slice(0, 300)); }
+    const sent = Buffer.from(await (await fetch(`${S.url}/api/artifacts/${a.id}/deck?texts=1`)).arrayBuffer()), j = JSON.parse(sent), n = Object.keys(j.texts).length;
+    assert.ok(sent.length <= 4e6 + 2000 && sent.length > 3e6, `${what}: ${sent.length} bytes, ${n} slides`);
+    assert.ok(n > 0 && n < 14, `${what}: ${n} of 14`);
+    assert.equal(j.deck.slides[13].notes || "", notes);
+    for (const [f, t] of Object.entries(j.texts)) assert.equal(textHash(t), j.hashes[f]);
+  }
+});

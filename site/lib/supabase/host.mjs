@@ -31,6 +31,8 @@ import { TRASH_DAYS } from "../trash-days.mjs";
 import { openDefaults } from "./host-defaults.mjs";
 import { appIconOf, appManifestOf, cantTurnHere, openPageHead } from "./host-page.mjs";
 import { firstLook } from "./first-look.mjs";
+import { copiesScript } from "./copies.mjs";
+import { whoOf } from "./who.mjs";
 import { viewerVersion } from "../../../lib/viewer-version.mjs";
 import { madeSince, MADE_MAX } from "../../../lib/made.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -1022,6 +1024,10 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (!(await purgeRow(supabase, user.id, id))) await clearFiles(supabase, user, id);
   }
 
+  // A doc's first line as it reads, without its Markdown ("**10:00 to 14:00**"): from its card, else the row's own line.
+  const firstWords = (r) => (r.summary && r.card?.preview?.lines?.find((l) => l.t)?.t)
+    || (r.summary || "").replace(/\[([^\]]*)\](?:\([^)]*\)|\{[^}]*\})/g, "$1").replace(/\*\*|__|~~|==|`/g, "");
+
   // The renders list in the shape the viewer's /api/artifacts gives.
   // The live renders, newest first. Renders in the trash for more than TRASH_DAYS go for good on the way.
   async function list(supabase, user) {
@@ -1033,7 +1039,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (error) throw new HostError(502, error.message);
     if (user && !cardsOff) await fillCards(supabase, user, data.filter(staleCard));
     if (user && !cardsOff) await fillAsks(supabase, data.filter((r) => r.card && !staleCard(r) && (!(r.card.v >= 4) || typeof r.card.maker !== "string")));
-    return data.map((r) => ({ id: r.id, type: r.kind, title: r.title, summary: r.summary || "", pinned: r.pinned, createdAt: r.created_at, updatedAt: r.updated_at, openedAt: r.opened_at, url: `/a/${encodeURIComponent(r.id)}`, card: r.card ?? null }));
+    return data.map((r) => ({ id: r.id, type: r.kind, title: r.title, summary: firstWords(r), pinned: r.pinned, createdAt: r.created_at, updatedAt: r.updated_at, openedAt: r.opened_at, url: `/a/${encodeURIComponent(r.id)}`, card: r.card ?? null }));
   }
 
   // What tells Your renders, looking again while it is shown, that its list is another one: how many there are and when
@@ -2000,7 +2006,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const mods = [...new Set([...moduleGraph("artifact.js"), ...(KIND_MODULE[kind] ? moduleGraph(KIND_MODULE[kind]) : [])])];
     // (a dashboard's own page is put together from scripts read as text, dash.js libs: asked for with the others, not after them)
     const texts = kind === "data" ? DASH_TEXTS : [];
-    const links = mods.map((m) => `<link rel="modulepreload" href="${fromKept(m)}">`).join("") + texts.map((f) => `<link rel="preload" as="fetch" crossorigin href="${fromKept(`/viewer/${f}.js`)}">`).join("") + `<meta name="oa-later" content="${laterThan(mods)}">`;
+    const links = mods.map((m) => `<link rel="modulepreload" href="${fromKept(m)}">`).join("") + texts.map((f) => `<link rel="preload" as="fetch" crossorigin href="${fromKept(`/viewer/${f}.js`)}">`).join("") + `<script>${copiesScript(head.who)}</script>` + `<meta name="oa-later" content="${laterThan(mods)}">`;
     if (KIND_MODULE[kind]) html = laterStyles(html, kind);
     const at = html.indexOf("</head>");
     if (at < 0) return r;
@@ -2292,7 +2298,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
           const head = await fetchHead(supabase, user, id, `id, rev, kind, title, updated_at${ICON}, look:card->preview, cover:card->thumbnail->>url`);
           if (!head) return jsonOut(404, { error: `no artifact ${id}` });
           const r = await titled(await runApp((await personOf(user)).app, method, pathAndQuery, h, body), head, url);
-          return method === "GET" && r.status === 200 ? withHeadStart(r, head, u.searchParams, () => firstAnswers({ supabase, user }, id, head, h)) : r;
+          return method === "GET" && r.status === 200 ? withHeadStart(r, { ...head, who: whoOf(user.id) }, u.searchParams, () => firstAnswers({ supabase, user }, id, head, h)) : r;
         }
         if (p.startsWith("/api/") && m[2] === "/opened") return await opened(supabase, user, id, method, body);
         if (p.startsWith("/api/") && m[2] === "/activity" && method === "GET") {

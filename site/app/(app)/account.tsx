@@ -1,5 +1,7 @@
 import { io } from "next/cache";
 import { getUser } from "@/lib/supabase/server";
+import { whoOf } from "@/lib/supabase/who.mjs";
+import { KeepCopies } from "./keep-copies";
 
 // The avatar and its menu: who's signed in, and Sign out. No script: a <details> opens it.
 export async function Account() {
@@ -12,6 +14,7 @@ export async function Account() {
   const face = user.avatar ? <img src={user.avatar} alt="" referrerPolicy="no-referrer" /> : initial;
   return (
     <details className="app-account">
+      <KeepCopies who={whoOf(user.id)} />
       <summary className="app-avatar" aria-label={`Account: ${user.name !== email ? `${user.name}, ` : ""}${email}`}>{face}</summary>
       <div className="app-menu" role="menu">
         <div className="app-menu-head">
