@@ -13,7 +13,7 @@ import { usePicks, PickBox, PickBar, SureButton } from "./pick-bar";
 import { eachOf, many, postFor, said } from "./picks.mjs";
 import { nextCard, partOf } from "./along.mjs";
 import { AFTER_CHANGE, freshList, keepPlaces, lookIn, newsOf, STILL_BELOW, type Held } from "./fresh.mjs";
-import { INSIDE_AFTER, lettersToGo, looksInside, searchOn } from "./search-on.mjs";
+import { INSIDE_AFTER, keysAway, lettersToGo, looksInside, searchOn } from "./search-on.mjs";
 import { EXAMPLE } from "../connect/commands";
 import { DropToImport, ImportFile } from "../import-file";
 import { NewRender } from "../new-render";
@@ -539,7 +539,7 @@ export function RendersList({ initial, now, agent = true }: { initial: Render[];
         <h1 className="app-head-title">Your renders</h1>
         <label className="app-search">
           <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" /></svg>
-          <input type="search" placeholder="Search names, words, a day…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search your renders" enterKeyHint="search" />
+          <input type="search" placeholder="Search names, words, a day…" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={keysAway} aria-label="Search your renders" enterKeyHint="search" />
         </label>
         <button type="button" ref={optsButton} className="app-opts-btn" aria-expanded={opts} aria-controls="app-opts" aria-label={on ? `Filter and sort, ${on} on` : "Filter and sort"} onClick={() => setOpts(!opts)}>
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h14M5.5 10h9M8 14h4" /></svg>

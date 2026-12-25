@@ -9,6 +9,8 @@
 - Your agent no longer loses which artboards you have in view on a design; "make this one blue" could leave it asking which one you mean.
 - A dashboard with many versions shows its numbers sooner when it is opened; every old version was loaded first, and twice.
 - Your renders by keyboard: after Return or Esc in Rename the arrows go on from that render; they did nothing there. From a render's ··· button they go to the next one's, and from its box to the next box. Press somewhere else while you rename, the search field for instance, and you go on there. A link dropped on the page says to copy and paste it.
+- In a long Trash, what you just did and its Undo stay in sight. They stood at the top of the page, so the few seconds to undo Delete for good went by unseen further down.
+- Search on a phone's keyboard, in Your renders and in the Trash, puts the keyboard away, so you see what was found.
 - New design, New doc and the others on Your renders keep the page when you have no connection, and say so. They led to the browser's own error page.
 - A new render you ask for again because the first answer got lost is the one that was made, not a second one.
 
