@@ -6,6 +6,7 @@
 
 - What an agent makes shows its title and a line on what it will show from the first second, dashboards, design systems and web pages too, in place of "No data yet" or an empty page.
 - Your agent's closing message is short: the link, and what you have to check first.
+- What your agent makes takes its colours and the way it is drawn from the subject. Much of it came out deep green, with a flat drawing under the heading.
 
 ### Whiteboards
 
@@ -69,6 +70,7 @@
 - A dashboard made from a list with times in one month (orders by the minute) adds them up by day.
 - On a dashboard a rate written as =C2/B2*100 is worked out from the totals, as =C2/B2 is, not as the average of the rows.
 - A dashboard made from a Dutch, German or French sheet writes its figures as the sheet does: €1.234,50, not €1,234.50. Its sentences are still English.
+- A dashboard made from a sheet no longer takes the last row for a total when only one of its columns happens to add up, and names the highest only when one row has it.
 
 ## 0.17.0, 25 December 2026
 
