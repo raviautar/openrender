@@ -85,6 +85,8 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       saidNotes = said === 409 ? (await res.clone().json().catch(() => null))?.notes ?? null : null;
       return res;
     },
+    // Left from an earlier visit, and in now: the deck shown was read before that, and may not have it as the server does.
+    onSaved: (j, [b]) => { if (b.meta.recovered) reload(); },
     onRefused: (message, [b]) => {
       b.meta.refused = { message: plain(message), status: said, notes: saidNotes };
       if (b.meta.late || b.meta.recovered) lose(b.ops, b.meta.from);
