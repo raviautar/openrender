@@ -3,7 +3,7 @@
 // Live from /api/events.
 
 import { importItems } from "./design-files.js";
-import { systemItem, systemRow, newLookItem, defaultItem, readDefaults } from "./ds-choose.js";
+import { systemItem, systemRow, newLookItem, chartColoursItem, defaultItem, readDefaults } from "./ds-choose.js";
 import { setSystemUsed } from "./system-use.js";
 import { initBroken } from "./broken.js";
 import { guardLinkDrops } from "./link-drop.js";
@@ -770,7 +770,7 @@ async function moreMenu(anchor) {
   items.push({ label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: togglePin });
   if (!A.readOnly) items.push({ label: "Rename", icon: "edit", onSelect: startRename }, ...A.iconItem());
   items.push({ label: A.readOnly ? "Duplicate to edit" : "Duplicate", icon: "copy", onSelect: duplicate });
-  if (design) items.push(...turnItems(A, { chat: () => chat, before: async () => design.settled?.() }), ...systemRow(A, anchor, () => systemSoon(0)), ...newLookItem(A, () => systemSoon(0)));
+  if (design) items.push(...turnItems(A, { chat: () => chat, before: async () => design.settled?.() }), ...systemRow(A, anchor, () => systemSoon(0)), ...(A.type === "slides" ? [...newLookItem(A, () => systemSoon(0), async () => design.recolour(await readSystem())), ...await chartColoursItem(A, design)] : newLookItem(A, () => systemSoon(0))));
   if (design && A.type !== "slides" && !touchOnly()) items.push({ label: "Refresh", icon: "refresh", onSelect: () => design?.refresh().then(() => toast("Refreshed")) });
   if (design) items.push({ label: "Details", icon: "layers", items: detailsItems(A, { pins: { hidden: pinsHidden, set: hidePins }, toolbar: true,
     // Copy link and Open chat under Details, as in every other kind's ···

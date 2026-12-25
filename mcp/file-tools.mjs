@@ -155,7 +155,7 @@ export function saveAs(buf, name, to = null) {
   }
 }
 
-export function makeFileTools({ client, link, agent, platform, ToolError, sheetMade = () => {} }) {
+export function makeFileTools({ client, link, agent, platform, ToolError, sheetMade = () => {}, seen = null }) {
   const hosted = platform === "hosted";
   // args: {path} or the file itself ({content | base64, name}, sentFile).
   async function bring({ path: from, title, [TAKEN]: up, ...file }, what, tool) {
@@ -167,7 +167,10 @@ export function makeFileTools({ client, link, agent, platform, ToolError, sheetM
     let buf = sent?.buf;
     if (!sent) try { buf = fs.readFileSync(path.resolve(String(from).replace(/^~(?=$|\/)/, os.homedir()))); } catch (e) { throw new ToolError(e.code === "ENOENT" ? `there is no file ${from}` : `cannot read ${from}: ${e.code || e.message}`); }
     const r = await client.call("POST", importUrl(title, sent ? sent.file : from, agent() || "Agent"), buf, { type: "application/zip" });
-    return imported(r, link(r.url));
+    // A design system it made is this agent's own: it writes on without reading each file first. (A call to the site
+    // remembers nothing, so the answer has what the next write needs.)
+    if (r.type === "design-system") for (const [p, h] of Object.entries(r.hashes || {})) seen?.wrote(r.id, `project/${p}`, h);
+    return imported(r, link(r.url)) + (hosted && r.type === "design-system" ? `\nbases, to write them again: ${JSON.stringify(r.hashes || {})}` : "");
   }
   // The parts an export names, by the names the other tools know them by; and what a picture leaves out.
   async function named(a, opt) {

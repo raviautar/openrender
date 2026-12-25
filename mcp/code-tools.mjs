@@ -171,7 +171,7 @@ export function makeCodeTools({ when = (t) => t, client, artifactLink, agent, To
         a.readOnly ? "It is read-only: duplicate_artifact makes a copy you can edit." : null,
         picked ? `Selected: ${picked}` : null,
         c.untouched && c.text ? "It still holds the text a new one starts with: nobody has written in it." : null,
-        c.external?.length ? `Loads from the web, so it needs a connection: ${JSON.stringify(c.external)}` : null,
+        c.external?.length ? `Loads from the web: ${JSON.stringify(c.external)}. ${c.external.every((h) => c.kept?.hosts.includes(h)) ? "Those files are kept beside the page, so it opens without a connection." : "Opened once with a connection, those files are kept beside the page."}` : null,
         c.refused?.length ? `Asks for scripts or styles from hosts that are blocked: ${JSON.stringify(c.refused)}` : null,
         c.files ? `Loads the code files made with it by these titles: ${c.files.map((f) => `${f.name} ${f.id ? `(${f.id})` : "(none yet)"}`).join(", ")}${c.files.some((f) => !f.id) ? `; one made elsewhere joins it by create_code {kind: "code", title, page: "${aid}"}` : ""}` : null,
         c.problem ? `It doesn't run: ${quoted(c.problem)}` : null,
