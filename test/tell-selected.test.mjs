@@ -31,6 +31,14 @@ test("two windows: the one he comes back to says its selection again", async () 
   a.t.stop(); b.t.stop();
 });
 
+test("a page that opens with nothing picked says so: what a page that is gone had picked stops counting", async () => {
+  const server = [], doc = { ...target(), visibilityState: "visible", hasFocus: () => true }, win = target();
+  const t = tellSelected({ id: "d1" }, () => [], { send: (x) => server.push(x), doc, win, every: 10, hold: 5 });
+  await wait(60);
+  assert.deepEqual(server, [[]]);
+  t.stop();
+});
+
 test("a read-only page says nothing", () => {
   assert.equal(tellSelected({ id: "d1", readOnly: true }, () => ["x"], { send: () => { throw new Error("sent"); } }), null);
 });
