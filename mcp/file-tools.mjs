@@ -113,6 +113,7 @@ export function exportUrl(a, opt = {}) {
   return { url: `/api/artifacts/${enc(a.id)}/${sub}export?${q}`, format, aside };
 }
 
+const NO_BROWSER = new Set(["source", "md", "txt", "docx", "xlsx", "csv", "tsv", "css"]);
 // The export itself: {body, name, left, pages?}. call: the API, as client.call.
 export async function getExport(call, a, x, o = {}) {
   if (!x.still) return call("GET", x.url, null, { file: true, ...o });
@@ -215,12 +216,19 @@ export function makeFileTools({ client, link, agent, platform, ToolError, sheetM
         try { exportUrl(a, opt); } catch (e) { throw new ToolError(e.message); }
         const more = await named(a, opt);
         try { x = exportUrl(a, opt); } catch (e) { throw new ToolError(e.message); }
-        if (hosted) return `Give the user this link; it downloads "${a.title}" as ${x.format} (they must be signed in):\n${link(x.url)}${more.map((m) => `\n${m}`).join("")}`;
+        const first = a.type === "slides" && x.format === "png" && !opt.slide ? ["Only the first slide: slide takes another, format zip takes them all."] : [];
+        const lost = (left) => (left.length ? ["What did not come along as it is:", ...leftLines(left).map((l) => `- ${l}`)] : []);
+        // On the hosted site the user downloads it. One that needs no browser is made here once all the same: what can't be
+        // exported is said to the agent then, not to the user behind the link, and so is what doesn't come along.
+        if (hosted) {
+          const left = NO_BROWSER.has(x.format) ? (await getExport(client.call, a, x)).left : [];
+          return [`Give the user this link; it downloads "${a.title}" as ${x.format} (they must be signed in):`, link(x.url), ...first, ...x.aside, ...more, ...lost(left)].join("\n");
+        }
         const r = await getExport(client.call, a, x, { ms: 600000 });
         let at;
         try { at = saveAs(r.body, r.name, to); } catch (e) { throw new ToolError(e.message); }
         const asName = to && !/[\/\\]$/.test(to) && !path.extname(String(to)) && path.dirname(at) !== path.resolve(String(to).replace(/^~(?=$|\/)/, os.homedir()));
-        return [`Saved "${a.title}" as ${at} (${Math.max(1, Math.round(r.body.length / 1024))} KB${r.pages ? `, ${r.pages} page${r.pages === 1 ? "" : "s"}` : ""})`, ...(asName ? [`"${path.basename(String(to))}" was taken as the file's name; a path ending in / is made as a folder.`] : []), ...(a.type === "slides" && x.format === "png" && !opt.slide ? ["Only the first slide: slide takes another, format zip takes them all."] : []), ...x.aside, ...more, ...(r.left.length ? ["What did not come along as it is:", ...leftLines(r.left).map((l) => `- ${l}`)] : [])].join("\n");
+        return [`Saved "${a.title}" as ${at} (${Math.max(1, Math.round(r.body.length / 1024))} KB${r.pages ? `, ${r.pages} page${r.pages === 1 ? "" : "s"}` : ""})`, ...(asName ? [`"${path.basename(String(to))}" was taken as the file's name; a path ending in / is made as a folder.`] : []), ...first, ...x.aside, ...more, ...lost(r.left)].join("\n");
       },
       async import_file({ path: from, title, name, content, base64, upload, ...more }) {
         // The hosted site: a file too big to type into the call is sent to an address it gives (mcp/upload.mjs).

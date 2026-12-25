@@ -82,9 +82,9 @@ test("what agents are told is so, and nothing is offered that is always refused"
   const list = (await ask("tools/list")).tools.map((x) => x.name), { instructions } = await ask("initialize");
   // Nothing that works only on the person's own computer is in the texts, and nothing is left over of what was taken out of them.
   const { tools } = await ask("tools/list"), texts = JSON.stringify(tools);
-  assert.doesNotMatch(texts, /motion|animation|create_code|import_(?!file)|Mermaid diagram|MP4|Without id: the one|user's default|on this computer/);
+  assert.doesNotMatch(texts, /motion|animation|create_code|import_(?!file)|Mermaid diagram|MP4|on this computer/);
   assert.deepEqual(tools.find((x) => x.name === "create_artifact").inputSchema.properties.type.enum, ["design", "whiteboard", "doc", "slides", "sheet", "dashboard", "design-system"]);
-  for (const no of ["get_motion", "edit_motion", "write_motion", "sync_design_system", "set_default_design_system", "open_url", "create_code", "get_render_storage"]) {
+  for (const no of ["get_motion", "edit_motion", "write_motion", "sync_design_system", "open_url", "create_code", "get_render_storage"]) {
     assert.ok(!list.includes(no), no);
     // Said in a sentence an agent can pass on, not "unknown tool": it may know the tool from OpenRender on a computer.
     const r = await call(mcp, ctx, no, {});
@@ -244,4 +244,31 @@ test("hosted: comments of its own, the trash, a dashboard's draft and an older v
   const [v] = await call("list_versions", { id: d.id });
   assert.match(await call("get_dashboard", { id: d.id, version: v.version }), /as it was in version/);
   assert.match(await call("export_artifact", { id: d.id, format: "html" }), /https:\/\/site\.example\/api\/artifacts\/.*export\?format=html/);
+});
+
+test("hosted: an agent sets the design system new designs and decks start on, and the next one made elsewhere has it", async (t) => {
+  const w = hosted(t), ann = w.person("ann"), ctx = { ...ann.ctx, agent: { name: "Claude", session: "a".repeat(16) } };
+  const [one, two] = [w.host(), w.newHost()].map((host) => createMcp({ host, repoRoot: ROOT, siteUrl: "http://localhost" }));
+  const sys = (await ann.call("POST", "/api/artifacts", { type: "design-system", title: "Harbour" })).body.id;
+  assert.match((await call(one, ctx, "use_design_system", {})).text, /no default design system/);
+  assert.match((await call(one, ctx, "use_design_system", { system: sys })).text, /use the design system "Harbour"/);
+  const made = await call(two, ctx, "create_artifact", { type: "design", title: "Poster" });
+  assert.ok(!made.error, made.text);
+  assert.match(made.text, new RegExp(sys));
+  assert.match((await call(two, ctx, "set_default_design_system", { system: null })).text, /no default design system/);
+  const { tools } = (await one.handle({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }, ctx)).json.result;
+  assert.match(tools.find((x) => x.name === "use_design_system").description, /Without id: the one new designs and decks start on/);
+});
+
+test("hosted: an export says what doesn't come along and what can't be exported, before the user has the link", async (t) => {
+  const w = hosted(t), ann = w.person("ann"), ctx = { ...ann.ctx, agent: { name: "Claude", session: "a".repeat(16) } }, mcp = createMcp({ host: w.host(), repoRoot: ROOT, siteUrl: "https://site.example" });
+  const doc = await ann.doc("Plan", "One.\n");
+  assert.equal((await ann.call("POST", `/api/artifacts/${doc}/doc/tabs`, { title: "Two" })).status < 300, true);
+  const md = await call(mcp, ctx, "export_artifact", { id: doc, format: "md" });
+  assert.match(md.text, /Give the user this link[^]*https:\/\/site\.example\/api\/artifacts\/[^]*What did not come along as it is:\n- .*tabs/);
+  const deck = await ann.make("slides", "Talk");
+  assert.match((await call(mcp, ctx, "export_artifact", { id: deck, format: "png" })).text, /Only the first slide/);
+  const dash = await ann.make("data", "Week"), csv = await call(mcp, ctx, "export_artifact", { id: dash, format: "csv" });
+  assert.ok(csv.error, csv.text);
+  assert.doesNotMatch(csv.text, /Give the user/);
 });

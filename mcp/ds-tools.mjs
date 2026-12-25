@@ -169,7 +169,6 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       return lines.join("\n");
     },
     async use_design_system({ id: aid, system }) {
-      if ((aid == null || aid === "") && platform === "hosted") throw new ToolError("id is needed: a design's or a deck's");
       if (aid == null || aid === "") return this.set_default_design_system({ system });
       if (system === undefined) throw new ToolError("system is needed: a design system's id, or null for none");
       if (system != null) await dsOf(system);

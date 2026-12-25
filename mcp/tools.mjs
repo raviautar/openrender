@@ -20,6 +20,7 @@ import { makeCopier } from "./copy.mjs";
 import { OPS_TOOLS, makeOpsTools, noteCanvasWords } from "./ops-tools.mjs";
 import { HOW, READS } from "./how.mjs";
 export { STICKY_FILLS, NOTE_KINDS };
+export { downloaded } from "./file-tools.mjs";
 import { spawn } from "node:child_process";
 import { BOARD_TOOLS, makeBoardTools } from "./board-tools.mjs";
 import { DOC_TOOLS, makeDocTools } from "./doc-tools.mjs";
@@ -1099,9 +1100,9 @@ const LIST = unbased(JSON.parse(JSON.stringify(ALL).replaceAll(` ${MEANT}`, "").
 // Each call to the hosted site stands alone, so nothing is remembered of what was read: the base always goes along.
 // And there are no files of the person's computer to take, no code renders and animations, no default design system, and no
 // refusal that a confirm would answer.
-const NOT_HOSTED = [" A web page, React, SVG, Mermaid, code file: create_code.", "; else the user's default; null: none.", ", code file|svg|png, animation html|json|srt|vtt|png.",
- " Give its path on this computer, or the file itself as content or base64 with name.", ", a deck or an animation use", " Without id: the one new designs and decks start on; change only if asked.", "Put a design, deck, doc, whiteboard, animation or web page on", "slide.html {slide, html}"];
-const FOR_HOSTED = ["", "; null: none.", ".", " Give name (its path if known) for an address to curl it to once, then upload: that address. Small: content or base64 with name.", " or a deck use", "", "Put a design, deck, doc or whiteboard on", "slide.html {slide, html, base: get_deck's with html and slide}"];
+const NOT_HOSTED = [" A web page, React, SVG, Mermaid, code file: create_code.", ", code file|svg|png, animation html|json|srt|vtt|png.",
+ " Give its path on this computer, or the file itself as content or base64 with name.", ", a deck or an animation use", "Put a design, deck, doc, whiteboard, animation or web page on", "slide.html {slide, html}"];
+const FOR_HOSTED = ["", ".", " Give name (its path if known) for an address to curl it to once, then upload: that address. Small: content or base64 with name.", " or a deck use", "Put a design, deck, doc or whiteboard on", "slide.html {slide, html, base: get_deck's with html and slide}"];
 const HOSTED = JSON.parse(NOT_HOSTED.reduce((s, x, i) => s.replace(x, FOR_HOSTED[i]), JSON.stringify(ALL).replaceAll(MEANT, "Always give it.").replaceAll("Your last reads' when left out.", "Always give them."))).map((t) => {
   const p = t.inputSchema.properties;
   if (["write_file", "upload_dashboard_file", "upload_design_system_asset"].includes(t.name)) delete p.from;
@@ -1111,7 +1112,6 @@ const HOSTED = JSON.parse(NOT_HOSTED.reduce((s, x, i) => s.replace(x, FOR_HOSTED
   if (t.name === "look_at") { delete p.times; delete p.url; t.inputSchema.required = ["id"]; t.description = t.description.replace(" or a local page (url)", ""); }
   if (t.name === "import_file") delete p.path;
   if (t.name === "export_artifact") delete p.time;
-  if (t.name === "use_design_system") t.inputSchema.required = ["id", "system"];
   delete p.confirm;
   return t;
 });
