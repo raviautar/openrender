@@ -764,8 +764,9 @@ export async function startCode(A, ctx = {}) {
     try {
       const res = await fetch(`/api/artifacts/${enc(A.id)}/doc/export?format=${format}`);
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || "OpenRender couldn't do that just now. Try again.");
-      saveOut(await res.blob(), nameSent(res, `document.${format}`));
-      busy.remove(); toast("Exported");
+      const name = nameSent(res, `document.${format}`);
+      saveOut(await res.blob(), name);
+      busy.remove(); toast(`Exported ${name}`);
     } catch (e) { busy.remove(); toast(`Couldn't export it: ${e.message}`, { error: true }); }
   }
 
@@ -881,7 +882,7 @@ export async function startCode(A, ctx = {}) {
     marks(list) { S.marks = list; drawMarks(); },
     // Where a comment's pin stands when it was made on words: by the last of them, on a Markdown file's page.
     spot: (a) => (onPage() ? S.spots?.get(`${a.item}\n${a.words}`) || null : null),
-    said: (words) => (onPage() ? said(words) : words),
+    said: (words) => (onPage() ? said(words) : words), margin: () => onPage(),
   };
   // While commenting, the shield over the frame takes the clicks; the wheel still scrolls what is under it.
   shield.addEventListener("wheel", (e) => {
