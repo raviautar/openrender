@@ -172,6 +172,31 @@
     return out;
   }
 
+  // A slide's films, for the player (it takes the clicks): where they are, play or pause one, and when the slide shows
+  // or goes, those marked autoplay start from the beginning and every one stops.
+  function films() { return [].slice.call(document.querySelectorAll("video")).slice(0, 20); }
+  function filmRects() {
+    var out = [], vs = films();
+    for (var i = 0; i < vs.length; i++) { var r = vs[i].getBoundingClientRect(); if (r.width && r.height) out.push({ i: i, x: r.left, y: r.top, w: r.width, h: r.height }); }
+    return out;
+  }
+  function film(i, act) {
+    var v = films()[i];
+    if (!v) return null;
+    if (act === "pause" || (act === "toggle" && !v.paused)) { v.pause(); return "paused"; }
+    var p = v.play();
+    if (p && p.catch) p.catch(function () {});
+    return "playing";
+  }
+  function filmsShown(on) {
+    var vs = films();
+    for (var i = 0; i < vs.length; i++) {
+      if (!on) { vs[i].pause(); continue; }
+      if (vs[i].hasAttribute("autoplay")) { try { vs[i].currentTime = 0; } catch (e) {} var p = vs[i].play(); if (p && p.catch) p.catch(function () {}); }
+    }
+    return vs.length;
+  }
+
   // The links to other artboards (what Play follows): the link's path, where it points and its box, for the arrows
   // the canvas draws from a linked button to its screen (link-arrows.js).
   function boardLinks() {
@@ -993,6 +1018,9 @@
         }
         case "magic": out = magicList(); break;
         case "links": out = linkRects(); break;
+        case "films": out = filmRects(); break;
+        case "film": out = film(m.i, m.act); break;
+        case "shown": out = filmsShown(!!m.on); break;
         case "boardLinks": out = boardLinks(); break;
         case "flip": out = flip(m.items || [], m.ms || 600); break;
         case "pan": PAN.on = !!m.on; out = true; break;
