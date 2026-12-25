@@ -13,6 +13,7 @@ import { parseRange, parseAddr, addr, colName, commaMeant, MAX_ROWS, MAX_COLS } 
 import { DEFAULT_W, DEFAULT_H, mergeAt, tableAt, foldedLines, quietTable } from "./sheet-ops.js";
 import { prepareRules, lookOf } from "./sheet-cf.js";
 import { checkAt, checksIn, fits } from "./sheet-check.js";
+import { patOf, hatchOf, runsOf } from "./sheet-looks.js";
 import { isLinkFormula, INDENT, STACKED } from "./sheet-shape.js";
 import { webHref } from "./links.js";
 import { fitNumber, letterRows } from "./sheet-fit.js";
@@ -337,7 +338,7 @@ export function createGrid(G, stage) {
         for (let c = c1; c <= c2; c++) {
           const w = colW(c); if (!w || covered.has(p * MAX_COLS + c)) continue;
           const fill = fillOf(S, cells[addr(r, c)], r, c, cfs, tables);
-          if (fill) { ctx.fillStyle = fill; ctx.fillRect(X(c), Y(p), w, h); }
+          if (fill) { ctx.fillStyle = fill; ctx.fillRect(X(c), Y(p), w, h); const s = cells[addr(r, c)]?.s; if (s?.pat && hue(s.fill) === fill) drawPattern(s, X(c), Y(p), w, h); }
         }
       }
       // an older version compared with another (sheet.js): what changed, over the cells' own fill
@@ -367,8 +368,10 @@ export function createGrid(G, stage) {
       // merged cells: one box each
       for (const m of mergesHere) {
         const x = X(m.c1), y = Y(m.p1), w = L.colX[m.c2 + 1] - L.colX[m.c1], h = L.rowY[m.p2 + 1] - L.rowY[m.p1];
-        ctx.fillStyle = fillOf(S, cells[addr(m.r1, m.c1)], m.r1, m.c1, cfs, tables) || theme.bg;
+        const own = cells[addr(m.r1, m.c1)], fill = fillOf(S, own, m.r1, m.c1, cfs, tables) || theme.bg;
+        ctx.fillStyle = fill;
         ctx.fillRect(x, y, w - 1, h - 1);
+        if (own?.s?.pat && hue(own.s.fill) === fill) drawPattern(own.s, x, y, w - 1, h - 1);
         // Begun in a frozen part, or scrolled past: the piece of its words that lies here.
         if (x < X(c1) || y < Y(p1)) drawCell(S, sid, m.r1, m.c1, x, y, w, h, cfs, tables, true);
       }
@@ -394,7 +397,7 @@ export function createGrid(G, stage) {
       // borders on top
       for (let p = p1; p <= p2; p++) for (let c = c1, r = rowAt(p); c <= c2; c++) {
         const s = cells[addr(r, c)]?.s;
-        if (!s || !(s.bt || s.bb || s.bl || s.br)) continue;
+        if (!s || !(s.bt || s.bb || s.bl || s.br || s.dd || s.du)) continue;
         // merged cells are one: only the lines around them show, each cell's own share of them
         const m = covered.has(p * MAX_COLS + c) ? mergesHere.find((g) => r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2) : null;
         const x = X(c), y = Y(p), w = colW(c), h = heightAt(p);
@@ -409,6 +412,11 @@ export function createGrid(G, stage) {
           for (const d of style === "double" ? [-1, 1] : [0]) { ctx.beginPath(); ctx.moveTo(x1 + d * (1 - flat), y1 + d * flat); ctx.lineTo(x2 + d * (1 - flat), y2 + d * flat); ctx.stroke(); }
           ctx.setLineDash([]);
         };
+        // from corner to corner, of the whole box when cells are merged
+        if ((s.dd || s.du) && (!m || (r === m.r1 && c === m.c1))) {
+          const x2 = (m ? X(m.c2 + 1) : x + w) - 0.5, y2 = (m ? Y(m.p2 + 1) : y + h) - 0.5;
+          line(s.dd, x, y, x2, y2); line(s.du, x, y2, x2, y);
+        }
         if (!m || r === m.r1) line(s.bt, x - 0.5, y - 0.5, x + w - 0.5, y - 0.5);
         if (!m || r === m.r2) line(s.bb, x - 0.5, y + h - 0.5, x + w - 0.5, y + h - 0.5);
         if (!m || c === m.c1) line(s.bl, x - 0.5, y - 0.5, x - 0.5, y + h - 0.5);
@@ -573,6 +581,62 @@ export function createGrid(G, stage) {
 
   // a cell the words beside it may run over
   const emptyAt = (S, sid, r, c) => !G.engine.show(sid, r, c).text && !S.cells[addr(r, c)]?.type && !mergeAt(S, r, c);
+  // the lines of a patterned fill over the plain colour it comes down to, or a gradient in its place (sheet-looks.js)
+  function drawPattern(s, x, y, w, h) {
+    const p = patOf(s);
+    if (!p) return;
+    ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+    if (p.stops) {
+      const a = (p.deg * Math.PI) / 180, cx = x + w / 2, cy = y + h / 2, l = (Math.abs(Math.cos(a)) * w + Math.abs(Math.sin(a)) * h) / 2;
+      const g = ctx.createLinearGradient(cx - Math.cos(a) * l, cy - Math.sin(a) * l, cx + Math.cos(a) * l, cy + Math.sin(a) * l);
+      for (const [at, c] of p.stops) g.addColorStop(at, hue(c));
+      ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+    } else {
+      const lines = hatchOf(p.kind);
+      if (lines.length) { ctx.fillStyle = hue(p.bg); ctx.fillRect(x, y, w, h); ctx.strokeStyle = hue(p.fg); }
+      // (from the sheet's own corner, so the lines of cells beside each other run on)
+      for (const { turn, wide, apart } of lines) {
+        ctx.lineWidth = wide; ctx.beginPath();
+        if (turn === 0) for (let v = Math.ceil(y / apart) * apart; v < y + h; v += apart) { ctx.moveTo(x, v); ctx.lineTo(x + w, v); }
+        else if (turn === 90) for (let v = Math.ceil(x / apart) * apart; v < x + w; v += apart) { ctx.moveTo(v, y); ctx.lineTo(v, y + h); }
+        else { const d = apart * Math.SQRT2 * 1.2, up = turn < 0; for (let v = Math.floor((up ? x + y : x - y - h) / d) * d; v < (up ? x + w + y + h : x + w - y); v += d) { if (up) { ctx.moveTo(v - y, y); ctx.lineTo(v - y - h, y + h); } else { ctx.moveTo(v + y, y); ctx.lineTo(v + y + h, y + h); } } }
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+  // Words in pieces of their own look (sheet-looks.js runsOf), or raised or lowered: [{t, from, st}] of a line that begins
+  // at from in the cell's words. The line's own font and colour are the cell's.
+  function piecesOf(runs, st, line, from) {
+    const out = [];
+    let at = 0;
+    for (const { t, ...own } of runs) { const a = Math.max(from, at), b = Math.min(from + line.length, at + t.length); if (b > a) out.push({ t: line.slice(a - from, b - from), st: { ...st, ...own } }); at += t.length; }
+    return out;
+  }
+  const pieceFont = (s) => fontOf(s.vs ? { ...s, size: (Number(s.size) || 10) * 0.68 } : s);
+  function widthOf(runs, st, line, from) {
+    if (!runs) return ctx.measureText(line).width;
+    const was = ctx.font;
+    let n = 0;
+    for (const p of piecesOf(runs, st, line, from)) { ctx.font = pieceFont(p.st); n += ctx.measureText(p.t).width; }
+    ctx.font = was;
+    return n;
+  }
+  // under: what the cell is filled with, for the colours in dark mode
+  function drawPieces(runs, st, line, from, align, tx, ty, under) {
+    const was = [ctx.font, ctx.fillStyle, ctx.textAlign], wide = widthOf(runs, st, line, from);
+    let x = align === "left" ? tx : align === "right" ? tx - wide : tx - wide / 2;
+    ctx.textAlign = "left";
+    for (const p of piecesOf(runs, st, line, from)) {
+      const size = ((Number(p.st.size) || 10) * 4) / 3, given = p.st.color && p.st.color !== st.color ? hue(p.st.color) : null, y = ty + (p.st.vs === "super" ? -size * 0.33 : p.st.vs === "sub" ? size * 0.14 : 0);
+      ctx.font = pieceFont(p.st); ctx.fillStyle = given ? (theme.dark ? inkOn(given, theme.ink, under, theme.bg) : given) : was[1];
+      ctx.fillText(p.t, x, y);
+      decorate(p.st, p.t, "left", x, 0, 0, y);
+      x += ctx.measureText(p.t).width;
+    }
+    [ctx.font, ctx.fillStyle, ctx.textAlign] = was;
+  }
+
   function drawCell(S, sid, r, c, x, y, w, h, cfs, tables, merged) {
     const cell = S.cells[addr(r, c)];
     let st = cell?.s || {};
@@ -644,27 +708,52 @@ export function createGrid(G, stage) {
     if (inn) { w -= inn; if (align === "left") x += inn; }
     // a table's header: its words end where the filter mark begins
     const mark = tables.some(({ t, g }) => t.header !== false && r === g.r1 && c >= g.c1 && c <= g.c2 && !quietTable(t, S)) && w > 40 ? 16 : 0;
+    // words in pieces of their own look; one raised or lowered as a whole is one such piece
+    const runs = typeof shown.value === "string" && !shown.error ? (!cell?.f && cell?.rt && runsOf(cell, text)) || (st.vs ? [{ t: text }] : null) : null;
+    const wide = runs ? (line, from) => widthOf(runs, st, line, from) : undefined;
+    // centred across the cells beside it that are left empty for that
+    if (st.ac && align === "center" && !merged) {
+      let cc = c + 1;
+      for (; cc < L.nCols && S.cells[addr(r, cc)]?.s?.ac && emptyAt(S, sid, r, cc); cc++) {
+        ctx.save(); ctx.fillStyle = fillOf(S, S.cells[addr(r, cc - 1)], r, cc - 1, cfs, tables) || theme.bg; ctx.fillRect(Math.round(x + w) - 1, y, 1, h - 1); ctx.restore();
+        w += colW(cc);
+      }
+    }
     if (st.wrap === "wrap") {
-      let lines = wrapLines(text, w - 2 * pad), lh = size * 1.3;
+      const wrapped = (width) => wrapAt(text, width, wide);
+      let lines = wrapped(w - 2 * pad), lh = size * 1.3;
       // (a row as high as Excel made it for its smaller lines: a little closer together before one is cut off)
       if (lines.length > 1 && lines.length * lh > h - 3) lh = Math.max(size * 1.15, (h - 3) / lines.length);
-      if (mark) { const beside = wrapLines(text, w - 2 * pad - mark); if (beside.length * lh <= h) { lines = beside; w -= mark; } }
+      if (mark) { const beside = wrapped(w - 2 * pad - mark); if (beside.length * lh <= h) { lines = beside; w -= mark; } }
       const total = lines.length * lh;
       let ty = va === "top" ? y + size + 3 : va === "middle" ? y + (h - total) / 2 + size : y + h - total + size - 4;
       ctx.save(); ctx.beginPath(); ctx.rect(x, y, w - 1, h - 1); ctx.clip();
       ctx.textAlign = align;
-      for (const line of lines) { ctx.fillText(line, align === "left" ? x + pad : align === "right" ? x + w - pad : x + w / 2, ty); decorate(st, line, align, x, w, pad, ty); ty += lh; }
+      lines.forEach(({ t: line, from }, i) => {
+        const tx = align === "left" ? x + pad : align === "right" ? x + w - pad : x + w / 2;
+        // set out to both sides: every line but the last
+        const words = (st.jy === "justify" && i < lines.length - 1 && text[from + line.length] !== "\n") || st.jy === "distributed" ? line.split(/\s+/).filter(Boolean) : [];
+        if (words.length > 1 && !runs) {
+          const room = (w - 2 * pad - words.reduce((n, t) => n + ctx.measureText(t).width, 0)) / (words.length - 1);
+          ctx.textAlign = "left";
+          for (let k = 0, at = x + pad; k < words.length; k++) { ctx.fillText(words[k], at, ty); at += ctx.measureText(words[k]).width + room; }
+          ctx.textAlign = align;
+        } else if (runs) drawPieces(runs, st, line, from, align, tx, ty, under);
+        else { ctx.fillText(line, tx, ty); decorate(st, line, align, x, w, pad, ty); }
+        ty += lh;
+      });
       ctx.restore();
       return;
     }
     const ty = va === "top" ? y + size + 3 : va === "middle" ? y + h / 2 + size * 0.36 : y + h - 6;
-    let tw = ctx.measureText(text).width;
+    if (st.jy === "fill" && text && !runs) { const one = ctx.measureText(text).width; if (one > 0) text = text.repeat(Math.max(1, Math.min(500, Math.floor((w - 2 * pad) / one)))); }
+    let tw = runs ? wide(text, 0) : ctx.measureText(text).width;
     if (tw + 2 * pad + mark > w) w -= mark;
     let clipW = w - 1;
     // run over the empty cells beside it, as in any spreadsheet: to the right, a text put right to the left, one in the
     // middle to both sides; the lines between those cells don't show through the words
     let lw = 0;
-    if (tw > w - 2 * pad && st.wrap !== "clip" && typeof shown.value === "string" && !shown.error && !merged && (!mark || align === "right")) {
+    if (tw > w - 2 * pad && !["clip", "shrink"].includes(st.wrap) && !st.jy && !(st.ac && align === "center") && typeof shown.value === "string" && !shown.error && !merged && (!mark || align === "right")) {
       const over = tw + 2 * pad - w;
       const run = (d, need) => {
         let got = 0;
@@ -685,7 +774,10 @@ export function createGrid(G, stage) {
     }
     // still too wide: a little smaller, else short ("€ 1.2M"), never ### (viewer/sheet-fit.js)
     let scaled = null;
-    if (isNum && tw > w - 2 * pad && !st.wrap) {
+    if (st.wrap === "shrink" && tw > w - 2 * pad && !runs) {
+      scaled = ctx.font; const k = Math.max(0.1, (w - 2 * pad) / tw);
+      ctx.font = ctx.font.replace(/([\d.]+)px/, (m, n) => `${(Number(n) * k).toFixed(2)}px`); tw = ctx.measureText(text).width;
+    } else if (isNum && tw > w - 2 * pad && !st.wrap) {
       const f = fitNumber(text, shown.value, w - 2 * pad, (t) => ctx.measureText(t).width, { locale: G.model.book?.locale || "en-US", date: isDateFormat(shown.fmt) });
       text = f.text;
       if (f.scale < 1) { scaled = ctx.font; ctx.font = ctx.font.replace(/([\d.]+)px/, (m, n) => `${(Number(n) * f.scale).toFixed(2)}px`); }
@@ -694,8 +786,14 @@ export function createGrid(G, stage) {
     ctx.save(); ctx.beginPath(); ctx.rect(x - lw, y, clipW + lw, h - 1); ctx.clip();
     ctx.textAlign = align;
     const tx = align === "left" ? x + pad : align === "right" ? x + w - pad : x + w / 2;
-    ctx.fillText(text, tx, ty);
-    decorate(st, text, align, x, w, pad, ty);
+    // an accounting format: its sign at the left of the cell, its number at the right
+    const gap = shown.gap > 0 && text === shown.text && !scaled ? shown.gap : 0;
+    if (runs) drawPieces(runs, st, text, 0, align, tx, ty, under);
+    else if (gap) {
+      const a = text.slice(0, gap).trimEnd(), b = text.slice(gap);
+      ctx.textAlign = "left"; ctx.fillText(a, x + pad, ty); ctx.textAlign = "right"; ctx.fillText(b, x + w - pad, ty);
+    } else ctx.fillText(text, tx, ty);
+    if (!runs) decorate(st, text, align, x, w, pad, ty, isNum);
     ctx.restore();
     if (scaled) ctx.font = scaled;
   }
@@ -752,26 +850,32 @@ export function createGrid(G, stage) {
     else if (k.shape === "boxes") for (let i = 0; i < 4; i++) { ctx.globalAlpha = i < Math.round(k.part * 4) ? 1 : 0.25; ctx.fillRect(x + (i % 2) * 6, y + (i < 2 ? 6 : 0), 5, 5); }
     ctx.restore();
   }
-  function decorate(st, text, align, x, w, pad, ty) {
+  function decorate(st, text, align, x, w, pad, ty, number = false) {
     if (!st.u && !st.st) return;
-    const tw = ctx.measureText(text).width;
-    const left = align === "left" ? x + pad : align === "right" ? x + w - pad - tw : x + w / 2 - tw / 2;
+    // (an accountant's line under a number goes from side to side)
+    const across = st.u && number && /^acc/.test(st.uk || ""), tw = across ? w - 2 * pad : ctx.measureText(text).width, low = st.uk === "acc2" ? 2 : st.uk === "acc" ? 3.5 : 2.5;
+    const left = across ? x + pad : align === "left" ? x + pad : align === "right" ? x + w - pad - tw : x + w / 2 - tw / 2;
     ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 1;
     ctx.beginPath();
-    if (st.u) { ctx.moveTo(left, ty + 2.5); ctx.lineTo(left + tw, ty + 2.5); }
+    if (st.u) for (const d of /^(double|acc2)$/.test(st.uk || "") ? [0, 2] : [0]) { ctx.moveTo(left, ty + low + d); ctx.lineTo(left + tw, ty + low + d); }
     if (st.st) { ctx.moveTo(left, ty - 4); ctx.lineTo(left + tw, ty - 4); }
     ctx.stroke();
   }
-  function wrapLines(text, width) {
+  const wrapLines = (text, width) => wrapAt(text, width).map((l) => l.t);
+  // the lines of a text in this width, each with where it begins; wide(line, from): how wide, for one in pieces
+  function wrapAt(text, width, wide = (line) => ctx.measureText(line).width) {
     const out = [];
+    let at = 0;
     for (const para of String(text).split("\n")) {
-      let line = "";
+      let line = "", from = at, p = at;
       for (const word of para.split(/(\s+)/)) {
         const next = line + word;
-        if (line && ctx.measureText(next).width > width) { out.push(line.trimEnd()); line = word.trimStart(); }
+        if (line && wide(next, from) > width) { out.push({ t: line.trimEnd(), from }); line = word.trimStart(); from = p + word.length - line.length; }
         else line = next;
+        p += word.length;
       }
-      out.push(line);
+      out.push({ t: line, from });
+      at += para.length + 1;
     }
     return out;
   }
