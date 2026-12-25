@@ -604,6 +604,8 @@ body.doc-reading .doc-handle { display: none; }
 @media (hover: none) { .doc-version .vb-put { opacity: 1; position: static; transform: none; margin: 4px 0 0; } }
 @media (max-width: 900px) { .doc-version .vb-put { position: static; transform: none; opacity: 1; margin: 4px 0 0; } }
 @media print { .doc-version .vb-put { display: none; } }
+/* A suggestion from Word: changed there without tracking, or its place here not certain. */
+.mcard.sg .mc-note { margin-top: 6px; font-size: 12px; color: var(--muted, #6b7280); }
 /* An agent's answer on a change the person undid since. */
 .mc-msg .mc-undone { margin-top: 4px; font-size: 12px; color: var(--muted, #6b7280); }
 .mc-msg:has(.mc-undone) .mc-text { color: var(--muted, #6b7280); }

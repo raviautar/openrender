@@ -2632,7 +2632,7 @@ export function createEditor(root, opts = {}) {
     undo: UNDO, redo: UNDO, toggleMark: "change the style", setMark: "change the style", setAttr: "change the style",
     setType: "change the kind of line", toggleList: "make a list", indent: "indent", insertBlocks: "add or change blocks",
     insertInline: "add or change blocks", updateBlock: "change it", tableAct: "add or delete rows and columns", moveBlock: "move it", moveBy: "move it", removeBlock: "delete it",
-    insertMedia: "add pictures", insertMediaAll: "add pictures", replaceMedia: "replace the picture", pasteMarkdown: "paste", deleteSelection: "delete words", insertTextAt: "change words",
+    insertMedia: "add pictures", insertMediaAll: "add pictures", replaceMedia: "replace the picture", pasteMarkdown: "paste", deleteSelection: "delete words", insertTextAt: "change words", putBlocks: "put it back",
   };
   for (const [name, what] of Object.entries(COMMANDS)) { const run = api[name]; api[name] = (...a) => (held(what) ? null : run(...a)); }
 

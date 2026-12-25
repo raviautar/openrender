@@ -11,7 +11,7 @@
 import { parseDoc, serializeDoc, blockKey, plainOf, plainRuns, normRuns, runMarks, readText, bareUrl, urlHref, ATOM, TEXT_TYPES } from "./doc-md.js";
 import { lcs, merge3, mergeText } from "./doc-merge.js";
 import { isArt, isWhole, artName, artAsCode } from "./doc-art.js";
-import { anchorArt, anchorTable, anchorCell, locateArt, artSwap, acceptSwap, swapText, swapParts } from "./doc-art-edits.js";
+import { anchorArt, anchorTable, anchorCell, locateArt, artSwap, acceptSwap, swapText, swapParts, rowWords } from "./doc-art-edits.js";
 export { lcs, merge3, mergeText };
 import { fillPending } from "./doc-pending.js";
 import { tableParts, tablePlace, acceptTable, tableCard, describeTable, ofTable } from "./doc-table-edits.js";
@@ -602,6 +602,25 @@ function unpaired(s, open, shut) {
 // only on one side become add or del.
 // cells: a table that changed comes as what changed in it, each cell, row and column a suggestion of its own
 // (doc-table-edits.js), instead of taken out and put in whole.
+// The blocks of a changed stretch paired in order, as many pairs as can be (the first that can be taken first): a list of
+// [old index or -1, new index or -1], what goes before what comes where neither pairs. Long stretches go by position.
+function alignRun(olds, news, can) {
+  const P = olds.length, Q = news.length, steps = [];
+  if (P * Q > 4000) { for (let k = 0; k < Math.max(P, Q); k++) steps.push([k < P ? k : -1, k < Q ? k : -1]); return steps; }
+  const dp = Array.from({ length: P + 1 }, () => new Int32Array(Q + 1)), ok = olds.map((o) => news.map((n) => can(o, n)));
+  for (let x = P - 1; x >= 0; x--) for (let y = Q - 1; y >= 0; y--) dp[x][y] = Math.max(ok[x][y] ? 1 + dp[x + 1][y + 1] : 0, dp[x + 1][y], dp[x][y + 1]);
+  let x = 0, y = 0;
+  while (x < P || y < Q) {
+    if (x < P && y < Q && ok[x][y] && dp[x][y] === 1 + dp[x + 1][y + 1]) steps.push([x++, y++]);
+    else if (x < P && (y >= Q || dp[x + 1][y] === dp[x][y])) {
+      // (by position where neither pairs with anything: the old one and the new one side by side, as before)
+      if (y < Q && dp[x][y + 1] === dp[x][y] && dp[x + 1][y + 1] === dp[x][y]) steps.push([x++, y++]);
+      else steps.push([x++, -1]);
+    } else steps.push([-1, y++]);
+  }
+  return steps;
+}
+
 export function suggestionsFor(oldMd, newMd, { cells = false } = {}) {
   const a = parseDoc(oldMd), b = parseDoc(newMd);
   const pairs = lcs(a.map(blockKey), b.map(blockKey));
@@ -617,10 +636,14 @@ export function suggestionsFor(oldMd, newMd, { cells = false } = {}) {
       out.push({ kind: "add", after: prev ? { key: keyFor(prev), text: wordsFor(prev).slice(0, 200), hint: afterIdx } : null, markdown: serializeDoc(adds.map((x) => ({ ...x, raw: null }))) });
       adds.length = 0;
     };
-    // Pair blocks of the same kind that both hold words; the rest are added or removed.
-    while (k < olds.length || k < news.length) {
-      const o = olds[k], n = news[k];
-      const oi = i + k;
+    // Pair blocks of the same kind that both hold words (in order, as many as can be: a line taken out beside a changed
+    // table doesn't push the table onto the next block); the rest are added or removed.
+    const can = (o, n) => (isText(o) && isText(n) && o.type === n.type && (o.indent || 0) === (n.indent || 0)) || (cells && o.type === "table" && n.type === "table") || !!artSwap(o, n);
+    const steps = alignRun(olds, news, can);
+    for (const [ko, kn] of steps) {
+      const o = ko >= 0 ? olds[ko] : null, n = kn >= 0 ? news[kn] : null;
+      const oi = ko >= 0 ? i + ko : i + k;
+      if (ko >= 0) k = ko + 1;
       let tp = null;
       if (o && n && isText(o) && isText(n) && o.type === n.type && (o.indent || 0) === (n.indent || 0)) {
         flushAdds(oi - 1);
@@ -660,7 +683,6 @@ export function suggestionsFor(oldMd, newMd, { cells = false } = {}) {
         if (o) { flushAdds(oi - 1); out.push({ kind: "del", key: keyFor(o), blockText: wordsFor(o).slice(0, 200), hint: oi, ...(o.type === "pending" ? { pending: o.intent } : {}) }); }
         if (n) adds.push(n);
       }
-      k++;
     }
     flushAdds(i + olds.length - 1);
     i = pi + 1; j = pj + 1;
@@ -803,6 +825,22 @@ export function placeOf(blocks, s, plains = null) {
   return null;
 }
 
+// Whether a suggestion is where it says beyond doubt: its words with the words around them as they were, a block by its
+// own Markdown, a table's cell or row by its words. False when it was found only by its likeness, or not at all (lib/
+// docx-in.mjs marks such a one from a Word file unsure: shown with what is there now and what came, left by Accept all).
+export function surePlace(blocks, s) {
+  if (s.kind === "group") return (s.parts || []).every((p) => surePlace(blocks, p));
+  const at = placeOf(blocks, s);
+  if (!at) return false;
+  const exact = (p, start, end) => { const b = s.before || "", a = s.after || ""; return start >= b.length && p.slice(start - b.length, start) === b && p.slice(start, end) === (s.quote || "") && p.slice(end, end + a.length) === a; };
+  if (s.kind === "text") return at.cell ? exact(plainRuns(blocks[at.bi].rows?.[at.cell[0]]?.[at.cell[1]] || []), at.start, at.end) : exact(plainOf(blocks[at.bi]), at.start, at.end);
+  if (s.kind === "row") return s.del ? rowWords(blocks[at.bi], at.row) === s.quote : !s.after || rowWords(blocks[at.bi], at.afterRow) === s.after.quote;
+  if (s.kind === "col") return true;
+  if (s.kind === "del") return !!at.swap || keyFor(blocks[at.bi]) === s.key;
+  if (s.kind === "add") return !s.after || !!s.end || (at.afterBi >= 0 && keyFor(blocks[at.afterBi]) === s.after.key);
+  return true;
+}
+
 // Suggesting over selected words: what becomes of the person's own suggestions in the line when the words from point a to
 // point f go and text comes in their place. mine: [{s, at: {start, end}}], their text suggestions in this line with where
 // they are. A point is {off, ins, insOff, past}: off in the doc's words, ins and insOff inside a suggestion's words, past
@@ -851,6 +889,7 @@ export function sgParts(s) {
 
 // A suggestion in words, for the agent: replace “a” with “b”, add blocks, delete a block; a group's parts in turn.
 export function describeSuggestion(s) {
+  if (s.unsure || s.untracked) return `${s.unsure ? "(from Word; its words changed here since it went: the user looks first) " : "(changed in Word without tracking) "}${describeSuggestion({ ...s, unsure: false, untracked: false })}`;
   if (s.kind === "group") return (s.parts || []).filter((p) => !p.swapped).map((p) => (p.swap ? swapText(p.swap) : describeSuggestion(p))).join("; ");
   if (ofTable(s)) return describeTable(s);
   if (s.kind === "text") return s.quote && s.text ? `replace “${s.quote}” with “${s.text}”` : s.quote ? `delete “${s.quote}”` : `add “${s.text}”`;
