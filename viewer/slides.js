@@ -194,7 +194,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly, renamed = null }
       say = "Someone changed this slide while you wrote. Your words are on the slide after it.";
       own = { id: randomId(8), html };
       return [{ op: "slide.add", html, after: s.id, id: own.id }];
-    }, "Your words", { refused: "Your words aren't on the slide yet" });
+    }, "Your words", { refused: "Your words aren't on the slide yet", aside: true });
     if (j && own) after.set(ref, own);
     if (j) { if (say) toast(say, { ms: 12000 }); return; }
     if (!need || lost.has(ref)) return;
@@ -1247,12 +1247,11 @@ export async function startSlides(A, { readOnly = !!A.readOnly, renamed = null }
     return p;
   }
   // ops: a list, or what makes one when its turn comes, from the deck as it is then (null: nothing to do). Words being
-  // typed are written first. -> the server's answer, or null when nothing was done.
-  function run(ops, label, { refused = "Not saved" } = {}) {
+  // typed are written first (aside: it isn't his own doing, so he types on). -> the server's answer, or null when nothing was done.
+  function run(ops, label, { refused = "Not saved", aside = false } = {}) {
     if (readOnly) { toast("Read-only. Duplicate to edit."); return Promise.resolve(null); }
     return inOrder(async () => {
-      await finishTyping();
-      saveNotes();
+      if (!aside) { await finishTyping(); saveNotes(); }
       let list = ops;
       if (typeof ops === "function") try { list = await ops(); } catch (e) { toast(`${refused}: ${e.message}`, { error: true }); return null; }
       if (!list?.length) return null;

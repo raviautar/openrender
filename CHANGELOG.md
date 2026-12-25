@@ -118,6 +118,7 @@
 - In the presenter window a pen draws on the room's screen too, and E wipes both. The phone remote says the next slide's title.
 - A chart with a few bars draws them narrower, and a target an agent marks as a line stays a line over the bars. Looking at a slide says when a few bars have no numbers on them, or a target is one more bar.
 - A slide opened without a connection says so and comes by itself once there is one; the browser's own error page stayed in its place.
+- You can type on while words you wrote without a connection are being saved. Before, that could close the text under your hands, and the next letter replaced all of it.
 
 ### Sheets
 
