@@ -35,3 +35,16 @@ test("out to Word again: a replace keeps both names, a picture is centred and ke
   assert.match(picPara, /<w:jc w:val="center"\/>/, "centred");
   assert.match(out, /SEQ Figure/, "the figure's number is a field");
 });
+
+test("a caption's number that Word would count otherwise goes out as it reads, not as a field Word fills in anew", async () => {
+  const words = ["Figure 1: Oven", "Table 2.1 Costs", "Figure 3: Shop", "Table 2024 results", "Figure 2a: Door", "Figure 2: Van", "Table 1 Staff"];
+  const buf = file({
+    styles: `<w:styles><w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/></w:style></w:styles>`,
+    body: words.map((t) => p(r(t), '<w:pStyle w:val="Caption"/>')).join(""),
+  });
+  const made = await (await fetch(`${S.url}/api/artifacts/import?file=captions.docx`, { method: "POST", body: buf })).json();
+  const out = xmlOf(Buffer.from(await (await fetch(`${S.url}/api/artifacts/${made.id}/doc/export?format=docx`)).arrayBuffer()));
+  const lines = out.split("</w:p>").filter((x) => x.includes('w:val="Caption"'));
+  assert.deepEqual(lines.map((x) => x.replace(/<w:instrText[^>]*>[^<]*<\/w:instrText>/g, "").replace(/<[^>]*>/g, "")), words, "every number reads as it did");
+  assert.deepEqual(lines.map((x) => /SEQ \w+/.exec(x)?.[0] || null), ["SEQ Figure", null, null, null, null, "SEQ Figure", "SEQ Table"]);
+});

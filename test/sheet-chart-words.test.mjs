@@ -12,16 +12,19 @@ test("the three largest, as a line, and by another column; the settings show it 
     { op: "chart.add", type: "bar", range: "A1:A41,C1:C41", group: "label", id: "c1", auto: true, title: "Amount by City" }]);
   try {
     const chart = () => X().G.sheet().charts[0], input = () => $('.sx-chartset [name="say"]');
-    const say = async (t) => { input().value = t; input().dispatchEvent({ type: "input" }); await until(() => !$(".sx-chartset .sx-said").hidden); const line = $(".sx-chartset .sx-said").textContent; key(input(), "Enter"); return line; };
+    const say = (t) => { input().value = t; input().dispatchEvent({ type: "input" }); const line = $(".sx-chartset .sx-said").textContent; key(input(), "Enter"); return line; };
     $(".sx-chart").dispatchEvent({ type: "dblclick", bubbles: true, preventDefault() {}, stopPropagation() {} });
-    assert.match(await say("the three largest"), /Column chart of Amount by City, the 3 largest.*Enter changes it/);
+    // Enter at once, before what reads the words is there: it waits for it, and says nothing about the table until then
+    assert.doesNotMatch(say("the three largest"), /no table/);
     await until(() => chart().top === 3);
+    assert.match(say("the two largest"), /Column chart of Amount by City, the 2 largest.*Enter changes it/); await until(() => chart().top === 2);
+    say("the three largest"); await until(() => chart().top === 3);
     assert.equal($('.sx-chartset [name="title"]').getAttribute("value"), "Amount by City, the 3 largest");
-    await say("as a line, all of them"); await until(() => chart().type === "line");
+    say("as a line, all of them"); await until(() => chart().type === "line");
     assert.deepEqual([chart().top, chart().range, chart().group], [undefined, "A1:A41,C1:C41", "label"]);
-    await say("by status"); await until(() => chart().range === "B1:B41,C1:C41");
+    say("by status"); await until(() => chart().range === "B1:B41,C1:C41");
     X().undo(); assert.equal(chart().range, "A1:A41,C1:C41");
-    assert.match(await say("nicer"), /“nicer”/); assert.equal(chart().type, "line");
+    assert.match(say("nicer"), /“nicer”/); assert.equal(chart().type, "line");
     await until(async () => (await p.model()).sheets.s1.charts[0].range === "A1:A41,C1:C41");
   } finally { await p.stop(); }
 });

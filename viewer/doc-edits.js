@@ -887,6 +887,10 @@ export function acceptInto(blocks, s, others = []) {
 // "9" in "19", "Jan" in "Janneke"), with the words on at least one side as they were. Where someone changed them since
 // (he made 9% 19%, she 21%), the words that stand between the same words before and after now are its place, marked
 // moved: it can't be taken as sure, and taken by hand it puts its words in place of those (21%, never 121%).
+// (figures written with a space in them are one figure too: 1 250, 9:30 am, 25 Dec 2026 and Dec 25, 2026)
+const MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\b\\.?", DAY = "\\d{1,2}(?:st|nd|rd|th|\\.)?";
+const SPACED = new RegExp(`(?<![\\d.,])\\d{1,3}(?:[ \u00a0\u2009\u202f]\\d{3})+(?!\\d)(?:[.,]\\d+)?|\\b\\d{1,2}(?:[:.]\\d{2})?[ \u00a0]?[ap]\\.?m\\b|\\b${DAY} (?:\\p{L}{3,12}\\.? \\d{4}\\b|${MONTH})|\\b(?:\\p{L}{3,12}\\.? ${DAY}, \\d{4}\\b|${MONTH} ${DAY}(?!\\d))`, "giu");
+const spaced = (t, i, j) => { const o = Math.max(0, i - 40); for (const m of t.slice(o, j + 40).matchAll(SPACED)) { const a = o + m.index, z = a + m[0].length; if (a < j && z > i) return [Math.min(i, a), Math.max(j, z)]; } return [i, j]; };
 function locateSg(blocks, s, plains = null) {
   const at = locate(blocks, s, false, plains);
   const q = s.quote || "";
@@ -934,6 +938,9 @@ function locateSg(blocks, s, plains = null) {
   const joined = whole && was.slice(w0, w1) !== p.slice(n0, n1);
   // his word or number now, in place of hers whole: "19" becomes "21", "1.300" becomes "350"
   if (joined) return { ...at, start: Math.min(n0, at.start), end: Math.max(n1, at.end), text: hers, moved: true };
+  // the same for one written with a space: 1 250 he made 2 250 is never 2 300
+  const [f0, f1] = spaced(was, w0, w1), [m0, m1] = f0 < c0 || f1 > c1 ? spaced(p, n0, n1) : [0, 0];
+  if (m1 && was.slice(f0, f1) !== p.slice(m0, m1)) return { ...at, start: Math.min(m0, at.start), end: Math.max(m1, at.end), text: was.slice(Math.min(f0, c0), c0) + hers + was.slice(c1, Math.max(f1, c1)), moved: true };
   const need = (x) => Math.min(4, x.length);
   const loose = b.length >= 4 && a.length >= 4 && suffixMatch(p.slice(0, at.start), b) < need(b) && prefixMatch(p.slice(at.end), a) < need(a);
   if (!loose) return at;

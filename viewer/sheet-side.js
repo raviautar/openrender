@@ -310,10 +310,14 @@ export function createSide(X) {
   // A chart as a person would draw it: of a whole table (lead), the money they lead with, not every number column on one
   // axis (quantity, price a piece and amount); and, also of columns someone picked, thousands of rows as their sums, by the label when few labels come back
   // again and again (a region), by month when the labels are days over more than two months.
+  const TIME_NAME = /^(?:(?:19|20)\d\d(?:[-\/. ]?(?:[wq]|kw)?\d{1,2})?|\d{1,2}[-\/. ](?:19|20)\d\d|(?:w|wk|weeks?|kw|woche|semaine|days?|dag|tag|jour|q|quarter|kwartaal|quartal|months?|maand|monat|mois|years?|jaar|jahr|fy)[ .-]?\d{1,3}(?:[-\/. ]*(?:19|20)\d\d)?|(?:jan|feb|mar|mrt|mär|apr|ma[iy]|mei|jun|jul|aug|sep|o[ck]t|nov|de[cz]|fév|avr|juin|juil|aoû|déc)\p{L}*[-. ]*'?(?:19|20)?\d\d)$/iu;
+  const dated = (g, c) => { const days = []; for (let r = g.r1; r <= g.r2; r++) { const sh = G.engine.show(G.sid, r, c); if (typeof sh.value === "number" && dateKind(sh.fmt) === "date") days.push(sh.value); } return days; };
   function chartPick(g, d, { lead = true } = {}) {
     let range = rangeText(g), group;
     // many rows with a code of their own in the first column (an order number, a few of them there twice): by month, or by a column of few names
-    const by = lead && d.labelCol && d.labels.length > 40 && new Set(d.labels.map(sameName)).size > 0.9 * d.labels.length && d.labels.filter((t) => /\d/.test(t)).length > 0.9 * d.labels.length ? labelInstead(g, d) : null;
+    // (days, weeks, months and years are no codes, however many: they are what a list runs along)
+    const many = (fits) => d.labels.filter(fits).length > 0.9 * d.labels.length;
+    const by = lead && d.labelCol && d.labels.length > 40 && new Set(d.labels.map(sameName)).size > 0.9 * d.labels.length && many((t) => /\d/.test(t)) && !dated(g, d.vecs[0].k).length && !many((t) => TIME_NAME.test(t.trim())) ? labelInstead(g, d) : null;
     if (by) {
       const scores = d.series.map((s) => leadScore({ name: s.name, unit: s.unit })), best = Math.max(...scores);
       const r2 = [by.c, ...d.series.filter((_, i) => scores[i] === best).map((s) => s.col)].map((c) => rangeText({ r1: g.r1, r2: g.r2, c1: c, c2: c })).join(","), d2 = chartData(G.engine, G.sid, { range: r2, group: by.group }, null, G.sheet());
@@ -331,8 +335,7 @@ export function createSide(X) {
     // days, else by label ("north" and "North" as one), so a chart never draws the rows of one month as its points
     const distinct = new Set(d.labels.map(sameName)).size;
     if (d.labelCol && (d.labels.length > 40 || distinct < d.labels.length)) {
-      const first = d.vecs[0], days = [];
-      for (let r = g.r1; r <= g.r2; r++) { const sh = G.engine.show(G.sid, r, first.k); if (typeof sh.value === "number" && dateKind(sh.fmt) === "date") days.push(sh.value); }
+      const days = dated(g, d.vecs[0].k);
       if (days.length > d.labels.length / 2 && Math.max(...days) - Math.min(...days) > 62) group = "month";
       else if (distinct <= 30 && (d.labels.length > 40 ? distinct * 3 <= d.labels.length : distinct * 2 <= d.labels.length)) group = "label";
     }

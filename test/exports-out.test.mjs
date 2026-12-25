@@ -70,7 +70,7 @@ test("a link to another render says no address of this computer", async () => {
   }
 });
 
-const RPR = ["rStyle", "rFonts", "b", "bCs", "i", "iCs", "strike", "color", "sz", "szCs", "u", "shd", "vertAlign", "rtl", "lang"];
+const RPR = ["rStyle", "rFonts", "b", "bCs", "i", "iCs", "strike", "color", "sz", "szCs", "highlight", "u", "shd", "vertAlign", "rtl", "lang"];
 const PPR = ["pStyle", "keepNext", "numPr", "pBdr", "shd", "tabs", "bidi", "spacing", "ind", "contextualSpacing", "jc", "outlineLvl"];
 test("Word: every setting stands in the order the format asks for", () => {
   const md = "# H\n\n[**_~~<u>all</u>~~_**]{color=red bg=yellow size=20 font=Georgia} [**`c`**](https://x.test)\n\n> q\n\n> [!warning] w {align=center spacing=2}\n\n- [x] done\n- b {align=right}\n\n| **a** |\n| --- |\n| [b]{color=red} |\n\n[^1]: n\n";
