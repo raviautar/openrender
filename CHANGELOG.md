@@ -49,6 +49,7 @@
 - The contrast shown by a colour counts only the grounds it is said to carry words on, not those it says never to use.
 - ⌘Z pressed right after a file, a component or a set is deleted or added takes that back. Until it was saved, it took back the change before.
 - A colour, size or part you added stays there once when the answer to its save got lost on the way. It could say that the name was used already, and that your change wasn't saved.
+- The same design system open in two tabs without a line, and both closed: what was changed in each is saved at the next visit. The second one's changes took the place of the first's.
 
 ### The hosted site
 
@@ -180,6 +181,7 @@
 
 ### Dashboards
 
+- A dashboard made from a sheet with a column for each month says when the sheet has the next month, and Make it again puts it on the page: the same link, its colours kept, one Undo. It went on showing the months it was made with, under a total that counted the new one.
 - A chart you add to a dashboard can be shown as bars, columns, a line, an area or a pie from the menu of its card, as the message says; Show as was there only after you had picked the chart inside the card.
 - On a phone, a dashboard's chart of four months names all four; it named every second one. A new dashboard has this.
 - Deleting a part of a dashboard says so once, with Undo; it said it twice.

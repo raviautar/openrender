@@ -159,3 +159,41 @@ test("the other reading of a total, clicked on the page, is kept with the dashbo
   await until(async () => JSON.stringify((await api("GET", b)).params?.other) === "[]", "kept with the dashboard again");
   p.close();
 });
+
+// ---------- a sheet with a column for each month, and the next month's since
+
+test("the next month's column says that the page hasn't it yet; Make it again puts it on the same page with its look, and Undo takes it off", async () => {
+  const R = [["Rent", 900, 940, 940], ["Gas", 60, 72, 70], ["Bus", 45, 30, 41]];
+  for (const [names, next, total, shown] of [[["Jan", "Feb", "Mar"], "Apr", true, "Apr"], [["Jan", "Feb", "Mar"], "Apr", false, "Apr"], [["2026-01-01", "2026-02-01", "2026-03-01"], "2026-04-01", true, "Apr 26"], [[2023, 2024, 2025], 2026, false, "2026"]]) {
+    const sh = await api("POST", "/api/artifacts", { type: "sheet", title: "Budget" }), ops = (list) => api("POST", `/api/artifacts/${sh.id}/sheet/ops`, { ops: list });
+    await ops([{ op: "cells.set", at: "A1", values: [["Post", ...names, ...(total ? ["Total"] : [])], ...R.map((r, i) => [...r, ...(total ? [`=SUM(B${i + 2}:D${i + 2})`] : [])])] }, ...(shown === "Apr 26" ? [{ op: "cells.format", range: "B1:D1", fmt: "mmm yy" }] : [])]);
+    const made = await api("POST", `/api/artifacts/${sh.id}/turn-into`, { to: "data" }), d = { a: made, b: `/api/artifacts/${made.id}/dash` }, get = () => api("GET", d.b);
+    assert.equal((await get()).old, undefined, "it has every month there is");
+    await api("POST", `${d.b}/write`, { writes: [{ op: "set", path: "dash/look", data: { tweaks: { accent: "#0a7d55" } } }] });
+    if (total) await ops([{ op: "cols.insert", at: "E", widen: true }]);
+    await ops([{ op: "cells.set", at: "E1", values: [[next]] }]); assert.equal((await get()).old, undefined, "a name with nothing under it yet");
+    await ops([{ op: "cells.set", at: "E2", values: [[950], [51], [38]] }]);
+    const was = await get(); assert.deepEqual(was.old, { sheet: sh.id, title: "Budget", months: [shown] }, shown);
+    const p = await openPage(d), bar = () => p.q(".dx-oldbar"); assert.equal(bar().hidden, false);
+    assert.match(bar().textContent, new RegExp(`“${shown}” isn’t on this page yet\\. It came into “Budget” after the page was made\\. Made again, the page keeps its colours; its charts may change\\.`)); assert.doesNotMatch(bar().textContent, /too high|go too/);
+    assert.deepEqual((await get()).files, was.files, "nothing by itself");
+    bar().querySelector(".dx-again").click();
+    await until(() => bar().hidden, "the line goes");
+    const now = await get(); assert.ok(Object.values(now.datasets).some((x) => x.source?.columns?.includes(shown))); assert.deepEqual(now.look, was.look, "its look stays");
+    p.close();
+    // May after it is offered too, as a page nobody changed; one somebody changed says what goes
+    if (next !== "Apr" || total) continue;
+    await ops([{ op: "cells.set", at: "F1", values: [["May"], [960], [40], [39]] }]); assert.deepEqual((await get()).old, { sheet: sh.id, title: "Budget", months: ["May"] });
+    await api("POST", `${d.b}/write`, { writes: [{ op: "set", path: "files/index.html", data: { text: now.files["index.html"].replace(/<h1([^>]*)>[^<]*<\/h1>/, "<h1$1>Checked by Ann</h1>") } }] });
+    assert.equal((await get()).old.edited, true); const q = await openPage(d); assert.match(q.q(".dx-oldbar").textContent, /Changes made to this page since go too; Version history keeps them\./); q.close();
+  }
+});
+
+test("a column that is no next month is not spoken of: a remark, a total, another list beside it", async () => {
+  for (const [head, rows] of [["Remark", [["paid"], ["late"], ["ok"]]], ["Budget", [[1], [2], [3]]], ["Jun", [[1], [2], [3]]]]) {
+    const sh = await api("POST", "/api/artifacts", { type: "sheet", title: "Budget" }), ops = (list) => api("POST", `/api/artifacts/${sh.id}/sheet/ops`, { ops: list });
+    await ops([{ op: "cells.set", at: "A1", values: [["Post", "Jan", "Feb", "Mar"], ["Rent", 900, 940, 940], ["Gas", 60, 72, 70], ["Bus", 45, 30, 41]] }]);
+    const made = await api("POST", `/api/artifacts/${sh.id}/turn-into`, { to: "data" });
+    await ops([{ op: "cells.set", at: "E1", values: [[head], ...rows] }]); assert.equal((await api("GET", `/api/artifacts/${made.id}/dash`)).old, undefined, head);
+  }
+});
