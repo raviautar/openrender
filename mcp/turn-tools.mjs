@@ -28,7 +28,7 @@ export function makeTurnTools({ client, artifactLink, agent, ToolError, made = a
       if (id == null || id === "") throw new ToolError("id is needed");
       to = { dashboard: "data", deck: "slides", presentation: "slides", document: "doc", docs: "doc" }[String(to).toLowerCase()] || to;
       const a = await client.call("GET", `/api/artifacts/${enc(id)}`);
-      const no = cantTurn(a.type, to);
+      const no = cantTurn(a.type, to, a);
       if (no) throw new ToolError(no);
       const r = await client.call("POST", `/api/artifacts/${enc(id)}/turn-into`, { to, ...(params ? { params } : {}), as: "agent", name: agent() || "Agent" });
       await made(r.id, r.type).catch(() => {});

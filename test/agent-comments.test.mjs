@@ -46,7 +46,7 @@ test("a comment on an element of an animation, on one in a group, and on a spot 
   await refused("add_comment", { id, text: "x", on: { element: "hedline" } }, /no element "hedline"/);
   await refused("add_comment", { id, text: "x", on: { time: 1, x: 5000, y: 2 } }, /outside the frame, which is 1920 × 1080/);
   await refused("add_comment", { id, text: "x", on: { cell: "B4" } }, /on has no cell for/);
-  await refused("add_comment", { id, text: "x", on: { x: 4, y: 4 } }, /\{element: its id\} or \{scene, time: seconds into it, x, y\}; the scenes are hook and proof/);
+  await refused("add_comment", { id, text: "x", on: { x: 4, y: 4 } }, /\{element: its id\} or \{scene, time: seconds into it, x, y\}; the scenes are hook, proof/);
 });
 
 test("a comment on an element of a web page: by its id or its words, on the line it is on", async () => {

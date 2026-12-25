@@ -25,7 +25,7 @@ const obj = (properties, required = []) => ({ type: "object", properties, requir
 const FORMATS = {
   design: ["html", "source", "pptx", "pdf", "png"], slides: ["pdf", "pptx", "png", "zip", "html"], whiteboard: ["png", "svg", "pdf"],
   doc: ["docx", "pdf", "html", "md", "txt"], sheet: ["xlsx", "csv", "tsv", "pdf"], "design-system": ["zip", "css"],
-  data: ["html", "pdf", "csv"], code: ["file", "svg", "png"],
+  data: ["html", "pdf", "csv"], code: ["file", "svg", "png", "docx", "pdf", "html"],
   motion: ["html", "json", "srt", "vtt", "png"],
 };
 // Which options a type's export has, and for which formats (null: all). Another one is refused, not dropped.
@@ -110,7 +110,7 @@ export function exportUrl(a, opt = {}) {
   if (boards && (board || page)) throw new Error("boards goes without board and page");
   if (a.type === "motion" && format === "png") return { url: `/api/artifacts/${enc(a.id)}/look?${new URLSearchParams({ format, width: 1600, ...(opt.time == null || opt.time === "" ? {} : { times: timeArg(opt.time, Error) }) })}`, format, aside, still: true };
   for (const b of boards || []) q.append("boards", b);
-  const sub = { doc: "doc/", sheet: "sheet/", "design-system": "ds/", motion: "motion/" }[a.type] || "";
+  const sub = a.type === "code" && /^(docx|pdf|html)$/.test(format) ? "doc/" : { doc: "doc/", sheet: "sheet/", "design-system": "ds/", motion: "motion/" }[a.type] || "";
   return { url: `/api/artifacts/${enc(a.id)}/${sub}export?${q}`, format, aside };
 }
 

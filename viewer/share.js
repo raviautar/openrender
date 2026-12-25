@@ -12,7 +12,7 @@ export async function serverInfo() {
   return info;
 }
 
-function save(blob, name) {
+export function save(blob, name) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -23,7 +23,7 @@ function save(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
-const fileName = (res, fallback) => {
+export const fileName = (res, fallback) => {
   const cd = res.headers.get("content-disposition") || "";
   const m = /filename\*=UTF-8''([^;]+)/i.exec(cd);
   try { return m ? decodeURIComponent(m[1]) : fallback; } catch { return fallback; }

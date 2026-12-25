@@ -7,7 +7,7 @@
 import { LINK_DROP_SAID } from "./link-drop.js";
 import { icon, esc, toast, openMenu, confirmDialog, relTime } from "./ui.js";
 import { errorBox, copyErrors, fixText } from "./broken.js";
-import { serverInfo } from "./share.js";
+import { serverInfo, save as saveFile, fileName } from "./share.js";
 import { handoffItem, detailsItems, sizeText } from "./details.js";
 import { openShortcuts, K, pressed } from "./keys.js";
 import { KINDS, editorLanguage, extOf } from "./code-kinds.js";
@@ -700,7 +700,21 @@ export async function startCode(A, ctx = {}) {
     const own = { label: `Download .${ext}`, icon: "download", desc: kind() === "mermaid" ? "The diagram's text" : undefined, onSelect: async () => { if (S.dirty) await flush(); location.href = `${base}/download${version ? `?version=${enc(version)}` : ""}`; filesStay(); } };
     if (kind() === "svg") return [own, { label: "Download as PNG", icon: "image", onSelect: () => picture("png") }];
     if (kind() === "mermaid") return [{ label: "Download as SVG", icon: "image", onSelect: () => picture("svg") }, { label: "Download as PNG", icon: "image", onSelect: () => picture("png") }, own];
+    // A Markdown file goes out as a doc does (lib/docs.mjs): with its headings, tables and code laid out.
+    if (md() && !version) return [{ label: "Word", icon: "doc", onSelect: () => asDoc("docx") }, { label: "PDF", icon: "download", onSelect: () => asDoc("pdf") }, { label: "HTML", icon: "code", desc: "One file that opens anywhere", onSelect: () => asDoc("html") }, "-", own];
     return [own];
+  }
+  async function asDoc(format) {
+    if (S.dirty) await flush();
+    const info = await serverInfo();
+    if (format === "pdf" && !info.export) { toast("PDF needs Chrome or Chromium where OpenRender runs", { error: true, ms: 5000 }); return; }
+    const busy = toast("Exporting…", { ms: 120000 });
+    try {
+      const res = await fetch(`/api/artifacts/${enc(A.id)}/doc/export?format=${format}`);
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || "OpenRender couldn't do that just now. Try again.");
+      saveFile(await res.blob(), fileName(res, `document.${format}`));
+      busy.remove(); toast("Exported");
+    } catch (e) { busy.remove(); toast(`Couldn't export it: ${e.message}`, { error: true }); }
   }
 
   // ---------- Changes: this version against the one before it, or against now
@@ -949,6 +963,7 @@ export async function startCode(A, ctx = {}) {
       ...(kind() === "code" ? [] : [{ label: "Reload", icon: "refresh", onSelect: () => setView("preview").then(() => run({ again: true })) }, { label: "Full screen", icon: "fullscreen", hint: K("⇧⌘F"), onSelect: () => fullScreen(true) }]), "-",
       { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => H.togglePin() },
       ...(A.readOnly ? [] : [{ label: "Rename", icon: "edit", onSelect: () => $("#title-btn")?.click() }]), ...(A.iconItem?.() || []),
+      ...(H.turnItems?.({ before: async () => { await flush(); return !S.dirty; } }) || []),
       { label: "Duplicate", icon: "copy", onSelect: () => H.duplicate() },
       { label: "Details", icon: "layers", items: detailsItems(A, {
         pins: { hidden: () => body.classList.contains("hide-pins"), set: (v) => body.classList.toggle("hide-pins", v) },
