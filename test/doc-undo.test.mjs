@@ -997,6 +997,17 @@ for (const [what, answer] of [["comes after the other has sent too", async (go) 
   assert.deepEqual([F.text.get("t1"), a.E.markdown(), b.E.markdown()], [all, all, all]);
 });
 
+test("saves: words kept from the last visit come in on the lines that are there, so Undo takes those words out and leaves what others wrote where it is", async () => {
+  const F = files({ t1: "One.\n\nTwo, an agent's.\n\nThree.\n" }), E = plainEditor(), kept = { md: "One, mine.\n\nTwo.\n\nThree.\n", baseMd: "One.\n\nTwo.\n\nThree.\n", baseHash: hashText("One.\n\nTwo.\n\nThree.\n"), sent: [] };
+  let was = null;
+  const put = E.replaceKeepingCaret;
+  E.replaceKeepingCaret = (list, o) => { was = E.blocks; put(list, o); };
+  const sync = createSync({ E, withIds, get: F.get, put: F.put, delay: 1e6, drafts: { all: () => [{ tab: "t1", key: "k", raw: JSON.stringify(kept), d: { ...kept } }] } });
+  await sync.open("t1");
+  assert.equal(E.markdown(), "One, mine.\n\nTwo, an agent's.\n\nThree.\n");
+  assert.deepEqual(E.blocks.map((b) => b.id), was.map((b) => b.id));
+});
+
 test("saves: no server at all: tabs already opened still open, a new one says so and leaves the page where it was", async () => {
   const F = files({ t1: "One.\n", t2: "Two.\n", t3: "Three.\n" }), E = plainEditor();
   const said = [], get = (tab) => { if (F.down) throw new TypeError("Failed to fetch"); return F.get(tab); };

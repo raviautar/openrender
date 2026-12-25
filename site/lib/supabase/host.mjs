@@ -170,6 +170,9 @@ const SHEET_FILL = /^\/api\/artifacts\/[^/?]+\/sheet\/sources(\/[^/?]+\/refresh)
 const DASH_SOURCE = /^\/api\/artifacts\/[^/?]+\/dash\/source\/([^/?]+)(\?|$)/;
 // (how many versions there are, versions?count=1, is in their index, which is always here: COUNTS)
 const COUNTS = /^\/api\/artifacts\/[^/?]+\/versions\?count=1$/;
+// Sent as a write but writing nothing an old version is needed for: a dashboard's page reading its numbers (unless it is
+// an old version's own it shows: from in the body) and saying what it drew, a page saying what he has selected or in view.
+const onlyReads = (url, body) => HERE_RE.test(url) || REPORTS.test(url) || (DASH_SOURCE.test(url) && !/"from"\s*:\s*"(?!draft:)/.test(body?.toString() || ""));
 const READS_ASIDE = /\/(versions(?!\?count=1$)|v|history|changes)(\/|$|\?)|[?&](kept|restore|version|from)=/;
 // What a render is made of, big or small: without one of these the app would take it for empty and save that.
 const WRITTEN = /\.(json|md|html|css|js)$/;
@@ -1871,7 +1874,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     // nothing is written, so only loading the render takes its turn; the reading runs beside the turns, and the person's
     // edits of the sheet don't wait for the address. (Loaded within TMP_FRESH_MS, it isn't trimmed meanwhile.)
     if (method === "POST" && SHEET_PULL.test(url)) {
-      const row = await serial(`${user.id}/${id}`, () => ensureLoaded(supabase, user, p, id, { full: true, light: false }));
+      const row = await serial(`${user.id}/${id}`, () => ensureLoaded(supabase, user, p, id, { full: false, light: false }));
       if (!row) throw new HostError(404, `no artifact ${id}`, { gone: true });
       return later(await runApp(p.app, method, url, headers, body, "turn"));
     }
@@ -1880,7 +1883,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     // source is a sheet or a file goes on below, without another look at the row.)
     if (DASH_SOURCE.test(url) && (!p.loaded.has(id) || asksAddress(p, id, method, url, body))) {
       const reading = await serial(`${user.id}/${id}`, async () => {
-        const row = await ensureLoaded(supabase, user, p, id, { full: true, light: false });
+        const row = await ensureLoaded(supabase, user, p, id, { full: !onlyReads(url, body) || READS_ASIDE.test(url), light: false });
         if (!row) throw new HostError(404, `no artifact ${id}`, { gone: true });
         if (!asksAddress(p, id, method, url, body)) return null;
         let begun; const asked = new Promise((go) => { begun = go; }), answer = runApp(p.app, method, url, headers, body, begun);
@@ -1954,8 +1957,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       for (let attempt = 0; ; attempt++) {
         // Reads leave a version's files in the bucket; a write, or anything about versions, gets them all.
         // An export (a POST that only reads) doesn't need them either.
-        // What he has selected and in view is kept in memory only, whoever says it: a read too.
-        const reads = HERE_RE.test(url) || method === "GET" || method === "HEAD" || /\/export(\/measured)?(\?|$)/.test(url);
+        const reads = onlyReads(url, body) || method === "GET" || method === "HEAD" || /\/export(\/measured)?(\?|$)/.test(url);
         // Without a browser here a page's pictures are only looked up, never taken: that needs no picture either.
         const pictures = headers?.[PICTURES];
         const full = !reads || READS_ASIDE.test(url), light = !full && (!!pictures || lightRead(method, url) || (!browser && method === "GET" && /^\/api\/artifacts\/[^/]+\/thumbs(\?|$)/.test(url)));

@@ -11,6 +11,7 @@ import {
 import type { HostFound, HostSearch } from "@/lib/supabase/host.mjs";
 import { usePicks, PickBox, PickBar, SureButton } from "./pick-bar";
 import { eachOf, many, postFor, said } from "./picks.mjs";
+import { nextCard, partOf } from "./along.mjs";
 import { AFTER_CHANGE, freshList, keepPlaces, lookIn, newsOf, STILL_BELOW, type Held } from "./fresh.mjs";
 import { INSIDE_AFTER, lettersToGo, looksInside, searchOn } from "./search-on.mjs";
 import { EXAMPLE } from "../connect/commands";
@@ -404,31 +405,22 @@ export function RendersList({ initial, now, agent = true }: { initial: Render[];
   // Along the list with the keys, as on the laptop's home: arrows to the next card (in a grid, up and down a row), Home
   // and End to the first and last. Not while renaming or in a menu.
   function moveAlong(e: React.KeyboardEvent<HTMLUListElement>) {
-    if (e.altKey || e.metaKey || e.ctrlKey || !/^(Arrow(Up|Down|Left|Right)|Home|End)$/.test(e.key)) return;
-    const at = (e.target as HTMLElement).closest?.(".app-open") as HTMLElement | null;
-    if (!at || renaming) return;
-    const links = [...e.currentTarget.querySelectorAll<HTMLElement>(":scope > .app-row > .app-open")], i = links.indexOf(at);
-    if (i < 0) return;
-    const box = (x: HTMLElement) => x.getBoundingClientRect(), here = box(at);
-    const grid = links.length > 1 && Math.abs(box(links[0]).top - box(links[1]).top) < 4;
-    let to: HTMLElement | undefined;
-    if (e.key === "Home") to = links[0];
-    else if (e.key === "End") to = links.at(-1);
-    else if (!grid || e.key === "ArrowLeft" || e.key === "ArrowRight") to = links[i + (/Down|Right/.test(e.key) ? 1 : -1)];
-    else {
-      // the card above or below: the nearest one in the next row, by how far its middle is from this one's
-      const down = e.key === "ArrowDown", row = links.filter((x) => (down ? box(x).top > here.top + 4 : box(x).top < here.top - 4));
-      const near = down ? Math.min(...row.map((x) => box(x).top)) : Math.max(...row.map((x) => box(x).top));
-      to = row.filter((x) => Math.abs(box(x).top - near) < 4).sort((a, b) => Math.abs(box(a).left - here.left) - Math.abs(box(b).left - here.left))[0];
-    }
-    if (!to) return;
+    if (e.defaultPrevented || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || !/^(Arrow(Up|Down|Left|Right)|Home|End)$/.test(e.key)) return;
+    const part = partOf(e.target as Element);
+    if (!part || renaming) return;
+    const rows = [...e.currentTarget.querySelectorAll<HTMLElement>(":scope > .app-row")], here = rows.indexOf((e.target as Element).closest(".app-row") as HTMLElement);
+    const next = nextCard(e.key, here, rows.map((x) => x.querySelector(".app-open")!.getBoundingClientRect()));
+    if (next == null) return;
     e.preventDefault();
-    to.focus();
-    to.scrollIntoView({ block: "nearest" });
+    rows[next].querySelector<HTMLElement>(part)?.focus();
+    rows[next].scrollIntoView({ block: "nearest" });
   }
 
   // Back to a card's ··· button, once what its menu started is done.
   const backTo = (id: string) => requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-menu="${CSS.escape(id)}"]`)?.focus({ preventScroll: true }));
+
+  // Onto the card itself.
+  const onto = (id: string) => requestAnimationFrame(() => document.querySelector(`[data-menu="${CSS.escape(id)}"]`)?.closest(".app-row")?.querySelector<HTMLElement>(".app-open")?.focus({ preventScroll: true }));
 
   const patch = (id: string, body: object) => fetch(`/api/artifacts/${encodeURIComponent(id)}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
   // The server's list now (after a copy, or a batch put back): offline it stays as it is, and says so.
@@ -497,10 +489,11 @@ export function RendersList({ initial, now, agent = true }: { initial: Render[];
   ];
 
   // Rename from the list: the name becomes a field; Enter or leaving it saves, Escape keeps the old name.
-  async function rename(r: Render, title: string) {
+  // Ended by a key, the render has the focus, so the arrows and Tab go on from it; ended by a press elsewhere, that keeps it.
+  async function rename(r: Render, title: string, byKey = false) {
     if (renamingNow.current !== r.id) return;
     setRenaming(null);
-    backTo(r.id);
+    if (byKey) onto(r.id);
     const t = title.replace(/\s+/g, " ").trim();
     if (!t || t === r.title) return;
     if (await renameTo(r, t, r.title)) tell({ text: `Renamed to “${t}”`, back: () => { tell(null); renameTo(r, r.title, t); } });
@@ -537,7 +530,7 @@ export function RendersList({ initial, now, agent = true }: { initial: Render[];
 
   return (
     <>
-      <DropToImport />
+      <DropToImport say={(text) => tell({ text })} />
       {/* What his agents start while this page is open: one quiet line, at the bottom. */}
       <MadeLine moves={moves} onMade={() => { changed.current = { ...changed.current, at: 0 }; dispatchEvent(new Event("focus")); }} />
       {/* His renders first: the name of the page, the search, one button for filters and order, and New. Nothing to find
@@ -675,8 +668,8 @@ export function RendersList({ initial, now, agent = true }: { initial: Render[];
                         onClick={(e) => e.preventDefault()}
                         onKeyDown={(e) => {
                           if (e.nativeEvent.isComposing || e.keyCode === 229) return;   // a word still being composed has the keyboard
-                          if (e.key === "Enter") { e.preventDefault(); rename(r, e.currentTarget.value); }
-                          if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setRenaming(null); backTo(r.id); }
+                          if (e.key === "Enter") { e.preventDefault(); rename(r, e.currentTarget.value, true); }
+                          if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setRenaming(null); onto(r.id); }
                         }}
                         onBlur={(e) => { if (document.hasFocus()) rename(r, e.currentTarget.value); }} />   /* a switch to another window isn't leaving */
                     : <span className="app-title" title={name(r, local)}>{r.card?.icon ? <span className="app-own" aria-hidden="true">{r.card.icon} </span> : null}{hit?.title === r.title && titled(r) ? <Marked text={r.title} marks={hit.titleMarks} /> : name(r, local)}</span>}
