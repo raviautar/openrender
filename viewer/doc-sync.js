@@ -236,6 +236,10 @@ export function createSync({
       if (conflicts.length || back.length) merged(conflicts, back.map((x) => ({ ...x, mine: !x.mine })));
     }
     (cur.taken ||= []).push(f);
+    // What the closed page had on its way may still be saved, after this one opened: asked about with the next save, so
+    // it isn't taken for somebody else's.
+    for (const t of sent) if (t !== got && !cur.sent.includes(t)) cur.sent.push(t);
+    if (cur.sent.length > 5) cur.sent.splice(1, cur.sent.length - 5);
   }
   // The tab on screen changed elsewhere: fetch it and merge it in. own (a function of its hash): the person did it.
   // False when it couldn't be read.

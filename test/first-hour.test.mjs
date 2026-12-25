@@ -20,6 +20,7 @@ test("a doc's line in Your renders is its words, without the marks of its Markdo
   assert.equal(await shown(), "Saturday 13 March, 10:00 to 14:00, outside number 7, see the map.");
   w.row(id).card.preview.lines = [];      // a card without lines
   assert.equal(await shown(), "Saturday 13 March, 10:00 to 14:00, outside number 7, see the map.");
+  for (const [md, words] of [["The plan for May {style=subtitle}", "The plan for May"], ["All welcome {align=center spacing=1.5}", "All welcome"], ["Set {x=1} first", "Set {x=1} first"]]) { w.row(id).summary = md; assert.equal(await shown(), words); }
 });
 
 test("a file from the computer: the command, and where the user can drop it when the agent can't run one", async () => {
