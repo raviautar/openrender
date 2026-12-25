@@ -16,7 +16,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { isUtf8 } from "node:buffer";
 import { shown } from "./show-file.mjs";
 import { STICKY_FILLS, NOTE_KINDS, noteSet, newNote, checkNote, ends, changeSet, kindOf as noteKind } from "./notes.mjs";
-import { boardIn, pageIn, slideIn, pick } from "./parts.mjs";
+import { boardIn, pageIn, slideIn, pick, listed } from "./parts.mjs";
 import { makeCopier } from "./copy.mjs";
 import { OPS_TOOLS, makeOpsTools, noteCanvasWords } from "./ops-tools.mjs";
 import { HOW, READS } from "./how.mjs";
@@ -44,7 +44,7 @@ import { HOME_TOOLS, makeHomeTools } from "./home-tools.mjs";
 import { makeSeen, baseArg, MEANT, isStale, staleText, goneText, unreadText, whoChanged } from "./seen.mjs";
 import { readArgs, nearest } from "./args.mjs";
 import { say } from "./say.mjs";
-import { localFile } from "./local-file.mjs";
+import { localFile, mediaIn } from "./local-file.mjs";
 import { contentHash } from "../lib/base.mjs";
 import { BLANK_BOARD, merge, normalize, pageOfItem } from "../viewer/canvas-ops.js";
 import { FILE_TOOLS, makeFileTools } from "./file-tools.mjs";
@@ -379,6 +379,26 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       throw e;
     }
   }
+  // A folder of this computer as from: its pictures, fonts, sounds and videos, each written as by itself, so one that is
+  // there already and wasn't read stays as it is, and is named.
+  const MANY = 60;
+  let lastFolder = null;
+  async function writeFolder(aid, path, { at, names, others }) {
+    const into = String(path).trim().replace(/^\.?\/+/, "").replace(/\/*$/, "/");
+    if (/\.[a-z0-9]{2,5}\/$/i.test(into)) throw new ToolError(`${at} is a folder: give path as a folder too ("assets/"), or from as one file`);
+    if (!names.length) throw new ToolError(`${at} holds no picture, font, sound or video${others.length ? ` (it holds ${listed(others.slice(0, 5))}); name a file of another kind by itself` : ""}`);
+    if (names.length > MANY) throw new ToolError(`${at} holds ${names.length} pictures, fonts, sounds and videos, more than ${MANY}: name the ones you mean, one by one, or put them in a folder of their own`);
+    const wrote = [], not = [];
+    for (const n of names) {
+      try { await handlers.write_file({ id: aid, path: into + n, from: `${at}/${n}` }); wrote.push(n); } catch (e) {
+        if (!(e instanceof ToolError) || (!wrote.length && n === names.at(-1))) throw e;
+        not.push(`${n}: ${e.message}`);
+      }
+    }
+    if (!wrote.length) throw new ToolError(not[0].replace(/^[^:]*: /, ""));
+    const kind = into === "assets/" ? (await getArtifact(aid).catch(() => null))?.type : null;
+    return pretty({ written: wrote.length, in: into, files: wrote, ...(not.length ? { not_written: not } : {}), ...(others.length ? { left_out: `${listed(others.slice(0, 8))}: only pictures, fonts, sounds and videos go in by folder` } : {}), ...(kind === "design" ? { in_a_board: '<img src="../assets/<file>">' } : kind === "slides" ? { in_a_slide: '<img src="../assets/<file>">' } : {}), url: artifactLink(aid) });
+  }
   // A page written as a loose file is in the design's folder and nowhere the user sees it.
   async function unshown(aid, path) {
     if (!/\.html?$/i.test(path)) return {};
@@ -658,6 +678,8 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     async write_file({ id: aid, path, content, encoding = "utf8", from: local, base, upload }) {
       need(aid, "id"); need(path, "path");
       // the hosted site: a picture or font sent to the address import_file gave (mcp/upload.mjs)
+      const folder = platform !== "hosted" && content == null ? mediaIn(local) : null;
+      if (folder) return writeFolder(aid, path, folder);
       const up = platform === "hosted" && upload != null ? await takeUpload(client, upload, ToolError) : null;
       if (up && (content != null || local != null)) throw new ToolError("upload goes alone: the file is what was sent to it");
       if (!up && local == null && typeof content !== "string") throw new ToolError("content is needed: the file's text, or from: its path on this computer");
@@ -685,7 +707,10 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       const kind = /^assets\//.test(path) ? (await getArtifact(aid).catch(() => null))?.type : null;
       const use = kind === "design" ? { in_a_board: `<img src="../${path}">` } : kind === "slides" ? { in_a_slide: `<img src="../${path}">` } : {};
       const ground = theme ? await slides.deck.groundOf(aid, old?.toString("utf8") || "", body.toString("utf8")) : {};
-      return pretty({ ...rest, ...use, base: seen.wrote(aid, path, hash || contentHash(body)), ...ground, ...(await unshown(aid, path)), url: artifactLink(aid) });
+      // The second file from the same folder: said once that the rest can go in together (16 drawings took 16 calls).
+      const dir = local != null && kind && lastFolder !== true ? String(local).trim().replace(/[^/\\]*$/, "") : null, beside = dir && dir === lastFolder ? mediaIn(dir) : null, more = beside?.names.length > 2 && beside.names.length <= MANY;
+      if (dir) lastFolder = more || dir;
+      return pretty({ ...rest, ...use, base: seen.wrote(aid, path, hash || contentHash(body)), ...ground, ...(more ? { tip: `the ${beside.names.length} pictures and fonts of that folder go in with one call: path "assets/", from: ${JSON.stringify(beside.at)}` } : {}), ...(await unshown(aid, path)), url: artifactLink(aid) });
     },
 
     async edit_file({ id: aid, path, edits }) {
