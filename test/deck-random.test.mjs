@@ -148,12 +148,13 @@ export const DECK = {
     const asked = new Map(), wordsIn = (file) => busyIn.has(file) || onTheWay.has(file) || Q.pending.some((b) => b.meta.file === file), busyIn = new Map(), wantFrame = new Set();
     async function loadFrameNow(file) {
       const t = (asked.get(file) || 0) + 1; asked.set(file, t);
+      if (S.frames.has(file)) S.frames.set(file, null);          // (nobody types in it until it is there: frameReady)
       try { const r = await p.fetch(`/a/${w.id}/files/project/${file}`); if (asked.get(file) !== t || !S.frames.has(file)) return; if (!r.ok) throw new Error(String(r.status)); const text = await r.text(); S.frames.set(file, text); models.set(file, text); dropDrafts(file); wantFrame.delete(file); } catch { if (asked.get(file) === t && S.frames.has(file)) wantFrame.add(file); }
     }
     function reloadFrame(file) { if (!S.frames.has(file)) return; if (S.frames.get(file) != null && wordsIn(file)) { wantFrame.add(file); return; } loadFrameNow(file); }
     function syncFrames() {
       const keep = new Set([S.cur - 1, S.cur, S.cur + 1].map((i) => slides()[i]?.file).filter(Boolean));
-      for (const f of [...S.frames.keys()]) if (!keep.has(f) && !busyIn.has(f)) { S.frames.delete(f); wantFrame.delete(f); }
+      for (const f of [...S.frames.keys()]) if (!keep.has(f)) { S.frames.delete(f); wantFrame.delete(f); }          // (its words may still be on their way)
       for (const f of keep) if (!S.frames.has(f)) { S.frames.set(f, null); loadFrameNow(f); }
       for (const f of keep) if (!S.known.has(f)) textOf(f).catch(() => {});
     }
@@ -378,7 +379,7 @@ export const DECK = {
       unwritten.set(key, mine);
       let was = before;
       try { was = B.inverseChange(models.get(file) ?? shown, { path, tag, text: "" }).text; } catch {}
-      const e = await write(file, Object.assign((text) => {
+      const loads = asked.get(file), e = await write(file, Object.assign((text) => {
         let at = path, as = tag, now = null;
         try { now = B.inverseChange(text, { path: at, tag: as, text: "" }).text; } catch {}
         if (now !== was) { const q = B.findByWords(text, as, was) || B.findByWords(text, null, was); if (q) { at = q; as = B.nodeAt(B.parse(text), q)?.tag || as; } }
@@ -386,7 +387,7 @@ export const DECK = {
       }, { typed: true }), { ...t, label: `types “${t.text}” on ${file} (was “${before}”)` });
       if (e) for (const o of owed) o.sent = true;
       if (unwritten.get(key) === mine) unwritten.delete(key);
-      if (!e && S.frames.has(file)) loadFrameNow(file);
+      if (!e && S.frames.has(file)) loadFrameNow(file); else if (asked.get(file) !== loads) reloadFrame(file);          // (inspect.js shownWhile)
       if (e?.before && e.next !== e.text) { S.undo.push({ file, undo: e.before, redo: e.checked, label: `types “${t.text}” on ${file}` }); S.redo = []; }
     }
 

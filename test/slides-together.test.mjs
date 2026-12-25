@@ -150,3 +150,20 @@ test("words typed on a slide while the server is away, then another slide and ba
   await until(async () => (await p.frame("slide-a.html")).shown([0]) === "Apple pie", "shown");
   p.closed = true;
 });
+
+test("words typed on a slide, then another slide and back while their save is on its way: it shows them once they are in", async () => {
+  const p = await deck(), go = (n) => p.click(p.all(".strip-item .thumb")[n]);
+  let answer;
+  const held = new Promise((r) => { answer = () => r("up"); });
+  p.net = (r) => (r.method === "POST" && /Apple pie/.test(r.body || "") ? held : "up");
+  await p.type([0], "Apple pie");
+  (await p.frame("slide-a.html")).blur();
+  await until(() => p.requests.some((r) => r.method === "POST" && /Apple pie/.test(r.body)), "sent");
+  go(2);
+  await until(() => p.cur.id === "c" && !p.all(".slide-box iframe").some((f) => f.contentWindow.src?.includes("/slide-a.html?")));
+  go(0);
+  await until(async () => p.cur.id === "a" && (await p.frame("slide-a.html")).shown([0]) === "Apple");
+  answer();
+  await until(async () => (await p.frame("slide-a.html")).shown([0]) === "Apple pie", "shown");
+  p.closed = true;
+});

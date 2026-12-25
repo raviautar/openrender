@@ -344,6 +344,8 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     frameReady: (file) => !!S.frames.get(file)?.ready,
     pinFrame(file, pin) { if (file && pin && !S.frames.get(file)) frameFor(file); return D.item(file); },
     reloadFrame(file) { const f = S.frames.get(file); if (f) loadFrameNow(f); },
+    frameAsks: (file) => asks.get(file) || 0,
+    drawAgain(file) { const f = S.frames.get(file); if (f) loadFrame(f); },
     addPicture: () => pickFile("image", { replace: true }),
     editChart: () => editChart(),
     // where a selected text's bar may go besides over or under it: above the slide, and under it (inspect.js)
@@ -503,7 +505,9 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     if (f.v && wordsIn(f.file)) { f.later = setTimeout(() => { if (S.frames.get(f.file) === f) loadFrame(f); }, 200); return; }
     loadFrameNow(f);
   }
+  const asks = new Map();          // file -> how often it was loaded in a frame (inspect.js shownWhile)
   function loadFrameNow(f) {
+    asks.set(f.file, (asks.get(f.file) || 0) + 1);
     f.ready = false;
     f.frame.classList.remove("ready");
     f.frame.width = S.w;
