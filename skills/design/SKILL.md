@@ -1,6 +1,6 @@
 ---
 name: design
-description: Make or change an OpenRender design canvas (pages, phone and web boards, notes, tweaks). Use when the user asks for screens, a flow, a mockup, a landing page or a clickable prototype in OpenRender, or to change one.
+description: Make or change an OpenRender design canvas (pages, phone and web boards, notes, tweaks). Use when the user asks for screens, a flow, a mockup, a poster, a menu, a landing page or a clickable prototype, or to change one.
 ---
 
 # Designing in OpenRender
