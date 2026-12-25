@@ -7,6 +7,7 @@
 
 import { icon, esc, decoded, openMenu } from "./ui.js";
 import { K, singleKeys } from "./keys.js";
+import { askedFor } from "./frame-in.js";
 
 const $ = (s) => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -182,6 +183,7 @@ export function initPlay(D) {
       });
       holder.replaceChildren(frame);
       P.frame = frame;
+      onItsWay();
     }
     // The keyboard is in the screen shown, and back where it was once that closes.
     if (!was) stageEl.focus?.({ preventScroll: true });
@@ -219,6 +221,12 @@ export function initPlay(D) {
   function reload() {
     if (!P.frame) return;
     P.frame.src = D.boardUrl(P.file) + "?r=" + Date.now();
+    onItsWay();
+  }
+  function onItsWay() {
+    const { frame } = P;
+    P.coming = true;         // until it says it's ready (design.js)
+    askedFor(frame, () => P.frame === frame && P.coming, reload);
   }
 
   function close() {

@@ -664,6 +664,18 @@ function load(it, token) {
   it.el.append(frame);
   it.frame = frame;
   S.frames.set(frame.contentWindow, it);
+  onItsWay(it);
+}
+// Its page didn't come: the artboard's picture shows until it does, where there is one.
+const FRAMES = later("./frame-in.js", { first: true, plain: true });
+function onItsWay(it) {
+  const { frame } = it;
+  it.coming = true;
+  if (!EXPORTING) FRAMES().then((m) => m.askedFor(frame, () => it.frame === frame && it.coming, () => reloadFrame(it), () => {
+    frame.ours = true;
+    if (it.img) { it.img.hidden = false; frame.style.visibility = "hidden"; }
+    return !!it.img;
+  }), () => {});
 }
 
 function unload(it) {
@@ -783,12 +795,17 @@ export function onThumb(evt) {
   if (it) { showThumb(it); scheduleLive(); }
 }
 
+// The artboard as its file is now. The one that shows stays until the new one is in, but nothing can be typed in it any
+// more (frameReady): the words would go with it. One that is being typed in loads again after that.
+const typedIn = (file) => !!api.inside?.typingIn?.(file);
 function reloadFrame(it) {
+  if (it.frame && !it.coming && typedIn(it.file)) { S.reloadAfterEdit = it.file; return; }
   comeBack(it);
   if (!it.frame) { scheduleLive(); return; }
   it.frame.ours = true;
   asks.set(it.file, frameAsks(it.file) + 1);
   it.frame.src = boardUrl(it.file) + "?r=" + Date.now();
+  onItsWay(it);
 }
 
 function comeBack(it) {
@@ -876,7 +893,7 @@ function boardFileChanged(path) {
   fire("boardfile", file);
   const it = S.items.get(file);
   // Words being typed in it would go with a reload: it waits until they are written (on the board as it is now).
-  if (it?.frame && api.inside?.state?.editing && api.inside.state.file === file) S.reloadAfterEdit = file;
+  if (it?.frame && typedIn(file)) S.reloadAfterEdit = file;
   // (Typed or changed in it and still on its way: once that is in, so it doesn't go from the screen and come back.)
   else if (it?.frame && api.inside?.writing?.(file)) asks.set(file, frameAsks(file) + 1);
   else if (it?.frame) reloadFrame(it);
@@ -885,7 +902,7 @@ function boardFileChanged(path) {
 // An artboard this page wrote is on the server: drawn from there, after the words being typed in it, if any.
 function boardAsSaved(file) {
   const it = S.items.get(file);
-  if (api.inside?.state?.editing && api.inside.state.file === file) S.reloadAfterEdit = file; else if (it) reloadFrame(it);
+  if (it) reloadFrame(it);
 }
 // A board's file changed: its picture shows what it was until the new one is in, so a zoom keeps its live frame.
 function pictureOld(path) {
@@ -1684,7 +1701,7 @@ window.addEventListener("message", (ev) => {
   }
   // The board played full window: it passes Escape, the arrows and Page Up or Down it doesn't use itself (play.js).
   if (P?.frame && ev.source === P.frame.contentWindow) {
-    if (m.type === "ready") { try { ev.source.postMessage({ source: "oa-host", type: "keys", on: true }, "*"); } catch {} }
+    if (m.type === "ready") { P.coming = false; try { ev.source.postMessage({ source: "oa-host", type: "keys", on: true }, "*"); } catch {} }
     if (m.type === "key") P.key(String(m.key), !!m.shift);
   }
   // A board played in place passes Escape up too, so Escape stops it even after a click inside it took the keyboard.
@@ -1708,6 +1725,8 @@ window.addEventListener("message", (ev) => {
         frame();
       }
     }
+    it.coming = false;
+    it.frame.style.visibility = "";
     it.finish?.();
     fire("frame", it.file);
     if (EXPORTING && S.boardsOnPage.every((x) => x.frame && !x.loading)) document.body.dataset.exported = "ready";
@@ -2013,7 +2032,7 @@ const api = {
     return it;
   },
   frameWindow: (file) => S.items.get(file)?.frame?.contentWindow || null,
-  frameReady: (file) => { const it = S.items.get(file); return !!(it?.frame && !it.loading); },
+  frameReady: (file) => { const it = S.items.get(file); return !!(it?.frame && !it.loading && !it.coming); },
   reloadFrame: (file) => { const it = S.items.get(file); if (it) reloadFrame(it); },
   get z() { return S.z; },
   get pageId() { return S.pageId; },

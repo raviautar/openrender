@@ -31,6 +31,7 @@ const TEXT = later("./inspect-text.js");
 const TEXT_ROLES = new Set(["Heading", "Text", "Link", "Button"]);
 const pathKey = (p) => (p ? p.join(".") : "");
 
+const FRAMES = later("./frame-in.js", { first: true, plain: true });
 export function initInspect(D, { readOnly = false } = {}) {
   const overlay = document.querySelector("#overlay");
   const marks = document.createElement("div");
@@ -99,6 +100,8 @@ export function initInspect(D, { readOnly = false } = {}) {
   let boxesRead = null;               // the elements' boxes of a board, read for elementBoxAt: { file, loads, t, list }
   D.on("frame", (file) => {
     loads.set(file, (loads.get(file) || 0) + 1);
+    // It loaded again under somebody's hands (a board can send itself elsewhere): out of typing, the words so far written.
+    if (I.editing && I.file === file) onEdited({ board: file, path: I.run, changed: draft?.file === file, text: draft?.text, of: modelNow.get(file) });
     models.delete(file);
     modelNow.delete(file);
     // The board loaded again (someone else's change, a new theme): words kept from before it are not this file's.
@@ -1082,6 +1085,7 @@ export function initInspect(D, { readOnly = false } = {}) {
   // A double-click at a point of a board (w: world): the element there selected, and its words typed in with the
   // caret where it was clicked. A table cell the same.
   // since: when the double-click was; keys typed while the element is still being found go into it (opening).
+  const typingIn = (file) => (I.editing && I.file === file) || opening?.file === file;
   let opening = null;      // {file, since, held: keys for a board that isn't in yet} while a double-click's words are on their way to being typed in
   async function editAt(file, w, since = null) {
     const b = D.canvas.boards[file];
@@ -1090,7 +1094,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     try {
       const x = w.x - b.x, y = w.y - b.y;
       // A board still showing its picture has no frame to ask yet: wait for it, so the first double-click types.
-      if (!(await frameReady(file))) return false;
+      if (!(await (mine && !D.frameReady(file) ? FRAMES().then((m) => m.forWords(frameReady(file, 60000), () => mine.held.length), () => frameReady(file)) : frameReady(file)))) return false;
       if (mine) for (const m of mine.held.splice(0)) D.frameWindow(file)?.postMessage(m, "*");
       const run = await ask(file, "hit", { x, y });
       if (!run) return false;
@@ -1098,7 +1102,7 @@ export function initInspect(D, { readOnly = false } = {}) {
       if (!I.active || I.file !== file || I.editing || !textual()) return false;
       editText({ at: { x, y } }, since ?? undefined);
       return true;
-    } finally { if (opening === mine) opening = null; }
+    } finally { if (opening === mine) opening = null; if (mine && !typingIn(file)) D.editWritten?.(file); }
   }
 
   // The board stopped typing in an element. Each one is taken in turn, written to the element it came from (the
@@ -1129,7 +1133,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     if (mine) unwritten.set(at, mine); else unwritten.delete(at);
     if (!m.changed && draft?.file === file && pathKey(draft.path) === pathKey(m.path)) draft = null;
     if (m.changed) {
-      const mdl = await model(file).catch(() => readable(file).then(() => model(file))).catch(() => null);
+      const mdl = m.of || await model(file).catch(() => readable(file).then(() => model(file))).catch(() => null);
       const node = mdl?.byRun.get(pathKey(m.path));
       if (node && node.src && !node.made) {
         node.words = String(m.text).slice(0, 48);
@@ -1247,6 +1251,8 @@ export function initInspect(D, { readOnly = false } = {}) {
     get active() { return I.active; },
     get state() { return I; },
     writing: (file) => under.has(file),
+    // Typed in, or about to be (a double-click is on its way): it mustn't load again meanwhile.
+    typingIn,
     get readOnly() { return readOnly; },
     get editable() { return I.active && !readOnly && !!I.src && !I.node?.locked; },
     // A text element (or a table cell) is selected, not being typed in: a key typed goes into its words.
