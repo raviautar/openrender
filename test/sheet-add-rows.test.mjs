@@ -133,3 +133,16 @@ test("an export of everything so far: an order that is gone from it is named, an
   const un = (l) => l.map((r) => r.slice(1)), k = made(un(rows), names.slice(1));
   assert.deepEqual(add(k, un(all)).dropped, [{ r: 5, key: "2026-01-06, Ada Brook, 14" }]);
 });
+
+test("a list whose columns are years or months as dates: a block pasted with those names on top is told by them, and its names are no figures", () => {
+  const sheet = (names, fmt) => { const m = { book: emptyBook(), sheets: { s1: emptySheet() } }; applySheetOps(m, [{ op: "cells.set", at: "A1", values: [names, ["Rent", 100, 110], ["Gas", 20, 21], ["Total", "=SUM(B2:B3)", "=SUM(C2:C3)"]] }, ...(fmt ? [{ op: "cells.format", range: "B1:C1", fmt }] : [])]); return m; };
+  const day = (v) => ({ v, fmt: "mmm yy" });
+  for (const [m, head] of [[sheet(["Post", 2025, 2026]), ["Post", "2025", "2026"]], [sheet(["Post", 2025, 2026]), ["Post", "2026", "2025"]], [sheet(["Post", "2026-01-01", "2026-02-01"], "mmm yy"), ["Post", "Jan 26", "Feb 26"]], [sheet(["Post", "2026-01-01", "2026-02-01"], "mmm yy"), ["Post", day(46023), day(46054)]]]) {
+    const back = head[1] === "2026", e = createEngine(m), given = [head, ["Gas", ...(back ? ["21", "20"] : ["20", "21"])], ["Water", ...(back ? ["8", "7"] : ["7", "8"])]];
+    assert.ok(namesRow(head, true)); const list = listFor(m, e, head); assert.ok(list, String(head)); assert.equal(list.names.length, 3);
+    const p = planAdd(m, e, list, given); assert.deepEqual([p.add, p.there], [1, 1], "Gas is there"); applySheetOps(m, p.ops);
+    assert.deepEqual(["A4", "B4", "C4", "B5", "C5"].map((a) => m.sheets.s1.cells[a].v ?? m.sheets.s1.cells[a].f), ["Water", 7, 8, "=SUM(B2:B4)", "=SUM(C2:C4)"]);
+  }
+  // a first row of prices is a row, when no list has such names
+  const m = sheet(["Post", "Jan", "Feb"]); assert.equal(namesRow(["Rent", "2000", "1950"]), false); assert.equal(listFor(m, createEngine(m), ["Rent", "2000", "1950"]), null); assert.equal(namesRow(["2025", "2026"], true), false);
+});

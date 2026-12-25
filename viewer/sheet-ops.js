@@ -836,7 +836,7 @@ function rowsBefore(S, rows) {
 }
 // The cell over a range is a name of its column, not one more figure: a word, a day or month (as a formula too, =EDATE(B1,1)),
 // a year, or one of a run of numbers (day 1, 2, 3).
-function nameAt(S, r, c) {
+export function nameAt(S, r, c) {
   const x = S.cells[addr(r, c)], v = x?.v;
   return (typeof v === "string" && !x.f) || (hasContent(x) && isDateFormat(x.fmt)) || (Number.isInteger(v) && ((v >= 1900 && v <= 2100) || [c - 1, c + 1].some((k) => Math.abs(S.cells[addr(r, k)]?.v - v) === 1)));
 }

@@ -126,6 +126,7 @@
 - A row you put in right under the names of a list is counted by every total that reads those rows. On an invoice the total took it in and the VAT by rate gave a wrong amount or an error.
 - A row typed under a list whose columns are named by a month, a year or a week number (Jan 26, 2026, 1) counts in the totals, the colours and the other tabs. Only the chart took it in; the totals left it out without a word.
 - Sorting a budget whose columns are months or years keeps the names on top. They were sorted in among the rows.
+- Rows pasted with their names on top go into a list whose columns are years or months too, each under its own name. The years on top went in as a row, and the totals added them up.
 - A row you type right under the names gets its own amount, as one in the middle does; it stayed empty, and the total was too low. The same beside a month with nothing in it yet.
 - A sheet with a number under a format that is for words alone ("Nr. "@, from an Excel file) is drawn again: the number shows as it is, as in Excel.
 - Something you typed without a line, in a row that somebody deleted before you were back: the page now says it isn't saved, and where you had typed it, also when it opens while the server is away for a moment. Then it said nothing.

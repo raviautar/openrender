@@ -2,7 +2,8 @@
 // on top that are the list's own go in under it, each column in its own place, whatever order they come in; rows the list
 // has already are left out, so nothing counts twice. Shared by the page (sheet-add-box.js asks) and the server; no DOM.
 //
-//   namesRow(row)                          whether a row is names: two texts or more, no number, none twice
+//   namesRow(row, times)                   whether a row is names: two texts or more, no number, none twice; times: a year
+//                                          (Post, 2025, 2026) may be one too, if a list has it (listFor): it may be a price
 //   listFor(model, engine, names, {sid, open, but, at}) -> {sid, tab, g, table, names: [text], rows: [r], total} | null
 //       the list whose names these are: at least two of them, and half of the file's or of its own. sid: that tab only,
 //       open: that one first, and there also a list that was emptied (rows: none); but: not that one; at: {r, c}, where
@@ -29,19 +30,23 @@ import { isDateFormat, parseInput, formatValue } from "./sheet-format.js";
 import { readColumns } from "./sheet-read.js";
 import { tableFrom, dataRows, sameName } from "./sheet-table.js";
 import { TOTAL } from "./sheet-op-parts.js";
-import { totalsRow } from "./sheet-ops.js";
+import { totalsRow, nameAt } from "./sheet-ops.js";
 
 const has = (v) => v != null && v !== "";
 const plain = (x) => (x && typeof x === "object" ? x.v ?? null : x);
 const figure = (t) => /^[\s\d.,:/€$£%()+-]+$/.test(t);
 
-export function namesRow(row) {
-  const t = row.map(plain).filter(has);
-  return t.length >= 2 && t.every((x) => typeof x === "string" && x.length <= 80 && !figure(x)) && new Set(t.map(sameName)).size === t.length;
+const YEAR = /^(?:19|20)\d\d$/;
+// a name as it shows: a month that is a date in the file as its text
+const named = (x) => (typeof x?.v === "number" && isDateFormat(x.fmt) ? formatValue(x.v, x.fmt, "en-US").text : plain(x));
+
+export function namesRow(row, times = false) {
+  const t = row.map(named).filter(has), year = (x) => times && YEAR.test(x);
+  return t.length >= 2 && t.every((x) => year(x) || (typeof x === "string" && x.length <= 80 && !figure(x))) && !t.every(year) && new Set(t.map(sameName)).size === t.length;
 }
 
 export function listFor(model, engine, names, { sid = null, open = sid, but = null, at = null } = {}) {
-  const want = new Set(names.map(plain).filter(has).map(sameName)), found = new Map();
+  const want = new Set(names.map(named).filter(has).map(sameName)), found = new Map(), shown = (id, r, c) => sameName(engine.show(id, r, c).text);
   for (const s of model.book.sheets) {
     if (s.hidden || (sid && s.id !== sid) || s.id === but) continue;
     for (const [a, cell] of Object.entries(model.sheets[s.id]?.cells || {})) {
@@ -50,6 +55,8 @@ export function listFor(model, engine, names, { sid = null, open = sid, but = nu
       x.names.add(sameName(cell.v)); found.set(k, x);
     }
   }
+  // (years and months as dates beside them)
+  for (const x of found.values()) for (let c = 0, S = model.sheets[x.s.id]; c < 200; c++) if (typeof S.cells[addr(x.r, c)]?.v === "number") { const n = shown(x.s.id, x.r, c); if (want.has(n)) x.names.add(n); }
   // (the open tab's own comes before one elsewhere with a name more: a column that went by another name there)
   const mine = (x) => x.s.id === open, close = (x) => x.names.size + (mine(x) && x.names.size > 2);
   const tried = [...found.values()].filter((x) => x.names.size >= 2).sort((a, b) => close(b) - close(a) || mine(b) - mine(a) || a.r - b.r);
@@ -57,7 +64,7 @@ export function listFor(model, engine, names, { sid = null, open = sid, but = nu
     const S = model.sheets[x.s.id], cells = parseRange(x.at), table = (S.tables || []).map((t) => ({ t, g: parseRange(t.range) })).find(({ t, g }) => t.header !== false && g?.r1 === x.r && cells.c1 >= g.c1 && cells.c1 <= g.c2);
     let g = table ? { ...table.g } : tableFrom(engine, x.s.id, S, x.r, cells.c1);
     // (figures beside the names, a sum somebody put there, are no columns of the list)
-    const named = (c) => { const v = S.cells[addr(x.r, c)]?.v; return typeof v === "string" && v.trim() !== ""; };
+    const named = (c) => { const v = S.cells[addr(x.r, c)]?.v; return typeof v === "string" ? v.trim() !== "" : typeof v === "number" && (want.has(shown(x.s.id, x.r, c)) || nameAt(S, x.r, c)); };
     // its names alone, in the open tab: emptied for the next month
     if ((!g || g.r1 > x.r || g.r2 <= x.r) && x.s.id === open) { g = { r1: x.r, r2: x.r, c1: cells.c1, c2: cells.c1 }; while (g.c1 && named(g.c1 - 1)) g.c1--; while (named(g.c2 + 1)) g.c2++; }
     else if (!g || g.r1 > x.r || g.r2 <= x.r) continue;
@@ -111,7 +118,7 @@ const median = (l) => l.sort((a, b) => a - b)[l.length >> 1];
 
 export function planAdd(model, engine, list, given, { to = {}, same = {}, take = false, both = false } = {}) {
   const { sid, g } = list, S = model.sheets[sid], locale = model.book.locale || "en-US", W = g.c2 - g.c1 + 1;
-  const names = given[0].map((x) => String(plain(x) ?? "").trim()), width = names.length;
+  const names = given[0].map((x) => String(named(x) ?? "").trim()), width = names.length;
   // ---------- the file's rows, read as a sheet reads them
   const texts = given.slice(1).map((r) => Array.from({ length: width }, (_, i) => r[i] ?? null));
   const read = readColumns(texts.map((r) => r.map((x) => (x && typeof x === "object" ? null : x))), locale).rows;
