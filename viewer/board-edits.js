@@ -196,6 +196,11 @@ export function recolour(text, from, to) {
 // The ground of a whole artboard: {colour, path, tag} when an element as large as it carries it (an agent's screens),
 // {colour} when it is the page's own (body in its style part, as a new artboard has it); colour null when it is no plain one.
 const BODY_RULE = /((?:^|[}\s;,])body\s*\{)([^{}]*)(?=\})/gi, GROUND = /(^|;)(\s*background(?:-color)?\s*:\s*)([^;]*)/i;
+// A page with a ground in <body style="…">: {name, value, from, to} (where that style stands in the text), else null.
+function bodyStyle(text) {
+  const body = B.bodyOf(B.parse(text)), a = body.tag === "body" && body.attrs.find((x) => x.name === "style"), d = a && B.styleOf(body).findLast(([p]) => p === "background" || p === "background-color");
+  return d ? { name: d[0], value: d[1], from: a.vStart, to: a.vEnd } : null;
+}
 export function groundOf(text, { w, h }) {
   const full = (v, px) => /^100(\.0+)?(%|vw|vh|dvh|svh)$/.test(v || "") || (/^[\d.]+px$/.test(v || "") && parseFloat(v) >= px - 1);
   const body = B.kids(B.bodyOf(B.parse(text))), dc = body.findIndex((k) => k.tag === "x-dc"), at = dc < 0 ? [] : [dc];
@@ -206,10 +211,14 @@ export function groundOf(text, { w, h }) {
   }
   let colour = null;
   for (const [, css] of text.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) for (const m of css.matchAll(BODY_RULE)) { const bg = GROUND.exec(m[2])?.[3]; if (bg) colour = colourIn(bg); }
+  const own = bodyStyle(text);
+  if (own) colour = colourIn(own.value);
   return { colour };
 }
 // That page's own ground in another colour: the last rule that says it, else a rule of its own.
 export function withGround(text, to) {
+  const own = bodyStyle(text);
+  if (own) return text.slice(0, own.from) + B.restyled(text.slice(own.from, own.to), { [own.name]: to }) + text.slice(own.to);
   let at = null;
   for (const s of text.matchAll(/(<style\b[^>]*>)([\s\S]*?)<\/style>/gi)) for (const m of s[2].matchAll(BODY_RULE)) {
     const g = GROUND.exec(m[2]);
@@ -217,7 +226,10 @@ export function withGround(text, to) {
   }
   if (at) return text.slice(0, at[0]) + to + text.slice(at[1]);
   const rule = `<style>body{background:${to}}</style>`;
-  return /<\/helmet>/i.test(text) ? text.replace(/<\/helmet>/i, `${rule}</helmet>`) : text.replace(/<x-dc\b[^>]*>/i, (m) => `${m}<helmet>${rule}</helmet>`);
+  if (/<\/helmet>/i.test(text)) return text.replace(/<\/helmet>/i, `${rule}</helmet>`);
+  if (/<x-dc\b[^>]*>/i.test(text)) return text.replace(/<x-dc\b[^>]*>/i, (m) => `${m}<helmet>${rule}</helmet>`);
+  // a web page as it was brought in, without either
+  return /<\/head>/i.test(text) ? text.replace(/<\/head>/i, (m) => rule + m) : /<body\b[^>]*>/i.test(text) ? text.replace(/<body\b[^>]*>/i, (m) => m + rule) : rule + text;
 }
 
 // An element's html with its style patched ({prop: value, or null to take it out}).

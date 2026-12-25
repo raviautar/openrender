@@ -31,3 +31,14 @@ test("an element as large as the artboard carries the ground; one that isn't doe
   for (const st of ["height:300px;background:#0a0a23", "width:50%;height:100%;background:#0a0a23", "height:100%", "height:100%;background:transparent"]) assert.deepEqual(at(st), { colour: "#fff" }, st);
   assert.deepEqual(at("height:100%;background:url(a.png)"), { colour: "", path: [0, 0], tag: "div" }, "a picture: no plain colour");
 });
+
+test("a whole web page as an artboard, without our own tags: its ground is changed too", () => {
+  const page = (head, body) => `<!doctype html><html><head><title>A</title>${head}</head><body${body}><h1>A</h1></body></html>`;
+  for (const [head, body, was] of [["", "", null], ["<style>body{margin:0}</style>", "", null], ["<style>body{background:#fff}</style>", ' class="a" style="margin:0; background: #eee"', "#eee"], ["", " style='background-color:#eee;color:red'", "#eee"]]) {
+    const text = page(head, body), next = withGround(text, "#123456");
+    assert.equal(groundOf(text, box).colour, was, text);
+    assert.equal(groundOf(next, box).colour, "#123456", next);
+    assert.match(next, /<h1>A<\/h1><\/body><\/html>$/);
+    if (was) assert.equal(next, text.replace("#eee", "#123456"), "nothing else is touched");
+  }
+});
