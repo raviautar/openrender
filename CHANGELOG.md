@@ -153,6 +153,7 @@
 - Agents on your computer read your text as it is: a time in it (2026-12-24T17:38:05Z in a code file, a doc or a sheet) was shown in this computer's zone, so an edit of that line was refused and a file written back had other times in it. Only OpenRender's own times (when it was changed, by whom) are said in your zone.
 - A web page downloaded with its script inside works when the script has $' or $& in it.
 - Sheets: Redo of frozen columns works, and "no frozen columns" on a wide tab stays chosen after the sheet is opened again.
+- Sheets: Undo of the heights of thousands of rows is there at once; for 10,000 rows the page stood still for 8 s.
 - On the site, an open render says "Claude is reading" and "is working" from the agent's first call, as it does locally: the site sends it over Supabase Realtime's broadcast on a name only the owner's page gets, after the agent's answer has gone.
 - The hosted site: an agent's suggestion in a doc, and a Word, Excel or PowerPoint file brought back elsewhere, show on the open page within a read (about 5 s); they showed only after a reload.
 - The hosted site: a Word, Excel or PowerPoint file that came back, dropped on Your renders or given to an agent, is saved with the render it goes onto. It stayed in one server's copy only (lost when another answered), or came in as a second render where that server had no copy.

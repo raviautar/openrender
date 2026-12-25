@@ -304,3 +304,13 @@ test("a deleted tab undone back beside another one of its name: what read it rea
   applySheetOps(m, back.undo);
   assert.deepEqual([m.sheets.s2.cells.A1.f, m.sheets.s2.cells.C1.f], ["=#REF!", "=Old!B1"]);
 });
+
+test("the heights of thousands of rows are taken back in one go, not with a copy of all of them for each row", () => {
+  const m = book(), S = m.sheets.s1, N = 3000;
+  const { undo } = applySheetOps(m, [{ op: "rows.resize", at: 1, count: N, size: 40 }, { op: "cols.resize", at: "A", count: 9, size: 70 }]);
+  const count = (fn) => { let n = 0, now = { rows: S.rows, cols: S.cols }; for (const k of ["rows", "cols"]) Object.defineProperty(S, k, { get: () => now[k], set: (v) => { n++; now[k] = v; }, enumerable: true, configurable: true }); try { return [fn(), n]; } finally { for (const k of ["rows", "cols"]) Object.defineProperty(S, k, { value: now[k], writable: true, enumerable: true, configurable: true }); } };
+  const [back, made] = count(() => applySheetOps(m, undo));
+  assert.deepEqual([Object.keys(S.rows).length, S.cols, made <= 4], [0, {}, true], `${made} copies`);
+  const [, again] = count(() => applySheetOps(m, back.undo));
+  assert.deepEqual([Object.keys(S.rows).length, S.rows[1], Object.keys(S.cols).length, again <= 4], [N, { h: 40 }, 9, true], `${again} copies`);
+});
