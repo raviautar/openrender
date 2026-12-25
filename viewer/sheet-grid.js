@@ -853,7 +853,7 @@ export function createGrid(G, stage) {
   function decorate(st, text, align, x, w, pad, ty, number = false) {
     if (!st.u && !st.st) return;
     // (an accountant's line under a number goes from side to side)
-    const across = st.u && number && /^acc/.test(st.uk || ""), tw = across ? w - 2 * pad : ctx.measureText(text).width, low = st.uk === "acc2" ? 2 : st.uk === "acc" ? 3.5 : 2.5;
+    const across = st.u && number && /^acc/.test(st.uk || ""), tw = across ? w - 2 * pad : ctx.measureText(text).width, low = st.uk === "acc" ? 3.5 : 2.5;
     const left = across ? x + pad : align === "left" ? x + pad : align === "right" ? x + w - pad - tw : x + w / 2 - tw / 2;
     ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 1;
     ctx.beginPath();

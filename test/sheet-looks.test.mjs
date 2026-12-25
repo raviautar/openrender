@@ -85,6 +85,11 @@ test("in the PDF too: the pieces, the raised 2, the lines of a pattern, a title 
   assert.match(html, /repeating-linear-gradient\(135deg,#7030a0/);
   assert.match(html, /<td colspan="3"[^>]*text-align:center[^>]*>First quarter/);
   assert.match(html, /☑/);
+  // a line between two cells is said by both, so the grid's thin one of the other never wins over it
+  const l = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  l.sheets.s1.cells = { A1: { v: "a" }, A2: { v: "b", s: { bt: "dashed #ff0000" } }, B2: { v: "c", s: { bl: "thin #00ff00" } } };
+  const lined = printPage(l, createEngine(l), "s1").html;
+  assert.match(lined, /<td[^>]*border-bottom:[^;"]*dashed #ff0000[^>]*>a</); assert.match(lined, /<td[^>]*border-right:[^;"]*solid #00ff00[^>]*>b</);
   // and nothing in a colour or a pattern gets into the page
   const x = { book: emptyBook(), sheets: { s1: emptySheet() } };
   x.sheets.s1.cells = { A1: { v: "ab", rt: [{ t: "a", color: '"><script>' }, { t: "b" }], s: { dd: 'thin "><b>', pat: 'lightUp "><i> #ffffff', fill: "#ffffff" } } };

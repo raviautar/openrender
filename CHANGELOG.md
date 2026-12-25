@@ -81,6 +81,9 @@
 - A colour rule or a check that reads another tab follows it when rows go in there or the tab gets another name.
 - An Excel table keeps its colours, here, in a PDF and back in Excel, and a filter by a condition goes to Excel as one.
 - An Excel file goes back with its own typefaces, its page breaks set by hand (a new page in the PDF too) and its names, also one that belonged to one tab. The button of a group stands at its total, as in the file.
+- An Excel file keeps ten looks it used to lose, on the page, in the PDF and back in Excel: words in one cell in several styles (**Due:** in red, m², CO₂), a title centred across cells, shrink to fit, double and accounting underlines, the € of an accounting format at the left edge, pattern fills, slanted lines, justified and spread words, a character that fills the cell, and Excel’s own checkboxes.
+- New in the menus: Double underline, Centre across cells, Shrink to fit, and Accounting among the number formats.
+- A line around a cell shows on all its sides in the PDF; a dashed or dotted one was missing where the cell beside it had none.
 
 ### Dashboards
 
