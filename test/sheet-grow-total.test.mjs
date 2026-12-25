@@ -121,6 +121,8 @@ test("a chart's range set by a page that hadn't heard of a row put in over the T
   // the page, not having heard of it, makes the chart show the whole list with the Double column, as it has it, and takes that back
   app.sheets.ops(id, [{ op: "chart.update", sheet: "s1", chart: "ch1", range: "A1:C5" }], { client: "page", batch: "b1", on });
   assert.equal(app.sheets.live(id).model.sheets.s1.charts[0].range, "A1:C6");
+  app.sheets.ops(id, [{ op: "cf.add", sheet: "s1", range: "B2:B5", rule: { kind: "gt", value: 7, fill: "#fde2e2" } }], { client: "page", batch: "b1b", on });
+  assert.equal(app.sheets.live(id).model.sheets.s1.cf.at(-1).range, "B2:B6", "colours by value too");
   const out = applySheetOps(pageModel, [{ op: "chart.update", sheet: "s1", chart: "ch1", range: "A1:C5" }]);
   app.sheets.ops(id, out.undo, { client: "page", batch: "b2", on });
   assert.equal(app.sheets.live(id).model.sheets.s1.charts[0].range, "A1:B6");

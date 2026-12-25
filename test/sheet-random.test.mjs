@@ -317,7 +317,7 @@ export const SHEET = {
         return { ops: [{ op: "rows.delete", at: r + 1, count: k }], removes: wordsAt(S(), (a) => a >= r && a < r + k), label: `deletes ${k} rows at ${r + 1}` };
       },
       rowMove(R) { const n0 = rowsIn(S()); if (n0 < 4) return null; const r = 1 + R.int(n0 - 1), to = 1 + R.int(n0); return to === r || to === r + 1 ? null : { ops: [{ op: "rows.move", at: r + 1, to: to + 1 }], label: `moves row ${r + 1} to ${to + 1}` }; },
-      colIn(R) { const c = 1 + R.int(4); return { ops: [{ op: "cols.insert", at: colName(c) }], label: `puts a column in at ${colName(c)}` }; },
+      colIn(R) { const c = 1 + R.int(4); const widen = R.int(2) === 0; return { ops: [{ op: "cols.insert", at: colName(c), ...(widen ? { widen } : {}) }], label: `puts a column in at ${colName(c)}${widen ? ", counted by the totals" : ""}` }; },
       colOut(R) { const c = 1 + R.int(4); return { ops: [{ op: "cols.delete", at: colName(c) }], removes: wordsAt(S(), (_, b) => b === c), label: `deletes column ${colName(c)}` }; },
       // (sheet-menus.js sortRange: not when a formula anywhere would show another value after)
       sort(R) {
