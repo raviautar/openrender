@@ -106,6 +106,7 @@
 
 ### Sheets
 
+- A sheet with a number under a format that is for words alone ("Nr. "@, from an Excel file) is drawn again: the number shows as it is, as in Excel.
 - Something you typed without a line, in a row that somebody deleted before you were back: the page now says it isn't saved, and where you had typed it, also when it opens while the server is away for a moment. Then it said nothing.
 - A tab for each month: a copy of January's tab adds up its own cells. Its pivot table and its named ranges went on reading January, without a word. A list you empty and fill with more rows than it had is counted to its last row, and a line says which totals, with an Undo; the rows past the old end were left out.
 - New rows pasted over a list's old ones: when there are more of them, it asks whether the Total stays under them, where it was written over without a word; when there are fewer, it says how many old rows are still under them, with a button that clears them.

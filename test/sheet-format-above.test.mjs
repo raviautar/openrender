@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
+import { formatValue } from "../viewer/sheet-format.js";
 
 const EUR = "[$€-2] #,##0.00";
 function book() {
@@ -46,4 +47,8 @@ test("text under euros, and a number under dates, stay without a format", () => 
   assert.equal(cell(m, "B5").fmt, undefined);
   applySheetOps(m, [{ op: "cells.set", at: "D1", values: [["2026-01-01"], ["2026-01-02"], ["2026-01-03"], [5]] }]);
   assert.equal(cell(m, "D4").fmt, undefined);
+});
+
+test("a format for words alone (\"Nr. \"@) over a number: the number as it is, and the sheet is drawn", () => {
+  assert.deepEqual([formatValue(5, '"Nr. "@'), formatValue(-2.5, '@" pcs"'), formatValue("x", '"Nr. "@').text], [{ text: "5" }, { text: "-2.5" }, "Nr. x"]);
 });

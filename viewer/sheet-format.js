@@ -411,6 +411,8 @@ export function formatValue(v, fmt, locale = "en-US", names = null) {
   }
   let sec, n = v, neg = false;
   const sx = c.secs.filter((x) => !x.text || c.secs.length > 3);
+  // a format for words alone ("Nr. "@): a number under it shows as it is, as in Excel
+  if (!sx.length) return { text: displayGeneral(v, locale) };
   const conds = sx.some((x) => x.cond);
   if (conds) {
     const test = (cd) => cd && (cd.op === ">" ? n > cd.v : cd.op === ">=" ? n >= cd.v : cd.op === "<" ? n < cd.v : cd.op === "<=" ? n <= cd.v : cd.op === "=" ? n === cd.v : n !== cd.v);
