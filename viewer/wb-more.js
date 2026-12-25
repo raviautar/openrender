@@ -337,8 +337,7 @@ export function initBoardMore(X) {
         size = { w: shot.w, h: shot.h };
         if (shot.blob) poster = await D.upload(new File([shot.blob], "poster.jpg", { type: "image/jpeg" }));
       } catch { /* no poster: the video shows its own first frame */ }
-      const scale = Math.min(1, 480 / Math.max(size.w, size.h));
-      const w = Math.round(size.w * scale), h = Math.round(size.h * scale);
+      const { w, h } = X.sizeIn(size);
       const id = newId();
       const spot = X.clearFor(w, h, near, taken);
       ops.push({ op: "item.add", id, item: { kind: "video", page, x: spot.x, y: spot.y, w, h, src, ...(poster ? { poster } : {}) } });

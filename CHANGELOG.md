@@ -31,6 +31,7 @@
 
 ### Whiteboards
 
+- A picture or a video you add is no wider than what you see of the board, so on a phone all of it shows. It ran off the right side.
 - A click or a tap on the dot at a box's side offers the next box there, joined by an arrow; a second one makes it, ready to type in. Only dragging the dot did something.
 - A picture you add puts the pen away, so dragging it moves it. The pen drew a line across it.
 - With the arrow or another tool in hand, the bar of what you picked before is out of the way. On a phone it lay over the next note, and no arrow could start there.
