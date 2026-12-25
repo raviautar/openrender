@@ -40,7 +40,7 @@ import { createSaveQueue, bindSaveQueue, saveNotice } from "./save-queue.js";
 import { shown } from "./threads.js";
 import { compareBooks, compareValues, tabChanged, marksFor, cellText } from "./sheet-compare.js";
 import { takeOps, writtenIn, apartLine } from "./sheet-back.js";
-import { compareSelect, changesButton, setChanges, wireChanges, legend } from "./versions.js";
+import { compareSelect, startWith, changesButton, setChanges, wireChanges, legend } from "./versions.js";
 import { askName, nameButton, verLabel as called } from "./version-name.js";
 
 const enc = encodeURIComponent;
@@ -2497,7 +2497,7 @@ export async function startSheet(A, ctx) {
     bar.hidden = false;
     const when = new Date(v.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
     const who = shown(v.author)?.name || "someone";
-    bar.innerHTML = `<span class="sx-vwhat" title="The version of ${esc(when)} by ${esc(who)}">${esc(called(v, () => when))} · ${esc(who)}</span><span class="grow"></span>${changesButton()}${list.length > 1 ? compareSelect(list, v, "", verLabel) : ""}${nameButton(v, A.readOnly)}<button type="button" class="btn sx-putback" title="The selected cells as they are in this version, in today's sheet; the rest stays as it is now">Put these cells back</button><button type="button" class="btn sx-back">Back to current</button><button type="button" class="btn primary sx-restore" title="Restore this version">Restore</button>`;
+    bar.innerHTML = `<span class="sx-vwhat" title="The version of ${esc(when)} by ${esc(who)}">${esc(called(v, () => when))} · ${esc(who)}</span><span class="grow"></span>${changesButton()}${list.length > 1 ? compareSelect(list, v, startWith(list, v), verLabel) : ""}${nameButton(v, A.readOnly)}<button type="button" class="btn sx-putback" title="The selected cells as they are in this version, in today's sheet; the rest stays as it is now">Put these cells back</button><button type="button" class="btn sx-back">Back to current</button><button type="button" class="btn primary sx-restore" title="Restore this version">Restore</button>`;
     bar.querySelector(".vb-cmp select")?.addEventListener("change", (e) => compareWith(e.target.value));
     wireChanges(bar);
     bar.querySelector(".ver-name-it")?.addEventListener("click", async (e) => {
@@ -2516,7 +2516,7 @@ export async function startSheet(A, ctx) {
     seeRows({ sort: true });
     grid.layout(); renderTabs(); updateBars(); mine.draw();
     side.changed({ cells: new Map(), sheets: new Set(), structure: new Set([G.sid]), book: true });
-    compareWith("");
+    compareWith(startWith(list, v));
   }
   const verLabel = (x) => (x.current ? "Now" : called(x, (at) => new Date(at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })));
   // The version shown marked against the one before it (against ""), now, or another: changed cells, rows and columns
