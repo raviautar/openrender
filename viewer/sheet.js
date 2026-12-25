@@ -1672,7 +1672,7 @@ export async function startSheet(A, ctx) {
       const twice = e.pointerType !== "touch" && e.timeStamp - lastFill < 400;
       lastFill = twice ? -1e9 : e.timeStamp;
       if (twice) { const s = G.fillHandle(), t = s && fillDownTo(s); if (t) fill(s, t); focusSink(); return; }
-      drag = { kind: "fill", src: G.fillHandle(), tap: e.pointerType === "touch" ? { r: h.r, c: h.c, x: e.clientX, y: e.clientY, t: e.timeStamp } : null };
+      drag = { kind: "fill", src: G.fillHandle(), tap: e.pointerType === "touch" ? { r: h.r, c: h.c, x: e.clientX, y: e.clientY, t: e.timeStamp, h } : null };
       focusSink();
       return;
     }
@@ -1867,7 +1867,7 @@ export async function startSheet(A, ctx) {
       const t = G.fillTo;
       G.fillTo = null;
       // For a finger the handle reaches over a good part of its cell: one that lifts where it landed was a tap on the cell.
-      if (!t && d.tap && e.timeStamp - d.tap.t < 500 && Math.hypot(e.clientX - d.tap.x, e.clientY - d.tap.y) <= 8) { tapCell(d.tap.r, d.tap.c); return; }
+      if (!t && d.tap && e.timeStamp - d.tap.t < 500 && Math.hypot(e.clientX - d.tap.x, e.clientY - d.tap.y) <= 8) { if (!side.filterClicked(d.tap.r, d.tap.c, d.tap.h)) tapCell(d.tap.r, d.tap.c); return; }
       if (t) fill(d.src, t);
       grid.schedule();
     }

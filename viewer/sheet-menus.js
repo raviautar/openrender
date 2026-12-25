@@ -88,6 +88,27 @@ export function presetFor(header) {
   return PRESETS.Status;
 }
 
+// The time zones to choose from, the sheet's own (set) and this computer's (here) among them, and what the menu says of the
+// sheet's: one that has none reads today by the computer it is open on, which is not the same as having that one.
+export function zoneChoices(set, here) {
+  const list = ["UTC", "Europe/Amsterdam", "Europe/London", "Europe/Berlin", "America/New_York", "America/Chicago", "America/Los_Angeles", "America/Paramaribo", "Asia/Tokyo", "Asia/Singapore", "Australia/Sydney"];
+  for (const z of [set, here]) if (z && !list.includes(z)) list.unshift(z);
+  return { set: set || null, said: set ? set.replace(/_/g, " ") : "Not set", list };
+}
+
+// What the two directions of a sort are called for what a column holds: its first 200 filled cells, the heading aside.
+export function sortNames(show, r1, r2) {
+  let nums = 0, days = 0, words = 0, heading = true;
+  for (let r = r1; r <= r2 && nums + words < 200; r++) {
+    const s = show(r), v = s?.value;
+    if (v == null || v === "" || typeof v === "object") continue;
+    if (typeof v !== "number") { if (heading) heading = false; else words++; continue; }
+    heading = false; nums++;
+    if (isDateFormat(s.fmt)) days++;
+  }
+  return days * 2 > nums ? ["Oldest first", "Newest first"] : nums > words ? ["Smallest first", "Largest first"] : ["A to Z", "Z to A"];
+}
+
 export function createMenus(X) {
   const { G, grid, apply } = X;
   const $ = (s, el = document) => el.querySelector(s);
@@ -746,6 +767,11 @@ export function createMenus(X) {
     const { g } = cleanBlock(), c = Math.min(Math.max(G.sel.c, g.c1), g.c2), value = (r, cc) => G.engine.value(G.sid, r, cc);
     const p = splitPlan(G.model, G.sid, { r1: g.r1, r2: g.r2, c1: c, c2: c }, value, sep);
     if (!p.ops.length) { toast(p.why); return; }
+  // (a table's own rows; else from the block the selected cell is in, or the sheet's top)
+  function sortWords(c, t) {
+    const g = t ? parseRange(t.range) : null, b = g || { r1: G.sheet().frozen?.rows ? G.sheet().frozen.rows - 1 : 0, r2: G.engine.bounds(G.sid).rows - 1 };
+    return sortNames((r) => G.engine.show(G.sid, r, c), b.r1 + (t && t.header !== false ? 1 : 0), b.r2);
+  }
     const said = changesSaid(p.ops), still = X.still();
     if (said && !(await confirmDialog({ title: `Split column ${colName(c)} at ${p.name}?`, body: `It goes into ${p.cols} columns; the columns right of it move over.${said}`, confirm: "Split" }))) return;
     if (!still()) return;
@@ -863,8 +889,8 @@ export function createMenus(X) {
       { label: "Delete rows or columns", icon: "trash", items: deleteItems() },
       "-",
       { label: "Sort", iconHtml: si("sortUp"), items: [
-        { label: `Sort by column ${colName(G.sel.c)}: Smallest first`, iconHtml: si("sortUp"), onSelect: () => sortBy(false) },
-        { label: `Sort by column ${colName(G.sel.c)}: Largest first`, iconHtml: si("sortDown"), onSelect: () => sortBy(true) },
+        { label: `Sort by column ${colName(G.sel.c)}: ${sortWords(G.sel.c, t)[0]}`, iconHtml: si("sortUp"), onSelect: () => sortBy(false) },
+        { label: `Sort by column ${colName(G.sel.c)}: ${sortWords(G.sel.c, t)[1]}`, iconHtml: si("sortDown"), onSelect: () => sortBy(true) },
         { label: "Custom sort", onSelect: () => customSort() },
         ...(t ? [{ head: "Sort and filter" }, ...X.mine.whoItems(t)] : []),
       ] },
@@ -931,8 +957,8 @@ export function createMenus(X) {
       { label: "Fit to data", onSelect: () => { const ops = []; for (let c = g.c1; c <= g.c2; c++) ops.push({ op: "cols.resize", at: colName(c), size: grid.fitWidth(c) }); X.applyFit(ops, { cols: [[g.c1, g.c2]] }); } },
       "-",
       ...X.groups.items("cols"),
-      { label: "Sort sheet: Smallest first", iconHtml: si("sortUp"), onSelect: () => sortSheet(g.c1, false) },
-      { label: "Sort sheet: Largest first", iconHtml: si("sortDown"), onSelect: () => sortSheet(g.c1, true) },
+      { label: `Sort sheet: ${sortWords(g.c1)[0]}`, iconHtml: si("sortUp"), onSelect: () => sortSheet(g.c1, false) },
+      { label: `Sort sheet: ${sortWords(g.c1)[1]}`, iconHtml: si("sortDown"), onSelect: () => sortSheet(g.c1, true) },
       "-",
       { label: S.frozen?.cols === g.c2 + 1 ? "Unfreeze columns" : `Freeze up to column ${colName(g.c2)}`, iconHtml: si("freeze"), onSelect: () => apply([{ op: "freeze", cols: S.frozen?.cols === g.c2 + 1 ? 0 : g.c2 + 1 }]) },
     ] : [
@@ -1006,8 +1032,8 @@ export function createMenus(X) {
     X.mine.bindSwitch(P.el.querySelector(".sx-who"), (w) => { closePop(); X.mine.turn(t, w); tableMenu(anchor, t, at); });
     const add = (el, fn) => { if (fn) el.addEventListener("click", fn); list.append(el); return el; };
     list.append(headEl("Sort"));
-    add(row({ label: `Sort by ${head(col)}: Smallest first`, iconHtml: si("sortUp") }), () => { closePop(); X.mine.set(t, { sort: [{ col: colName(col) }] }); });
-    add(row({ label: `Sort by ${head(col)}: Largest first`, iconHtml: si("sortDown") }), () => { closePop(); X.mine.set(t, { sort: [{ col: colName(col), desc: true }] }); });
+    add(row({ label: `Sort by ${head(col)}: ${sortWords(col, t)[0]}`, iconHtml: si("sortUp") }), () => { closePop(); X.mine.set(t, { sort: [{ col: colName(col) }] }); });
+    add(row({ label: `Sort by ${head(col)}: ${sortWords(col, t)[1]}`, iconHtml: si("sortDown") }), () => { closePop(); X.mine.set(t, { sort: [{ col: colName(col), desc: true }] }); });
     if (now.sort?.length) add(row({ label: "Back to the sheet's order", icon: "x" }), () => { closePop(); X.mine.set(t, { sort: [] }, "me"); });
     list.append(hr());
     add(row({ label: "Custom sort" }), () => { closePop(); customSort(t); });
