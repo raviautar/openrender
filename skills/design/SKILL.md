@@ -12,8 +12,7 @@ Follow the loop in the openrender skill. Read with `get_canvas` and `read_file`;
 ## Start
 
 1. One page per flow or topic. The design starts with "Page 1"; `add_page` adds more, `rename_page {id, page, name}` renames one, with `at` it goes to another place (from 0), and `board.add` and `note.add` take a `page` id.
-2. More than one screen: put them all up by name before you think any of them out, in one `design_ops`, a `board.add` for each with its `title` ("2. Add a bill"), `w` and `h` and no `html`. The user sees the plan within seconds and can still turn it round; each says "Not drawn yet" until you draw it.
-3. Then draw them with `board.html {file, html}`, left to right in the order a person goes through them, the first in a `design_ops` of its own as soon as it is written. Leave `x` and `y` out and `board.add` puts each one 80 px right of the last board on the page. Make room in free space, never by moving what the user put down, and never over their open comments on the canvas: put a board a comment asks for beside its pin. A write that does either is refused.
+2. Add boards left to right in the order a person goes through them, the first in a `design_ops` of its own as soon as it is written, so the user watches the flow fill in instead of an empty page. Leave `x` and `y` out and `board.add` puts each one 80 px right of the last board on the page. Make room in free space, never by moving what the user put down, and never over their open comments on the canvas: put a board a comment asks for beside its pin. A write that does either is refused.
 
 ## Boards
 
