@@ -17,6 +17,7 @@ import { normalize } from "../viewer/canvas-ops.js";
 import { boardIn, pageIn, pick } from "./parts.mjs";
 import { timeArg } from "./motion-tools.mjs";
 import { kindWords } from "./kinds.mjs";
+import { oldFigures } from "./old-figures.mjs";
 
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
@@ -217,7 +218,7 @@ export function makeFileTools({ client, link, agent, platform, ToolError, sheetM
         const a = await client.call("GET", `/api/artifacts/${enc(id)}`);
         let x;
         try { exportUrl(a, opt); } catch (e) { throw new ToolError(e.message); }
-        const more = await named(a, opt);
+        const more = [...(await named(a, opt)), ...(await oldFigures(client.call, a))];     // figures a sheet has changed since: told, never asked
         try { x = exportUrl(a, opt); } catch (e) { throw new ToolError(e.message); }
         const first = a.type === "slides" && x.format === "png" && !opt.slide ? ["Only the first slide: slide takes another, format zip takes them all."] : [];
         const lost = (left) => (left.length ? ["What did not come along as it is:", ...leftLines(left).map((l) => `- ${l}`)] : []);

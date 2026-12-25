@@ -7,7 +7,7 @@
 // oldTold({lead, it, sheet}, how) -> the lines an agent is told: what is old, that the file has it as it was, and how.
 // Plain JavaScript, runs in Node and in browsers.
 
-const quote = (t) => `“${t.length > 48 ? t.slice(0, 47).trimEnd() + "…" : t}”`;
+export const quote = (t) => `“${t.length > 48 ? t.slice(0, 47).trimEnd() + "…" : t}”`;
 
 export function oldWords({ numbers = 0, charts = 0, where, sheets = 1, said = [] }) {
   const all = numbers + charts;
