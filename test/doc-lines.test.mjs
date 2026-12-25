@@ -67,6 +67,13 @@ test("a line taken out, words written elsewhere since, then Undo back to it: fou
   s = lose(); carryLines([s], doc(on), doc(["Rent 300 a month", "Other"]), undefined, { restored: true }); assert.equal(s.hint, 0);
 });
 
+test("the line taken out, then the line like it given its words: the suggestion waits; put back in its place, it is found", () => {
+  const L = ["Costs", "Rent 300 a month", "Heating 80 a month", "Rent 300 per month", "End"], out = L.toSpliced(1, 1);
+  const lose = () => { const s = text(L, 1, "300", "400"); knowLines([s], doc(L)); carryLines([s], doc(L), doc(out)); assert.equal(lostLine(s), "Rent 300 a month"); return s; };
+  let s = lose(); carryLines([s], doc(out), doc(["Costs", "Heating 80 a month", "Rent 300 a month", "End"]));
+  assert.equal(lostLine(s), "Rent 300 a month", "his other line, reworded: not the one it was made on");
+  s = lose(); carryLines([s], doc(out), doc(L)); assert.equal(lostLine(s), null); assert.equal(s.hint, 1);
+});
 test("a long doc: every line in bold, or a word replaced in all of them, and each is still itself, soon enough", () => {
   const L = Array.from({ length: 900 }, (_, i) => `Paragraph ${i} says what the lamps in room ${i * 7 % 90} cost, and who pays for the lamps there before summer comes. ${"More about it. ".repeat(i % 9)}`.trim());
   const was = doc(L), all = L.map((_, i) => i);
