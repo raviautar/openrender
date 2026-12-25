@@ -4,6 +4,7 @@
 
 ### In every render
 
+- In the table of a chart in a doc or on a slide, a click or a tap on a cell picks what it holds, and what you type takes its place; 7 typed on 21 made 721, and a new chart kept its sample names in yours ("BeansA"). A second one puts the caret in it. A double-click repeated while the chart's editor is still loading opens it once.
 - An export of a doc from Share, and a dashboard as HTML, say what came down once it is there, as every other export does.
 - Searching for a month or a day that only stands in the words of a render (April in a list of costs) no longer says it was made, changed or opened then.
 - On a phone the buttons of a comment (Resolve, ··· and Close) are as big as a thumb. They stood 26 pixels apart.
@@ -108,6 +109,7 @@
 
 ### Slides
 
+- On a phone, the buttons of a chart's editor on a slide are as high as a thumb and keep their words inside; Add row, Add column and From a sheet stuck out of theirs.
 - On a phone the ··· menu of a deck says “Look and properties” where its colours, font, size and layouts are, and a whiteboard's says “Layers”. Both said “Properties”.
 - A new table's empty rows are as high as filled ones, so it no longer grows over what stands under it, a second table for instance. A column you give no name shows none when you present; it said “Column”.
 - On a phone, one tap on a new slide's title brings the keyboard, and so do a text box and a table you add; they looked ready to type and nothing came. Text size, colour and alignment have "All 4 lines" for a list, so its points change together. A slide's menu says Move left and Move right there, as the slides stand.
@@ -177,6 +179,9 @@
 ### Dashboards
 
 - A dashboard made from a sheet with a column for each month says when the sheet has the next month, and Make it again puts it on the page: the same link, its colours kept, one Undo. It went on showing the months it was made with, under a total that counted the new one.
+- A chart you add to a dashboard can be shown as bars, columns, a line, an area or a pie from the menu of its card, as the message says; Show as was there only after you had picked the chart inside the card.
+- On a phone, a dashboard's chart of four months names all four; it named every second one. A new dashboard has this.
+- Deleting a part of a dashboard says so once, with Undo; it said it twice.
 - The numbers over a chart's columns have their cents, as the table under it: 5.60 beside 6.15, not 5.6.
 - A dashboard made of a list with one month of dates goes over to months by itself once the list has two: a column for each month, the last one with the day it runs to, and the best month in the first sentence. It went on with a point for every day. For dashboards made from now on.
 - Spending kept as amounts below zero: the first sentence of a dashboard made from a sheet names the lowest ("The lowest is Rent, with -900"), where it named the smallest amount as the highest. The number under a column below zero no longer lies on the month's name.

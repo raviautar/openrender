@@ -14,6 +14,7 @@ import { paperNow } from "./doc-send.js";
 import { onDiagram, diagramOf, drawLight } from "./doc-art-view.js";
 import { sheetCharts, sheetChartNow, sameRows } from "./doc-sheet-chart.js";
 import { docHtml, serializeDoc, TEXT_TYPES, plainOf } from "./doc-md.js";
+import { picksWhole } from "./chart-cells.js";
 
 const svg = (d) => `<svg class="i" width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const KIND_ICONS = {
@@ -366,6 +367,7 @@ export function initDocArt(ctx) {
   const here = () => { const i = P.lastCell || [1, 1]; return i; };
 
   function wire(el) {
+    picksWhole(el);
     el.addEventListener("input", (e) => {
       const t = e.target;
       if (t.dataset.f) edit((a) => { a[t.dataset.f] = t.value; });

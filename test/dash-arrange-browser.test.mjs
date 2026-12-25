@@ -82,6 +82,13 @@ test("Add by hand: a chart of a column by a sensible one, a figure and a text, t
     await J.server(page, (p) => /dash\.draw\("hand1", \(el\) => chart\(el, "hand1", \{"type":"bars","label":"Room","series":\[\{"field":"Cost"/.test(p), "a chart of Cost by Room, bars, the way the page draws its own");
     await J.toast(/Chart added/, "a line says so");
     await J.server(async () => (await J.frameTexts()).map((f) => f.text).join(" "), (t) => t.includes("Cost by Room"), "it shows, with its heading");
+    // what it says is so: the menu of the added card itself, not only of the chart in it, has the kinds of its chart
+    await J.wait(800);
+    await J.clickAt(await onPage(`document.querySelector("#hand1 h2, #hand1 h3")`), { button: "right" });
+    await J.click(row("Show as"), "Show as in the added card's menu");
+    await J.click(row("Area"), "Area");
+    await J.server(page, (p) => /dash\.draw\("hand1"[^\n]*"type":"area"/.test(p), "shown as an area");
+    await J.wait(800);
     // the page's own Show as changes it
     await J.wait(800);
     await J.clickAt(await onPage(`document.querySelector('[data-draw="hand1"]')`), { button: "right" });

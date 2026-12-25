@@ -10,6 +10,7 @@
 import { chartSvg, seriesColours, PALETTE } from "./chart-draw.js";
 import { inSystem, withValues } from "./chart-system.js";
 import { chartNumbers } from "./doc-art.js";
+import { picksWhole } from "./chart-cells.js";
 
 export const SLIDE_CHART_KINDS = [["bar", "Column"], ["column", "Bar"], ["stacked", "Stacked column"], ["line", "Line"], ["area", "Area"], ["pie", "Pie"]];
 const KINDS = new Set(SLIDE_CHART_KINDS.map(([k]) => k));
@@ -89,6 +90,8 @@ export function lookOf(css, bg) {
 // agent's chart from a sheet is (spec.from, chart-from.js): told when the sheet changes, drawn again from it. from: the link
 // it has now. Typing a number in the table unlinks it (the numbers are his then).
 export function openChartEditor({ type = "bar", title = "", values = false, rows = START_ROWS, look = {}, keep = { deck: true }, sheets = null, from = null, done }) {
+  const open = document.querySelector("dialog.chart-edit[open]");
+  if (open) return open;      // pressed again while this part was still loading: one editor, not one over the other
   const dlg = document.createElement("dialog");
   dlg.className = "oa-dialog chart-edit";
   dlg.setAttribute("aria-label", "Chart");
@@ -163,11 +166,13 @@ export function openChartEditor({ type = "bar", title = "", values = false, rows
   vals.checked = !!values;
   vals.addEventListener("change", () => drawLook());
   const drawKinds = () => { for (const b of dlg.querySelectorAll("[data-k]")) b.setAttribute("aria-checked", String(b.dataset.k === kind)); };
+  const go = (r, c) => { const to = grid.querySelector(`[data-r="${r}"][data-c="${c}"]`); to?.focus(); to?.select(); return to; };
+  picksWhole(grid);
   function drawGrid(focus) {
     const n = R.reduce((m, x) => Math.max(m, x.length), 0);
     grid.style.gridTemplateColumns = `repeat(${n}, minmax(64px, 1fr))`;
     grid.innerHTML = R.map((row, i) => Array.from({ length: n }, (_, k) => `<input data-r="${i}" data-c="${k}" value="${esc(row[k] ?? "")}" aria-label="${i === 0 ? (k === 0 ? "Corner" : `Name of column ${k}`) : k === 0 ? `Label of row ${i}` : `Row ${i}, column ${k}`}"${i === 0 || k === 0 ? ' class="head"' : ""} autocomplete="off">`).join("")).join("");
-    if (focus) grid.querySelector(`[data-r="${focus[0]}"][data-c="${focus[1]}"]`)?.focus();
+    if (focus) go(...focus);
   }
   function drawLook() {
     const spec = chartSpec(R, { type: kind, title: ti.value, values: vals.checked });
@@ -202,7 +207,7 @@ export function openChartEditor({ type = "bar", title = "", values = false, rows
     const r = +e.target.dataset.r + (e.shiftKey ? -1 : 1), c = +e.target.dataset.c;
     if (r < 0) return;
     if (r >= R.length && R.length <= MAX_ROWS) { R.push(R[0].map(() => "")); drawGrid([r, c]); return; }
-    grid.querySelector(`[data-r="${r}"][data-c="${c}"]`)?.focus();
+    go(r, c);
   });
   dlg.addEventListener("click", (e) => {
     const b = e.target.closest("button");
@@ -227,6 +232,6 @@ export function openChartEditor({ type = "bar", title = "", values = false, rows
   dlg.addEventListener("close", () => dlg.remove());
   drawKinds(); drawGrid(); drawLook(); drawLinked();
   dlg.showModal();
-  (grid.querySelector('[data-r="1"][data-c="0"]') || ti).focus();
+  if (!go(1, 0)) ti.focus();
   return dlg;
 }
