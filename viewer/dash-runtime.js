@@ -1248,7 +1248,9 @@
   function infoOf(el) {
     const idEl = el.closest("[id]:not(#dash-root)");
     const part = movableOf(el);
-    const base = { elId: idEl ? idEl.id : null, ...(part ? { part: part.id } : {}), text: el.textContent.replace(/\s+/g, " ").trim().slice(0, 140) };
+    // block: the heading over it, as the page has it: a chart and a table beside each other can be of the same numbers
+    const block = String(reader.nameOf?.(el.tagName === "TD" && tableCells.has(el) ? el.closest("table") : el) || "").slice(0, 100);
+    const base = { elId: idEl ? idEl.id : null, ...(part ? { part: part.id } : {}), ...(block ? { block } : {}), text: el.textContent.replace(/\s+/g, " ").trim().slice(0, 140) };
     if (el.tagName === "TD" && tableCells.has(el)) {
       const c = tableCells.get(el);
       const rows = rowsOf(calcs.has(c.source) ? calcResult(c.source) : results.get(c.source));
