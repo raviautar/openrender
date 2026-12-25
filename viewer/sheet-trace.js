@@ -24,17 +24,21 @@ export function createNames(engine) {
   const bareRow = (sid, r, c) => { for (let i = Math.max(0, c - 12); i <= c + 12; i++) if (filled(engine.value(sid, r, i))) return false; return true; };
   const bareCol = (sid, r, c) => { for (let i = Math.max(0, r - 12); i <= r + 12; i++) if (filled(engine.value(sid, i, c))) return false; return true; };
   // The words over a cell: over numbers the nearest above them; over words the first of the block, as a header row has.
+  // heads: what the last look up a column found, for the rows from under r down to `to`, also when that was nothing. The way
+  // up from a cell further down ends there, so a column with a formula in every other row is gone through once, not per row.
   function head(sid, r, c) {
     const isWords = typeof engine.value(sid, r, c) === "string", k = `${sid} ${c} ${isWords}`, had = heads.get(k);
     if (had && r > had.r && r <= had.to) return had.text;
-    let gap = 0, at = null;
+    let gap = 0, at = null, low = r;
     for (let i = r - 1, n = 0; i >= 0 && n < MOST_UP; i--, n++) {
       const v = engine.value(sid, i, c);
       if (!filled(v)) { if (++gap > (isWords ? 0 : 20) || bareRow(sid, i, c)) break; continue; }
       gap = 0;
+      low = i;
       if (words(v)) { at = { r: i, text: words(v) }; if (!isWords) break; }
+      if (had && i > had.r && i <= had.to) { if (had.text) at = had; low = had.r + 1; break; }
     }
-    if (at) heads.set(k, { ...at, to: r });
+    heads.set(k, { r: at ? at.r : low - 1, text: at?.text || "", to: r });
     return at?.text || "";
   }
   // The words at the start of a cell's row; a row of days has its day.
