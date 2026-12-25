@@ -928,7 +928,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   Object.assign(handlers, makeChangeTools({ client, artifactLink, agent, ToolError }).handlers);
   const slides = makeSlideTools({ client, artifactLink, agent, ToolError, seen });
   Object.assign(handlers, slides.handlers);
-  Object.assign(handlers, makeOpsTools({ ToolError, seen, artifactLink, who: (aid, path) => whoChanged(client, aid, seen.when(aid, path), agent() || "Agent"), canvas: { loadCanvas, ops, readBytes, boardHtml, boards: { file: boardFile, patch: boardPatch, spot: freeSpot, copier } }, deck: slides.deck }).handlers);
+  Object.assign(handlers, makeOpsTools({ ToolError, seen, artifactLink, local: platform !== "hosted", who: (aid, path) => whoChanged(client, aid, seen.when(aid, path), agent() || "Agent"), canvas: { loadCanvas, ops, readBytes, boardHtml, boards: { file: boardFile, patch: boardPatch, spot: freeSpot, copier } }, deck: slides.deck }).handlers);
   // What turn_into made is this connection's own write: its slides and tabs count as read, so the next write needs no read first.
   const madeHere = async (id, type) => { if (platform === "hosted") return; if (type === "slides") await handlers.get_deck({ id, html: true }); else if (type === "doc") await handlers.get_doc({ id }); };
   Object.assign(handlers, makeTurnTools({ client, artifactLink, agent, ToolError, made: madeHere }).handlers);
