@@ -24,7 +24,7 @@ Follow the loop in the openrender skill. Read with `get_canvas` and `read_file`;
 - `name` is the board's file name: `Home`, `Sign-up`, `Checkout-2`. Letters, digits, dot, dash, underscore. It's also what links use.
 - `title` is the name above the board ("1.1 Welcome"). It defaults to the name.
 - `interactive: true` on every board that links to another. Play starts at the first interactive board. `open_url {id, board, play: true}` gives the link that plays a board (`#play-<board>`).
-- A variant of a board: `{"op": "board.add", "name": "Home-dark", "copy_of": "Home"}`, then `edit_file` what differs. `from` names another design the board is in. `add_page {id, name, copy_of}` copies a page with all that is on it. Links between the copies and their pictures come along.
+- A variant of a board: `{"op": "board.add", "name": "Home-dark", "copy_of": "Home"}`, then `edit_file` what differs (a board added in the same call can't be copied yet: the next call). `from` names another design the board is in. `add_page {id, name, copy_of}` copies a page with all that is on it. Links between the copies and their pictures come along.
 
 ### The board file
 
