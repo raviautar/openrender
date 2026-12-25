@@ -215,3 +215,21 @@ test("two codes of 17 digits stay two, also beside numbers; a number of 15 digit
   const p = await turned([["Campaign", "Clicks"], [{ v: "12345678901234567" }, 10], [{ v: "12345678901234568" }, 20], [{ v: "12345678901234567" }, 5]]);
   assert.deepEqual(p.charts, ["Bar chart: Clicks by Campaign. 12345678901234568: 20; 12345678901234567: 15."]);
 });
+
+// ---------- the sheet's language
+
+test("a Dutch sheet's dates and amounts kept as text are read the Dutch way, when the dashboard is made and when the sheet changes", async () => {
+  const text = (s) => s.split(" / ").map((r) => r.split("|").map((v) => ({ v }))), nl = { op: "book.update", locale: "nl-NL" };
+  const later = [{ op: "cells.set", at: "A8", values: text("12-3-2026|D|2.000") }];
+  const feb = 1234.5 + 1500 + 99.5, mar = 2000 + 1010 + 1250;
+  const rows = "Datum|Klant|Bedrag / 3-2-2026|A|1.234,50 / 5-2-2026|B|1.500 / 9-2-2026|C|99,5 / 4-3-2026|A|2.000 / 6-3-2026|B|1.010 / 11-3-2026|C|1.250";
+  // all of it text, and a few among dates and numbers
+  const some = text(rows); for (const [i, d, n] of [[1, "2026-02-03", 1234.5], [3, "2026-02-09", 99.5], [4, "2026-03-04", 2000], [6, "2026-03-11", 1250]]) { some[i][0] = { v: day(d), fmt: "d-m-yyyy" }; some[i][2] = n; }
+  for (const data of [text(rows), some]) {
+    const n = (v) => v.toLocaleString("en-US"), p = await turned(data, { ops: [nl] }), q = await turned(data, { ops: [nl], later });
+    assert.match(p.tiles[0], new RegExp(`^Bedrag, total ${n(feb + mar)}(\\.00)? Mar 2026, up to 11-3-2026: ${n(mar)}`));
+    assert.match(q.tiles[0], new RegExp(`^Bedrag, total ${n(feb + mar + 2000)}(\\.00)? Mar 2026, up to 12-3-2026: ${n(mar + 2000)}`));
+  }
+  // in an American sheet 3-2-2026 may be somebody else's: the labels stay as they are
+  assert.match((await turned(text(rows))).tiles[0], /Highest: 4-3-2026/);
+});
