@@ -842,9 +842,13 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // Answers the row's number then, or null: it isn't there.
   async function arrived(supabase, id, error, mark) {
     if (error.code) return null;
-    await pause(300);
-    const { data } = await supabase.from("renders").select("rev, saves:content->saves").eq("id", id).maybeSingle().then((r) => r, () => ({}));
-    return Array.isArray(data?.saves) && data.saves.includes(mark) ? data.rev : null;
+    // (The question may get lost like the save's answer: asked a few times before it counts as a no.)
+    for (const ms of [300, 600, 1200]) {
+      await pause(ms);
+      const { data, error: lost } = await supabase.from("renders").select("rev, saves:content->saves").eq("id", id).maybeSingle().then((r) => r, (e) => ({ error: e }));
+      if (!lost) return Array.isArray(data?.saves) && data.saves.includes(mark) ? data.rev : null;
+    }
+    return null;
   }
   const refused = (error, what) => (/renders_content_size/.test(error.message)
     ? new HostError(413, "This wasn't saved: the render is at 20 MB of text, the most the site can keep in one. Take something out of it, or go on in a copy with less in it.")

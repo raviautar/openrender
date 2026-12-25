@@ -1613,7 +1613,7 @@ export function initBoardEdit(D) {
     if (!gone.length) { if (ids.length) toast("Locked: unlock it to delete it"); return; }
     const conns = gone.filter((k) => item(k).kind === "connector");
     const rest = gone.filter((k) => item(k).kind !== "connector");
-    const ops = conns.map((k) => ({ op: "item.remove", id: k }));
+    const ops = conns.map((k) => ({ op: "item.remove", id: k, was: { label: item(k).label ?? "" } }));
     // Connectors that hang on deleted items go with them: leave them out of the list. was: what this page shows of it, so
     // words written or arrows drawn since that go with it are said (board-ops.js).
     for (const k of rest) ops.push({ op: "item.remove", id: k, was: shownOf(k) });
@@ -1625,7 +1625,10 @@ export function initBoardEdit(D) {
   function shownOf(k) {
     const it = item(k), out = {};
     for (const f of ["text", "title", "label"]) if (typeof it[f] === "string") out[f] = it[f];
-    out.arrows = Object.entries(S.data.items).filter(([, c]) => c.kind === "connector" && (c.from?.item === k || c.to?.item === k)).map(([id]) => id);
+    if (it.kind === "table") out.rows = it.rows;
+    const arrows = Object.entries(S.data.items).filter(([, c]) => c.kind === "connector" && (c.from?.item === k || c.to?.item === k));
+    out.arrows = arrows.map(([id]) => id);
+    if (arrows.length) out.labels = Object.fromEntries(arrows.map(([id, c]) => [id, c.label ?? ""]));
     return out;
   }
   // A finger's move or delete says so, with Undo: on a phone Undo is otherwise far from the thumb (the ··· menu).

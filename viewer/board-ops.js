@@ -40,15 +40,21 @@
 //                                       takes an item to another page, a section with what it holds
 //   item.copy    {ids, page?, dx?, dy?}  copies of items, a section with what it holds, with the connectors between them;
 //                                       clear of what the page holds when dx and dy are left out. Gives {ids: {old: new}}
-//   table.cells  {id, cells}            the words of some cells, {"row,column": text}, from 0; the others stay
-//   row.add      {id, at?, cells?}      an empty row, or one with these words, before row `at` (from 0; last when left
+//   table.cells  {id, cells, was?}      the words of some cells, {"row,column": text}, from 0; the others stay
+//   row.add      {id, at?, cells?, was?}   an empty row, or one with these words, before row `at` (from 0; last when left
 //                                       out); fills and the heat map move along, the other cells stay as they are
-//   row.remove   {id, at}               and so col.add {id, at?, cells?} and col.remove {id, at}
+//   row.remove   {id, at, was?}         and so col.add {id, at?, cells?, was?} and col.remove {id, at, was?}
+//                                       was, of these five: {rows}, the table's as the writer saw them, so a row or column
+//                                       is found where it is by now, and words written in a cell meanwhile stay with these
+//                                       (or, both changed the same: refused)
 //   item.remove  {id, was?}             also removes the connectors attached to it, and frees its children. was: as
-//                                       item.update's; when its words changed since, the result says so (note)
+//                                       item.update's, and a table's rows; when its words changed since, the result
+//                                       says so (note)
 //   page.add     {page, at?}            page = {id?, name, parent?}; a subpage goes after its parent's last one
 //   page.update  {id, set}              set.parent moves it under another page (null: to the top); a loop is refused
-//   page.remove  {id, force?}           refused while the page holds items or subpages, unless force (then they go too)
+//   page.remove  {id, force?, was?}     refused while the page holds items or subpages, unless force (then they go too).
+//                                       was: {<item id>: its words (wordsOfItem)}, what the remover saw on it: what was put
+//                                       or written there since is said (note)
 //   page.copy    {id, name?}            a copy right after it, with its items but not its subpages. Gives {id, name, ids}
 //   page.move    {id, at}               moves a page, with its subpages, to place `at` among its siblings (from 0)
 //   order.set    {order}                bottom to top; ids not there are skipped, the rest keep their place after
@@ -69,7 +75,7 @@ import { OpError, randomId, merge, insertAt, pageTree, subtreeIds, tidyPages, mo
 import { renameRefs, mapItemWords, REF } from "./page-refs.js";
 import { webHref, runsScript } from "./links.js";
 import { dict, own, badKey } from "./own.js";
-import { undoOf, undoBoard } from "./board-undo.js";
+import { undoOf, undoBoard, same } from "./board-undo.js";
 import { words3 } from "./words3.js";
 import { boxOf, ends, union, freeSpot, sectionAt, titleRoom } from "./board-geom.js";      // (it reads this file too, also only when called)
 
@@ -254,6 +260,47 @@ function keepCols(next, was) {
   const mean = Math.round(old.reduce((a, b) => a + b, 0) / old.length) || TABLE_COL;
   next.cols = Array.from({ length: n }, (_, i) => old[i] ?? mean);
 }
+
+// Where line i of the writer's rows (or columns) is in the table now, or -1: what it holds is found again in the same
+// order; one whose words changed since is the one in its place between those, the one most like it when there are more.
+export function lineNow(was, now, i) {
+  const a = was.map((l) => JSON.stringify(l)), b = now.map((l) => JSON.stringify(l)), n = a.length, m = b.length;
+  const t = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+  for (let x = n - 1; x >= 0; x--) for (let y = m - 1; y >= 0; y--) t[x][y] = a[x] === b[y] ? t[x + 1][y + 1] + 1 : Math.max(t[x + 1][y], t[x][y + 1]);
+  let from = [-1, -1], to = [n, m];
+  for (let x = 0, y = 0; x < n && y < m;) {
+    if (a[x] === b[y]) { if (x === i) return y; if (x < i) from = [x, y]; else { to = [x, y]; break; } x++; y++; } else if (t[x + 1][y] >= t[x][y + 1]) x++; else y++;
+  }
+  const there = to[1] - from[1] - 1;
+  if (there === to[0] - from[0] - 1) return from[1] + (i - from[0]);
+  let best = -1, most = 0, tie = false;
+  for (let y = from[1] + 1; y < to[1]; y++) {
+    const like = now[y].filter((c, k) => c !== "" && c === was[i][k]).length;
+    if (like > most) { best = y; most = like; tie = false; } else if (like === most) tie = true;
+  }
+  return tie ? -1 : best;
+}
+const square = (rows) => { const n = Math.max(1, ...rows.map((r) => r.length)); return rows.map((r) => [...r, ...Array(n - r.length).fill("")]); };
+const across = (rows) => rows[0].map((_, c) => rows.map((r) => r[c]));
+// The rows a writer saw against those there are: {row(i), col(i)} -> where it is now, or -1.
+function sinceSaw(i, op, it) {
+  const saw = isObj(op.was) ? op.was.rows : undefined;
+  if (saw === undefined) return null;
+  if (!Array.isArray(saw) || !saw.length || saw.length > TABLE_MAX.rows || !saw.every((r) => Array.isArray(r) && r.length && r.length <= TABLE_MAX.cols && r.every((c) => typeof c === "string"))) fail(i, op, "was.rows is the table's rows as you saw them");
+  const was = square(saw), now = square(it.rows);
+  if (JSON.stringify(was) === JSON.stringify(now)) return null;
+  const rows = was.length === now.length, cols = was[0].length === now[0].length;
+  return { was, now, row: (r) => (r >= was.length ? -1 : cols ? lineNow(was, now, r) : rows ? r : -1), col: (c) => (c >= was[0].length ? -1 : cols ? c : rows ? lineNow(across(was), across(now), c) : -1) };
+}
+
+// The cell [r, c] of the rows a writer saw, in the rows there are now: [r, c], or null when it isn't there any more.
+export function cellNow(was, now, r, c) {
+  const s = sinceSaw(0, { was: { rows: was } }, { rows: now }), at = s ? [s.row(r), s.col(c)] : [r, c];
+  return at[0] < 0 || at[1] < 0 ? null : at;
+}
+
+// An item's words, all of them in one text: whether they are others now.
+export const wordsOfItem = (it) => ["text", "title", "label"].filter((f) => it?.[f]).map((f) => it[f]).concat(it?.kind === "table" ? it.rows.flat().filter(Boolean) : []).join("\n");
 
 // ---------- fields
 
@@ -542,10 +589,10 @@ function applyOne(b, op, i, ctx) {
       // Words written meanwhile by someone else stay, with these (or, both changed the same words: refused).
       for (const f of ["text", "title", "label"]) {
         const from = isObj(op.was) ? op.was[f] : undefined, cur = it[f] ?? "";
-        if (typeof from !== "string" || typeof given[f] !== "string" || cur === from) continue;
-        const both = words3(from, given[f], typeof cur === "string" ? cur : "");
+        if (typeof from !== "string" || !(typeof given[f] === "string" || given[f] === null) || cur === from) continue;
+        const both = words3(from, given[f] ?? "", typeof cur === "string" ? cur : "");
         if (both == null) fail(i, op, `${op.id}'s words were changed meanwhile to “${String(cur).slice(0, 80)}”; nothing was written`);
-        given[f] = both;
+        given[f] = both || given[f];
       }
       const set = named(i, op, turn ? op.set.kind : it.kind, given);
       if ((turn && it.locked) || lockRefuses(it, set)) fail(i, op, `item ${op.id} is locked`);
@@ -570,9 +617,21 @@ function applyOne(b, op, i, ctx) {
       if (it.kind !== "table") fail(i, op, `item ${op.id} is not a table`);
       if (!isObj(op.cells)) fail(i, op, 'cells is {"row,column": text}, from 0');
       const next = { ...it, rows: it.rows.map((r) => r.slice()) };
-      const cols = Math.max(...next.rows.map((r) => r.length));
-      for (const [k, text] of Object.entries(op.cells)) {
-        const [r, c] = /^\d+,\d+$/.test(k) ? k.split(",").map(Number) : [];
+      const cols = Math.max(...next.rows.map((r) => r.length)), since = sinceSaw(i, op, it);
+      for (let [k, text] of Object.entries(op.cells)) {
+        let [r, c] = /^\d+,\d+$/.test(k) ? k.split(",").map(Number) : [];
+        if (since) {
+          const from = since.was[r]?.[c];
+          if (from === undefined) fail(i, op, `no cell ${k}`);
+          r = since.row(r); c = since.col(c);
+          if (r < 0 || c < 0) fail(i, op, "the row or column it is in was taken out meanwhile; nothing was written");
+          const cur = since.now[r][c];
+          if (cur !== from && typeof text === "string") {
+            const both = words3(from, text, cur);
+            if (both == null) fail(i, op, `the words in that cell were changed meanwhile to “${cur.slice(0, 80)}”; nothing was written`);
+            text = both;
+          }
+        }
         if (!next.rows[r] || !(c < cols)) fail(i, op, `no cell ${k}: rows and columns count from 0, and this table ends at ${next.rows.length - 1},${cols - 1}`);
         while (next.rows[r].length <= c) next.rows[r].push("");
         next.rows[r][c] = text;
@@ -587,12 +646,27 @@ function applyOne(b, op, i, ctx) {
       if (!it) fail(i, op, `no item ${JSON.stringify(op.id)}`);
       if (it.kind !== "table") fail(i, op, `item ${op.id} is not a table`);
       if (it.locked) fail(i, op, `item ${op.id} is locked`);
-      const n = axis === "r" ? it.rows.length : Math.max(...it.rows.map((r) => r.length)), at = op.at ?? (d > 0 ? n : undefined);
+      const n = axis === "r" ? it.rows.length : Math.max(...it.rows.map((r) => r.length)), since = sinceSaw(i, op, it);
+      let at = op.at ?? (d > 0 ? n : undefined), late = "";
+      if (since && Number.isInteger(at)) {
+        const where = axis === "r" ? since.row : since.col, line = (rows, k) => (axis === "r" ? rows : across(rows))[k];
+        if (d < 0) {
+          const k = where(at);
+          if (k < 0) fail(i, op, `that ${one} was changed or taken out meanwhile; nothing was deleted`);
+          const saw = line(since.was, at);
+          late = line(since.now, k).filter((c) => c && !saw.includes(c)).join(", ");
+          at = k;
+        } else if (op.at !== undefined) {
+          // Under the line it was put under, or over the one it was put over; at the end when it was put there.
+          const size = axis === "r" ? since.was.length : since.was[0].length, up = at > 0 ? where(at - 1) : -1, down = where(at);
+          at = at >= size ? n : up >= 0 ? up + 1 : down >= 0 ? down : Math.min(at, n);
+        }
+      }
       if (!Number.isInteger(at) || at < 0 || at > n - (d > 0 ? 0 : 1)) fail(i, op, `at is a ${one}, from 0 to ${n - (d > 0 ? 0 : 1)}`);
       if (d < 0 && n < 2) fail(i, op, `a table keeps at least one ${one}`);
       if (op.cells !== undefined && (d < 0 || !Array.isArray(op.cells) || op.cells.length > Math.max(1, axis === "r" ? Math.max(...it.rows.map((r) => r.length)) : it.rows.length))) fail(i, op, `cells is the words of the new ${one}, a text for each cell`);
       applyOne(b, { op: "item.update", id: op.id, set: tableWith(it, axis, at, d, (op.cells || []).map((c) => (typeof c === "number" ? String(c) : c))) }, i, ctx);
-      return { id: op.id };
+      return { id: op.id, ...(late ? { note: `The ${one} went with words written in it since (“${late.slice(0, 60)}”); Undo brings it back`, late: true } : {}) };
     }
     case "item.copy": {
       if (!Array.isArray(op.ids) || !op.ids.length) fail(i, op, "ids lists the items to copy");
@@ -631,10 +705,11 @@ function applyOne(b, op, i, ctx) {
       const unseen = [];
       if (isObj(op.was)) {
         for (const f of ["text", "title", "label"]) if (typeof op.was[f] === "string" && (it[f] ?? "") !== op.was[f]) unseen.push(`its words written since (“${String(it[f] ?? "").slice(0, 60)}”)`);
-        if (Array.isArray(op.was.arrows)) { const late = attachedTo(b, op.id).filter((k) => !op.was.arrows.includes(k)); if (late.length) unseen.push(late.length === 1 ? "an arrow drawn to it since" : `${late.length} arrows drawn to it since`); }
+        if (Array.isArray(op.was.rows) && it.kind === "table" && !same(op.was.rows, it.rows)) unseen.push(`words written in it since (“${it.rows.flat().filter((c) => c && !op.was.rows.some((r) => Array.isArray(r) && r.includes(c))).join(", ").slice(0, 60)}”)`);
+        if (Array.isArray(op.was.arrows)) { const on = attachedTo(b, op.id), late = on.filter((k) => !op.was.arrows.includes(k)), named = on.filter((k) => !late.includes(k) && isObj(op.was.labels) && (b.items[k].label ?? "") !== (own(op.was.labels, k) ?? "")); if (named.length) unseen.push(`words written on its arrow since (“${named.map((k) => b.items[k].label ?? "").join(", ").slice(0, 60)}”)`); if (late.length) unseen.push(late.length === 1 ? "an arrow drawn to it since" : `${late.length} arrows drawn to it since`); }
       }
       removeItem(b, op.id);
-      return { id: op.id, ...(unseen.length ? { note: `${op.id} went with ${unseen.join(" and ")}; Undo brings it back` } : {}) };
+      return { id: op.id, ...(unseen.length ? { note: `${op.id} went with ${unseen.join(" and ")}; Undo brings it back`, late: true } : {}) };
     }
     case "page.add": {
       const p = clone(op.page);
@@ -697,13 +772,15 @@ function applyOne(b, op, i, ctx) {
         const what = [subs ? `${subs} subpage${subs === 1 ? "" : "s"}` : "", held.length ? `${held.length} item${held.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ");
         fail(i, op, `page ${op.id} holds ${what}; pass force: true to remove them too`);
       }
-      const first = firstPage(b);
+      // What the remover hadn't seen yet goes with it, and is said.
+      const late = isObj(op.was) ? held.filter((k) => (b.items[k].kind !== "connector" || b.items[k].label) && wordsOfItem(b.items[k]) !== own(op.was, k)) : [], first = firstPage(b);
+      const what = late.length ? late.map((k) => wordsOfItem(b.items[k])).filter(Boolean).join(", ").slice(0, 60) : "";
       for (const k of held) if (b.items[k]) removeItem(b, k);
       const goneSet = new Set(gone);
       b.pages = b.pages.filter((q) => !goneSet.has(q.id));
       // Items without a page sat on the first page; if that went, they went with it above.
       if (firstPage(b) !== first) for (const it of Object.values(b.items)) if (it.page === undefined) it.page = first;
-      return { id: op.id, removed: held.length, pages: gone.length };
+      return { id: op.id, removed: held.length, pages: gone.length, ...(late.length ? { note: `The page went with ${late.length === 1 ? "something" : `${late.length} things`} put or written on it since${what ? ` (“${what}”)` : ""}; Undo brings it back`, late: true } : {}) };
     }
     case "page.move": {
       if (!b.pages.some((q) => q.id === op.id)) fail(i, op, `no page ${JSON.stringify(op.id)}; ${pagesSaid(b)}`);
@@ -745,7 +822,11 @@ function applyOne(b, op, i, ctx) {
     }
     case "undo.board": {
       checkUndo(i, op);
+      const pageWas = new Map(Object.entries(b.items).map(([id, it]) => [id, pageOfItem(b, it)]));
       undoBoard(b, op, { fits: (id, it) => { try { checkItem(i, { op: op.op }, b, it, id); return true; } catch { return false; } } });
+      // What hangs on it may have gone to another page since: as after any other change (onePage).
+      for (const id of [...Object.keys(op.set || {}), ...Object.keys(op.back || {})]) if (b.items[id]) ctx.touched.set(id, i);
+      for (const [id, it] of Object.entries(b.items)) if (pageWas.has(id) && pageWas.get(id) !== pageOfItem(b, it)) { ctx.touched.set(id, i); ctx.moved.set(id, i); }
       return {};
     }
     default:
@@ -785,7 +866,7 @@ function ungroupIds(b, op, i) {
 }
 
 // Apply ops in order to a copy. All or nothing: the first bad op throws an OpError and the board given is left
-// as it was. Returns {board, results}.
+// as it was. Returns {board, results}. A result with late: true took away what its writer may not have seen.
 // stale: the board changed since the writer read it (its base isn't the rev written now).
 export function applyBoardOps(board, ops, { defaultPage, stale = false } = {}) {
   if (!Array.isArray(ops) || !ops.length) throw new OpError("ops is a list of one or more operations");
@@ -807,14 +888,16 @@ function onePage(b, { touched, moved }, results) {
     b.items[id] = { ...it };
     delete b.items[id].parent;
   }
-  if (!moved.size) return;
-  for (const [id, c] of Object.entries(b.items)) {
+  // (an arrow drawn or hung on something that went to another page meanwhile, too)
+  const at = (k) => moved.get(k) ?? touched.get(k);
+  for (const [id, c] of moved.size || [...touched.keys()].some((k) => b.items[k]?.kind === "connector") ? Object.entries(b.items) : []) {
     if (c.kind !== "connector") continue;
-    const ends = [c.from?.item, c.to?.item].filter((k) => b.items[k]), hit = ends.find((k) => moved.has(k));
+    const ends = [c.from?.item, c.to?.item].filter((k) => b.items[k]), hit = ends.find((k) => moved.has(k)) ?? (touched.has(id) && ends.length ? id : null);
     if (!hit) continue;
     const pages = new Set(ends.map((k) => pageOfItem(b, b.items[k])));
     if (pages.size === 1) { const [page] = pages; if (pageOfItem(b, c) !== page) b.items[id] = { ...c, page }; continue; }
-    note(moved.get(hit), `connector ${id} is removed: its two ends are on different pages now`);
+    note(at(hit), `connector ${id} is removed: its two ends are on different pages now`);
+    results[at(hit)].late = true;
     removeItem(b, id);
   }
 }
