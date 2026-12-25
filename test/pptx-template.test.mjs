@@ -158,3 +158,15 @@ test("a slide's own master shapes are told in one pass: odd HTML of a megabyte d
   const ms = (process.cpuUsage().user - t0) / 1000;
   assert.ok(ms < 2000, `${ms} ms`);
 });
+
+test("a template.zip written by hand goes out only as import keeps one: 400 parts, each its own file, 12 MB in all", () => {
+  const LAYOUT = "application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml";
+  const made = (parts) => ({ v: 1, size: [12192000, 6858000], masters: [{ part: "p0", id: "1" }], layouts: [], parts });
+  const part = (i, file = `pptx/part-${i}.png`) => ({ part: `p${i}`, file, ct: i ? "image/png" : LAYOUT, rels: [] });
+  const small = () => Buffer.from("x");
+  assert.ok(templateOut(made([0, 1, 2].map((i) => part(i))), small), "a few parts of their own go out");
+  assert.equal(templateOut(made(Array.from({ length: 401 }, (_, i) => part(i))), small), null, "more parts than import keeps");
+  assert.equal(templateOut(made(Array.from({ length: 300 }, (_, i) => part(i, "pptx/a.png"))), small), null, "one file named 300 times");
+  const big = Buffer.alloc(7 << 20);
+  assert.equal(templateOut(made([0, 1].map((i) => part(i))), () => big), null, "more bytes than import keeps");
+});
