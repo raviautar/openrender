@@ -106,6 +106,8 @@
 
 ### Slides
 
+- On a phone the ··· menu of a deck says “Look and properties” where its colours, font, size and layouts are, and a whiteboard's says “Layers”. Both said “Properties”.
+- A new table's empty rows are as high as filled ones, so it no longer grows over what stands under it, a second table for instance. A column you give no name shows none when you present; it said “Column”.
 - On a phone, one tap on a new slide's title brings the keyboard, and so do a text box and a table you add; they looked ready to type and nothing came. Text size, colour and alignment have "All 4 lines" for a list, so its points change together. A slide's menu says Move left and Move right there, as the slides stand.
 - Changes to a deck that couldn't be saved on your last visit and go in a little after you open it again are on the page as they were saved. Notes or the order of slides could stay as they were until the next change.
 - Find and Replace in a deck read every slide's words in one request: on the site, where each request waits for the one before, a deck of 120 took seven seconds when the server was busy.
