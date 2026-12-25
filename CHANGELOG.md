@@ -10,6 +10,7 @@
 - Ask your agent where a render is on your computer and it tells you the folder; it didn't know, and made a copy nobody asked for. ··· > Details > Storage copies the folder's path, and `openrender show` prints it. Only on the computer OpenRender runs on.
 - What your agent makes takes its colours and the way it is drawn from the subject. Much of it came out deep green, with a flat drawing under the heading.
 - A message at the bottom (“Deleted 3 things. Undo”) no longer lies on what you press or type: it stands above a sheet’s tools, an animation’s bar and a deck’s notes, and goes to the top while you write where it would be. The line over a slide about a PowerPoint that came back keeps off the tool bar of the words you picked.
+- On a phone, the name of the agent at work stays inside its place at the top; a long one ran over the comment button.
 
 ### Whiteboards
 
@@ -84,6 +85,9 @@
 - A colour rule or a check that reads another tab follows it when rows go in there or the tab gets another name.
 - An Excel table keeps its colours, here, in a PDF and back in Excel, and a filter by a condition goes to Excel as one.
 - An Excel file goes back with its own typefaces, its page breaks set by hand (a new page in the PDF too) and its names, also one that belonged to one tab. The button of a group stands at its total, as in the file.
+- An Excel file keeps ten looks it used to lose, on the page, in the PDF and back in Excel: words in one cell in several styles (**Due:** in red, m², CO₂), a title centred across cells, shrink to fit, double and accounting underlines, the € of an accounting format at the left edge, pattern fills, slanted lines, justified and spread words, a character that fills the cell, and Excel’s own checkboxes.
+- New in the menus: Double underline, Centre across cells, Shrink to fit, and Accounting among the number formats.
+- A line around a cell shows on all its sides in the PDF; a dashed or dotted one was missing where the cell beside it had none.
 
 ### Dashboards
 
@@ -103,6 +107,8 @@
 ### Code
 
 - An agent can take a web page out as `html`, as it asks for it; only `file` worked.
+- In the local app a tool server (MCP) that has an address can be added on a render's page: ··· > Details > What this render may do. It is kept once it answers, and a render still asks you before it uses it and before each tool. A tool server that is a program on your computer still goes in the file you write.
+- In the local app a web page (.html), a React component (.jsx, .tsx) and a Mermaid diagram come in as files: dropped on home, picked under New, or by your agent. What Claude's artifacts give as a download runs as it is. Files the page loads from beside it are named. On the hosted site, which keeps no web pages yet, it says what to do instead; it only said no.
 - 3D parts: ⌘Z pressed right after a size takes that size back. For a moment after each change it did nothing, or took back the change before.
 
 ### For developers

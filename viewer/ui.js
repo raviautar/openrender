@@ -198,6 +198,7 @@ export const oneOf = (a) => (a?.type === "code" && KINDS[a.kind]?.one) || TYPES[
 // leaveOut: the types the server doesn't keep (/api/info not: the hosted site has no code and no animations) are no rows.
 const AWAY = new Set();
 export const leaveOut = (types) => { for (const t of Array.isArray(types) ? types : []) AWAY.add(t); };
+export const keeps = (type) => !AWAY.has(type);
 export function newItems(make) {
   const ink = (t) => `<span class="type-ink" data-type="${t}">${icon(t, 16)}</span>`;
   return MENU_ORDER.filter((t) => !AWAY.has(t)).map((t) => ({

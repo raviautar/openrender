@@ -200,9 +200,9 @@ test("what an Excel file held that didn't come in is all said, with where it was
   const said = await ok("import_sheet", { path: put("full.xlsx", FULL) });
   for (const re of [/The formula on “Data” \(B3\): only the last value came in/, /The pivot table on “Data” \(F1:G4\)/, /The protection on “Data”/,
     /The icons by value on “Data” \(A2:A3\)/, /Some conditional formats on “Data” \(A2:A3\)/, /The check on what a cell may hold on “Data” \(B2:B3\)/, /The link on “Data” \(A2\)/,
-    /The picture on “Data”/, /The shape on “Data”/, /Words in their own style/, /The macros/]) assert.match(said, re);
+    /The picture on “Data”/, /The shape on “Data”/, /The macros/]) assert.match(said, re);
   const { left, sheets } = readXlsx(FULL);
-  assert.equal(left.length, 11, JSON.stringify(left, null, 1));      // and nothing that did come in: the colour rule, the bars, the dropdown, the comment, the table with its filter
+  assert.equal(left.length, 10, JSON.stringify(left, null, 1));      // and nothing that did come in: the colour rule, the bars, the dropdown, the comment, the table with its filter, words in their own style (test/sheet-looks.test.mjs)
   assert.deepEqual([sheets.s1.cf.map((f) => f.rule.show || f.rule.kind), sheets.s1.cells.A2.note], [["gt", "bars"], "hi"]);
   assert.deepEqual(sheets.s1.tables, [{ id: "t1", range: "A1:B3", header: true, name: "Stock" }]);
   assert.equal(sheets.s1.cells.C2.type, "dropdown");
@@ -223,7 +223,7 @@ test("a table that can't be one here is said, and so is what a filter was set to
 test("the route tells the page too, and a person's import is the person's", async () => {
   const { id } = JSON.parse(await ok("create_artifact", { type: "sheet", title: "P" }));
   const r = await client.call("POST", `/api/artifacts/${id}/sheet/import?format=xlsx&name=full.xlsx&sheet=s1`, FULL, { type: "application/octet-stream" });
-  assert.equal(r.left.length, 11);
+  assert.equal(r.left.length, 10);
   const c = await client.call("POST", `/api/artifacts/${id}/sheet/import?format=csv&name=run.csv&sheet=${r.sheets[0].id}`, Buffer.from("a\n1\n"), { type: "text/csv" });
   assert.equal((await info(id)).sheets.at(-1).name, "run");
   assert.equal(c.sheet, c.sheets[0].id);

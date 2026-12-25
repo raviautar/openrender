@@ -131,7 +131,7 @@ claude plugin update openrender@openrender
 
 **Motion** is short animations made from a file, not filmed: scenes with moving words, shapes, pictures, counters, captions and sounds, drawn the same every time. An agent writes it and looks at its frames, you change it beside it, record your voice, camera or screen into it, and your browser makes the MP4, the MOV, the GIF, or PNG frames with a clear background to lay over a film; an agent makes them too. Paste what is said and it becomes captions, timed to your voice. Music and effects can be made by code, so a sound file isn't needed.
 
-**Files in and out.** PowerPoint, Word, Markdown, Excel, CSV, TSV and text files, pictures, a design's .zip and Figma tokens come in: drop them on the home page, or give an agent the path. An Excel, PowerPoint or Word file you sent out and somebody changed comes back onto the render it was made from. PDF, PNG, PowerPoint and the pictures an agent checks its work by need Google Chrome or Chromium on the computer, which OpenRender finds by itself. Word, Excel, Markdown, a whiteboard's SVG and a design or a deck as a web page don't.
+**Files in and out.** PowerPoint, Word, Markdown, Excel, CSV, TSV and text files, pictures, a design's .zip, Figma tokens and, in the local app, web pages (.html), React components and Mermaid diagrams come in: drop them on the home page, or give an agent the path. An Excel, PowerPoint or Word file you sent out and somebody changed comes back onto the render it was made from. PDF, PNG, PowerPoint and the pictures an agent checks its work by need Google Chrome or Chromium on the computer, which OpenRender finds by itself. Word, Excel, Markdown, a whiteboard's SVG and a design or a deck as a web page don't.
 
 ## How it works
 
@@ -188,7 +188,7 @@ flowchart LR
 | `OPENRENDER_AGENT` | the MCP client's name, else `Agent` | The name on the agent's replies. |
 | `OPENRENDER_BROWSER` | found by itself | The browser for thumbnails and exports, or `none`. |
 | `OPENRENDER_CLAUDE` | `claude`, found by itself | The command a render's questions to Claude go through. |
-| `OPENRENDER_MCP_SERVERS` | `<data>/runtime/mcp-servers.json` | The tool servers renders may ask for, in the usual `{"mcpServers": {...}}` shape. You write it by hand. |
+| `OPENRENDER_MCP_SERVERS` | `<data>/runtime/mcp-servers.json` | The tool servers renders may ask for, in the usual `{"mcpServers": {...}}` shape: programs you start here (`command`) and addresses (`url`). You write it by hand. One with an address can also be added on a render's page: ··· > Details > What this render may do. |
 | `OPENRENDER_RUNTIME_PUBLIC` | | `1` lets renders ask Claude and use tools at the public address too. Anyone who can open it then spends your usage. |
 | `OPENRENDER_DISK_FREE_MB` | 2 GB, or 5% of a small disk | How much room on the disk the files renders keep must leave alone. |
 | `OPENRENDER_ALLOWED_HOSTS` | | More names the server answers to, split by commas (`box.local, box.local:8080`). Otherwise only localhost, 127.0.0.1 and the host of `OPENRENDER_PUBLIC_URL`. |
