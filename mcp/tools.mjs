@@ -979,6 +979,8 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       for (const a of aid ? [aid] : []) { const on = await userOn(client, a); if (on) busy.push(on); }
       // A whiteboard or a design: what he has picked in it, which "these" and "those two" mean.
       for (const a of aid ? [aid] : []) { const { selected } = await selectedNow(client, a); if (selected) busy.push(`Selected on ${a}: ${selected}`); }
+      // A draft he asked for on a dashboard: how it is written.
+      for (const t of list) { const d = /\(request: remix, format: ([\w-]+), draft: (drafts\/[\w-]+)/.exec(t.messages?.[0]?.text || ""); if (d && status === "open") busy.push(`The remix: write the page whole to ${d[2]}/files/index.html with edit_dashboard, and ${d[2]}/datasets/<id> only for a source that is new or changes. The data skill describes the ${d[1]} format. The user saves or discards it.`); }
       // Nothing open: what there is besides (an agent that just wrote one sees its own as answered, so not here).
       if (!list.length && status === "open") {
         q.set("status", "all");

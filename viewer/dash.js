@@ -10,7 +10,7 @@
 
 import { LINK_DROP_SAID } from "./link-drop.js";
 import { askName, nameButton, nameLine, nameNow, verLabel } from "./version-name.js";
-import { icon, esc, decoded, toast, say, openDialogOrMenu, openMenu, relTime, confirmDialog, TYPES, openNewMenu, api, shownBottom, menuButton, touchOnly } from "./ui.js";
+import { icon, esc, decoded, toast, say, openDialogOrMenu, openMenu, relTime, confirmDialog, TYPES, openNewMenu, api, shownBottom, menuButton, menuJustLeft, touchOnly } from "./ui.js";
 import { preparePage, sourceRight, plainError } from "./dash-html.js";
 import { lookCss, BASE_CSS, FONT_LINK, LOOKS, DEFAULT_LOOK, CHART_PALETTES, PAGE_COLORS, FONTS, TEXT_SIZES, resolveLook, lookName } from "./dash-looks.js";
 import { avatarColor, initial, face, shown, shortTime, statusOf } from "./threads.js";
@@ -943,6 +943,8 @@ export async function startDash(A, ctx = {}) {
   // ---------- picking a figure, a cell, a chart
 
   function onPick(info, byKey = false) {
+    // a press that closed a menu was for the menu: nothing is picked, and nothing opens beside the page
+    if (info && !byKey && menuJustLeft()) { S.pick = null; post(S.frame, { t: "clear" }); return; }
     S.pick = info;
     if (!info) { if (cardFor?.new) closeCard(); return; }
     if (S.tool === "pencil") return;
@@ -1231,6 +1233,20 @@ export async function startDash(A, ctx = {}) {
     const { text, own } = withFilter(now, f, col, { esc });
     if (!(await writePage(now, text, "change", `A filter by ${col} is at the top`)) || !own) return;
     toast(`Filter added, but ${own === 1 ? "one calculation" : `${own} calculations`} here still ${own === 1 ? "counts" : "count"} every row`, { ms: 9000, action: { label: "Ask agent", onClick: () => ctx.chat?.()?.open(`Make every figure on this dashboard follow the filter by ${col}: `) } });
+  }
+  // A sheet by its name, asked for once; the open panel follows when it has come.
+  const sheetNames = new Map();
+  function sheetName(id) {
+    if (!id || sheetNames.has(id)) return sheetNames.get(id) || "";
+    sheetNames.set(id, "");
+    req("GET", `/api/artifacts/${enc(id)}`).then((a) => { if (a?.title) { sheetNames.set(id, a.title); if (S.panel?.kind === "sources") renderSources(); } }).catch(() => {});
+    return "";
+  }
+  // What a number is worked out from, in the words of where it lies: a sheet and its cells, else the source's title.
+  function sourceName(id) {
+    const ds = S.docs.datasets?.[id], src = ds?.source, name = src?.kind === "sheet" ? sheetName(src.artifact) : "";
+    const cells = /, ([A-Z]+\d+:[A-Z]+\d+)\./.exec(ds?.description || "")?.[1] || src?.range || "";
+    return name ? `Sheet “${name}”${cells ? `, ${cells}` : ""}` : titleOf(id);
   }
   const titleOf = (id) => S.docs.datasets?.[id]?.title || S.calcs.find((c) => c.id === id)?.title || id || "";
 
@@ -1554,12 +1570,12 @@ export async function startDash(A, ctx = {}) {
     const r = S.results.get(id);
     const failed = r && r.status && r.status !== "ok" && r.status !== "loading";
     let body = "";
-    const head = `<div class="dp-head"><button type="button" class="icon-btn dx-back" aria-label="All sources">${icon("back", 16)}</button><span class="title dx-title" role="heading" aria-level="2">${esc(ds?.title || calc?.title || id)}</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>`;
+    const head = `<div class="dp-head"><button type="button" class="icon-btn dx-back" aria-label="All sources">${icon("back", 16)}</button><span class="title dx-title" role="heading" aria-level="2">${esc(pick?.block || (ds ? sourceName(id) : calc.title) || id)}</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>`;
     const desc = ds?.description || calc?.description || "";
     body += desc ? `<p class="dx-desc">${esc(desc)}</p>` : "";
     body += `<p class="dx-fresh">${esc(ds ? freshness(ds, r) : "Worked out on the page")}${webHref(ds?.link) ? ` · <a href="${esc(webHref(ds.link))}" target="_blank" rel="noopener">Open link</a>` : ""}</p>`;
     if (pick && (pick.kind === "figure" || pick.kind === "cell")) {
-      body += pick.untied ? `<p class="dx-off">${DI.warn}<span>The page shows <b>${esc(pick.shown || "")}</b> here. It isn't tied to one value of this source, so it isn't checked.</span></p>` : `<div class="dx-pick"><div class="dx-value">${esc(pick.value ?? pick.shown ?? "")}</div><div class="dx-field">${esc([pick.block, pick.field, ...(pick.key || [])].filter(Boolean).join(", ") || "the value")}</div></div>`;
+      body += pick.untied ? `<p class="dx-off">${DI.warn}<span>The page shows <b>${esc(pick.shown || "")}</b> here. It isn't tied to one value of this source, so it isn't checked.</span></p>` : `<div class="dx-pick"><div class="dx-value">${esc(pick.value ?? pick.shown ?? "")}</div><div class="dx-field">${esc([pick.field, ...(pick.key || [])].filter(Boolean).join(", ") || "the value")}</div></div>`;
       if (pick.off) body += `<p class="dx-off">${DI.warn}<span>The page shows <b>${esc(pick.shown || "")}</b> here, but the data says <b>${esc(pick.value ?? "")}</b>.</span></p>`;
     }
     const note = sourceNote(r);
@@ -1568,7 +1584,7 @@ export async function startDash(A, ctx = {}) {
     if (calc) {
       // What it is made of and what comes out first; how it is worked out is code, folded for who reads it.
       body += `<h3 class="dx-from">Worked out from</h3>
-        <div class="dx-inputs">${calc.inputs.map((i) => `<button type="button" class="dx-chip" data-go="${esc(i)}">${S.docs.datasets?.[i]?.source?.kind === "file" ? DI.file : S.calcs.some((c) => c.id === i) ? DI.fx : DI.live}${esc(titleOf(i))}</button>`).join("") || `<span class="dx-muted">Nothing else on the page</span>`}</div>
+        <div class="dx-inputs">${calc.inputs.map((i) => `<button type="button" class="dx-chip" data-go="${esc(i)}">${S.docs.datasets?.[i]?.source?.kind === "file" ? DI.file : S.calcs.some((c) => c.id === i) ? DI.fx : DI.live}${esc(sourceName(i))}</button>`).join("") || `<span class="dx-muted">Nothing else on the page</span>`}</div>
         <details class="dx-sec" open><summary>Result</summary>${calc.status === "ok" ? resultHtml(calc.value, hlRow, hlField, calc.title) : `<p class="dx-bad">${esc(calc.message || "Still working it out")}</p>`}</details>
         <details class="dx-sec dx-how"${p.code ? " open" : ""}><summary>Code</summary><div class="dx-code"><button type="button" class="icon-btn dx-copy" aria-label="Copy code" data-tip="Copy">${icon("copy", 14)}</button><pre><code>${esc(calc.code)}</code></pre></div></details>`;
     } else {
@@ -1619,7 +1635,7 @@ export async function startDash(A, ctx = {}) {
     const lines = [];
     if (src.kind === "url") lines.push(`<div class="dx-kv"><span>URL</span><code>${esc(src.url)}</code></div>`, src.format ? `<div class="dx-kv"><span>Format</span><code>${esc(src.format)}</code></div>` : "");
     if (src.kind === "sqlite") lines.push(`<div class="dx-kv"><span>File</span><code>${esc(src.file)}</code></div>`, `<div class="dx-code"><pre><code>${esc(src.query)}</code></pre></div>`);
-    if (src.kind === "sheet") lines.push(`<div class="dx-kv"><span>Sheet</span><a href="/a/${enc(src.artifact)}" target="_blank">${esc(src.artifact)}</a></div>`, src.sheet && !/^s\d+[a-z0-9]*$/.test(src.sheet) ? `<div class="dx-kv"><span>Tab</span><code>${esc(src.sheet)}</code></div>` : "", src.range ? `<div class="dx-kv"><span>Range</span><code>${esc(src.range)}</code></div>` : "");
+    if (src.kind === "sheet") lines.push(`<div class="dx-kv"><span>Sheet</span><a href="/a/${enc(src.artifact)}" target="_blank">${esc(sheetName(src.artifact) || "Open the sheet")}</a></div>`, src.sheet && !/^s\d+[a-z0-9]*$/.test(src.sheet) ? `<div class="dx-kv"><span>Tab</span><code>${esc(src.sheet)}</code></div>` : "", src.range ? `<div class="dx-kv"><span>Range</span><span><code>${esc(src.range)}</code>${/Rows added below come along/.test(ds.description || "") ? " with room for more rows" : ""}</span></div>` : "");
     if (src.kind === "store") lines.push(`<div class="dx-kv"><span>Path</span><code>${esc(src.path)}</code></div>`);
     const names = blanksOf(src);
     if (names.length) {
@@ -1823,7 +1839,7 @@ export async function startDash(A, ctx = {}) {
         <label class="dx-row"><span>Text size</span>${sel("textSize", [["", "Default 14"], ...TEXT_SIZES.filter((s) => s !== 14).map((s) => [String(s), String(s)])], t.textSize ?? "")}</label>
         ${Object.keys(t).length && !A.readOnly ? `<button type="button" class="text-btn dx-reset" data-a="reset">${icon("undo", 14)}Reset style</button>` : ""}
         <div class="dx-gh" role="heading" aria-level="3">Format</div>
-        <p class="dx-note">Pick a format for a new draft. Nothing changes until you save.</p>
+        <p class="dx-note">Pick a format and your agent writes a draft in it, once you tell it to. The page stays as it is until you press Save.</p>
         <div class="dx-formats">${Object.entries(FORMATS).map(([k, l]) => `<button type="button" class="dx-format${S.draft?.kind === k ? " on" : ""}" aria-pressed="${S.draft?.kind === k}" data-format="${k}" ${A.readOnly ? "disabled" : ""}>${FI[k]}<span>${esc(l)}</span></button>`).join("")}</div>
       </div>`;
     p.el.querySelector(".dp-close").addEventListener("click", () => closePanel());
@@ -1847,11 +1863,26 @@ export async function startDash(A, ctx = {}) {
   S.draft = null;
   S.draftFrame = null;
   try { const v = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null"); if (v?.id && S.docs.drafts?.[v.id]) S.draft = { id: v.id, kind: S.docs.drafts[v.id].head?.kind || v.kind }; } catch {}
+  // One begun in another browser, or on the phone, is there too: the newest of the person's own.
+  if (!S.draft && !bare && !S.embed && !A.readOnly) {
+    const own = Object.entries(S.docs.drafts || {}).filter(([, d]) => d.head?.by?.kind === "person").sort((a, b) => String(b[1].head.at).localeCompare(String(a[1].head.at)))[0];
+    if (own) S.draft = { id: own[0], kind: own[1].head.kind };
+  }
+  // The request for a draft that is gone goes with it, as long as nobody has answered it: the page wrote it.
+  async function withdraw(ids) {
+    if (!ids.length || !threads) return;
+    await Promise.resolve(threads.load()).catch(() => {});       // an answer that came a moment ago counts
+    for (const t of threads.chats()) {
+      const did = /\(request: remix,[^()]*draft: drafts\/([\w-]+)/.exec(t.messages?.[0]?.text || "")?.[1];
+      if (did && ids.includes(did) && t.messages.length === 1 && !t.resolved) await threads.removeThread(t.id).catch(() => {});
+    }
+  }
   const keepDraft = () => { try { if (S.draft) localStorage.setItem(DRAFT_KEY, JSON.stringify(S.draft)); else localStorage.removeItem(DRAFT_KEY); } catch {} };
   const draftDocs = (d) => ({ ...S.docs, files: d.files, datasets: { ...(S.docs.datasets || {}), ...(d.datasets || {}) }, params: d.params || S.docs.params });
 
   async function pickFormat(kind, { from = null, when = null } = {}) {
     if (A.readOnly || !FORMATS[kind]) return;
+    const were = Object.keys(S.docs.drafts || {});
     let out;
     try { out = await startDraft({ post: postDash, ask: confirmDialog, kind, from, formats: FORMATS }); } catch (e) { toast(e.message, { error: true }); return; }
     if (out.kept) { openDraft(out.kept); return; }
@@ -1862,12 +1893,12 @@ export async function startDash(A, ctx = {}) {
     if (S.versionFrame) closeVersion();
     if (S.panel?.kind === "props") renderProps();
     showDraft();
+    await withdraw(were.filter((k) => !S.docs.drafts?.[k]));
     const name = FORMATS[kind];
-    const text = `Remix this dashboard as a ${name} (request: remix, format: ${kind}, draft: drafts/${r.id})${from ? `, starting from the version of ${when || from} (versions/${from}), which the draft holds as a copy` : ""}. `
-      + `Write the page to drafts/${r.id}/files/index.html with edit_dashboard, and drafts/${r.id}/datasets/<id> only for a source that is new or changes. `
-      + `The data skill describes the ${name} format. Nothing changes for anyone until I press Save.`;
+    // (what is in the brackets is for the agent, and list_comments tells it how a draft is written: mcp/tools.mjs)
+    const text = `Remix this dashboard as a ${name} (request: remix, format: ${kind}, draft: drafts/${r.id}${from ? `, from: versions/${from}` : ""})${from ? `, starting from the version of ${when || from}` : ""}. Nothing changes until I press Save.`;
     try { await threads?.create({ kind: "chat", text }); ctx.chat?.()?.open(""); } catch (e) { toast(e.message, { error: true }); }
-    toast(`Draft started: your agent is writing the ${name}`);
+    toast(`Draft started. Tell your agent, and it writes the ${name}`);
   }
   async function openDraft({ id, kind }) {
     S.draft = { id, kind };
@@ -1902,7 +1933,7 @@ export async function startDash(A, ctx = {}) {
     const name = FORMATS[d.head?.kind] || "Dashboard";
     draftBar.hidden = false;
     showOld();
-    draftBar.innerHTML = `<span><b>Draft: ${esc(name)}</b>${page ? "" : " · your agent is writing it"}</span><span class="grow"></span>${A.readOnly ? "" : `<button type="button" class="btn dx-discard">Discard</button><button type="button" class="btn primary dx-save" ${page ? "" : "disabled"}>Save</button>`}`;
+    draftBar.innerHTML = `<span><b>Draft: ${esc(name)}</b>${page ? "" : " · waiting for your agent"}</span><span class="grow"></span>${A.readOnly ? "" : `<button type="button" class="btn dx-discard">Discard</button><button type="button" class="btn primary dx-save" ${page ? "" : "disabled"}>Save</button>`}`;
     draftBar.querySelector(".dx-save")?.addEventListener("click", saveDraft);
     draftBar.querySelector(".dx-discard")?.addEventListener("click", discardDraft);
   }
@@ -1932,6 +1963,7 @@ export async function startDash(A, ctx = {}) {
     let r = null;
     try { r = await postDash(`drafts/${enc(d.id)}/discard`, {}); } catch (e) { if (e.status !== 404) { toast(e.message, { error: true }); return; } }
     closeDraft();
+    if (!r?.kept) await withdraw([d.id]);
     const undo = async () => { try { await openDraft(await postDash(`drafts/${enc(d.id)}/restore`, {})); } catch (e) { toast(e.message, { error: true }); } };
     toast("Draft discarded", r?.kept ? { ms: 8000, action: { label: "Undo", onClick: undo } } : {});
   }
