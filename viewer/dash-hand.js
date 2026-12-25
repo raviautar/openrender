@@ -2,7 +2,7 @@
 // are. No DOM, no Node.
 //
 //   partAt(text, id) -> {at, end, tag, name} or null     the element with that id, not one a script writes
-//   isWide(tag), widened(tag, on)                        a card across the whole row, its opening tag
+//   isWide(tag), widened(tag, on), sized(tag, width)     a card across the whole row, or so many columns: its opening tag
 //   lastPart(text) -> where the page's last chart or figure ends (one that can be shown elsewhere), else its last part, or -1
 //   without(text, id) -> {text} or null                  a part deleted. One a script fills by its id stays in the file, out of
 //                                                        sight: gone, that script would stop there, and the figures it
@@ -31,15 +31,19 @@ export function partAt(text, id) {
   while ((x = tags.exec(text))) { if (x[0][1] === "/") { if (--depth === 0) return { at: m.index, end: tags.lastIndex, tag: m[0], name }; } else depth++; }
   return null;
 }
-// a card across the whole row, or back beside the others: grid-column 1 / -1 in its opening tag
+// a card's width in the grid, in its opening tag: "" (its own place), "grid-column:span 2", or WIDE, across the whole row.
+// The style it has goes on, in whichever quotes it is written; the width it had goes, or the later of two would hold.
 export const WIDE = "grid-column:1/-1";
-export const isWide = (tag) => tag.includes(WIDE);
-export function widened(tag, on) {
-  if (!on) return tag.replace(new RegExp(`${WIDE};?`), "").replace(/\sstyle=""/, "");
-  // the style it has goes on, in whichever quotes it is written
-  const st = new RegExp(`^(<[\\w-]+(?:\\s+(?!style\\s*=)[^\\s=>"']+(?:\\s*=\\s*(?:"[^"]*"|'[^']*'|[^\\s"'>]+))?)*\\s+style\\s*=\\s*["'])`, "i").exec(tag);
-  return st ? `${st[1]}${WIDE};${tag.slice(st[1].length)}` : tag.replace(/\s*\/?>$/, ` style="${WIDE}">`);
+export const isWide = (tag) => /[;"'\s]grid-column\s*:\s*1\s*\/\s*-1/i.test(tag);
+const STYLE = /^(<[\w-]+(?:\s+(?!style\s*=)[^\s=>"']+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?)*)(\s+style\s*=\s*(["']))/i;
+export function sized(tag, width) {
+  const st = STYLE.exec(tag);
+  if (!st) return width ? tag.replace(/\s*\/?>$/, ` style="${width}">`) : tag;
+  const from = st[0].length, to = tag.indexOf(st[3], from), rest = tag.slice(from, to).split(";").filter((x) => !/^\s*grid-column\s*:/i.test(x)).join(";").trim();
+  if (!width && !rest) return st[1] + tag.slice(to + 1);
+  return st[0] + [width, rest].filter(Boolean).join(";") + tag.slice(to);
 }
+export const widened = (tag, on) => sized(tag, on ? WIDE : "");
 // a part with the line break after it
 export const cutOf = (text, p) => ({ at: p.at, end: text[p.end] === "\n" ? p.end + 1 : p.end });
 

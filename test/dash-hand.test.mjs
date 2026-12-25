@@ -5,7 +5,7 @@ import { test, before, after, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { startServer } from "./helpers.mjs";
 import { useServer, openPage, closePages, until, sleep, api } from "./dash-page-dom.mjs";
-import { partAt, without, withFilter, firstFilter, lastPart, widened } from "../viewer/dash-hand.js";
+import { partAt, without, withFilter, firstFilter, lastPart, widened, sized, isWide } from "../viewer/dash-hand.js";
 
 let S;
 before(async () => { S = await startServer({ watch: false, browser: null }); useServer(S); });
@@ -72,6 +72,13 @@ test("a part with a > in one of its attributes is found and cut whole", () => {
   assert.equal(wide, '<section class="card" id="paid" title="paid > 100" style="grid-column:1/-1">');
   assert.equal(widened(wide, false), p.tag);
   assert.equal(widened('<section title="a > b" style=\'color:red\' id="q">', true), '<section title="a > b" style=\'grid-column:1/-1;color:red\' id="q">');
+  // so many columns, whatever quotes the page is written in, and the width it had is gone
+  assert.equal(sized("<section id='q' style='color:red'>", "grid-column:span 2"), "<section id='q' style='grid-column:span 2;color:red'>");
+  assert.equal(sized("<section id='q' style='grid-column: span 2; color:red'>", ""), "<section id='q' style='color:red'>");
+  assert.equal(sized('<section style="grid-column:span 2" id="q">', ""), '<section id="q">');
+  assert.equal(widened('<section id="q" style="grid-column: span 2">', true), '<section id="q" style="grid-column:1/-1">', "not both: the later one would hold");
+  assert.equal(sized('<section id="q" style="background:url(data:image/png;base64,AA)">', "grid-column:span 3"), '<section id="q" style="grid-column:span 3;background:url(data:image/png;base64,AA)">');
+  assert.ok(isWide('<section style="color:red; grid-column: 1 / -1">'), "as an agent writes it");
   // an id that only stands in another attribute's words is none
   assert.equal(partAt('<p title="id=&quot;x&quot; > id=x"></p><p id="x">y</p>', "x").tag, '<p id="x">');
 });
