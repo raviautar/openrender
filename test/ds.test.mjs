@@ -459,7 +459,7 @@ test("writing files: all or none, refused paths, generated files regenerated, th
   assert.match(ev.error, /node_modules/);
   for (const [files, re] of [
     [{ "package.json": "{}" }, /toolchain/], [{ ".env": "x" }, /dot files/], [{ "index.html": "x" }, /type's own/], [{ "tokens.json": "{bad" }, /not JSON/],
-    [{ "fonts/fake.woff2": "plain text" }, /not a font/], [{ "components/bad-name/preview.html": "x" }, /JS identifier/], [{ "README.md": 5 }, /a file is text/],
+    [{ "fonts/fake.woff2": "plain text" }, /not a font/], [{ "components/bad-name/preview.html": "x" }, /JS identifier.*components\/BadName\/, not bad-name/], [{ "README.md": 5 }, /a file is text/],
   ]) {
     const r = await call("POST", `/api/artifacts/${id}/ds/files`, { files });
     assert.equal(r.status, 400, JSON.stringify(files));

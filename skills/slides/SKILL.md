@@ -31,7 +31,7 @@ A placeholder you leave out is a grey hint while editing, hidden when presenting
 
 ## Your own html
 
-`add_slide {id, html}` takes markup for the slide's body, or a whole HTML file. The slide's `<body class="slide">` is a column with 104 px top and bottom and 128 px left and right padding. A picture in the deck's `assets/` is `<img src="../assets/name.png">`. Place things freely with `position: absolute; left; top; width; height` in slide pixels.
+`add_slide {id, html}` takes markup for the slide's body, or a whole HTML file. The slide's `<body class="slide">` is a column with 104 px top and bottom and 128 px left and right padding and 28 px between its parts. The text styles have no space of their own: in a `<div>` of yours the title, the line above it and the line under it touch until the `<div>` has a gap (`display: flex; flex-direction: column; gap: 28px`). A picture in the deck's `assets/` is `<img src="../assets/name.png">`. Place things freely with `position: absolute; left; top; width; height` in slide pixels.
 
 Use the text styles as classes, not font sizes: the user's Style menu shows them, and `theme.css` restyles every slide.
 
@@ -68,7 +68,7 @@ A number from a sheet, alone or in a sentence: an element with only it, written 
 
 ## Using a design system
 
-`use_design_system {id, system}` (or `design_system` in `create_artifact`; left out, the user's default if there is one) makes the deck use a design system: its tokens.css loads first in every slide, and the deck takes its ground, ink, accent, lines and body font, found by the tokens' names (`background`, `page`, `ink`, ...) or what their usage starts with ("The page"). Look at the first slide: when it came out white, `deck_ops` with `{"op": "deck.update", "background": "var(--name)"}`. Read it with `get_design_system`, then use `var(--name)` and its type classes in your own html. `get_deck` names it as `designSystem`.
+`use_design_system {id, system}` (or `design_system` in `create_artifact`; left out, the user's default if there is one) makes the deck use a design system: its tokens.css loads first in every slide, and the deck takes its ground, ink, accent, lines and body font, found by the tokens' names (`background`, `page`, `ink`, ...) or what their usage starts with ("The page"). Look at the first slide: when it came out white, `deck_ops` with `{"op": "deck.update", "background": "var(--name)"}`. Read it with `get_design_system`, then use `var(--name)` and its type classes in your own html. `get_deck` names it as `designSystem`. Charts drawn before the deck was on it, or in colours it has changed since, keep their colours: the answer says which, and `charts: true` draws them in the system's, one change to take back. Do that when the user asks for the deck in the new look.
 
 ## Changing slides
 

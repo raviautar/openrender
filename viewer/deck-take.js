@@ -12,6 +12,23 @@ import { units, alike, readText, wordsOf } from "./slide-units.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+// Two rows alike: the same, or at least half their cells with words the same (as lib/deck-back.mjs rowsAlike).
+function rowsAlike(a, b) {
+  if (!a || !b) return a === b;
+  const n = Math.max(a.length, b.length), full = [...Array(n).keys()].filter((i) => a[i] || b[i]);
+  return full.length ? full.filter((i) => (a[i] || "") === (b[i] || "")).length * 2 >= full.length : true;
+}
+
+// No row in the table now that wasn't in it then: each row here its own row as it went out, the same first, then alike.
+function onlySorted(now, then) {
+  if (!Array.isArray(then) || now.length > then.length) return false;
+  const free = then.map(() => true), key = (r) => JSON.stringify((r || []).map((t) => t || ""));
+  const left = [];
+  for (const r of now) { const i = then.findIndex((w, k) => free[k] && key(w) === key(r)); if (i >= 0) free[i] = false; else left.push(r); }
+  for (const r of left) { const i = then.findIndex((w, k) => free[k] && rowsAlike(r, w)); if (i < 0) return false; free[i] = false; }
+  return true;
+}
+
 export function edited(text, changes) {
   const U = units(text), edits = [], gone = [], done = [], apart = [];
   // all the slide's words, also those not on a line of their own (beside a block, split by a line break, side by side)
@@ -28,6 +45,8 @@ export function edited(text, changes) {
   for (const c of changes) {
     // a line she put in has no place here: it stays on the line until it's put in by hand, or Done
     if (!c.was) { apart.push({ ...c, apart: c.apart || "added" }); continue; }
+    // a row of a table taken out there: by hand
+    if (c.apart === "row") { apart.push(c); continue; }
     let at = U.map((u, x) => ({ u, x })).filter((o) => o.u.words === c.was);
     // ctx in the slide's own order (a file that kept it), or in the file's only (an older one): then it can only say no
     const n = c.n ?? 1, known = Array.isArray(c.ctx) && !c.ctxFile, veto = Array.isArray(c.ctx) && c.ctxFile;
@@ -64,8 +83,23 @@ export function edited(text, changes) {
     let one = null;
     if (c.cell && /^t[dh]$/.test(at[0].u.n.tag)) {
       // a cell: the one in a row with the same words, at its column; two such rows: not sure which
-      if (at.length === 1) one = at[0];
-      else { apart.push({ ...c, apart: "many", here: at.length }); continue; }
+      // sure when the rows above and below it are still the ones it had (or alike), or when no row stands in the table
+      // that wasn't in it when it went out (he only sorted); fewer rows that read the same than then: only with both
+      // rows round it word for word
+      if (at.length !== 1) { apart.push({ ...c, apart: "many", here: at.length }); continue; }
+      const tr = at[0].u.n.parent, list = tr?.parent ? tr.parent.children.filter((k) => k.tag === "tr") : [], ri = list.indexOf(tr);
+      const cellsOf = (row) => { if (!row) return null; const out = []; row.children.filter((k) => /^t[dh]$/.test(k.tag)).forEach((td, i) => { out[i] = wordsOf(td, text) || ""; }); return out; };
+      const arr = (w) => { if (!w) return null; const out = []; for (const [i, t] of w) out[i] = t; return Array.from(out, (t) => t || ""); };
+      const up = cellsOf(list[ri - 1]), down = cellsOf(list[ri + 1]);
+      const exact = (a, b) => (a == null || b == null ? a == b : JSON.stringify(a.map((t) => t || "")) === JSON.stringify(b.map((t) => t || "")));
+      const near2 = (a, b) => (a == null || b == null ? a == b : rowsAlike(a, b));
+      const cl = c.cell;
+      if (cl.up !== undefined || cl.down !== undefined) {
+        const wu = arr(cl.up), wd = arr(cl.down);
+        if ((cl.same || 1) > at.length) { if (!(exact(up, wu) && exact(down, wd))) { apart.push({ ...c, apart: "many", here: at.length }); continue; } }
+        else if (!(near2(up, wu) && near2(down, wd)) && !onlySorted(list.map(cellsOf), cl.rows)) { apart.push({ ...c, apart: "around", here: at.length }); continue; }
+      }
+      one = at[0];
     } else if (known) {
       // the one whose lines before and after are still the ones it had (he may have moved cards, sorted rows, or
       // written the same words on another line since); two as good, or none: not sure where. Fewer of its words than

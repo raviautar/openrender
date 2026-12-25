@@ -2,17 +2,23 @@
 // many files in one call (all or none), upload a binary (a font, a logo), and say which system a design or a deck
 // uses. Every call goes through the server's HTTP API as the agent, so the person's open page redraws at once.
 
-import { GENERATED, TEXT_EXT, unwritten } from "../viewer/ds-compile.js";
+import { GENERATED, TEXT_EXT, parseTokens, unwritten } from "../viewer/ds-compile.js";
 import { contentHash } from "../lib/base.mjs";
 import { makeSeen, isStale, staleText, goneText, unreadText } from "./seen.mjs";
 import { syncFolder, syncLines } from "./ds-sync.mjs";
-import { localFile } from "./local-file.mjs";
+import { allIn, isMedia, localFile } from "./local-file.mjs";
 import { shown } from "./show-file.mjs";
+import { screenLines } from "../lib/picture-read.mjs";
 
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 const id = { type: "string" };
+
+// What a folder brings into a design system in one call at most.
+const MANY = 200;
+// Is this a design system's tokens.json, and not a file of keys that has the same name?
+const isTokens = (text) => { const m = parseTokens(text); return !m.error && !!(m.colors.length || Object.keys(m.type.families).length || m.type.groups.length || m.spacing.length || m.radius.length || m.shadow || m.others.length); };
 
 export const DS_TOOLS = [
   {
@@ -27,22 +33,22 @@ export const DS_TOOLS = [
   },
   {
     name: "write_design_system",
-    description: "Write a design system's files, all or none: {path: text | {\"from\"|\"base64\": \"...\"} | null}: tokens.json, README.md, components/<Comp>/..., fonts/, assets/<Group>/; what each holds: create_artifact's answer, the design-system skill. Fix what the answer says it refused.",
+    description: "Write a design system's files, all or none: {path: text | {\"from\"|\"base64\": \"...\"} | null}: tokens.json, README.md, components/<Comp>/..., fonts/, assets/<Group>/; what each holds: create_artifact's answer, the design-system skill.",
     inputSchema: obj({
       id, files: { type: "object" },
-      note: str("What changed, in a line."),
+      note: str("What changed."),
       bases: { type: "object", description: "{path: base} of what you replace. Your last reads' when left out." },
     }, ["id", "files"]),
   },
   {
     name: "upload_design_system_asset",
     description: "Put a font (fonts/<file>) or a logo, icon or picture (assets/<Group>/<file>) in a design system.",
-    inputSchema: obj({ id, path: { type: "string" }, from: str("Its path on this computer."), base64: str("Or its bytes."), family: str("A font's."), base: { type: "string" } }, ["id", "path"]),
+    inputSchema: obj({ id, path: { type: "string" }, from: str("Its path on this computer."), base64: str("Its bytes."), family: str("A font's."), base: { type: "string" } }, ["id", "path"]),
   },
   {
     name: "use_design_system",
-    description: "Put a render of any kind on a design system, so var(--name) and its classes work. Without id: the one new designs and decks start on; change only if asked.",
-    inputSchema: obj({ id, system: { type: ["string", "null"], description: "Its id; null for none." } }),
+    description: "Put any render on a design system, so var(--name) and its classes work. Without id: the one new designs and decks start on; change only if asked.",
+    inputSchema: obj({ id, system: { type: ["string", "null"], description: "Its id; null for none." }, charts: { type: "boolean" } }),
   },
   {
     name: "set_default_design_system", also: "use_design_system",
@@ -72,6 +78,8 @@ function untouchedIndex(text) {
   try { const j = JSON.parse(text); return !j.libraries?.length && !j.groups?.length && !Object.keys(j.assetGroups || {}).length && Object.keys(j).every((k) => ["v", "layout", "title", "namespace", "libraries", "groups", "assetGroups", "lastChange"].includes(k)); } catch { return false; }
 }
 
+// A screenshot put in a system: what it is made of, for the tokens written next. Not a logo or an icon.
+const screens = (list) => { try { return screenLines(list.filter(([p, b]) => /\.png$/i.test(p) && !/^assets\/(logos?|icons?)\//i.test(p) && Buffer.isBuffer(b)).map(([p, b]) => [p.split("/").pop(), b])); } catch { return []; } };
 // What a dashboard on a system has of it.
 export const DASH_ON = "its page takes the system's colours, fonts and corners, and the system's own names work in it: write var(--name), never a value copied from it, and its type styles' and components' classes, so the page follows the system. The names: get_design_system with path api/tokens.md.";
 // What an agent needs of the system a sheet is on: its colours as the sheet takes them. "" when it is on none.
@@ -84,7 +92,7 @@ export async function sheetSystemLine(client, aid) {
 
 export const noFontLine = (list) => `no font file here for ${list.join(" and ")}: ${list.length === 1 ? "it comes" : "they come"} from Google Fonts where it has ${list.length === 1 ? "it" : "them"} (no @import needed), else the next font of the family shows. upload_design_system_asset puts a file in (fonts/<file>)`;
 
-export function makeDsTools({ client, artifactLink, agent, ToolError, platform, seen = makeSeen() }) {
+export function makeDsTools({ client, artifactLink, agent, ToolError, platform, seen = makeSeen(), olderCharts = async () => "" }) {
   const as = () => ({ as: "agent", name: agent() || "Agent" });
   const base = (aid) => `/api/artifacts/${enc(aid)}/ds`;
   const dropLine = (d) => `${d.family}${d.name ? ` ${d.name}` : ""}${d.theme ? ` (${d.theme})` : ""}${d.field ? ` ${d.field}` : ""}: ${d.reason}`;
@@ -123,12 +131,21 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       if (!files || typeof files !== "object" || Array.isArray(files)) throw new ToolError("files is {path: text | {base64} | null}");
       if (!given || typeof given !== "object" || Array.isArray(given)) throw new ToolError("bases is {path: the base get_design_system printed for it}");
       const rel = (p) => String(p).replace(/^\.\//, "").replace(/^project\//, "");
-      // {from}: files on this computer, all in the one call
-      files = Object.fromEntries(Object.entries(files).map(([p, v]) => {
-        if (!v || typeof v !== "object" || v.from == null) return [p, v];
-        let buf;
-        try { buf = localFile(v.from, { hosted: platform === "hosted", kind: TEXT_EXT.test(rel(p)) ? "file" : "media", ToolError }); } catch (e) { throw new ToolError(`Nothing was written: ${rel(p)}: ${e.message}`); }
-        return [p, TEXT_EXT.test(rel(p)) ? buf.toString("utf8") : { base64: buf.toString("base64") }];
+      // {from}: files on this computer, all in the one call; a folder there: every file in it, under the path given
+      const left = [];
+      files = Object.fromEntries(Object.entries(files).flatMap(([p, v]) => {
+        if (!v || typeof v !== "object" || v.from == null) return [[p, v]];
+        const no = (why) => new ToolError(`Nothing was written: ${rel(p).replace(/^\.?\/?$/, "") ? `${rel(p)}: ` : ""}${why}`), hosted = platform === "hosted";
+        const read = (to, from) => { const text = TEXT_EXT.test(to), buf = localFile(from, { hosted, kind: text ? "file" : "media", tokens: to === "tokens.json" ? isTokens : null, ToolError }); return [to, text ? buf.toString("utf8") : { base64: buf.toString("base64") }]; };
+        try {
+          const all = hosted ? null : allIn(v.from, (n) => TEXT_EXT.test(n) || isMedia(n), MANY);
+          if (!all) return [read(rel(p), v.from)];
+          if (!all.names.length) throw new ToolError(`${all.at} holds nothing a design system takes`);
+          if (all.names.length > MANY) throw new ToolError(`${all.at} holds more than ${MANY} files: give the folders in it that belong to the design system, each as its own path`);
+          const into = rel(p).replace(/^\.?\/*$/, "").replace(/([^/])\/*$/, "$1/"), made = all.names.filter((n) => GENERATED(into + n));
+          left.push(...all.others.map((n) => into + n));
+          return all.names.filter((n) => !made.includes(n)).map((n) => read(into + n, `${all.at}/${n}`));
+        } catch (e) { throw no(e.message); }
       }));
       let fonts = null;
       const bases = Object.fromEntries(Object.entries(given).map(([p, b]) => [rel(p), b]));
@@ -170,6 +187,7 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       const out = [`Wrote ${r.wrote.length} file${r.wrote.length === 1 ? "" : "s"}${r.removed.length ? `, removed ${r.removed.length}` : ""} · ${artifactLink(aid)}`];
       if (r.wrote.length) out.push(`wrote: ${r.wrote.join(", ")}`);
       if (r.removed.length) out.push(`removed: ${r.removed.join(", ")}`);
+      if (left.length) out.push(`not taken from the folder: ${left.slice(0, 12).join(", ")}${left.length > 12 ? ` and ${left.length - 12} more` : ""}`);
       // (a call to the hosted site remembers nothing of this one, and its next write of these files needs them)
       const next = platform === "hosted" ? Object.fromEntries(Object.entries(r.hashes || {}).filter(([p]) => r.wrote.includes(p) && !GENERATED(p) || p === "README.md")) : {};
       if (Object.keys(next).length) out.push(`bases, to write them again: ${JSON.stringify(next)}`);
@@ -179,6 +197,7 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       for (const d of r.drops || []) out.push(`- ${dropLine(d)}`);
       for (const n of r.notes || []) out.push(`- note: ${n}`);
       if (fonts) out.push(`- note: tokens.json keeps the fonts put in before (type.fonts: ${[...new Set(fonts)].join(", ")}); name them in type.families`);
+      out.push(...screens((r.wrote || []).map((p) => { const v = Object.entries(files).find(([k]) => rel(k) === p)?.[1]; return [p, v?.base64 != null ? bytesOf(v.base64) : null]; })));
       if (r.noFont?.length) out.push(`- note: ${noFontLine(r.noFont)}`);
       const tall = typeof files["components/Cover/preview.html"] === "string" ? Number(/height\s*=\s*"?(\d+)/.exec(files["components/Cover/preview.html"].split("\n", 1)[0])?.[1]) : 0;
       if (tall > 360 || (tall && tall < 240)) out.push(`- note: the cover is shown 240 to 360 high: its ${tall} became ${tall > 360 ? 360 : 240}, so ${tall > 360 ? "what is below that is cut off" : "there is empty space under it"}`);
@@ -189,6 +208,7 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       if (typeof path !== "string" || !path) throw new ToolError("path is needed, e.g. fonts/Brand.woff2");
       if (file == null && (typeof base64 !== "string" || !base64)) throw new ToolError("from is needed (the file's path on this computer), or base64: its bytes");
       if (file == null && /[^A-Za-z0-9+/=_\s-]/.test(base64.replace(/^data:[^,]*;base64,/, ""))) throw new ToolError("base64 isn't the file's bytes in base64: give from, the file's path on this computer");
+      if (file != null && platform !== "hosted" && allIn(file, () => true, 0)) return this.write_design_system({ id: aid, files: { [`${path.replace(/\/*$/, "")}/`]: { from: file } } });
       const buf = file != null ? localFile(file, { hosted: platform === "hosted", ToolError }) : bytesOf(base64), p = path.replace(/^\.\//, "").replace(/^project\//, "");
       let from = given ?? seen.get(aid, `project/${p}`);
       if (from == null) {
@@ -204,12 +224,12 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
         throw e;
       }
       if (r.hashes?.[p]) seen.wrote(aid, `project/${p}`, r.hashes[p]);
-      const lines = [`Stored ${r.path} (${r.size} bytes) · ${artifactLink(aid)}`];
+      const lines = [`Stored ${r.path} (${r.size} bytes) · ${artifactLink(aid)}`, ...screens([[p, buf]])];
       if (r.wrote.includes("tokens.json")) lines.push("Added to tokens.json type.fonts; name its family in type.families and the styles that use it.");
       if (r.drops?.length) { lines.push(`${r.drops.length} value${r.drops.length === 1 ? "" : "s"} skipped:`); for (const d of r.drops) lines.push(`- ${dropLine(d)}`); }
       return lines.join("\n");
     },
-    async use_design_system({ id: aid, system }) {
+    async use_design_system({ id: aid, system, charts }) {
       if (aid == null || aid === "") return this.set_default_design_system({ system });
       if (system === undefined) throw new ToolError("system is needed: a design system's id, or null for none");
       if (system != null && (await client.call("GET", `/api/artifacts/${enc(system)}`)).type !== "design-system") throw new ToolError(`${system} is not a design system: list_artifacts {type: "design-system"} lists them`);
@@ -223,7 +243,8 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       if (system && a.type === "whiteboard") return `${a.title} uses the design system ${system} now: a fill or color can be var(--name) of its colours, and a change to the system reaches the board; its words are in the system's font. Put var(--name) in place of colours you copied from it.${back}`;
       if (system && a.type === "code") return `${a.title} uses the design system ${system} now: its tokens come first in the page, so var(--name) and its type classes work, and a change to the system reaches the open page. Use them in place of colours of its own. Its font files don't load in a page; a font it only names comes from Google Fonts there too.${back}`;
       if (system && a.type === "motion") return `${a.title} uses the design system ${system} now: var(--name) and its fonts work in it. A name in the animation's own theme still wins, so take those out with edit_motion: doc.set {set: {theme: null}}.${back}`;
-      return (system ? `${a.title} uses the design system ${system} now: its tokens.css loads first in every ${a.type === "slides" ? "slide" : "board"}, so var(--name), its type classes and its components' classes work there. Read it with get_design_system ${system}, and a component's markup with path api/components/<Comp>.md.` : `${a.title} uses no design system now.`) + back;
+      const drawn = system && a.type === "slides" && !kept ? await olderCharts(aid, charts === true) : "";
+      return (system ? `${a.title} uses the design system ${system} now: its tokens.css loads first in every ${a.type === "slides" ? "slide" : "board"}, so var(--name), its type classes and its components' classes work there. Read it with get_design_system ${system}, and a component's markup with path api/components/<Comp>.md.` : `${a.title} uses no design system now.`) + drawn + back;
     },
     async set_default_design_system({ system } = {}) {
       const d = system === undefined ? await client.call("GET", "/api/defaults") : await client.call("PUT", "/api/defaults", { designSystem: system });
