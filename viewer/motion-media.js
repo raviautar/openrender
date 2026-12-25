@@ -2,6 +2,8 @@
 // file is comes from its first bytes, never from its name.
 
 import { pictureType, altFrom } from "./pictures.js";
+import { webPicture } from "./doc-pictures.js";
+import { mostFor, fitsHere } from "./import-kinds.js";
 import { mediaType } from "./motion-edit.js";
 
 export const ACCEPT_PICTURES = "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,image/avif,video/mp4,video/quicktime,video/webm,.png,.jpg,.jpeg,.gif,.webp,.svg,.avif,.mp4,.mov,.m4v,.webm";
@@ -25,6 +27,9 @@ const seen = (tag, blob, ready) => new Promise((resolve, reject) => {
 export async function storeMedia(id, file, { sound = false, seconds = null } = {}) {
   const name = file.name ? `“${file.name.length > 40 ? `${file.name.slice(0, 38)}…` : file.name}”` : "That file";
   if (file.size > MAX) throw new Error(`${name} is ${Math.ceil(file.size / (1 << 20))} MB; a file can be at most ${MAX >> 20} MB`);
+  // (the hosted site takes 4 MB: a photo is made to fit, anything else says so)
+  const most = await mostFor(file);
+  try { if (file.size > most && /^image\//.test(file.type)) file = await webPicture(file, { most }); await fitsHere(file); } catch (e) { throw new Error(`Couldn't add ${name}: ${e.message}`); }
   const head = new Uint8Array(await file.slice(0, 4096).arrayBuffer()), pic = sound ? null : pictureType(head), type = pic || mediaType(head);
   if (!type) throw new Error(`${name} isn't a ${sound ? "sound" : "picture, video or sound"} OpenRender can use`);
   const buf = await file.arrayBuffer(), blob = new Blob([buf], { type: MIME[type] });

@@ -14,7 +14,8 @@ import { merge3 } from "./doc-merge.js";
 
 // A tab: {tab, baseMd: the editor's text when it last was the server's, baseHash, sent: the texts sent with no word that
 // they were saved, which the server is asked about (had) before anything is merged, sending: the one on its way now,
-// taken: drafts whose words are in it and not saved yet}, and while another is shown {blocks, history, text}.
+// taken: drafts whose words are in it and not saved yet}, and while another is shown {blocks, history, text, clash: what
+// a merge kept twice in it since}.
 export function createSync({
   E, withIds, get, put, status = () => {}, failed = () => {}, merged = () => {}, gone = () => {},
   drafts = { all: () => [], set() {}, drop() {} }, delay = 600, most = 2000, retries = [2000, 4000, 8000, 15000, 30000, 60000], tabsKept = 20,
@@ -140,6 +141,8 @@ export function createSync({
     s.baseMd = mine ? asSaved(md) : textOf(s);
     s.baseHash = hash;
     if (s === cur) merged(conflicts, back);
+    // Kept twice in a tab that isn't on screen: said when it is.
+    else if (conflicts.length || back.length) s.clash = { conflicts: [...(s.clash?.conflicts || []), ...conflicts], back: [...(s.clash?.back || []), ...back] };
   }
 
   // ---------- the tab on screen
@@ -177,7 +180,9 @@ export function createSync({
         left.delete(s.tab);
         cur = s;
         E.setBlocks(s.blocks, { history: s.history });
-        s.blocks = s.history = s.text = null;
+        const x = s.clash;
+        s.blocks = s.history = s.text = s.clash = null;
+        if (x) merged(x.conflicts, x.back);
         if (r.markdown != null && r.hash !== s.baseHash) bring(s, r.markdown, r.hash, r);
       } else {
         cur = { tab: r.tab, baseHash: r.hash, sent: [] };
@@ -210,12 +215,13 @@ export function createSync({
     (cur.taken ||= []).push(f);
   }
   // The tab on screen changed elsewhere: fetch it and merge it in. own (a function of its hash): the person did it.
+  // False when it couldn't be read.
   function pull(tab, { own = null } = {}) {
     return turn(async () => {
       if (cur?.tab !== tab) return;
       if (E.composing) { waiting = { own }; return; }
       let r;
-      try { r = await look(tab, cur); } catch { return; }          // the next save finds out
+      try { r = await look(tab, cur); } catch { return false; }          // the next save finds out
       if (cur?.tab !== tab || r.hash === cur.baseHash) return;
       if (E.composing) { waiting = { own }; return; }
       bring(cur, r.markdown, r.hash, { own: !!own?.(r.hash), had: r.had });

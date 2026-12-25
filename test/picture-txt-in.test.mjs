@@ -36,7 +36,7 @@ test("a picture is a design named after it, the picture on a board of its own sh
   const before = (await get("/api/artifacts")).length;
   const bad = await send("Logo.png", Buffer.from("not a picture"));
   assert.equal(bad.status, 400);
-  assert.match(bad.r.error, /The file isn't a picture OpenRender can read: a PNG, JPEG, GIF, WebP or SVG/);
+  assert.match(bad.r.error, /The file isn't a picture OpenRender can read: a PNG, JPEG, GIF, WebP, AVIF, BMP or SVG/);
   assert.equal((await get("/api/artifacts")).length, before);
   // An SVG with a script is only ever an <img>.
   const svg = await send("Mark.svg", '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><script>alert(1)</script></svg>');
@@ -44,6 +44,40 @@ test("a picture is a design named after it, the picture on a board of its own sh
   const sh = await (await fetch(`${S.url}/a/${svg.r.id}/files/project/Mark.dc.html`)).text();
   assert.match(sh, /<img src="\.\.\/assets\/Mark\.svg"/);
   assert.doesNotMatch(sh, /<script>alert/);
+});
+
+test("a picture is what its bytes say: a PNG named .svg and an SVG named .png are drawn, an AVIF and a BMP come in, a HEIC says what to do", async () => {
+  const boardOf = async (r) => { const [[file, b]] = Object.entries((await get(`/api/artifacts/${r.id}/canvas`)).canvas.boards), html = await (await fetch(`${S.url}/a/${r.id}/files/project/${encodeURIComponent(file)}`)).text(), src = /<img src="\.\.\/([^"]+)"/.exec(html)[1]; return [b.w, b.h, src, (await fetch(`${S.url}/a/${r.id}/files/${src}`)).headers.get("content-type")]; };
+  const svg = (more, inner = "") => `<svg xmlns="http://www.w3.org/2000/svg" ${more}>${inner}</svg>`;
+  const avif = Buffer.concat([Buffer.from("\0\0\0\x1cftypavif\0\0\0\0avifmif1miaf", "latin1"), Buffer.from("\0\0\0\x14ispe\0\0\0\0\0\0\0\x40\0\0\0\x30", "latin1"), Buffer.from("\0\0\0\x14ispe\0\0\0\0\0\0\x01\x90\0\0\x01\x2c", "latin1"), Buffer.from("\0\0\0\x09irot\x01", "latin1"), Buffer.alloc(60)]);
+  const bmp = Buffer.alloc(66); bmp.write("BM"); bmp.writeUInt32LE(54, 10); bmp.writeUInt32LE(40, 14); bmp.writeInt32LE(12, 18); bmp.writeInt32LE(-8, 22);
+  for (const [name, body, want] of [
+    ["Tree.svg", png(40, 30), [40, 30, "assets/Tree.png", "image/png"]],
+    ["Logo.png", svg('width="20" height="10"'), [20, 10, "assets/Logo.svg", "image/svg+xml"]],
+    ["Field.avif", avif, [300, 400, "assets/Field.avif", "image/avif"]],
+    ["Old.bmp", bmp, [12, 8, "assets/Old.bmp", "image/bmp"]],
+    ["Sheet.svg", svg('width="100mm" height="50mm"'), [378, 189, "assets/Sheet.svg", "image/svg+xml"]],
+    ["Any.svg", svg('width="100%" height="100%"'), [300, 150, "assets/Any.svg", "image/svg+xml"]],
+    ["Wide.svg", Buffer.from(`\ufeff${svg('width="20" height="10"')}`, "utf16le"), [20, 10, "assets/Wide.svg", "image/svg+xml"]],
+  ]) {
+    const { status, r } = await send(name, body);
+    assert.equal(status, 201, `${name}: ${r.error}`);
+    assert.deepEqual([await boardOf(r), r.notes], [want, []], name);
+  }
+  const heic = await send("IMG_1.jpg", Buffer.concat([Buffer.from("\0\0\0\x18ftypheic\0\0\0\0mif1heic", "latin1"), Buffer.alloc(40)]));
+  assert.deepEqual([heic.status, /a HEIC picture, whatever its name says.*save it as a JPEG or PNG/.test(heic.r.error)], [400, true]);
+});
+
+test("a picture whose file stops halfway comes in as far as it goes, and says so; a whole one with a thumbnail in it doesn't", async () => {
+  const part = (m, b) => Buffer.concat([Buffer.from([0xff, m, (b.length + 2) >> 8, (b.length + 2) & 255]), b]);
+  const photo = Buffer.concat([Buffer.from([0xff, 0xd8]), part(0xe1, Buffer.from([...Buffer.from("thumb"), 0xff, 0xd8, 0xff, 0xd9])), part(0xc0, Buffer.from([8, 0, 30, 0, 40, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1])), part(0xda, Buffer.alloc(10)), Buffer.alloc(300, 1), Buffer.from([0xff, 0xd9])]);
+  const whole = png(60, 40);
+  for (const [name, b] of [["Dusk.jpg", photo], ["Dawn.png", whole]]) {
+    const a = (await send(name, b)).r, cut = (await send(name, b.subarray(0, b.length - 20))).r;
+    assert.deepEqual([a.notes, cut.notes], [[], ["The picture stops halfway: the end of its file is missing. Download or copy it again, then bring it in."]], name);
+    const more = await fetch(`${S.url}/api/artifacts/${a.id}/canvas/picture?file=${name}`, { method: "POST", body: b.subarray(0, b.length - 20) });
+    assert.match((await more.json()).notes[0], /stops halfway/);
+  }
 });
 
 test("a .txt is a doc of its words as they are, nothing read as Markdown; with a tab in every line it's a sheet", async () => {

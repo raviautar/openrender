@@ -5,6 +5,7 @@
 //   parseRange("A1:C3" | "B:B" | "2:5" | "A1") -> {r1, c1, r2, c2} (0-based, inclusive)
 //   blocksOf(["A1", "B1", "A2", "B2"]) -> ["A1:B2"]: cells as the fewest ranges that go row by row
 //   tokenize(text) -> tokens with start and end; parse(text) -> an AST (see parse below)
+//   inBook(book, fn) -> what fn gives, the formulas it reads being that book's: A1:End ends at its range called End
 //   rewriteRefs(text, fn) -> the formula with each reference fn returned text for replaced, the rest kept as typed
 //   moveFormula(text, dr, dc) -> the formula copied dr rows and dc columns away (relative parts move)
 //   shiftFormula(text, {sheet, axis, at, count, here}) -> the formula after rows or columns were inserted (count > 0)
@@ -168,6 +169,41 @@ function ownWords(s) {
   return out;
 }
 
+// The book whose formulas are being read: in one with a range called End, A1:End goes to where End is and not to the end of
+// column END. What reads or rewrites a book's formulas does it inside inBook(book, fn), and fn is done when it returns (it
+// waits for nothing); a page, which has one book, says so once with bookHere(() => its book). A book without a list of
+// names (one put together from its tabs) says nothing about them: the one it is read in still holds.
+let book = () => null;
+export function bookHere(is) { book = is; }
+export function inBook(is, fn) {
+  if (!is?.names) return fn();
+  const was = book;
+  book = () => is;
+  try { return fn(); } finally { book = was; }
+}
+const SHORT = /^[A-Za-z]{1,3}$/;
+const isShortName = (word) => { for (const n in book()?.names) if (n.length === word.length && n.toLowerCase() === word) return true; return false; };
+// A formula whose range ends in one of the names of the book at hand, once they are gone: A1:(End). It says #NAME? then, and
+// reads as before when there is an End again; as A1:End it would go to the end of column END.
+export function bracketNames(text) {
+  let out = "", last = 0;
+  const toks = tokenize(text);
+  toks.forEach((t, i) => {
+    if (t.type !== "name" || toks[i - 1]?.type !== "colon" || toks[i - 2]?.kind !== "cell" || !isShortName(t.name.toLowerCase())) return;
+    out += `${text.slice(last, t.start)}(${t.text})`;
+    last = t.end;
+  });
+  return out + text.slice(last);
+}
+// Only the names that can be taken for a column: for what reads many formulas of one book.
+export const shortNames = (of) => ({ names: Object.fromEntries(Object.entries(of?.names || {}).filter(([n]) => SHORT.test(n))) });
+// What a formula that was read is kept by: its text, with the names that change how it reads.
+export function readKey(text) {
+  if (!text.includes(":")) return text;
+  const short = Object.keys(book()?.names || {}).filter((n) => SHORT.test(n));
+  return short.length ? `${short.join(" ").toLowerCase()}\n${text}` : text;
+}
+
 export function tokenize(text) {
   const s = String(text ?? "");
   const words = s.includes(":") ? ownWords(s) : null, trims = s.includes(":.") || s.includes(".:");
@@ -204,7 +240,7 @@ export function tokenize(text) {
       }
     }
     let rm = words && at(OPEN_RE, s, i);
-    const open = !!rm && !words.has(rm[4].slice(rm[4].indexOf(":") + 1).toLowerCase());
+    const last = rm && rm[4].slice(rm[4].indexOf(":") + 1).toLowerCase(), open = !!rm && !words.has(last) && !isShortName(last);
     if (!open) rm = at(REF_RE, s, i);
     if (rm) {
       const end = i + rm[0].length;
@@ -278,31 +314,44 @@ export function refRange(tok) {
 // A formula as a person or an agent wrote it, in the form it is kept in: commas between arguments, points in numbers.
 // dec: the decimal mark of the sheet's language. With a ; between arguments, as where numbers have a decimal comma, a
 // comma between digits is that comma and {1\2;3\4} has \ between columns; without one it is only outside every function
-// (=A1*1,5), as ROUND(1,5) may be either. The marks an Excel file puts before a newer function (_xlfn.XLOOKUP) go. A
-// formula in that form already stays as it is.
+// (=A1*1,5), as ROUND(1,5) may be either, and where a second argument makes no sense: after a sum or a sign in a function
+// that adds up (=SUM(A1*1,21)) or in one that takes one number (=INT(2,5)), if every comma in the formula is such a one.
+// The marks an Excel file puts before a newer function (_xlfn.XLOOKUP) go. A formula in that form already stays as it is
+// (=SUM(A1*2;5) is kept as =SUM(A1*2, 5), so that it does).
+const ADDS_UP = new Set(["SUM", "SUMPRODUCT", "AVERAGE"]), ONE_NUMBER = new Set(["ABS", "INT", "SQRT", "EXP", "LN", "SIGN"]);
 export function ownForm(text, dec = ".") {
   const s = String(text);
   if (!s.startsWith("=") || !(s.includes(";") || (dec === "," && s.includes(",")) || /_xl/i.test(s))) return s;
   // what is in quotes stays; each other piece with the brackets it stands in: "f" a function's, "(" a plain one, "{" an array
   const parts = [];
-  let i = 0, stack = "", semi = false, last = "";
+  const names = [];      // the function each open bracket is of, "" for another bracket
+  let i = 0, stack = "", semi = false, last = "", said = "";
   while (i < s.length) {
     const ch = s[i];
     if (ch === '"' || ch === "'") { let j = i + 1; while (j < s.length && s[j] !== ch) j++; parts.push({ s: s.slice(i, j + 1) }); i = j + 1; last = ch; continue; }
-    if (ch === "(") stack += /[\p{L}\p{N}_.)]/u.test(last) ? "f" : "(";
-    else if (ch === "{") stack += "{";
+    if (ch === "(") { const of = /[\p{L}\p{N}_.)]/u.test(last); stack += of ? "f" : "("; names.push(of ? said.toUpperCase() : ""); }
+    else if (ch === "{") { stack += "{"; names.push(""); }
     const word = /^[\p{L}\p{N}_.$]+/u.exec(s.slice(i, i + 300))?.[0] ?? ch;
-    parts.push({ s: word, in: stack, plain: true });
+    parts.push({ s: word, in: stack, fn: names.at(-1) ?? "", plain: true });
     if (ch === ";" && !stack.includes("{")) semi = true;
-    if (ch === ")" || ch === "}") stack = stack.slice(0, -1);
+    if (ch === ")" || ch === "}") { stack = stack.slice(0, -1); names.pop(); }
     i += word.length;
-    if (word.trim()) last = word.at(-1);
+    if (word.trim()) { last = word.at(-1); said = word; }
   }
   const digits = (p) => !!p?.plain && /^\d+$/.test(p.s), slashes = semi && parts.some((p) => p.plain && p.s === "\\" && p.in.includes("{"));
+  // a comma (or ;) with digits on both sides, where a number is far likelier than a second argument
+  const inNumber = (p, k) => {
+    if (!digits(parts[k - 1]) || !/^\d+(?:[eE]\d*)?$/.test(parts[k + 1]?.plain ? parts[k + 1].s : "")) return false;
+    if (!p.in.includes("f") || ONE_NUMBER.has(p.fn)) return true;
+    let b = k - 2; while (parts[b]?.plain && !parts[b].s.trim()) b--;
+    return (ADDS_UP.has(p.fn) || p.in.endsWith("(")) && !!parts[b]?.plain && /[-+*/^&=<>]/.test(parts[b].s);
+  };
+  const every = dec === "," && !semi && !parts.some((p) => p.plain && /^\d*\.\d+$/.test(p.s)) && parts.every((p, k) => !p.plain || p.s !== "," || p.in.includes("{") || inNumber(p, k));
   return parts.map((p, k) => {
     if (!p.plain) return p.s;
     const array = p.in.includes("{");
-    if (p.s === ";") return array ? p.s : ",";
+    if (p.s === ";") return array ? p.s : dec === "," && p.in.includes("f") && inNumber(p, k) ? ", " : ",";
+    if (p.s === "," && every && !array) return ".";
     if (p.s === "\\" && array && semi) return ",";
     if (p.s === "," && /^\d+(?:[eE]\d*)?$/.test(parts[k + 1]?.plain ? parts[k + 1].s : "")) {
       const before = parts[k - 1], at = array ? semi && (slashes || dec === ",") : semi || (dec === "," && !p.in.includes("f"));

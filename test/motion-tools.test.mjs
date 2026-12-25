@@ -10,6 +10,7 @@ import { PIECE } from "./fixtures/motion.mjs";
 import { makeTools, ToolError } from "../mcp/tools.mjs";
 import { timesToSee, timeArg } from "../mcp/motion-tools.mjs";
 import { exportUrl, downloaded } from "../mcp/file-tools.mjs";
+import { HOW } from "../mcp/how.mjs";
 import { checkMotion, warnings, OPS } from "../viewer/motion-ops.js";
 
 let S, T;
@@ -106,6 +107,13 @@ test("the base goes along by itself after a read; another connection that hasn't
   await refused("write_motion", { id, motion: { scenes: [] } }, /^Nothing was written: an animation has at least one scene/);
 });
 
+test("making the first one tells how an animation is written, once; its example is one that works", async () => {
+  const t = toolsOf(), a = await ok("create_artifact", { type: "motion", title: "First" }, t); assert.equal(a.how, HOW.motion);
+  assert.equal((await ok("create_artifact", { type: "animation", title: "Second" }, t)).how, undefined);
+  const example = JSON.parse(HOW.motion.slice(HOW.motion.indexOf("\n{") + 1, HOW.motion.indexOf("\nx, y:")));
+  const r = await ok("write_motion", { id: a.id, motion: example }, t); assert.deepEqual([r.length, r.warnings, r.made?.length], [7, undefined, 2]);
+});
+
 test("captions from an SRT or VTT text take the place of the ones there", async () => {
   const { id } = await make();
   const r = await ok("edit_motion", { id, captions: "1\n00:00:00,500 --> 00:00:02,000\nShip it.\n\n2\n00:00:04,500 --> 00:00:07,000\n<i>No</i> meeting.\n" });
@@ -129,7 +137,7 @@ test("the file isn't written as a file; what it names is", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openrender-motion-"));
   try {
     fs.writeFileSync(path.join(dir, "mark.svg"), '<svg viewBox="0 0 10 10"><circle r="4"/></svg>');
-    await ok("write_file", { id, path: "assets/mark.svg", from: path.join(dir, "mark.svg") });
+    const put = await ok("write_file", { id, path: "assets/mark.svg", from: path.join(dir, "mark.svg") }); assert.equal(put.base, undefined, "no base to take for the animation's"); assert.equal(put.in_the_animation, '"src": "assets/mark.svg"');
     const r = await ok("edit_motion", { id, ops: [{ op: "el.add", scene: "hook", el: { id: "mark", type: "image", src: "assets/mark.svg", w: 100 } }] });
     assert.ok(!r.warnings.some((w) => /mark\.svg/.test(w)), JSON.stringify(r.warnings));
 
@@ -140,7 +148,7 @@ test("the file isn't written as a file; what it names is", async () => {
     assert.match(await ok("export_artifact", { id, format: "png", time: "0:04", path: `${dir}/` }), /Launch\.png/);
     assert.deepEqual([asked.at(-1).get("format"), asked.at(-1).get("times")], ["png", "4"]);
     for (const format of ["mp4", "gif"]) await refused("export_artifact", { id, format }, /needs Google Chrome or Chromium/);      // (this server has none; with one: motion-films.test.mjs)
-    await refused("export_artifact", { id, format: "pdf" }, /an animation exports as html, mp4, mov, gif, png, srt, vtt, json, not pdf/);
+    await refused("export_artifact", { id, format: "pdf" }, /an animation exports as html, mp4, mov, gif, zip, png, srt, vtt, json, not pdf/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   assert.equal(exportUrl({ id: "a", type: "motion", title: "x" }, {}).url, "/api/artifacts/a/motion/export?format=html");
 });

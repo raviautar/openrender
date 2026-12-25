@@ -53,6 +53,16 @@ export function localFile(from, { hosted = false, kind = "media", arg = "from", 
   return buf;
 }
 
+// The pictures, fonts, sounds and videos right in a folder of this computer, by name, for write_file with a folder as from;
+// null when from is no folder. others: the files there it doesn't take. Each is read by localFile, with its checks.
+export function mediaIn(from) {
+  if (typeof from !== "string" || !from.trim()) return null;
+  const at = path.resolve(from.trim().replace(/^file:\/\//, "").replace(/^~(?=$|\/)/, os.homedir()));
+  try { if (!fs.statSync(at).isDirectory()) return null; } catch { return null; }
+  const all = fs.readdirSync(at, { withFileTypes: true }).filter((e) => e.isFile() && !e.name.startsWith(".")).map((e) => e.name).sort((x, y) => x.localeCompare(y, "en", { numeric: true }));
+  return { at, names: all.filter((n) => MEDIA.test(n)), others: all.filter((n) => !MEDIA.test(n)) };
+}
+
 // A file an agent gives to an import: its path on this computer, or what is in it with its name (the only way on the
 // hosted site, which has no disk to read): content for a text file, base64 for any other. -> {buf, file: its name}
 export function sentFile({ path: from, name, content, base64 }, { hosted = false, ToolError = Error } = {}) {

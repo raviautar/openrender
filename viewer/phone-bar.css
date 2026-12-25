@@ -47,9 +47,6 @@
 .one-bar body.play-open .topbar :is([data-home], .title-wrap, #more-btn, #share-btn) { display: none; }
 .one-bar body.play-open .topbar .left { flex: 1 1 auto; }
 
-/* a sheet's cell and formula, under the bar */
-.one-bar .sx-namebox { width: 68px; }
-
 /* while words are typed on a canvas the tools are away: over a keyboard they sat on the sticky being typed in, and as
    the keyboard rose they came up under a finger still tapping */
 .one-bar body:has(.wb-item.editing, .note-edit) .toolbar { display: none; }

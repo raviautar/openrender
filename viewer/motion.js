@@ -16,9 +16,10 @@ import { createProps } from "./motion-props.js";
 import { createSound } from "./motion-sound.js";
 import { layoutOf, momentAt, timeOf, spanOf, windows, placed, anchorOf, soundsOf } from "./motion-time.js";
 import { findEl, placeOf, nameOf, saysOf, readCaptions, resolve, THEME_DEFAULT, LAYERS } from "./motion-ops.js";
-import { againSpan, splitSpan, setProps, moveOps, toggleKey, newElement, duplicateScene, duplicateElement, copyElements, pasteElements, splitScene, captionOps, saidOps, freshId, snapFrame, clock, readClock, recordedOps, clearOf } from "./motion-edit.js";
+import { againSpan, splitSpan, setProps, moveOps, toggleKey, newElement, duplicateScene, duplicateElement, copyElements, pasteElements, splitScene, captionOps, saidOps, freshId, snapFrame, clock, readClock, recordedOps, voicesThere, screenPlaces, clearOf } from "./motion-edit.js";
+import { decodeText } from "./dash-page.js";
 import { storeMedia, ACCEPT_PICTURES, ACCEPT_SOUNDS, mimeOf } from "./motion-media.js";
-import { openExport, makeMp4, makeMov, makeGif, makePng, saveBlob, safeName } from "./motion-out.js";
+import { openExport, makeMp4, makeGif, makeFrames, makePng, saveBlob, safeName } from "./motion-out.js";
 import { createRecorder } from "./motion-record.js";
 import { openMusic, makeIt, soundFile } from "./motion-music.js";
 import { openCaptions } from "./motion-captions.js";
@@ -138,7 +139,7 @@ export async function startMotion(A, ctx = {}) {
     const [W, H] = m().size, r = view.getBoundingClientRect(), pad = S.full || small() ? 0 : 20, z = Math.max(0.02, Math.min((r.width - 2 * pad) / W, (r.height - 2 * pad) / H));
     S.z = z;
     S.paper = { x: Math.round((r.width - W * z) / 2), y: Math.round((r.height - H * z) / 2) };
-    Object.assign(paper.style, { left: `${S.paper.x}px`, top: `${S.paper.y}px`, width: `${W * z}px`, height: `${H * z}px` });
+    Object.assign(paper.style, { left: `${S.paper.x}px`, top: `${S.paper.y}px`, width: `${Math.round(W * z)}px`, height: `${Math.round(H * z)}px` });       // whole pixels: the frame in it has no others
     post({ type: "size", k: scale() });
     drawOver();
     fire("view");
@@ -206,7 +207,7 @@ export async function startMotion(A, ctx = {}) {
       if (me !== run || !S.playing) return;
       let t = sound.now() ?? S.clock.t + (performance.now() - S.clock.at) / 1000;
       if (t >= L.total) {
-        if (!S.loop || record) { S.t = L.total; pause(); return; }
+        if (!S.loop || record) { S.t = L.total; pause({ end: true }); return; }
         t = 0;
         S.clock = { at: performance.now(), t: 0 };
         if (sound.now() != null) sound.play(m(), 0).catch(() => {});
@@ -217,8 +218,10 @@ export async function startMotion(A, ctx = {}) {
     };
     requestAnimationFrame(step);
   }
-  function pause() {
+  // While a recording goes on, whatever stops the picture pauses the recording too; at its end somebody may talk on.
+  function pause({ end = false } = {}) {
     if (!S.playing) return;
+    if (!end && recorder.rolling() && !recorder.held()) { recorder.hold(); return; }
     S.playing = false;
     run++;
     sound.stop();
@@ -236,7 +239,7 @@ export async function startMotion(A, ctx = {}) {
     body.classList.toggle("motion-playing", S.playing);      // the pins wait until it stands still
     over.innerHTML = "";
   }
-  const toggle = () => (S.playing ? pause() : play());
+  const toggle = () => (recorder.rolling() ? recorder.hold() : S.playing ? pause() : play());
   function mute(yes = !S.muted) { S.muted = yes; store("oa-motion-muted", yes ? "on" : "off"); const el = $('[data-b="mute"]', bar); el.innerHTML = icon(yes ? "soundOff" : "sound", 16); el.setAttribute("aria-pressed", String(!yes)); if (yes) { if (sound.now() != null) { S.clock = { at: performance.now(), t: sound.now() }; sound.stop(); } } else if (S.playing) { pause(); play(); } }
   function setLoop(yes = !S.loop) { S.loop = yes; store("oa-motion-loop", yes ? "on" : "off"); $('[data-b="loop"]', bar).setAttribute("aria-pressed", String(yes)); }
   const still = (dir) => { const i = L.scenes.findIndex((s) => s.scene.id === openScene()), s = dir < 0 && S.t - L.scenes[i].start > 0.5 ? L.scenes[i] : L.scenes[i + dir]; if (s) seek(s.start + (dir > 0 || s.into ? Math.min(s.into, s.length / 2) : 0)); };
@@ -366,7 +369,7 @@ export async function startMotion(A, ctx = {}) {
   let drag = null, tapped = null, again = null;
   view.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || S.text?.el.contains(e.target) || e.target.closest(".mo-problem, .mo-note button")) return;
-    if (S.full || version) { tapped = { x: e.clientX, y: e.clientY }; return; }
+    if (S.full || version || recorder.rolling()) { tapped = { x: e.clientX, y: e.clientY }; return; }
     if (S.text) { S.text.done(true); return; }
     if (S.playing) { pause(); return; }
     const h = e.target.closest(".mo-h"), p = toFrame(e.clientX, e.clientY), b0 = h ? S.boxes.find((x) => x.id === S.sel.id) : hit(p, { deep: false }) ;
@@ -692,21 +695,25 @@ export async function startMotion(A, ctx = {}) {
       toast(voice ? `${made.name} added, quieter under “${(voice.name || voice.id).slice(0, 30)}”` : `${made.name} added`);
     } });
   }
-  const recorder = createRecorder({ before: bar, stage: { time: () => S.t, total: () => L.total, play: () => play({ record: true }), pause, seek }, put: recorded });
-  async function recorded({ kind, file, at, seconds }) {
+  const recorder = createRecorder({ before: bar, stage: { time: () => S.t, total: () => L.total, play: () => play({ record: true }), pause: () => pause({ end: true }), seek, size: () => m().size, paper,
+    voice: () => voicesThere(m(), S.t >= L.total - 0.05 ? 0 : S.t, L.total, sound.lasts).length > 0,
+    places: () => screenPlaces(m(), here(), sound.lasts),
+    locked: (yes) => { for (const x of [$(".mo-time", root), propsEl, ...bar.querySelectorAll(":scope > :not(.mo-play)")]) x.inert = yes; root.classList.toggle("recording", yes); } }, put: recorded });
+  async function recorded({ kind, file, at, seconds, corner, place }) {
     const r = await storeMedia(A.id, file, { sound: kind === "voice", seconds });
     files.delete(r.src);
-    const { ops, sel, over: longer, under } = recordedOps(m(), { kind, src: r.src, w: r.w, h: r.h, at, seconds, scene: here() });
+    const { ops, sel, over: longer, under, first, where } = recordedOps(m(), { kind, src: r.src, w: r.w, h: r.h, at, seconds, scene: here(), corner, place, lasts: sound.lasts });
     if (!ops.length) throw new Error("the animation is 5 minutes long, the most it can be");
     if (!edit(ops)) throw new Error("this animation can't be changed now");
     select(sel, { at: "in" });
-    const what = { voice: "Your voice is in", camera: "Your camera is in", screen: "Your screen is in, as a scene" }[kind], last = m().scenes.at(-1);
-    // A voice longer than the picture, captions written before it was said, music over it: what most people do next, one
-    // press away.
-    const more = kind !== "screen" && longer > 0.3 && L.total + longer <= 300 ? { label: "Make the last scene longer", onClick: () => edit([{ op: "scene.set", scene: last.id, set: { length: snapFrame(last.length + longer, m().fps) } }]) }
+    const what = { voice: "Your voice is in", camera: "Your camera is in", screen: `Your screen is in, as a scene ${where}` }[kind], last = m().scenes.at(-1);
+    // A voice said once more, one longer than the picture, captions written before it was said, music over it: what most
+    // people do next, one press away.
+    const more = first.length ? { label: "Keep only this one", onClick: () => edit([...first.map((id) => ({ op: "sound.remove", sound: id })), { op: "sound.set", sound: sel.id, set: { name: "Your voice" } }]) }
+      : kind !== "screen" && longer > 0.3 && L.total + longer <= 300 ? { label: "Make the last scene longer", onClick: () => edit([{ op: "scene.set", scene: last.id, set: { length: snapFrame(last.length + longer, m().fps) } }]) }
       : kind === "voice" && m().captions.length ? { label: "Fit the captions to it", onClick: () => fitCaptions(r.src) }
       : under.length ? { label: "Other sound softer under it", onClick: () => edit(under.map((id) => ({ op: "sound.set", sound: id, set: { duck: { under: sel.id, to: 0.25 } } }))) } : { label: "Undo", onClick: undo };
-    const how = longer > 0.3 ? `, ${Math.max(1, Math.round(longer))} s longer than ${kind === "screen" ? "there was room for" : "the animation"}` : kind === "screen" ? "" : `, from ${clock(at)}`;
+    const how = longer > 0.3 ? `, ${Math.max(1, Math.round(longer))} s longer than ${kind === "screen" ? "there was room for" : "the animation"}` : kind === "screen" ? "" : `, from ${clock(at)}${first.length ? ", over the one that was there" : ""}`;
     recordSaid = toast(`${what}${how}`, { ms: 9000, action: more });
   }
   // All captions at once, as a text. A voice is any sound that isn't music made here; where it speaks is worked out once.
@@ -737,13 +744,12 @@ export async function startMotion(A, ctx = {}) {
     const list = fitTo(now.map((c) => c.text), spans, { total: L.total }).map((c, i) => ({ ...c, id: now[i].id }));
     if (edit(saidOps(m(), list, L))) toast(`${list.length} caption${list.length === 1 ? "" : "s"}, timed to the voice`);
   }
-  function pickCaptions() {
-    pick(".srt,.vtt,text/vtt,application/x-subrip", async (f) => {
-      const list = f.size < 4e6 ? readCaptions(await f.text()) : [];
-      if (!list.length) return toast("There are no captions in that file. Use an SRT or a VTT file", { error: true });
-      const fits = list.filter((c) => c.from < L.total);
-      if (edit(captionOps(m(), fits))) toast(`${fits.length} caption${fits.length === 1 ? "" : "s"} in${fits.length < list.length ? `; ${list.length - fits.length} after the end left out` : ""}`);
-    });
+  const pickCaptions = () => pick(".srt,.vtt,text/vtt,application/x-subrip", captionsFrom);
+  // A file's captions in place of the ones there are, picked or dropped. One with none in it changes nothing.
+  async function captionsFrom(f) {
+    const list = f.size < 4e6 ? readCaptions(decodeText(await f.arrayBuffer())) : [], fits = list.filter((c) => c.from < L.total);
+    if (!fits.length) return toast(list.length ? `Every caption in ${f.name} is after the animation's end, so nothing changed` : `There are no captions in ${f.name}. Use an SRT or a VTT file`, { error: true });
+    if (edit(captionOps(m(), fits))) toast(`${fits.length} caption${fits.length === 1 ? "" : "s"} in${fits.length < list.length ? `; ${list.length - fits.length} after the end left out` : ""}`);
   }
   if (!ro()) {
     // anywhere on the page, the bar above included: a file let go there isn't opened by the browser in place of the page
@@ -754,7 +760,7 @@ export async function startMotion(A, ctx = {}) {
       if (!e.dataTransfer?.files.length) return; e.preventDefault(); root.classList.remove("drop");
       const p = view.contains(e.target) ? toFrame(e.clientX, e.clientY) : null, [W, H] = m().size, on = p && p.x >= 0 && p.y >= 0 && p.x <= W && p.y <= H, step = Math.round(Math.min(W, H) * 0.03);
       let n = 0;
-      for (const f of [...e.dataTransfer.files].slice(0, 10)) await (/\.(srt|vtt)$/i.test(f.name) ? f.text().then((t) => edit(captionOps(m(), readCaptions(t)))) : bring(f, { at: on ? { x: p.x + step * n, y: p.y + step * n++ } : null }));
+      for (const f of [...e.dataTransfer.files].slice(0, 10)) await (/\.(srt|vtt)$/i.test(f.name) ? captionsFrom(f) : bring(f, { at: on ? { x: p.x + step * n, y: p.y + step * n++ } : null }));
     });
     addEventListener("paste", (e) => {
       if (typingIn(e.target)) return;
@@ -776,6 +782,7 @@ export async function startMotion(A, ctx = {}) {
   addEventListener("keydown", (e) => {
     if (e.defaultPrevented || openDialogOrMenu() || (S.text && !S.full)) return;
     if (typingIn(e.target) && e.target !== seekEl) return;
+    if (recorder.rolling()) { if (pressed("motion", e).has("play") && !e.target.closest?.("button, a")) { e.preventDefault(); toggle(); } return; }
     const is = pressed("motion", e), go = (fn) => { e.preventDefault(); fn(); }, way = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
     if (is.has("play")) { if (e.target.closest?.("button, a")) return; return go(toggle); }
     if (is.has("frameBack")) return go(() => { pause(); seek(S.t - 1 / m().fps); });
@@ -898,7 +905,7 @@ export async function startMotion(A, ctx = {}) {
       try {
         if (as === "speech") {
           const bad = await sound.load({ ...m(), sounds: [{ id: "voice", src, at: 0 }] }), w = sound.samples(src);
-          return w ? { text: JSON.stringify({ spans: talk(w.data, w.rate) }) } : { error: bad[src] || "its sound can't be read" };
+          return w ? { text: JSON.stringify({ spans: talk(w.data, w.rate), seconds: w.data.length / w.rate }) } : { error: bad[src] || "its sound can't be read" };
         }
         const x = m(), [W, H] = x.size, w = as === "gif" ? Math.min(W, 480) : W, h = 2 * Math.round((w * H) / W / 2), o = { m: x, from: 0, to: L.total, w, h, picture, sound };
         // Not before the page has loaded and drawn it once, with its fonts: that would load it again over this.
@@ -906,10 +913,10 @@ export async function startMotion(A, ctx = {}) {
         if (!S.drawn) return { error: "the page didn't draw it in 20 seconds" };
         await S.fontsIn;
         hold(true);
-        if (as === "mov") post({ type: "load", motion: clearOf(x), vars: sync.info.vars || {}, fonts: S.fonts, k: scale(), out: true });
-        const r = await (as === "gif" ? makeGif({ ...o, fps: 12.5 }) : as === "mov" ? makeMov(o) : makeMp4(o));
+        if (as === "zip") post({ type: "load", motion: clearOf(x), vars: sync.info.vars || {}, fonts: S.fonts, k: scale(), out: true });
+        const r = await (as === "gif" ? makeGif({ ...o, fps: 12.5 }) : as === "zip" ? makeFrames({ ...o, name: safeName(A.title) }) : makeMp4({ ...o, mov: as === "mov" }));
         film = r.blob;
-        return { size: film.size, left: r.notes };
+        return { size: film.size, left: as === "zip" ? r.notes.slice(1) : r.notes, ...(as === "zip" ? { fps: x.fps } : {}) };
       } catch (e) { return { error: String(e?.message || e).slice(0, 300) }; }
     };
   }
@@ -944,7 +951,7 @@ export async function startMotion(A, ctx = {}) {
       toast(left.length ? `Saved, without this: ${left[0]}${left.length > 1 ? ` (and ${left.length - 1} more)` : ""}` : `${safeName(A.title)}.${format}`, { ms: left.length ? 8000 : 2600 });
     } catch (e) { toast(`That didn't work: ${e.message}`, { error: true }); }
   }
-  const video = (kind) => { pause(); const was = m(); hold(true); openExport({ kind, m: was, name: A.title, scene: shownScene(), picture, sound, show: (x) => post({ type: "load", motion: x, vars: sync.info.vars || {}, fonts: S.fonts, k: scale(), out: true }) }).addEventListener("close", () => hold(false)); };
+  const video = (kind) => { pause(); const was = m(); hold(true); openExport({ kind, m: was, name: A.title, scene: shownScene(), picture, sound, show: (x) => { paper.classList.toggle("clear", !!x.clear); post({ type: "load", motion: x, vars: sync.info.vars || {}, fonts: S.fonts, k: scale(), out: true }); } }).addEventListener("close", () => { paper.classList.remove("clear"); hold(false); }); };
   // ⌘P, or Export > Print the scenes: a page with a picture of each scene once its things have come in (the frame at
   // the start is often still empty: Chrome printed a black box), its name and when it plays; the print takes only that.
   let printing = false;
@@ -972,8 +979,8 @@ export async function startMotion(A, ctx = {}) {
     } catch (e) { busy.remove(); sheet.remove(); document.body.classList.remove("mo-printing"); toast(`That didn't work: ${e.message}`, { error: true }); } finally { printing = false; }
   }
   const exportItems = () => [
-    { label: "Video (MP4)", icon: "video", onSelect: () => video("mp4") }, { label: "Video with a clear background (MOV)", icon: "video", onSelect: () => video("mov") }, { label: "GIF", icon: "image", onSelect: () => video("gif") },
-    { label: "Frames for a video editor (PNG)", icon: "layers", desc: "With a clear background, in a .zip", onSelect: () => video("frames") },
+    { label: "Video (MP4)", icon: "video", onSelect: () => video("mp4") }, { label: "Video (MOV)", icon: "video", onSelect: () => video("mov") }, { label: "GIF", icon: "image", onSelect: () => video("gif") },
+    { label: "Clear background (PNG frames)", icon: "layers", desc: "For DaVinci Resolve, Premiere, After Effects", onSelect: () => video("frames") },
     { label: "This frame (PNG)", icon: "image", onSelect: async () => { pause(); try { saveBlob(await makePng({ m: m(), t: shownT(), picture }), `${safeName(A.title)} ${clock(S.t, { part: true }).replace(/[:.]/g, "-")}.png`); } catch (e) { toast(`That didn't work: ${e.message}`, { error: true }); } } },
     { label: "Web page that plays by itself (HTML)", icon: "globe", onSelect: () => take("html") },
     ...(m().captions.length ? [{ label: "Captions (SRT)", icon: "caption", onSelect: () => take("srt") }, { label: "Captions (VTT)", icon: "caption", onSelect: () => take("vtt") }] : []),
@@ -991,6 +998,7 @@ export async function startMotion(A, ctx = {}) {
       { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => H.togglePin() },
       ...(A.readOnly ? [] : [{ label: "Rename", icon: "edit", onSelect: () => $("#title-btn")?.click() }]), ...(A.iconItem?.() || []),
       { label: "Duplicate", icon: "copy", onSelect: () => H.duplicate() },
+      ...(H.systemItems || []),
       { label: "Details", icon: "layers", items: detailsItems(A, {
         pins: { hidden: () => body.classList.contains("hide-pins"), set: (v) => body.classList.toggle("hide-pins", v) },
         extra: [{ label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${location.origin}/a/${enc(A.id)}`).then(() => toast("Link copied")) }, { label: "Open chat", icon: "chat", onSelect: () => ctx.chat?.()?.open("") }, ...(small() ? [] : [{ label: "Keyboard shortcuts", hint: K("⌘/"), onSelect: () => openShortcuts("motion", { readOnly: ro() }) }])],

@@ -5,7 +5,7 @@
 // and the agent see it like any other change.
 
 import { icon, toast, openMenu } from "./ui.js";
-import { FILLS, TABLE_ROW, TABLE_COL, TABLE_MAX, tableGrid, tableWith } from "./board-ops.js";
+import { FILLS, TABLE_ROW, TABLE_COL, TABLE_MAX, tableGrid, cellNow } from "./board-ops.js";
 import { fillOf } from "./wb-draw.js";
 import { safeHref, webHref, typedHref } from "./links.js";
 import { fillRich, readRich, atMenu, pagesForAt, hasRefs, composing } from "./wb-refs.js";
@@ -65,32 +65,36 @@ export function initBoardMore(X) {
     return D.commit([{ op: "item.update", id, set }], { label });
   }
 
-  // Rows or columns added or taken away; the table grows or shrinks by one row's or column's size.
+  // Rows or columns added or taken away; the table grows or shrinks by one row's or column's size. Only the row or the
+  // column is sent, with the rows as they are shown here (was): what somebody typed in the table meanwhile stays.
+  function line(id, op, at, label) {
+    return D.commit([{ op, id, at, was: { rows: rowsOf(item(id)) } }], { label });
+  }
   function addRow(id, at = null) {
     const it = item(id);
     if (!it) return false;
     if (rowsOf(it).length >= TABLE_MAX.rows) { toast(`A table has at most ${TABLE_MAX.rows} rows`); return false; }
-    return setTable(id, tableWith(it, "r", at ?? rowsOf(it).length, 1), "Add row");
+    return line(id, "row.add", at ?? rowsOf(it).length, "Add row");
   }
   function addCol(id, at = null) {
     const it = item(id);
     if (!it) return false;
     if (colsOf(it) >= TABLE_MAX.cols) { toast(`A table has at most ${TABLE_MAX.cols} columns`); return false; }
-    return setTable(id, tableWith(it, "c", at ?? colsOf(it), 1), "Add column");
+    return line(id, "col.add", at ?? colsOf(it), "Add column");
   }
   function delRow(id, i) {
     const it = item(id);
     if (!it || i >= rowsOf(it).length) return;
     if (rowsOf(it).length < 2) { toast("A table keeps one row at least"); return; }
     M.cell = null;
-    setTable(id, tableWith(it, "r", i, -1), "Delete row");
+    line(id, "row.remove", i, "Delete row");
   }
   function delCol(id, i) {
     const it = item(id);
     if (!it || i >= colsOf(it)) return;
     if (colsOf(it) < 2) { toast("A table keeps one column at least"); return; }
     M.cell = null;
-    setTable(id, tableWith(it, "c", i, -1), "Delete column");
+    line(id, "col.remove", i, "Delete column");
   }
 
   // A new table: three columns, three rows, "Column" across the top; the first cell opens for typing.
@@ -162,21 +166,14 @@ export function initBoardMore(X) {
     requestAnimationFrame(() => editCell(id, r, Math.max(0, c), true));
   }
   const typed = (td) => readRich(td).replace(/\n+$/, "").replace(/\n/g, " ").slice(0, TABLE_MAX.cell);
-  // The words typed in a cell, as ops. Rows or columns added or taken away meanwhile: the cell is looked up by the row
-  // or the column it was in. A table that was deleted comes back with the words.
+  // The words typed in a cell, as ops, with the rows the typing began on: rows or columns added or taken away meanwhile
+  // don't move the words to another cell, and words somebody else put in this one stay (board-ops.js). A table that was
+  // deleted comes back with the words.
   function cellOps(ed, text) {
     if (text === ed.from) return [];
     const it = S.data.items[ed.id], old = square(rowsOf(ed.was), colsOf(ed.was));
     if (!it) { old[ed.r][ed.c] = text; return X.backWith(ed.id, ed.was, { rows: old }); }
-    const rows = square(rowsOf(it), colsOf(it));
-    const find = (now, was, i) => {
-      if (now.length === was.length) return i;
-      const line = JSON.stringify(was[i]);
-      return now.map((x, k) => (JSON.stringify(x) === line ? k : -1)).filter((k) => k >= 0).sort((a, b) => Math.abs(a - i) - Math.abs(b - i))[0] ?? -1;
-    };
-    const across = (t) => t[0].map((_, c) => t.map((r) => r[c]));
-    const r = find(rows, old, ed.r), c = find(across(rows), across(old), ed.c);
-    return rows[r]?.[c] === undefined ? [] : [{ op: "table.cells", id: ed.id, cells: { [`${r},${c}`]: text } }];
+    return cellNow(old, rowsOf(it), ed.r, ed.c) ? [{ op: "table.cells", id: ed.id, cells: { [`${ed.r},${ed.c}`]: text }, was: { rows: old } }] : [];
   }
   // keep: false leaves the cell as it was.
   function finishCell(focusStage = true, keep = true) {

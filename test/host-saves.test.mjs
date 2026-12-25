@@ -96,13 +96,19 @@ test("a save whose answer got lost is not called failed, so nobody does it twice
   w.db.H.after = (i) => (i.op === "insert" && !n++ ? "TypeError: fetch failed" : null);
   good(await a.call("POST", "/api/artifacts", { type: "doc", title: "New" }), "made");
   assert.equal(w.db.rows.filter((r) => r.title === "New").length, 1);
+  // The question whether it arrived gets lost too, twice.
+  n = 0; let asked = 0;
+  w.db.H.after = (i) => (i.op === "update" && i.values.content && !n++ ? "TypeError: fetch failed" : null);
+  w.db.H.before = (i) => (n && i.op === "select" && asked++ < 2 ? "TypeError: fetch failed" : null);
+  good(await a.call("POST", at, { text: "And this" }), "said");
+  assert.equal(said(), 2);
   // One that really didn't arrive still says so, and isn't saved by a later request.
   n = 0;
   w.db.H.after = null;
   w.db.H.before = (i) => (i.op === "update" && i.values.content && !n++ ? "TypeError: fetch failed" : null);
   assert.equal((await a.call("POST", at, { text: "Never arrived" })).status, 502);
   good(await a.call("PATCH", `/api/artifacts/${id}`, { title: "Renamed" }), "renamed");
-  assert.equal(said(), 1);
+  assert.equal(said(), 2);
 });
 
 test("a sheet edited for hours: its versions leave the row, stay readable on another instance, and it goes on saving", async (t) => {
@@ -414,4 +420,15 @@ test("a file with a name nearly too long can be replaced and deleted, and an upl
   assert.equal(r.status, 502);
   await sleep(300);
   assert.equal(w.db.files.size, before);
+});
+
+test("a sheet made on the site goes by the clock of the person who makes it, from the button and from the page's own call", async (t) => {
+  const w = hosted(t), a = w.person("ann"), zone = (id) => JSON.parse(w.row(id).content.files["project/sheet.json"]).timeZone;
+  const called = good(await a.call("POST", "/api/artifacts", { type: "sheet", title: "Called", timeZone: "Pacific/Auckland" }), "made");
+  assert.equal(zone(called.id), "Pacific/Auckland");
+  const pressed = await w.host().create(a.ctx.supabase, a.ctx.user, { kind: "sheet", title: "Pressed", timeZone: "America/Lima" });
+  assert.equal(zone(pressed.id), "America/Lima");
+  // one that is no zone is left out, not kept as it is
+  const odd = good(await a.call("POST", "/api/artifacts", { type: "sheet", title: "Odd", timeZone: "Mars/Olympus" }), "made");
+  assert.notEqual(zone(odd.id), "Mars/Olympus");
 });

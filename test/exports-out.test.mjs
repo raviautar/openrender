@@ -292,7 +292,7 @@ test("a dashboard saved as a page takes only the sources the page uses", () => {
 test("a kind of file a design or a whiteboard doesn't have is refused, with the ones it has", async () => {
   const ask = async (type, q) => { const a = await api("POST", "/api/artifacts", { type, title: "X" }); const r = await fetch(`${S.url}/api/artifacts/${a.id}/export?format=${q}`); return `${r.status} ${(await r.json()).error.replace(a.id, "ID")}`; };
   assert.equal(await ask("design", "jpg"), "400 a design is saved as html, source, pptx, pdf, png, not jpg");
-  assert.equal(await ask("whiteboard", "pdf"), "400 a whiteboard is saved as png, not pdf");
+  assert.equal(await ask("whiteboard", "docx"), "400 a whiteboard is saved as png, svg, pdf, not docx");
   assert.equal(await ask("doc", "pdf"), "400 a doc is exported at /api/artifacts/ID/doc/export?format=");
 });
 
@@ -418,7 +418,7 @@ test("PowerPoint: a slide's title is PowerPoint's title, its list the body, wher
   const back = await fetch(`${S.url}/api/artifacts/import?title=Back&file=back.pptx`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: z }).then((r) => r.json());
   const deck = S.app.store.readDeck(back.id).deck, html = async (i) => (await bytes(`/a/${back.id}/files/project/${deck.slides[i].file}`)).toString();
   assert.match(await html(0), /<h2 class="t-h2"[^>]*>What went well/);
-  assert.match(await html(0), /class="t-body oa-bullet"[^>]*>Subscriptions up/);
+  assert.match(await html(0), /<ul class="t-body"[^>]*><li[^>]*>Subscriptions up/);
   assert.match(await html(1), /class="t-display"[^>]*>412/);
 });
 

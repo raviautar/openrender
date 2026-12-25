@@ -143,7 +143,8 @@ export function fitTable(t) {
   for (const [k, f] of Object.entries(isObj(t.filters) ? t.filters : {})) {
     if (!/^\d{1,5}$/.test(k) || !isObj(f)) continue;
     const values = Array.isArray(f.values) ? f.values.map((v) => (v == null ? "" : wordOf(v) ?? String(v))) : undefined;
-    const fit = withFields(f, { values: values && f.values.every((v, i) => v === values[i]) ? f.values : values, op: typeof f.op === "string" ? f.op : undefined, value: wordOf(f.value) == null ? undefined : f.value, value2: wordOf(f.value2) == null ? undefined : f.value2 });
+    const fit = withFields(f, { values: values && f.values.every((v, i) => v === values[i]) ? f.values : values, op: typeof f.op === "string" ? f.op : undefined, value: wordOf(f.value) == null ? undefined : f.value, value2: wordOf(f.value2) == null ? undefined : f.value2, tests: undefined });
+    if (fit.op === "either") { const tests = (Array.isArray(f.tests) ? f.tests : []).filter((x) => x && typeof x === "object" && typeof x.op === "string" && x.op !== "either").slice(0, 12).map((x) => withFields(x, { value: wordOf(x.value) == null ? undefined : x.value, value2: wordOf(x.value2) == null ? undefined : x.value2, values: undefined, tests: undefined })); if (!tests.length) continue; fit.tests = tests; }
     if (fit.values || fit.op) filters[k] = fit;
   }
   return { ...withFields(t, { id: idOf(t), name: wordOf(t.name) || undefined, query: wordOf(t.query) || undefined, filters: undefined }), ...(Object.keys(filters).length ? { filters } : {}) };
@@ -153,8 +154,8 @@ export function fitChart(c) {
   return {
     ...withFields(c, {
       id: idOf(c), type: KIND_BASE[c.kind] && KIND_BASE[c.kind] === c.type ? c.kind : CHART_TYPES.includes(c.type) ? c.type : "bar", kind: undefined, range: typeof c.range === "string" ? c.range : "", at: at ? addr(at.r, at.c) : "A1",
-      title: wordOf(c.title) || undefined, legend: flag(c.legend), head: flag(c.head), labels: flag(c.labels), stacked: c.stacked === "percent" ? "percent" : c.stacked ? true : undefined, byRows: c.byRows ? true : undefined, hidden: c.hidden ? true : undefined,
-      group: c.group === "label" || c.group === "month" ? c.group : undefined, auto: c.auto ? true : undefined,
+      title: wordOf(c.title) || undefined, legend: flag(c.legend), values: c.values ? true : undefined, head: flag(c.head), labels: flag(c.labels), stacked: c.stacked === "percent" ? "percent" : c.stacked ? true : undefined, byRows: c.byRows ? true : undefined, hidden: c.hidden ? true : undefined,
+      group: c.group === "label" || c.group === "month" ? c.group : undefined, top: Number.isInteger(c.top) && c.top && Math.abs(c.top) <= 1000 ? c.top : undefined, auto: c.auto ? true : undefined,
     }),
     dx: numOf(c.dx) ?? 0, dy: numOf(c.dy) ?? 0, w: clamp(numOf(c.w) ?? 400, 160, 2400), h: clamp(numOf(c.h) ?? 240, 120, 1600),
   };
@@ -163,8 +164,8 @@ export function fitChart(c) {
 export function fitRule(rule, bad = quiet) {
   const out = {};
   for (const k of ["value", "value2", "min", "max", "mid"]) if (own(rule, k) != null && !["string", "number", "boolean"].includes(typeof rule[k])) out[k] = bad(`the rule's ${k} is a number or text`);
-  for (const k of ["fill", "color", "name", "show", "icons"]) if (own(rule, k) != null && typeof rule[k] !== "string") out[k] = bad(`the rule's ${k} is text`);
-  for (const k of ["b", "i", "u", "st", "reverse", "bare", "stop"]) if (own(rule, k) != null && rule[k] !== true) out[k] = rule[k] ? true : undefined;
+  for (const k of ["fill", "color", "name", "show", "icons", "holds", "op", "words", "title", "ask"]) if (own(rule, k) != null && typeof rule[k] !== "string") out[k] = bad(`the rule's ${k} is text`);
+  for (const k of ["b", "i", "u", "st", "reverse", "bare", "stop", "refuse"]) if (own(rule, k) != null && rule[k] !== true) out[k] = rule[k] ? true : undefined;
   // a scale's colours, and where each begins: "min", "max", a number, "p50", "50%"
   const hexes = (l) => Array.isArray(l) && (l.length === 2 || l.length === 3) && l.every((c) => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c));
   if (own(rule, "colors") != null && !hexes(rule.colors)) out.colors = bad('the rule\'s colors are two or three: ["#f8696b", "#ffeb84", "#63be7b"]');

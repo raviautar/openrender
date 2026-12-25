@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { makeWindow } from "./fake-dom.mjs";
 import { invertOps } from "../viewer/canvas-ops.js";
 import { applyEdits } from "../viewer/canvas-undo.js";
+import { textHash } from "../viewer/board-source.js";
 
 const { document } = makeWindow();
 Object.assign(globalThis, {
@@ -247,4 +248,17 @@ test("a click with the artboard tool makes one of the size the last one made by 
   key("T", { shiftKey: true }); down(620, 20); move(780, 90); up(780, 90);
   key("T", { shiftKey: true }); down(620, 20); up(620, 20);
   assert.deepEqual(tables.map(([file, , wide]) => [file, wide]), [["a.dc.html", 160], ["a.dc.html", null]]);
+});
+
+test("what is deleted, and words still being typed when the page goes, say what this page saw there", async () => {
+  const { S, D, E } = design();
+  E.select(["b:a.dc.html"]);
+  key("Delete");
+  await tick();
+  assert.deepEqual(D.commits.at(-1).ops, [{ op: "board.remove", file: "a.dc.html", was: { html: textHash("<p></p>") } }]);
+  fire(stage, "dblclick", { clientX: 50, clientY: 50 });
+  const ta = globalThis.document.querySelectorAll("textarea").at(-1);
+  ta.value = "Hello mine";
+  assert.deepEqual(E.typedOps(), [{ op: "note.update", id: "s1", set: { text: "Hello mine" }, was: { text: "Hello" } }]);
+  assert.ok(S.data.notes.s1);
 });

@@ -429,6 +429,7 @@ dialog.chart-edit h2 { margin: 0 0 12px; font-size: 16px; }
 .chart-edit .ce-kinds button { padding: 5px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
 .chart-edit .ce-kinds button[aria-checked="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
 .chart-edit .ce-title { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 13px; color: var(--ink-2); }
+.chart-edit .ce-values { display: flex; align-items: center; gap: 7px; margin: -4px 0 12px; font-size: 13px; color: var(--ink-2); cursor: pointer; }
 .chart-edit .ce-title input { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; }
 .chart-edit .ce-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
 .chart-edit .ce-grid { display: grid; gap: 0; border: 1px solid var(--line); border-radius: 6px; overflow: auto; max-height: 330px; }

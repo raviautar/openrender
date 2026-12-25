@@ -114,7 +114,7 @@ export function lookUp(range, value, mode, X, along = false) {
 function asked(k, test, X) {
   const p = test.one === undefined ? null : placesOf(k, 0, "values", X);
   if (!p) return null;
-  const key = keyOf(test.one), had = listed(p.at.get(key)), texts = typeof test.one === "number" ? listed(placesOf(k, 0, "texts", X).at.get(key)) : NONE;
+  const key = keyOf(test.one), had = listed(p.at.get(key)), texts = typeof test.one === "number" ? listed(placesOf(k, 0, "texts", X).at.get(key)) : test.also === undefined ? NONE : listed(p.at.get(keyOf(test.also)));
   return { lists: [had, texts], sure: !texts.length && sure(p, test.one), n: before(had, k.n) + before(texts, k.n) };
 }
 function rowsOf(k, test, { lists, sure, n }) {
@@ -145,8 +145,9 @@ export function countOf(ref, test, X) {
 export function eachMatch(args, X, from, fn, part = null) {
   const gone = firstErr(...args.filter((_, i) => i < from || (i - from) % 2 === 0));
   if (gone) return gone;
+  if ((args.length - from) % 2) return E.VALUE;      // a range without its condition: one left half written, or a comma too many
   const refs = [], tests = [];
-  for (let i = from; i + 1 < args.length; i += 2) {
+  for (let i = from; i < args.length; i += 2) {
     if (size(args[i]) !== size(args[0])) return E.VALUE;
     refs.push(part ? part(args[i], X) : args[i]); tests.push(criterion(scalar(args[i + 1], X), X.locale));
   }

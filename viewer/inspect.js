@@ -47,6 +47,9 @@ export function initInspect(D, { readOnly = false } = {}) {
   // ---------- talking to the shim
 
   let draft = null;
+  // What was typed and isn't written yet, element by element: a table's cells typed with Tab wait for each other.
+  const unwritten = new Map();       // file and path -> {file, path, text, html}
+  const placeKey = (file, path) => `${file}|${pathKey(path)}`;
   // While typing, the outline follows the words: an empty table cell grows a line taller with the first letter.
   let reframeT = null;
   function reframe() {
@@ -73,7 +76,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     // F6 in the words: they are kept, and the keyboard goes on to the next area of the page.
     if (m.type === "area") D.fire?.("area", m.back ? -1 : 1);
     // The words of the element being typed in, as they are now: saved at once if the page is left meanwhile.
-    if (m.type === "typing" && m.board === I.file) { draft = { file: m.board, path: m.path, text: String(m.text) }; reframe(); }
+    if (m.type === "typing" && m.board === I.file) { draft = { file: m.board, path: m.path, text: String(m.text) }; unwritten.set(placeKey(m.board, m.path), draft); reframe(); }
     // A shortcut pressed while typing in the board (bold, a list, bigger text...).
     if (m.type === "key" && I.editing && m.board === I.file) more?.typingKey(m);
   });
@@ -98,6 +101,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     modelNow.delete(file);
     // The board loaded again (someone else's change, a new theme): words kept from before it are not this file's.
     if (draft?.file === file) draft = null;
+    for (const [k, d] of unwritten) if (d.file === file) unwritten.delete(k);
     for (const r of readyWaits.get(file) || []) r(true);
     readyWaits.delete(file);
     // After a change that reloaded the board: the element it says to select, else the same one again.
@@ -782,7 +786,7 @@ export function initInspect(D, { readOnly = false } = {}) {
       emit();
     }
     if (patch.text != null) renamed(file, targets.map((t) => t.run));
-    const res = await write(file, edits);
+    const res = await shownWhile(file, () => write(file, edits));
     if (!res) { D.reloadFrame(file); return false; }
     if (!res.same) record(file, res.before, res.checked, label, merge);
     return true;
@@ -864,6 +868,18 @@ export function initInspect(D, { readOnly = false } = {}) {
     const info = await ask(file, "info", { path: I.run });
     if (info && I.active && I.file === file) { I.info = info; draw(); emit(); }
     return true;
+  }
+
+  // A change the live board shows already, while it is written. The board asked to load again meanwhile (someone else's
+  // change, a refresh) comes without it: it is drawn once more when all of them are in.
+  const under = new Map();            // file -> {n: how many, asked: how often its frame had been asked to load}
+  async function shownWhile(file, fn) {
+    const u = under.get(file) || { n: 0, asked: D.frameAsks?.(file) };
+    under.set(file, u);
+    u.n++;
+    try { return await fn(); } finally {
+      if (!--u.n) { under.delete(file); if (D.frameAsks?.(file) !== u.asked) D.drawAgain(file); }
+    }
   }
 
   // Writes to one board go one after another; each reads the file as it is, makes the edits there, and writes
@@ -960,23 +976,28 @@ export function initInspect(D, { readOnly = false } = {}) {
   // now, in a request that outlives the page. Switching away (another app, another tab): typing stops, so the words
   // are written the usual way.
   function saveDraftNow() {
-    const d = draft;
+    const list = [...unwritten.values()];
     draft = null;
-    if (!d || readOnly) return;
-    const mm = modelNow.get(d.file);
-    const node = mm?.byRun.get(pathKey(d.path));
-    if (!mm || !node?.src || node.made) return;
-    let next;
-    try { next = B.applyEdits(mm.text, [{ path: node.src, tag: node.tag, text: d.text }]).text; } catch { return; }
-    if (next === mm.text) return;
-    const base = B.textHash(mm.text);
-    try {
-      if (D.writeBoard) D.writeBoard(d.file, next, base, { keepalive: true });
-      else fetch(`/api/artifacts/${encodeURIComponent(D.id)}/canvas/ops`, {
-        method: "POST", headers: { "content-type": "application/json" }, keepalive: true,
-        body: JSON.stringify({ ops: [{ op: "board.html", file: d.file, html: next, base }], client: D.CLIENT }),
-      });
-    } catch {}
+    unwritten.clear();
+    if (readOnly) return;
+    for (const file of new Set(list.map((d) => d.file))) {
+      const mm = modelNow.get(file);
+      let next = mm?.text;
+      for (const d of list) {
+        const node = d.file === file && mm?.byRun.get(pathKey(d.path));
+        if (!node?.src || node.made) continue;
+        try { next = B.applyEdits(next, [{ path: node.src, tag: node.tag, ...(d.html != null ? { html: d.html } : { text: d.text }) }]).text; } catch { /* the others go */ }
+      }
+      if (!mm || next === mm.text) continue;
+      const base = B.textHash(mm.text);
+      try {
+        if (D.writeBoard) D.writeBoard(file, next, base, { keepalive: true });
+        else fetch(`/api/artifacts/${encodeURIComponent(D.id)}/canvas/ops`, {
+          method: "POST", headers: { "content-type": "application/json" }, keepalive: true,
+          body: JSON.stringify({ ops: [{ op: "board.html", file, html: next, base }], client: D.CLIENT }),
+        });
+      } catch {}
+    }
   }
   globalThis.addEventListener?.("pagehide", saveDraftNow);
   document.addEventListener("visibilitychange", () => {
@@ -1077,12 +1098,14 @@ export function initInspect(D, { readOnly = false } = {}) {
   // Written, the board's reload held back meanwhile (an agent wrote it) can go, unless it is typing on (Tab in a
   // table: the next cell).
   async function edited(m) {
-    try { await editedNow(m); } finally { if (!(I.editing && I.file === m.board)) D.editWritten?.(m.board); }
+    try { await shownWhile(m.board, () => editedNow(m)); } finally { if (!(I.editing && I.file === m.board)) D.editWritten?.(m.board); }
   }
   async function editedNow(m) {
     const file = m.board;
     if (!D.canvas.boards[file] || !Array.isArray(m.path)) return;
     if (!m.ended) typingEnded(m);
+    const at = placeKey(file, m.path), mine = m.changed ? { file, path: m.path, text: String(m.text), ...(typeof m.html === "string" ? { html: m.html } : {}) } : null;
+    if (mine) unwritten.set(at, mine); else unwritten.delete(at);
     if (!m.changed && draft?.file === file && pathKey(draft.path) === pathKey(m.path)) draft = null;
     if (m.changed) {
       const mdl = await model(file).catch(() => readable(file).then(() => model(file))).catch(() => null);
@@ -1111,8 +1134,9 @@ export function initInspect(D, { readOnly = false } = {}) {
         if (res && !res.same) record(file, res.before, res.checked, "Edit text");
         if (res) renamed(file, [m.path]);
         if (draft?.file === file && pathKey(draft.path) === pathKey(m.path)) draft = null;
+        if (unwritten.get(at) === mine) unwritten.delete(at);
         if (!res) D.reloadFrame(file);
-      } else D.reloadFrame(file);
+      } else { unwritten.delete(at); D.reloadFrame(file); }
     }
     if (I.active && I.file === file) {
       const info = await ask(file, "info", { path: I.run });
@@ -1201,6 +1225,7 @@ export function initInspect(D, { readOnly = false } = {}) {
   return {
     get active() { return I.active; },
     get state() { return I; },
+    writing: (file) => under.has(file),
     get readOnly() { return readOnly; },
     get editable() { return I.active && !readOnly && !!I.src && !I.node?.locked; },
     // A text element (or a table cell) is selected, not being typed in: a key typed goes into its words.

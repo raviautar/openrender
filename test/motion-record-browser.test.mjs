@@ -79,3 +79,100 @@ test("a camera in the corner over every scene, and a screen as a scene of its ow
     assert.ok(Math.abs(board.at - 1) < 0.1 && board.colours > 1 && board.w === 800, JSON.stringify(board));
   });
 });
+
+test("paused, the recording stands still with the picture; a second take offers to replace the first; the screen says where it goes", { skip, timeout: 200000 }, async () => {
+  await journey(async (J) => {
+    const id = await start(J, "Market"), rec = (what) => `document.querySelector(".mo-rec${what}")`, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    await pick(J, "Your voice…");
+    await J.until(rec(" [data-do=go]:not(:disabled)"), "ready");
+    await J.click(rec(" [data-do=go]"), "Record");
+    await J.until(rec("[data-state=recording]"), "it records", 15000);
+    await wait(1200);
+    // the big round button of the page, as somebody would press it
+    await J.click(`document.querySelector(".mo-play")`, "Pause");
+    await J.until(rec(".held"), "the recording is paused too");
+    assert.match(await J.run(`document.querySelector(".mo-rec").innerText`), /Paused/);
+    const at = () => J.run(`[document.querySelector(".mo-rec-time").textContent, document.querySelector(".mo-clock input").value].join(" ")`), stood = await at();
+    await wait(2500);
+    assert.equal(await at(), stood, "neither goes on while it is paused");
+    await J.shot("record-paused");
+    assert.equal(await J.run(`document.querySelector(".mo-time").inert`), true, "nothing else moves the time meanwhile");
+    await J.click(rec(" [data-do=hold]"), "Go on");
+    await J.until(`document.querySelector(".mo-rec:not(.held)")`, "it goes on");
+    await wait(900);
+    await J.click(rec(" [data-do=stop]"), "Stop");
+    await J.until(`!document.querySelector(".mo-rec")`, "the strip goes", 20000);
+    assert.equal(await J.run(`document.querySelector(".mo-time").inert`), false);
+    let m = await file(J, id);
+    const long = (src) => J.run(`(async () => { const b = await (await fetch("/api/artifacts/${id}/files/${src}")).arrayBuffer(); return (await new OfflineAudioContext(1, 2, 48000).decodeAudioData(b)).duration; })()`);
+    const s = await long(m.sounds[0].src);
+    assert.ok(s > 1 && s < 5.5, `the pause isn't in it: ${s}`);
+
+    // a second take over the first
+    await J.run(`(() => { const s = document.querySelector(".mo-seek"); s.value = 0; s.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+    await pick(J, "Your voice…");
+    assert.match(await J.run(`document.querySelector(".mo-rec").innerText`), /Your voice is there already/);
+    await roll(J, 1200);
+    await J.until(`/over the one that was there/.test(document.querySelector(".toast")?.textContent)`, "it says so");
+    await J.click(`document.querySelector(".toast button")`, "Keep only this one");
+    for (let i = 0; i < 40 && (m = await file(J, id)).sounds.length > 1; i++) await wait(100);
+    assert.deepEqual(m.sounds.map((x) => x.name), ["Your voice"]);
+
+    // the camera: only the picture, as the words are there already; seen in the corner it will stand in
+    await J.run(`(() => { const s = document.querySelector(".mo-seek"); s.value = 0; s.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+    await pick(J, "Your camera…");
+    await J.until(`document.querySelector(".mo-paper .mo-rec-you")?.videoWidth > 0`, "you stand in the picture", 10000);
+    assert.equal(await J.run(`document.querySelector('.mo-rec [name="voice"]').checked`), false);
+    const spot = () => J.run(`(() => { const p = document.querySelector(".mo-paper").getBoundingClientRect(), r = document.querySelector(".mo-rec-you").getBoundingClientRect(); return [(r.left + r.width / 2 - p.left) / p.width, (r.top + r.height / 2 - p.top) / p.height].map((v) => (v < 0.5 ? 0 : 1)).join(); })()`);
+    assert.equal(await spot(), "1,1");
+    await J.run(`(() => { const s = document.querySelector('.mo-rec [name="corner"]'); s.value = "top left"; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+    assert.equal(await spot(), "0,0");
+    await J.shot("record-corner");
+    await roll(J, 1200);
+    m = await file(J, id);
+    assert.deepEqual([m.over[0].anchor, m.over[0].x, m.over[0].y], ["top left", 18, 18]);
+
+    // a screen, from the first of two scenes: where it goes is said, and can be chosen
+    await J.call(`/api/artifacts/${id}/motion/ops`, { ops: [{ op: "scene.add", scene: { id: "two", name: "Two", length: 3, elements: [{ id: "t", type: "text", text: "Friday" }] } }] });
+    await J.until(`document.querySelectorAll(".mt-scene, [data-scene]").length > 1`, "two scenes");
+    await J.run(`(() => { const s = document.querySelector(".mo-seek"); s.value = 0; s.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+    await pick(J, "Your screen…");
+    assert.deepEqual(await J.run(`[...document.querySelectorAll('.mo-rec [name="place"] option')].map((o) => o.textContent).sort()`), ["after “One”", "at the end"]);
+    await J.shot("record-screen");
+    await J.run(`(() => { const s = document.querySelector('.mo-rec [name="place"]'); s.value = "end"; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+    await roll(J, 1200);
+    await J.until(`/as a scene at the end/.test(document.querySelector(".toast")?.textContent)`, "and where it went");
+    m = await file(J, id);
+    assert.deepEqual(m.scenes.map((x) => x.name), ["One", "Two", "Your screen"]);
+
+    // Share, Export: a line between, no empty row
+    await J.click(`document.querySelector(".mo-rec") ? null : [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Share")`, "Share");
+    await J.click(`document.querySelector(".sh-export")`, "Export");
+    await J.until(`document.querySelector(".sh-export-list button")`, "the list");
+    assert.deepEqual(await J.run(`[...document.querySelectorAll(".sh-export-list button")].filter((b) => !b.textContent.trim()).length`), 0);
+  });
+});
+
+test("on a phone: a swipe over the rows scrolls them and leaves the time alone, a tap moves it", { skip, timeout: 90000 }, async () => {
+  await journey(async (J) => {
+    const id = (await J.call("/api/artifacts", { type: "motion", title: "Market" })).id, now = await J.call(`/api/artifacts/${id}/motion`);
+    const motion = { size: [640, 360], fps: 24, background: "#fdf3d8", scenes: [{ id: "one", name: "One", length: 6, elements: Array.from({ length: 12 }, (_, i) => ({ id: `bar${i}`, type: "shape", shape: "rect", x: 320, y: 20 + i * 25, w: 300, h: 20, fill: "#e4572e" })) }], captions: [{ id: "c1", from: 1, to: 3, text: "Fresh beans" }] };
+    assert.ok(!(await J.call(`/api/artifacts/${id}/motion`, { motion, base: now.hash }, "PUT")).error);
+    await J.b.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }, J.S);
+    await J.open(`/a/${id}`, 1500);
+    const clock = () => J.run(`document.querySelector(".mo-clock input").value`), touch = (type, x, y) => J.b.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] }, J.S);
+    const [x, y] = await J.run(`(() => { const r = document.querySelector(".mt-scroll").getBoundingClientRect(); return [r.left + r.width * 0.6, r.top + r.height * 0.75]; })()`);
+    assert.equal(await clock(), "0:00.00");
+    await touch("touchStart", x, y);
+    for (let i = 1; i <= 8; i++) await touch("touchMove", x, y - i * 12);
+    await touch("touchEnd");
+    await J.wait(400);
+    assert.equal(await clock(), "0:00.00", "a swipe up doesn't move the time");
+    await touch("touchStart", x, y); await touch("touchEnd");
+    await J.until(`document.querySelector(".mo-clock input").value !== "0:00.00"`, "a tap does");
+    const t = await clock();
+    await touch("touchStart", x, y); for (let i = 1; i <= 8; i++) await touch("touchMove", x - i * 12, y); await touch("touchEnd");
+    await J.until(`document.querySelector(".mo-clock input").value !== ${JSON.stringify(t)}`, "and so does a finger going sideways");
+    await J.shot("phone-timeline");
+  }, { width: 390, height: 844 });
+});

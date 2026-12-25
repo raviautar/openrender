@@ -22,9 +22,9 @@
 //   writtenIn(sent, out) -> the sheet as it is written in the file: sent with what went out otherwise (lib/sheets.mjs
 //     keepSent): a formula Excel hasn't got as its value, a long tab name cut short. out: {names, cells}, or nothing.
 
-import { addr, colName, parseAddr, refRange, rewriteRefs, refTokenText } from "./sheet-formula.js";
+import { addr, colName, parseAddr, refRange, rewriteRefs, refTokenText, inBook } from "./sheet-formula.js";
 import { formatValue, parseInput } from "./sheet-format.js";
-import { matchBooks, comparer, formulaOf, blank, spans } from "./sheet-match.js";
+import { matchBooks, comparer, formulaOf, blank, spans, namesOf } from "./sheet-match.js";
 
 const same = (x, y) => (x ?? null) === (y ?? null) || JSON.stringify(x ?? null) === JSON.stringify(y ?? null);
 const lineOf = (X, i) => (i < X.nA ? X.a2b[i] : i - X.nA + X.nB);
@@ -54,6 +54,9 @@ export function apartLine(x) {
 }
 
 export function takeOps(cmp, file, live, pick = () => true, base = null) {
+  return inBook(namesOf(base || cmp.match.a, file, live), () => takeAll(cmp, file, live, pick, base));
+}
+function takeAll(cmp, file, live, pick, base) {
   const sent = base || cmp.match.a, theirs = cmp.match, mine = matchBooks(sent, live), locale = live.book.locale;
   const out = { cells: 0, lines: 0, tabs: 0, clash: [], placed: [], apart: [], kept: [], gone: [], there: 0 };
   // the tabs by their name here; idHere: a tab they put in that is here already, under an id of its own

@@ -37,7 +37,8 @@ export function cardSpot(s, { w, h }, { W, H, Y0 = 0 }, { margin = false } = {})
   if (right >= GAP && right + w <= W - GAP) return { x: right, y: clampY(s.y - PIN - 6) };
   if (!margin && left >= GAP && left + w <= W - GAP) return { x: left, y: clampY(s.y - PIN - 6) };
   const x = Math.max(GAP, Math.min(margin ? s.x - 6 : s.x + PIN / 2 - w / 2, W - w - GAP));
-  const below = s.y + GAP, above = s.y - PIN - GAP - h;
+  // (a line of words tapped in its middle on a phone stays in sight above the card)
+  const below = s.y + GAP + (W <= 640 && !margin ? 10 : 0), above = s.y - PIN - GAP - h;
   if (below + h <= H - GAP) return { x, y: clampY(below) };
   if (above >= Y0 + GAP) return { x, y: Math.min(above, H - h - GAP) };   // a pin under the keyboard: the box stays in sight
   // No room either way (a keyboard up on a short screen): the box stays whole and in sight, on the side with more
@@ -418,7 +419,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     const label = `${n} for your agent`;
     if (forAgent.dataset.label !== label || was !== forAgent.dataset.words) {
       forAgent.dataset.label = label;
-      forAgent.innerHTML = `${icon("copy", 14)}<span>${n}<i> for your agent</i></span>`;      // (on a phone the number alone)
+      forAgent.innerHTML = `${icon("copy", 14)}${icon("sparkle", 14)}<span>${n}<i> for your agent</i></span>`;      // (on a phone the agent's mark and the number)
       forAgent.dataset.tip = `Copy the line to give your agent: ${forAgent.dataset.words}`;
       forAgent.setAttribute("aria-label", `${label}. Copy the line to give it`);
     }
@@ -436,7 +437,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
   function renderPins() {
     markButton();
     markAgent();
-    host.marks?.(threads.comments().filter((t) => !t.resolved && t.anchor?.words && t.anchor.item).map((t) => ({ id: t.id, item: t.anchor.item, words: t.anchor.words, open: C.open === t.id })));
+    marks();
     const cur = host.pageId();
     const want = new Set();
     for (const t of threads.comments()) {
@@ -738,9 +739,11 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     thumb.setAttribute("aria-pressed", String(on));
     if (!on) { setHover(null); keepDraft(); endArea?.(); }
     // A finger pans in comment mode, so how it draws an area is said once.
-    else if (host.areas && matchMedia("(hover: none) and (pointer: coarse)").matches) {
-      try { if (localStorage.getItem("oa-area-told")) return; localStorage.setItem("oa-area-told", "1"); } catch { return; }
-      toast("Tap to comment on a spot. Hold, then drag, to comment on an area. Comment stays on until you tap it again.", { ms: 7000 });
+    // Where there are no areas: what to tap, once too.
+    else if (touchOnly()) {
+      const key = host.areas ? "oa-area-told" : "oa-comment-told";
+      try { if (localStorage.getItem(key)) return; localStorage.setItem(key, "1"); } catch { return; }
+      toast(host.areas ? "Tap to comment on a spot. Hold, then drag, to comment on an area. Comment stays on until you tap it again." : "Tap the spot your comment is about. Comment stays on until you tap it again.", { ms: 7000 });
     }
   }
 
@@ -943,6 +946,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     if (text) { box.ta.value = text; box.ta.dispatchEvent(new Event("input")); }
     box.ta.addEventListener("input", saveDraft);
     if (kept) { card.hidden = true; pin.classList.add("kept"); }
+    marks();
     place();
   }
 
@@ -956,6 +960,14 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     store.set("new", d ? { anchor: d.anchor, page: d.page ?? null, text: d.ta.value } : null);
   }
 
+  // The words comments are on, for the page to mark: also those of the one being written, whose picking is gone once the
+  // caret is in its box.
+  function marks() {
+    if (!host.marks) return;
+    const d = C.draft?.anchor;
+    host.marks([...threads.comments().filter((t) => !t.resolved && t.anchor?.words && t.anchor.item).map((t) => ({ id: t.id, item: t.anchor.item, words: t.anchor.words, open: C.open === t.id })), ...(d?.words && d.item ? [{ id: null, item: d.item, words: d.words, open: true }] : [])]);
+  }
+
   function cancelDraft() {
     if (!C.draft) return;
     C.draft.pin.remove();
@@ -963,6 +975,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     C.draft = null;
     store.set("new", null);
     placeArea();          // its outline goes with it
+    marks();
   }
 
   const hasWords = () => !!(C.draft && C.draft.ta.value.trim());
@@ -1601,7 +1614,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
   }
 
   return {
-    setMode, togglePanel, commentOn, commentAt, commentOnElement, commentOnWords, focusThread, recount: () => readOthers(),
+    setMode, togglePanel, commentOn, commentAt, commentOnElement, commentOnWords, focusThread, openThread, recount: () => readOthers(),
     closePanel: () => togglePanel(false),
     get on() { return C.on; },
   };

@@ -54,7 +54,7 @@ What the viewer does with it:
 - Whatever is in `<helmet>` moves into `<head>`: styles, font links (Google Fonts load fine).
 - `<a href="Other.dc.html">` (or `<a href="#Other">`, by the board's name) opens that board in play mode; back goes back a screen. Other links do nothing, and on the canvas boards don't take clicks.
 - Plain `<script>` tags run, so a tab or a toggle can work, in a sandbox per board. A board can't reach another board or a frame inside it.
-- Images: `write_file {id, path: "assets/<name>.png", from: "<the file's path on this computer>"}`, then `<img src="../assets/<name>.png">` in the board.
+- Images: `write_file {id, path: "assets/<name>.png", from: "<the file's path on this computer>"}`, then `<img src="../assets/<name>.png">` in the board. A folder of them in one call: `path: "assets/"`, `from` the folder.
 - The `text/x-dc` block runs, but the values `renderVals()` returns are not put into the page yet. `{{name}}` shows as the literal text `{{name}}`, `<sc-for>` shows its content once as written, and `<sc-if>` always shows its content. So write every screen out in full: real text in place, list items repeated by hand, one board per state. Keep `renderVals()` returning `{}`.
 
 Keep the screen the size of the board's `w` and `h`. On the canvas, anything past it is cut off.

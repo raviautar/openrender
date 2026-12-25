@@ -30,5 +30,5 @@ export function dayFirst<T extends { id: string }>(list: T[], hits: Map<string, 
 export function segments(text: string, marks: [number, number][]): { text: string; match: boolean }[];
 export function hitLabel(hit: { kind: string; where: string }): string;
 export function timeOf(r: { updatedAt: string; createdAt?: string; openedAt?: string | null }, sort: Sort): string | null;
-export function dayHeading(iso: string, now?: number): string;
-export function headingsOf<T extends { pinned?: boolean; updatedAt: string; createdAt?: string; openedAt?: string | null }>(items: T[], sort: Sort, now?: number, searching?: boolean): (string | null)[];
+export function dayHeading(iso: string, now?: number, utc?: boolean): string;
+export function headingsOf<T extends { pinned?: boolean; updatedAt: string; createdAt?: string; openedAt?: string | null }>(items: T[], sort: Sort, now?: number, searching?: boolean, utc?: boolean): (string | null)[];

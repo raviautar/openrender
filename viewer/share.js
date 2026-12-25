@@ -179,6 +179,7 @@ export async function openShare({ title, link, exportCtx }) {
       list.append(b);
     };
     for (const it of await exportItems(exportCtx)) {
+      if (it === "-") { if (list.lastChild) list.append(document.createElement("hr")); continue; }
       if (it.items) for (const x of it.items) add(x, it);
       else add(it);
     }
