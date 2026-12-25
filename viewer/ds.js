@@ -958,13 +958,15 @@ export async function startDs(A, ctx = {}) {
   // (the files as they were are read first, so it can put them back; without them it can't).
   async function writeNow(what, label = null) {
     if (ro()) return null;
+    if (label) acting++;
     try {
       const was = label ? await contentsOf(Object.keys(what.files || {})) : null, texts = label ? jsonNow(Object.keys(what.json || {})) : null;
       const r = await saves.act(what);
       if (r.drops?.length) dropNotice(r.drops);
       if (was) didFiles(label, was, what.files || {}, texts);
       return r;
-    } catch (e) { toast(e.message, { error: true }); reload().catch(() => {}); return null; }
+    } catch (e) { if (label) waiting.length = 0; toast(e.message, { error: true }); reload().catch(() => {}); return null; }
+    finally { if (label && !--acting && !stepping && waiting.length) step(waiting.shift()); }
   }
   // Files as they are now, as a write takes them: text, {base64}, or null for one that isn't there; null when one can't be
   // read or they are more than a tab should hold.
@@ -1006,10 +1008,10 @@ export async function startDs(A, ctx = {}) {
   // Undo and Redo: one step of the list, on the system as it is by now. The rows it is about show themselves.
   const sectionsOfFams = (fams) => [...new Set(fams.flatMap((f) => (f === "color" ? ["colors", "shadow", "components"] : f === "type" ? ["type"] : FIXED_FAMS.includes(f) ? [f] : [`o-${f}`])))];
   const FIXED_FAMS = ["spacing", "radius", "shadow"];
-  let stepping = false;
-  const waiting = [];          // pressed again while a step with files is being saved: they follow, in that order
+  let stepping = false, acting = 0;          // acting: actions on files whose save hasn't answered, so the list hasn't got them
+  const waiting = [];          // pressed while a step or an action with files is being saved: they follow, in that order
   async function step(back = true) {
-    if (stepping) { if (waiting.length < 50) waiting.push(back); return; }
+    if (stepping || acting) { if (waiting.length < 50) waiting.push(back); return; }
     if (!canStep(back)) { waiting.length = 0; return; }
     const spot = focusSpot();
     if (document.activeElement?.matches?.("input[data-act]")) document.activeElement.blur();

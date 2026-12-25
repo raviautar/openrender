@@ -144,6 +144,12 @@ export function fitFrozen(f) {
 }
 
 const idOf = (x) => wordOf(own(x, "id")) ?? undefined;
+// The colours a table has of its own, from the Excel style it came with: {name, head?, ink?, body?, band?, line?}.
+function lookIn(x) {
+  if (!isObj(x)) return undefined;
+  const ok = (k) => (k === "name" ? typeof x[k] === "string" && x[k].length < 80 : /^#[0-9a-f]{6}$/i.test(x[k])), keys = ["name", "head", "ink", "body", "band", "line"].filter(ok);
+  return keys.length === Object.keys(x).length ? x : keys.length ? Object.fromEntries(keys.map((k) => [k, x[k]])) : undefined;
+}
 export function fitTable(t) {
   const filters = {};
   for (const [k, f] of Object.entries(isObj(t.filters) ? t.filters : {})) {
@@ -153,7 +159,7 @@ export function fitTable(t) {
     if (fit.op === "either") { const tests = (Array.isArray(f.tests) ? f.tests : []).filter((x) => x && typeof x === "object" && typeof x.op === "string" && x.op !== "either").slice(0, 12).map((x) => withFields(x, { value: wordOf(x.value) == null ? undefined : x.value, value2: wordOf(x.value2) == null ? undefined : x.value2, values: undefined, tests: undefined })); if (!tests.length) continue; fit.tests = tests; }
     if (fit.values || fit.op) filters[k] = fit;
   }
-  return { ...withFields(t, { id: idOf(t), name: wordOf(t.name) || undefined, query: wordOf(t.query) || undefined, filters: undefined }), ...(Object.keys(filters).length ? { filters } : {}) };
+  return { ...withFields(t, { id: idOf(t), name: wordOf(t.name) || undefined, query: wordOf(t.query) || undefined, filters: undefined, look: lookIn(t.look) }), ...(Object.keys(filters).length ? { filters } : {}) };
 }
 export function fitChart(c) {
   const at = typeof c.at === "string" ? parseAddr(c.at) : null, flag = (v) => (typeof v === "boolean" ? v : undefined);
@@ -171,7 +177,8 @@ export function fitRule(rule, bad = quiet) {
   const out = {};
   for (const k of ["value", "value2", "min", "max", "mid"]) if (own(rule, k) != null && !["string", "number", "boolean"].includes(typeof rule[k])) out[k] = bad(`the rule's ${k} is a number or text`);
   for (const k of ["fill", "color", "name", "show", "icons", "holds", "op", "words", "title", "ask"]) if (own(rule, k) != null && typeof rule[k] !== "string") out[k] = bad(`the rule's ${k} is text`);
-  for (const k of ["b", "i", "u", "st", "reverse", "bare", "stop", "refuse"]) if (own(rule, k) != null && rule[k] !== true) out[k] = rule[k] ? true : undefined;
+  for (const k of ["b", "i", "u", "st", "reverse", "bare", "stop", "refuse", "warn"]) if (own(rule, k) != null && rule[k] !== true) out[k] = rule[k] ? true : undefined;
+  if (own(rule, "options") != null && !(Array.isArray(rule.options) && rule.options.every((o) => typeof o === "string"))) out.options = bad('the rule\'s options are texts: ["Yes", "No"]');
   // a scale's colours, and where each begins: "min", "max", a number, "p50", "50%"
   const hexes = (l) => Array.isArray(l) && (l.length === 2 || l.length === 3) && l.every((c) => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c));
   if (own(rule, "colors") != null && !hexes(rule.colors)) out.colors = bad('the rule\'s colors are two or three: ["#f8696b", "#ffeb84", "#63be7b"]');
