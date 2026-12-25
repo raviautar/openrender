@@ -26,10 +26,10 @@ export type HostArtifact = { id: string; type: string; title: string; summary: s
 // marks: [start, end] of each match in text (titleMarks: in the title). unread: how many more renders may hold the words
 // but weren't read, when very many do.
 export type HostHit = { kind: "text" | "comment" | "chat"; where: string; text: string; marks: [number, number][]; url: string };
-export type HostFound = { id: string; type: string; title: string; updatedAt: string; openedAt: string | null; pinned: boolean; url: string; titleMarks: [number, number][]; hits: HostHit[]; more: number; day?: string; near?: boolean; then?: boolean };
+export type HostFound = { id: string; type: string; title: string; updatedAt: string; openedAt: string | null; pinned: boolean; url: string; titleMarks: [number, number][]; hits: HostHit[]; more: number; day?: string; near?: boolean; then?: boolean; named?: boolean };
 // day: the day or week asked for in the words ("Tuesday, Dec 22", "yesterday", "last week"); on a result, that it is
 // there for being made, changed or opened then. near: nothing had the words as typed, and this name is a slip away.
-export type HostSearch = { q: string; total: number; unread?: number; day?: string; results: HostFound[] };
+export type HostSearch = { q: string; total: number; unread?: number; day?: string; named?: number; results: HostFound[] };
 
 export type HostBrowser = { path: string; ready(): Promise<unknown> };
 export function createHost(opts: { repoRoot: string; tmpRoot?: string; browser?: HostBrowser | null; offersExport?: boolean; hashedFiles?: boolean }): {

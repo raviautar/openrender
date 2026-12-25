@@ -21,6 +21,7 @@ import { saveDraft as saveAsking, startDraft } from "./dash-drafts.js";
 import { partAt, cutOf, lastPart, without, withFilter, handPlan, firstFilter, isWide, widened, WIDE } from "./dash-hand.js";
 import { saveOn, savePencil as sendPencil, pageView, placeEdits, saveFile } from "./dash-saves.js";
 import { keepAside } from "./design-files.js";
+import { save as saveBlob } from "./share.js";
 import { decodeText, freeId, withFonts, pageErrors, sourceNote, cutRows, docsToSend, frameScript } from "./dash-page.js";
 import { initAreas, keepFocus, alongChoices, frameKeys } from "./dash-keys.js";
 import { keepTrying, isLater, checkFile, jsonFrom } from "./save-wait.js";
@@ -233,7 +234,7 @@ export async function startDash(A, ctx = {}) {
       if (b.dataset.tool) setTool(b.dataset.tool);
       else if (b.classList.contains("dx-undo")) undoPencil();
       else if (b.classList.contains("dx-add")) openMenu(b, [{ head: "Add" }, ...addItems(S.pick?.part ? S.pick : null)]);
-      else if (b.classList.contains("ask")) ctx.chat?.()?.open("");
+      else if (b.classList.contains("ask")) ctx.chat?.()?.open(aboutText(S.pick));
     });
     $(".dx-updated").addEventListener("click", () => reloadData());
     $("#dx-refresh-more").addEventListener("click", (e) => openMenu(e.currentTarget, refreshItems()));
@@ -539,6 +540,7 @@ export async function startDash(A, ctx = {}) {
       case "pick": if (!f.version) onPick(m.info, !!m.key); break;
       case "link-drop": toast(LINK_DROP_SAID, { ms: 8000 }); break;
       case "drop": droppedOnPage([...(m.files || [])].filter((x) => x instanceof File).slice(0, 10), !f.version && !f.draft); break;
+      case "pictured": pictures.get(m.n)?.(m); pictures.delete(m.n); break;
       case "repick": if (!f.version) onRepick(m.info); break;
       case "bar": if (!f.version) onBar(m.action, m.info, f); break;
       case "lift": if (f === live()) lifted(m.on ? f : null); break;
@@ -1067,6 +1069,7 @@ export async function startDash(A, ctx = {}) {
       ...(kinds || card ? ["-"] : []),
       ...((filters) => filters?.left.length ? [{ label: "Filter by", icon: "filter", items: filters.left.map((col) => ({ label: col, disabled: !can, onSelect: () => (filters.fresh ? addFirstFilter(col) : addFilter(col)) })) }, "-"] : [])(filterPlan(text) || firstFilter(text)),
       ...(info.source && !bare ? [{ label: "Source", icon: "data", onSelect: () => showSource(info) }] : []),
+      ...(info.part || info.elId ? [{ label: "Copy as picture", icon: "image", onSelect: () => copyPicture(info.part || info.elId) }, { label: "Download picture", icon: "download", onSelect: () => savePicture(info.part || info.elId, titleOf(info.source)) }] : []),
       { label: "Comment", icon: "comment", onSelect: () => newComment(info) },
       { label: "Ask agent", icon: "sparkle", onSelect: () => ctx.chat?.()?.open(aboutText(info)) },
       ...(can ? ["-", { label: "Add", icon: "plus", items: addItems(info) }] : []),
@@ -2174,10 +2177,38 @@ export async function startDash(A, ctx = {}) {
     } catch (e) { busy.remove(); toast(e.message, { error: true }); }
   }
 
+  // The page as it shows now (its filters as they are set), or one part of it, as a PNG its own frame draws
+  // (dash-runtime.js picture): the same here and on the hosted site.
+  const pictures = new Map();
+  let pictureN = 0;
+  async function pictureOf(part = null) {
+    const f = S.frame;
+    if (!f?.ready) throw new Error("the page is still loading");
+    const { fontFaces } = (await withFonts(sysLook(S.docs.look), readFont)) || {}, n = ++pictureN;
+    const got = new Promise((ok) => { pictures.set(n, ok); setTimeout(() => { if (pictures.delete(n)) ok({ error: "it took too long" }); }, 30000); });
+    post(f, { t: "picture", n, part, fonts: fontFaces || "" });
+    const r = await got;
+    if (!(r.png instanceof Blob)) throw new Error(/insecure|tainted|SecurityError/i.test(r.error) ? "this browser doesn't let a page be read as a picture. Chrome and Firefox do" : r.error || "the page gave no picture");
+    return r.png;
+  }
+  async function savePicture(part = null, name = null) {
+    const busy = toast("Taking the picture…", { ms: 40000 });
+    try { saveBlob(await pictureOf(part), `${(name || A.title || "dashboard").replace(/[\\/:*?"<>|]+/g, "_").slice(0, 80)}.png`); busy.remove(); toast("Exported"); }
+    catch (e) { busy.remove(); toast(`Couldn't make the picture: ${e.message}`, { error: true }); }
+  }
+  async function copyPicture(part) {
+    if (!navigator.clipboard || !window.isSecureContext) { toast("This address isn't https, so the browser keeps the clipboard shut. Download the picture instead.", { ms: 12000, action: { label: "Download", onClick: () => savePicture(part) } }); return; }
+    const busy = toast("Taking the picture…", { ms: 40000 }), png = pictureOf(part);
+    // (the clipboard is asked now, while the click counts; the picture follows)
+    try { await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]); busy.remove(); toast("Copied as a picture"); }
+    catch { busy.remove(); png.then(() => toast("This browser didn't let the picture onto the clipboard. Download it instead.", { error: true, ms: 12000, action: { label: "Download", onClick: () => savePicture(part) } }), (e) => toast(`Couldn't make the picture: ${e.message}`, { error: true })); }
+  }
+
   // For an agent's export the server opens the bare page and asks it for the file a person would get (lib/page-file.mjs).
-  if (bare) window.openRenderFile = async (as) => {
+  if (bare) window.openRenderFile = async (as, part = null) => {
     for (const end = Date.now() + 25000; !(S.frame?.ready && ["passed", "failed"].includes(S.report?.check?.state)) && Date.now() < end;) await new Promise((r) => setTimeout(r, 80));
     if (!S.frame?.ready) return { error: "the page didn't load in 25 seconds" };
+    if (as === "png") { const u = await dataUrl(await pictureOf(part)); return { data: u.slice(u.indexOf(",") + 1), left: [] }; }
     if (as === "html") { const left = []; return { text: await pageHtml(S.frame, left), left }; }
     const laid = new Promise((r) => { S.laidOut = () => r(true); setTimeout(() => r(false), 8000); });
     print();
@@ -2187,6 +2218,7 @@ export async function startDash(A, ctx = {}) {
     const ids = Object.keys(S.docs.datasets || {});
     return [
       { label: "Print or save as PDF", iconHtml: DI.print, hint: K("⌘P"), onSelect: () => print() },
+      { label: "Picture (PNG)", icon: "image", desc: "The whole page, as it shows now", onSelect: () => savePicture() },
       { label: "Download the page as HTML", icon: "download", onSelect: () => downloadHtml() },
       { label: "A source as CSV", icon: "table", disabled: !ids.length, items: ids.map((id) => ({ label: S.docs.datasets[id].title || id, onSelect: () => downloadCsv(id) })) },
     ];
@@ -2213,7 +2245,7 @@ export async function startDash(A, ctx = {}) {
         { label: "Redo", hint: K("⇧⌘Z"), disabled: !S.redo.length, onSelect: () => redoPencil() },
       ] }]),
       { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => Hh.togglePin() },
-      ...(A.readOnly ? [] : [{ label: "Rename", icon: "edit", onSelect: () => document.querySelector("#title-btn")?.click() }]),
+      ...(A.readOnly ? [] : [{ label: "Rename", icon: "edit", onSelect: () => document.querySelector("#title-btn")?.click() }]), ...(A.iconItem?.() || []),
       { label: "Duplicate", icon: "copy", onSelect: () => Hh.duplicate() },
       ...(Hh.turnItems?.({ info: Hh.info, before: pencilSaved, params: () => S.setVals }) || []),
       { label: toolbarHidden() ? "Show bottom toolbar" : "Hide bottom toolbar", icon: "eyeOff", hint: K("⌥⌘."), onSelect: () => toggleToolbar() },
@@ -2266,6 +2298,11 @@ export async function startDash(A, ctx = {}) {
     closePanels() { closePanel(); },
     renamed: () => {},
     findIn,
+    // The part picked, for his agent (tell-selected.js): what Ask agent calls it, and its id on the page
+    selectedWords() {
+      const p = S.pick, w = p && aboutText(p).replace(/^About /, "").replace(/: $/, "").replace(/\s+/g, " ").slice(0, 150);
+      return w ? [`${w}${/^[\w-]{1,40}$/.test(p.el || "") ? ` (id ${p.el})` : ""}`] : [];
+    },
     exportItems,
     moreMenu,
     // The dashboard on show, when one of its scripts threw (broken.js): what its own report says.

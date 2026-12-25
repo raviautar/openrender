@@ -4,6 +4,7 @@
 import { KINDS, KIND_ORDER } from "./code-kinds.js";
 import { once } from "./asked-once.js";
 import { composedKeys, longPress, menuTakesPress } from "./touch-press.js";
+import { ownIcon } from "./render-icon.js";
 
 // A menu hint that is a keyboard shortcut ("⌘Z", "⇧1", "Ctrl+Z", "C"), hidden on a phone; other hints (values, sizes) stay.
 const KEY_HINT = /^(?:[⌘⇧⌥⌃⌫⌦↵⏎⇥]|Ctrl\+|Alt\+|Shift\+|[A-Z0-9]$|Esc$|Del)/;
@@ -206,6 +207,16 @@ export const alsoNew = (items) => { moreNew = items; };
 export const openNewMenu = (anchor) => openMenu(anchor, [...newItems(makeNew), ...moreNew()]);
 export const codeItems = (make) => KIND_ORDER.map((k) => ({ label: KINDS[k].one, desc: KINDS[k].about, onSelect: () => make("code", k) }));
 
+// A render's mark in a list: the icon picked for it (render-icon.js), else its kind's in the kind's colour. markOf: on the
+// kind's ground, as typeMark.
+export function inkOf(a, size = 16) {
+  const own = ownIcon(a);
+  return `<span class="type-ink${own ? " own-icon" : ""}" data-type="${esc(a.type)}"${own ? ` style="--s:${size}px"` : ""}>${own || icon(TYPES[a.type] ? a.type : "copy", size)}</span>`;
+}
+export function markOf(a, size = 22, iconSize = 14) {
+  const own = ownIcon(a);
+  return own ? `<span class="type-mark own-icon" data-type="${esc(a.type)}" style="--s:${iconSize}px;width:${size}px;height:${size}px">${own}</span>` : typeMark(a.type, size, iconSize);
+}
 export function typeMark(type, size = 22, iconSize = 14) {
   return `<span class="type-mark" data-type="${esc(type)}" style="width:${size}px;height:${size}px">${icon(type, iconSize)}</span>`;
 }

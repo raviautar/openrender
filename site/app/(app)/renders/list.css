@@ -108,6 +108,9 @@
 @media (prefers-reduced-motion: reduce) { .app-toast { animation: none; } }
 
 .app-ico { display: none; }
+/* an icon picked for a render: before its name, and on a phone's list in the square of its kind */
+.app-own { font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; font-weight: 400; }
+.app-ico .app-own { font-size: 22px; line-height: 1; }
 
 /* A card's ··· button and its menu. */
 .app-dots { flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--muted); cursor: pointer; }

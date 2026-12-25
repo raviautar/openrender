@@ -7,7 +7,7 @@ import { systemItem, systemRow, defaultItem, readDefaults } from "./ds-choose.js
 import { setSystemUsed } from "./system-use.js";
 import { initBroken } from "./broken.js";
 import { guardLinkDrops } from "./link-drop.js";
-import { api, onEvents, icon, typeMark, esc, decoded, openMenu, confirmDialog, toast, TYPES, oneOf, openNewMenu, alsoNew, leaveOut, relTime, noteChanged, SHOWN_VERSION, touchOnly } from "./ui.js";
+import { api, onEvents, icon, inkOf, typeMark, esc, decoded, openMenu, confirmDialog, toast, TYPES, oneOf, openNewMenu, alsoNew, leaveOut, relTime, noteChanged, SHOWN_VERSION, touchOnly } from "./ui.js";
 import { createThreads, statusOf } from "./threads.js";
 import { initChat } from "./chat.js";
 import { initFind, boardWords } from "./find.js";
@@ -23,8 +23,11 @@ import { tellSelected } from "./tell-selected.js";
 import { countView, handoffItem, detailsItems, initToolbarToggle, loadStorage } from "./details.js";
 import { initVersions } from "./versions.js";
 import { installItems, initApp, serverState, lookForNewer } from "./install.js";
+import { initNotices } from "./notices.js";
 import { initRelated } from "./together.js";
 import { initTabs, initMaking } from "./tabs.js";
+import { ownIcon, ownIconUrl } from "./render-icon.js";
+import { changeIcon } from "./icon-pick.js";
 import { initFullScreen, canFill } from "./full-screen.js";
 import { hereNow, signFrom, askedHere } from "./said.js";
 import { knowing, newsOf } from "./known.js";
@@ -77,6 +80,7 @@ let threads = null;      // comments and chat (threads.js)
 let comments = null, chat = null, panel = null, find = null, timer = null;
 let live = null;         // an agent at work, and undoing what it did (agent-live.js)
 let together = null;     // what it was made from, what was made from it, what its agent session made (together.js)
+let notices = null;                  // a notice from the computer when an agent is done (notices.js)
 let tabs = null, making = null;      // the renders open in this browser tab, and the note while an agent makes it (tabs.js)
 let full = null;         // full screen (full-screen.js)
 let versions = null;     // the version history of a design, a whiteboard or a deck (versions.js)
@@ -148,7 +152,11 @@ async function start() {
   if (BARE) { document.body.classList.add("picture"); document.documentElement.dataset.theme = "light"; } else countView(id);
   loadStorage(id);
   try { const c = JSON.parse(sessionStorage.getItem("oa-copied") || "null"); if (c?.id === id) { sessionStorage.removeItem("oa-copied"); toast(c.says, { ms: c.ms || 6000 }); } } catch {}
-  if (!BARE) { initApp(A); A.installItems = () => (HOSTED ? [] : installItems(A)); }
+  if (!BARE) {
+    initApp(A);
+    notices = initNotices({ A, hosted: HOSTED, toast, open: (n) => { location.hash = n.chat ? "#chat" : n.thread ? `#comment-${encodeURIComponent(n.thread)}` : ""; } });
+    A.installItems = () => [...(HOSTED ? [] : installItems(A)), ...notices.item()];
+  }
   if (!BARE) { together = initRelated(A, { home: () => !HOSTED, changed: renderUsed }); A.related = () => together.items(); A.relatedCount = () => together.count(); }
   if (!BARE) { tabs = initTabs(A); making = initMaking(A); }
   if (A.type !== "design-system" && A.type !== "code" && A.type !== "motion") initToolbarToggle(A.type);
@@ -198,7 +206,7 @@ async function start() {
     design.hooks.ask = (what) => chat.open(typeof what === "string" ? what : aboutText(what, host));
     tellSelected(A, () => {
       const I = D.inside?.state, b = I?.active && I.run != null && I.file && D.canvas?.boards?.[I.file];
-      if (b) return [`${D.inside.describe()} in the artboard ${b.title || I.file} (${I.file})`];
+      if (b) return pickedIn(D.inside, `in the artboard ${b.title || I.file} (${I.file})`);
       return namesCut(window.openRender?.selection || [], host);
     });
     design.hooks.commentElement = (file, x, y, element) => talk.then((c) => c.commentOnElement(file, x, y, element));
@@ -231,6 +239,7 @@ async function start() {
     startTalk(host);
     design.hooks.commentElement = (file, x, y, element) => talk.then((c) => c.commentOnElement(file, x, y, element));
     design.hooks.ask = (text) => chat.open(text);
+    tellSelected(A, () => { const on = design.pickedOn?.(); return on ? pickedIn(on.inside, `on slide ${on.n} (${on.id})`) : []; });
     design.hooks.setThumbnail = (file) => setThumbnail(file, "This slide is the thumbnail now");
     sidePanel(() => design.panelHost(), { onPanel, duplicate, ask: (text) => chat.open(text), systemChanged: () => systemSoon(0) });
     find = initFind({ search: (q) => design.findIn(q) });
@@ -257,6 +266,7 @@ async function start() {
       renamed: (a) => { Object.assign(A, a); renderBar(); },
     });
     if (A.designSystem) systemSoon(0);
+    tellSelected(A, () => design.selectedWords());
     find = initFind({ search: (q) => design.findIn(q), replace: A.readOnly ? null : (q, w, all, hit) => design.replaceIn(q, w, all, hit), closed: () => design.refocus?.() });
   } else if (A.type === "sheet") {
     await threads.load();
@@ -276,6 +286,7 @@ async function start() {
     $("#chat-btn").hidden = false;
     chat = initChat(threads, { onPanel });
     design = await mod.startDash(A, { threads, onPanel, hosted: () => HOSTED, chat: () => chat, renamed: (a) => { Object.assign(A, a); renderBar(); } });
+    tellSelected(A, () => design.selectedWords());
     find = initFind({ search: (q) => design.findIn(q) });
     showBroken(design);
   } else if (A.type === "design-system") {
@@ -290,11 +301,13 @@ async function start() {
     const mod = await import("./code.js");
     design = await mod.startCode(A, { threads, chat: () => chat, comments: () => comments, versions: () => versions, newMenu: openNewMenu, renamed: (a) => { Object.assign(A, a); renderBar(); } });
     startTalk(design.commentHost());
+    tellSelected(A, () => design.selectedWords());
     find = { open: (q) => design.find(q, q && FOUND?.near) };
   } else if (A.type === "motion") {
     await threads.load();
     design = await (await import("./motion.js")).startMotion(A, { threads, chat: () => chat, comments: () => comments, versions: () => versions, newMenu: openNewMenu });
     startTalk(design.commentHost());
+    tellSelected(A, () => design.selectedWords());
     find = initFind({ search: (q) => design.findIn(q) });
   } else {
     showStageMessage("This needs a newer OpenRender", "It was made in a version that knows this kind of render. Update OpenRender to open it; nothing of it is lost.");
@@ -307,7 +320,7 @@ async function start() {
   if (design && !A.readOnly && ["design", "whiteboard", "slides", "code", "motion"].includes(A.type)) versions = initVersions(A, { onPanel, where: versionHash, onRestored: () => live?.restored?.() });
   // A page's own line can open it ("Version history has it"): oa-versions.
   document.addEventListener("oa-versions", () => versions?.open());
-  if (design) part("live").then((m) => { live = m.initAgentLive(A, { design, firstRead: FIRST_READ, comments: agentTalk, reread: async () => { if (HOSTED) await reread(); } }); if (HOSTED && !BARE) listenSigns(A.id, (e) => { live?.onEvent(e); events?.now(); }); }).catch((e) => console.error("what agents changed:", e));
+  if (design) part("live").then((m) => { live = m.initAgentLive(A, { design, firstRead: FIRST_READ, comments: agentTalk, reread: async () => { if (HOSTED) await reread(); } }); if (HOSTED && !BARE) listenSigns(A.id, (e) => { live?.onEvent(e); notices?.sign(e); events?.now(); }); }).catch((e) => console.error("what agents changed:", e));
   if (design && canFill(A.type) && !BARE) full = initFullScreen(A.type);
   if (FOUND && find) showFound();
   if (BARE) document.fonts.ready.then(() => { document.body.dataset.ready = "1"; });
@@ -514,6 +527,8 @@ function exportCtx() {
       return sel.length === 1 ? sel[0].slice(2) : null;
     },
     playing: () => !!D?.play?.file,
+    saved: () => design?.settled?.(),
+    picked: () => (A.type === "whiteboard" ? window.openRender?.selection || [] : []),
     boards: () => (D && !D.inside?.active && !D.play?.file ? D.E.selection().filter((k) => k.startsWith("b:")).map((k) => k.slice(2)) : []),
     png: (what, name) => exportPng(A.id, what, name),
   };
@@ -579,6 +594,11 @@ async function listenSigns(id, fn) {
   } catch {}
 }
 
+// The elements picked in an artboard or on a slide, by name, and where that is.
+function pickedIn(inside, where) {
+  const all = inside.describeAll();
+  return all.length > 20 ? [...all.slice(0, 19).map((w) => `${w} ${where}`), `and ${all.length - 19} more`] : all.map((w) => `${w} ${where}`);
+}
 // The first 19 by name with their ids, and how many more (⌘A on a big board is named in a moment, twice a second).
 function namesCut(keys, host) {
   return keys.length > 20 ? [...namesOf(keys.slice(0, 19), host, { ids: true }), `and ${keys.length - 19} more`] : namesOf(keys, host, { ids: true });
@@ -591,8 +611,13 @@ function renderBar() {
   const mark = $("#type-mark");
   mark.hidden = false;
   mark.dataset.type = A.type;
-  mark.innerHTML = icon(A.type, 16);
-  mark.title = oneOf(A);
+  const own = ownIcon(A);
+  mark.classList.toggle("own-icon", !!own);
+  if (own) mark.textContent = own; else mark.innerHTML = icon(A.type, 16);
+  mark.disabled = A.readOnly;
+  mark.setAttribute("aria-label", A.readOnly ? oneOf(A) : `${oneOf(A)}: change its icon`);
+  mark.dataset.tip = A.readOnly ? oneOf(A) : `${oneOf(A)}. Change its icon`;
+  tabIcon(own);
   const btn = $("#title-btn"), text = $("#title-text");
   btn.hidden = A.readOnly;
   text.hidden = !A.readOnly;
@@ -611,6 +636,18 @@ function renderBar() {
   renderBase();
   renderSystem();
 }
+
+// The browser tab's icon and OpenRender's own tab: the page came with the one it had (lib/page-head.mjs); picked or taken
+// off since, here or by an agent, they follow.
+let tabMark;
+function tabIcon(own) {
+  const before = tabMark, el = document.querySelector('link[rel="icon"]');
+  tabMark = own;
+  if (before === undefined || own === before) return;
+  if (el) { el.type = own ? "image/svg+xml" : "image/png"; el.href = own ? ownIconUrl(own) : `/viewer/icons/${A.type}-192.png`; }
+  tabs?.again(A);
+}
+const pickItsIcon = () => { if (!A.readOnly) changeIcon(A, (a) => { Object.assign(A, { icon: undefined }, a); renderBar(); }); };
 
 // What a copy was made from, beside its title: a link while that one exists, its name alone once it's gone.
 // A phone's bar has no room: there it's under Details in the ··· menu (details.js).
@@ -665,6 +702,8 @@ function bindBar() {
     $("#back-btn").addEventListener("click", () => history.back());
   }
   $("#title-btn").addEventListener("click", startRename);
+  $("#type-mark").addEventListener("click", pickItsIcon);
+  A.iconItem = () => (A.readOnly ? [] : [{ label: "Icon…", iconHtml: inkOf(A, 16), onSelect: pickItsIcon }]);
   $("#more-btn").addEventListener("click", (e) => moreMenu(e.currentTarget));
   // Docs, sheets, dashboards and design systems add their own New ▾ beside ···; the rest get the same one here.
   if (A.type === "design" || A.type === "whiteboard" || A.type === "slides") {
@@ -710,7 +749,7 @@ async function moreMenu(anchor) {
     items.push("-");
   }
   items.push({ label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: togglePin });
-  if (!A.readOnly) items.push({ label: "Rename", icon: "edit", onSelect: startRename });
+  if (!A.readOnly) items.push({ label: "Rename", icon: "edit", onSelect: startRename }, ...A.iconItem());
   items.push({ label: A.readOnly ? "Duplicate to edit" : "Duplicate", icon: "copy", onSelect: duplicate });
   if (design) items.push(...turnItems(A, { chat: () => chat, before: async () => design.settled?.() }), ...systemRow(A, anchor, () => systemSoon(0)));
   if (design && A.type !== "slides" && !touchOnly()) items.push({ label: "Refresh", icon: "refresh", onSelect: () => design?.refresh().then(() => toast("Refreshed")) });
@@ -874,7 +913,7 @@ const nameAt = `/api/artifacts/${encodeURIComponent(id)}`;
 let otherAccount = false;      // the page says that another account is signed in
 async function reloadMeta() {
   try {
-    Object.assign(A, { uses: undefined, synced: undefined }, withName(nameAt, await api.get(id)));
+    Object.assign(A, { uses: undefined, synced: undefined, icon: undefined }, withName(nameAt, await api.get(id)));
     if (otherAccount) { otherAccount = false; $("#gone").hidden = true; }
     renderBar();
     return true;

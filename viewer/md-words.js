@@ -1,0 +1,55 @@
+// OpenRender: words on a Markdown file's page, and the same words in the file. Someone picks "the first bed" on the page and
+// the file says `the **first** bed`: a comment keeps the words as the file has them (an agent looks for them there), and
+// the page marks them where it shows them. No page here, so a test runs it in Node.
+//
+//   align(raw, shown)      raw: a block as the file has it; shown: its words as the page shows them. -> for each letter of
+//                          shown where it is in raw (-1 for a space), or null when the two don't go together
+//   inFile(raw, shown, a, b)   the letters a to b of shown -> [from, to] in raw, or null
+//   onPage(raw, shown, from, to)   the piece from to to of raw -> [a, b] of shown, or null when it shows nothing
+
+// What a line starts with that the page doesn't show: a list's mark and its box, a heading's, a quote's.
+const LEAD = /^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?|#{1,6}[ \t]+|(?:>[ \t]?)+)+/;
+const FENCE = /^[ \t]*(?:`{3,}|~{3,})[^\n]*\n/;
+const MARK = /[\s*_~`[\]()#>|\\{}=^$:+<!-]/;
+// Whole pieces the page shows as something else, or not at all.
+const PICTURE = /^!\[[^\]\n]*\]\([^)\n]*\)/, TARGET = /^\](?:\([^)\n]*\)|\[[^\]\n]*\])/, TAG = /^<(?:\/?[a-z][^>\n]*|!--[^]*?--)>/i, AUTO = /^<(?:[a-z][a-z\d+.-]*:|[^\s<>@]+@)/i, ENTITY = /^&(?:#\d{1,7}|#x[\da-f]{1,6}|[a-z][a-z\d]{1,30});/i;
+
+export function align(raw, shown) {
+  const out = new Array(shown.length).fill(-1);
+  let i = FENCE.exec(raw)?.[0].length ?? LEAD.exec(raw)?.[0].length ?? 0;
+  for (let j = 0; j < shown.length; j++) {
+    const c = shown[j];
+    if (/\s/.test(c)) continue;
+    for (;;) {
+      if (i >= raw.length) return null;
+      const r = raw[i];
+      let m;
+      if (r === "!" && (m = PICTURE.exec(raw.slice(i, i + 2000)))) { i += m[0].length; continue; }
+      if (r === "]" && (m = TARGET.exec(raw.slice(i, i + 3000)))) { i += m[0].length; continue; }
+      if (r === "<" && !AUTO.test(raw.slice(i, i + 200)) && (m = TAG.exec(raw.slice(i, i + 3000)))) { i += m[0].length; continue; }
+      if (r === "&" && (m = ENTITY.exec(raw.slice(i, i + 40)))) { out[j] = i; i += m[0].length; break; }
+      if (r === "\\" && raw[i + 1] === c) { out[j] = i + 1; i += 2; break; }
+      if (r === c) { out[j] = i++; break; }
+      if (r === "\n") { i++; i += LEAD.exec(raw.slice(i, i + 200))?.[0].length ?? 0; continue; }
+      if (!MARK.test(r)) return null;
+      i++;
+    }
+  }
+  return out;
+}
+
+export function inFile(raw, shown, a, b) {
+  const at = align(raw, shown);
+  if (!at) return null;
+  let from = -1, to = -1;
+  for (let j = Math.max(0, a); j < Math.min(b, shown.length); j++) if (at[j] >= 0) { if (from < 0) from = at[j]; to = at[j] + 1; }
+  return from < 0 ? null : [from, to];
+}
+
+export function onPage(raw, shown, from, to) {
+  const at = align(raw, shown);
+  if (!at) return null;
+  let a = -1, b = -1;
+  for (let j = 0; j < shown.length; j++) if (at[j] >= from && at[j] < to) { if (a < 0) a = j; b = j + 1; }
+  return a < 0 ? null : [a, b];
+}

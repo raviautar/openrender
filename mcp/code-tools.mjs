@@ -9,6 +9,7 @@
 import { KINDS, KIND_ORDER, MAX_TEXT, kindOf, guessKind } from "../viewer/code-kinds.js";
 import { languageOf } from "../viewer/code-langs.js";
 import { say } from "./say.mjs";
+import { selectedNow } from "./selected.mjs";
 
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
@@ -81,7 +82,7 @@ export function kindFor(code, { kind: k, language: l } = {}) {
   return { kind: same ? guess.kind : "code", language: lang.id };
 }
 
-export function makeCodeTools({ client, artifactLink, agent, ToolError }) {
+export function makeCodeTools({ when = (t) => t, client, artifactLink, agent, ToolError }) {
   const pretty = say;
   const as = () => ({ as: "agent", name: agent() || "Agent", client: "mcp" });
   const base = (aid) => `/api/artifacts/${enc(aid)}/code`;
@@ -155,8 +156,9 @@ export function makeCodeTools({ client, artifactLink, agent, ToolError }) {
       const by = c.author ? `${c.author.name}${c.author.kind === "agent" ? " (agent)" : ""}` : null;
       const said = c.problem || c.run?.errors?.length;
       const ran = !c.run ? null : c.run.errors?.length
-        ? `${c.run.ok ? "It ran, with something blocked" : "It ran with errors"} ${onPage(c.run)} (${c.run.at}):\n${c.run.errors.map((e) => `  ${quoted(e)}`).join("\n")}`
-        : `It ran without errors ${onPage(c.run)}${seen(c.run)} (${c.run.at}).`;
+        ? `${c.run.ok ? "It ran, with something blocked" : "It ran with errors"} ${onPage(c.run)} (${when(c.run.at)}):\n${c.run.errors.map((e) => `  ${quoted(e)}`).join("\n")}`
+        : `It ran without errors ${onPage(c.run)}${seen(c.run)} (${when(c.run.at)}).`;
+      const { selected: picked } = version || a.readOnly ? {} : await selectedNow(client, aid);
       const head = [
         `${KINDS[c.kind].one} “${a.title}” (${aid}) · ${artifactLink(aid)}`,
         `kind: ${c.kind} · language: ${c.language} · ${one(linesIn(c.text), "line")}`,
@@ -164,6 +166,7 @@ export function makeCodeTools({ client, artifactLink, agent, ToolError }) {
           : `hash: ${c.hash} (send it as base when you write)`,
         version ? null : c.version ? `version: ${c.version}${by ? `, last written by ${by}` : ""}` : "version: none yet",
         a.readOnly ? "It is read-only: duplicate_artifact makes a copy you can edit." : null,
+        picked ? `Selected: ${picked}` : null,
         c.untouched && c.text ? "It still holds the text a new one starts with: nobody has written in it." : null,
         c.external?.length ? `Loads from the web, so it needs a connection: ${JSON.stringify(c.external)}` : null,
         c.refused?.length ? `Asks for scripts or styles from hosts that are blocked: ${JSON.stringify(c.refused)}` : null,
@@ -211,7 +214,7 @@ export function makeCodeTools({ client, artifactLink, agent, ToolError }) {
       const r = await client.call("GET", `${base(aid)}/report?wait=${s}`);
       if (!r.ran) return pretty({ ...about, ran: false, note: r.why ? `It couldn't be run just now, because ${r.why}. Try again.` : !s ? "No open page has run this text." : `No open page has run this text, and OpenRender has no browser of its own here to run it. Give the user the link and say it hasn't been seen running yet.`, url: artifactLink(aid) });
       return pretty({
-        ...about, ran: true, ok: r.ok, at: r.at,
+        ...about, ran: true, ok: r.ok, at: when(r.at),
         ...(r.errors.length ? { errors: r.errors.map(quoted), about_errors: SAID } : {}),
         note: !r.errors.length ? `It ran without errors ${onPage(r)}${seen(r)}. What comes later or after a click isn't covered.` : r.ok ? "It ran, but something it asked for was blocked. See the code skill for what a render may load."
           : "It ran with errors. Read it with get_code, fix it with edit_code, then check again.",
