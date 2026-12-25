@@ -1,7 +1,8 @@
 // OpenRender sheets: functions Google Sheets has and Excel has not, GETPIVOTDATA on a pivot table of ours, and what to do
 // instead of the ones that can't be here. See sheet-values.js for what a function gets.
 
-import { F, def, E, Ref, isErr, isRef, many, toArr, scalar, toNum, toBool, toStr, nums, lift, firstErr, compareValues, ifsCollect, matchAll } from "./sheet-values.js";
+import { F, def, E, Ref, isErr, isRef, many, toArr, scalar, toNum, toBool, toStr, nums, lift, firstErr, compareValues } from "./sheet-values.js";
+import { eachMatch, cellsOf } from "./sheet-kept.js";
 import { formatValue } from "./sheet-format.js";
 import { readPivot } from "./sheet-pivot.js";
 
@@ -51,9 +52,10 @@ def("ISBETWEEN", "value, lower, upper, [lower_included], [upper_included]", "TRU
   return (withLo ? x >= 0 : x > 0) && (withHi ? y <= 0 : y < 0);
 }, 5));
 def("COUNTUNIQUEIFS", "range, criteria_range1, criterion1, [criteria_range2, criterion2, …]", "How many different values there are where every condition holds.", (a, X) => {
-  const t = toArr(a[0], X), pairs = ifsCollect(a, X, 1); if (isErr(pairs)) return pairs;
+  const t = cellsOf(a[0], X);
   const seen = new Set();
-  t.forEach((row, r) => row.forEach((v, c) => { if (v != null && matchAll(pairs, r, c)) seen.add(typeof v === "string" ? "s" + v.toLowerCase() : v); }));
+  const gone = eachMatch(a, X, 1, (r, c) => { const v = t[r]?.[c]; if (v != null) seen.add(typeof v === "string" ? "s" + v.toLowerCase() : v); });
+  if (gone !== undefined) return gone;
   return seen.size;
 });
 def("AVERAGE.WEIGHTED", "values, weights, [values2, weights2, …]", "The average in which each value counts as much as its weight.", (a, X) => {
