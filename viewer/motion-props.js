@@ -50,7 +50,7 @@ export function createProps({ root, get, act }) {
       pick("position", "Where", cs.position ?? "bottom", [["bottom", "Bottom"], ["middle", "Middle"], ["top", "Top"]], style("position")),
       num("cap-size", "Size", cs.size ?? Math.round(Math.min(...m.size) * 0.045), style("size"), { min: 8, max: 400 }),
       colour("cap-color", "Words", cs.color ?? "#ffffff", style("color")),
-      { key: "captions", type: "acts", list: [["importCaptions", "Bring in captions…"], ...(m.captions.length ? [["removeCaptions", "Remove them all"]] : [])] },
+      { key: "captions", type: "acts", list: [["allCaptions", m.captions.length ? "Edit them all…" : "Write them…"], ...(m.captions.length ? [["removeCaptions", "Remove them all"]] : [])] },
     ];
   }
 

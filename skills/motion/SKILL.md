@@ -42,7 +42,7 @@ You see single frames, not the movement. Say so when the user asks how it feels,
 
 **Photos.** A photo fills the frame and drifts. One that is wider than the frame gets the frame's `h` and a `w` in its own proportion (16:9 in 1080 × 1920: `"w": 3413, "h": 1920`), and moves over 60 to 120 px of what is left over: `"keys": {"x": [[0, 500], ["tail", 580, "linear"]]}`. 3 to 5 seconds each, a `fade` between them, the next one drifting the other way. A photo smaller than half the size it is shown at gets soft: show it smaller, on the ground. Words you made up yourself are stand-ins: say so to the user.
 
-**Captions.** One thought each, 1 to 4 seconds, at most two lines, as it is said. Name the scene (`scene`) and they move along when scenes change length. When the user has an SRT or VTT file, read it and send its text: `edit_motion {id, captions: "1\n00:00:00,500 --> ..."}`. It replaces the captions that are there.
+**Captions.** One thought each, 1 to 4 seconds, at most two lines, as it is said. Name the scene (`scene`) and they move along when scenes change length. When the user has an SRT or VTT file, read it and send its text: `edit_motion {id, captions: "1\n00:00:00,500 --> ..."}`. It replaces the captions that are there. For a voice the user recorded or gave you, send the words alone, `captions: "First line\nSecond line"`, a line for each caption: they are timed to the pauses in that voice, and the answer says which sound it took. That works by loudness and letters, so send exactly what is said, in its order; you can't hear it, so ask the user for the words when you don't have them. Without a voice they are timed by how long they take to read.
 
 ## The format in brief
 
@@ -236,8 +236,8 @@ The names and numbers are invented: take the timing and the layout, and put the 
 
 ## Getting it out
 
-- `export_artifact {id, format}`: `html` (one file that plays by itself, offline), `json`, `srt` and `vtt` (the captions), or `png` with `time` (one frame, up to 1568 px on its long side).
-- MP4, GIF and MOV are made in the user's own browser: they open the animation and press Export. MOV leaves the background out, for a title or a lower third laid over a film in Final Cut, Premiere, DaVinci Resolve or Keynote; keep words off a full-frame shape then, since only `background` is left out. You can't make these, so say that and give the link.
+- `export_artifact {id, format}`: `mp4`, `gif` (480 px wide, no sound), `mov`, `html` (one file that plays by itself, offline), `srt` and `vtt` (the captions), `json`, or `png` with `time` (one frame, up to 1568 px on its long side). A video is made frame by frame in this computer's Chrome: about as long as it plays, so make it once it is right, not to look at it.
+- The user makes the same files with Export on its page, one scene alone too. MOV leaves the background out, for a title or a lower third laid over a film in Final Cut, Premiere, DaVinci Resolve or Keynote; keep words off a full-frame shape then, since only `background` is left out.
 
 ## What it can't do
 

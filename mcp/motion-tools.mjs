@@ -10,6 +10,7 @@ import { applyOps, changesIn, checkMotion, lists, nameOf, readCaptions, warnings
 import { layoutOf, placed, spanOf, timeOf, windows, piecesOf, shownText } from "../viewer/motion-time.js";
 import { codeFault } from "../viewer/motion-stage.js";
 import { makeSound, checkRecipe, recipeOf, EFFECTS } from "../viewer/motion-synth.js";
+import { captionLines, voicesOf, heardIn, fitTo, byReading, pace } from "../viewer/motion-say.js";
 import { createHash } from "node:crypto";
 import { say } from "./say.mjs";
 import { MEANT } from "./seen.mjs";
@@ -33,7 +34,7 @@ export const MOTION_TOOLS = [
   {
     name: "edit_motion",
     description: "Change parts of an animation, all or none: [{op: \"el.set\", el: \"title\", set: {text: \"Hi\"}}]: doc.set, scene.add|set|put|remove|move|trim|stretch, el.add|set|shift|remove|move, key.set|move|remove, caption.*, sound.* (the motion skill).",
-    inputSchema: obj({ id, ops: { type: "array", items: { type: "object" } }, captions: str("SRT or VTT text: replaces all captions."), base }, ["id"]),
+    inputSchema: obj({ id, ops: { type: "array", items: { type: "object" } }, captions: str("SRT, VTT or plain lines: replaces all captions."), base }, ["id"]),
   },
   {
     name: "write_motion",
@@ -124,14 +125,14 @@ export function makeMotionTools({ client, artifactLink, agent, ToolError, seen }
   }
 
   // What a write says: how to go on, what looks wrong, and when to look.
-  async function written(aid, r, was = null, made = []) {
+  async function written(aid, r, was = null, made = [], timed = null) {
     seen.wrote(aid, MOTION_FILE, r.hash);
     const now = keep(await client.call("GET", at(aid))), times = r.unchanged || now.hash !== r.hash ? [] : timesToSee(now.motion, was === "whole" ? null : r.changed);
     let others = null;
     if (r.merged) { try { others = changesIn(was, now.motion).filter((c) => c.kind !== "order").map((c) => did(flat(c))); } catch {} }
     return say({
       id: aid, base: r.hash, version: r.version, ...(r.unchanged ? { unchanged: true } : {}), length: r.length, scenes: r.scenes,
-      ...(was !== "whole" && r.changed?.length ? { changed: r.changed.map(did) } : {}), ...(made.length ? { made } : {}),
+      ...(was !== "whole" && r.changed?.length ? { changed: r.changed.map(did) } : {}), ...(made.length ? { made } : {}), ...(timed ? { captions: timed } : {}),
       ...(r.merged ? { others_changed: others?.length ? others.slice(0, 20) : "something since your base: it stays. get_motion shows it" } : {}),
       ...(r.warnings ? { warnings: warned(r.warnings) } : {}),
       ...(times.length ? { look_at_times: times } : {}),
@@ -197,6 +198,23 @@ export function makeMotionTools({ client, artifactLink, agent, ToolError, seen }
     return made;
   }
 
+  // Plain lines as captions, timed by the pauses in the voice that is there once ops are done, else by how long they take
+  // to read. by: which it was, in words.
+  async function spokenLines(aid, m, text, ops) {
+    const lines = captionLines(text);
+    if (!lines.length) return { got: [] };
+    let after = m;
+    const bare = (v) => { if (!isObj(v) || v.make == null) return v; const { make: _, ...rest } = v; return { ...rest, src: NOT_YET }; };
+    try { after = applyOps(m, ops.map((o) => (isObj(o) ? { ...o, ...(o.sound ? { sound: bare(o.sound) } : {}), ...(o.set ? { set: bare(o.set) } : {}) } : o))).motion; } catch {}
+    const L = layoutOf(after), voice = voicesOf(after, L, (src) => src === NOT_YET || /(^|\/)made-[0-9a-f]{16}\.wav$/.test(src))[0], read = (why) => ({ got: byReading(lines, { from: 0, total: L.total }), by: `${lines.length}, timed by how long they take to read: ${why}` });
+    if (!voice || voice.score <= 0) return read("no voice is in it");
+    let spans;
+    try { spans = heardIn(voice, (await client.call("GET", `${at(aid)}/speech?src=${enc(voice.src)}`)).spans); } catch (e) { return read(`the voice in ${voice.src} couldn't be read (${e.message})`); }
+    if (!spans.length) return read(`nobody is heard in ${voice.src}`);
+    const got = fitTo(lines, spans, { total: L.total });
+    return { got, by: `${got.length}, timed to the pauses in ${voice.src}, from ${r2(got[0].from)} to ${r2(got.at(-1).to)} s${pace(got) > 21 ? ". That is a lot of words for this voice: are they what is said in it?" : ""}` };
+  }
+
   const sceneOf = (m, name) => m.scenes.find((s) => s.id === name) || m.scenes.find((s) => s.name?.toLowerCase() === String(name).toLowerCase());
   const handlers = {
     async get_motion({ id: aid, scenes, whole, version }) {
@@ -235,10 +253,11 @@ export function makeMotionTools({ client, artifactLink, agent, ToolError, seen }
     async edit_motion({ id: aid, ops = [], captions, base: b }) {
       if (!ops.length && captions == null) throw new ToolError("ops is a list with at least one op, e.g. [{\"op\": \"el.set\", \"el\": \"title\", \"set\": {\"text\": \"Hello\"}}]");
       const { r } = await load(aid), from = String(b || seen.get(aid, MOTION_FILE) || "") || null;
-      let list = ops;
+      let list = ops, timed = null;
       if (captions != null) {
-        const got = readCaptions(captions);
-        if (!got.length) throw new ToolError("Nothing was changed: there are no captions in that text. It is an SRT or VTT file's text, with lines like 00:00:01,000 --> 00:00:03,500.");
+        const plain = !/-->|^\s*WEBVTT|^\s*(\d+\s*\n\s*)?\d+:\d\d/.test(String(captions)), { got, by } = plain ? await spokenLines(aid, r.motion, captions, ops) : { got: readCaptions(captions) };
+        if (!got.length) throw new ToolError("Nothing was changed: there are no captions in that text. It is an SRT or VTT file's text, with lines like 00:00:01,000 --> 00:00:03,500, or plain lines, one for each caption.");
+        timed = by;
         // Which captions go is told by the ones that are there, so those have to be the ones it was read with.
         if (from !== r.hash) throw new ToolError("Nothing was changed: captions replaces all that are there, so it needs the newest base. Read the animation with get_motion and send captions again.");
         const taken = new Set([...m0(r.motion), ...ops.flatMap((o) => [o?.el?.id, o?.scene?.id, o?.sound?.id, ...(o?.scene?.elements || []).map((e) => e?.id)])]);
@@ -252,7 +271,7 @@ export function makeMotionTools({ client, artifactLink, agent, ToolError, seen }
       try { w = await client.call("POST", `${at(aid)}/ops`, { ops: list, ...(from ? { base: from } : {}), ...as() }); } catch (e) { throw refused(e, list, from); }
       let mine = null;
       if (w.merged && known.has(from)) { try { mine = applyOps(known.get(from), list).motion; } catch {} }
-      return written(aid, w, mine, made);
+      return written(aid, w, mine, made, timed);
     },
 
     async write_motion({ id: aid, motion, base: b }) {

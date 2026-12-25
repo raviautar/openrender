@@ -16,11 +16,13 @@ import { createProps } from "./motion-props.js";
 import { createSound } from "./motion-sound.js";
 import { layoutOf, momentAt, timeOf, spanOf, windows, placed, anchorOf, soundsOf } from "./motion-time.js";
 import { findEl, placeOf, nameOf, saysOf, readCaptions, resolve, THEME_DEFAULT, LAYERS } from "./motion-ops.js";
-import { againSpan, splitSpan, setProps, moveOps, toggleKey, newElement, duplicateScene, duplicateElement, copyElements, pasteElements, splitScene, captionOps, freshId, snapFrame, clock, readClock } from "./motion-edit.js";
+import { againSpan, splitSpan, setProps, moveOps, toggleKey, newElement, duplicateScene, duplicateElement, copyElements, pasteElements, splitScene, captionOps, saidOps, freshId, snapFrame, clock, readClock } from "./motion-edit.js";
 import { storeMedia, ACCEPT_PICTURES, ACCEPT_SOUNDS, mimeOf } from "./motion-media.js";
-import { openExport, makePng, saveBlob, safeName } from "./motion-out.js";
+import { openExport, makeMp4, makeMov, makeGif, makePng, saveBlob, safeName } from "./motion-out.js";
 import { canRecord, openRecorder } from "./motion-record.js";
 import { openMusic, makeIt, soundFile } from "./motion-music.js";
+import { openCaptions } from "./motion-captions.js";
+import { talk, voicesOf, heardIn, captionLines, fitTo } from "./motion-say.js";
 import { recipeOf, EFFECTS, MOODS } from "./motion-synth.js";
 
 const enc = encodeURIComponent, $ = (s, root = document) => root.querySelector(s);
@@ -111,7 +113,7 @@ export async function startMotion(A, ctx = {}) {
     fontsFor = key;
     // Its own fonts reach the frame as files; the page needs them too, for a text being edited.
     for (const f of m().fonts || []) fileOf(f.src).then((file) => file && toPage(f, file));
-    Promise.all(list.map(async (f) => { try { const r = await fetch(f.src); if (!r.ok) return null; const file = await r.blob(); await toPage(f, file); return { ...f, file }; } catch { return null; } }))
+    S.fontsIn = Promise.all(list.map(async (f) => { try { const r = await fetch(f.src); if (!r.ok) return null; const file = await r.blob(); await toPage(f, file); return { ...f, file }; } catch { return null; } }))
       .then((got) => { S.fonts = got.filter(Boolean); if (S.fonts.length) { post({ type: "load", motion: m(), vars: sync.info.vars || {}, fonts: S.fonts, k: scale() }); draw(); } });
   }
   addEventListener("message", (e) => {
@@ -550,7 +552,7 @@ export async function startMotion(A, ctx = {}) {
   // Everything that can be done with what is selected, by its name.
   function act(what) {
     const sel = S.sel, x = sel && thing(sel);
-    if (what === "importCaptions") return pickCaptions();
+    if (what === "allCaptions") return allCaptions();
     if (what === "removeCaptions") return edit(captionOps(m(), []));
     if (!x || ro()) return;
     if (what === "remove") {
@@ -663,7 +665,7 @@ export async function startMotion(A, ctx = {}) {
     { label: "Text", icon: "text", hint: "T", onSelect: () => add("text") }, { label: "Rectangle", icon: "rect", onSelect: () => add("rect") }, { label: "Ellipse", icon: "ellipse", onSelect: () => add("ellipse") }, { label: "Line", icon: "line", onSelect: () => add("line") },
     { label: "Picture or video…", icon: "image", onSelect: () => pick(ACCEPT_PICTURES, (f) => bring(f)) }, { label: "Sound…", icon: "sound", onSelect: () => pick(ACCEPT_SOUNDS, (f) => bring(f, { sound: true })) }, { label: "Music and effects…", icon: "music", onSelect: music },
     ...(RECORDS.some(([k]) => canRecord(k)) ? [{ label: "Record", icon: "mic", items: RECORDS.filter(([k]) => canRecord(k)).map(([k, label, ic]) => ({ label, icon: ic, onSelect: () => record(k) })) }] : []), "-",
-    { label: "Scene", icon: "plus", onSelect: addScene }, { label: "Caption", icon: "caption", onSelect: addCaption }, { label: "Captions from a file…", icon: "caption", onSelect: pickCaptions },
+    { label: "Scene", icon: "plus", onSelect: addScene }, { label: "Caption", icon: "caption", onSelect: addCaption }, { label: "All captions…", icon: "caption", onSelect: allCaptions },
   ];
   function pick(accept, then) { const i = document.createElement("input"); i.type = "file"; i.accept = accept; i.className = "mp-hidden"; document.body.append(i); i.addEventListener("change", () => { const f = i.files[0]; i.remove(); if (f) then(f); }); i.addEventListener("cancel", () => i.remove()); i.click(); }
   async function bring(file, { sound: asSound = false, at = null } = {}) {
@@ -708,7 +710,7 @@ export async function startMotion(A, ctx = {}) {
       select({ kind: "sound", id });
       seek(from);
       if (past > 0.3) said.push(`It runs ${Math.round(past * 10) / 10} s past the end`);
-      toast(said.join(". ") || "Voice added", { ms: said.length ? 9000 : 2600, ...(past > 0.3 && L.total + past <= 300 ? { action: { label: "Make it longer", onClick: () => edit([{ op: "scene.set", scene: last.id, set: { length: Math.ceil((last.length + past) * 10) / 10 } }]) } } : {}) });
+      toast(said.join(". ") || "Voice added", { ms: said.length || m().captions.length ? 9000 : 2600, ...(m().captions.length && !(past > 0.3) ? { action: { label: "Fit the captions to it", onClick: () => fitCaptions(r.src) } } : {}), ...(past > 0.3 && L.total + past <= 300 ? { action: { label: "Make it longer", onClick: () => edit([{ op: "scene.set", scene: last.id, set: { length: Math.ceil((last.length + past) * 10) / 10 } }]) } } : {}) });
       return;
     }
     const s = momentAt(m(), Math.min(from, L.total - 0.01), L).at, lt = Math.max(0, from - s.start), [W, H] = m().size, el = newElement(m(), "video", { lt, media: { ...r, name: file.name.replace(/\.\w+$/, "") } });
@@ -721,6 +723,34 @@ export async function startMotion(A, ctx = {}) {
     seek(from);
     if (grow) said.push(`${s.scene.name || "The scene"} is ${need} s long now, as long as the recording`);
     toast(said.join(". ") || (kind === "camera" ? "Camera added" : "Screen added"), { ms: said.length ? 7000 : 2600 });
+  }
+  // All captions at once, as a text. A voice is any sound that isn't music made here; where it speaks is worked out once.
+  const spoken = new Map();
+  async function speechOf(v) {
+    if (!spoken.has(v.src)) { if (sound.lasts(v.src) == null) await hear(); const w = sound.samples(v.src); if (!w) return []; spoken.set(v.src, talk(w.data, w.rate)); }
+    return heardIn(v, spoken.get(v.src));
+  }
+  const voices = () => voicesOf(m(), L, (src) => !!recipes.get(src));
+  const saidNow = () => m().captions.map((c) => ({ id: c.id, from: placed(c, L), to: placed(c, L, "to"), text: c.text })).filter((c) => c.from != null).sort((a, b) => a.from - b.from);
+  async function allCaptions() {
+    pause();
+    await Promise.all(m().sounds.map((s) => s.src).filter((src) => /\.wav$/i.test(src) && recipes.get(src) === undefined).map((src) => fileOf(src).then(async (f) => recipes.set(src, f ? recipeOf(new Uint8Array(await f.slice(0, 1 << 17).arrayBuffer())) : null)).catch(() => {})));
+    const captions = saidNow();
+    openCaptions({ root: view, low: m().captionStyle?.position === "top", captions, voices: voices(), spans: speechOf, from: S.t >= L.total - 0.5 ? 0 : S.t, total: L.total, file: pickCaptions, save: ({ list, keep, voice }) => {
+      const ops = keep ? saidOps(m(), list, L) : captionOps(m(), list);
+      if (!ops.length) return true;
+      if (!edit(ops)) return false;
+      select(null);
+      toast(!list.length ? "Captions removed" : `${list.length} caption${list.length === 1 ? "" : "s"}${voice ? `, timed to “${voice.slice(0, 30)}”` : " saved"}`);
+      return true;
+    } });
+  }
+  // The captions that are there, put to a voice just recorded.
+  async function fitCaptions(src) {
+    const v = voices().find((x) => x.src === src), now = saidNow(), spans = v ? await speechOf(v) : [];
+    if (!spans.length) return toast("Nobody is heard in it, so the captions stay as they are");
+    const list = fitTo(now.map((c) => c.text), spans, { total: L.total }).map((c, i) => ({ ...c, id: now[i].id }));
+    if (edit(saidOps(m(), list, L))) toast(`${list.length} caption${list.length === 1 ? "" : "s"}, timed to the voice`);
   }
   function pickCaptions() {
     pick(".srt,.vtt,text/vtt,application/x-subrip", async (f) => {
@@ -874,6 +904,30 @@ export async function startMotion(A, ctx = {}) {
     onView: (fn) => on.view.add(fn), onRender: (fn) => on.render.add(fn),
     focusOpen: () => S.full, leaveFocus: () => full(false), clearSelection: () => { S.text?.done(true); pause(); select(null); },
   };
+
+  // For an agent's export the server opens the bare page and asks it for the file a person would get (lib/page-file.mjs).
+  if (ctx.bare) {
+    let film = null;
+    window.openRenderSlice = (a, b) => new Promise((done) => { const f = new FileReader(); f.onload = () => done(String(f.result).split(",")[1] || ""); f.readAsDataURL(film.slice(a, b)); });
+    window.openRenderFile = async (as, src = null) => {
+      try {
+        if (as === "speech") {
+          const bad = await sound.load({ ...m(), sounds: [{ id: "voice", src, at: 0 }] }), w = sound.samples(src);
+          return w ? { text: JSON.stringify({ spans: talk(w.data, w.rate) }) } : { error: bad[src] || "its sound can't be read" };
+        }
+        const x = m(), [W, H] = x.size, w = as === "gif" ? Math.min(W, 480) : W, h = 2 * Math.round((w * H) / W / 2), o = { m: x, from: 0, to: L.total, w, h, picture, sound };
+        // Not before the page has loaded and drawn it once, with its fonts: that would load it again over this.
+        for (const end = Date.now() + 20000; !S.drawn && Date.now() < end;) await new Promise((r) => setTimeout(r, 50));
+        if (!S.drawn) return { error: "the page didn't draw it in 20 seconds" };
+        await S.fontsIn;
+        hold(true);
+        if (as === "mov") post({ type: "load", motion: { ...x, clear: true }, vars: sync.info.vars || {}, fonts: S.fonts, k: scale(), out: true });
+        const r = await (as === "gif" ? makeGif({ ...o, fps: 12.5 }) : as === "mov" ? makeMov(o) : makeMp4(o));
+        film = r.blob;
+        return { size: film.size, left: r.notes };
+      } catch (e) { return { error: String(e?.message || e).slice(0, 300) }; }
+    };
+  }
 
   // ---------- what went wrong in it
 

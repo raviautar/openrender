@@ -172,6 +172,19 @@ export function captionOps(m, list) {
   return ops;
 }
 
+// All captions as they are now in the card (motion-captions.js): list: [{id?, from, to, text}] on the clock of the whole. What a
+// caption hangs on, its scene, stays with it; one that stays as it was isn't touched.
+export function saidOps(m, list, L) {
+  const also = new Set(), held = new Set(list.map((c) => c.id).filter(Boolean)), ops = m.captions.filter((c) => !held.has(c.id)).map((c) => ({ op: "caption.remove", caption: c.id }));
+  for (const c of list) {
+    const was = c.id && m.captions.find((x) => x.id === c.id);
+    if (!was) { const id = freshId(m, "c1", also); also.add(id); ops.push({ op: "caption.add", caption: { id, from: c.from, to: c.to, text: c.text } }); continue; }
+    const by = (placed(was, L) ?? 0) - was.from, set = { ...(was.text !== c.text ? { text: c.text } : {}), ...(Math.abs(c.from - by - was.from) > 5e-3 ? { from: r3(c.from - by) } : {}), ...(Math.abs(c.to - by - was.to) > 5e-3 ? { to: r3(c.to - by) } : {}) };
+    if (Object.keys(set).length) ops.push({ op: "caption.set", caption: was.id, set });
+  }
+  return ops;
+}
+
 // ---------- the timeline
 
 // What a drag there does. d: {what, id, edge?, prop?, t?, props?}, by: seconds moved, already on a frame.
