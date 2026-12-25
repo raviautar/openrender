@@ -205,7 +205,8 @@ export function lostPictures(blocks, paths) {
 // About how many pages blocks take when printed or as a PDF, as docPage lays them out (doc-md.js: 11 pt, 981 px to a page,
 // 741 px across on a wide page and 640 else). A picture's height isn't known here: a landscape one is assumed.
 export function roughPages(blocks, across = false) {
-  const W = across ? 741 : 640, LINE = 23.5, PAGE = 981, hs = headings(blocks);
+  // (PAGE: the height of A4 within the print margins of doc-md.js, 20 and 18 mm, in CSS pixels)
+  const W = across ? 741 : 640, LINE = 23.5, PAGE = 931, hs = headings(blocks);
   const lines = (s, w = W, px = 6.6) => String(s).split("\n").reduce((n, l) => n + Math.max(1, Math.ceil((wide(l) * px) / Math.max(60, w))), 0);
   const tall = { h1: 70, h2: 55, h3: 44, h4: 40, h5: 38, h6: 38 };
   let pages = 0, y = tall.h1;

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Docs on paper (PDF): margins as a printed document has them (20 mm top, 18 mm bottom), the fonts the doc shows on screen instead of the server's, a Contents title and a Notes title over the footnotes, note numbers in the text's colour, the subtitle and captions in their own look, square pictures, and a size within half a point of the paragraph's (a slip in a Word file) no longer makes words jump mid-sentence. The length told to an agent counts the new margins.
+- Docs out to Word: a picture centred and kept with its caption, highlights as Word's own highlight (Word's No Color takes them off), figure and table numbers in captions as Word's numbering fields, a short bold line kept with the lines under it, and comments in Word's comment style.
 - Docs on a phone or a tablet: a picture tapped opens its menu (describe it, its size, replace it, delete it); a tap picked it and offered nothing.
 - Docs: a picture taken from a doc side by side (Take this) is copied into this doc: it showed nothing, its address pointed at this doc's own files.
 - Docs, keys as in Google Docs and Word: Cmd+Shift+Up and Down select to the doc's start and end (they moved the line; the line now moves with Ctrl+Shift+Up and Down). On a Mac, Ctrl+K, Ctrl+E, Ctrl+B and Ctrl+Y are the Mac's own text keys again, not link, code, bold and redo. Up and Down through a table keep the column they started at, also into and out of it. Cmd+Fn+Delete at a line's end joins the next line in the doc, not only on screen.
