@@ -91,6 +91,13 @@ test("what an earlier visit left is put where its rows are, an edit with no plac
   assert.deepEqual(left.map((b) => b.on.by), [["page"], ["page"]]);
 });
 
+test("what an earlier visit left for a row deleted since is told to the page: the server never hears of it", () => {
+  const S = sheet(["b", "c", "a"]), theirs = run(S, [{ op: "rows.delete", at: 2 }]), gone = [];
+  const left = [{ id: "one111", ops: [{ op: "cells.set", sheet: "s1", at: "B2", values: [["for c"], ["for a"]] }], on: { seq: 0, run: "r", by: ["old"] } }];
+  rebase(left, { seq: 1, run: "r", from: 0, book: S.book, moves: [{ seq: 1, client: "they", ...theirs.moves[0] }] }, "page", gone);
+  assert.deepEqual([gone, left[0].ops.map((o) => [o.at, o.values])], [["B2"], [["B2", [["for a"]]]]]);
+});
+
 // Both start from the same sheet; what I did goes in after theirs, as a page that sent its edits later. -> the sheet then.
 function after(S, theirs, mine) {
   const t = run(S, theirs), page = clone(S), log = t.moves.map((m, i) => ({ seq: i + 1, client: "they", ...m }));

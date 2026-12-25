@@ -232,7 +232,7 @@ export async function randomRun(K, seed, { hosted = false, steps = 70, log = [],
       for (const x of e.copies) twice.add(x);
       const gone = /"gone":\[/.test(note) && e.page;          // (cells whose rows are gone: the page has to say so)
       if (gone) for (const x of e.adds) if (!after.has(x)) mustSay.push({ x, ids: edits.map((o) => o.id), page: e.page, label: e.label });
-      if (!gone) for (const x of e.adds) if (!after.has(x) && !edits.some((o) => o !== e && (o.removes.includes(x) || o.undo)) && ![...note.matchAll(/connector (\S+) is removed/g)].some(([, id]) => e.text.includes(`"${id}"`))) faults.push(`${x} of ${e.label} isn't in, though it was saved`);
+      if (!gone) for (const x of e.adds) if (!after.has(x) && !w.saidGone?.has(x) && !edits.some((o) => o !== e && (o.removes.includes(x) || o.undo)) && ![...note.matchAll(/connector (\S+) is removed/g)].some(([, id]) => e.text.includes(`"${id}"`))) faults.push(`${x} of ${e.label} isn't in, though it was saved`);
     }
     for (const [x, n] of after) if (n > Math.max(1, before.get(x) || 0) && !twice.has(x)) faults.push(`${x} is in ${n} times after ${edits.map((e) => e.label).join(", ") || `${req.method} ${req.url}`}`);
     if (!edits.length && !same(strip(was), strip(now))) faults.push(`${req.method} ${req.url} (${req.body?.slice?.(0, 200)}) changed it, and no edit of anybody was in it`);
