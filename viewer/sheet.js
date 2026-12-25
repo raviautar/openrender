@@ -523,7 +523,7 @@ export async function startSheet(A, ctx) {
   function editName(ops) {
     if (ops?.[0]?.op === "lost") ops = ops[0].ops;
     const o = (Array.isArray(ops) ? ops : []).find((x) => x) || {}, at = o.range ?? o.at ?? o.to ?? Object.keys(o.cells || o.now?.cells || {})[0];
-    const what = /^(rows|cols)\./.test(o.op) ? `${o.op.startsWith("rows") ? "row" : "column"} ${at}` : at ?? { sheet: "a tab", chart: "a chart", table: "a table", filter: "a filter", name: "a named range", undo: "an undo" }[String(o.op).split(".")[0]] ?? "an edit";
+    const what = /^(rows|cols)\./.test(o.op) ? `${o.op.startsWith("rows") ? "row" : "column"} ${at}` : typeof at === "string" ? at : { sheet: "a tab", chart: "a chart", table: "a table", filter: "a filter", name: "a named range", sort: "a sort", undo: "an undo" }[String(o.op).split(".")[0]] ?? "an edit";
     return ops?.length > 1 ? `${what} and more` : String(what);
   }
   // Cells typed in while someone deleted their rows or columns.

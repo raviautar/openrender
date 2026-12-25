@@ -203,6 +203,24 @@ test("deleting the tab on screen: words an agent wrote in it that the page hadn'
   assert.equal(said().match(/still here/g).length, 1, said());
 });
 
+test("another tab picked, and the one still on screen deleted before that opens: words an agent wrote in it that the page hadn't yet keep it there too", async () => {
+  const D = await make("One.\n", "Two.\n"), d = await open(D), row = (tab) => document.querySelector(`.doc-outline-pinned [data-tab="${tab}"] .ol-name`);
+  const said = () => [...document.querySelectorAll(".toast")].map((t) => t.textContent).join(" "), tabs = async () => (await api("GET", D.base)).tabs.map((t) => t.id).join(" ");
+  deaf = true;
+  await api("PUT", `${D.base}/tabs/t1`, { markdown: "One.\n\nThe agent's findings.\n" });
+  fire(row("t2"), "click");
+  assert.equal(page.currentTab(), "t1");
+  fire(row("t1"), "keydown", { key: "Delete" });
+  await until(() => /still here|deleted/.test(said()));
+  assert.match(said(), /Someone wrote in “.+” a moment ago, so it's still here/);
+  assert.equal(await tabs(), "t1 t2");
+  assert.equal(page.currentTab(), "t2");
+  fire(row("t1"), "keydown", { key: "Delete" });
+  await until(async () => (await tabs()) === "t2");
+  assert.deepEqual(d.lines(), ["Two."]);
+  deaf = false;
+});
+
 test("the tab on screen deleted as the connection drops, so no other can be opened: words written in it from then on are kept, after Undo and without it", async () => {
   for (const undo of [true, false]) {
     const D = await make("One.\n", "Two.\n"), d = await open(D);
@@ -301,8 +319,24 @@ test("one chart, three hands: a cell here not saved yet, another window's and an
 // ---------- words not saved yet, when the page goes
 
 const notSaved = () => until(() => document.querySelector(".doc-saved").textContent === "Not saved");
-const drafts = () => Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).filter((k) => k.startsWith("oa-doc-draft-"));
+const drafts = () => Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).filter((k) => k.startsWith("oa-doc-draft-") && /"md":/.test(localStorage.getItem(k)));          // (not the word left for a window whose draft another one saved)
 const times = (text, w) => text.split(w).length - 1;
+
+test("a new line typed while the server was away, and a second window that takes it in, types on in it and saves first: the line is there once", async () => {
+  const D = await make("One.\n"), a = await open(D);
+  net = offline;
+  a.at(0, 4);
+  fire(a.E.root, "beforeinput", { inputType: "insertParagraph" });
+  a.press("Eggs");
+  await notSaved();
+  const b = await open(D, { again: true });
+  assert.deepEqual(b.lines(), ["One.", "Eggs"]);
+  b.write(1, " and ham");
+  await until(async () => (await D.text()) === "One.\n\nEggs and ham\n");
+  await until(() => a.lines().join("|") === "One.|Eggs and ham" && !a.page.unsaved());          // (its next try)
+  assert.equal(await D.text(), "One.\n\nEggs and ham\n");
+  assert.equal(drafts().length, 0);
+});
 
 test("two windows on one tab, neither able to save: each keeps its own words, and the next one to open has them all, once", async () => {
   const D = await make("One.\n\nTwo.\n"), a = await open(D);

@@ -503,6 +503,40 @@ test("closed while typing a second text and the first is still being written: bo
   await onServer(p, "slide-a.html", /First words[\s\S]*Second words/);
 });
 
+test("closed while typing again in the same text and its first words are still being written: the newest are saved", async () => {
+  const p = await deck();
+  const f = await p.type([0], "First words");
+  p.net = (r) => (r.method === "POST" ? "hang" : "up");
+  p.in(() => f.blur());
+  await until(() => p.post().length);
+  await p.type([0], "First words, and more");
+  p.net = "up";
+  p.leave();
+  await onServer(p, "slide-a.html", /First words, and more/);
+});
+
+test("closed while typing on in the notes and the first words are still being written: all of them are saved", async () => {
+  const p = await deck();
+  p.net = (r) => (r.method === "POST" ? "hang" : "up");
+  p.write(p.$("#slide-notes textarea"), "Thank the team");
+  await until(() => p.post().length);
+  p.write(p.$("#slide-notes textarea"), "Thank the team, then the budget");
+  p.net = "up";
+  p.leave();
+  await until(async () => (await p.server()).slides[0].notes === "Thank the team, then the budget", "the notes on the server", 4000);
+});
+
+test("closed right after someone else's notes came between: theirs and yours are both there", async () => {
+  const p = await deck([{ op: "slide.add", id: "a", layout: "title", notes: "Say hello\nThe budget" }]);
+  await p.agent([{ op: "slide.update", slide: "a", notes: "Say hello\nThe budget\nQuestions" }]);
+  p.net = (r) => (r.method === "GET" ? "hang" : "up");
+  p.write(p.$("#slide-notes textarea"), "Say hello to Ada\nThe budget");
+  await until(() => p.post().length);
+  await sleep(150);
+  p.leave();
+  await until(async () => (await p.server()).slides[0].notes === "Say hello to Ada\nThe budget\nQuestions", "both on the server", 4000);
+});
+
 test("an agent rewrote the slide while your words could not reach the server: yours go on a slide after it", async () => {
   const p = await deck();
   const f = await p.type([0], "Mine");
