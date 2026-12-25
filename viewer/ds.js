@@ -87,6 +87,8 @@ export async function startDs(A, ctx = {}) {
   // has one (data-night on the page says so).
   const at = new URLSearchParams(location.search), night = at.has("embed") && at.get("theme") === "dark";
   const nightOf = (m) => m.themes.find((t) => /dark|night|dim/i.test(`${t.id} ${t.name}`));
+  // The picture's second theme: the dark one, or whatever a system without one calls its second ("Photocopy").
+  const otherOf = (m) => nightOf(m) || m.themes[1];
   const S = {
     data: null, files: new Map(), raw: {}, model: parseTokens("{}"), index: {}, sys: null, theme: null, q: "",
     dirty: new Set(), viewing: null, panel: null, frames: new Set(), seq: 0,
@@ -164,7 +166,7 @@ export async function startDs(A, ctx = {}) {
     for (const [p, f] of S.files) if (f.text != null) texts[p] = f.text; else texts[p] = { size: f.size };
     const cs = componentsOf(texts, S.index);
     S.sys = { ...cs, assets: assetsOf([...S.files.keys()], S.index), sections: sectionsOf(texts) };
-    if (!S.theme || !S.model.themes.some((x) => x.id === S.theme)) S.theme = (night && nightOf(S.model)?.id) || S.model.themes[0].id;
+    if (!S.theme || !S.model.themes.some((x) => x.id === S.theme)) S.theme = (night && otherOf(S.model)?.id) || S.model.themes[0].id;
     showFonts();
   }
   function showFonts() { const css = fontRules(S.model, `/a/${enc(A.id)}/files/project/`); if (fontsStyle.textContent !== css) fontsStyle.textContent = css; }
@@ -176,7 +178,7 @@ export async function startDs(A, ctx = {}) {
     // is up (at the end).
     back = A.readOnly ? null : saves.recover();
     derive(d);
-    if (night && nightOf(S.model)) document.body.dataset.night = "1";
+    if (night && otherOf(S.model)) document.body.dataset.night = otherOf(S.model).name || otherOf(S.model).id;
     S.seq = d.seq;
   }
 
@@ -553,7 +555,7 @@ export async function startDs(A, ctx = {}) {
   }
   const frameSrc = (p, theme, cover = false) => `${fileUrl(p)}?frame=${enc(theme)}${cover ? "&cover=1" : ""}&v=${S.files.get(p)?.mtime || 0}-${S.files.get("components/bundle.js")?.mtime || 0}-${S.files.get("components/bundle.css")?.mtime || 0}`;
   const darkPage = () => { if (night) return true; const t = document.documentElement.dataset.theme; return t === "dark" || (!t || t === "system") && matchMedia("(prefers-color-scheme: dark)").matches; };
-  const coverTheme = () => (darkPage() ? (nightOf(S.model) || S.model.themes[0]).id : S.model.themes.find((t) => !/dark|night|dim/i.test(t.id + " " + t.name))?.id || S.model.themes[0].id);
+  const coverTheme = () => (darkPage() ? ((night ? otherOf : nightOf)(S.model) || S.model.themes[0]).id : S.model.themes.find((t) => !/dark|night|dim/i.test(t.id + " " + t.name))?.id || S.model.themes[0].id);
   function mountFrames() {
     S.frames.clear();
     for (const f of col.querySelectorAll("iframe.ds-frame")) {

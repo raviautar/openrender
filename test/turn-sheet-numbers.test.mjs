@@ -208,8 +208,8 @@ test("a formula over the months before is data, one month or many", async () => 
 test("a rate takes its total from the sums it is worked out from", async () => {
   const p = await turned("Campaign|Visits|Orders|Conversion / A|1000|10|=C2/B2 / B|100|20|=C3/B3 / C|100|30|=C4/B4 / Total|=SUM(B2:B4)|=SUM(C2:C4)|=C5/B5", { f: { "D2:D5": "0%" } });
   assert.equal(p.tiles[2], "Conversion, overall 5% Highest: C, 30%");
-  // without a total row nothing says so: the plain average, called one
-  const q = await turned("Campaign|Visits|Orders|Conversion / A|1000|10|=C2/B2 / B|100|20|=C3/B3 / C|100|30|=C4/B4", { f: { "D2:D4": "0%" } });
+  // rates typed as numbers: nothing says what they are made of, so the plain average, called one
+  const q = await turned("Campaign|Visits|Orders|Conversion / A|1000|10|0.01 / B|100|20|0.2 / C|100|30|0.3", { f: { "D2:D4": "0%" } });
   assert.equal(q.tiles[2], "Conversion, average 17% Highest: C, 30%");
 });
 

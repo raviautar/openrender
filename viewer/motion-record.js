@@ -1,16 +1,21 @@
 // OpenRender motion: your voice, your camera or your screen recorded straight into the animation. The browser asks for each
 // (and only when you pick it here); nothing is kept before Stop, and nothing leaves this OpenRender.
 //   Voice   talked over the animation while it plays from where you are, without its own sound: a sound that starts there
-//   Camera  the same with your picture: a video in the corner, over every scene
-//   Screen  what you do in a window, a tab or the whole screen: a scene of its own after the one you are in
+//   Camera  the same with your picture: a video in a corner, over every scene; you see yourself there from the start
+//   Screen  what you do in a window, a tab or the whole screen: a scene of its own, where the strip says
+//   Paused, the picture and the recording stand still together.
 //
-//   createRecorder({before, stage, put}) -> {items(): the Add menu's rows, on(), stop()}
-//     before: the element it stands above; stage: {time(), total(), play(), pause(), seek(t)}      play() without sound
-//     put({kind, file, at, seconds}) -> a promise             kind: "voice" | "camera" | "screen"
+//   createRecorder({before, stage, put}) -> {items(): the Add menu's rows, on(), rolling(), held(), hold(), stop()}
+//     rolling(): a recording is under way, paused (held()) or not; hold(): pauses it, or goes on
+//     before: the element it stands above
+//     stage: {time(), total(), play(), pause(), seek(t), size(), paper: the element the picture is in, voice(): a voice
+//             recorded earlier plays from here, places(): where a screen can go (motion-edit.js screenPlaces),
+//             locked(yes): while it records, nothing else of the page moves the time}         play() without sound
+//     put({kind, file, at, seconds, corner, place}) -> a promise             kind: "voice" | "camera" | "screen"
 //   wavFrom(blob, Offline)
 
-import { esc, icon, toast } from "./ui.js";
-import { whyNot, typeFor } from "./motion-edit.js";
+import { esc, icon, store, toast } from "./ui.js";
+import { whyNot, typeFor, cameraSpot, CORNERS } from "./motion-edit.js";
 import { wavOf } from "./zip-out.js";
 
 export const LONGEST = { voice: 300, camera: 120, screen: 120 };        // seconds; a video of two minutes stays under 50 MB
@@ -27,11 +32,12 @@ const said = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart
 
 const HOLDS = ["recording", "saving", "kept"];
 export function createRecorder({ before, stage, put }) {
-  let el = null, kind = "", stream = null, rec = null, meter = null, timer = 0, state = "", voice = true, startAt = 0, began = 0, parts = [], turn = 0;
-  const on = () => !!el;
+  let el = null, kind = "", stream = null, rec = null, meter = null, timer = 0, state = "", voice = true, startAt = 0, began = 0, ran = 0, held = false, parts = [], turn = 0;
+  let you = null, corner = "", place = "", there = false;
+  const on = () => !!el, rolling = () => state === "recording", lasted = () => (ran + (held ? 0 : performance.now() - began)) / 1000;
   const items = () => [{ label: "Record", icon: "record", items: [
     { label: "Your voice…", icon: "mic", desc: "Talk while it plays", onSelect: () => open("voice") },
-    { label: "Your camera…", icon: "video", desc: "In the corner, over every scene", onSelect: () => open("camera") },
+    { label: "Your camera…", icon: "video", desc: "In a corner, over every scene", onSelect: () => open("camera") },
     ...(navigator.mediaDevices?.getDisplayMedia ? [{ label: "Your screen…", icon: "monitor", desc: "As a scene of its own", onSelect: () => open("screen") }] : []),
   ] }];
   const $ = (q) => el?.querySelector(q);
@@ -42,6 +48,10 @@ export function createRecorder({ before, stage, put }) {
     if (!navigator.mediaDevices?.getUserMedia || !globalThis.MediaRecorder) { toast(globalThis.isSecureContext === false ? "A browser records only on this computer itself or over https" : "This browser can't record", { error: true, ms: 6000 }); return; }
     kind = what; state = "asking"; const me = ++turn;
     stage.pause();
+    there = kind !== "screen" && stage.voice();
+    voice = !(kind === "camera" && there);         // the words are there already: only the picture, unless ticked
+    corner = CORNERS.some(([c]) => c === store("oa-motion-corner")) ? store("oa-motion-corner") : CORNERS[0][0];
+    place = kind === "screen" ? stage.places()[0].value : "";
     el = document.createElement("section");
     el.className = "mo-rec";
     el.tabIndex = -1;
@@ -49,16 +59,16 @@ export function createRecorder({ before, stage, put }) {
     clearInterval(timer); timer = setInterval(tick, 200);
     addEventListener("beforeunload", leaving);
     before.before(el);
-    el.addEventListener("click", (e) => ({ go, stop: () => stop(), close }[e.target.closest("[data-do]")?.dataset.do])?.());
-    el.addEventListener("change", (e) => { if (e.target.name === "voice") { voice = e.target.checked; if (kind === "camera") listen(me); } });
-    // Its own keys: Escape leaves it, or stops a recording; the page's (Space, arrows) don't reach under it.
-    el.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Escape") { e.preventDefault(); if (state === "recording") stop(); else if (!HOLDS.includes(state)) close(); } });
+    el.addEventListener("click", (e) => ({ go, hold, stop: () => stop(), close }[e.target.closest("[data-do]")?.dataset.do])?.());
+    el.addEventListener("change", (e) => { if (e.target.name === "voice") { voice = e.target.checked; if (kind === "camera") listen(me); } if (e.target.name === "corner") { corner = e.target.value; store("oa-motion-corner", corner); stand(); } if (e.target.name === "place") place = e.target.value; });
+    // Its own keys: Space pauses, Escape leaves it, or stops a recording and keeps it; the page's don't reach under it.
+    el.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === " " && e.target === el) { e.preventDefault(); hold(); } if (e.key === "Escape") { e.preventDefault(); if (state === "recording") stop(); else if (!HOLDS.includes(state)) close(); } });
     render();
     if (kind !== "screen") await listen(me);
     if (me === turn) $("[data-do=go]")?.focus();
   }
   function tick() {
-    const from = $(".mo-rec-from"), t = $(".mo-rec-time"), s = (performance.now() - began) / 1000;
+    const from = $(".mo-rec-from"), t = $(".mo-rec-time"), s = rolling() ? lasted() : 0;
     if (from) from.textContent = said(stage.time());         // the time can be moved until it starts
     if (t) t.textContent = said(s);
     if (state === "recording" && s >= LONGEST[kind]) stop();
@@ -130,22 +140,42 @@ export function createRecorder({ before, stage, put }) {
     rec.onstop = () => done(me);
     rec.onerror = () => stop();
     rec.start(1000);
-    began = performance.now(); state = "recording";
+    began = performance.now(); ran = 0; held = false; state = "recording";
+    stage.locked(true);
     if (kind !== "screen") stage.play();
     render();
     level(stream);
-    $("[data-do=stop]")?.focus();
+    $("[data-do=hold]")?.focus();
+  }
+  // Paused, both stand still, so what is said keeps to the picture it is said over.
+  function hold() {
+    if (!rolling() || !rec || rec.state === "inactive") return;
+    if (held) { rec.resume(); began = performance.now(); held = false; if (kind !== "screen" && stage.time() < stage.total() - 0.1) stage.play(); }
+    else { rec.pause(); ran += performance.now() - began; held = true; stage.pause(); }
+    const mine = el.contains(document.activeElement);
+    render();
+    tick();
+    if (mine) $("[data-do=hold]")?.focus();
+  }
+  // You, where you will stand: in the picture itself, at the size and in the corner the video gets.
+  function stand() {
+    if (kind !== "camera" || !stream || !["asking", "ready", "counting", "recording"].includes(state)) { you?.remove(); you = null; return; }
+    if (!you) { you = Object.assign(document.createElement("video"), { className: "mo-rec-you", autoplay: true, muted: true, playsInline: true }); you.setAttribute("aria-label", "You, as the camera sees you"); stage.paper.append(you); }
+    if (you.srcObject !== stream) you.srcObject = stream;
+    const [W, H] = stage.size(), s = cameraSpot([W, H], corner), pc = (v, of) => `${(v / of) * 100}%`;
+    Object.assign(you.style, { width: pc(s.d, W), height: pc(s.d, H), left: pc(/right/.test(s.anchor) ? s.x - s.d : s.x, W), top: pc(/bottom/.test(s.anchor) ? s.y - s.d : s.y, H) });
   }
   function stop() {
     if (state !== "recording") return;
-    state = "saving"; stage.pause();
+    if (!held) { ran += performance.now() - began; held = true; }
+    state = "saving"; stage.pause(); stage.locked(false);
     render();
     try { rec.stop(); } catch { done(turn); }
   }
   async function done(me) {
     if (me !== turn) return;
-    if (state === "recording") { state = "saving"; stage.pause(); render(); }       // the microphone was unplugged
-    const seconds = (performance.now() - began) / 1000, blob = new Blob(parts, { type: rec?.mimeType || parts[0]?.type || "" }), what = { kind, at: startAt, seconds };
+    if (state === "recording") { if (!held) { ran += performance.now() - began; held = true; } state = "saving"; stage.pause(); stage.locked(false); render(); }       // the microphone was unplugged
+    const seconds = lasted(), blob = new Blob(parts, { type: rec?.mimeType || parts[0]?.type || "" }), what = { kind, at: startAt, seconds, corner, place };
     try {
       if (!blob.size) throw new Error("Nothing was recorded");
       if (kind === "voice") { const w = await wavFrom(blob); what.file = new File([w.bytes], "Your voice.wav", { type: "audio/wav" }); what.seconds = w.seconds; }
@@ -163,7 +193,8 @@ export function createRecorder({ before, stage, put }) {
   let kept = null, retry = null;
   function close() {
     if (state === "recording") stage.pause();
-    turn++; state = ""; clearInterval(timer); removeEventListener("beforeunload", leaving);
+    stage.locked(false);
+    turn++; state = ""; held = false; ran = 0; you?.remove(); you = null; clearInterval(timer); removeEventListener("beforeunload", leaving);
     if (rec && rec.state !== "inactive") { rec.onstop = null; try { rec.stop(); } catch {} }
     rec = null; meter?.close(); meter = null; mixer?.close().catch(() => {}); mixer = null;
     free(stream); for (const s of stream?.also || []) free(s); stream = null; parts = []; kept = null; retry = null;
@@ -172,25 +203,27 @@ export function createRecorder({ before, stage, put }) {
 
   function render(count = 0, wrong = "") {
     if (!el) return;
-    const held = el.contains(document.activeElement);
+    const inside = el.contains(document.activeElement);
     el.dataset.state = state;
-    const from = `<b class="mo-rec-from">${said(stage.time())}</b>`, rolling = state === "recording", btn = (id, label, cls = "") => `<button type="button" class="btn ${cls}" data-do="${id}">${label}</button>`;
-    const about = { voice: `It plays from ${from} while you talk, without its own sound.`, camera: `It plays from ${from} while you talk. You stand in the corner, over every scene.`, screen: "Your browser asks what to share. It becomes a scene of its own, as long as you record." }[kind];
-    const box = `<label class="mo-rec-voice"><input type="checkbox" name="voice" ${voice ? "checked" : ""}> With your voice</label>`;
-    const meterBox = `<span class="mo-rec-level" aria-hidden="true"><i></i></span>`;
-    el.innerHTML = `${kind === "camera" && stream ? `<video class="mo-rec-you" autoplay muted playsinline></video>` : ""}<div class="mo-rec-main">${
+    el.classList.toggle("held", rolling() && held);
+    stand();
+    const from = `<b class="mo-rec-from">${said(stage.time())}</b>`, btn = (id, label, cls = "", more = "") => `<button type="button" class="btn ${cls}" data-do="${id}" ${more}>${label}</button>`;
+    const choose = (name, label, list, v) => (list.length > 1 ? `<select name="${name}" aria-label="${label}">${list.map(([k, l]) => `<option value="${esc(k)}" ${k === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>` : esc(list[0][1]));
+    const about = { voice: () => `It plays from ${from} while you talk, without its own sound.${there ? " Your voice is there already: afterwards you can keep both or only the new one." : ""}`, camera: () => `It plays from ${from} while you talk. You stand over every scene, where you see yourself now:`, screen: () => `Your browser asks what to share. It becomes a scene of its own, ${choose("place", "Where it goes", stage.places().map((p) => [p.value, p.label]), place)}. To stop, come back to this page.` }[kind];
+    const box = `<label class="mo-rec-voice"><input type="checkbox" name="voice" ${voice ? "checked" : ""}> With your voice${kind === "camera" && there ? " (there is one here already)" : ""}</label>`;
+    const meterBox = `<span class="mo-rec-hears" title="How loud your microphone hears you">${icon("mic", 14)}<span class="mo-rec-level"><i></i></span></span>`;
+    el.innerHTML = `<div class="mo-rec-main">${
       state === "counting" ? `<strong class="mo-rec-count" role="status">${count}</strong><span>Recording starts</span>`
-        : rolling ? `<i class="mo-rec-dot" aria-hidden="true"></i><strong class="mo-rec-time">0:00</strong><span class="mo-rec-say">Recording</span>${stream?.getAudioTracks().length ? meterBox : ""}`
+        : rolling() ? `<i class="mo-rec-dot" aria-hidden="true"></i><strong class="mo-rec-time">${said(lasted())}</strong><span class="mo-rec-say" role="status">${held ? "Paused" : "Recording"}</span>${stream?.getAudioTracks().length ? meterBox : ""}`
           : state === "saving" ? `<span role="status">Putting it in…</span>`
             : state === "kept" ? `<span role="alert">It couldn't be put in: ${esc(wrong)}. The recording is still here.</span>`
-              : `<strong>${NAMES[kind]}</strong><span class="mo-rec-say">${about} At most ${LONGEST[kind] / 60} minutes.</span>${kind === "screen" ? box : `${state === "asking" ? "<span role=\"status\">Waiting for your browser…</span>" : stream?.getAudioTracks().length ? meterBox : ""}${kind === "camera" ? box : ""}`}`
-    }</div><div class="mo-rec-do">${rolling ? btn("stop", `<i class="mo-rec-square"></i>Stop`, "primary") : state === "saving" ? "" : state === "kept" ? `${btn("close", "Throw it away")}${btn("keep", "Save as a file")}${btn("again", "Try again", "primary")}` : `${btn("close", "Cancel")}${state === "counting" ? "" : `<button type="button" class="btn primary" data-do="go" ${state === "asking" && kind !== "screen" ? "disabled" : ""}><i class="mo-rec-dot"></i>Record</button>`}`}</div>`;
-    if (held && !el.contains(document.activeElement)) el.focus({ preventScroll: true });       // its keys stay its own
-    const v = $(".mo-rec-you"); if (v) v.srcObject = stream;
+              : `<strong>${NAMES[kind]}</strong><span class="mo-rec-say">${about()} ${kind === "camera" ? `${choose("corner", "Corner", CORNERS, corner)} ` : ""}At most ${LONGEST[kind] / 60} minutes.</span>${kind === "screen" ? box : `${state === "asking" ? "<span role=\"status\">Waiting for your browser…</span>" : stream?.getAudioTracks().length ? meterBox : ""}${kind === "camera" ? box : ""}`}`
+    }</div><div class="mo-rec-do">${rolling() ? `${btn("hold", held ? "Go on" : "Pause")}${btn("stop", `<i class="mo-rec-square"></i>Stop`, "primary", 'title="Stop and put it in (Esc)"')}` : state === "saving" ? "" : state === "kept" ? `${btn("close", "Throw it away")}${btn("keep", "Save as a file")}${btn("again", "Try again", "primary")}` : `${btn("close", "Cancel")}${state === "counting" ? "" : `<button type="button" class="btn primary" data-do="go" ${state === "asking" && kind !== "screen" ? "disabled" : ""}><i class="mo-rec-dot"></i>Record</button>`}`}</div>`;
+    if (inside && !el.contains(document.activeElement)) el.focus({ preventScroll: true });       // its keys stay its own
     if (state === "kept") {
       $("[data-do=keep]").onclick = () => { const a = document.createElement("a"), url = URL.createObjectURL(kept); a.href = url; a.download = kept.name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 60000); };
       $("[data-do=again]").onclick = async () => { const me = turn; try { await retry(); if (me === turn) close(); } catch (e) { if (me === turn) toast(e.message, { error: true, ms: 6000 }); } };
     }
   }
-  return { items, open, on, stop, close };
+  return { items, open, on, rolling, held: () => held, hold, stop, close };
 }

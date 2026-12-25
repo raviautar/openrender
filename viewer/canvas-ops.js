@@ -26,7 +26,7 @@
 // A locked board or note (locked: true) can't be moved, resized or removed: an update that touches its place
 // or size is refused unless it only sets `locked`.
 
-import { dict, badKey } from "./own.js";
+import { dict, badKey, own } from "./own.js";
 import { words3 } from "./words3.js";
 
 export class OpError extends Error {}
@@ -301,6 +301,16 @@ function onPage(c, pageId) {
   return { boards, notes };
 }
 
+const wordsOfNote = (n) => [n?.text, n?.label].filter((t) => typeof t === "string" && t).join(" ");
+const isLineNote = (n) => n?.kind === "arrow" || n?.kind === "line";
+// An artboard's file is another now than the one whose hash its remover has. Only the server can tell (hashOf).
+const changedSince = (ctx, file, was) => { const now = typeof was === "string" ? ctx.hashOf?.(file) : null; return now != null && now !== was; };
+// What somebody who takes a page away saw on it (page.remove was): each note's words, each artboard's file by its hash.
+export function shownOn(c, pageId, hashes = {}) {
+  const { boards, notes } = onPage(c, pageId);
+  return Object.fromEntries([...notes.map((k) => [`n:${k}`, wordsOfNote(c.notes[k])]), ...boards.map((f) => [`b:${f}`, hashes[f] ?? null])]);
+}
+
 // One op, on c in place. ctx.files: {write: Map(file -> html|null), remove: Set(file)}.
 function applyOne(c, op, i, ctx) {
   if (!isObj(op)) fail(i, op, "an op is an object");
@@ -345,7 +355,7 @@ function applyOne(c, op, i, ctx) {
       const since = isObj(op.was) && ["text", "label"].some((f) => typeof op.was[f] === "string" && (n[f] ?? "") !== op.was[f]);
       delete c.notes[op.id];
       c.noteOrder = c.noteOrder.filter((k) => k !== op.id);
-      return { id: op.id, ...(since ? { note: `${op.id} went with words written since you saw it (“${String(n.text ?? n.label ?? "").slice(0, 60)}”); Undo brings it back` } : {}) };
+      return { id: op.id, ...(since ? { note: `${op.id} went with words written since you saw it (“${String(n.text ?? n.label ?? "").slice(0, 60)}”); Undo brings it back`, late: true } : {}) };
     }
     case "board.add": {
       checkFile(i, op, op.file);
@@ -377,11 +387,12 @@ function applyOne(c, op, i, ctx) {
       const b = c.boards[op.file];
       if (!b) fail(i, op, `no board ${op.file}`);
       if (b.locked) fail(i, op, `board ${op.file} is locked`);
+      const since = isObj(op.was) && changedSince(ctx, op.file, op.was.html);
       delete c.boards[op.file];
       c.order = c.order.filter((f) => f !== op.file);
       ctx.files.write.delete(op.file);
       ctx.files.remove.add(op.file);
-      return { file: op.file };
+      return { file: op.file, ...(since ? { note: `“${b.title || op.file.replace(/\.dc\.html$/, "")}” went with a change made in it since you saw it; Undo brings it back`, late: true } : {}) };
     }
     case "board.html": {
       checkFile(i, op, op.file);
@@ -432,6 +443,11 @@ function applyOne(c, op, i, ctx) {
       if (count && op.force !== true) {
         fail(i, op, `page ${op.id} holds ${held.boards.length} board${held.boards.length === 1 ? "" : "s"} and ${held.notes.length} note${held.notes.length === 1 ? "" : "s"}; pass force: true to remove them too`);
       }
+      // What the remover hadn't seen yet goes with it, and is said (was: shownOn).
+      const late = isObj(op.was) ? [
+        ...held.notes.filter((k) => wordsOfNote(c.notes[k]) !== own(op.was, `n:${k}`) && (wordsOfNote(c.notes[k]) || !isLineNote(c.notes[k]))).map((k) => wordsOfNote(c.notes[k])),
+        ...held.boards.filter((f) => { const was = own(op.was, `b:${f}`); return was === undefined || changedSince(ctx, f, was); }).map((f) => c.boards[f].title || ""),
+      ] : [];
       for (const f of held.boards) {
         delete c.boards[f];
         ctx.files.write.delete(f);
@@ -443,7 +459,8 @@ function applyOne(c, op, i, ctx) {
       // Items without a page sat on the first page; if that was this one, they went with it above.
       c.pages.splice(idx, 1);
       if (c.launch?.page === op.id) c.launch = { ...c.launch, page: c.pages[0].id };
-      return { id: op.id, removed: count };
+      const what = late.filter(Boolean).join(", ").slice(0, 60);
+      return { id: op.id, removed: count, ...(late.length ? { note: `The page went with ${late.length === 1 ? "something" : `${late.length} things`} put, written or changed on it since${what ? ` (“${what}”)` : ""}; Undo brings it back`, late: true } : {}) };
     }
     case "page.move": {
       if (!c.pages.some((q) => q.id === op.id)) fail(i, op, `no page ${JSON.stringify(op.id)}`);
@@ -490,11 +507,11 @@ export function withWas(canvas, o) {
   return fields.length ? { ...o, was: Object.fromEntries(fields.map((f) => [f, typeof n[f] === "string" ? n[f] : ""])) } : o;
 }
 
-export function applyOps(canvas, ops, { defaultPage } = {}) {
+export function applyOps(canvas, ops, { defaultPage, hashOf } = {}) {
   if (!Array.isArray(ops) || !ops.length) throw new OpError("ops is a list of one or more operations");
   if (ops.length > MAX_OPS) throw new OpError(`at most ${MAX_OPS} ops at once`);
   const c = normalize(clone(canvas));
-  const ctx = { files: { write: new Map(), remove: new Set() }, defaultPage };
+  const ctx = { files: { write: new Map(), remove: new Set() }, defaultPage, hashOf };
   const results = ops.map((op, i) => applyOne(c, op, i, ctx));
   return { canvas: c, results, files: ctx.files };
 }
