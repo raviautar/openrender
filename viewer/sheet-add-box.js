@@ -20,8 +20,11 @@ import { totalsRow } from "./sheet-ops.js";
 const count = (n) => n.toLocaleString("en-US"), rowsOf = (n) => `${count(n)} row${n === 1 ? "" : "s"}`;
 const quoted = (l) => (l.length > 3 ? [...l.slice(0, 2), null] : l).map((x) => (x == null ? `${l.length - 2} more` : `“${x}”`)).reduce((a, x, i, all) => (i === 0 ? x : `${a}${i === all.length - 1 ? " and " : ", "}${x}`), "");
 
+// Whether a first row is names: words, or with years among them when they are those of a list here.
+const isHead = (G, row, how) => namesRow(row) || (namesRow(row, true) && !!listFor(G.model, G.engine, row, how));
+
 export async function offerAdd(X, rows, { at = null, more = [], note = "" } = {}) {
-  const { G } = X, sid = at ? G.sid : null, headed = namesRow(rows[0]);
+  const { G } = X, sid = at ? G.sid : null, headed = isHead(G, rows[0], { sid, open: G.sid, at });
   if (!headed && !at) return null;
   let list, given = rows;
   if (headed) list = listFor(G.model, G.engine, rows[0], { sid, open: G.sid, at });
@@ -142,7 +145,7 @@ export async function asked(X, rows, { r, c }, was) {
 // Rows put over a list's own. More of them than it has: its Total would go with them, asked; -> true when dealt with.
 // Fewer, and new ones: the rest of the old list stays under them and in its totals, said once they are in.
 async function keepTotal(X, rows, r, c) {
-  const { G } = X, S = G.sheet(), headed = namesRow(rows[0]), top = headed ? r : r - 1, names = top >= 0 ? rowAt(G, top, c) : null, list = names && listFor(G.model, G.engine, names, { sid: G.sid });
+  const { G } = X, S = G.sheet(), headed = isHead(G, rows[0], { sid: G.sid }), top = headed ? r : r - 1, names = top >= 0 ? rowAt(G, top, c) : null, list = names && listFor(G.model, G.engine, names, { sid: G.sid });
   if (!list?.rows.length || list.g.r1 !== top || list.g.c1 !== c) return false;
   const last = list.rows.at(-1), w = Math.max(...rows.map((x) => x.length)), t = [1, 2].map((n) => last + n).find((y) => totalsRow(S, y, list.g.c1, list.g.c2)), extra = t == null ? 0 : r + rows.length - t;
   // (rows a filter hides are pasted round: as it is)
@@ -160,7 +163,7 @@ async function keepTotal(X, rows, r, c) {
 export async function offerFile(X, tabs, { name = "", more = [] } = {}) {
   const { G } = X;
   for (const t of tabs) for (let i = 0; i < Math.min(30, t.rows.length - 1); i++) {
-    if (!namesRow(t.rows[i]) || !listFor(G.model, G.engine, t.rows[i], { open: G.sid })) continue;
+    if (!namesRow(t.rows[i], true) || !listFor(G.model, G.engine, t.rows[i], { open: G.sid })) continue;
     const rows = t.rows.slice(i), rest = tabs.filter((x) => x !== t).map((x) => x.name);
     return offerAdd(X, rows, { more, note: rest.length ? `From the tab “${t.name}” of ${name}. ${quoted(rest)} ${rest.length > 1 ? "stay" : "stays"} out.` : "" });
   }
@@ -205,6 +208,6 @@ function rowAt(G, y, c) {
   const S = G.sheet();
   if (!S.cells[addr(y, c)]) return null;
   const row = []; let a = c; while (a > 0 && S.cells[addr(y, a - 1)]) a--;
-  for (let k = a; k < a + 200 && S.cells[addr(y, k)]; k++) row.push(S.cells[addr(y, k)].v ?? null);
-  return namesRow(row) ? row : null;
+  for (let k = a; k < a + 200 && S.cells[addr(y, k)]; k++) { const v = S.cells[addr(y, k)].v ?? null; row.push(typeof v === "number" ? G.engine.show(G.sid, y, k).text : v); }
+  return namesRow(row, true) ? row : null;
 }
