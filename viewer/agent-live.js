@@ -11,7 +11,6 @@
 // What is shown when is createLive(), with no page around it. Where things are on each kind of page is in outliner().
 
 import { esc, icon, relTime, toast, touchOnly, keyboardUp } from "./ui.js";
-import { diffLines, hunks } from "./code-diff.js";
 
 export const WRITING_MS = 6000;       // how long after its last write an agent still counts as writing
 export const READING_MS = 45000;      // how long after its last read an agent still counts as at work (it can think half a minute)
@@ -21,7 +20,8 @@ const QUIET_MS = 120000;              // and asked but not heard from this long 
 const MARK_MS = 2600;                 // how long an outline stays
 const FRESH_MS = 24 * 3600 * 1000;    // a change older than this gets no card when the page opens
 const SEEN_MS = 3000;                 // a card this long on the screen has been seen: it doesn't come again on the next open
-const AWAY_MS = 20000;                // and it goes this long after, or at the first touch, key or scroll elsewhere
+const FOLD_MS = 6000;                 // and folds into the top bar this long after it came, or at the first touch, key or scroll elsewhere
+const GONE_MS = 120000;               // from where its mark goes this long after (the ··· menu keeps the list)
 const enc = encodeURIComponent;
 
 // ---------- words
@@ -502,39 +502,49 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
   card.hidden = true;
   card.setAttribute("aria-label", "What an agent changed");
   document.body.append(said, card);
-  // Opened at a place (a search's hit, a comment, a board's link) or taken to one: the card would sit over it, so it
-  // waits in the top bar as one small line; a tap on it shows the card.
+  // The card's mark in the top bar; a tap on it shows the card. It waits there from the start where the card would lie over
+  // the place the page was opened at (a search's hit, a comment, a board's link) or was taken to, over cells, or over words.
   const chip = document.createElement("button");
   chip.type = "button";
   chip.className = "al-chip";
   chip.hidden = true;
   (sign.isConnected ? sign : document.querySelector(".topbar .spacer"))?.after(chip);
-  chip.addEventListener("click", () => { placed = false; seenFor = null; render(); card.querySelector("[data-al]")?.focus({ preventScroll: true }); });
+  chip.addEventListener("click", () => { placed = false; asked = idOf(L.view().card); folded = null; render(); card.querySelector("[data-al]")?.focus({ preventScroll: true }); });
   const takenTo = () => /[?&]find=/.test(location.search) || /^#(?!page-|tab=|chat$)./.test(location.hash);
-  // A phone's doc or sheet: the card would lie over the words or cells being read or typed, so it waits there too.
-  const reading = () => (A.type === "doc" || A.type === "sheet") && !!globalThis.matchMedia?.("(max-width: 640px)").matches;
-  let placed = takenTo() || reading();
-  globalThis.addEventListener?.("hashchange", () => { if (takenTo() && !card.hidden) { placed = true; render(); } });
-  // Seen (SEEN_MS on the screen, the page in view): it goes at the next touch, key or scroll elsewhere, or AWAY_MS on.
-  let seenFor = null, seenAt = 0, seenTimer = null;
-  function watchSeen(id) {
-    if (id === seenFor) return;
-    clearTimeout(seenTimer);
-    seenFor = id; seenAt = 0;
-    if (id) seenTimer = setTimeout(function look() {
-      if (document.visibilityState === "hidden") { seenTimer = setTimeout(look, SEEN_MS); return; }
-      L.shown([id]);
-      seenAt = Date.now();
-      seenTimer = setTimeout(function away() {
-        if (card.matches(":hover, :focus-within")) { seenTimer = setTimeout(away, 5000); return; }
-        if (!card.hidden) { L.dismiss(); render(); }
-      }, AWAY_MS);
-    }, SEEN_MS);
+  const idOf = (c) => (c ? `${c.id} ${c.at}` : null);
+  let placed = takenTo(), asked = null, folded = null;      // the change whose card was asked for; the one whose card folded
+  // The card is 300 px wide at the bottom left (a phone: the whole width): a sheet's cells and a dashboard's figures are
+  // there, a doc's words and a design system's where the page is narrow.
+  const over = () => {
+    if (A.type === "sheet" || A.type === "data") return true;
+    if (A.type === "design-system") return globalThis.innerWidth < 1300;
+    const r = A.type === "doc" ? document.querySelector(".doc-editor")?.getBoundingClientRect() : null;
+    return !!r?.width && r.left < 330;
+  };
+  globalThis.addEventListener?.("hashchange", () => { if (takenTo() && !card.hidden) { placed = true; asked = null; render(); } });
+  // Seen: SEEN_MS on the screen, the page in view. It folds into the bar after FOLD_MS (not while it is pointed at or has
+  // the focus), or at the next touch, key or scroll elsewhere.
+  let up = null, wasSeen = false, seenTimer = null, foldTimer = null, goneTimer = null;
+  function watchCard(id) {
+    if (id === up) return;
+    clearTimeout(seenTimer); clearTimeout(foldTimer);
+    up = id; wasSeen = false;
+    if (!id) return;
+    clearTimeout(goneTimer);
+    seenTimer = setTimeout(function look() { if (document.visibilityState === "hidden") { seenTimer = setTimeout(look, SEEN_MS); return; } L.shown([id]); wasSeen = true; }, SEEN_MS);
+    foldTimer = setTimeout(function look() { if (document.visibilityState === "hidden" || card.matches(":hover, :focus-within")) { foldTimer = setTimeout(look, 2000); return; } fold(); }, FOLD_MS);
+  }
+  function fold() {
+    const c = L.view().card;
+    if (!c) return;
+    folded = idOf(c); asked = null;
+    if (wasSeen) goneTimer = setTimeout(() => { if (folded === idOf(L.view().card)) { L.dismiss(); render(); } }, GONE_MS);
+    render();
   }
   const elsewhere = (e) => {
-    if (!seenAt || card.hidden || e.target?.closest?.(".al-card, .al-chip, dialog, .menu")) return;
+    if (!up || card.hidden || e.target?.closest?.(".al-card, .al-chip, dialog, .menu")) return;
     if (e.type === "keydown" && /^(Shift|Control|Alt|Meta|Tab)$/.test(e.key)) return;
-    L.dismiss(); render();
+    fold();
   };
   for (const t of ["pointerdown", "keydown", "wheel"]) document.addEventListener(t, elsewhere, { capture: true, passive: true });
 
@@ -581,16 +591,16 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
       html = `<div class="al-t"><strong>${esc(c.again ? `${nameOf(c.agent)}'s change is back` : `${nameOf(c.agent)} changed this`)}</strong><span>${esc(c.summary || "")}${away ? ". Not in view." : ""}</span>${talk ? `<span class="al-talk">${talk.asks ? "It asks you something in a comment." : "It answered a comment."}</span>` : ""}</div>${close}
         <div class="al-b">${undo && !c.lost ? BTN("undo", busy ? "Undoing…" : "Undo", "btn") : ""}${away ? BTN("go", "Go there", "text-btn") : ""}${BTN("look", "See what changed", "text-btn")}${talk ? BTN("talk", "Open comment", "text-btn") : ""}${v.more ? `<span class="al-more">${BTN("look", `${v.more} more`, "text-btn")}</span>` : ""}</div>`;
     }
-    const inBar = !!(placed && v.card && !v.undone);
+    const inBar = !!v.card && !v.undone && chip.isConnected && asked !== idOf(v.card) && (placed || folded === idOf(v.card) || over());
     chip.hidden = !inBar;
     if (inBar) {
-      const t = `${nameOf(v.card.agent)} changed this`;
-      if (chip.dataset.t !== t) { chip.dataset.t = t; chip.innerHTML = `<span class="al-dot still" aria-hidden="true"></span><span class="al-chip-t">${esc(t)}</span><span class="al-chip-s" aria-hidden="true">Changed</span>`; chip.setAttribute("aria-label", `${t}. Show what`); }
+      const asks = !v.card.again && comments?.(v.card)?.asks, t = `${nameOf(v.card.agent)} ${asks ? "asks you something" : "changed this"}`;
+      if (chip.dataset.t !== t) { chip.dataset.t = t; chip.innerHTML = `<span class="al-dot still" aria-hidden="true"></span><span class="al-chip-t">${esc(t)}</span><span class="al-chip-s" aria-hidden="true">${asks ? "Asks you" : "Changed"}</span>`; chip.setAttribute("aria-label", `${t}. Show what`); }
       html = "";
     }
     card.hidden = !html;
     document.body.classList.toggle("al-carded", !!html);
-    watchSeen(v.card && !v.undone && !inBar ? v.card.id : null);      // (the line in the bar is no card seen)
+    watchCard(v.card && !v.undone && !inBar ? v.card.id : null);      // (the mark in the bar is no card seen)
     if (html === drawn) return;
     drawn = html;
     const had = card.contains(document.activeElement) ? document.activeElement.dataset.al : null;
@@ -695,7 +705,9 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
     return L.changes.filter((c) => !c.undoes && Date.parse(c.at || c.startedAt) > at && (c.places || []).some((p) => p.key === key)).at(-1)?.id ?? null;
   }
   // key: that place's part shown first, marked.
+  let CD = null;       // code-diff.js, for a code render only
   async function openChanges(cid = null, { key = null } = {}) {
+    if (A.type === "code") CD ||= await import("./code-diff.js");
     if (!L.changes.length) await load();
     const all = L.changes;
     if (!all.length) { toast("No agent has changed this yet"); return; }
@@ -750,7 +762,7 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
     // undoable: each block has its own Undo, that puts back those lines only (undoLines).
     let blocks = [];
     const codeLines = (before, after, undoable) => {
-      const lines = diffLines(before ?? "", after ?? ""), list = hunks(lines, 1);
+      const lines = CD.diffLines(before ?? "", after ?? ""), list = CD.hunks(lines, 1);
       const first = (h) => { const l = h.lines.find((x) => x.op !== " "); return l?.b ?? l?.a ?? h.b; };
       blocks = list.map((h) => ({ was: h.lines.filter((l) => l.op !== "+").map((l) => l.text).join("\n"), now: h.lines.filter((l) => l.op !== "-").map((l) => l.text).join("\n"), at: h.b, line: first(h) }));
       let n = 0;

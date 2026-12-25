@@ -70,6 +70,23 @@ function document_near(a, b) {
   return Math.abs(n(a) - n(b)) <= 1.5;
 }
 
+test("a picture taken from the other doc is copied into this one: its file is this doc's own, and it shows", { skip, timeout: 120000 }, async () => {
+  const { writePng } = await import("../lib/png.mjs");
+  const mine = await doc("Garden plan", "Beds by the fence.\n\nWater on Fridays.\n");
+  const theirs = await doc("Garden plan, with a map", "Beds by the fence.\n\n![The map of the beds](assets/map.png)\n\nWater on Fridays.\n");
+  const r = await fetch(`${s.url}/api/artifacts/${theirs}/files/assets/map.png`, { method: "PUT", body: writePng(Buffer.alloc(20 * 10 * 4, 120), 20, 10) });
+  assert.ok(r.ok, String(r.status));
+  const P = await page(`${s.url}/a/${mine}#beside=${theirs}`);
+  await P.until(`!!document.querySelector(".db-blocks > .blk .db-take")`, "the other doc beside it, with Take this");
+  await P.run(`[...document.querySelectorAll(".db-blocks > .blk")].find((b) => b.querySelector("img")).querySelector(".db-take").click()`);
+  const took = await saved(mine, (m) => /!\[The map of the beds\]/.test(m));
+  const src = took.match(/!\[The map of the beds\]\((assets\/[^)]+)\)/)?.[1];
+  assert.ok(src && src !== "assets/map.png", took);
+  const f = await fetch(`${s.url}/a/${mine}/files/${src}`);
+  assert.equal(f.status, 200, "the file is this doc's own");
+  await P.until(`[...document.querySelectorAll(".doc-editor img")].some((i) => i.complete && i.naturalWidth === 20)`, "the picture shows in this doc");
+});
+
 test("a Word file into the open doc at its end from the doc's menu, and one Undo takes it out", { skip, timeout: 120000 }, async () => {
   const id = await doc("Plan", "# Plan\n\nOurs.\n");
   const src = await doc("Shed", "## Tool shed rules\n\nPut every tool back **clean**.\n");

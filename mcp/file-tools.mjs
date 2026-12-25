@@ -10,8 +10,8 @@ import { selectedNow } from "./selected.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { IMPORT_SHEET, SENT, otherTool, importSheet, sheetImported } from "./sheet-file.mjs";
-import { sentFile, gaveOut } from "./local-file.mjs";
+import { IMPORT_SHEET, SENT, otherTool, importSheet, isSheetText, sheetImported } from "./sheet-file.mjs";
+import { sentFile, localFile, gaveOut } from "./local-file.mjs";
 import { uploadAddress, takeUpload } from "./upload.mjs";
 import { normalize } from "../viewer/canvas-ops.js";
 import { boardIn, pageIn, pick } from "./parts.mjs";
@@ -68,7 +68,7 @@ export const FILE_TOOLS = [
   },
   {
     name: "import_file",
-    description: "Bring a file in: .pptx a deck, .md or .docx a doc, .xlsx, .csv, .tsv a sheet (with id: new tabs in it), .zip a design, a Figma tokens .json a design system; a file sent from here goes back onto its render. Give its path on this computer, or the file itself as content or base64 with name. Tell the user what didn't come in.",
+    description: "Bring a file in: .pptx a deck, .md, .txt, .docx a doc, .xlsx, .csv, .tsv a sheet (with id: new tabs in it), .zip a design, a Figma tokens .json a design system; a file sent from here goes back onto its render. Give its path on this computer, or the file itself as content or base64 with name. Tell the user what didn't come in.",
     inputSchema: obj({ path: { type: "string" }, ...SENT, title: { type: "string" }, id: str("A sheet's."), sheet: str("CSV: an empty tab."), text: { type: "boolean", description: "CSV: 7.50 and =1+2 as text." } }),
   },
   {
@@ -163,7 +163,7 @@ export function makeFileTools({ client, link, agent, platform, ToolError, sheetM
     if (!sent && !from) throw new ToolError(`path is needed: ${what}`);
     const no = otherTool(sent ? sent.file : from, tool);
     if (no) throw new ToolError(no);
-    if (sent && !{ import_design: /\.zip$/i, import_deck: /\.(pptx|ppsx|potx|pptm|ppsm|potm)$/i, import_doc: /\.(md|markdown|docx)$/i, import_tokens: /\.(json|tokens)$/i }[tool].test(sent.file)) throw new ToolError(`${tool} takes ${what.replace(/^the /, "a ")}, not ${sent.file}`);
+    if (sent && !{ import_design: /\.zip$/i, import_deck: /\.(pptx|ppsx|potx|pptm|ppsm|potm)$/i, import_doc: /\.(md|markdown|docx|txt)$/i, import_tokens: /\.(json|tokens)$/i }[tool].test(sent.file)) throw new ToolError(`${tool} takes ${what.replace(/^the /, "a ")}, not ${sent.file}`);
     let buf = sent?.buf;
     if (!sent) try { buf = fs.readFileSync(path.resolve(String(from).replace(/^~(?=$|\/)/, os.homedir()))); } catch (e) { throw new ToolError(e.code === "ENOENT" ? `there is no file ${from}` : `cannot read ${from}: ${e.code || e.message}`); }
     const r = await client.call("POST", importUrl(title, sent ? sent.file : from, agent() || "Agent"), buf, { type: "application/zip" });
@@ -237,7 +237,7 @@ export function makeFileTools({ client, link, agent, platform, ToolError, sheetM
         // The hosted site: a file too big to type into the call is sent to an address it gives (mcp/upload.mjs).
         if (hosted && upload != null) {
           if (from != null || content != null || base64 != null) throw new ToolError("upload goes alone: the file is what was sent to it");
-          const up = await takeUpload(client, upload, ToolError), tool = importerOf(up.file);
+          const up = await takeUpload(client, upload, ToolError), tool = importerOf(up.file, up.buf, more);
           if (!tool) throw new ToolError(`${up.file} goes into an artifact with write_file (id, path, upload), not import_file`);
           const r = await this[tool]({ title, ...more, [TAKEN]: up });
           await up.used();
@@ -246,17 +246,19 @@ export function makeFileTools({ client, link, agent, platform, ToolError, sheetM
         if (hosted && content == null && base64 == null && (from || name)) {
           const of = String(from || name).split(/[\\/]/).pop(), same = [title != null && "title", ...Object.keys(more).filter((k) => more[k] != null)].filter(Boolean);
           if (MEDIA.test(of)) return uploadAddress(client, link, from || name, `write_file with id, path: "assets/${of}" and`);
-          if (!importerOf(of)) throw new ToolError(otherTool(of, "") || `import_file takes .pptx, .md, .docx, .xlsx, .csv, .tsv, .zip and a Figma tokens .json, not ${of}`);
+          if (!importerOf(of)) throw new ToolError(otherTool(of, "") || `import_file takes .pptx, .md, .txt, .docx, .xlsx, .csv, .tsv, .zip and a Figma tokens .json, not ${of}`);
           return uploadAddress(client, link, from || name, `import_file with${same.length ? ` the same ${same.join(", ")} and` : ""}`);
         }
         const file = { path: from, name, content, base64 };
-        sentFile(file, { hosted, ToolError });      // what is missing or can't be, said first
+        const sent = sentFile(file, { hosted, ToolError });      // what is missing or can't be, said first
         const of = String((content != null || base64 != null ? name : from) || "").trim();
-        const tool = importerOf(of);
-        if (!tool) throw new ToolError(otherTool(of, "") || `import_file takes .pptx, .md, .docx, .xlsx, .csv, .tsv, .zip and a Figma tokens .json, not ${path.basename(of)}; a picture, font, sound or video goes into an artifact with write_file${hosted ? " (content, base64)" : " {from}"}`);
+        // a plain text file is a doc or a sheet by what is in it: read here, once
+        const txt = !/\.txt$/i.test(of) ? null : sent || { buf: localFile(from, { kind: "sheet", arg: "path", ToolError }), file: path.basename(of) };
+        const tool = importerOf(of, txt?.buf, more);
+        if (!tool) throw new ToolError(otherTool(of, "") || `import_file takes .pptx, .md, .txt, .docx, .xlsx, .csv, .tsv, .zip and a Figma tokens .json, not ${path.basename(of)}; a picture, font, sound or video goes into an artifact with write_file${hosted ? " (content, base64)" : " {from}"}`);
         const odd = tool === "import_sheet" ? null : Object.keys(more).find((k) => more[k] != null);
         if (odd) throw new ToolError(`${odd} goes with an Excel, CSV or TSV file: a ${path.extname(of)} always makes a new ${{ import_deck: "deck", import_doc: "doc", import_design: "design", import_tokens: "design system" }[tool]}, so leave ${odd} out`);
-        return this[tool]({ ...file, title, ...more });
+        return this[tool]({ ...(txt ? { [TAKEN]: txt } : file), title, ...more });
       },
       import_design: (args) => bring(args, "the .zip file", "import_design"),
       import_deck: (args) => bring(args, "the PowerPoint file", "import_deck"),
@@ -266,13 +268,13 @@ export function makeFileTools({ client, link, agent, platform, ToolError, sheetM
         sheetMade(r.id, r);
         return sheetImported(r, link(r.url));
       },
-      import_doc: (args) => bring(args, "the Markdown or Word file", "import_doc"),
+      import_doc: (args) => bring(args, "the Markdown, Word or plain text file", "import_doc"),
       import_tokens: (args) => bring(args, "the tokens file", "import_tokens"),
     },
   };
 }
-// Which import takes a file, by its ending.
-const importerOf = (of) => { const ext = /\.([a-z0-9]+)$/i.exec(String(of))?.[1].toLowerCase(); return /^(xlsx|csv|tsv|txt)$/.test(ext) ? "import_sheet" : /^(pptx|ppsx|potx|pptm|ppsm|potm)$/.test(ext) ? "import_deck" : /^(md|markdown|docx)$/.test(ext) ? "import_doc" : /^(json|tokens)$/.test(ext) ? "import_tokens" : ext === "zip" ? "import_design" : null; };
+// Which import takes a file, by its ending; a plain text file by what is in it too (buf) and what was asked with it.
+const importerOf = (of, buf = null, more = {}) => { const ext = /\.([a-z0-9]+)$/i.exec(String(of))?.[1].toLowerCase(); return /^(xlsx|csv|tsv)$/.test(ext) ? "import_sheet" : ext === "txt" ? (buf && isSheetText(buf, more) ? "import_sheet" : "import_doc") : /^(pptx|ppsx|potx|pptm|ppsm|potm)$/.test(ext) ? "import_deck" : /^(md|markdown|docx)$/.test(ext) ? "import_doc" : /^(json|tokens)$/.test(ext) ? "import_tokens" : ext === "zip" ? "import_design" : null; };
 const MEDIA = /\.(png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|ttc|mp3|wav|ogg|m4a|mp4|webm|mov|pdf)$/i;
 const TAKEN = Symbol("sent to the site's address");     // what import_file took from it, for the import it goes to
 export const importUrl = (title, from, name) => `/api/artifacts/import?${new URLSearchParams({ ...(title ? { title } : {}), file: path.basename(String(from)), as: "agent", name })}`;

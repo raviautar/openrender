@@ -12,7 +12,7 @@
 .al-sign .al-who { flex: none; max-width: 130px; overflow: hidden; text-overflow: ellipsis; color: var(--ink-2); font-weight: 600; }
 .al-sign .al-where { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .al-dot { flex: none; width: 7px; height: 7px; margin-right: 2px; border-radius: 50%; background: var(--agent); animation: al-pulse 1.4s ease-in-out infinite; }
-/* the card's one line in the top bar, while it would cover where the page was opened (agent-live.js) */
+/* the card's mark in the top bar: where it folds to, and where it waits when it would cover the work (agent-live.js) */
 .al-chip {
   display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: min(240px, 34vw); height: 28px; margin-right: 4px; padding: 0 9px;
   border: 0; border-radius: 7px; background: color-mix(in srgb, var(--agent) 12%, transparent); color: var(--ink-2); font: inherit; font-size: 12.5px;
@@ -132,7 +132,8 @@ dialog.al-dialog .al-v p { margin: 0; color: var(--ink-2); overflow-wrap: anywhe
   .al-card, body.is-sheet .al-card, body.slides-mode .al-card { left: 10px; right: 10px; width: auto; bottom: 76px; }
 }
 @media (max-width: 640px) and (hover: none) and (pointer: coarse) {
-  /* one line: what changed (a tap on it shows it), Undo, close */
+  /* one line: who changed it (a tap on it shows what), Undo, close; that it asks something is a second one */
+  .al-t span:not(.al-talk) { display: none; }
   .al-card { grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 0 4px; padding: 6px 6px 6px 16px; }
   .al-b { grid-column: 2; grid-row: 1; margin: 0; }
   .al-b > .text-btn:not([data-al="talk"]), .al-more { display: none; }

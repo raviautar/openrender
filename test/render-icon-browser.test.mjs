@@ -15,7 +15,7 @@ test("the mark beside the title picks an icon: tab, bar, home, palette, Undo, an
     await J.open(`/a/${id}`, 1200);
     assert.match(await J.run(tab), /<path|<rect/, "its kind's mark to begin with");
     await J.click(mark, "the mark beside the title");
-    await J.until(`document.activeElement?.closest(".icon-pick") && document.querySelectorAll(".ip-grid button").length > 300`, "the box opens with the caret in it and every emoji");
+    await J.until(`document.activeElement?.closest(".icon-pick") && (n => n >= 40 && n < 80)(document.querySelectorAll(".ip-grid button").length)`, "the box opens with the caret in it and the emoji that fit work");
     await J.type("rocket");
     await J.until(`document.querySelector(".ip-grid button").dataset.ch === "🚀"`, "a word finds it");
     await J.key("Enter");

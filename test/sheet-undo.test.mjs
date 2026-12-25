@@ -70,6 +70,15 @@ for (const [name, ops] of Object.entries(OPS)) test(`undo and redo: ${name}`, ()
   assert.deepEqual(sorted(m), before);
 });
 
+test("a sheet's language changed and undone: TEXT gives the names of days it gave, in a new sheet and in one from before", () => {
+  for (const words of ["nl-NL", undefined]) {
+    const m = book(); m.book.locale = "nl-NL"; if (words) m.book.words = words;
+    const was = clone(m.book), done = applySheetOps(m, [{ op: "book.update", locale: "de-DE" }]);
+    assert.equal(m.book.words, "de-DE");
+    applySheetOps(m, clone(done.undo)); assert.deepEqual(m.book, was);
+  }
+});
+
 test("undo leaves what someone else did meanwhile: other cells, charts and tabs", () => {
   for (const mine of [[{ op: "cols.resize", at: "B", size: 200 }], [{ op: "chart.add", id: "c2", type: "line", range: "A1:B4" }], [{ op: "chart.update", chart: "c1", w: 700 }], [{ op: "sheet.rename", sheet: "s1", name: "Log" }], [{ op: "sheet.add", id: "s9", name: "Mine" }], [{ op: "rows.insert", at: 2 }], [{ op: "sheet.move", sheet: "s1", to: 1 }]]) {
     const theirs = [
@@ -303,4 +312,14 @@ test("a deleted tab undone back beside another one of its name: what read it rea
   assert.deepEqual([m.sheets.s2.cells.A1.f, m.sheets.s2.cells.A2.f, m.sheets.s2.cells.C1.f, m.sheets.s2.charts[0].range, m.book.names.Runs], ["='Old 2'!B5", "='Old 2'!B3", "=Old!B1", "'Old 2'!A1:B4", "'Old 2'!$B$2:$B$4"]);
   applySheetOps(m, back.undo);
   assert.deepEqual([m.sheets.s2.cells.A1.f, m.sheets.s2.cells.C1.f], ["=#REF!", "=Old!B1"]);
+});
+
+test("the heights of thousands of rows are taken back in one go, not with a copy of all of them for each row", () => {
+  const m = book(), S = m.sheets.s1, N = 3000;
+  const { undo } = applySheetOps(m, [{ op: "rows.resize", at: 1, count: N, size: 40 }, { op: "cols.resize", at: "A", count: 9, size: 70 }]);
+  const count = (fn) => { let n = 0, now = { rows: S.rows, cols: S.cols }; for (const k of ["rows", "cols"]) Object.defineProperty(S, k, { get: () => now[k], set: (v) => { n++; now[k] = v; }, enumerable: true, configurable: true }); try { return [fn(), n]; } finally { for (const k of ["rows", "cols"]) Object.defineProperty(S, k, { value: now[k], writable: true, enumerable: true, configurable: true }); } };
+  const [back, made] = count(() => applySheetOps(m, undo));
+  assert.deepEqual([Object.keys(S.rows).length, S.cols, made <= 4], [0, {}, true], `${made} copies`);
+  const [, again] = count(() => applySheetOps(m, back.undo));
+  assert.deepEqual([Object.keys(S.rows).length, S.rows[1], Object.keys(S.cols).length, again <= 4], [N, { h: 40 }, 9, true], `${again} copies`);
 });

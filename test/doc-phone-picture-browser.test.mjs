@@ -1,0 +1,28 @@
+// A picture tapped in a doc on a phone: its menu opens (describe it, its size, replace, delete), as a right click gives
+// on a computer; with no right click and no keys nothing else offered them (viewer/doc-art-panel.js). A real Chrome
+// (test/journey-kit.mjs) as a phone with touch, made-up words.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { journey, skip } from "./journey-kit.mjs";
+import { writePng } from "../lib/png.mjs";
+
+test("a picture tapped on a phone opens its menu: describe, size, replace, delete", { skip, timeout: 120000 }, async () => {
+  await journey(async (J) => {
+    const a = await J.call("/api/artifacts", { type: "doc", title: "Garden" });
+    await J.call(`/api/artifacts/${a.id}/doc/tabs/t1`, { markdown: "Words above the picture.\n\n![A map of the beds](assets/map.png)\n\nWords under it.\n" }, "PUT");
+    await fetch(`${J.s.url}/api/artifacts/${a.id}/files/assets/map.png`, { method: "PUT", body: writePng(Buffer.alloc(300 * 200 * 4, 140), 300, 200) });
+    await J.b.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 0, mobile: true }, J.S);
+    await J.b.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }, J.S);
+    await J.open(a.url);
+    await J.until(`!!document.querySelector(".doc-editor img")?.complete`, "the picture");
+    const [x, y] = await J.run(`(() => { const i = document.querySelector(".doc-editor img"); i.scrollIntoView({ block: "center" }); const b = i.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; })()`);
+    await J.wait(300);
+    await J.b.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] }, J.S);
+    await J.wait(60);
+    await J.b.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }, J.S);
+    await J.until(`!!document.querySelector('.menu[role="menu"]')`, "its menu");
+    const rows = await J.run(`[...document.querySelectorAll('.menu[role="menu"] [role^="menuitem"]')].map((r) => r.textContent.trim())`);
+    for (const want of ["Describe the picture", "Size", "Delete"]) assert.ok(rows.some((r) => r.startsWith(want)), `${want} in ${rows.join(", ")}`);
+    assert.equal(await J.run(`document.activeElement?.closest?.(".doc-editor") ? "editor" : "not"`), "not", "no keyboard brought up");
+  }, { width: 390, height: 844 });
+});

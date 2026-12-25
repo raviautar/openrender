@@ -8,7 +8,7 @@
 
 import { authorPart } from "./ds-compile.js";
 import { parseDoc, serializeDoc, hashText } from "./doc-md.js";
-import { merge3 } from "./doc-edits.js";
+import { merge3 } from "./doc-merge.js";
 
 const TOKENS = "tokens.json";
 const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);

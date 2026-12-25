@@ -785,18 +785,20 @@ export function createMenus(X) {
   async function sortList({ rows, all }, by) {
     const plan = all && planSort(G.model, G.sid, all, by, false, { value: (r, cc) => G.engine.value(G.sid, r, cc), engine: G.engine, follow: true, over: true });
     // (totals or headings between the empty rows: groups, each sorted on its own as before)
-    if (!plan?.gaps || plan.unsure || plan.blocked || plan.danger) { sortRows(rows, by); return; }
+    if (!plan?.gaps || plan.unsure || plan.blocked || plan.danger) { sortRows(rows, by, { part: !!all }); return; }
+    const foot = plan.stays.filter((x) => x.r > plan.runs[0][1] && x.why !== "note").map((x) => { for (let cc = all.c1; cc <= all.c2; cc++) { const v = G.engine.value(G.sid, x.r, cc); if (typeof v === "string" && v.trim()) return v.trim().slice(0, 40); } return `row ${x.r + 1}`; });
     const still = X.still(), n = plan.runs[0][1] - plan.runs[0][0] + 1 - plan.gaps, count = (x) => x.toLocaleString("en-US");
     const a = await confirmDialog({
       title: `Sort all ${count(n)} rows?`,
-      body: `The list goes on past ${plan.gaps === 1 ? "an empty row, which then goes" : `${count(plan.gaps)} empty rows, which then go`} to its end.`,
+      body: `The list goes on past ${plan.gaps === 1 ? "an empty row, which then goes" : `${count(plan.gaps)} empty rows, which then go`} to its end.${foot.length ? ` “${foot.at(-1)}” stays under it.` : ""}`,
       confirm: "Sort all", other: all === rows ? "Each group on its own" : `Only rows ${rows.r1 + 1} to ${rows.r2 + 1}`,
     });
     if (a === false || !still()) return;
     if (a === "other") { sortRows(rows, by); return; }
     if (apply(plan.ops)) X.undoToast(`Sorted ${count(n)} rows`);
   }
-  async function sortRows(g, by, { force = false } = {}) {
+  // part: these rows are one group of a list that goes on past an empty row, and nobody was asked
+  async function sortRows(g, by, { force = false, part = false } = {}) {
     const value = (r, cc) => G.engine.value(G.sid, r, cc), opt = { value, engine: G.engine, follow: true, force };
     let plan = planSort(G.model, G.sid, g, by, false, opt);
     if (plan.unsure && !plan.danger) {
@@ -815,7 +817,7 @@ export function createMenus(X) {
     // a formula elsewhere reading part of these rows as a range would read others after it: not sorted, said, and offered
     if (plan.blocked) {
       const b = plan.blocked;
-      toast(`Not sorted: ${b.by} reads ${b.range}, part of these rows, and would read other rows after it${b.more ? ` (${b.more} more like it)` : ""}`, { error: true, ms: 15000, action: { label: "Sort anyway", onClick: () => sortRows(g, by, { force: true }) } });
+      toast(`Not sorted: ${b.by} reads ${b.range}, part of these rows, and would read other rows after it${b.more ? ` (${b.more} more like it)` : ""}`, { error: true, ms: 15000, action: { label: "Sort anyway", onClick: () => sortRows(g, by, { force: true, part }) } });
       return;
     }
     if (plan.danger) { toast(`Not sorted: it would change ${plan.danger[0].at.replace(/^.*!/, "")}${fromTo(plan.danger[0])}. Select the rows to sort and sort them`, { error: true, ms: 12000 }); return; }
@@ -825,6 +827,7 @@ export function createMenus(X) {
     const readers = [...new Set((plan.follows || []).map((x) => x.by))];
     if (readers.length) X.undoToast(`Sorted. ${readers[0]}${readers.length > 1 ? ` and ${readers.length - 1} more` : ""} ${readers.length > 1 ? "follow their rows and show" : "follows its row and shows"} the same`);
     else if (plan.runs.length > 1) toast(`Sorted each of the ${plan.runs.length} groups of rows on its own: empty rows and totals stay where they are`);
+    else if (part && plan.runs.length) X.undoToast(`Sorted rows ${plan.runs[0][0] + 1} to ${plan.runs[0][1] + 1}. What is past the empty row stays as it was`);
   }
   // A range someone selected, sorted as it is: only when no formula would show another value after.
   function sortRange(range, header, by) {

@@ -28,7 +28,7 @@
 
 import { parse, textHash, badUrl } from "./board-source.js";
 import { runsScript } from "./links.js";
-import { lcs } from "./doc-edits.js";
+import { lcs } from "./lcs.js";
 
 const DROP = new Set(["iframe", "object", "embed", "base", "frame", "frameset", "applet", "portal"]);
 const UNWRAP = new Set(["html", "head", "body"]);

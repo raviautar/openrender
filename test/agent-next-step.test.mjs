@@ -29,6 +29,13 @@ test("an id that isn't there, one in the trash, and names that aren't ids", asyn
   await no("restore_version", { id: d, version: "v99" }, /no version v99; list_versions lists them with their ids/);
   await no("use_design_system", { id: d, system: await make("doc") }, /is not a design system: list_artifacts/);
   assert.match(JSON.stringify(await T.call("use_design_system", { id: await make("dashboard"), system: await make("design-system") })), /its page takes the system's colours/); // a dashboard takes one too
+  // of the code renders, those that run as a page; a drawing keeps its own, and a system it was put on once can be taken off
+  const sys = await make("design-system"), code = async (kind, text) => /"id": ?"([^"]+)"/.exec(JSON.stringify(await T.call("create_code", { kind, title: "Mark", code: text })).replace(/\\"/g, '"'))[1];
+  const svg = await code("svg", '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><rect width="9" height="9" fill="#2456c7"/></svg>');
+  await no("use_design_system", { id: svg, system: sys }, /an SVG takes no design system; among code renders a web page and a React component do\. Write the system's colours in it as values/);
+  await no("use_design_system", { id: await code("mermaid", "graph TD; A-->B"), system: sys }, /a Mermaid diagram takes no design system/);
+  assert.match(JSON.stringify(await T.call("use_design_system", { id: svg, system: null })), /uses no design system now/);
+  assert.match(JSON.stringify(await T.call("use_design_system", { id: await code("html", "<!doctype html><p>Hi</p>"), system: sys })), /its tokens come first in the page/);
 });
 
 test("undo in a new chat, and with an id that isn't there", async () => {

@@ -71,6 +71,12 @@ export function createSources(X, { redraw }) {
   }
   // ---------- read again by itself (every): when it was last looked at here and found the same, what the last one said
   const checked = new Map(), notes = new Map(), tried = new Map();
+  // Files this browser can read again (picked here before): only those are read by themselves. One an agent gave, or
+  // picked in another browser, never is, so its menu offers no times.
+  const held = new Set(), asked = new Set();
+  const hold = (id, handle) => { held.add(id); return shelf.put(key(id), handle); };
+  function look(x) { if (x.kind !== "file" || asked.has(x.id)) return; asked.add(x.id); shelf.get(key(x.id)).then((h) => { if (h) held.add(x.id); }); }
+  const timed = (x) => x.kind === "url" || held.has(x.id);
   const clock = (ms = Date.now()) => new Date(ms).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
   // raw: said as it is ("B3 was changed here, so it no longer refreshes by itself…"), not as a reading at a time
   function say(x, text, raw = false) {
@@ -145,7 +151,7 @@ export function createSources(X, { redraw }) {
       const got = await pull({ url, file });
       if (!got) return null;
       const id = X.rid("i"), r = await put(at.sid, got, { op: "source.add", id, kind: url ? "url" : "file", ...(url ? { url } : { name: file.name }) }, null, at);
-      if (r && handle) shelf.put(key(id), handle);
+      if (r && handle) hold(id, handle);
       return r;
     } finally { X.unpin(at); }
   }
@@ -182,7 +188,7 @@ export function createSources(X, { redraw }) {
       if (r?.kept !== undefined) { if (r.kept?.kind === "changed") say(x, changedText(r.kept.cells), true); else if (r.kept) say(x, whyKept(x, r.kept, nameOf(x))); return null; }
       if (r?.same) { checked.set(id, Date.now()); say(x, null); if (!auto) toast(`Nothing changed: ${nameOf(x)} gives the same ${r.rows.toLocaleString("en-US")} row${r.rows === 1 ? "" : "s"}`); return r; }
       if (r) say(x, null);
-      if (r && handle) shelf.put(key(id), handle);
+      if (r && handle) hold(id, handle);
       return r;
     } finally { busy.delete(id); place(); }
   }
@@ -223,15 +229,17 @@ export function createSources(X, { redraw }) {
   // 11:05: …"
   function headOf(x) {
     const same = checked.get(x.id), later = same && same > (Date.parse(x.at) || 0) + 1000;
-    return [`${x.range} from ${nameOf(x)}. Refreshed ${whenOf(x)}${later ? `, the same at ${clock(same)}` : ""}`, x.every ? `${everyText(x.every)} while the sheet is open` : "", notes.get(x.id) || ""].filter(Boolean).join(". ");
+    return [`${x.range} from ${nameOf(x)}. Refreshed ${whenOf(x)}${later ? `, the same at ${clock(same)}` : ""}`, x.every && timed(x) ? `${everyText(x.every)} while the sheet is open` : "", notes.get(x.id) || ""].filter(Boolean).join(". ");
   }
   function menuOf(x) {
     const ro = G.readOnly, web = x.kind === "url";
-    const at = x.every || 0, list = EVERY.some(([m]) => m === at) ? EVERY : [...EVERY, [at, everyText(at)]].sort((p, q) => p[0] - q[0]);
+    const at = x.every || 0, all = EVERY.some(([m]) => m === at) ? EVERY : [...EVERY, [at, everyText(at)]].sort((p, q) => p[0] - q[0]);
+    // (a time it has from another browser can still be taken off here)
+    const list = timed(x) ? all : at ? all.filter(([m]) => !m || m === at) : [];
     return [
       { head: headOf(x) },
       { label: "Refresh now", icon: "refresh", disabled: ro || busy.has(x.id), onSelect: () => refresh(x.id) },
-      "-",
+      ...(list.length ? ["-"] : []),
       ...list.map(([m, label]) => ({ label: m ? label : "Only when asked", checked: m === at, disabled: ro, onSelect: () => { if (m !== at) setEvery(x, m); } })),
       "-",
       ...(web ? [
@@ -259,6 +267,7 @@ export function createSources(X, { redraw }) {
   grid.over.append(host);
   function place() {
     const S = G.sheet(), all = S?.sources || [];
+    all.forEach(look);
     if (host.childElementCount !== all.length) host.innerHTML = all.map(() => `<button type="button" class="sx-tbtn" aria-haspopup="menu">${icon("refresh", 14)}</button>`).join("");
     all.forEach((x, i) => {
       const b = host.children[i], g = parseRange(x.range);
