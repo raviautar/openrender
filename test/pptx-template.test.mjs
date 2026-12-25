@@ -147,3 +147,14 @@ test("the masters of a file in another size go out in the deck's size: places, w
   // made 4:3 here since: its places go along as the slides' do, its words keep their size
   assert.match(outOf(9144000, 5143500, { w: 1440, h: 1080 }).band, /<a:off x="0" y="6458000"\/><a:ext cx="9144000" cy="400000"\/>[\s\S]*sz="1600"/);
 });
+
+test("a slide's own master shapes are told in one pass: odd HTML of a megabyte doesn't hold the server up", () => {
+  const same = '<div data-oa-master="1"><p>One\ntwo</p><div>in it</div></div><img data-oa-master="2" src="a.png">';
+  assert.equal(ownMaster(`<h1>Hi</h1>${same.replace("\n", " ")}<p>after</p>`, same), false, "the same shapes, other words round them");
+  assert.equal(ownMaster(same.replace("two", "three"), same), true, "words on the line after the tag");
+  assert.equal(ownMaster(same.replace("in it", ""), same), true, "a box in the box");
+  const t0 = process.cpuUsage().user;
+  for (const odd of ["<a ".repeat(3e5), '<p data-oa-master="1">'.repeat(5e4), '<div data-oa-master="1">'.repeat(4e4) + "</div>".repeat(4e4), `<p data-oa-master="1"${" ".repeat(1e6)}<`]) ownMaster(odd, same);
+  const ms = (process.cpuUsage().user - t0) / 1000;
+  assert.ok(ms < 2000, `${ms} ms`);
+});
