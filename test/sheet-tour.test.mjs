@@ -6,6 +6,9 @@ import { startServer } from "./helpers.mjs";
 import { hosted } from "./fake-supabase.mjs";
 import { makeTools, ToolError } from "../mcp/tools.mjs";
 import { whyNot } from "../viewer/sheet-tour.js";
+import { readTour } from "../lib/sheet-tour.mjs";
+import { emptyBook, emptySheet } from "../viewer/sheet-ops.js";
+import { createEngine } from "../viewer/sheet-engine.js";
 
 process.env.OPENRENDER_FSYNC ??= "0";
 let S, T, id;
@@ -130,4 +133,33 @@ test("on the hosted site: a server that never read the sheet holds a tour agains
   await put([{ op: "rows.insert", at: 1, count: 1 }]);
   const now = (await ann.call("GET", `${at}/comments`, null, w.newHost())).body.threads[0].messages[0].tour.steps[0];
   assert.deepEqual([now.at.cell, now.at.to, now.change[0].cell], ["A2", "B4", "B3"]);
+});
+
+// ---------- a tour can't hold the server up
+
+const small = (cells) => { const model = { book: emptyBook(), sheets: { s1: { ...emptySheet(), cells } } }; return { model, engine: createEngine(model), placeOf: () => { throw Object.assign(new Error("no place"), { status: 400 }); } }; };
+const timed = (fn) => { const t = Date.now(); let said = ""; try { fn(); } catch (e) { said = e.message; } return { ms: Date.now() - t, said }; };
+
+test("a tour of the empty middle of a sheet with a far corner is refused at once, not after every cell of it", () => {
+  const on = small({ A1: { v: "Total" }, XFD1048576: { v: "x" } }), one = { title: "Look", text: "Here.", cells: "B2:XFD1048575", from: Array(8).fill("C3:XFC1048000").join() };
+  const { ms, said } = timed(() => readTour(Array(20).fill(one), on));
+  assert.ok(ms < 1500, `${ms} ms`);
+  assert.match(said, /Step 1: cells: Sheet1!B2:XFD1048575 is empty[\s\S]*Step 20: /);
+  // the whole tab shows something, and so does what a formula spills there
+  assert.equal(readTour([{ title: "All", text: "Here.", cells: "Sheet1" }], on).steps.length, 1);
+  const spilt = small({ A1: { f: "=SEQUENCE(4,3)" }, Z90000: { v: 1 } });
+  assert.equal(readTour([{ title: "Spilt", text: "Here.", cells: "C2:Y80000" }], spilt).steps.length, 1);
+  assert.match(timed(() => readTour([{ title: "Under it", text: "Here.", cells: "C5:Y80000" }], spilt)).said, /is empty/);
+});
+
+test("a tour through a long sheet stays short work: its cells are gone through once, and a place is a few words", () => {
+  const cells = {};
+  for (let r = 1; r <= 60000; r++) { cells[`A${r}`] = { s: { fill: "#ffffff" } }; cells[`B${r}`] = { f: `=Sheet1!A${r}` }; }
+  cells.D70000 = { v: "end" };
+  const on = small(cells), step1 = { title: "Look", text: "Here.", cells: "A1:B60000", change: Array(8).fill("A1:A60000").join() };
+  const a = timed(() => readTour(Array(20).fill(step1), on));
+  assert.ok(a.ms < 4000, `${a.ms} ms for 20 steps with 8 places each`);
+  const b = timed(() => readTour([{ title: "Look", text: "Here.", cells: "A1", change: "A1,".repeat(300000) }], on));
+  assert.ok(b.ms < 300, `${b.ms} ms`);
+  assert.match(b.said, /too long to be places in a sheet/);
 });

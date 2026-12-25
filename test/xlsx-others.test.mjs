@@ -178,3 +178,24 @@ test("a filter by a condition goes to Excel as its Custom Filter and comes back 
     assert.ok(hidden(m).length > 0 && hidden(m).length < 4);
   }
 });
+
+test("the typefaces, a total under its group, page breaks set by hand and a name of one tab come in and go back", () => {
+  const styles = `<fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="14"/><name val="Georgia"/></font></fonts><fills count="1"><fill><patternFill patternType="none"/></fill></fills><borders count="1"><border/></borders><cellXfs count="3"><xf fontId="0"/><xf fontId="1"/><xf fontId="2"/></cellXfs>`;
+  const row = (r, lv, s = 1, extra = "") => `<row r="${r}"${lv ? ` outlineLevel="${lv}"` : ""}${extra}><c r="A${r}" s="${s}"><v>${r}</v></c><c r="B${r}" s="1"/></row>`;
+  const src = file({ styles, sheet: `<sheetData>${row(1, 0, 2)}${row(2, 1, 1, ' hidden="1"')}${row(3, 1, 1, ' hidden="1"')}${row(4, 0, 1, ' collapsed="1"')}${row(5, 0)}${row(6, 0)}</sheetData><rowBreaks count="2" manualBreakCount="1"><brk id="4" max="16383" man="1"/><brk id="5" max="16383"/></rowBreaks><colBreaks count="1" manualBreakCount="1"><brk id="3" max="1048575" man="1"/></colBreaks>`,
+    wb: `<definedNames><definedName name="Client" localSheetId="0">Sheet1!$A$1</definedName></definedNames>` });
+  for (const [n, m] of [["in", readXlsx(src)], ["back", readXlsx(xlsx(readXlsx(src)))]]) {
+    const S = m.sheets.s1;
+    assert.equal(m.book.font, "Arial", `${n}: most of its cells are in it`);
+    assert.deepEqual([S.cells.A1.s, S.cells.A2.s, S.cells.B2], [{ b: true, size: 14, font: "Georgia" }, undefined, undefined], n);
+    assert.deepEqual(S.groups.map(({ range, closed, after }) => ({ range, closed, after })), [{ range: "2:3", closed: true, after: true }], n);
+    assert.deepEqual(m.book.sheets[0].print, { pages: "5:5", across: "D:D" }, n);
+    assert.deepEqual([m.book.names, m.left], [{ Client: "Sheet1!$A$1" }, []], n);
+    assert.deepEqual(normalizeBook(JSON.parse(JSON.stringify(m.book))).font, "Arial");
+  }
+  // a new page in the PDF too, and along with its rows
+  const m = readXlsx(src), html = printPage(m, createEngine(m), "s1").html;
+  assert.equal((html.match(/break-before:page/g) || []).length, 1);
+  applySheetOps(m, [{ op: "rows.insert", at: 1, count: 2 }]);
+  assert.equal(m.book.sheets[0].print.pages, "7:7");
+});

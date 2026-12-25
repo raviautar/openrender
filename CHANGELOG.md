@@ -78,6 +78,7 @@
 - An option that is a number or a percentage goes in as one, so a column of them adds up. It went in as text.
 - A colour rule or a check that reads another tab follows it when rows go in there or the tab gets another name.
 - An Excel table keeps its colours, here, in a PDF and back in Excel, and a filter by a condition goes to Excel as one.
+- An Excel file goes back with its own typefaces, its page breaks set by hand (a new page in the PDF too) and its names, also one that belonged to one tab. The button of a group stands at its total, as in the file.
 
 ### Dashboards
 
