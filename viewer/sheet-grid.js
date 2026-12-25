@@ -277,7 +277,8 @@ export function createGrid(G, stage) {
     spacer.style.height = (HH + rowY[L.nRows] + under()) * Z + "px";
   }
 
-  const fontOf = (s) => `${s?.i ? "italic " : ""}${s?.b ? "600" : "400"} ${Math.round(((Number(s?.size) || 10) * 4) / 3 * 10) / 10}px "Public Sans", system-ui, sans-serif`;
+  const fontOf = (s) => `${s?.i ? "italic " : ""}${s?.b ? "600" : "400"} ${Math.round(((Number(s?.size) || 10) * 4) / 3 * 10) / 10}px ${G.system?.font || '"Public Sans", system-ui, sans-serif'}`;
+  const hue = (c) => G.system?.hue(c) || c;      // a colour of the design system the sheet is on, as it is now
 
   function draw() {
     if (!L || !theme) return;
@@ -515,9 +516,9 @@ export function createGrid(G, stage) {
 
   function fillOf(S, cell, r, c, cfs, tables) {
     const cf = cfs.length ? cfOf(cfs, r, c) : null;
-    if (cf?.fill) return cf.fill;
+    if (cf?.fill) return hue(cf.fill);
     const f = cell ? cell.s?.fill : S.cols?.[colName(c)]?.look?.s?.fill;      // an empty cell: its column's look
-    if (f) return f;
+    if (f) return hue(f);
     for (const { t, g } of tables) if (t.header !== false && r === g.r1 && c >= g.c1 && c <= g.c2) return theme.head;
     return null;
   }
@@ -557,7 +558,7 @@ export function createGrid(G, stage) {
     if (cf?.only) return;
     ctx.font = fontOf(shown.bold && !st.b ? { ...st, b: true } : st);
     const inTableHead = !st.color && tables.some(({ t, g }) => t.header !== false && r === g.r1 && c >= g.c1 && c <= g.c2);
-    ctx.fillStyle = cf?.color || shown.color || st.color || (shown.error ? theme.danger : inTableHead ? theme.muted : theme.ink);
+    ctx.fillStyle = hue(cf?.color || shown.color || st.color) || (shown.error ? theme.danger : inTableHead ? theme.muted : theme.ink);
     if (type === "dropdown" || type === "person") {
       // an empty one: its arrow, so it shows it has a list (a click on it opens the list)
       if (!text && type === "dropdown") { const ax = x + w - 12, ay = y + h / 2; ctx.strokeStyle = theme.faint; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.moveTo(ax - 3.5, ay - 1.75); ctx.lineTo(ax, ay + 1.75); ctx.lineTo(ax + 3.5, ay - 1.75); ctx.stroke(); return; }

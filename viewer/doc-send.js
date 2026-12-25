@@ -9,7 +9,7 @@
 
 import { parseDoc } from "./doc-md.js";
 import { needsDrawing } from "./needs-drawing.js";
-import { isArt, readArt, chartPicture, svgUrl } from "./doc-art.js";
+import { isArt, readArt, chartPicture, svgUrl, paperOf } from "./doc-art.js";
 
 const MOST = 60;                    // blocks, as lib/doc-sent.mjs takes
 // Of all of them: a request to the hosted site and its answer hold 4.5 MB each, and an HTML file writes an SVG longer.
@@ -28,6 +28,13 @@ async function png({ svg, w, h }) {
   return c.toDataURL("image/png").split(",")[1];
 }
 
+// The colours of this doc's design system on paper (viewer/artifact.js docSystem keeps them on its style element), else ours.
+export function paperNow() {
+  let look = null;
+  try { look = JSON.parse(document.getElementById("oa-doc-system")?.dataset.paper || "null"); } catch {}
+  return paperOf(look);
+}
+
 export async function picturesFor(markdowns, { as = "svg", draw = async (code) => (await import("./doc-art-view.js")).drawLight(code), paint = png } = {}) {
   const arts = markdowns.flatMap((m) => parseDoc(m)).filter((b) => isArt(b) && (as === "png" || b.type === "diagram")), seen = new Set(), pictures = [];
   let room = ROOM[as], missed = 0;
@@ -37,7 +44,7 @@ export async function picturesFor(markdowns, { as = "svg", draw = async (code) =
     if (seen.has(key)) continue;
     seen.add(key);
     try {
-      const p = b.type === "chart" ? chartPicture(a, { w: Math.round((640 * (a.width || 100)) / 100), font: "Arial, Helvetica, sans-serif" }) : await draw(a.code);
+      const p = b.type === "chart" ? chartPicture(a, { w: Math.round((640 * (a.width || 100)) / 100), font: "Arial, Helvetica, sans-serif", theme: paperNow() }) : await draw(a.code);
       if (!p?.svg) { if (b.type === "diagram") missed++; continue; }      // a chart without numbers goes out as its table
       const one = as === "png" ? { text: b.text, png: await paint(p), w: p.w, h: p.h } : { code: a.code, svg: p.svg, w: p.w, h: p.h };
       const size = bytes(one);

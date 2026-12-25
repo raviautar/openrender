@@ -10,6 +10,7 @@
 
 import { icon, esc, toast, openMenu, glide, say } from "./ui.js";
 import { readArt, writeArt, csvOf, isArt, artAlt, columnNumbers, readChart, newArtId, setArt, freshArt, START, EXAMPLES, CHART_KINDS, KIND_LABELS, chartPicture, artName, artTable, tableHtml } from "./doc-art.js";
+import { paperNow } from "./doc-send.js";
 import { onDiagram, diagramOf, drawLight } from "./doc-art-view.js";
 import { sheetCharts, sheetChartNow, sameRows } from "./doc-sheet-chart.js";
 import { docHtml, serializeDoc, TEXT_TYPES, plainOf } from "./doc-md.js";
@@ -536,7 +537,7 @@ export function initDocArt(ctx) {
   async function copyPicture(id) {
     const b = E.byId(id), a = readArt(b);
     const png = (async () => {
-      const p = b.type === "chart" ? chartPicture(a, { w: 800 }) : await drawLight(a.code);
+      const p = b.type === "chart" ? chartPicture(a, { w: 800, theme: paperNow() }) : await drawLight(a.code);
       if (!p?.svg) throw new Error(b.type === "chart" ? "it has no numbers yet" : "its code has a mistake");
       const img = new Image();
       img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(p.svg)}`;

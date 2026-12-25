@@ -232,8 +232,8 @@ export function createMenus(X) {
     dock.dataset.kind = kind;
     let html = B("b", "bold", `Bold  ${K("⌘B")}`, { pressed: !!st.b }) + B("i", "italic", `Italic  ${K("⌘I")}`, { pressed: !!st.i }) + B("u", "underline", "Underline", { caret: true, pressed: !!(st.u || st.st) })
       + B("align", align, "Align", { caret: true }) + `<span class="sep"></span>`
-      + `<button type="button" class="icon-btn swatch" data-a="color" aria-label="Text colour" data-tip="Text colour" data-tip-pos="top">${si("textColor")}<span class="bar" style="background:${esc(st.color || "currentColor")}"></span></button>`
-      + `<button type="button" class="icon-btn swatch" data-a="fill" aria-label="Fill" data-tip="Fill" data-tip-pos="top">${si("fill")}<span class="bar" style="background:${esc(st.fill || "transparent")}"></span></button>`
+      + `<button type="button" class="icon-btn swatch" data-a="color" aria-label="Text colour" data-tip="Text colour" data-tip-pos="top">${si("textColor")}<span class="bar" style="background:${esc(G.system?.hue(st.color) || st.color || "currentColor")}"></span></button>`
+      + `<button type="button" class="icon-btn swatch" data-a="fill" aria-label="Fill" data-tip="Fill" data-tip-pos="top">${si("fill")}<span class="bar" style="background:${esc(G.system?.hue(st.fill) || st.fill || "transparent")}"></span></button>`
       + (narrow ? "" : B("borders", "borders", "Borders") + B("table", "table", "Table") + B("chart", "chart", "Chart")) + `<span class="sep"></span>`
       + B("numfmt", "num", "Number format", { caret: true });
     if (narrow) { /* in ··· */ }
@@ -356,7 +356,7 @@ export function createMenus(X) {
   function colours(anchor, what) {
     const P = openPop(anchor, { cls: "sx-colors", above: true });
     const cur = curStyle()[what];
-    P.el.innerHTML = `<div class="cc-title">${what === "fill" ? "Fill" : "Text colour"}</div><div class="cc-grid sx-cc">
+    P.el.innerHTML = `<div class="cc-title">${what === "fill" ? "Fill" : "Text colour"}</div>${G.system?.swatches(what, cur) || ""}<div class="cc-grid sx-cc">
       <button type="button" class="cc cc-none${!cur ? " on" : ""}" data-c="" aria-label="None">${icon("none", 18)}</button>
       ${PALETTE.map(([n, ink, bg]) => { const c = what === "fill" ? bg : ink; return `<button type="button" class="cc${cur === c ? " on" : ""}" data-c="${c}" aria-label="${n}"><span style="background:${what === "fill" ? c : "transparent"};color:${what === "fill" ? "inherit" : c}">${what === "fill" ? "" : "A"}</span></button>`; }).join("")}
       ${what === "fill" ? PALETTE.map(([n, ink]) => `<button type="button" class="cc${cur === ink ? " on" : ""}" data-c="${ink}" aria-label="Strong ${n}"><span style="background:${ink}"></span></button>`).join("") : ""}

@@ -113,7 +113,7 @@ const DATA = [
 ];
 // A dashboard you can only look at.
 const DATA_READ = [["Move around", [...DATA_WALK, ["cancel", "Out again", "Esc"]]], ["General", DATA_LOOK], DATA_SHORT];
-const SYSTEM = [["General", [...ALWAYS, FULL, ["commit", "Keep a value typed in", "↵"], ["cancel", "Leave it as it was", "Esc"], HELP_Q]]];
+const SYSTEM = [["General", [...UNDO, ...ALWAYS, FULL, ["commit", "Keep a value typed in", "↵"], ["cancel", "Leave it as it was", "Esc"], HELP_Q]]];
 
 const DOC_OUTLINE = ["Tabs and outline", [["moveTab", "Along the tabs or the headings", "↑", "↓", "Home", "End"], ["openTab", "Open the tab, or go to the heading", "↵"], ["renameTab", "Rename the tab", "F2"], ["tabMenu", "The tab’s menu", "⇧F10"], ["deleteTab", "Delete the tab", "⌫"]]];
 const HIDE_COMMENTS = ["hideComments", "Hide or show comments", "⇧⌥⌘M"];

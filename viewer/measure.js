@@ -228,6 +228,14 @@
       var acc = String(getComputedStyle(document.documentElement).getPropertyValue("--accent") || "").trim().toLowerCase();
       if (/^#[0-9a-f]{6}$/.test(acc)) c.colours = [acc].concat(CHART_PALETTE.slice(1).filter(function (x) { return x !== acc; }));
     }
+    // Colours by a design system's name (var(--tide, #0f7173), chart-system.js): as they are now.
+    if (Array.isArray(c.colours)) c.colours = c.colours.map(function (x) {
+      var m = /^var\(\s*--((?:[\w-]|\\.)+)\s*(?:,\s*([^)]*))?\)$/.exec(String(x));
+      if (!m) return x;
+      var ink = document.createElement("canvas").getContext("2d"), now = String(getComputedStyle(document.documentElement).getPropertyValue("--" + m[1].replace(/\\/g, "")) || "").trim();
+      ink.fillStyle = "#010203"; ink.fillStyle = now || m[2] || "#010203";
+      return /^#[0-9a-f]{6}$/i.test(ink.fillStyle) ? ink.fillStyle : m[2] || x;
+    });
     return c;
   }
   // chart-draw.js PALETTE (test/slides-habits.test.mjs checks they are the same)
