@@ -367,7 +367,7 @@ export async function startDoc(A, ctx) {
     for (const tid of went) saidGone.add(tid);
     for (const t of D.info.tabs) saidGone.delete(t.id);
     const g = (D.info.gone || []).filter((x) => went.includes(x.id)).pop();
-    if (open) deletedHere.delete(open);
+    if (open && D.tab !== open) deletedHere.delete(open);
     if (g) {
       const by = g.by?.kind === "agent" ? ` by ${g.by.name || "an agent"}` : " in another window";
       offerTabBack({ tid: g.id, title: g.title, open: g.id === open }, `“${g.title}” was deleted${by}`);
@@ -856,7 +856,8 @@ export async function startDoc(A, ctx) {
     };
     sync.deleting(tid);
     deletedHere.add(tid);
-    try { await go(); await reloadInfo(); deletedHere.delete(tid); offerTabBack({ tid, title, open }, `“${title}” deleted`); } catch (e) { sync.deleting(tid, false); deletedHere.delete(tid); toast(e.message, e.stays ? { ms: 8000 } : { error: true }); }
+    // (Still on screen, as no other could be opened: what is written in it from here on is kept, for Undo or a new tab.)
+    try { await go(); await reloadInfo(); if (D.tab === tid) sync.deleting(tid, false); else deletedHere.delete(tid); offerTabBack({ tid, title, open }, `“${title}” deleted`); } catch (e) { sync.deleting(tid, false); deletedHere.delete(tid); toast(e.message, e.stays ? { ms: 8000 } : { error: true }); }
   }
   // The tab deleted last, here, in another window or by an agent: ⌘Z (while nothing was done here since: mark is the
   // editor's last step then) and the Undo on its line bring it back where it was. {tid, title, open, mark}
@@ -876,6 +877,7 @@ export async function startDoc(A, ctx) {
     if (D.info.tabs.some((t) => t.id === g.tid)) return;
     try {
       const r = await req("POST", `${base}/tabs?restore=${enc(g.tid)}`, {});
+      deletedHere.delete(g.tid);
       await reloadInfo();
       if (g.open && D.info.tabs.some((t) => t.id === g.tid)) await openTab(g.tid, { restore: true });
       toast(`“${r.title || g.title}” is back`);

@@ -102,7 +102,7 @@ export const DOC = {
       const t = D.info.tabs.find((x) => x.id === tid) || D.info.tabs[0];
       try { return await sync.open(t.id); } catch (e) { if (!sync.tab) throw e; p.toast(`Couldn't open the tab: ${e.message}`); return null; }
     }
-    let doing = 0;
+    let doing = 0, back = null;          // back: the tab deleted last here, which Undo brings back
     const slowly = (q) => { doing++; Promise.resolve(q).catch((e) => { if (!stopped) p.toast(e.message); }).finally(() => { doing--; }); };
     // Words of this person: typed here, or in another window of theirs (its draft is taken in as their own step).
     (w.owner ||= new Map()).set(p.name, p.storage);
@@ -166,6 +166,7 @@ export const DOC = {
         if (x < 0.08 && tabs.length > 1) { const t = R.pick(tabs.filter((o) => o.id !== sync.tab)); if (!t) return null; slowly(openTab(t.id)); return `goes to ${t.id}`; }
         if (x < 0.10) { slowly((async () => { const r = await req("POST", `${base}/tabs`, { title: w.name() }); await reloadInfo(); return r; })()); return "adds a tab"; }
         if (x < 0.12 && tabs.length > 1) { const t = R.pick(tabs).id; slowly(removeTab(t)); return `deletes ${t}`; }
+        if (x < 0.14 && back) { const t = back; back = null; slowly(bringBack(t)); return `Undo: ${t} is back`; }
         if (x < 0.25) { slowly(sync.save()); return null; }        // (its timer: half a second after the last change)
         return change(R);
       },
@@ -195,6 +196,14 @@ export const DOC = {
     async function refresh() { await reloadInfo(); return (!sync.tab || await sync.pull(sync.tab) !== false) && !infoFailed; }
     // A window whose browser keeps nothing takes what isn't saved with it (it asks before it goes).
     function noteLoss() { if (p.storage.keeps === false && sync.dirty) for (const [x, who] of w.typed) if (who.startsWith(p.name)) w.gone.add(x); }
+    async function bringBack(tid) {
+      if (D.info.tabs.some((t) => t.id === tid)) return;
+      await req("POST", `${base}/tabs?restore=${tid}`, {});
+      await reloadInfo();
+      const t = D.info.tabs.some((x) => x.id === tid) && await openTab(tid);
+      // (A window that went on in a new tab when this one went has its words there too.)
+      if (t) for (const x of wordsOf(E.markdown())) (w.both ||= new Set()).add(x);
+    }
     async function removeTab(tid) {
       const here = sync.tab === tid ? E.markdown() : null;
       for (const x of wordsOf(here)) w.gone.add(x);
@@ -212,7 +221,7 @@ export const DOC = {
       };
       sync.deleting(tid);
       deletedHere.add(tid);
-      try { await go(); for (const [t, x] of written) if (t === tid) w.gone.add(x); await reloadInfo(); p.toast("Tab deleted"); } catch (e) { sync.deleting(tid, false); deletedHere.delete(tid); p.toast(e.message); }
+      try { await go(); for (const [t, x] of written) if (t === tid) w.gone.add(x); await reloadInfo(); if (sync.tab === tid) sync.deleting(tid, false); deletedHere.delete(tid); back = tid; p.toast("Tab deleted"); } catch (e) { sync.deleting(tid, false); deletedHere.delete(tid); p.toast(e.message); }
     }
   },
   // Words that went with a deleted tab: the one who deleted it saw them, or it is said.

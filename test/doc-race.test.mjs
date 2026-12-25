@@ -179,23 +179,16 @@ test("a tab left with unsaved words that clash with an agent's: both are kept, a
 });
 
 test("deleting the tab on screen: words an agent wrote in it that the page hadn't yet keep it there, and it goes at the next try; one's own words are no reason to stay", async () => {
-  const P = Object.getPrototypeOf(document.createElement("i"));
-  P.showModal ??= function () { this.setAttribute("open", ""); };
-  P.close ??= function () { this.removeAttribute("open"); fire(this, "close"); };
   const D = await make("One.\n", "Two.\n", "Three.\n"), d = await open(D);
   const said = () => [...document.querySelectorAll(".toast")].map((t) => t.textContent).join(" "), tabs = async () => (await api("GET", D.base)).tabs.map((t) => t.id).join(" ");
-  const del = async (tab) => {
-    fire(document.querySelector(`.doc-outline-pinned [data-tab="${tab}"] .ol-name`), "keydown", { key: "Delete" });
-    await until(() => document.querySelector("dialog.oa-dialog"));
-    fire(document.querySelector('dialog.oa-dialog [value="yes"]'), "click");
-  };
+  const del = (tab) => fire(document.querySelector(`.doc-outline-pinned [data-tab="${tab}"] .ol-name`), "keydown", { key: "Delete" });
   deaf = true;
   await api("PUT", `${D.base}/tabs/t1`, { markdown: "One.\n\nThe agent's findings.\n" });
-  await del("t1");
+  del("t1");
   await until(() => /still here/.test(said()));
   assert.equal(await tabs(), "t1 t2 t3");
   await until(() => d.lines().includes("The agent's findings."));
-  await del("t1");
+  del("t1");
   await until(async () => (await tabs()) === "t2 t3");
   // Its own save arrived, the answer didn't: nobody else wrote.
   deaf = false;
@@ -205,9 +198,26 @@ test("deleting the tab on screen: words an agent wrote in it that the page hadn'
   await until(async () => /Mine/.test(await D.text("t2")));
   await tick(50);
   net = null;
-  await del("t2");
+  del("t2");
   await until(async () => (await tabs()) === "t3");
   assert.equal(said().match(/still here/g).length, 1, said());
+});
+
+test("the tab on screen deleted as the connection drops, so no other can be opened: words written in it from then on are kept, after Undo and without it", async () => {
+  for (const undo of [true, false]) {
+    const D = await make("One.\n", "Two.\n"), d = await open(D);
+    net = (c) => { if (c.method === "GET" && /tabs\/t2/.test(c.url)) throw new TypeError("Failed to fetch"); };
+    fire(document.querySelector('.doc-outline-pinned [data-tab="t1"] .ol-name'), "keydown", { key: "Delete" });
+    const line = () => [...document.querySelectorAll(".toast")].find((t) => /deleted/.test(t.textContent));
+    await until(line);
+    assert.equal(page.currentTab(), "t1");
+    if (undo) { fire(line().querySelector("button"), "click"); await until(async () => (await D.text("t1").catch(() => null)) != null); }
+    d.write(0, " And more.");
+    net = null;
+    hear("online");
+    await until(async () => Object.values(await D.all()).includes("One. And more.\n"));
+    assert.equal(Object.values(await D.all()).length, 2);
+  }
 });
 
 test("a deleted tab's id isn't given out again, so its words and its Undo never reach a new tab", async () => {
