@@ -16,7 +16,7 @@ const open = async (w, p, id, host = w.host()) => {
 };
 
 const KINDS = {
-  design: { make: (a, id) => a.call("POST", `/api/artifacts/${id}/canvas/ops`, { client: "c", ops: [{ op: "board.add", file: "Home.dc.html", entry: { x: 0, y: 0, w: 390, h: 600, title: "Home" }, html: "<h1>Rye</h1>" }] }), has: ["/canvas", "/canvas/backgrounds", "/files?times=1", "/tweaks"] },
+  design: { make: (a, id) => a.call("POST", `/api/artifacts/${id}/canvas/ops`, { client: "c", ops: [{ op: "board.add", file: "Home.dc.html", entry: { x: 0, y: 0, w: 390, h: 600, title: "Home" }, html: "<h1>Rye</h1>" }] }), has: ["/canvas", "/agent?opening=1", "/canvas/backgrounds", "/files?times=1", "/tweaks"] },
   whiteboard: { make: (a, id) => a.call("POST", `/api/artifacts/${id}/board/ops`, { client: "c", ops: [{ op: "item.add", item: { id: "s1", kind: "sticky", x: 0, y: 0, w: 180, h: 180, text: "Tables </script><b>" } }] }), has: ["/board"] },
   doc: { make: () => null, has: ["/doc", "/doc/tabs/t1", "/doc/suggestions"] },
   slides: { make: () => null, has: ["/deck", "/pptx-back"] },
@@ -36,10 +36,18 @@ for (const [kind, k] of Object.entries(KINDS)) test(`a ${kind}'s page brings wha
   for (const x of ["", "/comments", "/storage", "/related", ...k.has]) {
     assert.ok(got[base + x], `${kind} ${x || "itself"} is not in the page: ${Object.keys(got)}`);
     const same = (await a.call("GET", base + x, null, host)).body, there = /json/.test(got[base + x].type) ? JSON.parse(got[base + x].body) : got[base + x].body;
+    if (x.startsWith("/agent")) there.now = same.now;      // (when it was read)
     assert.deepEqual(there, same, x);
   }
   for (const x of ["/timer", "/agent"]) assert.equal(got[base + x], undefined, `${x} says how it is now`);
   assert.equal(p.first.rev, w.db.rows.find((r) => r.id === id).rev);
+});
+
+test("a dashboard's page asks for the scripts of its frame with its own, by the addresses dash.js reads them from", async (t) => {
+  const w = hosted(t), a = w.person("ann"), p = await open(w, a, await a.make("data", "Sales"));
+  const texts = [...p.at.matchAll(/<link rel="preload" as="fetch" crossorigin href="(\/at\/[^"]+\/viewer\/)([\w-]+)\.js">/g)], at = /rel="modulepreload" href="([^"]+)dash\.js"/.exec(p.at)[1];
+  assert.deepEqual(texts.map((m) => m[2]), ["dash-d3", "dash-runtime", "dash-formats", "render-bridge", "chart-say", "dash-read"]);
+  assert.ok(texts.every((m) => m[1] === at), at);
 });
 
 test("somebody else's render, or none, has no page to bring anything", async (t) => {

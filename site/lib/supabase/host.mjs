@@ -1967,6 +1967,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   const NEAR_STYLES = { design: ["panel"], whiteboard: ["panel"], slides: ["panel"], doc: ["dash"], sheet: ["doc", "dash"], data: ["doc", "sheet"], "design-system": ["dash", "sheet"] };
   const laterStyles = (html, kind) => html.replace(/<link rel="stylesheet" href="([^"]*\/viewer\/([\w-]+)\.css)"/g, (link, url, name) => (STYLES.includes(name) || KIND_STYLES[kind]?.includes(name) ? link
     : `<link rel="stylesheet"${name === "agent-live" || NEAR_STYLES[kind]?.includes(name) ? " data-near" : ""} data-href="${url}"`));
+  const DASH_TEXTS = [...fs.readFileSync(path.join(repoRoot, "viewer/dash.js"), "utf8").matchAll(/^const FRAME_TEXTS = \[([^\]]*)\]/gm)].flatMap((m) => m[1].match(/[\w-]+/g) || []);
   const KIND_MODULE = { design: "design.js", whiteboard: "whiteboard.js", slides: "slides.js", doc: "doc.js", sheet: "sheet.js", data: "dash.js", "design-system": "ds.js" };
 
   function withHeadStart(r, head, q, more) {
@@ -1976,7 +1977,9 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     let kept = null;
     try { kept = `/at/${viewerVersion(path.join(repoRoot, "viewer"))}/viewer/`; } catch (e) { console.error("viewer version:", e.message); }
     const fromKept = (m) => (kept ? kept + m.slice("/viewer/".length) : m);
-    const links = mods.map((m) => `<link rel="modulepreload" href="${fromKept(m)}">`).join("") + `<meta name="oa-later" content="${laterThan(mods)}">`;
+    // (a dashboard's own page is put together from scripts read as text, dash.js libs: asked for with the others, not after them)
+    const texts = kind === "data" ? DASH_TEXTS : [];
+    const links = mods.map((m) => `<link rel="modulepreload" href="${fromKept(m)}">`).join("") + texts.map((f) => `<link rel="preload" as="fetch" crossorigin href="${fromKept(`/viewer/${f}.js`)}">`).join("") + `<meta name="oa-later" content="${laterThan(mods)}">`;
     let html = r.body.toString("utf8");
     if (kept) html = html.replace(/(<script\b[^>]*?\ssrc="|<link rel="stylesheet" href=")\/viewer\//g, `$1${kept}`);
     if (KIND_MODULE[kind]) html = laterStyles(html, kind);
@@ -1995,8 +1998,9 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // along at the page's end (viewer/first-answers.js hands it out): one request in place of a dozen, and on a phone's
   // line a trip less for each that waited for another. The page itself doesn't wait for it: it goes ahead, and this when
   // it is there, at most FIRST_MS later. What isn't in it (too big, too late, not found) the page asks for as anywhere, and
-  // what says the server's time or who is at work (a whiteboard's timer, agent) always: this is read a while later.
-  const FIRST = { design: ["/canvas", "/canvas/backgrounds", "/files?times=1", "/tweaks"], whiteboard: ["/board"], doc: ["/doc", "/doc/suggestions"], slides: ["/deck", "/deck/doc", "/pptx-back", "/thumbs"], sheet: ["/sheet", "/sheet/back"], data: ["/dash"], "design-system": ["/ds"] };
+  // what says the server's time or who is at work (a whiteboard's timer, agent) always: this is read a while later. (What
+  // agents changed before a design is opened is asked by itself, as agent?opening=1: design.js waitsFor.)
+  const FIRST = { design: ["/canvas", "/canvas/backgrounds", "/files?times=1", "/tweaks", "/agent?opening=1"], whiteboard: ["/board"], doc: ["/doc", "/doc/suggestions"], slides: ["/deck", "/deck/doc", "/pptx-back", "/thumbs"], sheet: ["/sheet", "/sheet/back"], data: ["/dash"], "design-system": ["/ds"] };
   const FIRST_MS = 1200, FIRST_EACH = 3e5, FIRST_ALL = 8e5, BIG = 1e6;
   async function firstAnswers(ctx, id, head, headers) {
     const base = `/api/artifacts/${encodeURIComponent(id)}`, answers = {}, end = Date.now() + FIRST_MS;

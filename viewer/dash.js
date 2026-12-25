@@ -58,9 +58,11 @@ const ask = async (method, url, body, type, limit) => jsonFrom(url, {
   limit: /\/dash\/source\/[^/]+$/.test(url) ? 0 : limit,
 });
 
+// What the page's frame runs, read as text. (site/lib/supabase/host.mjs reads their names here and asks for them ahead.)
+const FRAME_TEXTS = ["dash-d3", "dash-runtime", "dash-formats", "render-bridge", "chart-say", "dash-read"];
 let LIBS = null;
 function libs() {
-  if (!LIBS) LIBS = Promise.all(["dash-d3", "dash-runtime", "dash-formats", "render-bridge", "chart-say", "dash-read"].map((f) => new URL(`./${f}.js`, import.meta.url).href).map((u) => fetch(u).then((r) => { if (!r.ok) throw new Error(`${u} didn't load`); return r.text(); })))
+  if (!LIBS) LIBS = Promise.all(FRAME_TEXTS.map((f) => new URL(`./${f}.js`, import.meta.url).href).map((u) => fetch(u).then((r) => { if (!r.ok) throw new Error(`${u} didn't load`); return r.text(); })))
     .then(([d3, runtime, formats, bridge, say, read]) => [d3, frameScript(say, runtime, read), formats, bridge]);
   return LIBS;
 }
