@@ -34,6 +34,15 @@ test("every value stands on its bar, point, step or slice; without values none d
   assert.deepEqual(words(draw("bar", parts, { stacked: "percent" })).slice(0, 3), ["75%", "50%", "33%"]);
   assert.deepEqual(words(draw("bar", [{ name: "Price", values: [5.9, 6, 6.8] }], {}, "€")), ["€5.90", "€6.00", "€6.80"]);
   assert.deepEqual(words(draw("bar", [{ name: "Cost", values: [12500, 1234567, 90000] }], {}, "€")), ["€12.5K", "€1.23M", "€90K"]);
+  // the same decimals on each: 5.0 beside 5.3
+  const kg = (values, type = "bar", unit = "") => words(draw(type, [{ name: "Kg", values }], {}, unit));
+  assert.deepEqual(kg([5, 5.3, 4.6]), ["5.0", "5.3", "4.6"]); assert.deepEqual(kg([30.9, 29, 17.14], "line"), ["30.90", "29.00", "17.14"]);
+  assert.deepEqual(kg([1300, 12345.6, -900.5]), ["1,300.0", "12.3K", "-900.5"]); assert.deepEqual(kg([0.5, 0.25, 0.125]), ["0.500", "0.250", "0.125"]);
+  assert.deepEqual(kg([1 / 3, 2, 0]), ["0.33", "2.00", "0.00"]); assert.deepEqual(kg([0.12, 0.125, 1], "bar", "%"), ["12.0%", "12.5%", "100.0%"]);
+  assert.deepEqual(kg([5, 5.5, -2], "waterfall"), ["+5.0", "+5.5", "-2.0"]); assert.match(draw("pie", [{ name: "Kg", values: [5, 5.3, 4.6] }]), />5\.0<tspan/);
+  const spec = (type, values) => chartPart({ type, values: true, labels: L, series: [{ name: "Kg", values }] }).xml;
+  assert.match(spec("bar", [5, 5.3, 4.6]), /<c:dLbls><c:numFmt formatCode="#,##0\.0" sourceLinked="0"\/>/); assert.doesNotMatch(spec("bar", [5, 6, 7]), /<c:dLbls><c:numFmt/);
+  assert.match(spec("waterfall", [5, 5.5, -2]), /formatCode="&quot;-&quot;#,##0\.0"/);
   // no two lie on each other, however many bars there are
   const many = chartSvg({ type: "bar", values: true }, { labels: Array.from({ length: 60 }, (_, i) => `D${i}`), series: [{ name: "N", values: Array.from({ length: 60 }, (_, i) => 1000 + i) }], unit: "" }, { w: 420, h: 260 });
   const at = [...many.matchAll(/<text x="([\d.]+)" y="([\d.]+)"[^>]*font-weight="600"[^>]*>([^<]*)/g)].map((m) => [Number(m[1]), Number(m[2]), m[3].length * 5.9]);
