@@ -3,9 +3,16 @@
 // sorting and moving rows and columns; all of hers is taken. Who each row and column is, is kept beside them, never told
 // to the code, so every cell of what comes out can be held against what the two of them did.
 //
-//   orders(seed, {kinds, rows, dup}) -> {wrong: [words], checked, taken, clash, apart, story()}
+//   orders(seed, {kinds, rows, dup, alone, beside}) -> {wrong: [words], checked, taken, clash, apart, story()}
 //     wrong: a figure of hers on a row or in a column she didn't mean, one of hers missing with nothing said about it, or
 //     anything of his gone or changed that wasn't said first. dup: many rows with the same words, and amounts that repeat.
+//     alone: he does nothing meanwhile, so all of hers taken is her file, cell for cell, and nothing is asked. Only then
+//     also the kinds gap and gapcol (an empty row or column put in), wipe (all of a row cleared), twin (a row put in that
+//     reads as another one) and same (a row typed over, all or a cell of it, with what another one says). Rows she sorted or
+//     moved (one taken out and the same put in elsewhere is one moved) keep the order here, which is said; then every row
+//     of her file is there, as often as in her file, and no other.
+//     beside: he only puts in a row of his own: without it, what comes out reads as her file does, row for row, unless
+//     something is asked (apart).
 import { applySheetOps, normalizeBook, normalizeSheet } from "../../viewer/sheet-ops.js";
 import { compareValues } from "../../viewer/sheet-compare.js";
 import { takeOps, agentPlan } from "../../viewer/sheet-back.js";
@@ -14,7 +21,7 @@ import { addr, parseAddr } from "../../viewer/sheet-formula.js";
 const KINDS = ["edit", "rename", "insert", "delete", "sort", "move", "colin", "colout", "colmove"];
 const chance = (seed) => { let a = (seed * 2654435761) >>> 0; return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
 
-export function orders(seed, { kinds = KINDS, rows = 0, dup = null } = {}) {
+export function orders(seed, { kinds = KINDS, rows = 0, dup = null, alone = false, beside = false } = {}) {
   const rnd = chance(seed), int = (n) => Math.floor(rnd() * n), one = (a) => a[int(a.length)];
   const many = dup ?? rnd() < 0.4, count = rows || 3 + int(rnd() < 0.3 ? 40 : 10), head = rnd() < 0.85, total = rnd() < 0.5, times = rnd() < 0.4;
   const NAMES = ["Rent", "Power", "Coffee", "Bread", "Milk", "Tea", "Paint", "Tiles", "Water", "Phone", "Insurance", "Wood"];
@@ -51,7 +58,7 @@ export function orders(seed, { kinds = KINDS, rows = 0, dup = null } = {}) {
     return { book: normalizeBook({ sheets: [{ id: "s1", name: "Costs" }] }), sheets: { s1: normalizeSheet({ cells }) } };
   };
   // what one of them does to the sheet. end: what the figures of theirs end in, so nobody types a figure of the other's
-  function works(who, end, n) {
+  function works(who, end, n, kinds) {
     const S = { rows: [...start.rows], cols: [...start.cols], at: new Map(start.at) }, set = new Map(), did = [];
     let k = 0;
     const items = () => S.rows.filter((r) => r !== H && r !== TOTAL), nameCol = cols[0], type = (r, c, v) => { S.at.set(key(r, c), v); set.set(key(r, c), v); };
@@ -89,12 +96,21 @@ export function orders(seed, { kinds = KINDS, rows = 0, dup = null } = {}) {
         S.cols.splice(S.cols.indexOf(c), 1); did.push(`${who} took out the column ${words[cols.indexOf(c)] ?? c}`);
       } else if (what === "colmove" && S.cols.length > 2) {
         const c = one(S.cols); S.cols.splice(S.cols.indexOf(c), 1); S.cols.splice(int(S.cols.length + 1), 0, c); did.push(`${who} moved the column ${words[cols.indexOf(c)] ?? c}`);
+      } else if (what === "gap") { S.rows.splice(int(S.rows.length + 1), 0, id("r")); did.push(`${who} put in an empty row`);
+      } else if (what === "gapcol") { S.cols.splice(int(S.cols.length + 1), 0, id("c")); did.push(`${who} put in an empty column`);
+      } else if ((what === "twin" || what === "same") && list.length > 2) {
+        const from = one(list), r = what === "twin" ? id("r") : one(list), only = what === "same" && rnd() < 0.5 ? one(S.cols) : null;
+        if (what === "twin") S.rows.splice(S.rows.indexOf(one(list)), 0, r);
+        for (const c of S.cols) if (only == null || c === only) { const v = S.at.get(key(from, c)), own = v != null && typeof v === "object" ? { ...v, row: r } : v; if (own == null) S.at.delete(key(r, c)); else S.at.set(key(r, c), own); }
+        did.push(`${who} ${what === "twin" ? "put in" : "typed over"} a row as ${S.at.get(key(from, nameCol))}`);
+      } else if (what === "wipe" && list.length > 2) {
+        const r = one(list); did.push(`${who} cleared the row of ${S.at.get(key(r, nameCol))}`); for (const c of S.cols) { S.at.delete(key(r, c)); set.delete(key(r, c)); }
       }
     }
     // the total over all the rows there are, as either of them would leave it
     return { S, set, did };
   }
-  const his = works("he", 2, int(5)), hers = works("she", 1, 1 + int(6));
+  const his = beside ? works("he", 2, 1, ["insert"]) : works("he", 2, int(5) * !alone, kinds), hers = works("she", 1, 1 + int(6), kinds);
   const base = model(start), file = model(hers.S), live = model(his.S);
   const cmp = compareValues(base, file), r = takeOps(cmp, file, live, undefined, base);
   const wrong = [], after = structuredClone(live);
@@ -203,6 +219,24 @@ export function orders(seed, { kinds = KINDS, rows = 0, dup = null } = {}) {
       if (m) for (const r2 of R) if (count.has(r2)) { const n = at.get(r2) + 1; if ((n < +m[1] || n > +m[2]) && !r.apart.some((x) => x.why === "count" || x.why === "formula")) wrong.push(`the total leaves out ${nameOf(r2)}: ${g}, row ${n}`); }
       if (m && at.get(TOTAL) + 1 >= +m[1] && at.get(TOTAL) + 1 <= +m[2]) wrong.push(`the total counts itself: ${g}`);
     }
+  }
+  if (alone) {       // (then nothing else needs asking of it)
+    wrong.length = 0;
+    const cells = (m) => Object.entries(m.sheets.s1.cells).filter(([, x]) => x.f != null || (x.v ?? "") !== "").map(([a, x]) => `${a} ${x.f ?? x.v}`).sort();
+    const is = cells(after), be = cells(file), off = [...be.filter((x) => !is.includes(x)).map((x) => `not ${x}`), ...is.filter((x) => !be.includes(x))];
+    const stays = r.kept.some((x) => /the order here stays/.test(x)) && hers.did.some((x) => /sorted|moved|a row as/.test(x));
+    if (stays) {
+      const lines = (m) => { const o = new Map(); for (const [a, x] of Object.entries(m.sheets.s1.cells)) if (x.f != null || (x.v ?? "") !== "") { const p = parseAddr(a); (o.get(p.r) || o.set(p.r, []).get(p.r)).push([p.c, x.f != null ? "f" : x.v]); } return [...o.values()].map((r2) => JSON.stringify(r2.sort((x, y) => x[0] - y[0]))).sort(); };
+      const x = lines(after), y = lines(file);
+      if (x.join() !== y.join()) wrong.push(`he did nothing, and these aren't her rows: ${x.filter((t) => !y.includes(t)).slice(0, 3).join("; ")} instead of ${y.filter((t) => !x.includes(t)).slice(0, 3).join("; ")}, ${x.length} for ${y.length}`);
+    } else if (off.length) wrong.push(`he did nothing, and it isn't her file: ${off.slice(0, 6).join(", ")}`);
+    // (a total over rows that don't stand together in the order here can be a question)
+    if (r.apart.some((x) => !stays || x.line !== "cell") || r.clash.length) wrong.push("he did nothing, and she is asked something");
+  }
+  if (beside) {
+    const read = (m) => { const o = []; for (const [a, x] of Object.entries(m.sheets.s1.cells)) { const p = parseAddr(a), v = x.f != null ? "f" : x.v ?? ""; if (v !== "") (o[p.r] ||= [])[p.c] = v; } return Array.from(o, (r2) => JSON.stringify((r2 || []).filter((v) => v != null))); };
+    const is = read(after).filter((t) => !t.includes("New he")), be = read(file), k = be.findIndex((t, i) => t !== is[i]);
+    if (!r.apart.length && is.join() !== be.join()) wrong.push(`he put in one row, and the others aren't as in her file: ${is[k < 0 ? be.length : k]}, not ${be[k]}`);
   }
   // an agent's edit of it makes the same sheet
   const plan = agentPlan(r.ops, live);

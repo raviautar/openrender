@@ -18,16 +18,34 @@ function many(from, n, opts) {
   }
   return { taken, asked };
 }
+// (a few hundred in a normal run; FULL=1 does thousands)
+const some = (from, n, opts) => { const times = process.env.FULL ? 25 : 1, r = many(from, n * times, opts); return { taken: r.taken / times, asked: r.asked / times }; };
 test("random orders of the two of them, rows and columns of every kind", () => {
-  const { taken, asked } = many(1, 500);
-  assert.ok(taken > 2000, "and most of hers goes in by itself");
-  assert.ok(asked < 200, "with a question in fewer than two in five");
+  const { taken, asked } = some(1, 160);
+  assert.ok(taken > 640, "and most of hers goes in by itself");
+  assert.ok(asked < 64, "with a question in fewer than two in five");
 });
-test("random orders in small tables, where a row more or less is much of it", () => { many(1000, 300, { rows: 4 }); });
-test("random orders among rows with the same words and amounts", () => { many(2000, 300, { rows: 12, dup: true }); });
+test("random orders in small tables, where a row more or less is much of it", () => { some(100000, 80, { rows: 4 }); });
+test("random orders among rows with the same words and amounts", () => { some(110000, 80, { rows: 12, dup: true }); });
 test("random orders of the usual kind in 40 rows: few questions", () => {
-  const { asked } = many(3000, 150, { rows: 40, dup: false, kinds: ["edit", "insert", "delete", "sort"] });
-  assert.ok(asked < 15);
+  const { asked } = some(120000, 40, { rows: 40, dup: false, kinds: ["edit", "insert", "delete", "sort"] });
+  assert.ok(asked < 5);
+});
+const LINES = ["edit", "rename", "insert", "delete", "colin", "colout"];
+test("random orders of hers while nothing here changed: all of hers taken is her file, cell for cell, and nothing is asked", () => {
+  some(130000, 60, { alone: true, kinds: [...LINES, "gap", "gapcol", "wipe"] });
+  some(140000, 40, { alone: true, kinds: LINES, rows: 10, dup: true });
+  some(150000, 40, { alone: true, kinds: [...LINES, "gap", "gapcol", "wipe"], rows: 5 });
+});
+test("random orders of hers with rows that read as others, sorted and moved too, while nothing here changed: every row of her file is there, and no other", () => {
+  const kinds = [...LINES, "gap", "gapcol", "wipe", "twin", "same"];
+  some(180000, 60, { alone: true, kinds, rows: 9, dup: true });
+  some(190000, 60, { alone: true, kinds: [...kinds, "sort", "move"], rows: 7, dup: true });
+});
+test("random orders of hers while he put in one row: the others read as in her file, row for row", () => {
+  const kinds = LINES.filter((k) => k !== "colout"), { asked } = some(160000, 60, { beside: true, kinds, rows: 10, dup: true });
+  assert.ok(asked < 3);
+  some(170000, 40, { beside: true, kinds });
 });
 test("orders that went wrong once", () => {
   for (const [rows, dup, ...seeds] of [[0, undefined, 24786, 25288, 1020204, 1020765, 2027349], [4, undefined, 84473, 85896, 1084769], [7, undefined, 1041102, 3042084, 3044183, 3044618], [9, undefined, 306533, 4301505], [12, true, 103281, 104658], [5, true, 111918, 113659, 1113489, 4112259]])
@@ -113,4 +131,57 @@ test("a row with nothing but a note in a column she put in isn't an empty row: i
   const r = take(book([HEAD, ...ROWS]), book([[...HEAD, "Notes"], ...ROWS.map((x) => [...x, "seen"]), [null, null, "All checked by Mira"]]), live);
   assert.deepEqual(r.apart, []);
   assert.ok(read(live).some((x) => x.trim() === "All checked by Mira"), read(live).join(" | "));
+});
+
+// ---------- rows that read the same
+
+const line = (m) => read(m).slice(1);
+test("the same row twice, she corrects the first and takes out the row between them: the first is corrected here too", () => {
+  const rows = [["Rent", 900], ["Milk", 40], ["Bread", 625], ["Tea", 12], ["Bread", 625], ["Van", 80]], hers = [rows[0], rows[1], ["Bread", 12.5], rows[4], rows[5]];
+  const live = book([HEAD, ...rows]), r = take(book([HEAD, ...rows]), book([HEAD, ...hers]), live);
+  assert.deepEqual(line(live), ["Rent 900", "Milk 40", "Bread 12.5", "Bread 625", "Van 80"]);
+  assert.deepEqual([r.apart, r.kept], [[], []]);
+});
+test("three rows the same, she changes the second: the second changes here, also with rows of his put in and changed around them", () => {
+  const C = ["Coffee", 200], rows = [["Rent", 900], C, C, C, ["Van", 80]], file = () => book([HEAD, rows[0], C, ["Coffee", 250], C, rows[4]]);
+  const live = book([HEAD, ...rows]);
+  assert.deepEqual(take(book([HEAD, ...rows]), file(), live).apart, []);
+  assert.deepEqual(line(live), ["Rent 900", "Coffee 200", "Coffee 250", "Coffee 200", "Van 80"]);
+  const his = book([HEAD, ["Phone", 30], ["Rent", 950], C, C, C, ["Van", 80], ["Tea", 5]]), r = take(book([HEAD, ...rows]), file(), his);
+  assert.deepEqual([r.apart, r.clash], [[], []]);
+  assert.deepEqual(line(his), ["Phone 30", "Rent 950", "Coffee 200", "Coffee 250", "Coffee 200", "Van 80", "Tea 5"]);
+});
+test("three rows the same, she changes one, and he took one of them out or changed one: a question", () => {
+  const C = ["Coffee", 200], rows = [["Rent", 900], C, C, C, ["Van", 80]], file = book([HEAD, rows[0], C, ["Coffee", 250], C, rows[4]]);
+  for (const now of [[rows[0], C, C, rows[4]], [rows[0], ["Coffee", 210], C, C, rows[4]]]) {
+    const live = book([HEAD, ...now]), before = read(live), r = take(book([HEAD, ...rows]), file, live);
+    assert.deepEqual([r.ops, read(live)], [[], before]);
+    assert.deepEqual(r.apart.map((x) => [x.why, x.at]), [["which", "Row 4"]]);
+  }
+});
+test("nothing here changed: a row she cleared stays as an empty row, and a total reads what it reads in her file", () => {
+  const rows = [["Rent", 900], ["Milk", 40], ["Bread", 625], ["Total", "=SUM(B2:B4)"]];
+  const live = book([HEAD, ...rows]);
+  live.sheets.s1.cells.B3.fmt = "0.00";
+  const r = take(book([HEAD, ...rows]), book([HEAD, rows[0], [], rows[2], ["Tea", 5], ["Total", "=SUM(B2:B4)"]]), live), S = live.sheets.s1.cells;
+  assert.deepEqual([r.apart, r.gone], [[], []]);
+  assert.deepEqual(["A3", "B3"].map((a) => S[a]?.v ?? null), [null, null]);
+  assert.equal(S.B3.fmt, "0.00", "the row is still his, with its look");
+  assert.deepEqual([S.A5.v, S.B6.f], ["Tea", "=SUM(B2:B4)"]);
+  const left = take(book([HEAD, ...rows]), book([HEAD, rows[0], [], rows[2], ["Tea", 5], ["Total", "=SUM(B2:B4)"]]), live);
+  assert.deepEqual([left.ops, left.apart], [[], []], "taken once, there is nothing left of it");
+});
+test("a row that reads as another one is taken out while a third one is typed over to read the same: it goes, not twice in the sheet", () => {
+  const N = ["Item", "Amount", "Note"], sent = [["Rent", 200, "ask Joris"], ["Rent", 200], ["Rent", 100], ["Power", 200], ["Rent", 100, "paid"], ["Rent", 200]];
+  const hers = [sent[0], sent[1], ["Rent", 200], ["Hinges", 12.5], ["Rent", 12.5, "half"], sent[3], sent[4]];
+  const live = book([N, ...sent]), r = take(book([N, ...sent]), book([N, ...hers]), live);
+  assert.deepEqual(r.apart, []);
+  assert.deepEqual(line(live).sort(), read(book(hers)).sort());
+});
+test("he sorted, and of two rows the same she changed the first: the first of them here changes", () => {
+  const sent = [["Rent", 100], ["Power", 200], ["Coffee", 90], ["Tea", 95], ["Power", 200]];
+  const live = book([HEAD, ["Coffee", 90], ["Tea", 95], ["Rent", 100], ["Power", 200], ["Power", 200]]);
+  const r = take(book([HEAD, ...sent]), book([HEAD, sent[0], ["Power", 250], ...sent.slice(2)]), live);
+  assert.deepEqual([r.apart, r.clash], [[], []]);
+  assert.deepEqual(line(live), ["Coffee 90", "Tea 95", "Rent 100", "Power 250", "Power 200"]);
 });

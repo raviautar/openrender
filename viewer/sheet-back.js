@@ -28,6 +28,9 @@ import { matchBooks, comparer, formulaOf, blank, spans } from "./sheet-match.js"
 
 const same = (x, y) => (x ?? null) === (y ?? null) || JSON.stringify(x ?? null) === JSON.stringify(y ?? null);
 const lineOf = (X, i) => (i < X.nA ? X.a2b[i] : i - X.nA + X.nB);
+// The same cells at the same addresses, whatever they look like.
+const asSent = (S, L) => { const full = (x) => Object.entries(x.cells || {}).filter(([, c]) => !blank(c)), p = full(S); return p.length === full(L).length && p.every(([a, c]) => { const d = L.cells[a]; return !blank(d) && same(c.f, d.f) && (c.f != null || same(c.v, d.v)) && same(c.note, d.note) && same(c.link, d.link); }); };
+const asItIs = (X) => { const n = Math.max(X.nA, X.nB), to = Int32Array.from({ length: n }, (_, i) => i); return { ...X, nA: n, nB: n, a2b: to, b2a: to.slice(), onlyA: [], onlyB: [], moved: 0, sorted: false, groupA: new Map(), groupB: new Map(), groups: [], straight: true }; };
 const usedOf = (S) => { let r = -1, c = -1; for (const a of Object.keys(S?.cells || {})) { const p = parseAddr(a); if (p) { r = Math.max(r, p.r); c = Math.max(c, p.c); } } return { r, c }; };
 
 // A cell as it reads: a date as a date, not as the number under it.
@@ -80,12 +83,16 @@ export function takeOps(cmp, file, live, pick = () => true, base = null) {
   for (const t of cmp.tabs) {
     if (t.only === "older") { if (nameNow.has(t.sid)) out.kept.push(`Their file has no tab “${t.name}”: it stays here`); continue; }
     if (t.only) continue;
-    const F = theirs.tabs.get(t.sid), N = mine.tabs.get(t.sid);
+    const F = theirs.tabs.get(t.sid);
+    let N = mine.tabs.get(t.sid);
     if (!F) continue;
+    // still: nothing here changed since it went out, so every line is where it was, and what comes out is their file
+    const still = !!N && asSent(sent.sheets[t.sid], live.sheets[t.sid]);
+    if (still) N = { ...N, rows: asItIs(N.rows), cols: asItIs(N.cols), cells: [] };
     if (!N) { if (F.cells.length || F.rows.onlyB.length || F.cols.onlyB.length) out.apart.push({ sid: t.sid, tab: t.name, line: "tab", why: "gone", at: `The tab “${t.name}”`, came: F.cells.length === 1 ? "a cell changed" : `${F.cells.length} cells changed`, here: [], cells: F.cells.map((d) => addr(d.rn, d.cn)) }); continue; }
     if (t.sorted || t.moved) out.kept.push(`They ${t.sorted ? "sorted the rows" : "moved rows"} on “${t.name}”: the order here stays as it is`);
     if (F.cols.moved) out.kept.push(`They moved columns on “${t.name}”: the order here stays as it is`);
-    const L = { sid: t.sid, tab: nameNow.get(t.sid), F, N, rowTo: Int32Array.from(F.rows.b2a, (x) => (x < 0 ? -1 : lineOf(N.rows, x))), colTo: Int32Array.from(F.cols.b2a, (c) => (c < 0 ? -1 : lineOf(N.cols, c))) };
+    const L = { sid: t.sid, tab: nameNow.get(t.sid), F, N, still, rowTo: Int32Array.from(F.rows.b2a, (x) => (x < 0 ? -1 : lineOf(N.rows, x))), colTo: Int32Array.from(F.cols.b2a, (c) => (c < 0 ? -1 : lineOf(N.cols, c))) };
     L.guess = { rows: L.rowTo.slice(), cols: L.colTo.slice() };
     L.again = () => { lines.set(t.sid, { rows: axis(L.rowTo, N.rows.nB, F.rows, N.rows), cols: axis(L.colTo, N.cols.nB, F.cols, N.cols) }); };
     L.again();
@@ -96,7 +103,7 @@ export function takeOps(cmp, file, live, pick = () => true, base = null) {
 
   // Which of their changes can be placed for certain on a tab, and where the lines they put in go.
   function lookAt(W) {
-    const { sid, tab, F, N, rowTo, colTo } = W, R = F.rows, C = F.cols, NR = N.rows, NC = N.cols, theirRow = (y) => F.B.rows[y], hereRow = (z) => N.B.rows[z];
+    const { sid, tab, F, N, still, rowTo, colTo } = W, R = F.rows, C = F.cols, NR = N.rows, NC = N.cols, theirRow = (y) => F.B.rows[y], hereRow = (z) => N.B.rows[z];
     const eq = (y, n, z, l) => equal(sid, y, n, theirRow(y)?.get(n), z, l, hereRow(z)?.get(l));
 
     // a column of theirs that is in the sheet already, or in part (some of its cells taken): all it has here is theirs
@@ -106,14 +113,21 @@ export function takeOps(cmp, file, live, pick = () => true, base = null) {
     // (told by the rows that are certain; where none is, by all it has here being in theirs)
     const words = (x) => (x.f != null ? `f${formulaOf(x.f).skel}` : `${typeof x.v}:${x.v}`) + (x.note != null || x.link != null ? `\u0002${JSON.stringify([x.note, x.link])}` : ""), sure = (y) => rowTo[y] >= 0 && !R.groupB.has(y) && !NR.groupA.has(R.b2a[y]);
     const alike = [];
-    for (const n of newCols) for (const l of free) {
+    if (!still) for (const n of newCols) for (const l of free) {
       let yes = 0, no = 0, more = 0;
       for (let y = 0; y < rowTo.length && !no; y++) { if (!sure(y)) continue; const x = hereRow(rowTo[y])?.get(l), u = theirRow(y)?.get(n); if (blank(x)) { if (!blank(u)) more++; continue; } if (!blank(u) && words(u) === words(x)) yes++; else no++; }
       if (!yes && !no) { const left = new Map(); for (const row of F.B.rows) { const u = row?.get(n); if (!blank(u)) left.set(words(u), (left.get(words(u)) || 0) + 1); } for (const row of N.B.rows) { const x = row?.get(l); if (blank(x)) continue; const k = left.get(words(x)) || 0; if (k) yes++; else no++; left.set(words(x), k - 1); } }
       if (yes && !no) alike.push([more, -yes, n, l]);
     }
-    alike.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
-    for (const [, , n, l] of alike) if (free.has(l) && !startedCols.has(n)) { const was = colTo.indexOf(l); if (was >= 0) colTo[was] = -1; colTo[n] = l; startedCols.add(n); myCols.delete(l); free.delete(l); }
+    // (all of it here first, then one that can be only one, so that of two columns with a cell in each both find theirs)
+    for (let left = alike; left.length;) {
+      const many = (k, x) => left.filter((p) => p[k] === x).length, ways = new Map(left.map((p) => [p, p[0] ? Math.min(many(2, p[2]), many(3, p[3])) : 0]));
+      const [, , n, l] = left.reduce((p, q) => ((ways.get(q) - ways.get(p) || q[0] - p[0] || q[1] - p[1]) < 0 ? q : p));
+      const was = colTo.indexOf(l);
+      if (was >= 0) colTo[was] = -1;
+      colTo[n] = l; startedCols.add(n); myCols.delete(l); free.delete(l);
+      left = left.filter((p) => p[2] !== n && p[3] !== l);
+    }
     if (startedCols.size) W.again();
 
     // their changes, by row; a row of theirs has one when a cell of it changed or it has something in a column they put in
@@ -121,12 +135,25 @@ export function takeOps(cmp, file, live, pick = () => true, base = null) {
     for (const d of F.cells) (hers.get(d.rn) || hers.set(d.rn, new Map()).get(d.rn)).set(d.cn, d);
     const changedRow = (y) => hers.has(y) || (news.size > 0 && [...(theirRow(y)?.keys() || [])].some((n) => news.has(n)));
 
+    // nothing here changed, and an empty line of theirs stands where one with something in it did: that one, cleared
+    if (still) {
+      const stands = (X, to) => {
+        const at = new Map(), got = [], open = (y) => (y >= 0 && y < to.length && to[y] < 0 && X.blankB.has(y) ? y : null);
+        to.forEach((i, y) => { if (i >= 0) at.set(i, y); });
+        for (const i of X.onlyA) { const y = X.blankA.has(i) ? null : open(i === 0 ? 0 : at.has(i - 1) ? at.get(i - 1) + 1 : -1) ?? open((at.get(i + 1) ?? 0) - 1); if (y != null) { to[y] = i; at.set(i, y); got.push([i, y]); } }
+        return got;
+      };
+      const cleared = (y, n, x, c) => { const was = F.A.rows[x]?.get(c); if (!blank(was)) (hers.get(y) || hers.set(y, new Map()).get(y)).set(n, { ro: x, co: c, rn: y, cn: n, was, now: null }); };
+      for (const [c, n] of stands(C, colTo)) R.b2a.forEach((x, y) => { if (x >= 0) cleared(y, n, x, c); });
+      for (const [x, y] of stands(R, rowTo)) colTo.forEach((c, n) => { if (c >= 0) cleared(y, n, x, c); });
+    }
+
     // a row of theirs that is in the sheet already, word for word, wherever it is
     const settled = new Set(), claimed = new Set(), wide = [...Array(C.nB).keys()].filter((n) => colTo[n] >= 0 || (C.b2a[n] < 0 && !C.blankB.has(n)));       // (what is in a column that isn't here any more is a question of its own)
     const whole = (y, z) => z >= 0 && wide.every((n) => (colTo[n] < 0 ? blank(theirRow(y)?.get(n)) : eq(y, n, z, colTo[n])));
     const loose = [], nonBlank = (y) => !R.blankB.has(y);
     for (let y = 0; y < R.nB; y++) {
-      if (!nonBlank(y)) continue;
+      if (!nonBlank(y) || still) continue;
       const ch = changedRow(y);
       // (one they didn't change holds the row it is here for certain; a guess holds it only when the words are the same)
       if (ch || NR.groupA.has(R.b2a[y]) ? whole(y, rowTo[y]) : rowTo[y] >= 0) { claimed.add(rowTo[y]); if (ch) settled.add(y); } else if (ch || R.b2a[y] < 0) loose.push(y);
@@ -148,7 +175,7 @@ export function takeOps(cmp, file, live, pick = () => true, base = null) {
     // a row they put in that is here in part (some of its cells taken): right under the row it goes under
     const started = new Set();
     for (const y of R.onlyB) {
-      if (!nonBlank(y) || settled.has(y)) continue;
+      if (!nonBlank(y) || settled.has(y) || still) continue;
       // (the rows over it that are only a guess may be this very one)
       const near = [];
       let p = y - 1;
@@ -195,13 +222,13 @@ export function takeOps(cmp, file, live, pick = () => true, base = null) {
 
     // rows with something here that their file can't show: in a column they took out that stays
     // (it stays when he wrote in it, or when a row may stay that has something in it)
-    const mayStay = (z) => { const x = NR.b2a[z]; return rowOf.has(z) ? shaky(rowOf.get(z)) : (x < 0 || his.has(x) || NR.groupA.has(x) || R.groupA.has(x)); };
+    const mayStay = (z) => { const x = NR.b2a[z]; return still ? false : rowOf.has(z) ? shaky(rowOf.get(z)) : (x < 0 || his.has(x) || NR.groupA.has(x) || R.groupA.has(x)); };
     const stays = C.onlyA.map((c) => [c, lineOf(NC, c)]).filter(([c, l]) => l >= 0 && !C.blankA.has(c) && (hisCols.has(c) || !pick(sid, null, null, { col: c }) || N.B.rows.some((row, z) => !blank(row?.get(l)) && mayStay(z)))).map(([, l]) => l), more = new Set();
     if (stays.length) NR.a2b.forEach((z, x) => { if (z >= 0 && stays.some((l) => !blank(hereRow(z)?.get(l)))) more.add(x); });
     // certain where it is here: alone, or one of several that nobody touched here (then any of them will do)
     const calm = (x) => stillAt(x) >= 0 && !his.has(x) && !more.has(x);
     const calmHere = new Map(), sureHere = (x) => { const g = NR.groupA.get(x); if (!g) return true; if (!calmHere.has(g)) calmHere.set(g, g.a.length <= g.b.length && g.a.every(calm)); return calmHere.get(g); };
-    const calmGroup = new Map(), safe = (g) => { if (!calmGroup.has(g)) calmGroup.set(g, g.a.every((x) => calm(x) && sureHere(x)) && !g.b.some(half)); return calmGroup.get(g); };
+    const calmGroup = new Map(), safe = (g) => { if (still) return true; if (!calmGroup.has(g)) calmGroup.set(g, g.a.every((x) => calm(x) && sureHere(x)) && !g.b.some(half)); return calmGroup.get(g); };
 
     const ask = [], hereSays = (list) => [...new Set(list)].filter((z) => z >= 0 && hereRow(z)).sort((p, q) => p - q).slice(0, 4).map((z) => ({ at: `row ${z + 1}`, says: rowSays(hereRow(z), locale) }));
     const rowCells = (y) => (R.b2a[y] < 0 ? [...(theirRow(y)?.keys() || [])] : [...(hers.get(y)?.keys() || []), ...newCols.filter((n) => !blank(theirRow(y)?.get(n)))]).map((n) => addr(y, n));
@@ -214,7 +241,7 @@ export function takeOps(cmp, file, live, pick = () => true, base = null) {
     for (let y = 0; y < R.nB; y++) {
       const x = R.b2a[y], g = R.groupB.get(y);
       if (settled.has(y)) { out.there++; continue; }
-      if (!nonBlank(y)) { if (x < 0) blankIn.push(y); continue; }
+      if (!nonBlank(y)) { if (rowTo[y] < 0 && x < 0) blankIn.push(y); continue; }
       if ((g && g.a.length && !safe(g)) || (x >= 0 && !sureHere(x)) || (NR.groupA.has(x) && half(y))) vague[y] = 1;
       if (x < 0) { if (started.has(y)) continue; if (vague[y]) asks.push([y, "which", may(g)]); else if ([...theirRow(y).keys()].some((n) => colVague(n) && !gone(n))) asks.push([y, "column", []]); else goRows.push(y); continue; }
       if (!changedRow(y)) continue;
@@ -227,7 +254,7 @@ export function takeOps(cmp, file, live, pick = () => true, base = null) {
       const z = stillAt(x), g = R.groupA.get(x);
       // (it isn't here under these words: gone here too, or a row he has changed all of; then it stays, and that is said)
       if (z < 0) { if (R.blankA.has(x)) continue; out.there++; if (NR.onlyB.some((k) => !NR.blankB.has(k) && !herRows.has(k)) && pick(sid, null, null, { row: x })) out.kept.push(`They took out the row ${rowSays(F.A.rows[x], locale)} on “${tab}”: no row here is that one any more`); continue; }
-      if (claimed.has(z) || (R.blankA.has(x) && !ordered) || !pick(sid, null, null, { row: x })) continue;
+      if (claimed.has(z) || (still && rowOf.has(z)) || (R.blankA.has(x) && (!ordered || hereRow(z))) || !pick(sid, null, null, { row: x })) continue;
       if ((g && !safe(g)) || (more.has(x) && (R.sorted || R.moved) && R.onlyB.some(nonBlank))) sayOut(x, g && sureHere(x) ? "over" : "which", g && !sureHere(x) ? may(g) : [z]);
       else if (!sureHere(x)) sayOut(x, "which", NR.groupA.get(x).b);
       else if (his.has(x)) sayOut(x, "out", [z]);
@@ -242,19 +269,23 @@ export function takeOps(cmp, file, live, pick = () => true, base = null) {
     const colItem = (n, why, l) => ({ sid, tab, line: "column", why, at: `Column ${colName(n)}`, came: colSays(F.B, n), here: l >= 0 ? colHere(l) : [], cells: [] });
     for (let n = 0; n < C.nB; n++) {
       const c = C.b2a[n];
-      if (c < 0) { if (!C.blankB.has(n) && !startedCols.has(n)) goCols.push(n); continue; }
+      if (c < 0) { if (colTo[n] < 0 && (still || !C.blankB.has(n) || (n > 0 && colTo[n - 1] >= 0 && colTo[n + 1] === colTo[n - 1] + 1))) goCols.push(n); continue; }
       if (gone(n)) colAsk.set(n, colItem(n, "gone", -1));
       else if (colVague(n)) colAsk.set(n, colItem(n, "which", colTo[n]));
     }
+    const bare = (c) => !F.A.rows.some((row, x) => !blank(row?.get(c)) && R.a2b[x] >= 0);
     // the rows here that are one of theirs for certain, and those that go
     const placed = new Set(rowTo), going = new Set(goneRows);
     for (const c of C.onlyA) {
       const l = lineOf(NC, c);
+      if (still && colOf.has(l)) continue;
+      // (an empty one she took out; not when something here stays that the file couldn't show)
+      if (still && (C.blankA.has(c) || bare(c))) { if (pick(sid, null, null, { col: c }) && !N.B.rows.some((row, z) => !blank(row?.get(l)) && !going.has(z))) goneCols.push(l); continue; }
       if (C.blankA.has(c)) continue;
       if (l < 0 || colOf.has(l)) { out.there++; if (l < 0 && myCols.size && pick(sid, null, null, { col: c })) out.kept.push(`They took out the column ${colSays(F.A, c)} on “${tab}”: no column here is that one any more`); continue; }
       if (!pick(sid, null, null, { col: c })) continue;
       // nothing in it but on rows they took out: it was the rows, not the column
-      if (!F.A.rows.some((row, x) => !blank(row?.get(c)) && R.a2b[x] >= 0)) continue;
+      if (bare(c)) continue;
       const left = N.B.rows.some((row, z) => !blank(row?.get(l)) && !placed.has(z) && !going.has(z));
       if (hisCols.has(c) || left) ask.push({ sid, tab, line: "column", why: "out", at: `the column ${colSays(F.A, c)}`, came: "", here: colHere(l), cells: [] });
       else goneCols.push(l);
@@ -263,9 +294,9 @@ export function takeOps(cmp, file, live, pick = () => true, base = null) {
     // the lines they put in that are taken: each after the line before it, wherever that is here
     // (one with a cell that has somewhere to go)
     const goesIn = new Set(goCols), takenRows = goRows.filter((y) => [...theirRow(y).keys()].some((n) => pick(sid, y, n) && ((colTo[n] >= 0 && !colAsk.has(n)) || goesIn.has(n)))), isIn = new Set(takenRows);
-    const takenCols = goCols.filter((n) => { for (let y = 0; y < R.nB; y++) if ((rowTo[y] >= 0 || isIn.has(y)) && !blank(theirRow(y)?.get(n)) && pick(sid, y, n)) return true; return false; });
+    const takenCols = goCols.filter((n) => { for (let y = 0; y < R.nB; y++) if ((rowTo[y] >= 0 || isIn.has(y)) && (C.blankB.has(n) || !blank(theirRow(y)?.get(n))) && pick(sid, y, n)) return true; return false; });
     // an empty row put in, where the rows are still in the order they went out in: unless there is one there already
-    if (ordered) for (const y of blankIn) { const z = y > 0 ? rowTo[y - 1] : -1; if (z >= 0 && rowTo[y + 1] === z + 1 && pick(sid, y, null)) takenRows.push(y); }
+    if (ordered) for (const y of blankIn) { const z = y > 0 ? rowTo[y - 1] : -1; if ((still || (z >= 0 && rowTo[y + 1] === z + 1)) && pick(sid, y, null)) takenRows.push(y); }
     takenRows.sort((p, q) => p - q);
     const used = usedOf(live.sheets[sid]);
     const lay = (to, taken, last) => {
@@ -280,15 +311,20 @@ export function takeOps(cmp, file, live, pick = () => true, base = null) {
       const move = (z) => { let lo = 0, hi = at.length; while (lo < hi) { const m = (lo + hi) >> 1; if (at[m] < z) lo = m + 1; else hi = m; } return z + lo; };
       return { put, inserts, move, n: at.length };
     };
-    const land = (to, X, total, alone) => {
+    const land = (to, X, total, alone, gone) => {
       const p = Int32Array.from(to, (z, i) => (z >= 0 ? X.move(z) : X.put.get(i) ?? -1)), n = total + X.n, img = new Int32Array(n + 1), fresh = new Int32Array(n + 1), isIn = new Uint8Array(n), isNew = new Uint8Array(n);
       p.forEach((v, i) => { if (v >= 0 && v < n) { isIn[v] = 1; if (X.put.has(i)) isNew[v] = 1; } });
       for (let i = 0; i < n; i++) { img[i + 1] = img[i] + isIn[i]; fresh[i + 1] = fresh[i] + isNew[i]; }
       const sum = (s) => (lo, hi) => { lo = Math.max(0, lo); hi = Math.min(n - 1, hi); return hi < lo ? 0 : s[hi + 1] - s[lo]; };
-      return { to: p, nF: to.length, n, span: spans(p), img: sum(img), fresh: sum(fresh), move: X.move, total, alone, isNew: (i) => X.put.has(i) };
+      // nothing here changed, and the lines that stay are theirs in their order: each line of theirs, and where it ends up
+      const out = new Set(still ? gone.map(X.move) : []), stay = still ? [...Array(n).keys()].filter((v) => !out.has(v)) : [], exact = still && p.every((v, i) => v === stay[i]), before = new Int32Array(exact ? n + 1 : 0);
+      if (exact) for (let v = 0; v < n; v++) before[v + 1] = before[v] + !out.has(v);
+      const at = (i) => (i < stay.length ? stay[i] : i - stay.length + n), ends = (lo, hi) => [lo < n ? before[lo] : lo - n + stay.length, hi < n ? before[hi + 1] - 1 : hi - n + stay.length].join();
+      return { to: p, nF: to.length, n, span: spans(p), img: sum(img), fresh: sum(fresh), move: X.move, total, alone, isNew: (i) => X.put.has(i), exact, at, ends };
     };
     const rows = lay(rowTo, takenRows, used.r), cols = lay(colTo, takenCols, used.c);
-    Object.assign(W, { rows, cols, R: land(rowTo, rows, NR.nB, (y) => !vague[y]), C: land(colTo, cols, NC.nB, (n) => !colAsk.has(n)), ask, colAsk, goneRows, goneCols, hers, news, hisCell, settled, homeless: new Set(goRows.filter((y) => !isIn.has(y))), rowNew: new Set([...takenRows, ...started]) });
+    Object.assign(W, { rows, cols, R: land(rowTo, rows, NR.nB, (y) => !vague[y], goneRows), C: land(colTo, cols, NC.nB, (n) => !colAsk.has(n), goneCols), ask, colAsk, goneRows, goneCols, hers, news, hisCell, settled, homeless: new Set(goRows.filter((y) => !isIn.has(y))), rowNew: new Set([...takenRows, ...started]) });
+    W.exact = W.R.exact && W.C.exact;
   }
 
   // ---------- formulas: the cells they read, where those are once the lines are in
@@ -296,6 +332,7 @@ export function takeOps(cmp, file, live, pick = () => true, base = null) {
   const names = (m) => new Map(m.book.sheets.map((s) => [s.name.toLowerCase(), s.id])), fileSid = names(file), liveSid = names(live);
   // lines lo to hi of their file on one axis -> [lo, hi] here, or null when they aren't one block here
   const goes = (X, lo, hi) => {
+    if (X.exact) return [X.at(lo), X.at(hi)];
     if (lo >= X.nF) return [lo - X.nF + X.n, hi - X.nF + X.n];
     if (lo === hi) return X.to[lo] < 0 || !X.alone(lo) ? null : [X.to[lo], X.to[lo]];
     const g = X.span(lo, hi);
@@ -344,10 +381,12 @@ export function takeOps(cmp, file, live, pick = () => true, base = null) {
   function weigh(theirF, hereF, sid) {
     const p = formulaOf(theirF), q = formulaOf(hereF);
     if (p.skel !== q.skel) return { is: "other" };
-    let is = "same";
+    let is = "same", exact = true;
     const got = p.refs.map((u, k) => {
       const v = q.refs[k], w = placeRef(u, sid), h = hereRef(v, sid), W = T.get(h.sid);
       if (!w || w.sid !== h.sid) { is = "other"; return null; }
+      if (W && !W.exact) exact = false;
+      if (W?.exact && u.sheetTo == null) { if (W.R.ends(h.r1, h.r2) !== W.R.ends(w.r1, w.r2) || W.C.ends(h.c1, h.c2) !== W.C.ends(w.c1, w.c2)) is = "other"; return h; }
       if (u.sheetTo != null || !W) { if (!same([w.r1, w.r2, w.c1, w.c2], [h.r1, h.r2, h.c1, h.c2])) is = "other"; return h; }
       for (const [X, lo, hi, open] of [[W.R, "r1", "r2", "cols"], [W.C, "c1", "c2", "rows"]]) {
         if (v.kind === open || (h[lo] === w[lo] && h[hi] === w[hi])) continue;
@@ -358,7 +397,7 @@ export function takeOps(cmp, file, live, pick = () => true, base = null) {
       }
       return h;
     });
-    if (is !== "more") return { is };
+    if (is !== "more") return { is, exact };
     let k = 0;
     return { is, with: rewriteRefs(hereF, (tok) => { const h = got[k++]; return h && tok.sheetTo == null ? writeRef(tok, h, null) : undefined; }) };
   }
@@ -382,7 +421,7 @@ export function takeOps(cmp, file, live, pick = () => true, base = null) {
     return cell;
   }
 
-  const puts = [], anyNew = [...T.values()].some((W) => W.rowNew.size || W.cols.n);
+  const puts = [], anyNew = [...T.values()].some((W) => W.rowNew.size || W.cols.n), anyGone = [...T.values()].some((W) => W.exact && (W.goneRows.length || W.goneCols.length));
   for (const W of T.values()) {
     const { sid, tab, F, N, R, C, rowTo, colTo } = W, put = {}, asked = new Map();
     const setCell = (y, n, cell, here) => { const a = addr(R.to[y], C.to[n]); put[a] = cell; out.placed.push({ sid, tab, at: a, cell, was: here, from: addr(y, n) }); out.cells++; };
@@ -402,9 +441,10 @@ export function takeOps(cmp, file, live, pick = () => true, base = null) {
         const here = z >= 0 && l >= 0 ? N.B.rows[z]?.get(l) || null : null, both = u?.f != null && here?.f != null;
         if (done || (!d && !fresh)) {
           // theirs as it went out; but does the total here count the rows they put in, as theirs does?
-          if (!anyNew || !both) continue;
+          if (!both || (!anyNew && !anyGone)) continue;
           const w = weigh(u.f, here.f, sid);
           if (w.is === "more") setCell(y, n, { ...structuredClone(here), f: w.with }, here);
+          else if (w.is === "other" && w.exact && W.exact) setCell(y, n, { ...structuredClone(here), f: putFormula(u.f, sid) }, here);
           else if (w.is === "other" && leavesOut(u.f, here.f, sid)) out.apart.push({ sid, tab, line: "cell", why: "count", at: addr(y, n), came: cut(u.f), here: [{ at: addr(z, l), says: cut(here.f) }], cells: [addr(y, n)] });
           continue;
         }
