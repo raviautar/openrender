@@ -301,3 +301,9 @@ body.hide-pins .ds-pin { display: none; }
 .ds-filespanel:not([hidden]) ~ .ds-ask { display: none; }
 /* no hover on a touch screen: the row actions stay in sight */
 @media (hover: none) { .ds-tail .ds-ib { opacity: 1; } }
+/* a thumb: Add and the small buttons as big as a fingertip, and a row's buttons in sight (a phone has no hover) */
+@media (pointer: coarse) {
+  .ds-btn, .ds-version .btn, .ds-factions .btn, .ds-popf .btn, .ds-adf .btn { height: 40px; }
+  .ds-ib { width: 40px; height: 40px; }
+  .ds-table .ds-tail .ds-ib { opacity: 1; }
+}
