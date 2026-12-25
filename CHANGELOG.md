@@ -13,7 +13,7 @@
 - A Word file's contents list has its page numbers at once (about where Word puts them; Word puts in its own when it updates the file). It had none until then.
 - Pasted from a web page, Word or Google Docs, words keep a colour or a highlight somebody chose; the page's own black, grey, white, link blue, and the one colour a whole page is written in, stay out.
 - The find box in a doc says "Find in the doc" (it said "Find on every page").
-- An agent's suggestion accepted after its line was changed stays on that line (its words there now, or it says what is there), never a line further on that starts with the same words.
+- An agent's suggestion accepted after its line was changed stays on that line (its words there now, or it says what is there), never another line with the same words; lines put in above it since are followed.
 - A Word file that comes back: when a line was taken out and the one beside it reworded, and you changed one of the two meanwhile, both wait for your look. Your words could end up in the other line.
 
 ## 0.17.0, 25 December 2026

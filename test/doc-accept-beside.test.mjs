@@ -103,7 +103,7 @@ test("random: the agent's change taken beside the person's own, both stand (fixe
 
 test("an agent's suggestion on a line whose whole words also start another line: after he changed its line, Accept never changes the other one", async () => {
   const L = ["Intro.", "Rent 1.250 a month", "Staff.", "Rent 1.250 a month without heating"];
-  for (const [his, after, said] of [["Rent 1.2500 a month", null, "1.2500"], ["Rent 1.300 a month", null, "1.300"], ["Rent is 1.250 a month", "Rent is 1.400 a month", null]]) {
+  for (const [his, after, said] of [["Rent 1.2500 a month", null, "1.2500"], ["Rent 1.300 a month", null, "1.300"], ["Rent is 1.250 a month", "Rent is 1.400 a month", null], ["Rent for May", null, ""]]) {
     const { body: a } = await j("POST", "/api/artifacts", { type: "doc", title: "Plan" }), tab = `/api/artifacts/${a.id}/doc/tabs/t1`;
     await j("PUT", tab, { markdown: `${L.join("\n\n")}\n` });
     const s = (await j("POST", `/api/artifacts/${a.id}/doc/suggestions`, { tab: "t1", kind: "text", before: "Rent ", quote: "1.250", after: " a month", text: "1.400", hint: 1, blockText: L[1] })).body;
@@ -112,6 +112,21 @@ test("an agent's suggestion on a line whose whole words also start another line:
     const now = (await md(a.id)).trim().split("\n\n");
     assert.equal(now[3], L[3], `the other line stays, after ${his}`);
     if (after) { assert.equal(r.status, 200); assert.equal(now[1], after); }
-    else { assert.equal(r.status, 409, JSON.stringify(r.body)); assert.match(r.body.error, new RegExp(`says “${said.replace(".", "\\.")}” there now`)); assert.equal(now[1], his); }
+    else { assert.equal(r.status, 409, JSON.stringify(r.body)); if (said) assert.match(r.body.error, new RegExp(`says “${said.replace(".", "\\.")}” there now`)); assert.equal(now[1], his); }
+  }
+});
+
+test("lines he put in above an agent's suggestion since: it finds its own line, also when he changed that line too", async () => {
+  const L = ["Intro.", "Rent 1.250 a month", "Staff.", "Rent 1.250 a month without heating"];
+  for (const [line, status, want] of [[L[1], 200, "Rent 1.400 a month"], ["Rent 1.300 a month", 409, "Rent 1.300 a month"], ["Rent for May", 409, "Rent for May"]]) {
+    const { body: a } = await j("POST", "/api/artifacts", { type: "doc", title: "Plan" }), tab = `/api/artifacts/${a.id}/doc/tabs/t1`;
+    await j("PUT", tab, { markdown: `${L.join("\n\n")}\n` });
+    const s = (await j("POST", `/api/artifacts/${a.id}/doc/suggestions`, { tab: "t1", kind: "text", before: "Rent ", quote: "1.250", after: " a month", text: "1.400", hint: 1, blockText: L[1] })).body;
+    const his = ["A new first line.", "Another one.", L[0], line, L[2], L[3]];
+    await j("PUT", tab, { markdown: `${his.join("\n\n")}\n`, base: (await j("GET", tab)).body.hash });
+    const r = await j("POST", `/api/artifacts/${a.id}/doc/suggestions/${(s.suggestion || s).id}/accept`, {});
+    const now = (await md(a.id)).trim().split("\n\n");
+    assert.equal(r.status, status, `${line}: ${JSON.stringify(r.body)}`);
+    assert.deepEqual(now, his.with(3, want), line);
   }
 });

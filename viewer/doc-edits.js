@@ -893,14 +893,14 @@ const SPACED = new RegExp(`(?<![\\d.,])\\d{1,3}(?:[ \u00a0\u2009\u202f]\\d{3})+(
 const spaced = (t, i, j) => { const o = Math.max(0, i - 40); for (const m of t.slice(o, j + 40).matchAll(SPACED)) { const a = o + m.index, z = a + m[0].length; if (a < j && z > i) return [Math.min(i, a), Math.max(j, z)]; } return [i, j]; };
 function locateSg(blocks, s, plains = null) {
   let at = locate(blocks, s, false, plains);
-  // Found on another line by the words its own line had whole ("Rent 1.250 a month" also starts "Rent 1.250 a month
-  // without heating"): while its own line still reads much like it did, and more so than that one, it is on its own line,
-  // the words there now or none, never the other line's.
+  // Found on another line than its own ("Rent 1.250 a month" also starts "Rent 1.250 a month without heating"): that is its
+  // line only where it reads as its line did (moved, or lines put in above it). Else it is on its own line, the words there
+  // now or none: never the other line's, which it would change unasked.
   const h = s.hint, bt = typeof s.blockText === "string" ? s.blockText : null;
   let onHint = false;
-  if (at && !at.cell && bt && Number.isInteger(h) && at.bi !== h && blocks[h] && isText(blocks[h])) {
-    const pl = (bi) => (plains ? plains[bi] ?? plainOf(blocks[bi]) : plainOf(blocks[bi])), k = alike(pl(h), bt);
-    if (k >= 0.6 && k > alike(pl(at.bi), bt)) { onHint = true; at = locate(blocks, s, false, blocks.map((_, bi) => (bi === h ? pl(h) : ""))); }
+  if (at && !at.cell && bt && Number.isInteger(h) && at.bi !== h) {
+    const pl = (bi) => (plains ? plains[bi] ?? plainOf(blocks[bi]) : plainOf(blocks[bi])), asWas = (t) => t === bt || (bt.length >= 200 && t.startsWith(bt));
+    if (!asWas(pl(at.bi))) { onHint = true; at = blocks[h] && isText(blocks[h]) ? locate(blocks, s, false, blocks.map((_, bi) => (bi === h ? pl(h) : ""))) : null; }
   }
   const q = s.quote || "";
   if (!q || at?.cell) return at;
