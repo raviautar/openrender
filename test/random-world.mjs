@@ -287,7 +287,7 @@ export async function randomRun(K, seed, { hosted = false, steps = 70, log = [] 
     let j = null; try { j = JSON.parse(f.answer.text); } catch {}
     if (j?.again || [401, 408, 425, 429].includes(f.answer.status)) return;
     let b = null; try { b = JSON.parse(f.body); } catch {}
-    if (b?.batch && batches.has(b.batch)) { const e = batches.get(b.batch); e.answered = { p, n: p.toasts.length }; p.owes.push(e); }
+    if (b?.batch && batches.has(b.batch)) p.owes.push({ e: batches.get(b.batch), n: p.toasts.length });          // (another window may have it too: each says so itself)
   }
 
   function noteBatch(p, id, ops, e) {
@@ -348,7 +348,7 @@ export async function randomRun(K, seed, { hosted = false, steps = 70, log = [] 
   const sentAgain = (e) => e.adds.length > 0 && [...batches.values()].some((b) => b !== e && b.page === e.page && b.status !== "refused" && e.adds.every((x) => b.text.includes(x)));
   const settleToasts = () => {
     for (const m of mustSay.splice(0)) { if (m.gone || m.page.closed) continue; if (m.n == null) mustSay.push(m); else if (!m.page.toasts.slice(m.n).some((t) => K.tells.test(t))) { if (m.waits) faults.push(`${m.x} (${typed.get(m.x)}) went with ${m.label}, which doesn't say so`); else mustSay.push(Object.assign(m, { waits: true })); } }
-    for (const p of w.pages) if (p.ready || p.failed) { for (const e of p.owes.splice(0)) { if (e.told || e.status !== "refused") continue; if (p.toasts.length > e.answered.n) e.told = true; else if (sentAgain(e)) continue; else if (p.ready && p.on.busy()) p.owes.push(e); else faults.push(`${e.id} (${e.label}) was refused, and ${p.name} says nothing`); } } };
+    for (const p of w.pages) if (p.ready || p.failed) { for (const o of p.owes.splice(0)) { const { e, n } = o; if (e.told || e.status !== "refused") continue; if (p.toasts.length > n) e.told = true; else if (sentAgain(e)) continue; else if (p.ready && p.on.busy()) p.owes.push(o); else faults.push(`${e.id} (${e.label}) was refused, and ${p.name} says nothing`); } } };
 
   try {
     const first = K.start(R, w);

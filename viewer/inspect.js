@@ -981,17 +981,18 @@ export function initInspect(D, { readOnly = false } = {}) {
     unwritten.clear();
     if (readOnly) return;
     for (const file of new Set(list.map((d) => d.file))) {
-      const mm = modelNow.get(file);
+      const mm = modelNow.get(file), edits = [];
       let next = mm?.text;
       for (const d of list) {
         const node = d.file === file && mm?.byRun.get(pathKey(d.path));
         if (!node?.src || node.made) continue;
-        try { next = B.applyEdits(next, [{ path: node.src, tag: node.tag, ...(d.html != null ? { html: d.html } : { text: d.text }) }]).text; } catch { /* the others go */ }
+        const e = { path: node.src, tag: node.tag, ...(d.html != null ? { html: d.html } : { text: d.text }) };
+        try { next = B.applyEdits(next, [e]).text; edits.push(e); } catch { /* the others go */ }
       }
       if (!mm || next === mm.text) continue;
       const base = B.textHash(mm.text);
       try {
-        if (D.writeBoard) D.writeBoard(file, next, base, { keepalive: true });
+        if (D.writeBoard) D.writeBoard(file, next, base, { keepalive: true, typed: { from: mm.text, edits } });
         else fetch(`/api/artifacts/${encodeURIComponent(D.id)}/canvas/ops`, {
           method: "POST", headers: { "content-type": "application/json" }, keepalive: true,
           body: JSON.stringify({ ops: [{ op: "board.html", file, html: next, base }], client: D.CLIENT }),

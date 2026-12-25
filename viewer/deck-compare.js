@@ -3,7 +3,10 @@
 // files), and on a changed slide which words and which boxes (its two files, read only for the slide shown).
 //
 //   compareDecks(older, newer) -> { slides: Map id -> {kind: "new"|"changed"|"moved"|"same", notes, older?, newer?},
-//                                   gone: [id], said }       older, newer: {deck, hashes} as GET .../deck gives them
+//                                   gone: [id], which, said }  older, newer: {deck, hashes} as GET .../deck gives them;
+//                                   which: {new, gone, moved, changed, notes: [the slides' numbers, a gone one's before]}
+//   deckWords(which, titles) -> said once more, with the titles read since (Map "new 2" -> its first words)
+//   slideTitle(html) -> the heading of a slide, or its first words
 //   deckMarks(cmp, older, newer, side) -> { files: Map file -> kind, gaps: Map index -> {kind, n} }   for one side's strip:
 //                                   kind "new" | "gone" | "changed" | "moved"; gaps: slides only the other side has, before
 //                                   this side's slide at index (or at the end)
@@ -28,7 +31,17 @@ function inOrder(places) {
   return keep;
 }
 
-const many = (n, one, more) => (n === 1 ? `a ${one}` : `${n} ${more}`);
+// "slide 2 “Open at seven” is new, slides 4 and 5 have changed"; from five on, how many.
+export function deckWords(which, titles = new Map()) {
+  const one = (kind, n) => `${n}${titles.get(`${kind} ${n}`) ? ` “${cut(titles.get(`${kind} ${n}`), 40)}”` : ""}`;
+  const say = (kind, is, are) => {
+    const l = which[kind];
+    return !l.length ? null : l.length === 1 ? `slide ${one(kind, l[0])} ${is}` : l.length < 5 ? `slides ${l.slice(0, -1).map((n) => one(kind, n)).join(", ")} and ${one(kind, l.at(-1))} ${are}` : `${l.length} slides ${are}`;
+  };
+  const notes = which.notes, parts = [say("new", "is new", "are new"), say("gone", "is gone", "are gone"), say("moved", "has moved", "have moved"), say("changed", "has changed", "have changed"),
+    !notes.length ? null : notes.length === 1 ? `the notes of slide ${notes[0]} have changed` : notes.length < 5 ? `the notes of slides ${notes.slice(0, -1).join(", ")} and ${notes.at(-1)} have changed` : `the notes of ${notes.length} slides have changed`];
+  return parts.filter(Boolean).join(", ") || "no slide changed";
+}
 
 export function compareDecks(older, newer) {
   const os = older?.deck?.slides || [], ns = newer?.deck?.slides || [];
@@ -37,28 +50,23 @@ export function compareDecks(older, newer) {
   const keep = inOrder(both.map(([, i]) => i));
   const moved = new Set(both.filter((_, k) => !keep.has(k)).map(([j]) => slideKey(ns[j])));
   const slides = new Map();
-  let n = { new: 0, changed: 0, moved: 0, notes: 0 };
+  const which = { new: [], gone: [], moved: [], changed: [], notes: [] };
   ns.forEach((s, j) => {
     const i = at.get(slideKey(s));
-    if (i == null) { slides.set(slideKey(s), { kind: "new", newer: s }); n.new++; return; }
+    if (i == null) { slides.set(slideKey(s), { kind: "new", newer: s }); which.new.push(j + 1); return; }
     const o = os[i];
     const changed = (older.hashes?.[o.file] ?? null) !== (newer.hashes?.[s.file] ?? null);
     const notes = String(o.notes || "") !== String(s.notes || "");
     const kind = changed ? "changed" : moved.has(slideKey(s)) ? "moved" : "same";
     slides.set(slideKey(s), { kind, notes, older: o, newer: s, moved: moved.has(slideKey(s)) });
-    if (changed) n.changed++;
-    if (moved.has(slideKey(s))) n.moved++;
-    if (notes) n.notes++;
+    if (changed) which.changed.push(j + 1);
+    if (moved.has(slideKey(s))) which.moved.push(j + 1);
+    if (notes) which.notes.push(j + 1);
   });
   const keys = new Set(ns.map(slideKey));
   const gone = os.filter((s) => !keys.has(slideKey(s))).map(slideKey);
-  const parts = [];
-  if (n.new) parts.push(`${many(n.new, "slide", "slides")} new`);
-  if (gone.length) parts.push(`${many(gone.length, "slide", "slides")} gone`);
-  if (n.moved) parts.push(`${many(n.moved, "slide", "slides")} moved`);
-  if (n.changed) parts.push(`${many(n.changed, "slide", "slides")} changed`);
-  if (n.notes) parts.push(`notes changed on ${many(n.notes, "slide", "slides")}`);
-  return { slides, gone, said: parts.length ? parts.join(", ") : "no slide changed" };
+  os.forEach((s, i) => { if (!keys.has(slideKey(s))) which.gone.push(i + 1); });
+  return { slides, gone, which, said: deckWords(which) };
 }
 
 export function deckMarks(cmp, older, newer, side) {
@@ -126,6 +134,11 @@ export function compareSlides(oldHtml, newHtml) {
   for (const a of A) if (!pairs.some((p) => p[0] === a)) out.push({ kind: "gone", name: nameOf(a), pathOld: pathOf(a) });
   for (const b of B) if (!used.has(b)) out.push({ kind: "new", name: nameOf(b), pathNew: pathOf(b) });
   return out;
+}
+
+export function slideTitle(html) {
+  const said = boxesOf(html).map((n) => ({ n, t: textOf(n).replace(/\s+/g, " ").trim() })).filter((x) => x.t);
+  return (said.find((x) => /^h[1-3]$/.test(x.n.tag) || /(^|\s)t-(h\d|title|display)/.test(attrOf(x.n, "class") || "")) || said[0])?.t || "";
 }
 
 const cut = (t, n = 60) => (t.length > n ? t.slice(0, n - 1) + "…" : t);

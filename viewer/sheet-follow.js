@@ -561,4 +561,4 @@ export function sortSteps(steps, m, book) {
   }
 }
 // Where a row is after it.
-export const rowAfter = (m, r) => (r >= m.at && r < m.at + m.count ? m.at + inverse(m.order)[r - m.at] : r);
+export const rowAfter = (m, r) => (r >= m.at && r < m.at + m.count ? m.at + m.order.indexOf(r - m.at) : r);

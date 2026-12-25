@@ -69,9 +69,9 @@ test("a whole deck: slides in order, notes, a hidden slide, its theme, its pictu
   const charts = [...body(d, 5).matchAll(/data-oa-chart="([^"]*)"/g)].map((m) => JSON.parse(m[1].replace(/&quot;/g, '"').replace(/&amp;/g, "&")));
   assert.deepEqual(charts.map((c) => c.type).slice(0, 5), ["bar", "column", "line", "pie", "stacked"]);
   assert.deepEqual(charts[0].series[0], { name: "2025", values: [12.5, 8, 15, 6], unit: "" });
-  // a radar chart has no kind here: a marked place that says so, its numbers kept, and a line in the report
-  assert.match(body(d, 5), /<div class="t-caption oa-missing" data-oa-missing data-oa-placeholder="Radar chart: OpenRender has no radar chart" data-oa-chart="/);
-  assert.deepEqual(d.skipped, ["Slide 6: a radar chart isn't drawn: OpenRender has no radar chart"]);
+  // a surface chart has no kind here: a marked place that says so, its numbers kept, and a line in the report
+  assert.match(body(d, 5), /<div class="t-caption oa-missing" data-oa-missing data-oa-placeholder="Surface chart: OpenRender has no surface chart" data-oa-chart="/);
+  assert.deepEqual(d.skipped, ["Slide 6: a surface chart isn't drawn: OpenRender has no surface chart"]);
   assert.equal(d.media.size, 1, "one picture used three times is kept once");
   assert.match(body(d, 6), /overflow: hidden"><img src="\.\.\/assets\/\w+\.png"/, "a crop about one side");
   for (const s of d.slides) assert.doesNotMatch(s.html, /NaN|undefined|Infinity|\[object/);
@@ -98,7 +98,7 @@ test("a deck's section slides make its sections, and what differs is told with t
   assert.deepEqual(readPptx(deck([on(1, "Opening"), on(2, "Where we stand")], files, { pres: own })).sections.map((x) => x.name), ["All of it"]);
   assert.equal(readPptx(deck([on(1, "Opening"), on(2, "Where we stand")], files, { pres: own })).sectionsMade, undefined, "the file's own are not made here");
   // what is left out says the slide it is on, by its id
-  assert.deepEqual(readPptx(every).report[0], { text: "A radar chart isn't drawn: OpenRender has no radar chart", slides: ["s6"] }, "left out comes first");
+  assert.deepEqual(readPptx(every).report[0], { text: "A surface chart isn't drawn: OpenRender has no surface chart", slides: ["s6"] }, "left out comes first");
 });
 
 test("a slide made later in a deck from a file is laid out as the file's own layouts: its title, text, columns and picture where they are there", () => {
@@ -282,7 +282,7 @@ test("for agents: import_deck and openrender import say what came and what diffe
   const client = { call: (m, p, b) => fetch(S.url + p, { method: m, body: b }).then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error); return j; }) };
   const make = (platform) => makeFileTools({ client, link: (u) => `http://or.test${u}`, agent: () => "Codex", platform, ToolError: Error }).handlers;
   const said = await make().import_deck({ path: FILE });
-  assert.match(said, /^Made the deck "every-kind" \(\w+\): 7 slides\nhttp:\/\/or\.test\/a\/\w+\nWhat differs from the file[^\n]*\n- Slide 6: a radar chart/);
+  assert.match(said, /^Made the deck "every-kind" \(\w+\): 7 slides\nhttp:\/\/or\.test\/a\/\w+\nWhat differs from the file[^\n]*\n- Slide 6: a surface chart/);
   await assert.rejects(make().import_deck({ path: path.join(S.base, "none.pptx") }), /there is no file .*none\.pptx/);
   await assert.rejects(make("hosted").import_deck({ path: FILE }), /can't be read from here: send it in the call/);
   const p = spawn(process.execPath, [path.join(ROOT, "bin", "openrender.mjs"), "import", FILE, "From a shell"], { env: { ...process.env, OPENRENDER_URL: S.url, OPENRENDER_PUBLIC_URL: "" } });
