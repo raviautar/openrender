@@ -442,11 +442,11 @@ body.is-sheet .subbar.sx-pinned { z-index: 70; box-shadow: 0 2px 6px rgba(0, 0, 
 }
 .sx-tidy[hidden] { display: none; }
 body.sx-panel-open .sx-tidy, body.chat-open .sx-tidy { left: calc(50% - 180px); }
-.sx-tidy-items { display: flex; flex-wrap: wrap; gap: 2px 14px; }
-.sx-tidy .it { white-space: nowrap; }
+.sx-tidy-items { display: flex; flex-wrap: wrap; gap: 2px 14px; min-width: 0; }
+.sx-tidy .text-btn { white-space: nowrap; }
+.sx-tidy [data-i]:disabled { opacity: 0.5; }
 .sx-tidy .text-btn { height: 24px; padding: 0 6px; font-size: 13px; color: var(--accent); }
 .sx-tidy-x { flex: none; width: 26px; height: 26px; }
-@media (max-width: 700px) { .sx-tidy .it { white-space: normal; } }
 .sx-tidy-done { color: var(--muted); }
 .sx-tidy .sx-tidy-at { height: auto; padding: 0; font: inherit; color: var(--accent); }
 /* the tab's charts are all out of view: a chip at the top right takes you to them */

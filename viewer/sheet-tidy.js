@@ -179,7 +179,7 @@ export function* issueSteps(model, sid, value, { locale = model.book?.locale } =
     if (unsure.length && all >= 2) into(twoWays, unsure);
   }
   const put = (list) => list.map((x) => ({ op: "cells.set", sheet: sid, at: x.a, values: [[x.p.v]] })).concat(list.filter((x) => x.p.fmt).map((x) => ({ op: "cells.format", sheet: sid, range: x.a, fmt: x.p.fmt })));
-  if (asText.length) out.push({ kind: "text", text: `${asText.length === 1 ? "A number is" : `${asText.length} numbers are`} kept as text (“${asText[0].was}”), so sums and charts leave ${asText.length === 1 ? "it" : "them"} out`, label: asText.length === 1 ? "Make it a number" : "Make them numbers", cells: asText.map((x) => x.a), ops: put(asText) });
+  if (asText.length) out.push({ kind: "text", text: `${asText.length === 1 ? "A number is" : `${asText.length} numbers are`} kept as text (“${(asText.find((x) => !isDateFormat(x.p.fmt)) || asText[0]).was}”), so sums and charts leave ${asText.length === 1 ? "it" : "them"} out`, label: asText.length === 1 ? "Make it a number" : "Make them numbers", cells: asText.map((x) => x.a), ops: put(asText) });
   // a date kept as text among days: read the way the column writes them (d-m when its format puts the day first)
   const days = [], taken = new Set(asText.map((x) => x.a));
   for (let c = g.c1; c <= g.c2; c++) {
