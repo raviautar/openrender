@@ -1,0 +1,78 @@
+// What a formula can't do by itself goes to the agent from its cell (viewer/sheet-fix.js), with a real mouse and keys: a
+// cell with an error has a button beside it, its menu says what the error means and writes the request into the chat;
+// "=total of the north column" offers the agent first and Return hands it over, the cell stays as it was; a formula typed
+// as a formula offers nothing. On a phone the same.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { journey, skip } from "./journey-kit.mjs";
+
+const chat = `document.querySelector("#chat-panel textarea")?.value || ""`;
+const row = (label) => `[...document.querySelectorAll(".menu [role^=menuitem]")].find((b) => (b.querySelector(".label")?.firstChild?.textContent || b.textContent).trim() === ${JSON.stringify(label)})`;
+async function sheet(J) {
+  const id = (await J.call("/api/artifacts", { type: "sheet", title: "Costs" })).id;
+  const r = await J.call(`/api/artifacts/${id}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["Item", "North", "Share"], ["Seeds", 40, "=B2/B9"], ["Pots", 25, "=B3/B2"], ["Soil", 15, null]] }] });
+  assert.ok(!r.error, JSON.stringify(r).slice(0, 200));
+  return id;
+}
+const go = async (J, ref) => { await J.click(`document.querySelector(".sx-name")`, "the name box"); await J.key("meta+a"); await J.type(ref); await J.key("Enter"); await J.until(`document.querySelector(".sx-name").value === ${JSON.stringify(ref)} && !document.activeElement.classList.contains("sx-name")`, `at ${ref}`); };
+const box = (J) => J.run(`(() => { const r = document.querySelector(".sx-fix").getBoundingClientRect(); return [r.left, r.top + r.height / 2, r.width]; })()`);
+
+test("an error's button and menu, and a formula in plain words, reach the agent's chat", { skip, timeout: 120000 }, async () => {
+  await journey(async (J) => {
+    const id = await sheet(J);
+    await J.open(`/a/${id}`, 1500);
+    await go(J, "C2");
+    await J.until(`document.querySelector(".sx-fix")?.hidden === false`, "the button beside a picked #DIV/0!");
+    const at = await box(J);
+    await J.clickAt([at[0] - 30, at[1]]);
+    assert.equal(await J.run(`document.querySelector(".sx-name").value`), "C2", "left of the button is its own cell");
+    await J.click(`document.querySelector(".sx-fix")`, "the button");
+    await J.until(`/#DIV\\/0! It divides by zero, or by an empty cell/.test(document.querySelector(".menu .menu-head")?.textContent || "")`, "the menu says what it means");
+    await J.click(row("Ask agent to fix #DIV/0!"), "Ask agent to fix it");
+    await J.until(`(${chat}) === "In the sheet “Sheet1”, cell C2 shows #DIV/0! (=B2/B9): find out why and fix it"`, "the chat's box has the cell, the error and the formula");
+    await J.run(`document.querySelector("#chat-panel textarea").value = ""`);
+    await J.key("Escape");
+
+    // a cell that is fine has no button; the right-click menu of the error has the row too
+    await go(J, "C3");
+    await J.until(`document.querySelector(".sx-fix").hidden`, "no button beside a cell that is fine");
+    await J.clickAt([at[0] - 30, at[1]], { button: "right" });
+    await J.until(`!!${row("Ask agent to fix #DIV/0!")}`, "the cell's own menu has it");
+    await J.key("Escape");
+
+    // plain words after =
+    await go(J, "B5");
+    await J.type("=total of north column");
+    await J.until(`/Ask agent for “total of north column”/.test(document.querySelector(".sx-suggest [data-ask].key")?.textContent || "")`, "the agent is offered first, before COLUMN");
+    assert.ok(await J.run(`!!document.querySelector('.sx-suggest [data-fn="COLUMN"]')`), "the functions stay in the list");
+    await J.key("Enter");
+    await J.until(`(${chat}) === "In the sheet “Sheet1”, cell B5: write the formula for “total of north column”"`, "Return hands the words over");
+    assert.equal((await J.call(`/api/artifacts/${id}/sheet`)).sheets?.[0]?.cells?.B5, undefined, "the cell is as it was");
+    await J.run(`document.querySelector("#chat-panel textarea").value = ""`);
+    await J.key("Escape");
+
+    // a formula is a formula
+    await go(J, "B6");
+    await J.type("=SUM(B2:B4) + B2 * 2");
+    assert.equal(await J.run(`!!document.querySelector(".sx-suggest [data-ask]")`), false);
+    await J.key("Enter");
+    await J.server(async () => JSON.stringify(await J.call(`/api/artifacts/${id}/sheet`)), (t) => t.includes("SUM(B2:B4)"), "it is saved as typed");
+  });
+});
+
+test("on a phone the button is there after a tap, big enough for a thumb", { skip, timeout: 90000 }, async () => {
+  await journey(async (J) => {
+    const id = await sheet(J);
+    await J.b.send("Emulation.setTouchEmulationEnabled", { enabled: true }, J.S);
+    await J.open(`/a/${id}`, 1500);
+    // a tap along the second row until it lands on the cell with the error
+    const top = await J.run(`document.querySelector("#sheet-stage canvas").getBoundingClientRect().top`);
+    for (let x = 120; x < 380 && (await J.run(`document.querySelector(".sx-fix")?.hidden !== false`)); x += 40) for (const y of [top + 50]) {
+      await J.b.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] }, J.S);
+      await J.b.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }, J.S);
+      await J.wait(250);
+    }
+    const r = await J.until(`(() => { const b = document.querySelector(".sx-fix"); if (!b || b.hidden) return null; const r = b.getBoundingClientRect(); return [r.left, r.right, r.width]; })()`, "the button");
+    assert.ok(r[0] >= 0 && r[1] <= 390 && r[2] >= 32, `on the screen: ${r}`);
+  }, { width: 390, height: 844 });
+});

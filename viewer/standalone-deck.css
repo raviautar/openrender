@@ -1,0 +1,25 @@
+/* OpenRender: the look of a deck taken out as one .html (viewer/standalone-deck.js, lib/design-out.mjs). It stands alone. */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #fff; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+.stage { position: fixed; inset: 0; display: grid; place-items: center; outline: 0; touch-action: pan-y pinch-zoom; user-select: none; -webkit-user-select: none; }
+.box { position: relative; overflow: hidden; background: #000; }
+.slide { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; transform: scale(var(--z)); visibility: hidden; pointer-events: none; }
+.slide.on { visibility: visible; }
+.pill { position: fixed; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 12px; background: rgba(28, 30, 36, 0.86); transition: opacity 0.25s; }
+.rest .pill { opacity: 0; }
+.rest .stage { cursor: none; }
+.pill button { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 9px; background: none; color: #fff; cursor: pointer; }
+.pill button:hover { background: rgba(255, 255, 255, 0.14); }
+.pill button:disabled { opacity: 0.35; cursor: default; background: none; }
+.pill button:focus-visible, .ok:focus-visible { outline: 2px solid #8fb0ff; outline-offset: -2px; }
+.pill svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.count { min-width: 58px; text-align: center; font-variant-numeric: tabular-nums; }
+.say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+dialog { max-width: min(460px, calc(100vw - 32px)); padding: 20px; border: 0; border-radius: 14px; color: #152038; }
+dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
+dialog h2 { margin: 0 0 8px; font-size: 16px; }
+dialog ul { margin: 0 0 16px; padding-left: 18px; overflow-wrap: anywhere; }
+.ok { height: 32px; padding: 0 14px; border: 0; border-radius: 8px; background: #3d6df2; color: #fff; font: inherit; cursor: pointer; }
+@media (pointer: coarse) { .pill button { width: 44px; height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .pill { transition: none; } }
+@media print { .pill { display: none; } }

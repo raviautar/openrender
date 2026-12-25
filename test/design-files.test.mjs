@@ -440,7 +440,7 @@ test("MCP and the CLI: a design out to a file and back in; on the hosted site a 
     assert.match(await T.call("export_artifact", { id: d.id, format: "source", path: path.join(dir, "mine.zip") }), /mine\.zip/);
     assert.match(await T.call("import_design", { path: path.join(dir, "mine.zip") }), /Made the design "Bill's "Shop" \/ Round 2 \(imported\)" \(\w+\): 3 artboards on 2 pages\nhttp:\/\/or\.test\/a\//);
     await assert.rejects(T.call("export_artifact", { id: d.id, format: "docx" }), /exports as html/);
-    await assert.rejects(T.call("import_design", { path: path.join(dir, "nope.zip") }), /cannot read/);
+    await assert.rejects(T.call("import_design", { path: path.join(dir, "nope.zip") }), /there is no file .*nope\.zip/);
     const note = JSON.parse(await T.call("add_note", { id: d.id, kind: "image", x: 1, y: 2, w: 30, h: 40, src: "assets/photo one.png", alt: "A photo" }));
     assert.ok(note.id || note.note);
     await assert.rejects(T.call("add_note", { id: d.id, kind: "image", x: 1, y: 2 }), /a image needs|an image needs/);

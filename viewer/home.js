@@ -3,13 +3,15 @@
 // and /?archive the archive. What shows and in what order is in home-view.js.
 
 import {
-  api, onEvents, icon, typeMark, esc, relTime, openMenu, closeMenu, confirmDialog, toast, TYPES, TILE_ORDER, MENU_ORDER, oneOf, newItems, codeItems,
+  api, onEvents, icon, inkOf, markOf, esc, relTime, openMenu, closeMenu, confirmDialog, toast, TYPES, TILE_ORDER, MENU_ORDER, oneOf, newItems, codeItems,
   themeMenuItems, getTheme, store, promptDialog, say,
 } from "./ui.js";
 import { SORTS, WITHIN, PLAIN, readShow, isFiltered, passes, since, sorted, inPlace, folderTree, under, describe } from "./home-view.js";
 import { importItems, dropToImport } from "./design-files.js";
 import { systemItem } from "./ds-choose.js";
 import { groupsOf, togetherUrl } from "./together.js";
+import { ownIcon } from "./render-icon.js";
+import { initNotices } from "./notices.js";
 import { markText, hitHtml, createAsker } from "./hits.js";
 import { bindPalette } from "./palette-key.js";
 import { saveName, withName, renamed } from "./names.js";
@@ -72,6 +74,7 @@ refresh();
 flashFromArtifact();
 dataNote();
 const made = initMade();
+initNotices();
 onEvents((e) => { scheduleRefresh(); made.onEvent(e); }, () => { refresh(); made.check(); });
 setInterval(() => { if (!S.renaming) render(); }, 60000);   // "2m ago" keeps moving
 
@@ -207,7 +210,7 @@ function renderSidebar() {
 }
 
 function sideLink(a) {
-  return `<li><a href="${esc(a.url)}" title="${esc(a.title)}"><span class="type-ink" data-type="${esc(a.type)}">${icon(a.type, 16)}</span><span>${esc(a.title)}</span></a></li>`;
+  return `<li><a href="${esc(a.url)}" title="${esc(a.title)}">${inkOf(a, 16)}<span>${esc(a.title)}</span></a></li>`;
 }
 
 function renderResults() {
@@ -226,7 +229,8 @@ function renderResults() {
     const day = document.createElement("p");
     day.className = "found-rest found-near found-day";
     const on = /^(today|yesterday|last week|this week)$/.test(S.found.day) ? S.found.day : `on ${S.found.day}`;
-    day.textContent = S.found.results?.[0]?.day ? `Made, changed or opened ${on}:` : `With those words, in what was made, changed or opened ${on}:`;
+    const all = S.found.results?.some((r) => r.day), so = S.found.named;   // named: called what was typed ("Friday menu"), first
+    day.textContent = `${so ? `Named “${S.query.trim()}” first, then ${all ? "" : "those words in what was "}made` : all ? "Made" : "With those words, in what was made"}, changed or opened ${on}:`;
     box.prepend(day);
   }
   // Nothing had the words as typed: what came are names close to them, and that is said above them.
@@ -346,7 +350,7 @@ function card(a) {
   draggable(el, a);
   el.innerHTML = `${pickBox(a)}<a class="card-link" href="${esc(a.url)}">
       <div class="thumb" aria-hidden="true">${thumb(a)}</div>
-      <span class="card-title">${esc(a.title)}</span>
+      <span class="card-title">${ownIcon(a) ? `${inkOf(a, 15)} ` : ""}${esc(a.title)}</span>
       <span class="card-meta"><span class="meta-text"${where ? ` title="In the folder “${esc(where)}”"` : ""}>${esc([oneOf(a), where, whenOf(a)].filter(Boolean).join(" · "))}</span><span class="flags">${flags(a)}</span></span>
     </a>
     <button type="button" class="icon-btn more" aria-label="More for ${esc(a.title)}" aria-haspopup="menu" aria-expanded="false">${icon("more", 16)}</button>`;
@@ -363,7 +367,7 @@ function row(a) {
   draggable(el, a);
   const f = S.place.folder ? null : folderOf(a.folder);
   const when = [a.archivedAt && !S.place.archive ? "Archived" : "", f?.name, whenOf(a)].filter(Boolean).join(" · ");
-  el.innerHTML = `${pickBox(a)}<a class="row-link" href="${esc(a.url)}">${typeMark(a.type, 22, 14)}
+  el.innerHTML = `${pickBox(a)}<a class="row-link" href="${esc(a.url)}">${markOf(a, 22, 14)}
       <span class="row-title">${esc(a.title)}</span>
       <span class="row-meta"><span class="flags">${flags(a)}</span><span>${esc(when)}</span></span></a>
     <button type="button" class="icon-btn more" aria-label="More for ${esc(a.title)}" aria-haspopup="menu" aria-expanded="false">${icon("more", 16)}</button>`;
@@ -378,7 +382,7 @@ function trashRow(a) {
   el.className = "row trash-row";
   el.setAttribute("role", "listitem");
   el.dataset.id = a.trashId;
-  el.innerHTML = `${pickBox(a)}<div class="row-link">${typeMark(a.type, 22, 14)}
+  el.innerHTML = `${pickBox(a)}<div class="row-link">${markOf(a, 22, 14)}
       <span class="row-title">${esc(a.title)}</span>
       <span class="row-meta"><span>${esc(TYPES[a.type]?.one || a.type)} · Deleted ${esc(relTime(a.deletedAt))}</span></span></div>
     <button type="button" class="btn small restore" aria-label="Restore ${esc(a.title)}">${icon("undo", 14)}<span>Restore</span></button>

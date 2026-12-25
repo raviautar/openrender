@@ -517,6 +517,7 @@ export function initInspect(D, { readOnly = false } = {}) {
       parts.push(
         btn("lock", icon(locked ? "lock" : "unlock", 16), locked ? "Unlock" : "Lock", ` aria-pressed="${locked}"`),
         btn("comment", icon("comment", 16), "Comment", "", false),
+        ...(D.hooks.ask && !readOnly ? [btn("ask", icon("sparkle", 16), "Ask agent about this", "", false)] : []),
         btn("panel", icon("sliders", 16), "Properties", "", false),
       );
       el.innerHTML = parts.join("");
@@ -583,6 +584,7 @@ export function initInspect(D, { readOnly = false } = {}) {
       case "link": if (D.kind === "slides") more.linkPop(anchor); else linkPop(anchor); break;
       case "lock": commit({ attrs: { "data-oa-locked": I.node?.locked ? null : "" } }, I.node?.locked ? "Unlock" : "Lock", { lockToggle: true }); break;
       case "comment": comment(); break;
+      case "ask": askAgent(); break;
       case "panel": D.hooks.openPanel?.("properties"); break;
       case "addpic": D.addPicture?.(); break;
     }
@@ -592,11 +594,23 @@ export function initInspect(D, { readOnly = false } = {}) {
   function describe() {
     // A slide names its shapes, pictures and tables by kind (slides.js).
     if (D.describeEl && I.info) return D.describeEl(I.info);
-    const n = I.node;
-    if (!n) return I.info?.tag ? `<${I.info.tag}>` : "an element";
+    return I.node ? nodeName(I.node) : I.info?.tag ? `<${I.info.tag}>` : "an element";
+  }
+  function nodeName(n) {
     const w = String(n.words || "").replace(/\s+/g, " ").trim();
     return w ? `${n.role} "${w.length > 40 ? w.slice(0, 39) + "…" : w}"` : `${n.role} <${n.tag}>`;
   }
+  // Everything picked together, the selected one first.
+  const describeAll = () => (I.active && I.run != null ? [describe(), ...(I.also || []).map((o) => o.name || "an element")] : []);
+
+  // "About Heading "Home", Text "Open" in Home: ", to start a chat message with: what is picked, and where.
+  function askAgent() {
+    const all = describeAll();
+    if (!all.length || !D.hooks.ask) return false;
+    D.hooks.ask(`About ${all.slice(0, 4).join(", ")}${all.length > 4 ? ` and ${all.length - 4} more` : ""} ${whereOf(I.file)}: `);
+    return true;
+  }
+  const whereOf = (file) => (D.whereOf ? D.whereOf(file) : `in ${D.canvas.boards[file]?.title || file.replace(/\.dc\.html$/, "")}`);
 
   // Where a link goes: another artboard (Play goes there when it is clicked, as a prototype's link in Figma) or an
   // address. Words that are no link yet become one as a whole (E.linkWords); a box or a picture goes inside one, so all
@@ -805,7 +819,7 @@ export function initInspect(D, { readOnly = false } = {}) {
         const node = m?.bySrc.get(pathKey(ch.path));
         if (!node) { models.delete(file); D.reloadFrame(file); return false; }
         const patch = { ...ch };
-        delete patch.path; delete patch.tag; delete patch.was;
+        delete patch.path; delete patch.tag; delete patch.was; delete patch.raw;
         await ask(file, "apply", { path: node.run, change: patch });
         if (patch.attrs && "data-oa-locked" in patch.attrs) node.locked = patch.attrs["data-oa-locked"] != null;
         if (patch.text != null) renamed(file, [node.run]);
@@ -1169,7 +1183,7 @@ export function initInspect(D, { readOnly = false } = {}) {
   more = initInspectMore({
     linkTyped,
     D, I, readOnly, marks, overlay, ask, model, models, frameReady, select, selectBySrc, exit, draw, emit, commit,
-    commitEdits, write, liveApply, fetchText, textual, refuse, describe, pop, closePop, popItem,
+    commitEdits, write, liveApply, fetchText, textual, refuse, describe, nodeName, comment, askAgent, pop, closePop, popItem,
     reselect: () => reselect(),
     replaying: () => replaying > 0,
     replayed: () => replayed,
@@ -1200,7 +1214,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     caretAt(w) { const b = I.editing && D.canvas.boards[I.file]; return b ? ask(I.file, "caret", { x: w.x - b.x, y: w.y - b.y }).catch(() => false) : Promise.resolve(false); },
     align: (which) => more?.align(which),
     addPicture: D.addPicture ? () => D.addPicture() : null,
-    level, enterFirst, into, levelUp, tell, comment,
+    level, enterFirst, into, levelUp, tell, comment, askAgent, describeAll,
     menuHere: () => more.menuHere(),
     order: (d) => more.step(d),
     enter, click, select, exit, escape, editText, editAt, takeKey, ask, preview, commit, systemStyle, commitEdits, commitEditsMany, layers, describe, setTweaks, restore, settled,
@@ -1306,7 +1320,7 @@ export function initInspect(D, { readOnly = false } = {}) {
       if (!top.length) return 0;
       await select(file, top[0].n.run);
       if (!I.active || I.file !== file) return 0;
-      I.also = top.slice(1).map(({ n, rect }) => ({ run: n.run, src: n.src, rect }));
+      I.also = top.slice(1).map(({ n, rect }) => ({ run: n.run, src: n.src, rect, name: nodeName(n) }));
       draw();
       emit();
       return top.length;
@@ -1337,7 +1351,7 @@ export function initInspect(D, { readOnly = false } = {}) {
       if (i >= 0) { I.also = also.filter((_, k) => k !== i); draw(); emit(); return true; }
       const m = await model(file).catch(() => null), node = m?.byRun.get(key), rect = ((await ask(file, "rects", { paths: [at] })) || [])[0];
       if (!node?.src || !rect || !I.active || I.file !== file) return true;
-      I.also = [...(I.also || []), { run: at, src: node.src, rect }];
+      I.also = [...(I.also || []), { run: at, src: node.src, rect, name: nodeName(node) }];
       draw();
       emit();
       return true;
