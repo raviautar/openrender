@@ -28,7 +28,8 @@ const KINDS = { design: "design.js", whiteboard: "whiteboard.js", doc: "doc.js",
 // word? If not, viewer/later.js loads it after that; if so, raise the number with what it buys.
 // (slides, 213 to 214: a save or a read that went out on a dead line is noticed and goes again, save-queue.js, save-wait.js)
 // (a doc, 314 to 316: words from while the line was away are there once, whichever window sends them: doc-sync.js)
-const MOST = { design: 238, whiteboard: 200, doc: 316, slides: 214, sheet: 385, data: 167, "design-system": 290 };
+// (a design system, 290 to 291: two people in one line at once, both changes in it: word-merge.js, doc-merge.js)
+const MOST = { design: 238, whiteboard: 200, doc: 316, slides: 214, sheet: 385, data: 167, "design-system": 291 };
 const weight = (f) => zlib.gzipSync(fs.readFileSync(path.join(V, f), "utf8").replace(/^[ \t]*\/\/.*\n/gm, "").replace(/^[ \t]+/gm, ""), { level: 6 }).length / 1024;
 // file -> what it serves; no kind needs it at once
 const LATER = {

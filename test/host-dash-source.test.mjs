@@ -63,3 +63,24 @@ test("three of a person's addresses are read at a time and four in all, the othe
   for (const r of await Promise.all([...mine, ...theirs])) assert.deepEqual([r.status, r.body.status, r.body.rows?.length], [200, "ok", 2], JSON.stringify(r.body).slice(0, 200));
   assert.equal(most, 4);
 });
+
+test("a dashboard with many versions shows its numbers without them: none comes down for a reading or the page's report, only for the old version being shown", async (t) => {
+  const w = hosted(t), ann = w.person("ann"), d = await dashboard(ann, 1), words = "words of an old page ".repeat(20000);
+  good(await ann.call("POST", `${d.at}/write`, { writes: [{ op: "set", path: "datasets/saved", data: { source: { kind: "store", path: "data/x" } } }] }), "written");
+  for (let i = 0; i < 8; i++) {
+    good(await ann.call("POST", `${d.at}/write`, { writes: [{ op: "set", path: "files/index.html", data: { text: `<h1>${i}</h1><!-- ${i} ${words} -->` } }] }), "written");
+    const v = good(await ann.call("GET", `${d.at}/versions`), "versions");
+    good(await ann.call("PATCH", `/api/artifacts/${d.id}/versions/${(v.versions || v)[0].id}`, { name: `Draft ${i}` }), "named");
+  }
+  const old = Object.entries(w.row(d.id).content.blobs || {}).filter(([f]) => f.startsWith(".dash-history/")), v = /([\w-]+)\.json$/.exec(old[0]?.[0])?.[1], seq = good(await ann.call("GET", d.at), "read").seq;
+  assert.ok(old.length >= 4, `old versions are in the bucket: ${old.length}`);
+  let asked = 0; w.db.H.wait = async (i) => { if (i.op === "download" && old.some(([f, x]) => i.p.endsWith(f) || i.p.includes(x.hash))) asked++; };
+  for (const name of ["saved", "feed0"]) { assert.equal(good(await ann.call("POST", `${d.at}/source/${name}`, {}, w.newHost()), name).status, "ok"); assert.equal(asked, 0, `${name}: none came down`); }
+  const two = w.newHost();
+  good(await ann.call("POST", `${d.at}/report`, { check: { state: "passed", page: [], at: new Date().toISOString() }, seq, showing: "published" }, two), "the report");
+  assert.equal(asked, 0, "the report: none came down");
+  // that instance then takes an edit: every old version is still the render's
+  good(await ann.call("POST", `${d.at}/write`, { writes: [{ op: "set", path: "files/index.html", data: { text: "<h1>Now</h1>" } }] }, two), "written on it");
+  const now = w.row(d.id).content; for (const [f] of old) assert.ok(now.blobs[f] || now.files[f], `${f} is kept`);
+  for (const name of ["saved", "feed0"]) { asked = 0; assert.equal(good(await ann.call("POST", `${d.at}/source/${name}`, { from: v }, w.newHost()), "an old version's").status, "ok"); assert.ok(asked > 0, `${name} as version ${v} had it: that one is fetched`); }
+});
