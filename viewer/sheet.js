@@ -3008,6 +3008,8 @@ export async function startSheet(A, ctx) {
 
   return {
     onChange,
+    // resolves once the charts are drawn too, however often their part has to be asked for
+    drawn: async () => { while (!LATE.now()) { try { await LATE(); } catch { await new Promise((r) => setTimeout(r, 1000)); } } },
     // the design system it is on, or none: its colours, font and charts (lib/ds.mjs sheetLook)
     systemChanged: (look) => G.system.set(look),
     selectedWords,

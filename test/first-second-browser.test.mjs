@@ -143,3 +143,28 @@ test("the app's files are others since the page was asked for, and what comes la
     } finally { off(); await J.b.send("Fetch.disable", {}, J.S); }
   });
 });
+
+test("a sheet's small picture waits for its chart: the page says it is ready once that is drawn, however late the part comes", { skip, timeout: 60000 }, async () => {
+  await journey(async (J) => {
+    const a = await J.call("/api/artifacts", { type: "sheet", title: "Bread week" });
+    const r = await J.call(`/api/artifacts/${a.id}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["Bread", "Sold"], ["Rye", 12], ["Spelt", 9]] }, { op: "chart.add", type: "bar", range: "A1:B3", at: "D2" }] });
+    assert.ok(!r.error, r.error);
+    let failed = 0;
+    const off = J.b.on((e) => {
+      if (e.method !== "Fetch.requestPaused" || e.sessionId !== J.S) return;
+      const { requestId } = e.params;
+      // it fails twice, then takes its time
+      if (failed < 2) { failed++; J.b.send("Fetch.failRequest", { requestId, errorReason: "ConnectionReset" }, J.S).catch(() => {}); } else setTimeout(() => J.b.send("Fetch.continueRequest", { requestId }, J.S).catch(() => {}), 1200);
+    });
+    await J.b.send("Network.setCacheDisabled", { cacheDisabled: true }, J.S);
+    await J.b.send("Fetch.enable", { patterns: [{ urlPattern: "*/viewer/sheet-parts.js*" }] }, J.S);
+    const seen = await J.b.send("Page.addScriptToEvaluateOnNewDocument", { source: `new MutationObserver((_, o) => { if (document.body?.dataset.ready === "1") { window.__charts = document.querySelectorAll(".sx-chart-svg svg").length; o.disconnect(); } }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-ready"] });` }, J.S);
+    try {
+      J.b.send("Page.navigate", { url: new URL(`${a.url}?embed=1&plain=1`, J.s.url).href }, J.S).catch(() => {});
+      await J.until(`document.body?.dataset.ready === "1"`, "it says it is ready", 15000);
+      assert.equal(await J.run("window.__charts"), 1, "with its chart drawn");
+      assert.equal(failed, 2);
+      await J.run(`(window.__jErr || []).splice(0)`);      // (the kit wants a page without errors: these were made here)
+    } finally { off(); await J.b.send("Fetch.disable", {}, J.S); await J.b.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: seen.identifier }, J.S); }
+  });
+});

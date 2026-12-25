@@ -341,7 +341,8 @@ async function start() {
   if (design) changes.when((m) => { live = m.initAgentLive(A, { design, firstRead: FIRST_READ, comments: agentTalk, reread: async () => { if (HOSTED) await reread(); } }); if (HOSTED && !BARE) listenSigns(A.id, (e) => { live?.onEvent(e); page.notices?.sign(e); events?.now(); }); });
   if (design && canFill(A.type) && !BARE) full = initFullScreen(A.type);
   if (FOUND && find) showFound();
-  if (BARE) document.fonts.ready.then(() => { document.body.dataset.ready = "1"; });
+  // A picture is taken once the page says so: with what comes later of what it draws, too (drawn: a sheet's charts).
+  if (BARE) Promise.resolve(design?.drawn?.()).then(() => document.fonts.ready).then(() => { document.body.dataset.ready = "1"; });
 }
 
 // Opened from a search: the find bar holds its words, and the page is at the match it was opened for. A dashboard's
