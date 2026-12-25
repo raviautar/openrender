@@ -16,10 +16,12 @@ import { createProps } from "./motion-props.js";
 import { createSound } from "./motion-sound.js";
 import { layoutOf, momentAt, timeOf, spanOf, windows, placed, anchorOf, soundsOf } from "./motion-time.js";
 import { findEl, placeOf, nameOf, saysOf, readCaptions, resolve, THEME_DEFAULT, LAYERS } from "./motion-ops.js";
-import { setProps, moveOps, toggleKey, newElement, duplicateScene, duplicateElement, copyElements, pasteElements, splitScene, captionOps, freshId, snapFrame, clock, readClock } from "./motion-edit.js";
+import { againSpan, splitSpan, setProps, moveOps, toggleKey, newElement, duplicateScene, duplicateElement, copyElements, pasteElements, splitScene, captionOps, freshId, snapFrame, clock, readClock } from "./motion-edit.js";
 import { storeMedia, ACCEPT_PICTURES, ACCEPT_SOUNDS, mimeOf } from "./motion-media.js";
 import { openExport, makePng, saveBlob, safeName } from "./motion-out.js";
 import { canRecord, openRecorder } from "./motion-record.js";
+import { openMusic, makeIt, soundFile } from "./motion-music.js";
+import { recipeOf, EFFECTS, MOODS } from "./motion-synth.js";
 
 const enc = encodeURIComponent, $ = (s, root = document) => root.querySelector(s);
 const PHONE = matchMedia("(max-width: 640px)");
@@ -517,9 +519,33 @@ export async function startMotion(A, ctx = {}) {
   });
   const props = createProps({
     root: propsEl,
-    get: () => ({ m: m(), L, lt: ltOf(), sel: S.sel, key: S.key, vars: { ...(sync.info.vars || {}), ...(m().theme || {}) }, readOnly: ro() }),
-    act: { edit, set: (id, p, o) => edit(setProps(m(), id, p, ltOf({ kind: "el", id })), o), toggle: (id, p) => edit(toggleKey(m(), id, p, ltOf({ kind: "el", id }))), do: (what) => act(what) },
+    get: () => ({ m: m(), L, lt: ltOf(), sel: S.sel, key: S.key, made: madeFrom, vars: { ...(sync.info.vars || {}), ...(m().theme || {}) }, readOnly: ro() }),
+    act: { edit, set: (id, p, o) => edit(setProps(m(), id, p, ltOf({ kind: "el", id })), o), toggle: (id, p) => edit(toggleKey(m(), id, p, ltOf({ kind: "el", id }))), do: (what) => act(what), remake },
   });
+
+  // What a sound made here by code was made from (it is in the file): undefined until that is known, null when it wasn't.
+  const recipes = new Map();
+  function madeFrom(src) {
+    if (!/\.wav$/i.test(src || "")) return null;
+    if (!recipes.has(src)) { recipes.set(src, undefined); fileOf(src).then(async (f) => { recipes.set(src, f ? recipeOf(new Uint8Array(await f.slice(0, 1 << 17).arrayBuffer())) : null); if (S.sel?.kind === "sound") props.render(); }).catch(() => recipes.set(src, null)); }
+    return recipes.get(src);
+  }
+  // The same sound made anew with something else in it: a file of its own, one step for Undo. A name nobody gave it goes along.
+  let making = 0;
+  async function remake(id, change) {
+    const x = m().sounds.find((s) => s.id === id), was = x && madeFrom(x.src), me = ++making;
+    if (!was || ro()) return;
+    const busy = toast("Making it…", { ms: 60000 }), at = placed(x, L, "at") ?? 0;
+    try {
+      const next = { ...was, ...(change === "tune" ? { seed: (was.seed || 1) + 1 } : change === "fit" ? { length: Math.max(1, Math.round((L.total - at) * 1000) / 1000) } : change) }, made = await makeIt(next);
+      if (me !== making) return;
+      const r = await storeMedia(A.id, soundFile(made), { sound: true }), now = m().sounds.find((s) => s.id === id);
+      files.delete(r.src);
+      if (!now || now.src !== x.src) return;
+      const own = [EFFECTS[was.effect], was.mood && `Music, ${MOODS[was.mood].toLowerCase()}`, "Music"].includes(x.name), named = own && made.name !== x.name ? { name: made.name } : {};
+      edit([{ op: "sound.set", sound: id, set: { src: r.src, ...named, ...(change === "fit" && x.length != null ? { length: null } : {}), ...(change === "fit" && x.loop ? { loop: null } : {}) } }]);
+    } catch (e) { toast(e.message, { error: true, ms: 6000 }); } finally { busy?.remove?.(); }
+  }
 
   // Everything that can be done with what is selected, by its name.
   function act(what) {
@@ -535,9 +561,23 @@ export async function startMotion(A, ctx = {}) {
     if (what === "duplicate") {
       if (sel.kind === "scene") { const d = duplicateScene(m(), sel.id); if (edit(d.ops)) select({ kind: "scene", id: d.id }, { at: "in" }); }
       else if (sel.kind === "el") { const d = duplicateElement(m(), sel.id); if (edit(d.ops)) select({ kind: "el", id: d.id }); }
+      else { const cap = sel.kind === "caption", long = cap ? 0 : lastsOf(x); onceMore(sel.kind, x, cap ? placed(x, L, "to") : (placed(x, L, "at") ?? 0) + long); }
     }
-    if (what === "split") split(sel.kind === "scene" ? sel.id : openScene());
+    if (what === "split") { if (sel.kind === "sound" || sel.kind === "caption") splitThing(sel, x); else split(sel.kind === "scene" ? sel.id : openScene()); }
     if (sel.kind === "el" && (what === "front" || what === "back")) { const f = findEl(m(), sel.id); edit([{ op: "el.move", el: sel.id, to: what === "front" ? f.list.length : 0 }]); }
+  }
+  // A caption or a sound once more: ⌘D puts it right after itself, a paste where the time stands. S cuts it there.
+  const lastsOf = (x) => { const whole = sound.lasts(x.src); return x.length ?? (whole == null ? 0 : Math.max(0, whole - (x.start ?? 0))); };
+  function onceMore(kind, x, at) { const d = againSpan(m(), kind, x, at, L, kind === "sound" ? lastsOf(x) : null); if (edit(d.ops)) select({ kind, id: d.id }); }
+  function splitThing(sel, x) {
+    const d = splitSpan(m(), sel.kind, x, S.t, L, sel.kind === "sound" ? sound.lasts(x.src) : null);
+    if (!d) return toast(`Put the time somewhere inside the ${sel.kind} first`);
+    if (edit(d.ops)) select({ kind: sel.kind, id: d.id });
+  }
+  function copySpan(kind, x) {
+    const clip = S.sceneClip = { kind, thing: x, at: Date.now(), text: kind === "caption" ? x.text : x.name || "Sound" };
+    Promise.resolve(navigator.clipboard?.writeText(clip.text)).catch(() => { clip.text = null; });
+    toast("Copied");
   }
   // ⌘C on a thing: kept here and for other tabs, its words (or what it is) on the system clipboard, so a paste knows
   // its own copy from words copied elsewhere since. ⌘V (the paste event above) puts it in the scene shown.
@@ -566,6 +606,7 @@ export async function startMotion(A, ctx = {}) {
     toast("Copied");
   }
   function pasteScene(clip) {
+    if (clip.thing) return onceMore(clip.kind, clip.thing, S.t);
     if (!m().scenes.some((x) => x.id === clip.id)) { toast("That scene was deleted since it was copied"); return; }
     const d = duplicateScene(m(), clip.id), after = m().scenes.findIndex((x) => x.id === openScene());
     if (after >= 0) d.ops[0].at = after + 1;
@@ -588,7 +629,7 @@ export async function startMotion(A, ctx = {}) {
     const items = S.key ? [it("Delete this key", "trash", "removeKey"), "-"] : [];
     if (sel.kind === "el") items.push(...(t.type === "text" ? [{ label: "Edit the words", icon: "edit", hint: "↵", onSelect: () => words(sel) }] : []), it("Duplicate", "copy", "duplicate", { hint: K("⌘D") }), it("To the front", "up", "front", { hint: "]" }), it("To the back", "down", "back", { hint: "[" }), { label: "Comment on it", icon: "comment", onSelect: () => commentOn(sel) });
     if (sel.kind === "scene") items.push({ label: "Rename", icon: "edit", onSelect: () => words(sel) }, it("Duplicate", "copy", "duplicate", { hint: K("⌘D") }), it("Split here", "split", "split", { hint: "S" }));
-    if (sel.kind === "caption" || sel.kind === "sound") items.push({ label: sel.kind === "caption" ? "Edit the words" : "Rename", icon: "edit", onSelect: () => words(sel) });
+    if (sel.kind === "caption" || sel.kind === "sound") items.push({ label: sel.kind === "caption" ? "Edit the words" : "Rename", icon: "edit", onSelect: () => words(sel) }, it("Duplicate", "copy", "duplicate", { hint: K("⌘D") }), it("Split here", "split", "split", { hint: "S" }));
     if (ctx.chat) items.push({ label: "Ask agent", icon: "sparkle", onSelect: () => askAgent(sel) });
     openMenu(null, [...items, "-", it("Delete", "trash", "remove", { danger: true, hint: "⌫" })], { x, y });
   }
@@ -614,7 +655,7 @@ export async function startMotion(A, ctx = {}) {
   }
   const addItems = () => [
     { label: "Text", icon: "text", hint: "T", onSelect: () => add("text") }, { label: "Rectangle", icon: "rect", onSelect: () => add("rect") }, { label: "Ellipse", icon: "ellipse", onSelect: () => add("ellipse") }, { label: "Line", icon: "line", onSelect: () => add("line") },
-    { label: "Picture or video…", icon: "image", onSelect: () => pick(ACCEPT_PICTURES, (f) => bring(f)) }, { label: "Sound…", icon: "sound", onSelect: () => pick(ACCEPT_SOUNDS, (f) => bring(f, { sound: true })) },
+    { label: "Picture or video…", icon: "image", onSelect: () => pick(ACCEPT_PICTURES, (f) => bring(f)) }, { label: "Sound…", icon: "sound", onSelect: () => pick(ACCEPT_SOUNDS, (f) => bring(f, { sound: true })) }, { label: "Music and effects…", icon: "music", onSelect: music },
     ...(RECORDS.some(([k]) => canRecord(k)) ? [{ label: "Record", icon: "mic", items: RECORDS.filter(([k]) => canRecord(k)).map(([k, label, ic]) => ({ label, icon: ic, onSelect: () => record(k) })) }] : []), "-",
     { label: "Scene", icon: "plus", onSelect: addScene }, { label: "Caption", icon: "caption", onSelect: addCaption }, { label: "Captions from a file…", icon: "caption", onSelect: pickCaptions },
   ];
@@ -628,6 +669,19 @@ export async function startMotion(A, ctx = {}) {
       const id = freshId(m(), "sound"), room = L.total - (r.seconds || 0);
       if (edit([{ op: "sound.add", sound: { id, name: r.name || "Sound", src: r.src, at: 0, ...(room < 0 ? { fadeOut: 1 } : {}) } }])) { select({ kind: "sound", id }); if (room < -0.5) toast(`It is ${Math.round(-room)} s longer than the animation, so it fades out at the end`); }
     } catch (e) { toast(e.message, { error: true, ms: 6000 }); } finally { busy?.remove?.(); }
+  }
+  // Music and effects made by code: a piece from the start (or from where the time stands) to the end, an effect where
+  // the time stands. Music is put under a voice that is there.
+  function music() {
+    pause();
+    const from = S.t >= L.total - 0.2 ? 0 : S.t;
+    openMusic({ root: view, from, total: L.total, low: m().captionStyle?.position === "top", add: async (made) => {
+      const r = await storeMedia(A.id, soundFile(made), { sound: true }), id = freshId(m(), made.recipe.effect || "music"), voice = made.recipe.mood && m().sounds.find((s) => /^voice/i.test(s.name || s.id));
+      files.delete(r.src);
+      if (!edit([{ op: "sound.add", sound: { id, name: made.name, src: r.src, at: snapFrame(from, m().fps), ...(made.recipe.mood ? { volume: 0.6 } : {}), ...(voice ? { duck: { under: voice.id, to: 0.3 } } : {}) } }])) throw new Error("the animation can't be changed just now");
+      select({ kind: "sound", id });
+      toast(voice ? `${made.name} added, quieter under “${(voice.name || voice.id).slice(0, 30)}”` : `${made.name} added`);
+    } });
   }
   // A recording goes where the time stood when it began. A voice is a sound; a camera or a screen is a video in the
   // scene shown there, which gets as long as the recording when that is longer.
@@ -729,12 +783,13 @@ export async function startMotion(A, ctx = {}) {
     if (is.has("undo")) return go(undo);
     if (is.has("redo")) return go(redo);
     if (is.has("text")) return go(() => add("text"));
-    if (is.has("split")) return go(() => split(openScene()));
+    if (is.has("split")) return go(() => (["sound", "caption"].includes(S.sel?.kind) ? act("split") : split(openScene())));
     if (!S.sel) return;
     if (is.has("delete")) return go(() => act(S.key ? "removeKey" : "remove"));
     if (is.has("duplicate")) return go(() => act("duplicate"));
     if (is.has("copy") && S.sel.kind === "el") return go(() => copyThing(S.sel.id));
     if (is.has("copy") && S.sel.kind === "scene") return go(() => copyScene(S.sel.id));
+    if (is.has("copy") && ["caption", "sound"].includes(S.sel.kind)) return go(() => copySpan(S.sel.kind, thing(S.sel)));
     if (is.has("front")) return go(() => act("front"));
     if (is.has("back")) return go(() => act("back"));
     // Return: its words open, from the stage, or from its name on the timeline once that is the one picked (a click on

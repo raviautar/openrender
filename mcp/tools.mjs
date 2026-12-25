@@ -542,7 +542,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       const guess = from == null && onBoard && Date.now() - onBoard.at < 3600000 ? onBoard.id : null;
       if (type === "animation") type = "motion";
       if (motion != null && type !== "motion") throw new ToolError("motion goes with type motion");
-      const file = motion == null ? null : motionFile(motion, ToolError);      // a file that isn't right makes nothing
+      const makes = [], file = motion == null ? null : motionFile(motion, ToolError, makes);      // a file that isn't right makes nothing
       const isCode = type === "code" || !!kindOf(type);
       if (!isCode && (kind != null || language != null)) throw new ToolError("kind and language are for create_code: a web page, a React component, an SVG, a Mermaid diagram, a 3D part or a code file");
       if (language != null && !languageOf(language)) throw new ToolError(`unknown language ${JSON.stringify(language)}; give a name or an extension, like python or .py`);
@@ -554,7 +554,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       if (a.type === "motion") {
         let m = await client.call("GET", `/api/artifacts/${enc(a.id)}/motion`);
         if (file) {
-          try { m = await client.call("PUT", `/api/artifacts/${enc(a.id)}/motion`, { motion: file, base: m.hash, as: "agent", name: agent() || "Agent", client: "mcp" }); } catch (e) { throw new ToolError(`Made ${a.id} (${artifactLink(a.id)}), but its file wasn't written: ${e.message}. Write it with write_motion.`); }
+          try { await animations.bakeAll(a.id, file, makes); m = await client.call("PUT", `/api/artifacts/${enc(a.id)}/motion`, { motion: file, base: m.hash, as: "agent", name: agent() || "Agent", client: "mcp" }); } catch (e) { throw new ToolError(`Made ${a.id} (${artifactLink(a.id)}), but its file wasn't written: ${e.message}. Write it with write_motion.`); }
         }
         return pretty({ id: a.id, type: a.type, title: a.title, base: seen.wrote(a.id, "project/motion.json", m.hash), ...(file ? { length: m.length, scenes: m.scenes } : {}), ...(m.warnings ? { warnings: warned(m.warnings) } : {}), ...(file ? { look_at_times: timesToSee(file) } : {}), ...(a.designSystem ? { designSystem: a.designSystem, build_with: "Its colours and type come from this design system: var(--ground), var(--ink), var(--muted), var(--accent), fonts heading and body, and every other name get_motion lists." } : {}), url: artifactLink(a.id), tell: `Give the user this link; the page updates live while you work. ${file ? `${m.warnings ? "Put the warnings right, then look" : "Nothing looks wrong on paper. Look"} at it: look_at with these times.` : "Write it with write_motion; the motion skill says how."}` });
       }
@@ -918,7 +918,8 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   Object.assign(handlers, makeDsTools({ client, artifactLink, agent, ToolError, platform, seen }).handlers);
   Object.assign(handlers, makeRuntimeTools({ when, client, artifactLink, agent, platform, ToolError }).handlers);
   Object.assign(handlers, makeCodeTools({ when, client, artifactLink, agent, ToolError }).handlers);
-  Object.assign(handlers, makeMotionTools({ client, artifactLink, agent, ToolError, seen }).handlers);
+  const animations = makeMotionTools({ client, artifactLink, agent, ToolError, seen });
+  Object.assign(handlers, animations.handlers);
   async function typeOf(aid) { return (await getArtifact(aid)).type; }
   async function isBoard(aid) { return (await typeOf(aid)) === "whiteboard"; }
   // The design system an artifact uses, in a line an agent reads first.

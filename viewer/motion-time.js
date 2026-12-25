@@ -277,7 +277,8 @@ export function loudness(s, t, all = [], lasts = {}) {
   if (s.fadeIn > 0) v *= clamp(into / s.fadeIn);
   if (s.fadeOut > 0) v *= clamp((len - into) / s.fadeOut);
   if (s.duck) {
-    const ramp = 0.3, under = all.filter((x) => x.id === s.duck.under);
+    // (a voice cut in pieces is one voice: every piece of its file counts)
+    const ramp = 0.3, voice = all.find((x) => x.id === s.duck.under), under = voice ? all.filter((x) => x === voice || (x.src === voice.src && x.id !== s.id)) : [];
     let k = 0;
     for (const u of under) k = Math.max(k, Math.min(clamp((t - u.at + ramp) / ramp), clamp((u.at + span(u) - t + ramp) / ramp)));
     v *= 1 + ((s.duck.to ?? 0.25) - 1) * k;

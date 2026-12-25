@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Animations: Add, Record puts your voice, your camera or your screen on the timeline, from where the time stands. The animation plays along without its sound while you speak; Escape or Stop keeps what you recorded, one ⌘Z takes it out. A scene gets as long as the camera or screen recording in it.
+- Animations: Add, Music and effects: a piece of music as long as the animation in one of six moods, and twelve effects, each heard with one press. They are made by code on your computer, so there is no file to find and nothing to pay for. Pick one on the timeline to change its mood, tune or pitch. Agents make them too, or write their own notes.
+- Animations: Export, Video with a clear background (MOV): everything but the background, with its sound, to lay over a film in Final Cut, Premiere, DaVinci Resolve or Keynote.
+- Animations: ⌘C, ⌘V, ⌘D and S (split) work on a sound and on a caption; they did nothing. An effect used more than once has one row on the timeline.
 - New: a 3D part, a kind of code render. An agent writes it with replicad (exact geometry), you turn it, read its sizes, click a face or an edge to measure it, and change its sizes with sliders beside it: each change goes into the code and takes one ⌘Z. It comes out as STL and 3MF for printing and as STEP for a CAD program. A gap in its surface that a printer would trip over is said, with the line it comes from. On your own computer only; the site doesn't keep code renders.
 - React components: a page with shadcn's table and a button no longer loses all its styles. It came out as plain text down the left side, without a word, whenever two kinds of bracket classes met on one page.
 - React components: every kind of Plotly chart draws (gauges, radar, candlesticks, sankey, sunburst, waterfall, tables and 17 more came out as something else), and 3D, maps and bars go in one render. three has its OrbitControls, loaders, passes and 60 more add-ons under the names people import them by.

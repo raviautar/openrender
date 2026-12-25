@@ -1,7 +1,7 @@
 // OpenRender motion: what a person does on the page, as ops (motion-ops.js). Pure: no page, no clock, so it is tested in
 // Node. m: the animation, as it is now.
 
-import { isNum, timeOf, spanOf, keyed, stateOf, KEYABLE, DEFAULT_SIZE } from "./motion-time.js";
+import { isNum, timeOf, spanOf, keyed, stateOf, placed, KEYABLE, DEFAULT_SIZE } from "./motion-time.js";
 import { findEl, placeOf, lists, MAX_SECONDS } from "./motion-ops.js";
 
 const r3 = (v) => Math.round(v * 1000) / 1000;
@@ -97,6 +97,33 @@ export function duplicateElement(m, id) {
   const ops = next.map((e, i) => ({ op: "el.add", scene: place, el: e, at: at + gone.size + i }));
   if (el.parent == null) ops.push({ op: "el.shift", el: ids.get(id), x: d, y: d });
   return { id: ids.get(id), ops };
+}
+
+// A caption or a sound again, under a new id, from at on (seconds from the start of the whole; where there is room
+// before the end). What it hangs on, a scene, is the one it lands in.
+export function againSpan(m, kind, x, at, L, lasts = null) {
+  const id = freshId(m, x.id), copy = { ...clone(x), id }, key = kind === "caption" ? "from" : "at", long = kind === "caption" ? x.to - x.from : x.length ?? lasts ?? 0, t = snapFrame(Math.max(0, Math.min(at, L.total - Math.min(long || 0.5, L.total))), m.fps);
+  if (x.scene != null) { const s = L.scenes.find((y) => t >= y.start - 1e-6 && t < y.start + y.length - 1e-6) || L.scenes.at(-1); copy.scene = s.scene.id; copy[key] = r3(t - s.start); } else copy[key] = t;
+  // A caption stops where the next one begins, when it can still be read.
+  if (kind === "caption") { const next = Math.min(...m.captions.map((c) => placed(c, L) ?? Infinity).filter((v) => v > t + 0.5)); copy.to = r3(copy.from + Math.min(long, next - t)); }
+  return { id, ops: [{ op: `${kind}.add`, [kind]: copy }] };
+}
+// Cut in two at t: a sound goes on where it was, a caption's words are shared out by how long each half stands. null
+// when t isn't inside it.
+export function splitSpan(m, kind, x, t, L, lasts = null) {
+  const from = placed(x, L, kind === "caption" ? "from" : "at") ?? 0, long = kind === "caption" ? x.to - x.from : Math.min(x.length ?? (x.loop ? Infinity : (lasts ?? Infinity) - (x.start ?? 0)), L.total - from), into = r3(snapFrame(t, m.fps) - from), id = freshId(m, x.id);
+  if (into < 0.05 || long - into < 0.05) return null;
+  if (kind === "caption") {
+    const words = x.text.split(/(\s+)/), all = x.text.length;
+    let n = 0, cut = 0, best = Infinity;
+    words.forEach((w, i) => { n += w.length; const off = Math.abs(n / all - into / long); if (i % 2 === 0 && i < words.length - 1 && off < best) { best = off; cut = i + 1; } });
+    const a = cut ? words.slice(0, cut).join("").trim() : x.text, b = cut ? words.slice(cut).join("").trim() : x.text;
+    return { id, ops: [{ op: "caption.set", caption: x.id, set: { to: r3(x.from + into), text: a } }, { op: "caption.add", caption: { ...clone(x), id, from: r3(x.from + into), text: b } }] };
+  }
+  const next = { ...clone(x), id, at: r3((x.at ?? 0) + into), start: r3((x.start ?? 0) + into), ...(x.length != null ? { length: r3(x.length - into) } : {}) };
+  if (x.loop && lasts) next.start = r3(next.start % lasts);
+  delete next.fadeIn;
+  return { id, ops: [{ op: "sound.set", sound: x.id, set: { length: into, ...(x.fadeOut ? { fadeOut: null } : {}) } }, { op: "sound.add", sound: next }] };
 }
 
 // A thing copied (⌘C) with what it holds: the things as they are, the copied one first, for pasteElements.

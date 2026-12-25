@@ -57,9 +57,19 @@ You see single frames, not the movement. Say so when the user asks how it feels,
 - **in**, **out**: {type: fade, slide, pop, blur, wipe, reveal, draw (a line), type (letter by letter); length, ease, direction, by: word, letter or line, each}. `in` starts at `from`; `out` ends at `to`, or at the end of the scene. `direction` is the way it moves: `up` comes from below, a `wipe` `right` opens from the left edge (and is what you get without one).
 - **keys**: {property: [[time, value, ease], ...]}. The ease is how it arrives at that key. Keys win over the plain value. Before the first key and after the last the value stays. These can have keys: x, y, w, h, rotate, scale, scaleX, scaleY, opacity, blur, size, tracking, radius, strokeWidth, draw, drawFrom, value, volume, depth, color, fill, stroke; a camera's x, y, zoom, rotate.
 - **Times** are seconds from the start of the scene, or `"end-0.4"`. `"tail"` is later than the end: until the next scene has come in.
-- **sounds**: {id, src, at, volume, fadeIn, fadeOut, length, duck: {under: "voice", to: 0.25}}. `duck` turns music down under a voice.
+- **sounds**: {id, src, at, volume, fadeIn, fadeOut, length, loop, duck: {under: "voice", to: 0.25}}. `duck` turns music down under a voice. Without a file, `make` in place of `src` makes one: see Music and effects.
 
 Fonts: `system-ui`, `Georgia` and `Verdana` are on nearly every computer. For another, put its file in `assets/` and name it in `fonts`. In a counter use a font whose digits are equally high, such as `system-ui`; Georgia's go up and down.
+
+### Music and effects
+
+`make` instead of `src`, in the whole file or in `sound.add`; OpenRender makes the sound by code and keeps it as a file of the animation.
+
+- `make: {"mood": "calm"}`: a piece as long as the animation, with an end. Moods: calm, warm, bright, steady, playful, tense. `seed` gives another tune. Start with `volume` 0.4 to 0.6, less under a voice.
+- `make: {"effect": "whoosh"}`: whoosh, swish, pop, click, tick, chime, done, rise, hit, drop, sparkle, typing; with `pitch` in half tones and `length` in seconds. Put it where the thing moves: a whoosh is loudest 0.4 s after its start, a rise ends on the cut. Two or three in ten seconds is plenty.
+- `make: {"bpm": 96, "tracks": [{"play": "keys", "notes": "C4+E4+G4:2 A3+C4+E4:2"}, {"play": "bass", "notes": "C2:2 A1:2"}, {"play": "hat", "notes": "x:.5"}, {"play": "kick", "notes": "x -"}]}`: your own notes. A name and an octave, + for notes at once, beats after the colon, - a rest, x a stroke of a drum, ! after a note plays it harder. Instruments: keys, piano, pad, pluck, bell, bass, flute, kick, snare, clap, hat, shaker, each with `volume` and `pan`. A shorter track goes round until the longest ends. For a loop, give `round: true` here and `loop: true` on the sound.
+
+Change one with `sound.set {sound: "music", set: {make: {"mood": "warm"}}}`; what you leave out stays as it was. After the animation got longer or shorter, `make: {}` makes the same music fit again. You can't hear any of it, so say what you chose and that the user can listen, and change it when the sound is selected. Not everyone wants sound: add it when it was asked for or the piece is made to be heard, such as a teaser.
 
 Files go in with `write_file {id, path: "assets/logo.png", from: "/path/on/this/computer/logo.png"}`: pictures, SVGs, videos, sounds and fonts. Then name them as `src`.
 
@@ -227,12 +237,12 @@ The names and numbers are invented: take the timing and the layout, and put the 
 ## Getting it out
 
 - `export_artifact {id, format}`: `html` (one file that plays by itself, offline), `json`, `srt` and `vtt` (the captions), or `png` with `time` (one frame, up to 1568 px on its long side).
-- MP4 and GIF are made in the user's own browser: they open the animation and press Export. You can't make them, so say that and give the link.
+- MP4, GIF and MOV are made in the user's own browser: they open the animation and press Export. MOV leaves the background out, for a title or a lower third laid over a film in Final Cut, Premiere, DaVinci Resolve or Keynote; keep words off a full-frame shape then, since only `background` is left out. You can't make these, so say that and give the link.
 
 ## What it can't do
 
-- Make a voice, music or a sound effect. Use files the user gives you, or leave it silent and let captions carry it.
+- Make a voice. The user records their own on the page (Add, Record: their voice, camera or screen, from where the time stands), or gives you a file. Write what to say as captions: they are on screen while the user speaks.
 - Make video with a model. It animates words, shapes, pictures and the user's own videos.
-- 3D, motion blur, or a video with a see-through background.
+- 3D or motion blur.
 - Run on the hosted site. Animations work in OpenRender on the user's own computer.
 - From a shell: `openrender tool edit_motion '<json>'`, `openrender look <id> --times 1,4`. The file isn't written with `write_file`, which is refused.

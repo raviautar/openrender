@@ -151,6 +151,11 @@ body.motion-playing #pins > .pin { display: none; }
 .mr-row select { flex: 0 1 190px; min-width: 0; height: 30px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--ink); font-size: 12.5px; }
 .mr-row .btn.stop { background: var(--danger); border-color: var(--danger); color: #fff; }
 .mo-count { position: absolute; inset: 0; z-index: 7; display: grid; place-items: center; background: rgba(12, 17, 30, 0.28); color: #fff; font: 700 clamp(80px, 22vh, 180px)/1 var(--sans); text-shadow: 0 4px 24px rgba(0, 0, 0, 0.35); pointer-events: none; }
+.mo-music { width: min(420px, calc(100% - 24px)); }
+.mu-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; } .mu-fx { padding-top: 10px; border-top: 1px solid var(--line); }
+.mu-chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px 0 9px; border: 1px solid var(--line-strong); border-radius: 15px; background: var(--surface); color: var(--ink); font-size: 12.5px; }
+.mu-chip:hover { background: var(--hover); } .mu-chip svg { color: var(--muted); }
+.mu-chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); } .mu-chip[aria-pressed="true"] svg { color: var(--accent); }
 /* Nothing else is pressed while it records */
 #motion-stage.recording .mo-bar, #motion-stage.recording .mo-time, #motion-stage.recording .mo-props, #motion-stage.recording .mo-paper, #motion-stage.recording .mo-over { pointer-events: none; }
 #motion-stage.recording .mo-bar > :not(.mo-clock), #motion-stage.recording .mo-props { opacity: 0.45; }

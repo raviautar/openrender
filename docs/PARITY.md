@@ -149,12 +149,14 @@ Short animations made from code. This section says what OpenRender does, and was
 | By keyboard and screen reader: Tab along the things in a scene, the scenes, captions and sounds on the timeline, what is selected read out | ✅ as in designs |
 | Comments at a time and a place, versions, undo, search, folders, trash, a card picture | ✅ |
 | Your own pictures, videos (with their sound) and sound files | ✅ as files of the render, up to 50 MB each |
-| Recording the screen, a camera or a voice in the page | ⬜ |
+| Recording the screen, a camera or a voice in the page | ✅ from where the time stands, the animation plays along; on your own computer, or over https |
+| Music and effects without a file | ✅ made by code: six moods as long as the animation, twelve effects, or an agent's own notes; changed later beside the sound |
+| Copy, duplicate and split a sound or a caption | ✅ |
 | Captions from an SRT or VTT file, and out as one | ✅ |
 | Warnings before anyone watches: text past the edge, too small, too brief, on top of other text, a colour or a file that isn't there | ✅ |
 | Out as a page that plays by itself, the file, the captions or one frame as PNG | ✅ `export_artifact` or `openrender export` |
-| MP4 and GIF, all of it or one scene | 🟡 made in the person's own browser, from Export on the page, with progress and a way to stop; an agent can't make them |
-| A made-up voice, music, or video from a model | ⬜ not planned: it uses the files you give it |
+| MP4, GIF, and MOV with a clear background, all of it or one scene | 🟡 made in the person's own browser, from Export on the page, with progress and a way to stop; an agent can't make them |
+| A made-up voice, or video from a model | ⬜ not planned: record your own, or give it the files |
 | Turn an animation into something else, or something else into one | ⬜ ask an agent: it reads the one and makes the other |
 | Animations on the hosted site | ⬜ New and ⌘K don't offer one there, and an agent is told that they work on your own computer |
 

@@ -106,3 +106,35 @@ test("an animation goes out as a MOV with a clear background", { skip, timeout: 
     const dip = at(54); assert.ok([0, 80, 160, 240].every((x) => dip(x, 20)[3] === 0 && dip(x, 90)[3] < 40), "nothing black in between");
   });
 });
+
+test("music and effects are picked by ear, changed beside the sound, and copied, pasted and cut on the timeline", { skip, timeout: 120000 }, async () => {
+  await journey(async (J) => {
+    const a = await J.call("/api/artifacts", { type: "motion", title: "Bakery" });
+    await J.call(`/api/artifacts/${a.id}/motion`, { motion: MOTION }, "PUT");
+    const motion = async () => (await J.call(`/api/artifacts/${a.id}/motion`)).motion, sounds = async () => (await motion()).sounds;
+    await J.open(a.url);
+    await J.until(`document.querySelectorAll(".mo-time .mt-row").length > 0`, "the timeline is shown");
+    const at = async (t) => { await J.click(`document.querySelector(".mo-clock input")`, "the clock"); await J.key("meta+a"); await J.type(t); await J.key("Enter"); };
+    const card = async () => { await J.click(`document.querySelector(".mo-add")`, "Add"); await J.click(`[...document.querySelectorAll(".menu [role^=menuitem]")].find((b) => /^Music and effects/.test(b.textContent))`, "Music and effects"); };
+    const ready = () => J.until(`document.querySelector('.mo-music [data-m="add"]').disabled === false`, "it is made", 15000);
+    const add = async () => { await J.click(`document.querySelector('.mo-music [data-m="add"]')`, "Add"); await J.until(`!document.querySelector(".mo-music")`, "it is on the timeline", 15000); };
+
+    await card(); await J.click(`document.querySelector('[data-mood="bright"]')`, "Bright"); await ready();
+    assert.match(await J.run(`document.querySelector(".mo-music .mr-say").textContent`), /^5 s, as long as the animation/); await add();
+    let list = await J.server(sounds, (s) => s.length === 1, "the music is in"); assert.deepEqual([list[0].name, list[0].at], ["Music, bright", 0]);
+    // its mood changed beside it: another file, one step back
+    await J.until(`!!document.querySelector("#mp-mk-mood")`, "what it is made from is beside it");
+    await J.run(`(() => { const s = document.querySelector("#mp-mk-mood"); s.value = "calm"; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+    const other = (await J.server(sounds, (s) => s[0].name === "Music, calm", "another mood is another piece", 15000))[0]; assert.notEqual(other.src, list[0].src);
+    await J.key("meta+z"); await J.server(sounds, (s) => s[0].name === "Music, bright" && s[0].src === list[0].src, "and one ⌘Z brings the first back");
+
+    // an effect goes in where the time stands; ⌘D, ⌘C and ⌘V; they share a row
+    await at("1"); await card(); await J.click(`document.querySelector('[data-effect="pop"]')`, "Pop"); await ready(); await add();
+    await J.server(sounds, (s) => s[1]?.at === 1, "at 1 s"); await J.key("meta+d"); await J.server(sounds, (s) => s.length === 3, "⌘D"); await J.key("meta+c"); await at("4"); await J.run("document.activeElement.blur()"); await J.key("meta+v");
+    await J.server(sounds, (s) => s.length === 4 && s[3].at === 4, "pasted where the time stands");
+    await J.until(`document.querySelectorAll(".mt-sound").length === 2`, "the three pops are in one row, the music in its own");
+    // S cuts a caption with its words
+    await J.click(`document.querySelector('.mt-b[data-caption="c1"]')`, "the caption"); await at("1.5"); await J.run("document.activeElement.blur()"); await J.key("s");
+    const caps = await J.server(async () => (await motion()).captions, (c) => c.length === 2, "S cuts it"); assert.deepEqual(caps.map((c) => c.text), ["Forty", "loaves"]); assert.equal((await motion()).scenes.length, 2, "the scene is whole");
+  });
+});
