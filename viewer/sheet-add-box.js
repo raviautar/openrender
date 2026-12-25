@@ -102,6 +102,7 @@ export async function offerAdd(X, rows, { at = null, more = [], note = "" } = {}
       if (p.ops.length && (await X.guard([g])) && X.apply(p.ops, { tell: false })) {
         if (p.add) X.setSel(p.at, list.g.c1, { range: g });
         let hid = 0; for (let r = g.r1; r <= g.r2 && p.add; r++) if (G.hiddenRows?.has(r)) hid++;
+        if (p.add) { let r = g.r1; while (r < g.r2 && G.hiddenRows?.has(r)) r++; X.reveal(r, g.c1); }
         X.undoToast(p.add ? `${rowsOf(p.add)} added, row${p.add > 1 ? "s" : ""} ${count(p.at + 1)}${p.add > 1 ? ` to ${count(p.at + p.add)}` : ""}${hid ? `. The filter hides ${count(hid)} of them` : p.there ? `. ${count(p.there)} ${p.there > 1 ? "were" : "was"} there already` : ""}` : `${rowsOf(p.differ.length)} changed to what the new ones say`);
         done("added");
       } else done("none");

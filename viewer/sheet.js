@@ -2466,6 +2466,16 @@ export async function startSheet(A, ctx) {
       return to;
     };
     const over = (to, list, h, w) => (to.more ? to.rows.map((_, i) => Array.from({ length: to.w }, (_, j) => list[i % h][j % w])) : list);
+    // next month's rows for the list here: asked first, so no column goes under another's name and no row counts twice
+    const asked = async (rows) => {
+      if (rows.length < 2 || widthOf(rows) < 2) return false;
+      const p = placeFor(1, 1), up = (n) => p.r >= n && G.sheet().cells[addr(p.r - n, p.c)], mine = () => JSON.stringify([G.sid, G.sel]), was = mine();
+      if (!up(1) && !up(2) && !up(0)) return false;
+      const m = await ADD().catch(() => null);
+      if (mine() !== was) return true;
+      const said = await m?.offerAdd(X, rows, { at: { r: p.r, c: p.c }, more: [["as", "Paste as it is"]] });
+      return !!said && said !== "as";
+    };
     // from this page: the block itself, formulas moving. The cells as they were copied, when the sheet has others there
     // by now (copied from an older version, the tab changed or lost rows since, or it is another sheet)
     const here = clip && G.model.sheets[clip.sid];
@@ -2473,6 +2483,7 @@ export async function startSheet(A, ctx) {
       const same = here && (!clip.cells || clip.taken.every((r, i) => clip.cells[i].every((x, j) => JSON.stringify(here.cells[addr(r, clip.g.c1 + j)] || null) === JSON.stringify(x))));
       const moves = clip.cut && !values, h = moves ? clip.g.r2 - clip.g.r1 + 1 : clip.vals.length, w = clip.g.c2 - clip.g.c1 + 1;
       if (!h) return;
+      if (!values && !clip.cut && clip.sid !== G.sid && (await asked(clip.vals.map((r, i) => r.map((v, j) => (v == null ? null : { v, fmt: clip.fmts[i]?.[j] })))))) return;
       const to = where(h, w, !moves);
       if (to.more && to.rows.length * to.w > 500000) { toast(TOO_MANY, { error: true }); return; }
       if (moves && !same) { toast("The cells you cut have changed since. Cut them again, or copy them.", { error: true }); return; }
@@ -2489,16 +2500,7 @@ export async function startSheet(A, ctx) {
     }
     const { rows, kept } = tableOf(text, html);
     if (!rows?.length) return;
-    // next month's rows for the list here: asked first, so no column goes under another's name and no row counts twice
-    if (!values && rows.length > 1 && widthOf(rows) > 1) {
-      const p = placeFor(1, 1), up = (n) => p.r >= n && G.sheet().cells[addr(p.r - n, p.c)];
-      if (up(1) || up(2) || up(0)) {
-        const mine = JSON.stringify([G.sid, G.sel]), m = await ADD().catch(() => null);
-        if (JSON.stringify([G.sid, G.sel]) !== mine) return;
-        const said = await m?.offerAdd(X, rows, { at: { r: p.r, c: p.c }, more: [["as", "Paste as it is"]] });
-        if (said && said !== "as") return;
-      }
-    }
+    if (!values && (await asked(rows))) return;
     const w = widthOf(rows), whole = !!kept && kept.cells.length === rows.length && kept.cells.every((r) => r.length === w);
     const to = where(rows.length, w, whole);
     if (to.more && to.rows.length * to.w > 500000) { toast(TOO_MANY, { error: true }); return; }

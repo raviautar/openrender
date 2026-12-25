@@ -210,6 +210,9 @@ export function planAdd(model, engine, list, given, { to = {}, same = {}, take =
       fresh = match(was, open(), rest); near.push(...was.filter((x) => x.hit));
     }
   }
+  // (a name asked about counts in the rows that go in; one of a row that is there but for it is said with that row)
+  for (const x of spelled) if (!x.sure) x.n = theirs.filter((y) => !y.hit && y.keys[x.at] === keyOf(x.from)).length;
+  for (let i = spelled.length - 1; i >= 0; i--) if (!spelled[i].n) spelled.splice(i, 1);
   const sameAs = (c, v) => (typeof v === "string" ? spelled.find((s) => s.c === c && sameName(s.from) === sameName(v) && (s.sure ? s.from === v && same[`${c}:${v}`] !== false : same[`${c}:${s.from}`])) : null)?.to;
   const shows = (v, fmt) => (!has(v) ? "nothing" : typeof v === "number" ? formatValue(v, fmt || "General", locale).text.trim() : String(v));
   const differ = near.map((x) => ({ r: x.hit.r, key: code != null ? shows(x.cells[pairs[code].i].v) : null, cells: pairs.flatMap((p, n) => {
