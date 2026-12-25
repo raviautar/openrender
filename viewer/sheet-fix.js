@@ -7,7 +7,6 @@
 //   createFix(X) -> {place(): with every drawing, wanted(text, r, c): asks for a formula}
 
 import { addr } from "./sheet-formula.js";
-import { icon } from "./ui.js";
 
 const CELL = /^\$?[A-Z]{1,3}\$?\d+$/i, COLUMN = /^\$?[A-Z]{1,3}$/;
 // Two words side by side with only a space between them, one of them nothing the sheet knows: no formula reads like that
@@ -26,7 +25,7 @@ export function createFix(X) {
   btn.type = "button";
   btn.className = "sx-fix";
   btn.hidden = true;
-  btn.innerHTML = icon("help", 14);
+  btn.textContent = "?";
   btn.setAttribute("aria-haspopup", "dialog");
   grid.over.append(btn);
 

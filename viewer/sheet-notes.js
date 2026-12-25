@@ -171,7 +171,7 @@ export function createNotes(X) {
     items(r, c) {
       const cell = X.cell(r, c), l = link(r, c), ro = G.readOnly;
       return [
-        ...(wrong(r, c) ? [{ label: "What's wrong here", icon: "help", onSelect: () => show(r, c, { focus: true }) }] : []),
+        ...(wrong(r, c) ? [{ label: "What's wrong here", iconHtml: `<b class="sx-q" aria-hidden="true">?</b>`, onSelect: () => show(r, c, { focus: true }) }] : []),
         { label: cell?.note ? "Edit note" : "Note", icon: "page", hint: "⇧F2", disabled: ro, onSelect: () => editNote(r, c) },
         ...(l ? [{ label: "Open link", icon: "link", hint: K("⌥↩"), onSelect: () => follow(l.href) }] : []),
         ...(l && !l.own && cell?.f ? [] : [{ label: l?.own ? "Edit link" : "Link", icon: "link", hint: K("⌘K"), disabled: ro, onSelect: () => editLink(r, c) }]),
