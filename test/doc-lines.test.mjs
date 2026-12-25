@@ -27,6 +27,7 @@ test("which line each became: put in above, changed, swapped, taken out, joined,
   assert.deepEqual(became(two, ["Costs", "To be agreed.", "To be agreed on Monday.", "End"]), [0, 1, 2, 3], "one of two that read the same changed in its place");
   assert.deepEqual(became(two, ["Costs", "To be agreed.", "End"]), [0, -1, -1, 2], "one of two that read the same taken out: which one can't be told");
   assert.deepEqual(became(["One line.", "Two words here.", "End"], ["One line. Two words here.", "End"]), [0, 0, 1], "joined with the one over it");
+  assert.deepEqual(became(L, ["Rent Leiden 300 a monthRent Gouda 300 a month", "Staff"]), [0, 0, 1], "joined, two much alike");
   const to = linesTo(doc(["Start", "We open on Monday. Tea is at four.", "End"]), doc(["Start", "We open on Monday.", "Tea is at four.", "End"]));
   assert.equal(to(1, { quote: "four", before: "Tea is at ", after: "." }), 2, "cut in two: the piece its words are in");
   assert.equal(to(1, { quote: "Monday", before: "We open on ", after: ". Tea is at four." }), 1);
