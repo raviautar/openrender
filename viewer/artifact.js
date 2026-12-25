@@ -29,6 +29,7 @@ import { ownIcon, ownIconUrl } from "./render-icon.js";
 import { changeIcon } from "./icon-pick.js";
 import { initFullScreen, canFill } from "./full-screen.js";
 import { hereNow, signFrom, askedHere } from "./said.js";
+import { knowing, newsOf } from "./known.js";
 
 const $ = (s) => document.querySelector(s);
 const id = decoded(location.pathname.split("/")[2] || "");
@@ -52,6 +53,13 @@ const FOUND = (() => {
 let A = null;            // the artifact
 // Where Home goes: "/" here, Your renders on the hosted site (its /api/info says so with home).
 let HOME = "/", HOSTED = false;
+// What this page has read of the render on the hosted site, told by the site's answers, its own saves' among them.
+const known = knowing(), news = newsOf(), READ_ALL_MS = 10 * 60e3;      // everything is read again this often, whatever the site says
+let events = null, readAll = Date.now(), readingRev = null;
+// His other windows on the site hear of a save at once, in the browser itself: after a quiet while they ask only rarely.
+const windows = typeof BroadcastChannel === "function" ? new BroadcastChannel("or-saved") : null;
+if (windows) windows.onmessage = () => events?.now(5000);
+{ const plain = window.fetch; window.fetch = async function (...a) { const r = await plain.apply(this, a); if (known.answered(r.headers?.get?.("x-openrender-rev"))) windows?.postMessage(id); return r; }; }
 let FIRST_READ = false;  // nobody had opened this render before this page (agent-live.js: no card for how it came)
 let OPENED_AS = null;    // whose account the page was opened with, {id, email}, when /api/info says (the hosted site)
 fetch("/api/info").then((r) => r.json()).then((i) => {
@@ -148,18 +156,27 @@ async function start() {
   if (!BARE) { tabs = initTabs(A); making = initMaking(A); }
   if (A.type !== "design-system" && A.type !== "code" && A.type !== "motion") initToolbarToggle(A.type);
   threads = createThreads(id);
-  if (!BARE) onEvents(onEvent, () => {
+  if (!BARE) events = onEvents(onEvent, (says) => {
+    // The hosted site comes by here every few seconds and says what there is to read (viewer/known.js): other renders of
+    // theirs that changed (the design system, a sheet a page draws from), and whether anybody else wrote in this one. A
+    // part that was in the middle of an edit then looks for itself now.
+    const { changed, made } = says.others ? news(says.others) : { changed: [], made: true };
+    for (const other of changed) onEvent({ type: "changed", id: other });
+    if (made) tabs?.check();
+    if (known.has(says.rev) && Date.now() - readAll < READ_ALL_MS) return void reread(A.updatedAt);
+    if (HOSTED && says.rev != null && says.rev === readingRev) return;      // on its way already: a sign and the clock came together
+    readingRev = says.rev;
     const was = A.updatedAt;
-    tabs?.check();
-    reloadMeta().then(() => {
+    const read = Promise.all([reloadMeta().then((ok) => {
       making?.check(A);
-      // The hosted site comes by here every few seconds: what agents changed is read when something did.
+      // what agents changed is read when something did
       if (!HOSTED || A.updatedAt !== was) live?.load();
-      return reread(A.updatedAt);
-    });
-    threads.load();
+      return Promise.resolve(reread(A.updatedAt)).then(() => ok);
+    }), threads.load()]);
     timer?.load();
-  }, (there) => { if (!HOSTED) serverState(there); else if (there) lookForNewer(); });
+    if (HOSTED) read.then(([ok, there]) => { if (ok && there !== false) { known.read(says.rev); readAll = Date.now(); } }, () => {}).then(() => { if (readingRev === says.rev) readingRev = null; });
+    return read;
+  }, (there) => { if (!HOSTED) serverState(there); else if (there) lookForNewer(); }, { of: id });
   // Share keeps its place in the bar while the artifact loads, so the buttons beside it don't jump when it shows.
   const shareBtn = $("#share-btn");
   if (TYPES[A.type]) { shareBtn.hidden = false; shareBtn.style.visibility = "hidden"; }
@@ -292,7 +309,7 @@ async function start() {
   if (design && !A.readOnly && ["design", "whiteboard", "slides", "code", "motion"].includes(A.type)) versions = initVersions(A, { onPanel, where: versionHash, onRestored: () => live?.restored?.() });
   // A page's own line can open it ("Version history has it"): oa-versions.
   document.addEventListener("oa-versions", () => versions?.open());
-  if (design) part("live").then((m) => { live = m.initAgentLive(A, { design, firstRead: FIRST_READ, comments: agentTalk, reread: async () => { if (HOSTED) await reread(); } }); if (HOSTED && !BARE) listenSigns(A.id, (e) => { live?.onEvent(e); notices?.sign(e); }); }).catch((e) => console.error("what agents changed:", e));
+  if (design) part("live").then((m) => { live = m.initAgentLive(A, { design, firstRead: FIRST_READ, comments: agentTalk, reread: async () => { if (HOSTED) await reread(); } }); if (HOSTED && !BARE) listenSigns(A.id, (e) => { live?.onEvent(e); notices?.sign(e); events?.now(); }); }).catch((e) => console.error("what agents changed:", e));
   if (design && canFill(A.type) && !BARE) full = initFullScreen(A.type);
   if (FOUND && find) showFound();
   if (BARE) document.fonts.ready.then(() => { document.body.dataset.ready = "1"; });
@@ -870,6 +887,7 @@ async function reloadMeta() {
     Object.assign(A, { uses: undefined, synced: undefined, icon: undefined }, withName(nameAt, await api.get(id)));
     if (otherAccount) { otherAccount = false; $("#gone").hidden = true; }
     renderBar();
+    return true;
   } catch (e) {
     // The hosted site has no live "deleted" event: the read it does every few seconds finding nothing says the same,
     // unless another account was signed in meanwhile, which doesn't see this render.

@@ -288,16 +288,28 @@ export const artifactReadUrl = (id, part) => (SHOWN_VERSION ? `/api/artifacts/${
 // being started again): that one is asked for again too.
 const HIDDEN_MS = 10000, LOOK_MS = 10000, QUIET_MS = 70000;
 // onState(there): the server doesn't answer, or does again.
-export function onEvents(handler, onReconnect = () => {}, onState = () => {}) {
-  let es = null, lost = false, stopped = false, hideTimer = null, heard = 0, tells = true, looked = Date.now();
+//
+// The hosted site has no stream to hold: it says hello, closes, and says after how long to come again, longer the longer
+// nothing changed. of: the render this page shows; its hello then says what there is to read (onReconnect gets it, {} from
+// one that doesn't say). A page he comes back to asks at once, and .now() does (an agent's sign came another way).
+export function onEvents(handler, onReconnect = () => {}, onState = () => {}, { of = null } = {}) {
+  let es = null, lost = false, stopped = false, hideTimer = null, heard = 0, tells = true, looked = Date.now(), visits = false;
   const open = () => {
     if (es || stopped) return;
-    const mine = es = new EventSource("/api/events");
+    const mine = es = new EventSource(of ? `/api/events?of=${enc(of)}` : "/api/events");
     heard = Date.now();
     tells = true;         // until it says hello: one that never does is dead too
     es.onmessage = (m) => { heard = Date.now(); try { handler(JSON.parse(m.data)); } catch {} };
     es.addEventListener("ping", () => { heard = Date.now(); tells = true; });
-    es.addEventListener("hello", () => { heard = Date.now(); tells = false; onState(true); if (lost) { lost = false; onReconnect(); } });
+    es.addEventListener("hello", (m) => {
+      let says = {};
+      try { const j = JSON.parse(m.data); if (j && typeof j === "object") says = j; } catch {}
+      visits = "rev" in says;
+      heard = Date.now();
+      tells = false;
+      onState(true);
+      if (lost) { lost = false; onReconnect(says); }
+    });
     es.onerror = () => { lost = true; onState(false); if (mine.readyState === 2) setTimeout(look, 3000); };
   };
   const anew = () => { if (es) { shut(); open(); } };
@@ -307,7 +319,11 @@ export function onEvents(handler, onReconnect = () => {}, onState = () => {}) {
     if (es && document.visibilityState !== "hidden" && (es.readyState === 2 || gap > 4 * LOOK_MS || (tells && t - heard > QUIET_MS))) anew();
   };
   const looking = setInterval(look, LOOK_MS);
+  // now(gap): once in gap ms at most (a sign comes with every step of an agent's), and the last one is never left out.
+  let soon = 0;
+  const now = (gap = 1000) => { if (visits && es && !soon) soon = setTimeout(() => { soon = 0; anew(); }, Math.max(0, gap - (Date.now() - heard))); };
   addEventListener("online", anew);
+  addEventListener("focus", () => now());
   const shut = () => {
     if (!es) return;
     es.close();
@@ -332,7 +348,7 @@ export function onEvents(handler, onReconnect = () => {}, onState = () => {}) {
   // then: until somebody looks at it, it neither holds a connection nor asks the server every few seconds.
   if (document.visibilityState === "hidden") lost = true;
   else open();
-  return () => { stopped = true; clearInterval(looking); leaving(); };
+  return Object.assign(() => { stopped = true; clearInterval(looking); clearTimeout(soon); leaving(); }, { now });
 }
 
 // ---------- times
