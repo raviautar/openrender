@@ -13,7 +13,8 @@ const NEXT = [
   [/parent ("[^"]*") is not a section$/, "parent $1 is not a section's id; get_whiteboard shows the ids"],
   [/; pass force: true to remove (?:it|them) too$/, ", which would go too: only if the user wants that, send it again with force: true"],
   // undo and versions
-  [/^\S.* has made no change here since it connected; .*$/, "You changed nothing here since you connected. list_changes {id} shows the earlier ones; undo_change with change: its id takes one back"],
+  [/^\S.* has made no change here since it connected\. Its last/, "You changed nothing here since you connected. Your last"],
+  [/^\S.* has made no change here since it connected\. The last by that name/, "You changed nothing here since you connected. The last by your name"],
   [/^\S.* has no change here that can be undone$/, "You have no change here to undo. list_changes {id} shows what other agents changed, list_versions what it was like before"],
   [/^(no change \S+ here); an agent's last (\d+) changes are kept$/, "$1; list_changes {id} lists the last $2, which are kept"],
   [/^One part of a sheet's change can't be undone on its own: .*$/, "only doesn't work on a sheet: writes: 1 takes back your last write, and set_cells puts single cells back"],
