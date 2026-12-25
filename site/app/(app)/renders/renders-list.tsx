@@ -499,10 +499,11 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
                 e.preventDefault();
                 picks.click(r.id, e.shiftKey);
               }}>
-                {/* The render's own picture (as the laptop's home draws it), else its kind's. */}
+                {/* The render's own picture (as the laptop's home draws it), else its kind's: a design's boards, a doc's
+                    page, or the kind's mark drawn big on a sheet (previews.css). */}
                 {prev
                   ? <span className="app-thumb app-thumb-real" data-kind={r.type} aria-hidden="true">{prev}</span>
-                  : <span className="app-thumb" data-kind={r.type} aria-hidden="true"><i /><i /><i /></span>}
+                  : <span className="app-thumb" data-kind={r.type} aria-hidden="true">{r.type === "design" || r.type === "doc" ? <><i /><i /><i /></> : <span className="app-thumb-mark">{ICON[r.type] || ICON.doc}</span>}</span>}
                 <span className="app-ico" data-kind={r.type} aria-hidden="true">{ICON[r.type] || ICON.doc}</span>
                 <span className="app-kind">{r.pinned && <svg className="app-pin" viewBox="0 0 16 16" role="img" aria-label="Pinned"><title>Pinned</title><path d={PIN} /></svg>}{kindLabel(r.type)}</span>
                 <span className="app-name">
