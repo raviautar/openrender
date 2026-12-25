@@ -11,6 +11,7 @@ import { selectedNow } from "./selected.mjs";
 import { userOn } from "./user-on.mjs";
 import crypto from "node:crypto";
 import { replacedList } from "../lib/unseen-words.mjs";
+import { nothingIn } from "../lib/parts.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isUtf8 } from "node:buffer";
 import { shown } from "./show-file.mjs";
@@ -666,7 +667,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       const theme = THEME_CSS.test(path) && (await getArtifact(aid)).type === "slides", old = theme ? await readBytes(aid, path) : null;
       if (from == null) {
         const cur = await readBytes(aid, path);
-        if (cur?.length && !cur.equals(body)) throw new ToolError(unreadText(path, how, "write_file", /^assets\//.test(path) ? "A new picture can take a name of its own instead." : ""));
+        if (cur?.length && !cur.equals(body) && !nothingIn((await getArtifact(aid)).type, path, cur.toString("utf8"))) throw new ToolError(unreadText(path, how, "write_file", /^assets\//.test(path) ? "A new picture can take a name of its own instead." : ""));
         from = contentHash(cur);
       }
       let r;

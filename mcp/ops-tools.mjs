@@ -184,12 +184,12 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
         }
         case "note.add": {
           if (!isObj(op.note)) fail("note is an object");
-          const { kind = "sticky", ...given } = op.note;
+          const { kind = "sticky", id: own, ...given } = op.note;
           if (kind !== "title1" && !NOTE_KINDS.includes(kind)) fail(`kind is one of ${NOTE_KINDS.join(", ")}`, false);
           const n = ends(newNote(kind === "title" ? "title1" : kind, given, (m) => fail(m, false), also(kind)), c, (m) => fail(m, false));
           if (n.page != null) n.page = pageIn(c.pages, n.page, (m) => fail(m, false));
           n.page ??= c.pages.some((p) => p.id === c.launch?.page) ? c.launch.page : c.pages[0].id;
-          const nid = put({ op: name, id: op.id ?? "n" + randomId(), note: n }).id;
+          const nid = put({ op: name, id: op.id ?? own ?? "n" + randomId(), note: n }).id;
           if (n.group) placed.add(`note:${nid}`);       // put into a group where it was asked: it stays there
           return added.push(nid);
         }

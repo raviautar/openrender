@@ -435,6 +435,7 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
         if (!src || typeof src !== "object" || Array.isArray(src)) throw new ToolError(`item ${i + 1} is an object`);
         if (src.kind == null && src.type != null) src = { ...src, kind: src.type };
         if (!KINDS.includes(src.kind)) throw new ToolError(`item ${i + 1}: kind is one of ${KINDS.join(", ")}`);
+        if (src.ref == null && src.id != null && !Object.hasOwn(b.items, String(src.id))) src = { ...src, ref: src.id };
         const nid = newId();
         if (src.ref != null) {
           if (refs.has(String(src.ref))) throw new ToolError(`ref ${JSON.stringify(src.ref)} is used twice`);
