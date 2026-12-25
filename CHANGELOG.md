@@ -23,6 +23,7 @@
 - A page that opens while the line drops stays and opens once it is back, saying so meanwhile; one that had just opened could load itself again under what you were typing, or end on the browser's error page. A menu that can't be loaded without a line says that you're offline, and opens once you're back; it told you to reload the page.
 - A new title typed without a line is saved at your next visit too; when somebody gave the render another one meanwhile, yours is offered. The version history says that it can't be read, not that there are no versions.
 - A picture you add while the connection is down, or while OpenRender doesn't answer, goes in by itself once it is back, where you put it; the page says so meanwhile. It used to be refused, or to hang without a word.
+- When you type in a heading or a text of a design or a slide and somebody else, or your agent, changes the same words before you are done, both changes are in it afterwards. Where they don't fit together, yours are on an artboard or a slide beside it. Before, your words were lost, with a short note that the element wasn't there any more.
 
 ### Whiteboards
 
