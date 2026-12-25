@@ -90,6 +90,12 @@ test("tables: a row put in or taken out there, a row of his alike, fewer rows al
   assert.deepEqual(said(r), [["Rent", "Hers", "around"]]);
   // ... but after he only sorted the rows it goes in
   assert.match(take(T([["South", "300"], ["Rent", "1.250"], ["Costs", "9%"]]), ch).html, /<tr><td>Hers<\/td><td>1.250<\/td><\/tr>/);
+  // rows between the same two rows, one taken out there, one changed, one put in: nothing goes on the wrong row
+  rows = [["Rent", "300", "12%"], ["Staff", "300", "300"], ["Power", "12%", "100"], ["Rent", "12%", "300"]];
+  r = take(T(rows), slideChanges(sent(rows), file([["Rent", "300", "12%"], ["Power", "12%", "Hers7"], ["HersRow2", "7004", "7006"], ["Rent", "12%", "300"]])));
+  assert.doesNotMatch(r.html, /<td>Staff<\/td><td>Hers7<\/td>|7006<\/td><\/tr><tr><td>Rent<\/td><td>12%/);
+  assert.match(r.html, /<tr><td>Staff<\/td><td>300<\/td><td>300<\/td><\/tr>/);
+  assert.doesNotMatch(r.html, /<td>Power<\/td><td>12%<\/td><td>7006<\/td>/);
   // 3. Power 300 twice, she changed the second, he took the second out: the first isn't hers
   rows = [["Power", "300"], ["Staff", "0"], ["Power", "300"]];
   r = take(T([["Power", "300"], ["Staff", "0"]]), slideChanges(sent(rows), file([["Power", "300"], ["Staff", "0"], ["Power", "301"]])));
