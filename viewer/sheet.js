@@ -2907,7 +2907,11 @@ export async function startSheet(A, ctx) {
     if (cm?.[1] === "comment") side.openThread(cm[2]);
     else if (cm) tour((T) => T.start(decodeURIComponent(cm[2])));
   });
-  if (!A.readOnly) focusSink();
+  // The grid has the keys, unless a field was pressed while a long sheet was still read and drawn: what is typed next is
+  // meant for that one (it would go into A1).
+  const pressedField = document.activeElement?.matches?.("input, textarea, [contenteditable=true]") && document.activeElement !== sink ? document.activeElement : null;
+  if (!pressedField) { if (!A.readOnly) focusSink(); }
+  else if (pressedField === nameEl ? nameEl.value === addr(G.sel.r, G.sel.c) : pressedField === inputEl) { pressedField.blur(); pressedField.focus(); }      // (as if pressed now)
   // What an earlier visit left may have gone in while the sheet was read and drawn.
   SY.ready = true;
   if (SY.stale && !Q.size) refetch();
