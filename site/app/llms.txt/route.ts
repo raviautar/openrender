@@ -21,7 +21,7 @@ claude mcp add --scope user --transport http openrender ${SITE}/api/mcp \\
 \`\`\`
 
    Other MCP clients: an HTTP server at ${SITE}/api/mcp with the header \`Authorization: Bearer <their token>\`.
-3. Rather run it on their machine? \`git clone ${GITHUB} && cd openrender && node server.mjs\`, then use the MCP server at \`mcp/server.mjs\`. No account, no token.
+3. Rather run it on their machine? \`git clone ${GITHUB} && cd openrender && node server.mjs\`, and leave it running. No account, no token. Then, in the same folder, for Claude Code: \`claude plugin marketplace add "$PWD" && claude plugin install openrender@openrender\` (the tools and the skills); for other MCP clients: the server \`node <the clone>/mcp/server.mjs\`.
 4. Before you build, read the skill: ${GITHUB}/blob/main/skills/openrender/SKILL.md. Give the person the link before you start and again when you're done.
 
 ## Docs

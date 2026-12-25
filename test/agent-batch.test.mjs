@@ -210,7 +210,7 @@ test("deck_ops: guards and refusals", async () => {
   await no({ op: "section.update", id: "Nope", name: "Yes" }, /no section "Nope".*section\.add makes one/);
   await no({ op: "slide.update", slide: "2", layout: "quote" }, /it has no layout\. slide\.update takes/);
   await no({ op: "slide.move", slide: "2" }, /give after or to/);
-  await no({ op: "deck.update" }, /give size or background; the theme is project\/theme\.css/);
+  await no({ op: "deck.update" }, /give size, background or theme_css/);
   await no({ op: "slide.add" }, /add_slide does that/);
   await no({ op: "sections.set", sections: [] }, /unknown op/);
   assert.equal(JSON.stringify(await deckOf(id)), was);

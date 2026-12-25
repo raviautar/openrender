@@ -71,6 +71,7 @@ const front = () => document.visibilityState === "visible" && document.hasFocus(
 
 export function initNotices({ A = null, hosted = false, toast = () => {}, open = () => {} } = {}) {
   const work = createWork(), told = new Map(), channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("oa-notices") : null;
+  channel?.unref?.();      // in node (the tests of home) an open one keeps the process from ending; a browser's has no unref
   let timer = null, es = null, going = null;
 
   const again = () => { clearTimeout(timer); const d = work.due(); if (d != null) timer = setTimeout(look, d + 30); };

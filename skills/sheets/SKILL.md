@@ -1,6 +1,6 @@
 ---
 name: sheets
-description: Build and change spreadsheets in OpenRender while the user edits the same sheet. Use for a sheet, spreadsheet, budget, tracker, model with formulas, chart or pivot table, comments on a cell, or an Excel or CSV file in or out.
+description: Build and change spreadsheets in OpenRender while the user edits the same sheet. Use for a sheet, budget, shift plan, schedule, tracker, model with formulas, chart or pivot table, comments on a cell, or an Excel or CSV file in or out.
 ---
 
 # Sheets in OpenRender

@@ -47,11 +47,12 @@ export async function importSheet({ call, name, path: from, sent = null, id = nu
   if (format === "xlsx" && (sheet || text)) throw new Err(`${sheet ? "sheet" : "text"} is for a CSV or TSV file: an Excel file brings its own tabs, each value as it is stored`);
   if (!id && sheet) throw new Err("sheet is a tab of the sheet that id names; leave it out for a new sheet");
   if (id && title) throw new Err("title names a new sheet; with id the file goes into that one, and organize_artifact renames it");
-  // An Excel file of a sheet here, come back: onto that sheet as the changes made in it, not a new one (lib/xlsx-back.mjs)
+  // An Excel file of a sheet here, come back: onto that sheet as the changes made in it, not a new one (lib/xlsx-back.mjs),
+  // unless it was given a title of its own: last month's file as this month's
   if (!id && format === "xlsx") {
     let home = null;
     try { home = readBack(buf).source; } catch {}
-    if (home) try { const h = await call("GET", `/api/artifacts/${enc(home)}`); if (h.type === "sheet" && !h.readOnly) id = home; } catch {}
+    if (home) try { const h = await call("GET", `/api/artifacts/${enc(home)}`); if (h.type === "sheet" && !h.readOnly && (!title || String(title).trim().toLowerCase() === String(h.title).trim().toLowerCase())) id = home; } catch {}
   }
   let a;
   if (id) {
@@ -94,7 +95,7 @@ function cameBackLines(r, link) {
   if (!r.back) return [`${r.file} is "${r.title}" (${r.id}) as it is now: nothing in its cells differs from the sheet as it was sent.${r.comments ? ` ${r.comments === 1 ? "Its comment is" : `Its ${r.comments} comments are`} on the sheet now (list_comments).` : ""}`, link].join("\n");
   const cells = r.cells.map((c) => `${c.at} on “${c.tab}”: ${c.was} → ${c.now}`);
   return [
-    `It came back onto "${r.title}" (${r.id}), the sheet it was sent from, as ${who}'s changes, kept beside it: nothing in the sheet changed. The user takes or leaves them on the sheet (Look at it, Take all).`,
+    `It came back onto "${r.title}" (${r.id}), the sheet it was sent from, as ${who}'s changes, kept beside it: nothing in the sheet changed. The user takes or leaves them on the sheet (Look at it, Take all). Meant as a new sheet? import_file again with a title of its own.`,
     link,
     `${r.said[0].toUpperCase()}${r.said.slice(1)}, from the sheet as it was sent. Where each goes in the sheet now${r.lines ? " (after the rows and columns they put in)" : ""}:`,
     ...listed(cells), ...(r.more ? [`- and ${r.more} more`] : []),
