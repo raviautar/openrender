@@ -40,6 +40,8 @@ import { createDesignSave } from "./design-save.js";
 import { bindSaveQueue, saveNotice } from "./save-queue.js";
 import { initPlay, playTarget as playTargetOf, playMenuItems, boardNamed, readingOrder } from "./play.js";
 import { initLinkArrows } from "./link-arrows.js";
+import { tellWhere, boardsInView } from "./design-where.js";
+import { initMinimap } from "./minimap.js";
 
 const $ = (s) => document.querySelector(s);
 const stage = $("#stage"), world = $("#world"), labelsEl = $("#labels");
@@ -103,6 +105,8 @@ let E = null;                   // the editor
 let arrows = null;              // the links between artboards, drawn (link-arrows.js)
 let P = null;                   // play mode (play.js)
 let save = null;                // edits on their way (design-save.js)
+let where = null;               // the page and the boards he has in view, told to the server for his agent (design-where.js)
+let mini = null;                // the page's boards small, and the view as a frame, in the corner (minimap.js)
 
 // ---------- start
 
@@ -131,6 +135,7 @@ export async function startDesign(artifact) {
     Object.defineProperty(S, "pending", { get: () => save.Q.pending, configurable: true });
     Object.assign(api, { writeBoard: save.writeBoard, boardText: save.boardText });
     back = await save.start();
+    where = tellWhere({ id: S.a.id, now: () => (S.pageId ? { page: S.pageId, ...boardsInView(S.boardsOnPage.filter(Boolean).map((it) => ({ file: it.file, x: it.b.x, y: it.b.y, w: it.b.w, h: it.b.h })), { z: S.z, tx: S.tx, ty: S.ty, w: stage.clientWidth, h: stage.clientHeight }) } : null) });
   }
   const waits = EXPORTING || SHOWN_VERSION ? null : waitsFor(S.a);
   await Promise.all([loadData(), loadBackgrounds()]);
@@ -372,6 +377,7 @@ function syncBoards() {
     S.items.delete(file);
   }
   S.boardsOnPage = want.map((w) => S.items.get(w.file));
+  mini?.draw();
 }
 
 // Notes on the current page, redrawn only when they change.
@@ -493,7 +499,8 @@ function placeLabels() {
   };
   for (const { b, label } of S.boardsOnPage) {
     const w = b.w * S.z;
-    // Too narrow on screen for a name worth reading: none (zoomed far out, the page's titles say what is where).
+    // Too narrow on screen for even the start of a name: none (zoomed far out, the page's titles say what is where).
+    // From about 44 px a name shows cut short ("3.11 De…"), so at fit over a row or two of phones each still says which.
     if (w < LABEL_MIN_W || underTitle(b)) { if (label.style.display !== "none") label.style.display = "none"; continue; }
     label.style.display = "";
     label.style.transform = `translate(${b.x * S.z}px, ${b.y * S.z - 27}px)`;
@@ -511,7 +518,7 @@ function placeLabels() {
 // A name too long for its board is cut to the longest start that fits, followed by "..."; one that fits is
 // shown whole. A board too narrow on screen for its icons and a readable name (zoomed out) shows the name alone: the
 // icons would cover the titles above and squeeze the name to "...". Its menu is still on a right-click.
-const MIN_NAME = 72, LABEL_MIN_W = 96;
+const MIN_NAME = 72, LABEL_MIN_W = 44;
 const measure = document.createElement("canvas").getContext("2d");
 const LABEL_FONT = '400 13px "Public Sans", system-ui, sans-serif';
 const LABEL_GAP = 8, LABEL_PAD = 4, LABEL_SPACING = "0.2px";   // keep in step with .board-label in artifact.css
@@ -1314,6 +1321,7 @@ function setView(z, tx, ty, now = false) {
   clearTimeout(idleTimer);
   idleTimer = setTimeout(() => {
     S.idle = true;
+    where?.say();
     thumbsNear();
     const o = S.openPics, moved = o && (o.z !== S.z || o.tx !== S.tx || o.ty !== S.ty);
     if (moved) S.openPics = null;
@@ -1387,6 +1395,7 @@ function onFrame() {
   }
   E?.viewChanged();
   fire("view");
+  mini?.draw();
   scheduleLive();
 }
 
@@ -1802,6 +1811,8 @@ async function boardHtmls(files) {
 function toggleZoomMenu(open) {
   const m = $("#zoom-menu");
   open = open ?? m.hidden;
+  const mm = m.querySelector('[data-zoom="map"]');
+  if (mm) mm.setAttribute("aria-checked", String(!!mini?.shown()));
   m.hidden = !open;
   $("#zoom-button").setAttribute("aria-expanded", String(open));
   if (open && $("#zoom-button").matches(":focus-visible")) m.querySelector("button")?.focus();
@@ -1812,6 +1823,15 @@ function bindUi() {
   $("#zoom-button").addEventListener("click", (e) => { e.stopPropagation(); toggleZoomMenu(); });
   // The menu's keys as this computer writes them (Ctrl+ and Shift+ off a Mac).
   for (const k of document.querySelectorAll("#zoom-menu kbd")) k.textContent = K(k.textContent);
+  // The minimap, on or off (on a page of many boards it shows by itself until then).
+  if (!EXPORTING) {
+    mini = initMinimap({
+      boards: () => S.boardsOnPage.filter(Boolean).map((it) => ({ x: it.b.x, y: it.b.y, w: it.b.w, h: it.b.h, fill: S.bg[it.file] })),
+      view: () => ({ z: S.z, tx: S.tx, ty: S.ty, w: stage.clientWidth, h: stage.clientHeight }),
+      moveTo: (wx, wy) => setView(S.z, stage.clientWidth / 2 - wx * S.z, stage.clientHeight / 2 - wy * S.z, true),
+    });
+    $("#zoom-menu").insertAdjacentHTML("beforeend", `<hr><button type="button" data-zoom="map" role="menuitemcheckbox" aria-checked="false">Minimap</button>`);
+  }
   $("#zoom-menu").addEventListener("click", (e) => {
     const v = e.target.closest("button")?.dataset.zoom;
     if (!v) return;
@@ -1820,6 +1840,7 @@ function bindUi() {
     else if (v === "out") zoomTo(S.z / 1.25);
     else if (v === "fit") fit();
     else if (v === "sel") zoomToSelection();
+    else if (v === "map") mini?.set(!mini.shown());
     else zoomTo(Number(v));
   });
   document.addEventListener("click", (e) => {
