@@ -486,8 +486,12 @@ body.sx-moving .sg-scroll { cursor: grabbing !important; }
   .sx-views { min-height: 36px; max-width: 130px; }
 }
 
-/* Held sideways while typing, the formula bar sits in the strip the keyboard leaves (top set from the page). */
-body.is-sheet .subbar.sx-pinned { z-index: 70; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12); }
+/* Held sideways while typing, the formula bar sits in the strip the keyboard leaves, low, with the row typed in right
+   under it (both places set from the page); the other bars would stand over that row. */
+body.is-sheet .subbar.sx-pinned { z-index: 70; height: 32px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12); }
+body.sx-over-keys :is(.topbar, .sx-tabs, .sx-dock) { visibility: hidden; }
+body.sx-over-keys .sx-numkeys { left: 100%; top: -2px; margin: 0 0 0 6px; padding: 1px; }
+body.sx-over-keys .sx-numkeys button { height: 24px; }
 
 /* a file held over the sheet: the sign that dropping imports it (as home's .import-drop) */
 .sx-drop { position: fixed; inset: 10px; z-index: 60; display: grid; place-items: center; border-radius: 16px; border: 2px dashed var(--accent); background: color-mix(in srgb, var(--accent-soft) 70%, transparent); pointer-events: none; }

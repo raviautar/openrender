@@ -230,7 +230,8 @@ export function createGrid(G, stage) {
     if (r >= L.nRows - 1 || c >= L.nCols - 1) layout();
     r = placeOf(r);
     const box = { y: L.rowY[r], h: heightAt(r), x: L.colX[c], w: colW(c) };
-    const viewH = H - HH - L.frH - 16 - inset(), viewW = W - HW - L.fcW - 16;
+    // (a view lower or narrower than the cell, as over a phone's keyboard held sideways: the cell's top and left)
+    const viewH = Math.max(box.h, H - HH - L.frH - 16 - inset()), viewW = Math.max(box.w, W - HW - L.fcW - 16);
     const { sx, sy } = scrolled();
     if (r >= L.fr) {
       const top = sy + L.frH;
@@ -966,7 +967,7 @@ export function createGrid(G, stage) {
   for (const t of ["gesturestart", "gesturechange"]) scroller.addEventListener(t, (e) => e.preventDefault(), { passive: false });
 
   return {
-    canvas, scroller, over, layout, draw, schedule, hit, cellBox, boxOf, boxesOf, placeBox, rowAt, placeOf, reveal, visibleRows, viewSize, fitWidth, fitRows,
+    canvas, scroller, over, layout, resize, draw, schedule, hit, cellBox, boxOf, boxesOf, placeBox, rowAt, placeOf, reveal, visibleRows, viewSize, fitWidth, fitRows,
     zoom: () => Z, zoomTo,
     get L() { return L; }, rowH, colW, readTheme, tableAt: (r, c) => tableAt(G.sheet(), r, c),
   };

@@ -1128,15 +1128,28 @@ export async function startSheet(A, ctx) {
     if (right > 0) sc.scrollLeft += Math.min(right, Math.max(0, b.x - 50));
     if (under > 0 || right > 0) grid.layout();
   }
-  // Held sideways, the keyboard and its bar leave a strip of the page too low for the grid: the formula bar, with the
-  // cell's name and what is being typed, moves up into that strip until the typing ends or the keyboard goes. (iPhone
-  // Safari makes the window itself as short as that strip now: the keyboard is told by the tallest it has been.)
+  // Held sideways, the keyboard and its bar leave a strip of the page (58 px on an iPhone) too low for the bars and the
+  // grid: the formula bar, made low, moves up into that strip, and the row being typed in stands right under it, with the
+  // rows over it as far as there is room, until the typing ends or the keyboard goes. (iPhone Safari makes the window
+  // itself as short as that strip now: the keyboard is told by the tallest it has been.)
   const subbar = $(".subbar");
+  let strip = false;
   function inKeyboardView() {
     const E = G.editing, vv = window.visualViewport;
     const on = !!(E && E.sid === G.sid && vv && touchOnly() && !ed.hidden && keyboardUp() && vv.height - keyboardBar() < 160);
     subbar.classList.toggle("sx-pinned", on);
     subbar.style.top = on ? shownTop() + "px" : "";
+    document.body.classList.toggle("sx-over-keys", on);
+    if (!on && !strip) return;
+    strip = on;
+    // (the grid keeps a height of its own: in a window as short as the strip it would have none and draw nothing)
+    Object.assign(stage.style, on ? { bottom: "auto", height: "320px" } : { top: "", bottom: "", height: "" });
+    grid.resize();
+    if (!on) return;
+    grid.reveal(E.r, E.c); grid.layout();
+    const b = grid.cellBox(E.r, E.c), bar = subbar.offsetHeight, over = Math.max(0, Math.min(b.y, vv.height - keyboardBar() - bar - b.h));
+    stage.style.top = shownTop() + bar + over - b.y + "px";
+    placeEditor();
   }
   // iOS tells of the keyboard before its last numbers are in: looked at again once it has settled
   let kbLater = null;
