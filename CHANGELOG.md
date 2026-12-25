@@ -6,6 +6,7 @@
 
 - A sheet stands there half a second sooner on a phone with a slow line (3.5 s where it was 4.0): the functions few sheets use come right after the first picture, and before it only in a sheet that uses one.
 - In a list of 40,000 rows, a formula on every row that asks for two things at once is there in seconds: a lookup by customer and day (MATCH or XLOOKUP by conditions, or by columns joined with &), FILTER, the sum of the last seven days, the place in an order by SUMPRODUCT, SUM of an IF, a search with * or ? in the middle of a word. Such a column took from one minute to half an hour.
+- A running total up to a date on every row of 40,000, by SUMIFS, SUMIF or SUMPRODUCT, for one customer or kind too, is there in about a second. It took most of a minute, and so did a place in an order within a group. A search with * in the middle of a word takes three seconds where it took seventeen.
 
 ### The hosted site
 

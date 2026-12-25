@@ -1,11 +1,11 @@
 // OpenRender sheets: what many formulas ask of the same cells, worked out once and kept with those cells: where each value
 // stands (a VLOOKUP, MATCH or COUNTIF down 40,000 rows went through the whole list 40,000 times), the totals so far
-// (=SUM(B$2:B900)) and the numbers in order (RANK, LARGE). The engine hands the cells out (X.kept) while it works out a
-// change, and drops them with all that is kept here as soon as one of them changes.
+// (=SUM(B$2:B900)), those up to a date (SUMIFS) and the numbers in order (RANK, LARGE). The engine hands the cells out
+// (X.kept) while it works out a change, and drops them with all that is kept here as soon as one of them changes.
 //
 // What comes out is to the last digit what going through the cells gives. So whatever isn't plain goes through them: a
-// pattern with ? or with a * in the middle, a range of a few cells, a table read along its rows. test/sheet-kept.test.mjs holds the two ways
-// against each other on random sheets.
+// range of a few cells, a table read along its rows, amounts whose sum in another order could round to another last digit
+// (sumIn). test/sheet-kept.test.mjs holds the two ways against each other on random sheets.
 
 import { E, Ref, Sum, isRef, isErr, toArr, scalar, nums, digits15, folded, numberOf, criterion, size, firstErr, lookupIn, halve, small, runOf, piecesOf, wild, toNum } from "./sheet-values.js";
 
@@ -27,7 +27,8 @@ export function forget(cells, n) {
   for (const all of [cells.places, cells.kinds, cells.sorted]) if (all) for (const [name, p] of all) if (p.n > n) all.delete(name);
   if (cells.order?.n > n) cells.order = null;
   if (cells.texts?.n > n) cells.texts = null;
-  cells.groups = null;
+  cells.groups = cells.lines = null;
+  if (cells.rising?.n > n) { const p = cells.rising; p.n = n; p.top = Math.min(p.top, n); if (p.end >= n) p.end = Infinity; }
   if (cells.plain?.n > n) { const p = cells.plain; p.n = n; if (p.err >= n) p.err = Infinity; if (p.text >= n) p.text = Infinity; }
   for (const [kind, t] of Object.entries(cells.soFar || {})) if (t.at.length > n) {
     t.at.length = n;
@@ -149,13 +150,14 @@ function between(asks, X, alone = false) {
 export const AT = { few: 64, held: 1e6, asked: 20, long: 5000 };
 let ids = 0;
 const nameOf = (cells) => (cells.id ||= ++ids);
+const namesOf = (asks) => asks.map(({ k, key }) => `${nameOf(k.cells)} ${key.length} ${key}`).join();      // (by length: a text can have anything in it)
 function grouped(asks, X, alone = false) {
   const { n } = asks[0].k;
   if (asks.some((a) => a.k.n !== n)) return null;
   for (const { k: { cells }, up } of asks) {
     if (up === undefined) continue;
     const on = (a) => a.k.cells === cells && a.up !== undefined, by = asks.filter((a) => !on(a)), own = cells.rows;
-    const name = by.map((a) => `${nameOf(a.k.cells)} ${a.key}`).join("\n");
+    const name = namesOf(by);
     let all = (cells.groups ||= { at: new Map(), held: 0 }), g = all.at.get(name);
     if (!g || g.n !== n || g.own !== own || by.some((a, i) => g.of[i] !== a.k.cells.rows)) {
       if (all.at.size > 4000) all = cells.groups = { at: new Map(), held: 0 };
@@ -183,31 +185,85 @@ function grouped(asks, X, alone = false) {
   }
   return null;
 }
+// How far down a column its numbers go up, {top: the first of them}: there the numbers up to one are the rows down to one.
+// null: not as far as the range goes.
+function rising(k, X) {
+  const p = (k.cells.rising ||= { n: 0, top: 0, end: Infinity }), { rows } = k.cells;
+  if (p.end === Infinity && p.n < rows.length) X.step(rows.length - p.n);
+  for (; p.n < rows.length && p.end === Infinity; p.n++) {
+    const v = rows[p.n][0];
+    if (typeof v !== "number") { if (p.top === p.n) p.top++; else p.end = p.n; } else if (p.n > p.top && v < rows[p.n - 1][0]) p.end = p.n;
+  }
+  return p.end >= k.n ? p : null;
+}
+// grouped, where the numbers go up as the rows go down (the dates of a ledger), or no condition asks for them: the rows
+// stay in their order, so a range that is a row longer on each row goes on from the one above, and what is added up from
+// the first one on is added up as ever.
+function inRows(asks, X, alone = false) {
+  const { n, cells } = asks[0].k, on = [], by = [];
+  if (asks.some((a) => a.k.n !== n)) return null;
+  for (const a of asks) { const p = a.up === undefined ? null : rising(a.k, X); if (p && !(alone && p.top)) on.push([a, p.top]); else by.push(a); }
+  if (!on.length && asks.some((a) => a.up !== undefined)) return null;
+  const name = namesOf(by);
+  let all = (cells.lines ||= { at: new Map(), held: 0 }), g = all.at.get(name);
+  if (!g || by.some((a, i) => g.of[i] !== a.k.cells.rows)) {
+    if (all.at.size > 4000) all = cells.lines = { at: new Map(), held: 0 };
+    all.at.set(name, (g = { down: true, n: 0, of: by.map((a) => a.k.cells.rows), rows: [], sums: new Map() }));
+  }
+  if (!g.n && !later(g)) return null;
+  if (g.n < n) {
+    const had = g.rows.length;
+    X.step((n - g.n) * (1 + by.length));
+    for (; g.n < n; g.n++) if (by.every((a) => a.test(a.k.cells.rows[g.n][0]))) g.rows.push(g.n);
+    if ((all.held += g.rows.length - had) > AT.held) cells.lines = { at: new Map([[name, g]]), held: g.rows.length };
+  }
+  let from = 0, to = n;
+  for (const [{ k, test, up }, top] of on) {
+    let lo = top, hi = n;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (test(k.cells.rows[m][0]) === up) hi = m; else lo = m + 1; }
+    if (up) from = Math.max(from, lo); else { from = Math.max(from, top); to = Math.min(to, lo); }
+  }
+  X.step(8);
+  const lo = before(g.rows, from);
+  return { g, lo, hi: Math.max(lo, before(g.rows, to)) };
+}
 // What the numbers of a column come to in those rows, {n: how many, v}: to the last digit what adding them up row by row
 // gives, or null when that isn't sure. Each way has the exact sum but for what its small part (Sum) rounds away, less than
 // 2^-106 of all that was added for each two of the numbers; when no double's edge is that near, both round to the same.
 const BITS = new DataView(new ArrayBuffer(8));
 function sumIn({ g, lo, hi }, k, X) {
-  const { rows } = k.cells, m = g.rows.length;
+  const { rows } = k.cells;
   let t = g.sums.get(nameOf(k.cells));
-  if (t?.own !== rows) {
-    const sum = new Sum();
-    t = { own: rows, s: new Float64Array(m + 1), c: new Float64Array(m + 1), size: new Float64Array(m + 1), count: new Uint32Array(m + 1), whole: true, bad: false };
-    X.step(m * 3);
-    for (let i = 0; i < m && !t.bad; i++) {
-      const v = rows[g.rows[i]][0], is = typeof v === "number";
-      if (is) { sum.add(v); if (!Number.isInteger(v)) t.whole = false; } else if (isErr(v)) t.bad = true;
-      t.s[i + 1] = sum.s; t.c[i + 1] = sum.c; t.size[i + 1] = t.size[i] + (is ? Math.abs(v) : 0); t.count[i + 1] = t.count[i] + (is ? 1 : 0);
-    }
-    g.sums.set(nameOf(k.cells), t);
+  if (t?.own !== rows) g.sums.set(nameOf(k.cells), (t = { own: rows, sum: new Sum(), s: [0], c: [0], size: [0], count: [0], whole: true, bad: Infinity }));
+  if (t.s.length <= hi) X.step((hi - t.s.length) * 3);
+  for (let i = t.s.length - 1; i < hi; i++) {
+    const v = rows[g.rows[i]][0], is = typeof v === "number";
+    if (is) { t.sum.add(v); if (!Number.isInteger(v)) t.whole = false; } else if (t.bad > i && isErr(v)) t.bad = i;
+    t.s.push(t.sum.s); t.c.push(t.sum.c); t.size.push(t.size[i] + (is ? Math.abs(v) : 0)); t.count.push(t.count[i] + (is ? 1 : 0));
   }
-  if (t.bad) return null;
+  if (t.bad < hi) return null;
   const n = t.count[hi] - t.count[lo], size = t.size[hi], a = t.s[hi], b = -t.s[lo], s = a + b;
-  if (!n || (t.whole && size < 2 ** 53)) return { n, v: n ? s : 0 };
+  if (!n) return { n, v: 0 };
+  if (g.down && !t.count[lo]) return { n, v: Sum.from(a, t.c[hi]).v };
+  if (t.whole && size < 2 ** 53) return { n, v: s };
   const c = t.c[hi] - t.c[lo] + (Math.abs(a) >= Math.abs(b) ? a - s + b : b - s + a), v = s + c, left = Math.abs(s) >= Math.abs(c) ? s - v + c : c - v + s;
   BITS.setFloat64(0, v);
   const top = BITS.getUint32(0), e = (top >>> 20) & 2047, edge = 2 ** (e - 1023 - (top & 0xfffff || BITS.getUint32(4) ? 53 : 54));
   return e > 100 && e < 2047 && Math.abs(left) + 8 * hi * hi * 2 ** -106 * size < edge ? { n, v } : null;
+}
+// What a product comes to in those rows, p: {of: the cells it reads, key, at(row)}, added up as a formula does it: only from
+// the first of them on, or in whole numbers. null: add it up.
+function productIn({ g, lo, hi }, p, X) {
+  let t = g.sums.get(p.key);
+  if (!t || t.own.some((rows, i) => rows !== p.of[i].rows)) {
+    if (g.sums.size > 40) g.sums.clear();
+    g.sums.set(p.key, (t = { own: p.of.map((x) => x.rows), s: [0], size: [0], whole: true, asked: 0 }));
+  }
+  if (t.s.length < 2 && !later(t)) return null;
+  if (t.s.length <= hi) X.step((hi - t.s.length) * 2 * p.of.length);
+  for (let i = t.s.length - 1; i < hi; i++) { const v = p.at(g.rows[i]); if (!Number.isInteger(v)) t.whole = false; t.s.push(t.s[i] + v); t.size.push(t.size[i] + Math.abs(v)); }
+  const v = t.s[hi] - t.s[lo];
+  return Number.isFinite(t.size[hi]) && (g.down && !lo ? true : t.whole && t.size[hi] < 2 ** 53) ? v + 0 : null;
 }
 // The row of the next smaller number (mode -1) or the next larger one (1) in a column in any order, for a number that
 // isn't in it (rowOf gave -1): the first of equal ones, or the last. -1: there is none; undefined: go through the cells.
@@ -380,9 +436,10 @@ export function eachMatch(args, X, from, fn, part = null, all = null) {
   // or by the numbers between two, where fewer stand there
   const sides = refs.flatMap((x, i) => { const { side } = tests[i], k = narrow && side ? keptOf(x, X) : null; return k ? [{ k, test: tests[i], up: side > 0, i }] : []; });
   const near = sides.length ? between(sides, X) : null, few = near && near.n < (best ? best.q.n : near.k.n / 2) ? near : null;
-  if (all && sides.length && (few ? few.n : best ? best.q.n : sides[0].k.n) > AT.few) {
+  const most = few ? few.n : best ? best.q.n : (all && narrow && keptOf(refs[0], X)?.n) || 0;
+  if (all && most > AT.few) {
     const asks = refs.map((x, i) => ({ k: keptOf(x, X), test: tests[i], up: tests[i].side ? tests[i].side > 0 : undefined, key: keys[i], ...known[i] })), to = all.cells && keptOf(all.cells, X);
-    const got = asks.every((a) => a.k && a.key !== null) && (!all.cells || (to && all.cells.cols === 1 && to.n >= asks[0].k.n)) ? grouped(asks, X) : null, sum = got && to && sumIn(got, to, X);
+    const got = asks.every((a) => a.k && a.key !== null) && (!all.cells || (to && all.cells.cols === 1 && to.n >= asks[0].k.n)) ? inRows(asks, X) || grouped(asks, X) : null, sum = got && to && sumIn(got, to, X);
     if (got && (sum || !to)) { all.take(got.hi - got.lo, sum?.n, sum?.v); return undefined; }
   }
   if (best || few) {
@@ -435,7 +492,9 @@ function plainOf(k, X) {
 // each gives what row `one` gives}. null: as any formula.
 function readPlans(plans, valueOf, X) {
   let n = null, tall = null, parts = 0, best = null;
-  const sides = [], asks = [];
+  const sides = [], asks = [], of = [];
+  // at: what a part gives in a row where every condition holds, null: 1; key: that, as a text
+  const named = (f, key, at) => Object.assign(f, { key, at });
   const column = (at) => {
     const ref = valueOf(at), k = isRef(ref) && ref.cols === 1 && (tall ??= ref.rows) === ref.rows ? keptOf(ref, X) : null;
     parts++;
@@ -444,7 +503,7 @@ function readPlans(plans, valueOf, X) {
   const one = (at) => { const v = valueOf(at); return isRef(v) ? (v.single ? X.cellOf(v) : E.VALUE) : Array.isArray(v) ? E.VALUE : v; };
   // what a part gives in a row, or null
   const make = (p, alone) => {
-    if (p.a) { const a = make(p.a), b = a && make(p.b); return b && ((r) => a(r) * b(r)); }
+    if (p.a) { const a = make(p.a), b = a && make(p.b); return b && named((r) => a(r) * b(r), `(${a.key}*${b.key})`, a.at && b.at ? (r) => a.at(r) * b.at(r) : a.at || b.at); }
     if (p.op) {
       const k = column(p.of), v = k && one(p.is);
       if (!k || isErr(v)) return null;
@@ -458,18 +517,19 @@ function readPlans(plans, valueOf, X) {
         if (list) { ask.rows = () => list.slice(0, count); ask.n = count; }
         if (list && (!best || count < best.count)) best = { list, count };
       } else if (p.op[0] !== "=" && p.op !== "<>") { ask.up = (p.op[0] === ">") !== !!p.turned; sides.push(ask); }
-      return (r) => (holds(rows[r][0]) ? 1 : 0);
+      return named((r) => (holds(rows[r][0]) ? 1 : 0), "1", null);
     }
     if (p.of) {
       const k = column(p.of);
       if (!k) return null;
-      const { rows } = k.cells;
+      const { rows } = k.cells, own = alone && !p.plus, name = `${own ? "a" : "c"}${nameOf(k.cells)}`;
+      of.push(k.cells);
       // (a column that is an argument by itself: what is no number in it is 0)
-      if (alone && !p.plus) return (r) => { const v = rows[r][0]; return typeof v === "number" ? v : 0; };
-      return plainOf(k, X).text < n ? null : (r) => { const v = rows[r][0]; return typeof v === "number" ? v : v == null ? 0 : toNum(v, X.locale); };
+      const at = own ? (r) => { const v = rows[r][0]; return typeof v === "number" ? v : 0; } : plainOf(k, X).text < n ? null : (r) => { const v = rows[r][0]; return typeof v === "number" ? v : v == null ? 0 : toNum(v, X.locale); };
+      return at && named(at, name, at);
     }
-    const v = toNum(one(p.is), X.locale);
-    return isErr(v) ? null : () => v;
+    const v = toNum(one(p.is), X.locale), at = () => v;
+    return isErr(v) ? null : named(at, `n${v}`, at);
   };
   const made = [];
   for (const p of plans) { const f = make(p, true); if (!f) return null; made.push(f); }
@@ -477,7 +537,7 @@ function readPlans(plans, valueOf, X) {
   // (a text or an empty cell is above or below a number too: only in a column of numbers alone)
   const near = sides.length ? between(sides, X, true) : null;
   const few = near && near.n < (best ? best.count : n / 2);
-  return { n, tall, made, parts, asks, count: few ? near.n : best ? best.count : n, rows: () => (few ? near.rows() : best && best.list), alike: near && near.of.length === parts ? { n: near.n, one: near.p.rows[near.lo] } : null };
+  return { n, tall, made, parts, asks, of, count: few ? near.n : best ? best.count : n, rows: () => (few ? near.rows() : best && best.list), alike: near && near.of.length === parts ? { n: near.n, one: near.p.rows[near.lo] } : null };
 }
 const plansOf = (node, args, plan) => { let p = PLANS.get(node); if (!p) PLANS.set(node, (p = args.map(plan))); return p.length && !p.includes(null) ? p : null; };
 const long = (p) => (p.a ? long(p.a) || long(p.b) : !!p.of), asks = (p) => (p.a ? asks(p.a) && asks(p.b) : !!p.op);
@@ -490,9 +550,12 @@ export function productOf(node, valueOf, X) {
   // how many rows are above a number, for a rank
   if (alike) { X.step(8); const p = alike.n ? give(alike.one) : 0; if (Number.isInteger(p) && Math.abs(p * alike.n) < 1e15) return p * alike.n; }
   // and how many of a group
-  if (count > AT.few && q.asks.length === q.parts && q.asks.some((a) => a.up !== undefined)) {
-    const got = grouped(q.asks, X, true), m = got && got.hi - got.lo, p = m ? give(got.g.rows[got.lo]) : 0;
-    if (got && Number.isInteger(p) && Math.abs(p * m) < 1e15) return p * m;
+  if (count > AT.few && q.asks.length) {
+    const only = !q.of.length, got = inRows(q.asks, X, true) || (only && q.asks.some((a) => a.up !== undefined) ? grouped(q.asks, X, true) : null), m = got && got.hi - got.lo;
+    if (m === 0) return 0;
+    if (got && only) { const p = give(got.g.rows[got.lo]); if (Number.isInteger(p) && Math.abs(p * m) < 1e15) return p * m; }
+    const all = got && !only ? productIn(got, { of: q.of, key: made.map((f) => f.key).join(), at: (r) => { let p = 1; for (const f of made) if (f.at) p *= f.at(r); return p; } }, X) : null;
+    if (all !== null) return all;
   }
   X.step(8 + count * q.parts);
   const list = q.rows();

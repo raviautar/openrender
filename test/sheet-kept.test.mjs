@@ -194,6 +194,79 @@ test("and so it is when what takes many rows to be worth it is done from two on"
   try { for (let i = 0; i < rounds; i++) round(from + 5000 + i); } finally { Object.assign(AT, was); }
 });
 
+// ---------- a ledger: dates, kinds and amounts in cents, and the totals people put beside them
+
+// n rows of A a date, B a kind, C an amount, D what it was; dates: "up", "down" or "any"
+function ledger(R, n, dates) {
+  const cells = {};
+  for (let r = 1; r <= n; r++) {
+    const day = dates === "up" ? r >> 2 : dates === "down" ? (n - r) >> 2 : R.int(0, n >> 2);
+    Object.assign(cells, { [`A${r}`]: { v: 46000 + day }, [`B${r}`]: { v: R.one(["Rent", "rent", "Food", "Travel"]) }, [`C${r}`]: { v: R.int(-30000, 90000) / R.one([100, 100, 100, 1, 3]) }, [`D${r}`]: { v: `${R.one(["Mug", "Bowl", "Vase"])} ${R.one(["blue", "red"])} ${R.int(100, 140)}` } });
+  }
+  return cells;
+}
+const BESIDE = [
+  (r, c) => `=SUMIFS(${c("C")},${c("A")},"<="&A${r})`,
+  (r, c) => `=SUMIFS(${c("C")},${c("B")},B${r},${c("A")},"<="&A${r})`,
+  (r, c) => `=SUMIF(${c("A")},"<"&A${r},${c("C")})&"/"&AVERAGEIF(${c("A")},">="&A${r},${c("C")})`,
+  (r) => `=SUMIFS(C$1:C${r},B$1:B${r},B${r})&"/"&COUNTIFS(B$1:B${r},B${r},C$1:C${r},">0")`,
+  (r) => `=SUMIFS(C$1:C${r},A$1:A${r},"<="&A${r},B$1:B${r},"<>rent")&"/"&SUMIF(A$1:A${r},">="&A${r}-9,C$1:C${r})`,
+  (r, c) => `=SUMIFS(${c("C")},${c("A")},">="&A${r}-7,${c("A")},"<="&A${r},${c("B")},"Food")`,
+  (r, c) => `=COUNTIFS(${c("B")},B${r},${c("C")},">"&C${r})+1&"/"&SUMPRODUCT((${c("B")}=B${r})*(${c("C")}>C${r}))+1`,
+  (r, c) => `=SUMPRODUCT((${c("A")}<=A${r})*${c("C")})&"/"&SUMPRODUCT((${c("B")}=B${r})*(${c("A")}<=A${r})*${c("C")}*1.21)`,
+  (r, c) => `=SUMPRODUCT(--(${c("A")}<A${r}),${c("C")},${c("A")})&"/"&SUMPRODUCT((${c("A")}>A${r})*(${c("B")}<>"rent")*3)`,
+  (r, c) => `=SUMIFS(${c("C")},${c("C")},">10",${c("A")},"<="&A${r})&"/"&SUMIFS(${c("C")},${c("C")},"<="&C${r},${c("A")},"<="&A${r})`,
+  (r, c) => `=COUNTIF(${c("D")},LEFT(D${r},3)&"*"&RIGHT(D${r},3))&"/"&SUMIF(${c("D")},"*"&MID(D${r},3,5)&"*",${c("C")})&"/"&COUNTIFS(${c("D")},"?"&MID(D${r},2,4)&"*",${c("A")},"<="&A${r})`,
+];
+test("a ledger's totals up to a date, for a kind, and places in an order: to the last digit what adding up row by row gives, also as it changes", () => {
+  const was = { ...AT };
+  Object.assign(AT, { few: 3, asked: 2, long: 100 });
+  try {
+    for (let i = 0; i < (rounds >> 1); i++) {
+      const R = random(from + 9000 + i), n = R.int(70, 160), dates = R.one(["up", "up", "down", "any"]), m = { book: emptyBook(), sheets: { s1: emptySheet() } }, whole = R.often(0.3), c = (x) => (whole ? `${x}:${x}` : `${x}$1:${x}$${n}`);
+      const cells = ledger(R, n, dates);
+      for (let r = 1; r <= n; r++) BESIDE.forEach((f, k) => { cells[addr(r - 1, 5 + k)] = { f: f(r, c) }; });
+      applySheetOps(m, [{ op: "cells.put", sheet: "s1", cells }]);
+      const quick = createEngine(m, { now: () => NOW });
+      const check = (what) => { const bad = apart(m, quick, createEngine(m, { now: () => NOW, slow: true })); assert.equal(bad.length, 0, `seed ${from + 9000 + i}, ${dates}, after ${what}:\n${bad.slice(0, 8).join("\n")}`); };
+      check("opening");
+      for (let k = 0; k < 4; k++) {
+        const row = R.int(1, n), op = R.one([
+          () => ({ op: "cells.put", sheet: "s1", cells: { [`C${row}`]: { v: R.int(-999, 99999) / 100 } } }),
+          () => ({ op: "cells.put", sheet: "s1", cells: { [`A${row}`]: { v: 46000 + R.int(0, 40) } } }),
+          () => ({ op: "cells.put", sheet: "s1", cells: { [`B${row}`]: { v: "Food" }, [`D${row}`]: { v: "Mug green 7" } } }),
+          () => ({ op: "cells.put", sheet: "s1", cells: { [`${R.one(["A", "C"])}${row}`]: R.one([null, { v: "n/a" }, { f: "=1/0" }]) } }),
+          () => ({ op: "rows.insert", sheet: "s1", at: row, count: 2 }),
+          () => ({ op: "rows.delete", sheet: "s1", at: row, count: 1 }),
+        ])();
+        quick.follow(applySheetOps(m, [op]).changed);
+        check(JSON.stringify(op));
+      }
+    }
+  } finally { Object.assign(AT, was); }
+});
+test("on every row of a long list they are there in a moment, not after a minute", () => {
+  const N = 16000, R = random(3), base = ledger(R, N, "up"), c = (x) => `${x}$1:${x}$${N}`;
+  for (let r = 1; r <= N; r++) base[`D${r}`] = { v: `${R.one(["Mug", "Bowl", "Vase"])} ${R.one(["blue", "red"])} ${R.int(1000, 9000)}` };
+  const time = (f) => {
+    const cells = { ...base };
+    for (let r = 1; r <= N; r++) cells[`F${r}`] = { f: f(r) };
+    const t = performance.now(), e = createEngine({ book: { ...emptyBook(), sheets: [{ id: "s1", name: "One" }] }, sheets: { s1: { ...emptySheet(), cells } } }, { now: () => NOW });
+    for (let r = 0; r < N; r++) assert.ok(!e.value("s1", r, 5)?.error);
+    return performance.now() - t;
+  };
+  // (as long as a plain sum in each row takes, many times over: a busy computer is slow in both)
+  const plain = Math.max(time((r) => `=C${r}*2`), time((r) => `=C${r}*2`)), most = Math.max(1500, plain * 12);
+  for (const f of [
+    (r) => `=SUMIFS(${c("C")},${c("A")},"<="&A${r})`,
+    (r) => `=SUMIFS(C$1:C${r},B$1:B${r},B${r},A$1:A${r},"<="&A${r})`,
+    (r) => `=SUMPRODUCT((${c("A")}<=A${r})*${c("C")})`,
+    (r) => `=SUMPRODUCT((${c("B")}=B${r})*(${c("C")}>C${r}))+1`,
+    (r) => `=COUNTIFS(${c("B")},B${r},${c("C")},">"&C${r})+1`,
+    (r) => `=COUNTIF(${c("D")},LEFT(D${r},3)&"*"&RIGHT(D${r},4))`,
+  ]) { const ms = time(f); assert.ok(ms < most, `${f(N)} took ${Math.round(ms)} ms, a plain sum ${Math.round(plain)}`); }
+});
+
 // ---------- the corners a random sheet seldom comes by
 
 // a sheet of 60 rows: A x or y, B the row's number, C ten times that; f: more cells
