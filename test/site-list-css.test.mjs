@@ -19,3 +19,11 @@ test("hosted list: cards skipped until near, with room for the whole focus ring"
   assert.ok(ring, "the ring is where this test reads it");
   assert.ok(margin >= Number(ring[1]) + Number(ring[2]), `${margin} px around a card for a ring ${ring[1]} px wide, ${ring[2]} px out`);
 });
+
+test("hosted Trash: what was just done, with its Undo, stays in sight however far down it was done", () => {
+  const css = read("renders/list.css"), page = read("trash/trash-list.tsx");
+  assert.match(/\.app-said \{([^}]*)\}/.exec(css)?.[1] || "", /position:\s*sticky;\s*top:\s*\d+px/);
+  const notes = page.match(/<p className=(?:"|\{`)[^>]*app-note[^>]*/g) || [];
+  assert.equal(notes.length, 2, "what is said, and what still waits to go for good");
+  for (const n of notes) assert.match(n, /app-said/);
+});

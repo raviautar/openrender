@@ -6,7 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { hosted as setup } from "./fake-supabase.mjs";
-import { searchOn, MORE_ROUNDS, INSIDE_AFTER, lettersToGo, looksInside } from "../site/app/(app)/renders/search-on.mjs";
+import { searchOn, MORE_ROUNDS, INSIDE_AFTER, lettersToGo, looksInside, keysAway } from "../site/app/(app)/renders/search-on.mjs";
 import { createAsker } from "../viewer/hits.js";
 
 // 131 renders hold the word, one more than a search reads at a time.
@@ -97,4 +97,13 @@ test("Your renders looks inside from 3 letters, 2 in Chinese, Japanese or Korean
   assert.deepEqual(["회", "회의", "が", "がん", "会議"].map(looksInside), [false, true, false, true, true]);
   assert.equal(lettersToGo("é"), 2, "a letter with an accent is one letter");
   assert.equal(INSIDE_AFTER, 500);
+});
+
+test("Search on a phone's keyboard puts the keyboard away; a real keyboard's Return, another key or a word being composed leaves the field", () => {
+  const left = (key, touch, o = {}) => { let n = 0; keysAway({ key, nativeEvent: {}, preventDefault() {}, currentTarget: { blur: () => n++ }, ...o }, touch); return n; };
+  assert.deepEqual([left("Enter", true), left("Enter", false), left("a", true), left("Enter", true, { nativeEvent: { isComposing: true } }), left("Enter", true, { keyCode: 229 })], [1, 0, 0, 0, 0]);
+  for (const f of ["renders/renders-list.tsx", "trash/trash-list.tsx"]) {
+    const field = /<input type="search"[^\n]*/.exec(fs.readFileSync(new URL(`../site/app/(app)/${f}`, import.meta.url), "utf8"))[0];
+    assert.match(field, /onKeyDown=\{keysAway\}/, f);
+  }
 });

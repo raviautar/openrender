@@ -12,6 +12,7 @@
 .app-search:focus-within { border-color: var(--ink); }
 .app-search svg { width: 15px; height: 15px; flex: none; fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linecap: round; }
 .app-search input { flex: 1; min-width: 0; border: 0; outline: none; background: none; font: inherit; font-size: 14px; color: var(--ink); }
+.app-search input:placeholder-shown { text-overflow: ellipsis; }   /* a narrow phone: "Search names, words, a…" */
 .app-search:has(input:focus-visible) { outline: none; box-shadow: 0 0 0 4px rgba(61, 109, 242, 0.22); }   /* one ring, as the sign-in field */
 .app-shell .app-search input:focus-visible { outline: none; }   /* the box draws it, not the field inside too */
 .app-opts { display: none; }
@@ -157,6 +158,7 @@
 /* On a wide screen's cards it shows under the pointer, with focus, and where there's no pointer to hover with. */
 @media (min-width: 1100px) {
   .app-rows .app-thumb { display: none; }
+  .app-rows .app-hit { padding-left: 54px; }      /* under the render's kind and name, not under the box to pick it */
   .app-cards .app-dots { position: absolute; top: 18px; right: 18px; width: 36px; height: 36px; background: rgba(255, 255, 255, 0.92); border: 1px solid var(--hair); opacity: 0; transition: opacity 0.15s; }
   .app-cards .app-row:hover .app-dots, .app-cards .app-row:focus-within .app-dots, .app-cards .app-dots[aria-expanded="true"] { opacity: 1; }
 }
@@ -335,4 +337,6 @@
 /* New or changed while he was at work in the list: one button at the top that stays in view; nothing moved meanwhile. */
 .app-news { position: sticky; top: 12px; z-index: 20; display: block; margin: 0 auto 12px; height: 36px; padding: 0 16px; border: 0; border-radius: 18px; background: var(--ink); color: #fff; font: inherit; font-size: 14px; font-weight: 600; box-shadow: 0 8px 16px -6px rgba(16, 24, 40, 0.3); cursor: pointer; }
 .app-news:focus-visible { outline: 2px solid var(--blue-2); outline-offset: 2px; }
+/* What was just done in the Trash, and its Undo for a few seconds: in sight however far down the list it was done. */
+.app-said { position: sticky; top: 12px; z-index: 20; box-shadow: 0 8px 16px -6px rgba(16, 24, 40, 0.3); }
 .app-offline { margin: 0 2px 12px; color: var(--ink-2); }
