@@ -31,7 +31,7 @@
 import { parse, parseAddr, parseRange, parseOpen, addr, inBook, shortNames, readKey, sameNumber, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
 import { FUNCS, PIVOT_VALUE_KINDS, Ref, isRef, isErr, E, err, toNum, toStr, scalar, compareValues, pick, longest, argRange, Lambda, OMITTED, resized, power } from "./sheet-funcs.js";
 import { criterion } from "./sheet-values.js";
-import { forget, productOf } from "./sheet-kept.js";
+import { forget, productOf, whereOf } from "./sheet-kept.js";
 import { filteredRows, foldedLines, totalsRow } from "./sheet-ops.js";
 import { blockLeft } from "./sheet-totals.js";
 import { formatValue, nowIn, toSerial, dateKind, elapsedFormat, finer, readAs, isPercentFormat, loc } from "./sheet-format.js";
@@ -836,7 +836,8 @@ export function createEngine(model, opts = {}) {
         }
         if (n.name === "ISOMITTED") return n.args[0].t === "name" && held(scope, n.args[0].name.toLowerCase())?.value === OMITTED;
         if (f.lazy) return run(n.name, n.args.map((a) => ({ node: a, get: () => get(a) })));
-        if (n.name === "SUMPRODUCT") { const v = productOf(n, (a) => ev(a, rec, scope), X); if (v !== undefined) return v; }
+        const known = n.name === "SUMPRODUCT" ? productOf : n.name === "MATCH" || n.name === "XLOOKUP" || n.name === "FILTER" ? whereOf : null;
+        if (known) { const v = known(n, (a) => ev(a, rec, scope), X); if (v !== undefined) return v; }
         const args = n.args.map(get);
         // cells of a tab that isn't there are said, whatever the function makes of an error: SUMIFS counted them as no match, so 0
         if (args.includes(E.REF) && !ASKS_ERR.test(n.name) && args.some((v, i) => v === E.REF && (n.args[i].t === "ref" || n.args[i].t === "range" || (n.args[i].t === "err" && !/^COUNTA?$/.test(n.name))))) return E.REF;
