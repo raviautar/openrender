@@ -224,13 +224,15 @@ export function emptySheet() { return { cells: {}, cols: {}, rows: {}, frozen: {
 
 // A tab's print settings, or null: {side?: landscape | portrait, fit?: page | width, area?: "A1:F26", the only cells that
 // print (more with a comma between: as Excel had them)}, and what only its Excel file uses: rows? and cols? on every page
-// ("1:1", "A:A"; the rows on a PDF's too), paper?, margins?, center?, head? and foot?.
+// ("1:1", "A:A"; the rows on a PDF's too), pages? and across? where a new page begins, set by hand ("13:13,41:41", "F:F"; the
+// rows in a PDF too), paper?, margins?, center?, head? and foot?.
 const areaOf = (t) => { const l = typeof t === "string" ? t.split(",").map((x) => parseRange(x.trim())) : []; return l.length && l.length < 50 && l.every(Boolean) ? l.map(rangeText).join() : null; };
 export function printOf(p) {
   if (!p || typeof p !== "object") return null;
   const out = { ...(["landscape", "portrait"].includes(p.side) ? { side: p.side } : {}), ...(["page", "width"].includes(p.fit) ? { fit: p.fit } : {}) };
   const area = areaOf(p.area); if (area) out.area = area;
   for (const k of ["rows", "cols"]) if (typeof p[k] === "string" && (k === "rows" ? /^\d{1,7}:\d{1,7}$/ : /^[A-Z]{1,3}:[A-Z]{1,3}$/).test(p[k])) out[k] = p[k];
+  for (const [k, re] of [["pages", /^\d{1,7}:\d{1,7}(,\d{1,7}:\d{1,7}){0,999}$/], ["across", /^[A-Z]{1,3}:[A-Z]{1,3}(,[A-Z]{1,3}:[A-Z]{1,3}){0,999}$/]]) if (typeof p[k] === "string" && re.test(p[k])) out[k] = p[k];
   if (Number.isInteger(p.paper) && p.paper > 0 && p.paper < 200) out.paper = p.paper;
   if (Array.isArray(p.margins) && p.margins.length === 6 && p.margins.every((n) => typeof n === "number" && n >= 0 && n < 50)) out.margins = p.margins;
   if (["h", "v", "hv"].includes(p.center)) out.center = p.center;
@@ -250,7 +252,8 @@ function stylesIn(s, kept) {
 }
 const tabColour = (v) => (typeof v === "string" ? hexOf(v) : null);
 export function normalizeBook(b) {
-  const out = { v: 1, sheets: [], locale: typeof b?.locale === "string" ? b.locale : "en-US", timeZone: typeof b?.timeZone === "string" ? b.timeZone : null, names: {}, ...(typeof b?.words === "string" ? { words: b.words.slice(0, 20) } : {}) };
+  // font: the typeface its Excel file is in, for the way back; a cell in another one says so itself (s.font)
+  const out = { v: 1, sheets: [], ...(typeof b?.font === "string" && b.font ? { font: b.font.slice(0, 60) } : {}), locale: typeof b?.locale === "string" ? b.locale : "en-US", timeZone: typeof b?.timeZone === "string" ? b.timeZone : null, names: {}, ...(typeof b?.words === "string" ? { words: b.words.slice(0, 20) } : {}) };
   const seen = new Set();
   for (const s of Array.isArray(b?.sheets) ? b.sheets : []) {
     if (!s || !isSheetId(s.id) || seen.has(s.id)) continue;
@@ -1182,7 +1185,7 @@ function shiftRest(model, sid, axis, at, count, to, R) {
   eachRule(model, R, (f, s) => (s.id === sid ? f : inRule(f, (t) => shiftFormula(t, { sheet: name, axis, at, count, to, here: s.name }))));
   // the cells that print, and the rows and columns on every page
   const tab = model.book.sheets.find((s) => s.id === sid), pr = tab.print && { ...tab.print };
-  if (pr) for (const k of ["area", "rows", "cols"]) if (pr[k]) { const x = pr[k].split(",").map((t) => shiftRangeText(t, axis, at, count, to)).filter(Boolean).join(); if (x) pr[k] = x; else delete pr[k]; }
+  if (pr) for (const k of ["area", "rows", "cols", "pages", "across"]) if (pr[k]) { const x = pr[k].split(",").map((t) => shiftRangeText(t, axis, at, count, to)).filter(Boolean).join(); if (x) pr[k] = x; else delete pr[k]; }
   if (pr && JSON.stringify(pr) !== JSON.stringify(tab.print)) { R.book(); if (Object.keys(pr).length) tab.print = pr; else delete tab.print; }
   // named ranges
   const names = {};
@@ -3302,7 +3305,7 @@ export function groupsFrom(lines, axis, before) {
     const a = at[i], b = at[j], hidden = at.slice(i, j + 1).every((x) => lines.get(x).hidden);
     const closed = hidden && (!!lines.get(before ? a - 1 : b + 1)?.mark || !shut.some((x) => a >= x[0] && b <= x[1]));
     if (closed) shut.push([a, b]);
-    out.push({ id: `${axis[0]}${out.length + 1}`, range: axis === "rows" ? `${a + 1}:${b + 1}` : `${colName(a)}:${colName(b)}`, ...(closed ? { closed: true } : {}) });
+    out.push({ id: `${axis[0]}${out.length + 1}`, range: axis === "rows" ? `${a + 1}:${b + 1}` : `${colName(a)}:${colName(b)}`, ...(closed ? { closed: true } : {}), ...(before ? {} : { after: true }) });
     i = j;
   }
   return out;

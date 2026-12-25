@@ -1,7 +1,8 @@
 // OpenRender sheet page: groups of rows and columns that fold, and rows and columns dragged somewhere else by their
 // headers. The brackets of the groups stand in a strip of their own left of the row numbers and above the column letters
 // (the grid makes room for them); the button of a group is on the nearest line shown before it, or after one that
-// starts the sheet (or has only hidden lines above it).
+// starts the sheet (or has only hidden lines above it), and after one whose total stands there, as its Excel file said
+// (after: true on the group).
 // Who can't edit folds for themselves.
 //
 // createGroups(X) -> {place(), items(axis): the header menu's part, startMove(h, e): true when the drag is a move}
@@ -60,7 +61,7 @@ export function createGroups(X) {
       strip.innerHTML = all[axis].map(({ g, a, b, level }) => {
         if (a >= last) return "";
         // the button: on the nearest line shown before the group (a filter may hide the one right above), else after it
-        let line = a - 1;
+        let line = g.after && b + 1 < last ? -1 : a - 1;
         for (let n = 0; line >= 0 && !size(line) && n < 5000; n++) line--;
         if (line < 0) { line = Math.min(b + 1, last - 1); while (line < last - 1 && !size(line)) line++; }
         const closed = closedNow(g), x = level * step + 2;
