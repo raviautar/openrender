@@ -48,9 +48,10 @@ test("random orders of hers while he put in one row: the others read as in her f
   some(170000, 40, { beside: true, kinds });
 });
 test("orders that went wrong once", () => {
-  for (const [rows, dup, ...seeds] of [[0, undefined, 24786, 25288, 1020204, 1020765, 2027349], [4, undefined, 84473, 85896, 1084769], [7, undefined, 1041102, 3042084, 3044183, 3044618], [9, undefined, 306533, 4301505], [12, true, 103281, 104658], [5, true, 111918, 113659, 1113489, 4112259]])
+  for (const [rows, dup, ...seeds] of [[0, undefined, 24786, 25288, 1020204, 1020765, 2027349, 7500474], [4, undefined, 84473, 85896, 1084769, 8681826], [7, undefined, 1041102, 3042084, 3044183, 3044618], [9, undefined, 306533, 4301505], [12, true, 103281, 104658, 8150669], [5, true, 111918, 113659, 1113489, 4112259]])
     for (const seed of seeds) many(seed, 1, { ...(rows ? { rows } : {}), ...(dup ? { dup } : {}) });
 });
+test("orders of hers alone that went wrong once", () => { many(8200071, 1, { alone: true, kinds: [...LINES, "gap", "gapcol", "wipe", "twin", "same"], rows: 6 }); many(8601777, 1, { alone: true, kinds: [...LINES, "gap", "gapcol", "wipe"], rows: 5 }); });
 
 // ---------- the cases by themselves, each in words
 
@@ -198,4 +199,44 @@ test("a row of hers with the name of one she took out, put in over the row befor
   const r = take(book([N, ...sent]), book([N, sent[0], sent[1], ["Rent", 556], ["Power", 1882, "monthly"], sent[4], sent[5]]), live);
   assert.equal(line(live).filter((x) => /^Rent 200 +Room 3$/.test(x)).length, 1);
   assert.match(r.apart.map(apartLine).join("\n"), /Rent, 556/);
+});
+test("two rows with one name, she changes one and he the other to the same figure: hers goes in on her row", () => {
+  const sent = [["Paint", 825], ["Drills", 700], ["Saws", 90], ["Drills", 225], ["Milk", 5]];
+  const live = book([HEAD, sent[4], sent[3], sent[2], ["Drills", -40]]);      // he sorted, took Paint out and changed the first Drills
+  const r = take(book([HEAD, ...sent]), book([HEAD, ...sent.slice(0, 3), ["Drills", -40], sent[4]]), live);
+  assert.deepEqual([r.apart, r.clash], [[], []]);
+  assert.deepEqual(line(live), ["Milk 5", "Drills -40", "Saws 90", "Drills -40"]);
+});
+test("she gives a row another name, he took it out and put another in under the old name: a question, his new row stays", () => {
+  const N = ["Item", "Amount", "Note"], sent = [["Rent", 25, "x"], ["Power", 875, "monthly"], ["Phone", 425, "paid"], ["Paint", 550, "y"], ["Bread", 600, "paid"]];
+  for (const now of [[sent[0], sent[2], sent[3], ["Power", -40], sent[4]], [sent[0], ["Tea", 3], ["Power", -40], sent[2], sent[3], sent[4]]]) {
+    const live = book([N, ...now]), before = read(live), r = take(book([N, ...sent]), book([N, sent[0], ["Milk", 875, "monthly"], ...sent.slice(2)]), live);
+    assert.deepEqual([read(live), r.clash], [before, []]);
+    assert.match(r.apart.map(apartLine).join("\n"), /Row 3 in their file \(Milk, 875, monthly\)/);
+  }
+});
+test("nothing here changed, and a row she typed over reads as one she took out or changed: still her file, row for row", () => {
+  const N = ["Item", "Amount", "Note"], C = ["Coffee", 200], sent = [C, ["Rent", 200, "ask Joris"], ["Rent", 200], ["Coffee", 100, "ask Joris"], ["Coffee", 100]];
+  const two = [["Power", 100, "paid"], ["Rent", 100], C, ["Tea", 100, "paid"], C, ["Coffee", 100], ["Rent", 200, "paid"]];
+  for (const [rows, hers] of [[sent, [["Rent", 200], sent[1], ["Rent", 650], sent[3], ["Coffee", 100, "later"]]], [two, [two[0], two[1], C, ["Ink", 100, "paid"], ["Rent", 200], two[5]]]]) {
+    const live = book([N, ...rows]), file = book([N, ...hers]), r = take(book([N, ...rows]), file, live);
+    assert.deepEqual([read(live), r.apart], [read(file), []]);
+  }
+});
+test("one cell taken of a row she put in, under a row of his: Take all fills that row, and doesn't put it in again", () => {
+  const N = ["Item", "Amount", "Kind"], sent = [["Rent", 80, "House"], ["Bread", 590, "Food"], ["Milk", 69, "House"], ["Tea", 12, "Food"]], base = book([N, ...sent]);
+  const file = book([N, ...sent.slice(0, 3), ["Sugar", 4071, "Shop"], sent[3]]), live = book([N, sent[0], sent[1], ["Ink", 20, "Desk"], sent[3]]), cmp = compareValues(base, file);
+  applySheetOps(live, takeOps(cmp, file, live, (sid, r, c) => r === 4 && c === 1, base).ops);
+  assert.equal(line(live).filter((x) => /4071/.test(x)).length, 1);
+  applySheetOps(live, takeOps(cmp, file, live, undefined, base).ops);
+  assert.deepEqual(line(live).filter((x) => /4071|Ink/.test(x)).sort(), ["Ink 20 Desk", "Sugar 4071 Shop"]);
+});
+test("all of it taken with nothing changed here: the sheet reads as their file, and taking it again finds nothing", () => {
+  // (two of them changed places, and reads as if both were typed over)
+  const N = ["Item", "Amount", "Kind"], sent = [["Rent", 60, "Food"], ["Rent", 40, "Food"], ["Power", 30, "Tax"], ["Bread", 40, "Food"], ["Bread", 40, "Food"], ["Milk", 9, "Tax"]];
+  const base = book([N, ...sent]), file = book([N, sent[0], sent[3], sent[2], sent[1], sent[4], ["Milk", 10, "Tax"]]), live = structuredClone(base), cmp = compareValues(base, file);
+  applySheetOps(live, takeOps(cmp, file, live, undefined, base).ops);
+  assert.deepEqual(line(live).sort(), line(file).sort());
+  const again = takeOps(cmp, file, live, undefined, base);
+  assert.deepEqual([again.ops, again.apart, again.there > 0], [[], [], true]);
 });

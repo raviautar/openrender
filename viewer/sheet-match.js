@@ -3,12 +3,14 @@
 // on another row than the one it was meant for is the one thing that must not happen: a pair that isn't certain says so.
 // (The version history's compare, viewer/sheet-compare.js, only draws, so it may guess.)
 //
-//   matchBooks(a, b) -> {tabs: Map sid -> match, same(sid, ra, ca, x, rb, cb, y)}      a, b: {book, sheets}, tabs by id
+//   matchBooks(a, b, {inPlace?}) -> {tabs: Map sid -> match, same(sid, ra, ca, x, rb, cb, y)}      a, b: {book, sheets}, tabs by id
 //     match: {rows, cols, A, B, cells: [{ro, co, rn, cn, was, now}]}      cells: those of paired lines that differ
 //     rows and cols, an axis: {a2b, b2a: Int32Array (-1: no pair), nA, nB, onlyA, onlyB: [i], blankA, blankB: Set (empty lines),
 //       moved, sorted, groupA, groupB: Map i -> group, groups: [{a: [i], b: [i]}]}
 //       A line in a group isn't certain: any of the group's lines of a may be any of its lines of b (two rows with the
 //       same words, one of them changed). A line in no group is certain: paired, taken out (onlyA) or put in (onlyB).
+//     inPlace: a row that reads as one taken out elsewhere, and stands where another much like it was, is that other one,
+//     typed over (so with nothing else changed what they did gives their file, row for row); else it is the one it reads as.
 //   comparer(a, b, tabs, ids?) -> same: two cells hold the same: a value by what it is, a formula by the cells it reads,
 //     wherever those are now, and a note and a link.
 //   formulaOf(text) -> {skel, refs}: its words with every reference left out, and the references; read once.
@@ -136,7 +138,7 @@ function matchCols(A, B) {
 
 const mix = (k, id) => { let h = Math.imul(id + 1, 0x9e3779b1) ^ Math.imul(k + 7, 0x85ebca6b); h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d); h = Math.imul(h ^ (h >>> 12), 0x297a2d39); return h ^ (h >>> 15); };
 
-function matchRows(A, B, cols) {
+function matchRows(A, B, cols, inPlace) {
   const X = axisOf(A.nr, B.nr), shared = [];
   cols.a2b.forEach((j, i) => { if (j >= 0) shared.push([i, j]); });
   // each cell as a number per column: 0 empty, the same number the same words
@@ -209,12 +211,16 @@ function matchRows(A, B, cols) {
     for (const [i, m] of links) for (const [j, s] of m) { see(bestA, i, j, s); see(bestB, j, i, s); }
     // certain: each the other's best by far, and they share a name, or two cells nobody else has, or all but one cell, or most of the row
     const inGroup = new Set([...groups.values()].filter(([xs, ys]) => xs.length > 1 || (ys.length > 1 && xs.length)).flatMap(([xs, ys]) => [...xs.map((i) => `a${i}`), ...ys.map((j) => `b${j}`)]));
+    // (as many rows of either side without a pair between the same two: nobody put one in there beside it)
+    const size = (list, gap) => { const m = new Map(); for (const r of list) m.set(gap(r), (m.get(gap(r)) || 0) + 1); return m; }, sizeA = size(la, gapA), sizeB = size(lb, gapB);
     for (const [i, t] of bestA) {
       const j = t.at, u = bestB.get(j);
       if (j < 0 || u.at !== i || t.s < 0.5 || t.s < 2 * t.next || u.s < 2 * u.next || inGroup.has(`a${i}`) || inGroup.has(`b${j}`)) continue;
       const name = byName(i, j), here = !X.sorted && gapA(i) === gapB(j);
-      let eq = 0, ne = 0, only = 0;          // only: cells they share that no other row has
-      for (let k = 0; k < K.length; k++) { const p = K[k].a[i], q = K[k].b[j]; if (!p && !q) continue; if (p === q) { eq++; const n = K[k].info[p]; if (!n.f && n.n[0] === 1 && n.n[1] === 1) only++; } else ne++; }
+      let eq = 0, ne = 0, only = 0, more = 0;          // only: cells they share that no other row has; more: those beside the name
+      for (let k = 0; k < K.length; k++) { const p = K[k].a[i], q = K[k].b[j]; if (!p && !q) continue; if (p === q) { eq++; const n = K[k].info[p]; if (!n.f && n.n[0] === 1 && n.n[1] === 1) only++; if (!n.f && !names[k]) more++; } else ne++; }
+      // (nothing but the name, and it stands elsewhere or beside others: that one may have been taken out, and this one put in)
+      if (name > 0 && !more && ne && !(here && sizeA.get(gapA(i)) === sizeB.get(gapB(j)))) continue;
       if (name > 0 || only >= 2 || (name === 0 || here) && (one.has(`${i},${j}`) || (eq >= ne && t.s >= 0.6))) pair(X, i, j);
     }
     la = la.filter((i) => X.a2b[i] < 0); lb = lb.filter((j) => X.b2a[j] < 0);
@@ -279,13 +285,40 @@ function matchRows(A, B, cols) {
         else if (d === D[at(p + 1, q)]) p++; else q++;
       }
     };
-    const fixed = steady();
+    // A pair out of its order, and a row gone that stood where it stands now and is much like it: that one typed
+    // over, as long as it goes with the rows around them; the pair only when it doesn't.
+    const aside = [];
+    let fixed = steady();
+    if (inPlace) {
+      const on = new Set(fixed.map(([i]) => i)), inA = gapIn(fixed, 0), inB = gapIn(fixed, 1), out = [], crossed = new Set();
+      X.a2b.forEach((j, i) => { if (j < 0 || on.has(i)) return; out.push([i, j]); const p = inA(i), q = inB(j); if (Math.abs(p - q) === 1) crossed.add(Math.min(p, q)); });
+      if (out.length) {
+        const firm = fixed.filter((_, k) => !crossed.has(k)), gA = gapIn(firm, 0), gB = gapIn(firm, 1), free = byGap(alone(keys[0], X.a2b), gA);
+        for (const [i, j] of [...out, ...[...crossed].map((k) => fixed[k])]) {
+          const like = (free.get(gB(j)) || []).slice(0, 200).filter((x) => { const [xs, ys] = groups.get(keys[0][x]); return xs.length > ys.length && share(x, j) > (keys[0][i] === keys[1][j] ? 0.4 : 0); });
+          if (!like.length) continue;
+          X.a2b[i] = X.b2a[j] = -1; aside.push([i, j]); G.join([i, ...like], [j]);
+        }
+        if (aside.length) fixed = steady();
+      }
+    }
     const xs = byGap(alone(keys[0], X.a2b), gapIn(fixed, 0)), ys = byGap(alone(keys[1], X.b2a), gapIn(fixed, 1));
     for (const [g, list] of xs) if (ys.has(g)) align(list, ys.get(g));
+    for (const [i, j] of aside) if (X.a2b[i] < 0 && X.b2a[j] < 0) pair(X, i, j);
     // one of several alike that stands elsewhere
     for (const [xs, ys] of twins) { const left = ys.filter((j) => X.b2a[j] < 0); for (const i of xs) if (X.a2b[i] < 0 && left.length) pair(X, i, left.shift()); }
   }
   rest?.();
+  // Two that changed places, one of them typed over: as likely both were typed over where they stood.
+  if (inPlace && !X.sorted) {
+    const kept = steady(), on = new Set(kept.map(([i]) => i)), inA = gapIn(kept, 0), inB = gapIn(kept, 1), done = new Set();
+    X.a2b.forEach((j, i) => {
+      if (j < 0 || on.has(i)) return;
+      const p = inA(i), q = inB(j), at = p < q ? q - 1 : q, [x, y] = p === q ? [] : kept[at];
+      if (x == null || done.has(at) || (keys[0][i] === keys[1][j] && keys[0][x] === keys[1][y]) || !share(i, y) || !share(x, j)) return;
+      done.add(at); pair(X, i, y); pair(X, x, j); G.join([i, x], [j, y]);
+    });
+  }
   // of rows that are the same, the first here is the first there
   for (const [xs, ys] of twins) { const of = new Set(ys), on = xs.filter((i) => of.has(X.a2b[i])); on.map((i) => X.a2b[i]).sort((p, q) => p - q).forEach((j, k) => pair(X, on[k], j)); }
   // A row that stands elsewhere word for word, while one much like it is missing where it stands now, or new where it
@@ -392,11 +425,11 @@ export function comparer(a, b, tabs, ids = new Map()) {
   };
 }
 
-export function matchBooks(a, b) {
+export function matchBooks(a, b, { inPlace = false } = {}) {
   const tabs = new Map();
   for (const s of b.book.sheets) {
     if (!a.sheets[s.id] || !b.sheets[s.id]) continue;
-    const A = gridOf(a.sheets[s.id]), B = gridOf(b.sheets[s.id]), cols = matchCols(A, B), rows = matchRows(A, B, cols);
+    const A = gridOf(a.sheets[s.id]), B = gridOf(b.sheets[s.id]), cols = matchCols(A, B), rows = matchRows(A, B, cols, inPlace);
     for (const X of [rows, cols]) X.straight = X.nA === X.nB && X.b2a.every((i, j) => i === j || (i < 0 && X.a2b[j] < 0));
     tabs.set(s.id, { A, B, rows, cols, cells: [] });
   }

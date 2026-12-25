@@ -60,7 +60,8 @@ export function takeOps(cmp, file, live, pick = () => true, base = null) {
   const sent = base || cmp.match.a, theirs = cmp.match, mine = matchBooks(sent, live), locale = live.book.locale;
   const out = { cells: 0, lines: 0, tabs: 0, clash: [], placed: [], apart: [], kept: [], gone: [], there: 0 };
   // the tabs by their name here; idHere: a tab they put in that is here already, under an id of its own
-  const T = new Map(), nameNow = new Map(live.book.sheets.map((s) => [s.id, s.name])), idHere = new Map(), added = [];
+  // asTheirs: a tab that reads just as in their file
+  const asTheirs = new Set(), T = new Map(), nameNow = new Map(live.book.sheets.map((s) => [s.id, s.name])), idHere = new Map(), added = [];
 
   // the tabs they put in: each with a name of its own here
   for (const t of cmp.tabs) if (t.only === "newer") {
@@ -90,6 +91,8 @@ export function takeOps(cmp, file, live, pick = () => true, base = null) {
     const still = !!N && asSent(sent.sheets[t.sid], live.sheets[t.sid]);
     if (still) N = { ...N, rows: asItIs(N.rows), cols: asItIs(N.cols), cells: [] };
     if (!N) { if (F.cells.length || F.rows.onlyB.length || F.cols.onlyB.length) out.apart.push({ sid: t.sid, tab: t.name, line: "tab", why: "gone", at: `The tab “${t.name}”`, came: F.cells.length === 1 ? "a cell changed" : `${F.cells.length} cells changed`, here: [], cells: F.cells.map((d) => addr(d.rn, d.cn)) }); continue; }
+    // all of theirs is in it already, cell for cell
+    if (asSent(file.sheets[t.sid], live.sheets[t.sid])) { out.there += F.cells.length + ["rows", "cols"].reduce((n, k) => n + F[k].onlyA.length + F[k].onlyB.length, 0); asTheirs.add(t.sid); continue; }
     if (t.sorted || t.moved) out.kept.push(`They ${t.sorted ? "sorted the rows" : "moved rows"} on “${t.name}”: the order here stays as it is`);
     if (F.cols.moved) out.kept.push(`They moved columns on “${t.name}”: the order here stays as it is`);
     const L = { sid: t.sid, tab: nameNow.get(t.sid), F, N, still, rowTo: Int32Array.from(F.rows.b2a, (x) => (x < 0 ? -1 : lineOf(N.rows, x))), colTo: Int32Array.from(F.cols.b2a, (c) => (c < 0 ? -1 : lineOf(N.cols, c))) };
@@ -112,17 +115,19 @@ export function takeOps(cmp, file, live, pick = () => true, base = null) {
     const free = new Set([...myCols, ...C.onlyA.map((c) => lineOf(NC, c)).filter((l) => l >= 0 && !NC.blankB.has(l)), ...NC.groupB.keys()]);
     // (told by the rows that are certain; where none is, by all it has here being in theirs)
     const words = (x) => (x.f != null ? `f${formulaOf(x.f).skel}` : `${typeof x.v}:${x.v}`) + (x.note != null || x.link != null ? `\u0002${JSON.stringify([x.note, x.link])}` : ""), sure = (y) => rowTo[y] >= 0 && !R.groupB.has(y) && !NR.groupA.has(R.b2a[y]);
-    const alike = [];
+    const alike = [], inPlace = (n, l) => { let p = n - 1, q = n + 1; while (p >= 0 && colTo[p] < 0) p--; while (q < C.nB && colTo[q] < 0) q++; return (p < 0 || colTo[p] < l) && (q >= C.nB || colTo[q] > l); };
     if (!still) for (const n of newCols) for (const l of free) {
-      let yes = 0, no = 0, more = 0;
+      let yes = 0, no = 0, more = 0, on = true;      // on: all it has here stands on the very rows, as far as they can be told
       for (let y = 0; y < rowTo.length && !no; y++) { if (!sure(y)) continue; const x = hereRow(rowTo[y])?.get(l), u = theirRow(y)?.get(n); if (blank(x)) { if (!blank(u)) more++; continue; } if (!blank(u) && words(u) === words(x)) yes++; else no++; }
       if (!yes && !no) { const left = new Map(); for (const row of F.B.rows) { const u = row?.get(n); if (!blank(u)) left.set(words(u), (left.get(words(u)) || 0) + 1); } for (const row of N.B.rows) { const x = row?.get(l); if (blank(x)) continue; const k = left.get(words(x)) || 0; if (k) yes++; else no++; left.set(words(x), k - 1); } }
-      if (yes && !no) alike.push([more, -yes, n, l]);
+      rowTo.forEach((z, y) => { const x = z < 0 ? null : hereRow(z)?.get(l), u = theirRow(y)?.get(n); if (!blank(x) && (blank(u) || words(u) !== words(x))) on = false; });
+      if (yes && !no) alike.push([more, -yes, n, l, (inPlace(n, l) ? 2 : 0) + (on ? 1 : 0)]);
     }
-    // (all of it here first, then one that can be only one, so that of two columns with a cell in each both find theirs)
+    // (first where it stands in their file and on the rows it is on there; then all of it here, then one that can be only
+    // one, so that of two columns with a cell in each both find theirs)
     for (let left = alike; left.length;) {
       const many = (k, x) => left.filter((p) => p[k] === x).length, ways = new Map(left.map((p) => [p, p[0] ? Math.min(many(2, p[2]), many(3, p[3])) : 0]));
-      const [, , n, l] = left.reduce((p, q) => ((ways.get(q) - ways.get(p) || q[0] - p[0] || q[1] - p[1]) < 0 ? q : p));
+      const [, , n, l] = left.reduce((p, q) => ((p[4] - q[4] || ways.get(q) - ways.get(p) || q[0] - p[0] || q[1] - p[1]) < 0 ? q : p));
       const was = colTo.indexOf(l);
       if (was >= 0) colTo[was] = -1;
       colTo[n] = l; startedCols.add(n); myCols.delete(l); free.delete(l);
@@ -135,6 +140,7 @@ export function takeOps(cmp, file, live, pick = () => true, base = null) {
     for (const d of F.cells) (hers.get(d.rn) || hers.set(d.rn, new Map()).get(d.rn)).set(d.cn, d);
     const changedRow = (y) => hers.has(y) || (news.size > 0 && [...(theirRow(y)?.keys() || [])].some((n) => news.has(n)));
 
+    const emptied = new Set();       // rows here that they cleared
     // nothing here changed, and an empty line of theirs stands where one with something in it did: that one, cleared
     if (still) {
       const stands = (X, to) => {
@@ -145,13 +151,18 @@ export function takeOps(cmp, file, live, pick = () => true, base = null) {
       };
       const cleared = (y, n, x, c) => { const was = F.A.rows[x]?.get(c); if (!blank(was)) (hers.get(y) || hers.set(y, new Map()).get(y)).set(n, { ro: x, co: c, rn: y, cn: n, was, now: null }); };
       for (const [c, n] of stands(C, colTo)) R.b2a.forEach((x, y) => { if (x >= 0) cleared(y, n, x, c); });
-      for (const [x, y] of stands(R, rowTo)) colTo.forEach((c, n) => { if (c >= 0) cleared(y, n, x, c); });
+      for (const [x, y] of stands(R, rowTo)) { emptied.add(x); colTo.forEach((c, n) => { if (c >= 0) cleared(y, n, x, c); }); }
     }
 
     // a row of theirs that is in the sheet already, word for word, wherever it is
     const settled = new Set(), claimed = new Set(), wide = [...Array(C.nB).keys()].filter((n) => colTo[n] >= 0 || (C.b2a[n] < 0 && !C.blankB.has(n)));       // (what is in a column that isn't here any more is a question of its own)
     const whole = (y, z) => z >= 0 && wide.every((n) => (colTo[n] < 0 ? blank(theirRow(y)?.get(n)) : eq(y, n, z, colTo[n])));
     const loose = [], nonBlank = (y) => !R.blankB.has(y);
+    // whether row y of theirs may be row z here: not when that one is another row that went out, changed here to read the same
+    const maybe = (y, z) => {
+      const x = R.b2a[y], from = NR.b2a[z], near = NR.groupA.get(x);
+      return x < 0 ? from < 0 || NR.groupB.has(z) : from === x || (near ? NR.groupB.get(z) === near : from < 0 && NR.a2b[x] < 0);
+    };
     for (let y = 0; y < R.nB; y++) {
       if (!nonBlank(y) || still) continue;
       const ch = changedRow(y);
@@ -165,14 +176,15 @@ export function takeOps(cmp, file, live, pick = () => true, base = null) {
       let moved = false;
       for (const y of loose) {
         if (wide.some((n) => colTo[n] < 0 && !blank(theirRow(y)?.get(n)))) continue;
-        const z = at.get(line((n) => theirRow(y)?.get(n)))?.shift();
-        if (z == null) continue;
+        const list = at.get(line((n) => theirRow(y)?.get(n))) || [], k = list.findIndex((z) => maybe(y, z));
+        if (k < 0) continue;
+        const [z] = list.splice(k, 1);
         if (from.has(z) && from.get(z) !== y) rowTo[from.get(z)] = -1;
         rowTo[y] = z; from.set(z, y); claimed.add(z); settled.add(y); moved = true;
       }
       if (moved) W.again();
     }
-    // a row they put in that is here in part (some of its cells taken): right under the row it goes under
+    // a row they put in that is here in part (some of its cells taken): under the row it goes under, before the next one
     const started = new Set();
     for (const y of R.onlyB) {
       if (!nonBlank(y) || settled.has(y) || still) continue;
@@ -180,7 +192,7 @@ export function takeOps(cmp, file, live, pick = () => true, base = null) {
       const near = [];
       let p = y - 1;
       for (; p >= 0; p--) if (rowTo[p] >= 0) { if (sure(p) || claimed.has(rowTo[p])) break; near.push(rowTo[p] + 1, rowTo[p]); }
-      near.push((p >= 0 ? rowTo[p] : -1) + 1);
+      { let q = y + 1; while (q < R.nB && rowTo[q] < 0) q++; const from = (p >= 0 ? rowTo[p] : -1) + 1, to = q < R.nB && rowTo[q] > from ? Math.min(rowTo[q], from + 100) : from + 1; for (let z = from; z < to; z++) near.push(z); }
       for (const z of near) {
         const row = hereRow(z);
         if (claimed.has(z) || !row || NR.blankB.has(z) || (NR.b2a[z] >= 0 && !NR.groupA.has(NR.b2a[z]))) continue;
@@ -222,9 +234,14 @@ export function takeOps(cmp, file, live, pick = () => true, base = null) {
 
     // rows with something here that their file can't show: in a column they took out that stays
     // (it stays when he wrote in it, or when a row may stay that has something in it)
-    const mayStay = (z) => { const x = NR.b2a[z]; return still ? false : rowOf.has(z) ? shaky(rowOf.get(z)) : (x < 0 || his.has(x) || NR.groupA.has(x) || R.groupA.has(x)); };
-    const stays = C.onlyA.map((c) => [c, lineOf(NC, c)]).filter(([c, l]) => l >= 0 && !C.blankA.has(c) && (hisCols.has(c) || !pick(sid, null, null, { col: c }) || N.B.rows.some((row, z) => !blank(row?.get(l)) && mayStay(z)))).map(([, l]) => l), more = new Set();
-    if (stays.length) NR.a2b.forEach((z, x) => { if (z >= 0 && stays.some((l) => !blank(hereRow(z)?.get(l)))) more.add(x); });
+    const more = new Set(), held = (g) => more.size > 0 && !!g?.a.some((x) => more.has(x));
+    const mayStay = (z) => { const x = NR.b2a[z], y = rowOf.get(z); return still ? false : y != null ? shaky(y) || held(R.groupB.get(y)) || held(NR.groupA.get(R.b2a[y])) : (x < 0 || his.has(x) || NR.groupA.has(x) || R.groupA.has(x)); };
+    // (a row that stays so can hold another such column, and that one more rows: until there is nothing new)
+    for (let had = -1; had < more.size;) {
+      had = more.size;
+      const stays = C.onlyA.map((c) => [c, lineOf(NC, c)]).filter(([c, l]) => l >= 0 && !C.blankA.has(c) && (hisCols.has(c) || !pick(sid, null, null, { col: c }) || N.B.rows.some((row, z) => !blank(row?.get(l)) && mayStay(z)))).map(([, l]) => l);
+      if (stays.length) NR.a2b.forEach((z, x) => { if (z >= 0 && stays.some((l) => !blank(hereRow(z)?.get(l)))) more.add(x); });
+    }
     // certain where it is here: alone, or one of several that nobody touched here (then any of them will do)
     const calm = (x) => stillAt(x) >= 0 && !his.has(x) && !more.has(x);
     const calmHere = new Map(), sureHere = (x) => { const g = NR.groupA.get(x); if (!g) return true; if (!calmHere.has(g)) calmHere.set(g, g.a.length <= g.b.length && g.a.every(calm) && g.b.every((z) => NR.b2a[z] >= 0)); return calmHere.get(g); };
@@ -248,14 +265,24 @@ export function takeOps(cmp, file, live, pick = () => true, base = null) {
       if (vague[y]) asks.push([y, "which", g ? may(g) : NR.groupA.get(x).b]);
       else if (rowTo[y] < 0) asks.push([y, "gone", []]);
     }
+    // (a row put in that has nowhere to go yet may be one of these typed over: then they stay)
+    const homeless = asks.some(([, why]) => why === "column");
     const goneRows = [], ordered = !R.sorted && !R.moved && !NR.sorted && !NR.moved;
     const sayOut = (x, why, zs) => ask.push({ sid, tab, line: "row", why, at: `the row ${rowSays(F.A.rows[x], locale)}`, came: "", here: hereSays(zs), cells: [] });
     for (const x of R.onlyA) {
       const z = stillAt(x), g = R.groupA.get(x);
       // (it isn't here under these words: gone here too, or a row he has changed all of; then it stays, and that is said)
-      if (z < 0) { if (R.blankA.has(x)) continue; out.there++; if (NR.onlyB.some((k) => !NR.blankB.has(k) && !herRows.has(k)) && pick(sid, null, null, { row: x })) out.kept.push(`They took out the row ${rowSays(F.A.rows[x], locale)} on “${tab}”: no row here is that one any more`); continue; }
+      if (z < 0) {
+        if (R.blankA.has(x)) continue;
+        // (or it is one here that he changed, and nobody can tell from which)
+        const near = NR.groupA.get(x)?.b.filter((k) => !claimed.has(k) && !herRows.has(k)) || [];
+        if (near.length && pick(sid, null, null, { row: x })) { sayOut(x, "which", near); continue; }
+        out.there++; if (NR.onlyB.some((k) => !NR.blankB.has(k) && !herRows.has(k)) && pick(sid, null, null, { row: x })) out.kept.push(`They took out the row ${rowSays(F.A.rows[x], locale)} on “${tab}”: no row here is that one any more`);
+        continue;
+      }
       if (claimed.has(z) || (still && rowOf.has(z)) || (R.blankA.has(x) && (!ordered || hereRow(z))) || !pick(sid, null, null, { row: x })) continue;
-      if ((g && !safe(g)) || (more.has(x) && (R.sorted || R.moved) && R.onlyB.some(nonBlank))) sayOut(x, g && sureHere(x) ? "over" : "which", g && !sureHere(x) ? may(g) : [z]);
+      if (homeless && !R.blankA.has(x)) sayOut(x, "over", [z]);
+      else if ((g && !safe(g)) || (more.has(x) && (R.sorted || R.moved) && R.onlyB.some(nonBlank))) sayOut(x, g && sureHere(x) ? "over" : "which", g && !sureHere(x) ? may(g) : [z]);
       else if (!sureHere(x)) sayOut(x, "which", NR.groupA.get(x).b);
       else if (his.has(x)) sayOut(x, "out", [z]);
       else goneRows.push(z);
@@ -280,7 +307,7 @@ export function takeOps(cmp, file, live, pick = () => true, base = null) {
       const l = lineOf(NC, c);
       if (still && colOf.has(l)) continue;
       // (an empty one she took out; not when something here stays that the file couldn't show)
-      if (still && (C.blankA.has(c) || bare(c))) { if (pick(sid, null, null, { col: c }) && !N.B.rows.some((row, z) => !blank(row?.get(l)) && !going.has(z))) goneCols.push(l); continue; }
+      if (still && (C.blankA.has(c) || bare(c))) { if (pick(sid, null, null, { col: c }) && !N.B.rows.some((row, z) => !blank(row?.get(l)) && !going.has(z) && !emptied.has(z))) goneCols.push(l); continue; }
       if (C.blankA.has(c)) continue;
       if (l < 0 || colOf.has(l)) { out.there++; if (l < 0 && myCols.size && pick(sid, null, null, { col: c })) out.kept.push(`They took out the column ${colSays(F.A, c)} on “${tab}”: no column here is that one any more`); continue; }
       if (!pick(sid, null, null, { col: c })) continue;
@@ -485,7 +512,7 @@ export function takeOps(cmp, file, live, pick = () => true, base = null) {
   for (const W of T.values()) { remove("rows.delete", W.sid, W.goneRows.map(W.rows.move)); remove("cols.delete", W.sid, W.goneCols.map(W.cols.move)); }
   const where = (sid, r, c) => {
     const W = T.get(sid);
-    if (!W) return null;
+    if (!W) return asTheirs.has(sid) ? addr(r, c) : null;
     const z = W.rowTo[r] >= 0 ? W.rowTo[r] : W.guess.rows[r], l = W.colTo[c] >= 0 ? W.colTo[c] : W.guess.cols[c];
     return z >= 0 && l >= 0 ? addr(z, l) : null;
   };
@@ -519,10 +546,12 @@ export function agentPlan(ops, live) {
     if (typeof cell.v === "string") { const p = parseInput(cell.v, locale); if (p.f != null || p.v !== cell.v) return { v: cell.v }; }
     return cell.v;
   };
+  // (and all of a tab where a formula of theirs goes in: a total they made shorter isn't made longer again by the row under it)
+  const sums = new Set(ops.flatMap((o) => (o.op === "cells.put" && Object.values(o.cells).some((c) => c?.f != null) ? [o.sheet] : [])));
   for (const o of ops) {
     if (o.op === "cells.put") for (const [at, cell] of Object.entries(o.cells)) {
       const r = parseAddr(at).r, own = fresh.get(o.sheet)?.has(r) || r > last.get(o.sheet);
-      out.push(blank(cell) ? { op: "cells.clear", sheet: name(o.sheet), range: at } : { op: "cells.set", sheet: name(o.sheet), at, values: [[value(cell)]], ...(own ? { raw: true, grow: false } : {}) });
+      out.push(blank(cell) ? { op: "cells.clear", sheet: name(o.sheet), range: at } : { op: "cells.set", sheet: name(o.sheet), at, values: [[value(cell)]], ...(own || sums.has(o.sheet) ? { raw: true, grow: false } : {}) });
     } else if (o.op === "sheet.add") {
       out.push({ op: "sheet.add", name: o.name });
       for (const [at, cell] of Object.entries(o.data.cells || {})) if (!blank(cell)) out.push({ op: "cells.set", sheet: o.name, at, values: [[value(cell)]], raw: true, grow: false });
