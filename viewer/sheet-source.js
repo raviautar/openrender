@@ -14,6 +14,8 @@ import { parseRange, parseAddr, addr, MAX_ROWS, MAX_COLS } from "./sheet-formula
 import { fillOver, sourceGrew, fillPlan, changedSince, changedText } from "./sheet-ops.js";
 import { INTERVALS as EVERY, everyText } from "./dash-refresh.js";
 import { saidOf } from "./sheet-read.js";
+import { decodeText } from "./dash-page.js";
+import { lettersLost, LOST } from "./old-letters.js";
 import { icon, toast, openMenu, confirmDialog, promptDialog, relTime } from "./ui.js";
 
 const FILES = ".csv,.tsv,.txt,.json,text/csv,application/json";
@@ -55,14 +57,20 @@ export function createSources(X, { redraw }) {
   // toasts; a failure comes back as {error}.
   async function pull(what, of = null, auto = false) {
     const t = auto ? null : toast("Reading…", { ms: 60000 });
+    let lost = "";
     try {
       let body = { url: what.url, format: what.format };
       if (what.file) {
         if (what.file.size > 10 << 20) throw new Error(`${what.file.name} is over 10 MB`);
         if (/\.xlsx?$/i.test(what.file.name)) throw new Error("an Excel file comes in whole, with Import");
-        body = { text: await what.file.text(), file: what.file.name };
+        // (in whatever letters it was saved: Excel's plain CSV is seldom UTF-8)
+        const bytes = await what.file.arrayBuffer(), text = decodeText(bytes);
+        if (lettersLost(bytes, text)) lost = LOST;
+        body = { text, file: what.file.name };
       }
-      return await X.req("POST", `${X.base}/pull`, { ...body, ...(of || {}) });
+      const got = await X.req("POST", `${X.base}/pull`, { ...body, ...(of || {}) });
+      if (lost && got) got.message = [got.message, lost].filter(Boolean).join(". ");
+      return got;
     } catch (e) {
       // (taken out meanwhile, here or by the time the server had it)
       const why = of && !find(of.sheet, of.source) ? "the range is gone" : e.message;
