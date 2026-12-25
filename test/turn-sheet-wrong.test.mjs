@@ -117,7 +117,34 @@ test("a list with its total, its average and its count beside it is the dashboar
     assert.match((await turned(LIST, beside(rows))).lede, /^Sum comes to 1,000 in all\. The highest is Goods, with 600/, rows[1][1]);
 });
 
+test("a sum for each tab, or for each month's column, is what the page leads with, all of it", async () => {
+  const tab = (name, values) => [{ op: "sheet.add", name }, { op: "cells.set", sheet: name, at: "A1", values }];
+  const tabs = [...tab("Office", [["Item", "Cost"], ["Desk", 300], ["Chair", 150], ["Lamp", 20]]), ...tab("Travel", [["Trip", "Cost"], ["Rome", 900], ["Oslo", 700], ["Bern", 250]]), ...tab("Staff", [["Name", "Pay"], ["Ann", 4000], ["Bob", 3500], ["Cat", 3000]])];
+  // by hand: 470 + 1,850 + 10,500
+  for (const total of ["", " / Total|=SUM(B2:B4)"]) assert.equal((await turned("Department|Cost / Office|=SUM(Office!B2:B4) / Travel|=SUM(Travel!B2:B4) / Staff|=SUM(Staff!B2:B4)" + total, { ops: tabs })).lede, "Cost comes to 12,820 in all. The highest is Staff, with 10,500.");
+  // by hand: 130 + 140 + 157 + 154, April and May stand lower than the list ends
+  const p = await turned("Item|Jan|Feb|Mar|Apr|May / Rent|100|100|120|120|100 / Power|20|30|25|20|20 / Water|10|10|12|14|10", { ops: [{ op: "cells.set", at: "H1", values: [["Month", "Cost"], ["Jan", "=SUM(B2:B4)"], ["Feb", "=SUM(C2:C4)"], ["Mar", "=SUM(D2:D4)"], ["Apr", "=SUM(E2:E4)"], ["May", "=SUM(F2:F4)"], ["Year", "=SUM(I2:I6)"]] }] });
+  assert.match(p.lede, /^Cost comes to 711 in all\. The highest is Mar, with 157/);
+  // revenue, costs and what is left of them are figures, whichever tab each is from
+  assert.match((await turned("What|Amount / Revenue|=SUM(Office!B2:B4) / Costs|=SUM(Travel!B2:B4) / Profit|=B2-B3", { ops: tabs })).lede, /^Cost comes to /);
+});
+
+test("a heading over one row alone, and its subtotal: that row counts once", async () => {
+  // by hand: 30 + 40 + 10; the subtotals typed, added up, or the cell itself
+  for (const [hall, food] of [[30, 50], ["=SUM(B3:B3)", "=SUM(B6:B7)"], ["=B3", "=B6+B7"]]) {
+    const p = await turned([["Post", "Cost"], ["Hall"], ["Rent", 30], ["Subtotal Hall", hall], ["Food"], ["Lunch", 40], ["Drinks", 10], ["Subtotal Food", food], ["Total", "=B4+B8"]]);
+    assert.equal(p.lede, "Cost comes to 80 in all. The highest is Lunch, with 40.", String(hall));
+    assert.match(p.counted, /^3 rows counted; left out as totals: “Subtotal Hall”, “Subtotal Food” and “Total”/);
+  }
+});
+
 // ---------- two kinds of money
+
+test("beside EUR and USD the money has no total by any of its names, in whole numbers too", async () => {
+  const p = await turned("Klant|Valuta|Omzet|Inkoop|Marge / Acme|EUR|100|60|40 / Beta|USD|200|120|80 / Cato|EUR|300|100|200 / Dora|USD|400|200|200");
+  assert.equal(p.lede, "Omzet comes to €400 and $600.");
+  assert.ok(p.notes.includes("“Omzet”, “Inkoop” and “Marge” are in EUR and USD, each added up by itself."), p.notes.join());
+});
 
 test("amounts beside a column of EUR, USD and JPY have a total each, never one of them all, and the page says so; hours and an amount in euros do", async () => {
   const p = await turned("Date|Customer|Currency|Amount / 2026-11-02|Acme|EUR|300 / 2026-11-05|Beta|JPY|300000 / 2026-12-02|Cato|USD|800");
