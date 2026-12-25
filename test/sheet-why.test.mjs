@@ -112,8 +112,7 @@ test("words after an = are offered as the formula they mean while typing, and in
   X.setSel(1, 4); X.startEdit({ text: "=total of cost where status is paid", origin: "type" });
   const b = $(".sx-suggest [data-said]");
   assert.match(b.textContent, /Total of Cost where Status is Paid.*=SUMIFS\(B2:B4,C2:C4,"Paid"\)/);
-  X.G.editing && fire("keydown");
-  b.dispatchEvent({ type: "mousedown", target: b, bubbles: true });
+  b.dispatchEvent({ type: "mousedown", target: b, bubbles: true, preventDefault() {} });
   X.commitEdit(); await until(() => G.engine.value(G.sid, 1, 4) === 9);
   X.apply([{ op: "cells.set", at: "E3", values: [["=average cost for open"]] }]);
   X.notes.why(2, 4);

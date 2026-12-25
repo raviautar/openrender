@@ -194,12 +194,10 @@ function explain(X, f) {
   const setF = (label, g, all = true) => ({ label, ops: [{ op: "cells.set", sheet: at.sid, at: here, values: [[g]] }], ...(all ? { alike: g } : {}) });
   const setCell = (label, p, v, fmt) => ({ label, ops: [{ op: "cells.set", sheet: p.sid, at: addr(p.r, p.c), values: [[fmt ? { v, fmt } : v]], ...(typeof v === "string" ? { raw: true } : {}) }] });
   const body = f.slice(1).trim();
+  const x = /^#(ERROR!|NAME\?|NULL!)$/.test(code) ? X.words?.(f, at) : null;
+  if (x) return { say: `These are words. As a formula it is ${x.say[0].toLowerCase()}${x.say.slice(1)}.`, fixes: [setF(`Use ${/^=[A-Z]+/.exec(x.f)?.[0] || "="}(…)`, x.f, false)] };
   let ast;
-  try { ast = parse(f); } catch (e) {
-    const x = X.words?.(f, at);
-    if (x) return { say: `These are words. As a formula it is ${x.say[0].toLowerCase()}${x.say.slice(1)}.`, fixes: [setF(`Use ${/^=[A-Z]+/.exec(x.f)?.[0] || "="}(…)`, x.f, false)] };
-    return unreadable(X, f, e, setF);
-  }
+  try { ast = parse(f); } catch (e) { return unreadable(X, f, e, setF); }
   if (code === "#SPILL!") return inTheWay(X, f, ast);
   if (code === "#CYCLE!") return roundAndRound(X, f, ast, setF);
   if (code === "#ERROR!") return { say: "It takes too long to work out." };
