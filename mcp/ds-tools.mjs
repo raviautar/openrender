@@ -31,19 +31,19 @@ export const DS_TOOLS = [
     description: "Write a design system's files, all or none: {path: text | {\"from\"|\"base64\": \"...\"} | null}: tokens.json, README.md, components/<Comp>/..., fonts/, assets/<Group>/; what each holds: create_artifact's answer, the design-system skill. Fix what the answer says it refused.",
     inputSchema: obj({
       id, files: { type: "object" },
-      note: str("What changed, in a line."),
+      note: str("What changed."),
       bases: { type: "object", description: "{path: base} of what you replace. Your last reads' when left out." },
     }, ["id", "files"]),
   },
   {
     name: "upload_design_system_asset",
     description: "Put a font (fonts/<file>) or a logo, icon or picture (assets/<Group>/<file>) in a design system.",
-    inputSchema: obj({ id, path: { type: "string" }, from: str("Its path on this computer."), base64: str("Or its bytes."), family: str("A font's."), base: { type: "string" } }, ["id", "path"]),
+    inputSchema: obj({ id, path: { type: "string" }, from: str("Its path on this computer."), base64: str("Its bytes."), family: str("A font's."), base: { type: "string" } }, ["id", "path"]),
   },
   {
     name: "use_design_system",
-    description: "Put a render of any kind on a design system, so var(--name) and its classes work. Without id: the one new designs and decks start on; change only if asked.",
-    inputSchema: obj({ id, system: { type: ["string", "null"], description: "Its id; null for none." } }),
+    description: "Put any render on a design system, so var(--name) and its classes work. Without id: the one new designs and decks start on; change only if asked.",
+    inputSchema: obj({ id, system: { type: ["string", "null"], description: "Its id; null for none." }, charts: { type: "boolean" } }),
   },
   {
     name: "set_default_design_system", also: "use_design_system",
@@ -87,7 +87,7 @@ export async function sheetSystemLine(client, aid) {
 
 export const noFontLine = (list) => `no font file here for ${list.join(" and ")}: ${list.length === 1 ? "it comes" : "they come"} from Google Fonts where it has ${list.length === 1 ? "it" : "them"} (no @import needed), else the next font of the family shows. upload_design_system_asset puts a file in (fonts/<file>)`;
 
-export function makeDsTools({ client, artifactLink, agent, ToolError, platform, seen = makeSeen() }) {
+export function makeDsTools({ client, artifactLink, agent, ToolError, platform, seen = makeSeen(), olderCharts = async () => "" }) {
   const as = () => ({ as: "agent", name: agent() || "Agent" });
   const base = (aid) => `/api/artifacts/${enc(aid)}/ds`;
   const dropLine = (d) => `${d.family}${d.name ? ` ${d.name}` : ""}${d.theme ? ` (${d.theme})` : ""}${d.field ? ` ${d.field}` : ""}: ${d.reason}`;
@@ -213,7 +213,7 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       if (r.drops?.length) { lines.push(`${r.drops.length} value${r.drops.length === 1 ? "" : "s"} skipped:`); for (const d of r.drops) lines.push(`- ${dropLine(d)}`); }
       return lines.join("\n");
     },
-    async use_design_system({ id: aid, system }) {
+    async use_design_system({ id: aid, system, charts }) {
       if (aid == null || aid === "") return this.set_default_design_system({ system });
       if (system === undefined) throw new ToolError("system is needed: a design system's id, or null for none");
       if (system != null && (await client.call("GET", `/api/artifacts/${enc(system)}`)).type !== "design-system") throw new ToolError(`${system} is not a design system: list_artifacts {type: "design-system"} lists them`);
@@ -227,7 +227,8 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       if (system && a.type === "whiteboard") return `${a.title} uses the design system ${system} now: a fill or color can be var(--name) of its colours, and a change to the system reaches the board; its words are in the system's font. Put var(--name) in place of colours you copied from it.${back}`;
       if (system && a.type === "code") return `${a.title} uses the design system ${system} now: its tokens come first in the page, so var(--name) and its type classes work, and a change to the system reaches the open page. Use them in place of colours of its own. Its font files don't load in a page; a font it only names comes from Google Fonts there too.${back}`;
       if (system && a.type === "motion") return `${a.title} uses the design system ${system} now: var(--name) and its fonts work in it. A name in the animation's own theme still wins, so take those out with edit_motion: doc.set {set: {theme: null}}.${back}`;
-      return (system ? `${a.title} uses the design system ${system} now: its tokens.css loads first in every ${a.type === "slides" ? "slide" : "board"}, so var(--name), its type classes and its components' classes work there. Read it with get_design_system ${system}, and a component's markup with path api/components/<Comp>.md.` : `${a.title} uses no design system now.`) + back;
+      const drawn = system && a.type === "slides" && !kept ? await olderCharts(aid, charts === true) : "";
+      return (system ? `${a.title} uses the design system ${system} now: its tokens.css loads first in every ${a.type === "slides" ? "slide" : "board"}, so var(--name), its type classes and its components' classes work there. Read it with get_design_system ${system}, and a component's markup with path api/components/<Comp>.md.` : `${a.title} uses no design system now.`) + drawn + back;
     },
     async set_default_design_system({ system } = {}) {
       const d = system === undefined ? await client.call("GET", "/api/defaults") : await client.call("PUT", "/api/defaults", { designSystem: system });

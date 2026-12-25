@@ -68,7 +68,7 @@ A number from a sheet, alone or in a sentence: an element with only it, written 
 
 ## Using a design system
 
-`use_design_system {id, system}` (or `design_system` in `create_artifact`; left out, the user's default if there is one) makes the deck use a design system: its tokens.css loads first in every slide, and the deck takes its ground, ink, accent, lines and body font, found by the tokens' names (`background`, `page`, `ink`, ...) or what their usage starts with ("The page"). Look at the first slide: when it came out white, `deck_ops` with `{"op": "deck.update", "background": "var(--name)"}`. Read it with `get_design_system`, then use `var(--name)` and its type classes in your own html. `get_deck` names it as `designSystem`.
+`use_design_system {id, system}` (or `design_system` in `create_artifact`; left out, the user's default if there is one) makes the deck use a design system: its tokens.css loads first in every slide, and the deck takes its ground, ink, accent, lines and body font, found by the tokens' names (`background`, `page`, `ink`, ...) or what their usage starts with ("The page"). Look at the first slide: when it came out white, `deck_ops` with `{"op": "deck.update", "background": "var(--name)"}`. Read it with `get_design_system`, then use `var(--name)` and its type classes in your own html. `get_deck` names it as `designSystem`. Charts drawn before the deck was on it, or in colours it has changed since, keep their colours: the answer says which, and `charts: true` draws them in the system's, one change to take back. Do that when the user asks for the deck in the new look.
 
 ## Changing slides
 

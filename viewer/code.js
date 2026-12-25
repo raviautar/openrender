@@ -1019,7 +1019,24 @@ export async function startCode(A, ctx = {}) {
 
   // ---------- the title menu
 
-  function moreMenu(anchor, H) {
+  // The libraries a web page loads: kept beside it from its first run on (lib/code-libs.mjs), or still from the web.
+  async function libraryItems() {
+    if (!S.c.external?.length) return [];
+    let kept = null;
+    try { ({ kept } = await (await fetch(`/api/artifacts/${enc(A.id)}/code/libs`, { cache: "no-store" })).json()); } catch {}
+    const here = kept?.hosts || [], web = S.c.external.filter((h) => !here.includes(h)), row = (h) => ({ label: h, onSelect: () => {} });
+    const again = async () => {
+      try { const r = await fetch(`/api/artifacts/${enc(A.id)}/code/libs`, { method: "POST" }); if (!r.ok) throw new Error((await r.json()).error); } catch (e) { toast(e.message, { error: true }); return; }
+      await setView("preview"); run({ again: true });
+    };
+    return [{ label: "Libraries", icon: "globe", items: [
+      ...(here.length ? [{ head: `Kept beside this page · ${sizeText(kept.bytes)}` }, ...here.map(row)] : []),
+      ...(web.length ? [{ head: "Needs a connection to" }, ...web.map(row)] : []),
+      ...(here.length && !ro() ? ["-", { label: "Get them again", icon: "refresh", tip: "Loads them from the web once more, the newest where the page names no version. The copies stay when that fails.", onSelect: again }] : []),
+    ] }];
+  }
+  async function moreMenu(anchor, H) {
+    const libraries = await libraryItems();
     const phone = matchMedia("(max-width: 640px)").matches;
     const items = [{ head: `${K1().one} · Edited ${relTime(A.updatedAt) === "now" ? "just now" : relTime(A.updatedAt)}` },
       { label: "Version history", icon: "history", onSelect: () => ctx.versions?.()?.open() },
@@ -1033,7 +1050,7 @@ export async function startCode(A, ctx = {}) {
         { label: "Find", hint: K("⌘F"), onSelect: () => find() },
       ] }, { label: "Kind", icon: "turnInto", items: Object.entries(KINDS).map(([k, v]) => ({ label: v.one, checked: k === kind(), onSelect: () => { if (k !== kind()) setKind(k); } })) },
         ...(phone && kind() === "code" ? [{ label: "Language", icon: "text", items: languageItems() }] : [])]),
-      ...(S.c.external?.length ? [{ label: "Loads from the web", icon: "globe", items: [{ head: "Needs a connection to" }, ...S.c.external.map((h) => ({ label: h, onSelect: () => {} }))] }] : []),
+      ...libraries,
       ...(kind() === "code" ? [] : [{ label: "Reload", icon: "refresh", onSelect: () => setView("preview").then(() => run({ again: true })) }, { label: "Full screen", icon: "fullscreen", hint: K("⇧⌘F"), onSelect: () => fullScreen(true) }]), "-",
       { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => H.togglePin() },
       ...(A.readOnly ? [] : [{ label: "Rename", icon: "edit", onSelect: () => $("#title-btn")?.click() }]), ...(A.iconItem?.() || []),
