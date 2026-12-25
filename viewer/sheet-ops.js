@@ -2245,7 +2245,7 @@ const OPS = {
     const moved = R.lastShift?.();
     if (moved && moved.axis === "rows" && moved.at === at && moved.count === count) moved.grew = true;
     const g = growUnder(model, s.id, new Map([[at, null]]), R, new Set(), at + count - 1, true);
-    return { sheet: s.id, rows: g.rows, grew: [...total.map((a) => ({ kind: "formula", sheet: s.name, at: a })), ...g.grew], filled: g.filled };
+    return { sheet: s.id, rows: Array.from({ length: count }, (_, i) => at + i), grew: [...total.map((a) => ({ kind: "formula", sheet: s.name, at: a })), ...g.grew], filled: g.filled };
   },
   "rows.delete"(model, op, R) { const s = sheetOf(model, op.sheet); shiftSheet(model, s.id, "rows", rowOf(op.at), -posInt(op.count), R, { id: op.id }); },
   "cols.insert"(model, op, R) {

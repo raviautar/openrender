@@ -139,8 +139,8 @@ test("and an Undo waiting in the window that hears of the column", () => {
 test("a row put in over a total written with plus signs is counted, and one in between, each in its place", () => {
   const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
   applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["Cost", "Paid"], ["Rent", 900], ["Food", 300], ["Gas", 60], ["Total", "=B2+B3+B4"], ["Twice", "=B4+B4"]] }]);
-  const was = structuredClone(m), { undo } = applySheetOps(m, [{ op: "rows.insert", at: 5, count: 1, widen: true }, { op: "cells.set", at: "A5", values: [["Water", 40]] }]);
-  assert.deepEqual(f(m, "B6", "B7"), ["=B2+B3+B4+B5", "=B4+B4"]); assert.equal(val(m, "s1", 5, 1), 1300);
+  const was = structuredClone(m), { undo, results: [r] } = applySheetOps(m, [{ op: "rows.insert", at: 5, count: 1, widen: true }, { op: "cells.set", at: "A5", values: [["Water", 40]] }]);
+  assert.deepEqual(r.rows, [4], "the row that counts, for the line that says so"); assert.deepEqual(f(m, "B6", "B7"), ["=B2+B3+B4+B5", "=B4+B4"]); assert.equal(val(m, "s1", 5, 1), 1300);
   applySheetOps(m, undo); assert.deepEqual(m, was);
   applySheetOps(m, [{ op: "rows.insert", at: 3, count: 1, widen: true }]); assert.deepEqual(f(m, "B6", "B7"), ["=B2+B3+B4+B5", "=B5+B5"]);
   // another two over the first, one with its total a row lower down, one under the total
