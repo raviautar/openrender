@@ -14,7 +14,7 @@ export const news: News[] = [
       "Pick several renders at once to open them together, pin them or delete them. Deleted ones stay in the Trash for 30 days.",
       "When your agent is done, a card says what it changed, with Undo. If you changed something it hasn't seen yet, its write there is stopped and it's shown what you wrote.",
       "In a sheet, ask for a formula, a filter or a chart in plain words (“total of cost where status is paid”). When the words are clear it's made at once, without an agent.",
-      "Where does this number come from? Right-click a cell and pick Where it comes from: each part of the result with its name and value, down to what somebody typed.",
+      "Right-click a result in a sheet, then Follow the numbers and Where it comes from: every part of it with its name and value, down to what somebody typed.",
       "In the local app: web pages, React, diagrams and 3D parts, animations with your own voice and music, folders and an archive. That's OpenRender on your own computer, free, see Install.",
     ],
   },
