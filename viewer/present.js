@@ -410,7 +410,7 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
   chan?.addEventListener("message", (ev) => {
     const m = ev.data || {};
     if (m.type === "go") { heard = m.n; if (blank) setBlank(null); const i = list.findIndex((s) => s.id === m.slide); if (i >= 0) goTo(i); if (walk.settled) render(); }
-    else if (m.type === "hello") { heard = 0; chan.postMessage({ type: "slides", slides: list }); render(); }
+    else if (m.type === "hello") { heard = 0; chan.postMessage({ type: "slides", slides: list }); render(); for (const sid of inks.keys()) sayInk(sid); }      // (its lines too: it draws on from them)
     else if (m.type === "end") close();
     else if (m.type === "blank") { if ((m.v || null) !== blank) setBlank(m.v); }
     else if (m.type === "ink" && typeof m.slide === "string" && Array.isArray(m.lines)) { inks.set(m.slide, m.lines.slice(0, 500)); if (m.slide === list[at]?.id) paintInk(); }
@@ -635,7 +635,7 @@ export async function startPresenter() {
     // The room couldn't go on (the slide can't load): said here too, for a while.
     if (m.type === "cant") { cantLine.textContent = String(m.text || ""); cantLine.hidden = false; clearTimeout(cantLine.t); cantLine.t = setTimeout(() => { cantLine.hidden = true; }, 6000); }
     // The room's window came back after a reload: it goes where this one is.
-    if (m.type === "back") { lostLine.hidden = true; chan.postMessage({ type: "go", slide: list[at]?.id, n: ++sent }); watch(); }
+    if (m.type === "back") { lostLine.hidden = true; chan.postMessage({ type: "go", slide: list[at]?.id, n: ++sent }); watch(); for (const sid of inks.keys()) sayInk(sid); }
     // Said before it heard the last press here: not where it is going.
     const i = m.type === "at" && m.n >= sent ? list.findIndex((s) => s.id === m.slide) : -1;
     if (i >= 0 && i !== at) { at = i; render(); }

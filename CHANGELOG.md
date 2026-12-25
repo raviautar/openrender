@@ -6,6 +6,7 @@
 
 - What an agent makes shows its title and a line on what it will show from the first second, dashboards, design systems and web pages too, in place of "No data yet" or an empty page.
 - Your agent's closing message is short: the link, and what you have to check first.
+- Ask your agent where a render is on your computer and it tells you the folder; it didn't know, and made a copy nobody asked for. ··· > Details > Storage copies the folder's path, and `openrender show` prints it. Only on the computer OpenRender runs on.
 - What your agent makes takes its colours and the way it is drawn from the subject. Much of it came out deep green, with a flat drawing under the heading.
 
 ### Whiteboards
@@ -39,6 +40,7 @@
 ### Designs
 
 - On an artboard that still shows its picture, the first double-click on its words opens them for typing, as on any other.
+- An agent can name an artboard as you would a screen ("Wrong code"): the name stays its title, and links to it work. A space in a name refused every screen sent with it.
 
 ### Slides
 
@@ -71,6 +73,18 @@
 - On a dashboard a rate written as =C2/B2*100 is worked out from the totals, as =C2/B2 is, not as the average of the rows.
 - A dashboard made from a Dutch, German or French sheet writes its figures as the sheet does: €1.234,50, not €1,234.50. Its sentences are still English.
 - A dashboard made from a sheet no longer takes the last row for a total when only one of its columns happens to add up, and names the highest only when one row has it.
+- Make a dashboard, with months side by side against a budget: behind a filter the budget is still that of every month there is, and whether it is for one month or for all of them is read again as months are filled in. The first gave a budget too low, the second one month's budget for a whole year.
+- Make a dashboard, from a list with members in it: cancelled bookings count as bookings, with a click that leaves them out, and are no members who left; in a short list the one who left is left out, and said.
+- Make a dashboard: a last row whose one number happens to be the sum of the others is a row when it has fewer of something else than a row above it, with a click for the other reading.
+
+### Code
+
+- An agent can take a web page out as `html`, as it asks for it; only `file` worked.
+- 3D parts: ⌘Z pressed right after a size takes that size back. For a moment after each change it did nothing, or took back the change before.
+
+### For developers
+
+- `openrender list`, `show` and `kept` print times by your computer's clock; they were in UTC without saying so. `--json` still gives UTC.
 
 ## 0.17.0, 25 December 2026
 

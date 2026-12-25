@@ -28,6 +28,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { execFileSync } from "node:child_process";
 import { createApp } from "./lib/http.mjs";
 import { keepTidy } from "./lib/tidy.mjs";
+import { shortPath } from "./lib/short-path.mjs";
 
 export const ROOT = path.dirname(fileURLToPath(import.meta.url));
 export const HOST = "127.0.0.1";
@@ -59,8 +60,7 @@ export function dataFolders(root = ROOT, { env = process.env, home = os.homedir(
 }
 export const defaultDataDir = (root = ROOT, opts) => dataFolders(root, opts).dir;
 
-// ~ for the home folder, in what a person reads.
-export const shortPath = (p, home = os.homedir()) => (home && (p === home || p.startsWith(home + path.sep)) ? "~" + p.slice(home.length) : p);
+export { shortPath };
 // One line on the other folders with renders in them, or "".
 export function othersLine(others, home = os.homedir()) {
   if (!others?.length) return "";

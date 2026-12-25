@@ -123,3 +123,27 @@ test("a slide whose master shapes changed here goes out with its own and the lay
   assert.match(one, /00AA55/i);
   assert.doesNotMatch(two, /showMasterSp|00AA55/i);
 });
+
+// A deck here is always 1080 pixels on its short side (13.33 inches wide in PowerPoint): a file of another size, as Google
+// Slides gives them (10 inches), goes out with its masters and layouts in the size of the slides.
+test("the masters of a file in another size go out in the deck's size: places, words, lines and room", () => {
+  const src = unzip(file), pres = "ppt/presentation.xml", mk = Object.keys(src).find((k) => /slideMasters\/slideMaster1\.xml$/.test(k));
+  const band = '<p:sp><p:nvSpPr><p:cNvPr id="901" name="Band"/><p:cNvSpPr/><p:nvPr userDrawn="1"/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="4843500"/><a:ext cx="9144000" cy="300000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst><a:gd name="adj" fmla="val 16667"/></a:avLst></a:prstGeom><a:ln w="9525"/></p:spPr>'
+    + '<p:txBody><a:bodyPr lIns="91425"/><a:lstStyle/><a:p><a:pPr marL="457200" indent="-228600"/><a:r><a:rPr lang="en" sz="1200"/><a:t>Size 1200 stays</a:t></a:r></a:p></p:txBody></p:sp>';
+  const outOf = (cx, cy, deck = null) => {
+    const one = { ...src, [pres]: Buffer.from(src[pres].toString().replace(/<p:sldSz[^>]*>/, `<p:sldSz cx="${cx}" cy="${cy}"/>`)), [mk]: Buffer.from(src[mk].toString().replace("</p:spTree>", `${band}</p:spTree>`)) };
+    const e = readPptx(Buffer.from(zip(Object.entries(one).map(([name, data]) => ({ name, data }))))), have = new Map(e.template.files), size = deck || { w: e.w, h: e.h };
+    const t = templateOut(e.template.manifest, (f) => have.get(f) || null, size);
+    const p = unzip(pptx({ title: "T", ...size, slides: [{ ...size, items: [] }], template: { ...t, on: [t.layoutFor({ part: e.slides[0].pptxLayout })] } }));
+    return { size: /<p:sldSz cx="(\d+)" cy="(\d+)"/.exec(p[pres].toString()).slice(1).map(Number), band: /<p:sp><p:nvSpPr><p:cNvPr id="901"[\s\S]*?<\/p:sp>/.exec(p["ppt/slideMasters/slideMaster1.xml"].toString())[0] };
+  };
+  const wide = outOf(9144000, 5143500);
+  assert.deepEqual(wide.size, [12192000, 6858000]);
+  assert.match(wide.band, /<a:off x="0" y="6458000"\/><a:ext cx="12192000" cy="400000"\/>/, "along the whole bottom");
+  assert.match(wide.band, /sz="1600"[\s\S]*Size 1200 stays/);
+  assert.match(wide.band, /<a:ln w="12700"\/>[\s\S]*lIns="121900"[\s\S]*marL="609600" indent="-304800"/);
+  assert.match(wide.band, /fmla="val 16667"/, "a corner is a share of its shape");
+  assert.equal(outOf(12192000, 6858000).band, band, "a file of our size as it is");
+  // made 4:3 here since: its places go along as the slides' do, its words keep their size
+  assert.match(outOf(9144000, 5143500, { w: 1440, h: 1080 }).band, /<a:off x="0" y="6458000"\/><a:ext cx="9144000" cy="400000"\/>[\s\S]*sz="1600"/);
+});
