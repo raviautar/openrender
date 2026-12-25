@@ -181,14 +181,16 @@ export function createMenus(X) {
     if (!b.isConnected) b = X.dock.el.querySelector(`[data-a="${a}"]`) || X.dock.el;
     const act = {
       u: () => openMenu(b, [
-        { label: "Underline", icon: "underline", checked: !!curStyle().u, hint: K("⌘U"), onSelect: () => toggleStyle("u") },
+        { label: "Underline", icon: "underline", checked: !!curStyle().u && !curStyle().uk, hint: K("⌘U"), onSelect: () => (curStyle().uk ? fmtRanges({ style: { u: true } }) : toggleStyle("u")) },
+        { label: "Double underline", checked: !!curStyle().u && curStyle().uk === "double", onSelect: () => fmtRanges({ style: curStyle().uk === "double" ? { u: null } : { u: true, uk: "double" } }) },
         { label: "Strikethrough", iconHtml: si("strike"), checked: !!curStyle().st, hint: K("⇧⌘X"), onSelect: () => toggleStyle("st") },
       ]),
       align: () => openMenu(b, [
         { label: "Left", icon: "alignLeft", checked: curStyle().al === "left", onSelect: () => fmtRanges({ style: { al: "left" } }) },
-        { label: "Centre", icon: "alignCenter", checked: curStyle().al === "center", onSelect: () => fmtRanges({ style: { al: "center" } }) },
+        { label: "Centre", icon: "alignCenter", checked: curStyle().al === "center" && !curStyle().ac, onSelect: () => fmtRanges({ style: { al: "center" } }) },
         { label: "Right", icon: "alignRight", checked: curStyle().al === "right", onSelect: () => fmtRanges({ style: { al: "right" } }) },
         { label: "Automatic", checked: !curStyle().al, onSelect: () => fmtRanges({ style: { al: null } }) },
+        { label: "Centre across cells", checked: !!curStyle().ac, onSelect: () => fmtRanges({ style: curStyle().ac ? { al: null } : { al: "center", ac: true } }) },
         "-",
         { label: "Top", iconHtml: si("vTop"), checked: curStyle().va === "top", onSelect: () => fmtRanges({ style: { va: "top" } }) },
         { label: "Middle", iconHtml: si("vMiddle"), checked: curStyle().va === "middle", onSelect: () => fmtRanges({ style: { va: "middle" } }) },
@@ -205,6 +207,7 @@ export function createMenus(X) {
         { label: "Overflow", iconHtml: si("overflow"), checked: !curStyle().wrap, onSelect: () => fmtRanges({ style: { wrap: null } }) },
         { label: "Wrap", iconHtml: si("wrap"), checked: curStyle().wrap === "wrap", onSelect: () => fmtRanges({ style: { wrap: "wrap" } }) },
         { label: "Clip", iconHtml: si("clip"), checked: curStyle().wrap === "clip", onSelect: () => fmtRanges({ style: { wrap: "clip" } }) },
+        { label: "Shrink to fit", checked: curStyle().wrap === "shrink", onSelect: () => fmtRanges({ style: { wrap: "shrink" } }) },
       ]),
       valign: () => openMenu(b, [
         { label: "Top", iconHtml: si("vTop"), checked: curStyle().va === "top", onSelect: () => fmtRanges({ style: { va: "top" } }) },
@@ -243,6 +246,7 @@ export function createMenus(X) {
         { label: "Overflow", checked: !st.wrap, onSelect: () => fmtRanges({ style: { wrap: null } }) },
         { label: "Wrap", checked: st.wrap === "wrap", onSelect: () => fmtRanges({ style: { wrap: "wrap" } }) },
         { label: "Clip", checked: st.wrap === "clip", onSelect: () => fmtRanges({ style: { wrap: "clip" } }) },
+        { label: "Shrink to fit", checked: curStyle().wrap === "shrink", onSelect: () => fmtRanges({ style: { wrap: "shrink" } }) },
       ] },
     );
     else items.push(
@@ -294,13 +298,13 @@ export function createMenus(X) {
     const v = G.engine.value(G.sid, G.sel.r, G.sel.c);
     const sample = typeof v === "number" ? v : 1234.5;
     const L = X.G.model.book.locale;
-    const show = (f) => formatValue(f.includes("y") || f.includes("h") ? (typeof v === "number" && isDateFormat(fmt || "") ? v : 46366.65625) : f.includes("%") ? (typeof v === "number" ? v : 0.1235) : sample, f, L).text;
+    const show = (f) => formatValue(f.includes("y") || f.includes("h") ? (typeof v === "number" && isDateFormat(fmt || "") ? v : 46366.65625) : f.includes("%") ? (typeof v === "number" ? v : 0.1235) : sample, f, L).text.trim();
     P.el.innerHTML = `<input type="search" class="sx-search" placeholder="Find a type or format, or describe one" aria-label="Find a format"><div class="sx-list"></div>`;
     const list = P.el.querySelector(".sx-list");
     const input = P.el.querySelector("input");
     const setFmt = (f) => { closePop(); fmtRanges({ fmt: f }); };
     const groups = [
-      ["Number", "num", FORMATS.number], ["Percent", "percent", FORMATS.percent], ["Currency", "dollar", FORMATS.currency], ["Date and time", "calendar", FORMATS.date],
+      ["Number", "num", FORMATS.number], ["Percent", "percent", FORMATS.percent], ["Currency", "dollar", FORMATS.currency], ["Accounting", "dollar", FORMATS.accounting], ["Date and time", "calendar", FORMATS.date],
     ];
     function render() {
       const q = input.value.trim().toLowerCase();

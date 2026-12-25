@@ -24,7 +24,7 @@ const SAID = { b: "bold", i: "italic", u: "underline", st: "strike", al: "align"
 // read upwards) or, below 0, to the right; 255: letters under each other. As Excel has them.
 export const MAX_INDENT = 15, INDENT = 10, STACKED = 255;
 export const isTurn = (n) => Number.isInteger(n) && (n === STACKED || (n >= -90 && n <= 90));
-const FLAGS = ["b", "i", "u", "st"], TEXTS = ["al", "va", "color", "fill", "wrap", "font", "bt", "bb", "bl", "br"];
+const FLAGS = ["b", "i", "u", "st"], TEXTS = ["al", "va", "color", "fill", "wrap", "font", "bt", "bb", "bl", "br", "uk", "vs", "jy", "dd", "du", "pat"];
 
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
@@ -80,6 +80,7 @@ export function fitCell(cell, bad = quiet) {
   if (has("fmt") && typeof cell.fmt !== "string") out.fmt = bad("fmt is a number format like 0.00 or yyyy-mm-dd");
   if (has("s")) out.s = fitStyle(cell.s, bad);
   if (has("type") && !CELL_TYPES.includes(cell.type)) out.type = bad(`type is one of ${CELL_TYPES.join(", ")}`);
+  if (has("rt") && !(Array.isArray(cell.rt) && cell.rt.length <= 2000 && cell.rt.every((x) => isObj(x) && typeof x.t === "string" && Object.entries(x).every(([k, v]) => (["b", "i", "u", "st"].includes(k) ? typeof v === "boolean" : k === "size" ? numOf(v) > 0 && v <= 409 : ["t", "color", "font", "vs"].includes(k) && typeof v === "string"))))) out.rt = undefined;
   if (has("options")) out.options = fitOptions(cell.options, bad);
   if (has("protected") && cell.protected !== true) out.protected = cell.protected ? true : undefined;
   if (has("note") && (typeof cell.note !== "string" || !cell.note.trim() || cell.note.length > MAX_NOTE)) { if (typeof cell.note !== "string") bad("note is text"); out.note = typeof cell.note === "string" && cell.note.trim() ? cell.note.slice(0, MAX_NOTE) : undefined; }

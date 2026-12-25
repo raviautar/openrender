@@ -130,6 +130,7 @@ import { readPivot, pivotFormula, PIVOT_VALUE_KINDS, PIVOT_GROUPS } from "./shee
 import { diffSheet, diffBook, undoSheet, undoBook, sheetSum } from "./sheet-undo.js";
 import { own } from "./own.js";
 import { cleanCheck, isCheck, optionValue } from "./sheet-check.js";
+import { runsOf, keepRuns, runsWithout } from "./sheet-looks.js";
 import { CELL_TYPES, CHART_TYPES, chartSaved, fitCell, fitOptions, fitSizes, fitFrozen, fitTable, fitChart, fitRule, fitLink, MAX_NOTE, MAX_INDENT, isTurn } from "./sheet-shape.js";
 
 export class SheetOpError extends Error {}
@@ -207,8 +208,8 @@ function shiftRule(f, name, axis, at, count, to) {
   return { ...f, rule };
 }
 // The words format_cells has for a style, and how a cell keeps it.
-const STYLE_WORDS = { bold: "b", italic: "i", underline: "u", strike: "st", strikethrough: "st", align: "al", valign: "va", indent: "in", rotate: "ro" };
-const STYLE_KEYS = ["b", "i", "u", "st", "al", "va", "color", "fill", "size", "wrap", "font", "in", "ro", "bt", "bb", "bl", "br"];
+const STYLE_WORDS = { bold: "b", italic: "i", underline: "u", strike: "st", strikethrough: "st", align: "al", valign: "va", indent: "in", rotate: "ro", across: "ac", script: "vs" };
+const STYLE_KEYS = ["b", "i", "u", "st", "al", "va", "color", "fill", "size", "wrap", "font", "in", "ro", "bt", "bb", "bl", "br", "ac", "uk", "vs", "jy", "dd", "du", "pat"];
 const LINE_STYLES = ["thin", "medium", "thick", "double", "dashed", "dotted"];
 const clone = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
 // A cell the same way, most of them a value and a format: 480,000 through JSON took a second of every sort.
@@ -247,7 +248,7 @@ const colourIn = (v, what, kept = false) => (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.tes
 // ... in a cell's style, where none takes it off; a border is "thin #1f2937"
 function stylesIn(s, kept) {
   for (const k of ["color", "fill"]) if (typeof s[k] === "string" && s[k]) s[k] = NONE.test(s[k].trim()) ? null : colourIn(s[k], k, kept);
-  for (const k of ["bt", "bb", "bl", "br"]) { const m = typeof s[k] === "string" && /^(\S+)\s+(.+)$/.exec(s[k].trim()); if (m) s[k] = `${m[1]} ${colourIn(m[2], "a border's", kept)}`; }
+  for (const k of ["bt", "bb", "bl", "br", "dd", "du"]) { const m = typeof s[k] === "string" && /^(\S+)\s+(.+)$/.exec(s[k].trim()); if (m) s[k] = `${m[1]} ${colourIn(m[2], "a border's", kept)}`; }
   return s;
 }
 const tabColour = (v) => (typeof v === "string" ? hexOf(v) : null);
@@ -582,6 +583,8 @@ function undoOf(model, R, whole = false) {
 
 const entryOf = (model, sid) => { const { id, ...entry } = model.book.sheets.find((s) => s.id === sid) || {}; return entry; };
 function setCell(model, sid, a, cell, R) {
+  // words in pieces of their own look: other words keep the look of what stayed (sheet-looks.js)
+  if (cell?.rt && (cell.f || !runsOf(cell))) { const { rt, ...rest } = cell, now = cell.f || !runsOf({ rt }, Array.isArray(rt) ? rt.map((x) => x?.t).join("") : "") ? null : keepRuns(rt, cell.v); cell = now ? { ...rest, rt: now } : rest; }
   if (cell) cell = fitCell(cell, (why) => fail(`${a}: ${why}`));
   R.cell(sid, a);
   putCell(model.sheets[sid].cells, a, cell == null || isEmptyCell(cell) ? null : cell);
@@ -642,7 +645,7 @@ function forUsed(sheet, g, fn) {
 }
 
 // A number format is a pattern: a word would be read letter by letter ("currency" for every figure, "date" as 18ate).
-const FMT_WORDS = { currency: "$#,##0.00", money: "$#,##0.00", accounting: "$#,##0.00", usd: "$#,##0.00", eur: "€#,##0.00", euro: "€#,##0.00", gbp: "£#,##0.00", percent: "0%", percentage: "0%", number: "#,##0.00", decimal: "0.00", integer: "0", date: "yyyy-mm-dd", time: "hh:mm", datetime: "yyyy-mm-dd hh:mm", text: "@", string: "@" };
+const FMT_WORDS = { currency: "$#,##0.00", money: "$#,##0.00", accounting: '_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)', usd: "$#,##0.00", eur: "€#,##0.00", euro: "€#,##0.00", gbp: "£#,##0.00", percent: "0%", percentage: "0%", number: "#,##0.00", decimal: "0.00", integer: "0", date: "yyyy-mm-dd", time: "hh:mm", datetime: "yyyy-mm-dd hh:mm", text: "@", string: "@" };
 function fmtWord(v) {
   const w = typeof v === "string" ? v.trim().toLowerCase() : "";
   if (Object.hasOwn(FMT_WORDS, w)) fail(`fmt is a pattern, not a word: for ${v} give ${JSON.stringify(FMT_WORDS[w])}`);
@@ -654,7 +657,7 @@ function cellFromValue(old, val, { raw, locale }) {
   if (val === null || val === "") { delete c.v; delete c.f; return c; }
   if (typeof val === "object" && !Array.isArray(val)) {
     for (const [k, v] of Object.entries(val)) {
-      if (!["v", "f", "fmt", "s", "type", "options", "protected", "note", "link"].includes(k)) fail(`a value is 3.5, "Tea" or "=A1*2"; a cell object is {v or f, fmt, s: {b, i, color, fill}, type, options, note, link}, not ${k}`);
+      if (!["v", "f", "fmt", "s", "type", "options", "protected", "note", "link", "rt"].includes(k)) fail(`a value is 3.5, "Tea" or "=A1*2"; a cell object is {v or f, fmt, s: {b, i, color, fill}, type, options, note, link}, not ${k}`);
       if (k === "fmt") fmtWord(v);
       if (v === null) delete c[k]; else c[k] = clone(v);
       if (k === "s" && v && typeof v === "object" && !Array.isArray(v)) for (const [x, y] of Object.entries(stylesIn(c.s, true))) if (y === null) delete c.s[x];
@@ -1957,8 +1960,12 @@ const OPS = {
     if (style.wrap === true) style.wrap = "wrap";
     if (style.al === "middle") style.al = "center";
     if (style.va === "center") style.va = "middle";
-    for (const [k, word, all] of [["al", "align", ["left", "center", "right"]], ["va", "valign", ["top", "middle", "bottom"]], ["wrap", "wrap", ["wrap", "overflow", "clip"]]])
-      if (style[k] && !all.includes(style[k])) fail(`${word} is ${all[0]}, ${all[1]} or ${all[2]}, not ${JSON.stringify(style[k])}`);
+    for (const [k, word, all] of [["al", "align", ["left", "center", "right"]], ["va", "valign", ["top", "middle", "bottom"]], ["wrap", "wrap", ["wrap", "overflow", "clip", "shrink"]], ["vs", "script", ["super", "sub"]], ["uk", "uk", ["double", "acc", "acc2"]], ["jy", "jy", ["justify", "distributed", "fill"]]])
+      if (style[k] && !all.includes(style[k])) fail(`${word} is ${all.slice(0, -1).join(", ")} or ${all.at(-1)}, not ${JSON.stringify(style[k])}`);
+    if (style.ac) style.al ??= "center";
+    // what goes with a look goes when that look is given anew
+    for (const [k, l] of [["al", ["jy", "ac"]], ["fill", ["pat"]], ["u", ["uk"]], ["wrap", ["jy"]]]) if (k in style) for (const x of l) if (!(x in style)) style[x] = null;
+    const each1 = Object.keys(style).filter((k) => ["b", "i", "u", "st", "color", "size", "font", "vs"].includes(k));
     if (style.in != null && style.in !== false && !(Number.isInteger(style.in) && style.in >= 0 && style.in <= MAX_INDENT)) fail(`indent is 0 to ${MAX_INDENT} steps, not ${JSON.stringify(style.in)}`);
     if (style.ro != null && style.ro !== false && !isTurn(style.ro)) fail(`rotate is -90 to 90 degrees (90 reads upwards), not ${JSON.stringify(style.ro)}`);
     for (const k of ["in", "ro"]) if (style[k] === 0) style[k] = null;
@@ -1973,6 +1980,7 @@ const OPS = {
         const st = { ...(nc.s || {}) };
         for (const [k, v] of Object.entries(style)) { if (v === null || v === false || v === "") delete st[k]; else st[k] = v; }
         if (Object.keys(st).length) nc.s = st; else delete nc.s;
+        if (nc.rt && each1.length && runsOf(nc)) { const rt = runsWithout(nc.rt, each1); if (rt) nc.rt = rt; else delete nc.rt; }
       }
       if (op.type !== undefined) {
         if (op.type === null) { delete nc.type; delete nc.options; }
