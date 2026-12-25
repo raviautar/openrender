@@ -99,6 +99,24 @@ test("a column called Total that is quantity times price is what the page leads 
   assert.ok(!m.charts.some((c) => /Total|Average/.test(c)), m.charts.join());
 });
 
+// ---------- a list with a few figures of it beside it
+
+test("a list with its total, its average and its count beside it is the dashboard; the few figures are never added up", async () => {
+  const LIST = "Client|Kind|Amount / Acme|Work|100 / Beta|Goods|200 / Cato|Work|300 / Dora|Goods|400";
+  const beside = (rows, at = "F1") => ({ ops: [{ op: "cells.set", at, values: rows }] });
+  const p = await turned(LIST, beside([["Figure", "Value"], ["Total", "=SUM(C2:C5)"], ["Average", "=AVERAGE(C2:C5)"], ["Orders", "=COUNT(C2:C5)"]]));
+  assert.equal(p.lede, "Amount comes to 1,000 in all. The highest is Dora, with 400.");
+  assert.deepEqual(p.all("#also .cells").map((e) => e.textContent.replace(/\s+/g, " ").trim()), ["FigureValueTotal1,000Average250Orders4"]);
+  // today's date over them reads as the head of a column
+  assert.match((await turned(LIST, beside([["Today", "=TODAY()"], ["Total", "=SUM(C2:C5)"], ["With VAT", "=SUM(C2:C5)*1.21"]]))).lede, /^Amount comes to 1,000 in all/);
+  // on a tab of their own, before the list or after it
+  const q = await turned(LIST, { ops: [{ op: "sheet.add", name: "Start" }, { op: "sheet.move", sheet: "Start", to: 0 }, { op: "cells.set", sheet: "Start", at: "A1", values: [["Figure", "Value"], ["Total", "=SUM(Sheet1!C2:C5)"], ["Average", "=AVERAGE(Sheet1!C:C)"], ["Best", "=MAX(Sheet1!C2:C5)"]] }] });
+  assert.match(q.lede, /^Amount comes to 1,000 in all/);
+  // a summary of the list by something still stands for it: by its own names, or by names typed into the formulas
+  for (const rows of [[["Sort", "Sum"], ["Work", "=SUMIF(B$2:B$5,F2,C$2:C$5)"], ["Goods", "=SUMIF(B$2:B$5,F3,C$2:C$5)"]], [["Sort", "Sum"], ["Work", '=SUMIF(B2:B5,"Work",C2:C5)'], ["Goods", '=SUMIF(B2:B5,"Goods",C2:C5)'], ["All", "=SUM(C2:C5)"]]])
+    assert.match((await turned(LIST, beside(rows))).lede, /^Sum comes to 1,000 in all\. The highest is Goods, with 600/, rows[1][1]);
+});
+
 // ---------- two kinds of money
 
 test("amounts beside a column of EUR, USD and JPY have a total each, never one of them all, and the page says so; hours and an amount in euros do", async () => {
