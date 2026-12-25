@@ -39,7 +39,7 @@ function block(R, kinds, row, rows) {
   return out;
 }
 
-// ---------- the formulas: one a row, all asking much the same
+// ---------- the formulas: one a row, all asking much the same (E is the first of their columns)
 
 // ranges(r) gives columns over the same rows: all n of them, the whole column, those up to row r, or those from it on
 function rangesOf(R, n) {
@@ -51,7 +51,7 @@ function formula(R, n) {
   const key = R.one([(r) => `A${r}`, (r) => `B${r}`, (r) => `C${r}`, (r) => `A${r}&""`, ...['"north"', "5", '"5"', "0.3", "29", "TRUE", '"a*"', '"~*"', "0", "D1"].map((x) => () => x)]);
   const sign = R.one(["", "", "", "=", "<>", ">", ">=", "<", "<="]), when = (r) => (sign ? `"${sign}"&${key(r)}` : key(r));
   const plain = R.one(['""', '"="', '"<>"', '"*o*"', '">2"', '"<>5"', '"=5"', "#N/A", "TRUE", '"x"']);
-  const head = R.one(["B1", "C1", "B1:C2"]), match = R.one([0, 0, 1, -1, 2]), way = R.one([1, -1]);
+  const head = R.one(["B1", "C1", "B1:C2"]), total = R.one(["SUM", "MAX", "COUNT", "MIN", "AVERAGE", "COUNTA", "MEDIAN"]), match = R.one([0, 0, 1, -1, 2]), way = R.one([1, -1]);
   return R.one([
     (r) => `=SUM(${at(r, "B")})`,
     (r) => `=SUM(${at(r, "A", "C")})`,
@@ -93,6 +93,10 @@ function formula(R, n) {
     (r) => `=INDEX(${at(r, "B")},MATCH(${key(r)},${at(r, "A")},0))`,
     (r) => `=SUM(COUNTIF(${at(r, "A")},{"north",5,">3"}))`,
     (r) => `=SUMPRODUCT((${at(r, "A")}=A${r})*1)`,
+    // by the cells above it in its own column, and by those of another such column
+    (r) => (r < 3 ? `=B${r}` : `=${total}(E$1:E${r - 1})+N(B${r})`),
+    (r) => (r < 3 ? `=B${r}` : `=IF(COUNTIF(E$1:E${r - 1},B${r}),"seen",B${r})`),
+    (r) => `=SUM(E$1:E${r})&"/"&COUNTIF(E:E,E${r})&"/"&IFERROR(MATCH(E${r},E$1:E${n},0),"")&"/"&IFERROR(RANK(E${r},E:E),"")`,
   ]);
 }
 
@@ -112,7 +116,7 @@ function round(seed) {
   const R = random(seed), n = R.int(36, 90), kinds = ["mixed", "number", R.one(["text", "mixed", "number"])], opts = { now: () => NOW };
   const m = { book: { ...emptyBook(), sheets: [{ id: "s1", name: "One" }, { id: "s2", name: "Two" }] }, sheets: { s1: emptySheet(), s2: emptySheet() } };
   const lines = {}, made = Array.from({ length: 6 }, () => formula(R, n));
-  for (let r = 1; r <= n; r++) made.forEach((f, c) => { lines[addr(r - 1, 5 + c)] = { f: f(r) }; });
+  for (let r = 1; r <= n; r++) made.forEach((f, c) => { lines[addr(r - 1, 4 + c)] = { f: f(r) }; });
   applySheetOps(m, [{ op: "cells.put", sheet: "s1", cells: block(R, kinds, 1, n) }, { op: "cells.put", sheet: "s2", cells: block(R, kinds, 1, R.int(34, 95)) }]);
   applySheetOps(m, [{ op: "cells.put", sheet: "s1", cells: lines }, { op: "table.add", sheet: "s1", range: `A1:C${n}`, own: true }]);
   const quick = createEngine(m, opts), undos = [];

@@ -17,6 +17,22 @@ function keptOf(ref, X) {
 // For one or two formulas going through the cells is quicker than writing down where everything stands.
 const later = (list) => (list.asked = (list.asked || 0) + 1) > 2;
 
+// The rows from n on changed: they go, with what goes by them.
+export function forget(cells, n) {
+  const had = cells.rows.length;
+  if (n >= had) return;
+  cells.text *= n / had;
+  cells.rows = cells.rows.slice(0, n);
+  cells.out = false;
+  for (const all of [cells.places, cells.kinds]) if (all) for (const [name, p] of all) if (p.n > n) all.delete(name);
+  if (cells.order?.n > n) cells.order = null;
+  for (const [kind, t] of Object.entries(cells.soFar || {})) if (t.at.length > n) {
+    t.at.length = n;
+    t.v = n ? t.at[n - 1] : SO_FAR[kind][0];
+    if (t.bad >= n) { t.err = null; t.bad = Infinity; }
+  }
+}
+
 // ---------- where each value stands
 
 // Values that are equal have one key: text in any case, numbers by the 15 digits they show (loose: the keys whose numbers

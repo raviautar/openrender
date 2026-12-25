@@ -28,6 +28,7 @@
 import { parse, parseAddr, parseRange, addr, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
 import { FUNCS, Ref, isRef, isErr, E, err, toNum, toStr, scalar, compareValues, pick, longest, argRange, Lambda, OMITTED, resized, power } from "./sheet-funcs.js";
 import { criterion } from "./sheet-values.js";
+import { forget } from "./sheet-kept.js";
 import { filteredRows, foldedLines, totalsRow } from "./sheet-ops.js";
 import { formatValue, nowIn, toSerial, dateKind, elapsedFormat, finer, readAs, isPercentFormat, loc } from "./sheet-format.js";
 
@@ -188,7 +189,7 @@ export function createEngine(model, opts = {}) {
         if (rec.f) { register(rec); dirty.add(rec); }
       }
       // every cell of it may have moved: what reads any of it is worked out again
-      turned(S, 0, Math.max(0, was.c, S.maxC));
+      turned(S, 0, 0, Math.max(0, was.c, S.maxC));
       for (const other of sheets.values()) if (!ids.has(other.id)) for (const rec of other.cells.values()) if (rec.f && [...rec.deps, ...(rec.dyn || [])].some((d) => d.sid === sid)) dirty.add(rec);
     }
     // formulas elsewhere whose text the move rewrote (=Mar!C7 is =Mar!C8 now)
@@ -450,9 +451,14 @@ export function createEngine(model, opts = {}) {
   const READS = 2e6;
   let reads = null, kept = 0;        // while formulas are worked out: "sid r1 c1 c2" -> {at, rows, text, out: the rows were handed out}; kept: the cells in them
   const answers = new Map();         // and what a function gave for a range (opts.keeps): name and arguments -> value
-  const fresh = (S, c1, c2) => { let n = 0; for (let c = c1; c <= c2; c++) n += S.news.get(c) || 0; return n; };
-  const turned = (S, c1, c2 = c1) => { for (let c = c1; c <= c2; c++) S.news.set(c, (S.news.get(c) || 0) + 1); };
-  function keeping(fn) { const was = reads; reads ||= new Map(); try { return fn(); } finally { reads = was; if (!was) { kept = 0; answers.clear(); } } }
+  // S.news: a column -> the rows from which on something in it changed, one after the other, since reads began
+  const fresh = (S, c1, c2) => { let n = 0; for (let c = c1; c <= c2; c++) n += S.news.get(c)?.length || 0; return n; };
+  const turned = (S, r, c1, c2 = c1) => { if (reads) for (let c = c1; c <= c2; c++) { const list = S.news.get(c); if (list) list.push(r); else S.news.set(c, [r]); } };
+  function keeping(fn) {
+    const was = reads;
+    reads ||= new Map();
+    try { return fn(); } finally { reads = was; if (!was) { kept = 0; answers.clear(); for (const S of sheets.values()) S.news.clear(); } }
+  }
 
   // A whole column or row, or most of one, goes as far as the sheet is filled; in a formula that reads those of several
   // tabs, as far as the longest of them, so (Orders!A:A="x")*Prices!B:B puts row beside row to the end of both.
@@ -472,7 +478,14 @@ export function createEngine(model, opts = {}) {
     if (!reads || H * W <= 32 || H * W > READS) return null;
     const c2 = c1 + W - 1, key = `${S.id} ${r1} ${c1} ${c2}`, at = fresh(S, c1, c2);
     let had = reads.get(key);
-    if (!had || had.at !== at) had = { at, rows: [], text: 0, out: false };
+    if (had && had.at !== at) {
+      // the rows above the first that changed stand: =MAX(B$1:B9)+1 in B10 reads what it said a row higher up, and that row
+      let from = Infinity;
+      for (let c = c1; c <= c2; c++) { const list = S.news.get(c); if (list) for (let i = had.seen[c - c1]; i < list.length; i++) from = Math.min(from, list[i]); }
+      if (from <= r1) had = null; else { forget(had, from - r1); had.at = at; }
+    }
+    if (!had) had = { at, rows: [], text: 0, out: false };
+    if (had.seen?.at !== at) { had.seen = Int32Array.from({ length: W }, (_, i) => S.news.get(c1 + i)?.length || 0); had.seen.at = at; }
     const from = had.rows.length;
     if (from >= H) return had;
     step((H - from) * W * 4);
@@ -879,7 +892,7 @@ export function createEngine(model, opts = {}) {
         grow(S, r2, c2);
       }
     } else rec.v = out.v;
-    if (old || rec.area) turned(S, rec.c, Math.max(old?.c2 ?? rec.c, rec.area?.c2 ?? rec.c)); else if (rec.v !== oldV) turned(S, rec.c);
+    if (old || rec.area) turned(S, rec.r, rec.c, Math.max(old?.c2 ?? rec.c, rec.area?.c2 ?? rec.c)); else if (rec.v !== oldV) turned(S, rec.r, rec.c);
     // cells whose spilled value changed
     if (changed && (old || rec.area)) {
       const R2 = Math.max(old?.r2 ?? rec.r, rec.area?.r2 ?? rec.r), C2 = Math.max(old?.c2 ?? rec.c, rec.area?.c2 ?? rec.c);
