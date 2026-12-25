@@ -1,0 +1,193 @@
+// OpenRender sheet page: other numbers tried out in a model, with a slider each, and nothing in the sheet changed. A right
+// click on a typed number, or on a result: a panel with a slider for the number (for a result: for the numbers it is made
+// from) and the results they lead to, before and after. The whole grid works with the tried numbers meanwhile. Keep puts
+// them in the sheet as one step with one Undo; closing the panel leaves the sheet as it was.
+//
+//   inputsOf({engine, model}, sid, r, c) -> [{sid, r, c}]     the typed numbers behind a formula, nearest first
+//   endsOf(engine, sid, r, c) -> [{sid, r, c}]                the results a number leads to: what no other formula reads
+//   reach(was, fmt) -> {min, max, step}                       a slider's ends and step
+//   createTryout(X) -> {items(r, c): the cell menu's row, open(), close(), on()}
+
+import { addr, sheetRef } from "./sheet-formula.js";
+import { formatValue, isDateFormat, isPercentFormat, parseInput } from "./sheet-format.js";
+import { createNames } from "./sheet-trace.js";
+import { confirmDialog, esc, icon, toast } from "./ui.js";
+
+const MOST_IN = 6, MOST_OUT = 8, MOST_LOOKED = 4000;
+const plain = (engine, model, x) => { const cell = model.sheets[x.sid]?.cells[addr(x.r, x.c)]; return !!cell && !cell.f && typeof cell.v === "number" && !isDateFormat(engine.fmtOf(x.sid, x.r, x.c)); };
+
+export function inputsOf({ engine, model }, sid, r, c, refsIn) {
+  const out = [], seen = new Set();
+  let todo = [{ sid, r, c }], n = 0;
+  while (todo.length && out.length < MOST_IN && n < 200) {
+    const next = [];
+    for (const x of todo) {
+      const f = model.sheets[x.sid]?.cells[addr(x.r, x.c)]?.f;
+      if (!f || ++n > 200) continue;
+      for (const p of refsIn(f, x.sid)) {
+        const g = p.g, many = (g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1);
+        if (!p.sid || many > MOST_IN) continue;
+        for (let i = g.r1; i <= g.r2; i++) for (let j = g.c1; j <= g.c2; j++) {
+          const y = { sid: p.sid, r: i, c: j }, k = `${y.sid} ${i} ${j}`;
+          if (seen.has(k)) continue;
+          seen.add(k);
+          if (plain(engine, model, y)) { if (out.length < MOST_IN) out.push(y); } else next.push(y);
+        }
+      }
+    }
+    todo = next;
+  }
+  return out;
+}
+
+export function endsOf(engine, sid, r, c) {
+  const out = [], seen = new Set([`${sid} ${r} ${c}`]);
+  let todo = [{ sid, r, c }];
+  while (todo.length && seen.size < MOST_LOOKED) {
+    const next = [];
+    for (const x of todo) {
+      const by = engine.readers(x.sid, x.r, x.c).filter((y) => !(y.sid === x.sid && y.r === x.r && y.c === x.c));
+      if (!by.length && !(x.sid === sid && x.r === r && x.c === c)) out.push(x);
+      for (const y of by) { const k = `${y.sid} ${y.r} ${y.c}`; if (!seen.has(k)) { seen.add(k); next.push(y); } }
+    }
+    todo = next;
+  }
+  return out;
+}
+
+// From nothing to twice the number, in steps a person would take: a share by half a point, a count by ones.
+export function reach(was, fmt) {
+  if (isPercentFormat(fmt)) { const top = Math.max(was < 0 ? 0 : was * 2, was <= 1 && was >= 0 ? Math.min(1, Math.max(0.2, was * 2)) : was * 2); return { min: was < 0 ? was * 2 : 0, max: top || 1, step: 0.005 }; }
+  if (!was) return { min: 0, max: 100, step: 1 };
+  const span = Math.abs(was) * 2, raw = span / 200, e = 10 ** Math.floor(Math.log10(raw)), nice = [1, 2, 5, 10].find((k) => k * e >= raw * 0.999) * e;
+  const step = Number.isInteger(was) ? Math.max(1, Math.round(nice)) : Number(nice.toPrecision(1));
+  return { min: was < 0 ? -span : 0, max: was < 0 ? 0 : span, step };
+}
+// A number on the slider's steps, without the tail 0.1 + 0.2 leaves.
+const tidy = (v, step) => { const d = Math.max(0, Math.min(10, -Math.floor(Math.log10(step)) + 1)); return Number(v.toFixed(d)); };
+
+export function createTryout(X) {
+  const { G, grid } = X;
+  let el = null, ins = [], outs = [], names = null;
+  const on = () => !!el;
+  const model = () => G.viewing?.liveModel || G.model;
+  const nameOf = (x) => names.of(x.sid, x.r, x.c) || refOf(x);
+  const refOf = (x) => (G.model.book.sheets.length > 1 && x.sid !== G.sid ? `${sheetRef(X.sheetName(x.sid))}!` : "") + addr(x.r, x.c);
+  const same = (a, b) => a.sid === b.sid && a.r === b.r && a.c === b.c;
+  const text = (x) => G.engine.show(x.sid, x.r, x.c).text || "0";
+  const value = (x) => G.engine.value(x.sid, x.r, x.c);
+  const written = (v, x) => formatValue(v, G.engine.fmtOf(x.sid, x.r, x.c), G.model.book.locale || "en-US").text;
+
+  function items(r, c) {
+    if (G.viewing) return [];
+    const x = { sid: G.sid, r, c }, f = X.cell(r, c)?.f;
+    const can = f ? inputsOf(G, x.sid, r, c, X.refsIn).length : plain(G.engine, G.model, x) && G.engine.readers(G.sid, r, c).length;
+    return can ? [{ label: "Try other numbers", icon: "sliders", onSelect: () => open() }] : [];
+  }
+  function open() {
+    const x = { sid: G.sid, r: G.sel.r, c: G.sel.c }, f = X.cell(x.r, x.c)?.f;
+    const from = f ? inputsOf(G, x.sid, x.r, x.c, X.refsIn) : [x];
+    if (!from.length) return;
+    X.trace?.close(); X.pivot?.close?.();
+    names = createNames(G.engine);
+    const M = G.model, sheets = { ...M.sheets };
+    for (const sid of Object.keys(sheets)) sheets[sid] = { ...sheets[sid], cells: { ...sheets[sid].cells } };
+    X.swapIn({ book: M.book, sheets }, { trying: true });
+    ins = from.map(input);
+    outs = (f ? [x] : endsOf(G.engine, x.sid, x.r, x.c).slice(0, MOST_OUT)).map(watched);
+    el = document.createElement("aside");
+    el.className = "sx-pivot sx-trace sx-try";
+    el.setAttribute("aria-label", "Try other numbers");
+    document.body.append(el);
+    el.addEventListener("pointerdown", (e) => e.stopPropagation());
+    el.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Escape" && !e.target.matches("input[type=text]")) close(); });
+    el.addEventListener("input", (e) => { if (e.target.type === "range") set(ins[+e.target.dataset.i], +e.target.value, { from: "slider" }); });
+    el.addEventListener("change", (e) => { if (e.target.type === "text") typed(e.target); });
+    el.addEventListener("click", clicked);
+    render();
+    el.querySelector("input[type=range]")?.focus({ preventScroll: true });
+  }
+  function input(x) { const cell = G.model.sheets[x.sid].cells[addr(x.r, x.c)], fmt = G.engine.fmtOf(x.sid, x.r, x.c); G.model.sheets[x.sid].cells[addr(x.r, x.c)] = { ...cell }; return { ...x, was: cell.v, v: cell.v, fmt, name: nameOf(x), ...reach(cell.v, fmt) }; }
+  function watched(x) { return { ...x, name: nameOf(x), was: value(x), wasText: text(x) }; }
+  function set(x, v, { from = "" } = {}) {
+    x.v = from === "slider" ? tidy(v, x.step) : v;
+    if (from === "slider" && Math.abs(x.v - x.was) < x.step / 2) x.v = x.was;      // the number itself, when the slider is back on it
+    if (x.v < x.min) x.min = x.v; if (x.v > x.max) x.max = x.v;
+    G.model.sheets[x.sid].cells[addr(x.r, x.c)].v = x.v;
+    G.engine.touch(x.sid, [addr(x.r, x.c)]);
+    grid.schedule();
+    figures();
+  }
+  function typed(field) {
+    const x = ins[+field.dataset.i], p = parseInput(field.value.trim(), G.model.book.locale);
+    if (typeof p?.v === "number") set(x, p.v); else toast("Type a number");
+    figures(true);
+  }
+  function close() {
+    if (!el) return;
+    el.remove(); el = null; ins = []; outs = [];
+    X.swapBack();
+    X.focusSink?.();
+  }
+  // The tried numbers into the sheet, one step. A number somebody changed meanwhile is asked about first.
+  async function keep() {
+    const put = ins.filter((x) => x.v !== x.was), live = model();
+    if (!put.length) { close(); return; }
+    const other = put.filter((x) => live.sheets[x.sid]?.cells[addr(x.r, x.c)]?.f || live.sheets[x.sid]?.cells[addr(x.r, x.c)]?.v !== x.was);
+    if (other.length && !(await confirmDialog({ title: "Changed while you tried numbers", body: `${other.map((x) => `${addr(x.r, x.c)} (${x.name})`).join(", ")} ${other.length === 1 ? "is" : "are"} not what ${other.length === 1 ? "it was" : "they were"} when you started. Put your number${other.length === 1 ? "" : "s"} in anyway?`, confirm: "Put mine in" }))) return;
+    close();
+    const here = put.filter((x) => x.sid === G.sid).map((x) => ({ r1: x.r, c1: x.c, r2: x.r, c2: x.c }));
+    if (here.length && !(await X.guard(here))) return;
+    if (X.apply(put.map((x) => ({ op: "cells.set", sheet: x.sid, at: addr(x.r, x.c), values: [[{ v: x.v }]] })))) X.undoToast(put.length === 1 ? `${put[0].name} is ${text(put[0])} now` : `${put.length} numbers put in`);
+  }
+  function clicked(e) {
+    const b = e.target.closest("button");
+    if (!b) return;
+    const d = b.dataset, at = { sid: G.sid, r: G.sel.r, c: G.sel.c };
+    if (d.do === "close") return close();
+    if (d.do === "keep") return keep();
+    if (d.do === "reset") { for (const x of ins) set(x, x.was); figures(true); return; }
+    if (d.do === "slider") { ins.push(input(at)); render(); el.querySelector(`input[type=range][data-i="${ins.length - 1}"]`)?.focus(); return; }
+    if (d.do === "watch") { outs.push(watched(at)); render(); return; }
+    if (d.off) { const [l, i] = d.off.split(" "); if (l === "in") { set(ins[+i], ins[+i].was); ins.splice(+i, 1); } else outs.splice(+i, 1); render(); return; }
+    if (d.go) { const [l, i] = d.go.split(" "), x = (l === "in" ? ins : outs)[+i]; X.goTo(`${sheetRef(X.sheetName(x.sid))}!${addr(x.r, x.c)}`); }
+  }
+
+  // ---------- what it shows
+
+  const diff = (x) => { const v = value(x); if (typeof v !== "number" || typeof x.was !== "number" || v === x.was) return ""; const by = v - x.was; return `${by > 0 ? "+" : "−"}${written(Math.abs(by), x)}${x.was ? `, ${by > 0 ? "+" : "−"}${Math.abs((by / Math.abs(x.was)) * 100).toLocaleString("en-US", { maximumFractionDigits: 1 })}%` : ""}`; };
+  // The figures only: a slider being dragged stays the one it was.
+  function figures(fields = false) {
+    if (!el) return;
+    ins.forEach((x, i) => {
+      const f = el.querySelector(`input[type=text][data-i="${i}"]`), s = el.querySelector(`input[type=range][data-i="${i}"]`), w = el.querySelector(`[data-was="${i}"]`);
+      if (f && (fields || document.activeElement !== f)) f.value = text(x);
+      if (s && Number(s.value) !== x.v) { s.min = x.min; s.max = x.max; s.value = x.v; }
+      if (s) s.setAttribute("aria-valuetext", text(x));
+      if (w) w.hidden = x.v === x.was;
+    });
+    outs.forEach((x, i) => { const v = el.querySelector(`[data-now="${i}"]`), d = el.querySelector(`[data-diff="${i}"]`); if (v) v.textContent = text(x); if (d) d.textContent = value(x) === x.was ? refOf(x) : `was ${x.wasText}${diff(x) ? `: ${diff(x)}` : ""}`; });
+    const any = ins.some((x) => x.v !== x.was);
+    for (const b of el.querySelectorAll("[data-do=keep], [data-do=reset]")) b.disabled = !any;
+  }
+  let pickedKey = "";
+  function render() {
+    const at = { sid: G.sid, r: G.sel.r, c: G.sel.c }, isIn = ins.some((x) => same(x, at)), isOut = outs.some((x) => same(x, at));
+    pickedKey = `${at.sid} ${at.r} ${at.c}`;
+    const canIn = !isIn && ins.length < 12 && plain(G.engine, G.model, at), canOut = !isOut && outs.length < 20 && !!X.cell(at.r, at.c)?.f;
+    const drop = (k) => `<button type="button" class="icon-btn sm" data-off="${k}" aria-label="Remove" data-tip="Remove">${icon("x", 13)}</button>`;
+    const top = el.querySelector(".tr-body")?.scrollTop || 0;
+    el.innerHTML = `<div class="dp-head"><span class="title">Try other numbers</span><span class="grow"></span><button type="button" class="icon-btn" data-do="close" aria-label="Close, the sheet stays as it was">${icon("x", 16)}</button></div>
+      <div class="pv-body tr-body" tabindex="-1"><p class="tr-said">Nothing in the sheet changes until you keep them.</p>
+      <section class="ty-outs"><h3>What comes of it</h3>${outs.map((x, i) => `<div class="tr-row ty-out"><button type="button" class="tr-what" data-go="out ${i}"><b>${esc(x.name)}</b><small data-diff="${i}"></small></button><strong class="tr-val" data-now="${i}" role="status"></strong>${drop(`out ${i}`)}</div>`).join("") || `<p class="tr-said">Pick a cell with a formula to watch it here.</p>`}</section>
+      ${ins.map((x, i) => `<div class="ty-in"><div class="ty-line"><button type="button" class="tr-what" data-go="in ${i}"><b>${esc(x.name)}</b><small>${esc(refOf(x))}<span data-was="${i}" hidden></span></small></button><input type="text" inputmode="decimal" data-i="${i}" aria-label="${esc(x.name)}">${ins.length > 1 ? drop(`in ${i}`) : ""}</div><input type="range" data-i="${i}" min="${x.min}" max="${x.max}" step="${x.step}" value="${x.v}" aria-label="${esc(x.name)}"></div>`).join("")}
+      ${canIn || canOut ? `<button type="button" class="text-btn ty-more" data-do="${canIn ? "slider" : "watch"}">${icon("plus", 14)}${canIn ? `A slider for ${addr(at.r, at.c)}` : `Watch ${addr(at.r, at.c)}`}</button>` : `<p class="tr-said">Click another number or result in the sheet to add it.</p>`}
+      <div class="ty-foot"><button type="button" class="btn" data-do="reset">Reset</button><span class="grow"></span>${X.A.readOnly ? "" : `<button type="button" class="btn primary" data-do="keep">Keep these numbers</button>`}</div></div>`;
+    ins.forEach((x, i) => { const w = el.querySelector(`[data-was="${i}"]`); if (w) w.textContent = `, was ${written(x.was, x)}`; });
+    el.querySelector(".tr-body").scrollTop = top;
+    figures(true);
+  }
+  // With every drawing: another cell picked offers itself.
+  function place() { if (el && !G.viewing?.trying) { el.remove(); el = null; ins = []; outs = []; return; } if (el && pickedKey !== `${G.sid} ${G.sel.r} ${G.sel.c}`) render(); }
+  return { items, open, close, on, place };
+}

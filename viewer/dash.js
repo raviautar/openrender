@@ -124,13 +124,14 @@ function day(iso) {
   return `${d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(d.getFullYear() !== n.getFullYear() ? { year: "numeric" } : {}) })} at ${t}`;
 }
 // the formats a draft can take, as Properties lists them (lib/dash-files.mjs has the same)
-const FORMATS = { dashboard: "Dashboard", scrollyteller: "Scrollyteller", "visual-short": "Visual short", "visual-analysis": "Visual analysis" };
+const FORMATS = { dashboard: "Dashboard", scrollyteller: "Scrollyteller", "visual-short": "Visual short", "visual-analysis": "Visual analysis", letter: "Letter" };
 const fsvg = (d) => `<svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const FI = {
   dashboard: fsvg('<rect x="4" y="4.5" width="16" height="15" rx="2"/><path d="M4 10h16M10.5 10v9.5"/>'),
   scrollyteller: fsvg('<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M8.5 8h7M8.5 11.5h7M8.5 15h4"/>'),
   "visual-short": fsvg('<circle cx="12" cy="12" r="8"/><path d="m10.2 8.8 5 3.2-5 3.2z"/>'),
   "visual-analysis": fsvg('<path d="M4.5 4.5v15h15"/><path d="m7.5 15 3.5-4 3 2.5 4.5-6"/>'),
+  letter: fsvg('<path d="M6 3.5h12v17H6z"/><path d="M9 7.5h3M9 11h6M9 14h6M12.5 17.5H15"/>'),
 };
 const ago = (iso) => { const r = relTime(iso); return r === "now" ? "now" : r; };
 const DI = {

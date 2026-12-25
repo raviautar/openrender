@@ -767,7 +767,7 @@ export function createMenus(X) {
     const prot = X.isProtected(G.sel.r, G.sel.c);
     const cell = curCell();
     const items = [
-      ...(G.viewing ? [{ label: "Put these cells back", icon: "undo", onSelect: () => X.putBack() }, "-"] : []),
+      ...(G.viewing && !G.viewing.trying ? [{ label: "Put these cells back", icon: "undo", onSelect: () => X.putBack() }, "-"] : []),
       { label: "Comment", icon: "comment", hint: K("⌥⌘M"), onSelect: () => X.side.commentOn(G.sel.r, G.sel.c) },
       { label: "Ask agent", icon: "sparkle", onSelect: () => askAgent() },
       ...(G.readOnly || G.viewing ? [] : X.fix.items(G.sel.r, G.sel.c)),
@@ -782,6 +782,7 @@ export function createMenus(X) {
       { label: "Pivot table", iconHtml: si("pivot"), disabled: G.readOnly, onSelect: () => X.pivot.make() },
       ...X.sources.items(G.sel.r, G.sel.c),
       ...X.trace.items(G.sel.r, G.sel.c),
+      ...X.tryout.items(G.sel.r, G.sel.c),
       t ? { label: "Table settings", iconHtml: si("table"), onSelect: () => tableMenuAt(t) } : { label: "Make table", iconHtml: si("table"), onSelect: () => makeTable() },
       "-",
       { label: "Clear", icon: "x", items: [

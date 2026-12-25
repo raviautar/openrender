@@ -26,6 +26,7 @@ import { createPivotPanel } from "./sheet-pivot-panel.js";
 import { createWhose } from "./sheet-whose.js";
 import { createFix, plainWords } from "./sheet-fix.js";
 import { createTrace } from "./sheet-trace.js";
+import { createTryout } from "./sheet-try.js";
 import { createMine } from "./sheet-mine.js";
 import { createGroups } from "./sheet-groups.js";
 import { createSources } from "./sheet-source.js";
@@ -41,6 +42,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const CLIENT = "page-" + Math.random().toString(36).slice(2, 10);
 const rid = (p) => p + Math.random().toString(36).slice(2, 9);
 const FULL_R = MAX_ROWS - 1, FULL_C = MAX_COLS - 1;
+const TRYING = "You're trying other numbers. Keep them, or close the panel, to edit the sheet.";
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 async function req(method, url, body) {
@@ -190,6 +192,7 @@ export async function startSheet(A, ctx) {
   X.whose = createWhose(X);
   X.fix = createFix(X);
   X.trace = createTrace(X);
+  X.tryout = createTryout(X);
   mine.load(h0.get("view"));
   seeRows({ sort: true });
   grid.layout();
@@ -357,7 +360,7 @@ export async function startSheet(A, ctx) {
   // ops on the model; record: an undo step; returns {results, undo, changed} or null when the ops are refused
   // tell: false leaves what rows put in took in (out.grewSaid) to the caller's own line, so one step has one Undo toast
   function apply(ops, { record = true, sel = null, refused = "", tell = true } = {}) {
-    if (G.readOnly) { toast(G.viewing ? "This is an older version. Restore it, or go back to the current one, to edit." : "This sheet is read-only"); return null; }
+    if (G.readOnly) { toast(G.viewing ? (G.viewing.trying ? TRYING : "This is an older version. Restore it, or go back to the current one, to edit.") : "This sheet is read-only"); return null; }
     ops = withIds(ops);
     // what the cells written under the data make grow is a step of its own, after them (growStep)
     if (record) ops = ops.map((o) => (GROWS.has(o.op) && o.grow === undefined && !(o.op === "cells.copy" && o.cut) ? { ...o, grow: false } : o));
@@ -1022,7 +1025,7 @@ export async function startSheet(A, ctx) {
   const keyboardMoved = () => { requestAnimationFrame(inKeyboardView); clearTimeout(kbLater); kbLater = setTimeout(inKeyboardView, 400); };
   for (const t of ["resize", "scroll"]) { window.visualViewport?.addEventListener(t, keyboardMoved); addEventListener(t, keyboardMoved); }
   function startEdit({ text = null, origin = "edit", caretEnd = true, from = "cell" } = {}) {
-    if (G.readOnly) { toast(G.viewing ? "This is an older version" : "This sheet is read-only"); return; }
+    if (G.readOnly) { toast(G.viewing ? (G.viewing.trying ? TRYING : "This is an older version") : "This sheet is read-only"); return; }
     const r = G.sel.r, c = G.sel.c;
     const cell = X.cell(r, c);
     if (cell?.type === "checkbox" && text == null) { toggleCheck(r, c); return; }
@@ -2275,7 +2278,7 @@ export async function startSheet(A, ctx) {
   };
   G.filteredTables = () => (G.sheet().tables || []).filter((t) => { const x = mine.seen(t); return x.query || Object.keys(x.filters || {}).length; }).map((t) => parseRange(t.range)).filter(Boolean);
   const drawn = [];
-  G.afterDraw = () => { if (G.editing) placeEditor(); side.place(); X.fix.place(); X.trace.place(); menus.place(); groups.place(); for (const fn of drawn) fn(); };
+  G.afterDraw = () => { if (G.editing) placeEditor(); side.place(); X.fix.place(); X.trace.place(); X.tryout.place(); menus.place(); groups.place(); for (const fn of drawn) fn(); };
   G.onScroll = () => { closeMenu(); errTip(null); };
 
   // ---------- versions: an older one shown read-only
@@ -2283,6 +2286,7 @@ export async function startSheet(A, ctx) {
   // list: the versions, newest first, so it can be compared with the one before, now, or another.
   async function showVersion(v, data, list = []) {
     if (G.editing) commitEdit();
+    X.tryout.close();
     if (!G.viewing) G.viewing = { liveModel: G.model, liveEngine: G.engine, cache: new Map() };
     G.viewing.v = v;
     G.viewing.data = data;
@@ -2416,6 +2420,21 @@ export async function startSheet(A, ctx) {
   }
   X.showVersion = showVersion;
   X.closeVersion = closeVersion;
+  // Another model in the sheet's place for a while, read-only, while the sheet itself takes in what others write
+  // (sheet-try.js). closeVersion brings the sheet back.
+  X.swapIn = (model, how = {}) => {
+    if (G.editing) commitEdit();
+    G.viewing = { liveModel: G.model, liveEngine: G.engine, cache: new Map(), ...how };
+    G.versionMarks = null;
+    G.model = model;
+    G.engine = createEngine(model);
+    document.body.classList.add("sx-viewing");
+    renderBackBar();
+    seeRows({ sort: true });
+    grid.layout(); renderTabs(); updateBars(); mine.draw();
+    side.changed({ cells: new Map(), sheets: new Set(), structure: new Set([G.sid]), book: true });
+  };
+  X.swapBack = closeVersion;
   X.putBack = putBack;
 
   // ---------- an Excel file of this sheet, come back changed (lib/sheets.mjs cameBack)
@@ -2452,6 +2471,7 @@ export async function startSheet(A, ctx) {
     let d;
     try { d = await req("GET", `${base}/back/${enc(bid)}`); } catch (e) { toast(e.message, { error: true }); loadBacks(); return; }
     if (G.editing) commitEdit();
+    X.tryout.close();
     if (!G.viewing) G.viewing = { liveModel: G.model, liveEngine: G.engine, cache: new Map() };
     const V = G.viewing;
     V.v = { id: bid, at: d.at }; V.list = []; V.against = "";
