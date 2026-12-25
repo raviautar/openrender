@@ -2,7 +2,7 @@
 // of the speech, and what stays when captions that are there get other words.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { captionLines, talk, fitTo, byReading, keepTimes, voicesOf, heardIn, pace } from "../viewer/motion-say.js";
+import { captionLines, talk, fitTo, byReading, keepTimes, overChanges, voicesOf, heardIn, pace } from "../viewer/motion-say.js";
 import { saidOps } from "../viewer/motion-edit.js";
 import { applyOps } from "../viewer/motion-ops.js";
 import { layoutOf, placed } from "../viewer/motion-time.js";
@@ -77,5 +77,38 @@ test("random edits of random captions: every line is there once, in order, and a
     assert.deepEqual(got.map((c) => c.text), lines); inOrder(got.map((c) => ({ from: Math.round(c.from * 1000) / 1000, to: Math.round(c.to * 1000) / 1000 })));
     const ids = got.map((c) => c.id).filter(Boolean); assert.equal(new Set(ids).size, ids.length);
     if (lines.join() === now.map((c) => c.text).join()) assert.deepEqual(got, now);
+  }
+});
+
+test("the captions card over captions that changed meanwhile: each side's own changes stay, a line both changed is told", () => {
+  const C = (...l) => l.map((text, i) => ({ id: `c${i + 1}`, from: i * 3, to: i * 3 + 3, text })), was = C("Forty loavs", "Baked at five", "Sold by noon");
+  const over = (lines, now) => overChanges(lines, was, now), set = (i, text) => was.map((c, k) => (k === i ? { ...c, text } : c));
+  assert.deepEqual(over(["Forty loaves", "Baked at five", "Sold by noon"], [...set(1, "Baked at six"), { id: "c4", from: 9, to: 12, text: "Closed on Monday" }]), { lines: ["Forty loaves", "Baked at six", "Sold by noon", "Closed on Monday"], clash: [] });
+  assert.deepEqual(over(["Forty loavs", "Baked at seven", "Sold by noon"], set(1, "Baked at six")), { lines: ["Forty loavs", "Baked at seven", "Sold by noon"], clash: [{ mine: "Baked at seven", theirs: "Baked at six" }] });
+  assert.deepEqual(over(["Forty loavs", "Sold by noon"], set(1, "Baked at six")), { lines: ["Forty loavs", "Baked at six", "Sold by noon"], clash: [{ mine: null, theirs: "Baked at six" }] }, "taken out here, changed there");
+  assert.deepEqual(over(["Forty loavs", "Baked at seven", "Sold by noon"], [was[0], was[2]]), { lines: ["Forty loavs", "Baked at seven", "Sold by noon"], clash: [{ mine: "Baked at seven", theirs: null }] }, "changed here, taken out there");
+  assert.deepEqual(over(["Forty loavs", "Baked at five", "Still warm", "Sold by noon"], [was[0], was[2]]), { lines: ["Forty loavs", "Still warm", "Sold by noon"], clash: [] }, "a new line stays where it was put");
+  assert.deepEqual(over([], [...was, { id: "c4", from: 9, to: 12, text: "Closed" }]), { lines: ["Closed"], clash: [] });
+  assert.deepEqual(overChanges(["Hello"], [], C("There first")), { lines: ["Hello", "There first"], clash: [] });
+});
+
+test("the same over random changes on both sides: nothing of one side's is lost, and only a line both changed is told", () => {
+  let a = 11; const r = (n) => { a = (a * 1103515245 + 12345) & 0x7fffffff; return Math.floor((a / 0x7fffffff) * n) % n; };
+  for (let s = 0; s < 1500; s++) {
+    // every word is one of a kind, so a changed line is known as the one it was by the words it keeps. In every other
+    // round lines are taken out here, in the rest new ones put in: a new line in the place of one taken out is that one, reworded
+    const was = Array.from({ length: r(7) }, (_, i) => ({ id: `c${i + 1}`, from: i * 3, to: i * 3 + 3, text: `alpha${i} beta${i} gamma${i} delta${i}` })), told = [], want = new Set(), not = new Set(), lines = [], now = [];
+    for (const c of was) {
+      const mine = s % 2 ? r(4) : 1 + r(3), theirs = r(4), m = mine === 0 ? null : mine === 1 ? c.text.replace("beta", `HIS${s}x`) : c.text, t = theirs === 0 ? null : theirs === 1 ? c.text.replace("gamma", `AGENT${s}x`) : c.text;
+      if (m != null) lines.push(m); if (t != null) now.push({ ...c, text: t });
+      if (s % 2 === 0 && r(6) === 0) { const n = `mine only ${s} ${lines.length} ${c.id}`; lines.push(n); want.add(n); }
+      if (r(6) === 0) { const n = { id: `n${c.id}`, from: c.to, to: c.to, text: `theirs only ${s} ${c.id}` }; now.push(n); want.add(n.text); }
+      if (m === c.text) (t == null ? not : want).add(t ?? c.text); else if (t === c.text) (m == null ? not : want).add(m ?? c.text); else if (m != null || t != null) { told.push([m, t]); want.add(m ?? t); }
+    }
+    const o = overChanges(lines, was, now), said = JSON.stringify({ s, was: was.map((c) => c.text), lines, now: now.map((c) => c.text), o });
+    assert.deepEqual([...o.lines].sort(), [...want].sort(), said); assert.ok(!o.lines.some((l) => not.has(l)), said);
+    assert.deepEqual(o.clash.map((c) => [c.mine, c.theirs]).sort(), told.sort(), said);
+    // each side's own order stays
+    for (const side of [lines, now.map((c) => c.text)]) { const x = side.filter((l) => o.lines.includes(l)); assert.deepEqual(o.lines.filter((l) => x.includes(l)), x, said); }
   }
 });
