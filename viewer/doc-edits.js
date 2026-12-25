@@ -907,16 +907,19 @@ export function acceptInto(blocks, s, others = []) {
 const MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\b\\.?", DAY = "\\d{1,2}(?:st|nd|rd|th|\\.)?";
 const SPACED = new RegExp(`(?<![\\d.,])\\d{1,3}(?:[ \u00a0\u2009\u202f]\\d{3})+(?!\\d)(?:[.,]\\d+)?|\\b\\d{1,2}(?:[:.]\\d{2})?[ \u00a0]?[ap]\\.?m\\b|\\b${DAY} (?:\\p{L}{3,12}\\.? \\d{4}\\b|${MONTH})|\\b(?:\\p{L}{3,12}\\.? ${DAY}, \\d{4}\\b|${MONTH} ${DAY}(?!\\d))`, "giu");
 const spaced = (t, i, j) => { const o = Math.max(0, i - 40); for (const m of t.slice(o, j + 40).matchAll(SPACED)) { const a = o + m.index, z = a + m[0].length; if (a < j && z > i) return [Math.min(i, a), Math.max(j, z)]; } return [i, j]; };
+// A line's words as a suggestion's blockText has them (its first 200 characters).
+export const readsAs = (t, bt) => typeof t === "string" && typeof bt === "string" && (t === bt || (bt.length >= 200 && t.startsWith(bt)));
 function locateSg(blocks, s, plains = null) {
   let at = locate(blocks, s, false, plains);
-  // Found on another line by the words its own line had whole ("Rent 1.250 a month" also starts "Rent 1.250 a month
-  // without heating"): while its own line still reads much like it did, and more so than that one, it is on its own line,
-  // the words there now or none, never the other line's.
+  // Found on another line than its own ("Rent 1.250 a month" also starts "Rent 1.250 a month without heating"), where its
+  // own line is known (followed: the server kept its line through every save since, lib/docs.mjs followHints): that is
+  // its line only where it reads as its line did. Else it is on its own line, the words there now or none, never the other
+  // line's, which it would change unasked. (A line not followed is found by its words, as before.)
   const h = s.hint, bt = typeof s.blockText === "string" ? s.blockText : null;
   let onHint = false;
-  if (at && !at.cell && bt && Number.isInteger(h) && at.bi !== h && blocks[h] && isText(blocks[h])) {
-    const pl = (bi) => (plains ? plains[bi] ?? plainOf(blocks[bi]) : plainOf(blocks[bi])), k = alike(pl(h), bt);
-    if (k >= 0.6 && k > alike(pl(at.bi), bt)) { onHint = true; at = locate(blocks, s, false, blocks.map((_, bi) => (bi === h ? pl(h) : ""))); }
+  if (at && !at.cell && bt && s.followed && Number.isInteger(h) && at.bi !== h) {
+    const pl = (bi) => (plains ? plains[bi] ?? plainOf(blocks[bi]) : plainOf(blocks[bi]));
+    if (!readsAs(pl(at.bi), bt)) { onHint = true; at = blocks[h] && isText(blocks[h]) ? locate(blocks, s, false, blocks.map((_, bi) => (bi === h ? pl(h) : ""))) : null; }
   }
   const q = s.quote || "";
   if (!q || at?.cell) return at;
@@ -1108,7 +1111,9 @@ export function sgParts(s) {
   if (ofTable(s)) return tableCard(s);
   if (s.kind === "text") return [...(s.quote ? [["Delete", s.quote]] : []), ...(s.text ? [["Add", s.text]] : [])];
   if (s.kind === "add") {
-    const words = parseDoc(s.markdown || "").map((b) => (b.inl ? readText(b.inl) : isArt(b) ? artName(b) : plainOf(b)).trim()).filter(Boolean).join("\n");
+    // (a tab a line begins or ends with stays: it is part of how the line lines up)
+    const edges = (t) => String(t).replace(/^[^\S\t]+|[^\S\t]+$/g, "");
+    const words = parseDoc(s.markdown || "").map((b) => edges(b.inl ? readText(b.inl) : isArt(b) ? artName(b) : plainOf(b))).filter((t) => t.trim()).join("\n");
     return [["Add", words || (s.markdown || "").trim()]];
   }
   if (s.pending != null) return [["Take out placeholder", s.pending]];

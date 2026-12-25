@@ -1794,6 +1794,23 @@ export function createEditor(root, opts = {}) {
     if (colWidths(b, Math.max(1, ...b.rows.map((r) => r.length))) !== heldCols.get(b.id)) draw(b);
   }
 
+  // The page got narrower or wider while it is open (a phone turned, a window made small): the tables are measured for it
+  // again, as on a page opened that way, else their figures break in two. The one he writes in holds still until he leaves.
+  let wideAt = 0, widthDue = 0;
+  const widthRO = typeof ResizeObserver === "function" ? new ResizeObserver(() => {
+    const w = root.clientWidth;
+    if (!w || w === wideAt) return;
+    const was = wideAt; wideAt = w;
+    if (!was) return;
+    clearTimeout(widthDue);
+    widthDue = setTimeout(() => {
+      chNow = null;
+      const inIt = E.lastSel?.a.cell ? E.lastSel.a.bid : null;
+      for (const b of E.blocks) if (b.type === "table" && b.id !== inIt && E.els.get(b.id) && colWidths(b, Math.max(1, ...b.rows.map((r) => r.length))) !== heldCols.get(b.id)) draw(b);
+    }, 120);
+  }) : null;
+  widthRO?.observe(root);
+
   function replaceAtom(b, atomEl, next) {
     if (held("change it")) return;
     const tx = atomEl.closest(".tx");
