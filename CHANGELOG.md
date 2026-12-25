@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### In every render
+
+- What an agent makes shows its title and a line on what it will show from the first second, dashboards, design systems and web pages too, in place of "No data yet" or an empty page.
+- Your agent's closing message is short: the link, and what you have to check first.
+
+### Whiteboards
+
+- A board for a retro or a workshop comes ready to work on: the question on top, what you told as stickies, blank stickies to write on, votes laid out.
+- The words on an arrow are about as large as the words it joins.
+
+### Design systems
+
+- A name in a logo your agent makes is drawn in its real typeface, from Google Fonts or the kit's own .ttf or .woff, so it looks the same in a picture, in print and on a sign. Only the typeface's name is asked of Google Fonts, never your words.
+- The contrast shown by a colour counts only the grounds it is said to carry words on, not those it says never to use.
+
 ### The hosted site
 
 - On the hosted site, search finds a render by the colours it shows ("blue", "plum"), as it does on your computer. A render gets its colours the next time it is saved.
