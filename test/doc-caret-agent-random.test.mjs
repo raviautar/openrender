@@ -26,7 +26,7 @@ const press = (d, ch) => {
   else { const t = document.createTextNode(ch); n.insertBefore(t, n.childNodes[o] || null); s.setBaseAndExtent(t, 1, t, 1); }
   fire(d.root, "input", { inputType: "insertText", data: ch });
 };
-const CASES = Number(process.env.CASES || 300);
+const CASES = Number(process.env.CASES || (process.env.FULL === "1" ? 5000 : 300));
 test(`an agent's random edits around his caret or selection, ${CASES} times: his line, his place, his keys`, () => {
   const r = rng(20261225);
   const seen = { caret: 0, select: 0, mine: 0, near: 0, add: 0, del: 0, before: 0, after: 0 };

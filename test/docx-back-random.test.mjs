@@ -3,7 +3,7 @@
 // changed both ways, a reply under his own comment, his comment marked done, a new comment, a word in the footer; and
 // sometimes his own edits in the doc since it went out. Each case: nothing is dropped without a word (each change is a
 // suggestion, a reply, a comment or a note), accepting every suggestion that isn't held for a look works and brings her
-// words in, and his own words since stay. CASES=3000 for a long run. Made-up words.
+// words in, and his own words since stay. FULL=1 for 3,000 (once, by itself). Made-up words.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { startServer } from "./helpers.mjs";
@@ -136,7 +136,7 @@ function session(buf) {
   return w;
 }
 
-const CASES = Number(process.env.CASES || 160);
+const CASES = Number(process.env.CASES || (process.env.FULL === "1" ? 3000 : 160));
 test(`a Word file back after ${CASES} random sessions: nothing dropped without a word, Accept all safe, his own words kept`, { timeout: Math.max(120000, CASES * 600) }, async () => {
   const r = rng(20261225);
   const seen = {};
