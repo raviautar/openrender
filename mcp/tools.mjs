@@ -1123,8 +1123,8 @@ const LIST = unbased(JSON.parse(JSON.stringify(ALL).replaceAll(` ${MEANT}`, "").
 // And there are no files of the person's computer to take, no code renders and animations, no default design system, and no
 // refusal that a confirm would answer.
 const NOT_HOSTED = [" A web page, React, SVG, Mermaid, 3D part, code file: create_code.", ", code file|svg|png|stl|3mf|step, animation html|mp4|mov|gif|zip|png|srt|vtt.",
- " Give its path on this computer, or the file itself as content or base64 with name.", ", a deck or an animation use", "slide.html {slide, html}"];
-const FOR_HOSTED = ["", ".", " Give name (its path if known) for an address to curl it to once, then upload: that address. Small: content or base64 with name.", " or a deck use", "slide.html {slide, html, base: get_deck's with html and slide}"];
+ " Give its path, or the file itself as content or base64 with name.", ", .html, .jsx code;", ", a deck or an animation use", "slide.html {slide, html}"];
+const FOR_HOSTED = ["", ".", " Give name (its path if known) for an address to curl it to once, then upload: that address. Small: content or base64 with name.", ";", " or a deck use", "slide.html {slide, html, base: get_deck's with html and slide}"];
 const HOSTED = JSON.parse(NOT_HOSTED.reduce((s, x, i) => s.replace(x, FOR_HOSTED[i]), JSON.stringify(ALL).replaceAll(MEANT, "Always give it.").replaceAll("Your last reads' when left out.", "Always give them."))).map((t) => {
   const p = t.inputSchema.properties;
   if (["write_file", "upload_dashboard_file", "upload_design_system_asset"].includes(t.name)) delete p.from;

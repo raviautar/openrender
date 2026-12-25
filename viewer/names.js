@@ -7,7 +7,7 @@
 //   withName(url, thing)         -> the thing with the name on its way there, for a list that was read meanwhile
 //   renamed(now, back)           -> says "Renamed to “now”" with an Undo that calls back (as a resolve's toast)
 
-import { keepTrying, isLater } from "./save-wait.js";
+import { keepTrying, isLater, down } from "./save-wait.js";
 import { toast } from "./ui.js";
 
 export const renamed = (now, back) => toast(`Renamed to “${now}”`, { action: { label: "Undo", onClick: back } });
@@ -31,7 +31,7 @@ export async function saveName(url, body) {
       } catch { res = null; } finally { clearTimeout(t); }
       if (res?.ok && j) return { answer: j };
       if (res?.status >= 500) broken++;
-      if (res?.status !== 404 && isLater(res?.ok ? 0 : res?.status, j?.error, broken)) return { later: j?.error || null };
+      if (res?.status !== 404 && isLater(res?.ok ? 0 : res?.status, j?.error, broken, down(res?.status, j))) return { later: j?.error || null };
       throw new Error(j?.error || "OpenRender couldn't do that just now. Try again.");
     });
     return mine() ? r.answer : null;

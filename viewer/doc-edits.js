@@ -303,12 +303,13 @@ export function applyEdit(md, e) {
 // read: the tab as the agent last read it, when known. An edit that adds paragraphs after words that ended their
 // paragraph then (or before words that began it) goes after (before) what a person typed on that line since, so the
 // person's words stay in their own paragraph and not in the agent's new one.
-export function applyEdits(md, edits, { read = null } = {}) {
+// gone: a list to put in it which lines a replaced section had and the doc doesn't have any more: [{under, line}].
+export function applyEdits(md, edits, { read = null, gone = null } = {}) {
   if (!Array.isArray(edits) || !edits.length) throw new EditError("edits is a list with at least one edit");
   let out = String(md ?? "");
   if (typeof read === "string" && read !== out) edits = edits.map((e) => besideTyped(e, read, out));
   edits.forEach((e, k) => {
-    try { out = applyEdit(out, e); } catch (err) {
+    try { const was = out; out = applyEdit(was, e); if (gone && e.replace_section != null) gone.push(...linesOut(was, out).map((line) => ({ under: String(e.replace_section).replace(/^#+\s*/, "").trim(), line }))); } catch (err) {
       // (Its words are there another number of times than in the tab the agent read: an edit before it did that.)
       const find = k && err instanceof EditError && typeof e?.find === "string" && e.find, was = find ? String(md ?? "").split(find).length - 1 : 0, is = find ? out.split(find).length - 1 : 0;
       if (find && is > 1 && was < is) throw new EditError(`edit ${k + 1}: ${err.message}. ${was ? `The tab has it ${was === 1 ? "once" : `${was} times`}` : "The tab itself doesn't have it"}: an earlier edit in this call added ${is - was === 1 ? (was ? "the other" : "it") : `${is - was} of them`}. Put this edit before it`);
@@ -317,8 +318,12 @@ export function applyEdits(md, edits, { read = null } = {}) {
       throw err;
     }
   });
+  if (gone?.length) { const left = new Set(linesIn(out)); gone.splice(0, gone.length, ...gone.filter((g) => !left.has(g.line))); }
   return out;
 }
+// The lines with words in them, as the text has them; and those of one text that another doesn't have.
+export const linesIn = (md) => String(md ?? "").split("\n").map((l) => l.trim()).filter((l) => /[\p{L}\p{N}]/u.test(l));
+export function linesOut(was, now) { const there = new Set(linesIn(now)); return [...new Set(linesIn(was))].filter((l) => !there.has(l)); }
 
 const once = (t, w) => { const i = t.indexOf(w); return i >= 0 && t.indexOf(w, i + 1) < 0 ? i : -1; };
 function besideTyped(e, read, now) {

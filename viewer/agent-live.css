@@ -9,8 +9,8 @@
 .al-sign[hidden] { display: none; }
 .al-sign:hover { background: var(--hover); color: var(--ink); }
 .al-sign:focus-visible { outline: 0; box-shadow: var(--focus); }
-.al-sign .al-who { flex: none; max-width: 130px; overflow: hidden; text-overflow: ellipsis; color: var(--ink-2); font-weight: 600; }
-.al-sign .al-where { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.al-sign .al-who { flex: 0 1 auto; min-width: 0; max-width: 130px; overflow: hidden; text-overflow: ellipsis; color: var(--ink-2); font-weight: 600; }
+.al-sign .al-where { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }   /* gives way before the name */
 .al-dot { flex: none; width: 7px; height: 7px; margin-right: 2px; border-radius: 50%; background: var(--agent); animation: al-pulse 1.4s ease-in-out infinite; }
 /* the card's mark in the top bar: where it folds to, and where it waits when it would cover the work (agent-live.js) */
 .al-chip {

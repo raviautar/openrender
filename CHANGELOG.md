@@ -11,9 +11,14 @@
 - Ask your agent what changed since yesterday and it says what looks different: "the buttons on 14 screens went from round to square". It said it couldn't tell, and missed a change to a style the screens share.
 - What your agent makes takes its colours and the way it is drawn from the subject. Much of it came out deep green, with a flat drawing under the heading.
 - A message at the bottom (“Deleted 3 things. Undo”) no longer lies on what you press or type: it stands above a sheet’s tools, an animation’s bar and a deck’s notes, and goes to the top while you write where it would be. The line over a slide about a PowerPoint that came back keeps off the tool bar of the words you picked.
+- On a phone, the name of the agent at work stays inside its place at the top; a long one ran over the comment button.
+- On a line that goes dead without a word (a tunnel, a hotel's network), what you typed in a design or on a slide is saved a few seconds after OpenRender answers again, and the page says it can't be reached until then. The words waited until the page was opened again.
+- While a design system's changes can't be saved the page keeps saying so, and says when they are in. A dashboard no longer says "Saved" for an edit it gave up, and tries as long as the server is away. A doc says that OpenRender can't be reached, not "signal timed out".
 
 ### Whiteboards
 
+- When Undo can't take something back because an agent or somebody else changed it a moment before, the board says so. It just came back.
+- A column or row you add to a table is on the board once. When the board was read again in the same moment it could show twice, until the next change.
 - A board for a retro or a workshop comes ready to work on: the question on top, what you told as stickies, blank stickies to write on, votes laid out.
 - The words on an arrow are about as large as the words it joins.
 
@@ -23,6 +28,7 @@
 - Ask your agent for a brand kit or a house style and it makes a design system, with its page open in a few seconds, and draws the shirts, the van and the sign with it. It sometimes made a loose design, which nothing made later could use.
 - The contrast shown by a colour counts only the grounds it is said to carry words on, not those it says never to use.
 - ⌘Z pressed right after a file, a component or a set is deleted or added takes that back. Until it was saved, it took back the change before.
+- A colour, size or part you added stays there once when the answer to its save got lost on the way. It could say that the name was used already, and that your change wasn't saved.
 
 ### The hosted site
 
@@ -37,13 +43,14 @@
 
 ### Docs
 
+- On the hosted site, an agent that replaces a section of a doc is told which lines somebody else wrote there went with it, and how to bring them back. It wasn't told, so words you had just typed could go without a word.
 - Tabs in a Word file stay tabs, in the doc, on paper and back out to Word, so opening hours and other columns made with tabs line up; a tab put in or taken out in a file that comes back is a change. They came in as spaces.
 - A Word file of a doc gives each paragraph its own id. When it comes back, a change to one of two lines that read the same goes to its own line, where the id and the words agree; where they point at different lines, it waits.
 - A Word file's contents list has its page numbers at once (about where Word puts them; Word puts in its own when it updates the file). It had none until then.
 - Pasted from a web page, Word or Google Docs, words keep a colour or a highlight somebody chose; the page's own black, grey, white, link blue, and the one colour a whole page is written in, stay out.
 - The find box in a doc says "Find in the doc" (it said "Find on every page").
 - An agent's suggestion stays on its own line, whatever you do to the lines round it: words changed, lines put in, taken out, moved or swapped, a whole section moved, an earlier version restored, or the doc's file changed outside OpenRender. When it can't be told any more which line that is, the suggestion waits and says so. It could go into another line that read much the same.
-- A long paragraph pasted over a long list, or a list joined into one line, comes in at once also where somebody else has the doc open or commented on it; 3,000 lines took 18 seconds.
+- A long paragraph pasted over a long list, or a list joined into one line, comes in at once also where somebody else has the doc open or commented on it (3,000 lines took 18 seconds), and an agent's rewrite of such a doc is shown and undone at once.
 - A doc's page reloaded while a save was on its way no longer brings words back twice, or says that both of you changed them, when that save lands after all.
 - A column left empty in a doc's table, for names or notes to be filled in, has room for them, in Word too; it was as narrow as its heading. Words an agent holds together with a hard space don't break inside.
 - A doc's table keeps its figures and short words whole when a phone is turned or a window made narrow while it is open; they broke in two ("12, 960") until a reload.
@@ -87,6 +94,9 @@
 - A colour rule or a check that reads another tab follows it when rows go in there or the tab gets another name.
 - An Excel table keeps its colours, here, in a PDF and back in Excel, and a filter by a condition goes to Excel as one.
 - An Excel file goes back with its own typefaces, its page breaks set by hand (a new page in the PDF too) and its names, also one that belonged to one tab. The button of a group stands at its total, as in the file.
+- An Excel file keeps ten looks it used to lose, on the page, in the PDF and back in Excel: words in one cell in several styles (**Due:** in red, m², CO₂), a title centred across cells, shrink to fit, double and accounting underlines, the € of an accounting format at the left edge, pattern fills, slanted lines, justified and spread words, a character that fills the cell, and Excel’s own checkboxes.
+- New in the menus: Double underline, Centre across cells, Shrink to fit, and Accounting among the number formats.
+- A line around a cell shows on all its sides in the PDF; a dashed or dotted one was missing where the cell beside it had none.
 
 ### Dashboards
 
@@ -107,6 +117,7 @@
 
 - An agent can take a web page out as `html`, as it asks for it; only `file` worked.
 - In the local app a tool server (MCP) that has an address can be added on a render's page: ··· > Details > What this render may do. It is kept once it answers, and a render still asks you before it uses it and before each tool. A tool server that is a program on your computer still goes in the file you write.
+- In the local app a web page (.html), a React component (.jsx, .tsx) and a Mermaid diagram come in as files: dropped on home, picked under New, or by your agent. What Claude's artifacts give as a download runs as it is. Files the page loads from beside it are named. On the hosted site, which keeps no web pages yet, it says what to do instead; it only said no.
 - 3D parts: ⌘Z pressed right after a size takes that size back. For a moment after each change it did nothing, or took back the change before.
 
 ### For developers

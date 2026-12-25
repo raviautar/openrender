@@ -4,6 +4,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createSaves, mergeJson } from "../viewer/ds-saves.js";
+import { addToken, renameToken } from "../viewer/ds-edits.js";
+import { hashText } from "../viewer/doc-md.js";
 
 const json = (v) => JSON.stringify(v, null, 2) + "\n";
 const START = { name: "Bakery", color: { themes: [{ id: "light", name: "Light" }], tokens: [{ name: "crust", value: { light: "#8a4b16" } }] } };
@@ -97,4 +99,38 @@ test("a value changed here and, since, somewhere else too: what is there now sta
   assert.equal(now.color.tokens[0].value.light, "#222222", "the newer colour from somewhere else stays");
   assert.equal(now.name, "Bakery Co", "what only he changed is put back");
   assert.equal(back.stayed(), 1, "one value of his wasn't put back, and that is said");
+});
+
+// A bad line: a save arrives and its answer doesn't, more than once.
+test("two saves whose answers were lost, the first of them in: the colour is there once, under its new name, and nobody is told it isn't saved", async () => {
+  for (const [what, meanwhile] of [["nobody else wrote", () => {}], ["an agent wrote in between", (t) => { t.color.tokens.push({ name: "oven", value: { light: "#c2410c" } }); }]]) {
+    const w = world(), hash = (t) => hashText(t), said = [];
+    let line = "ok";
+    const read = async () => { if (line !== "ok") throw new Error("OpenRender can't be reached"); return { files: [...w.files].map(([path, text]) => ({ path, text, size: text.length })) }; };
+    const write = async (fs, { bases = {} }) => {
+      const p = Object.keys(fs)[0];
+      if (bases[p] && bases[p] !== hash(w.files.get(p))) { if (line !== "ok") throw new Error("OpenRender can't be reached"); throw Object.assign(new Error("changed"), { status: 409 }); }
+      w.files.set(p, fs[p]);
+      if (line !== "ok") throw new Error("OpenRender can't be reached");
+      return { hashes: {} };
+    };
+    const p = createSaves({ read, write, retries: [60000], delay: { edits: 0, words: 0 }, failed: () => said.push("not saved"), dropped: (e) => said.push(e.message), over: () => said.push("all in") });
+    p.take(await read());
+    p.edit((t) => { t.name = "Bakery Co"; });
+    assert.equal(await p.save(), true);
+    line = "lost";
+    p.edit((t) => addToken(t, "color", { name: "color-1", value: { light: "#7f8a99" } }, "color"));
+    p.edit((t) => renameToken(t, "color", "color-1", "flour"));
+    assert.equal(await p.save(), false, "no answer");
+    p.edit((t) => { t.color.tokens.find((x) => x.name === "flour").value = { light: "#f4ead8" }; });
+    assert.equal(await p.save(), false, "nor the second time");
+    const t = JSON.parse(w.files.get("tokens.json"));
+    meanwhile(t);
+    w.files.set("tokens.json", json(t));
+    line = "ok";
+    assert.equal(await p.save(), true);
+    const now = JSON.parse(w.files.get("tokens.json")).color.tokens;
+    assert.deepEqual(now.filter((x) => x.name !== "oven").map((x) => [x.name, x.value.light]), [["crust", "#8a4b16"], ["flour", "#f4ead8"]], what);
+    assert.deepEqual(said, ["not saved", "all in"], what);
+  }
 });

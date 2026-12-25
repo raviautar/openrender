@@ -98,6 +98,10 @@ export function createBoardSync({
       let ok = !answer.repeated && answer.prev === S.rev;
       for (const b of batches) try { S.server = apply(S.server, b.ops); } catch { ok = false; }
       if (ok) S.rev = answer.rev; else stale = true;
+    } else {
+      // The board was read when this edit was in it and the page didn't know yet: it was drawn on top once more.
+      rebuild();
+      changed();
     }
     keepHistory();
     if (stale) reread();
