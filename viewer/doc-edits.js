@@ -697,6 +697,12 @@ export function suggestionsFor(oldMd, newMd, { cells = false, apart = false } = 
         // as run → runs, not as an added "s").
         if (pre < po.length || pre < pn.length) while (pre > 0 && isWordCh(po[pre - 1]) && (isWordCh(po[pre]) || isWordCh(pn[pre]))) pre--;
         if (po.length - suf > pre || pn.length - suf > pre) while (suf > 0 && isWordCh(po[po.length - suf]) && (isWordCh(po[po.length - suf - 1]) || isWordCh(pn[pn.length - suf - 1]))) suf--;
+        // And whole numbers: a figure made longer or shorter is that figure changed ("12" to "12.50", "1.250" to
+        // "1.250,50"), not ".50" put in behind it, which put over another figure would read as one longer number.
+        const num = (t, k) => /\d/.test(t[k] || "") || (/[.,]/.test(t[k] || "") && /\d/.test(t[k - 1] || "") && /\d/.test(t[k + 1] || ""));
+        const numStart = (t, k) => num(t, k) || (/[.,]/.test(t[k] || "") && /\d/.test(t[k + 1] || ""));
+        if (pre < po.length || pre < pn.length) while (pre > 0 && num(po, pre - 1) && (numStart(po, pre) || numStart(pn, pre))) pre--;
+        if (po.length - suf > pre || pn.length - suf > pre) while (suf > 0 && num(po, po.length - suf) && (num(po, po.length - suf - 1) || num(pn, pn.length - suf - 1) || /[.,]/.test(pn[pn.length - suf - 1] || ""))) suf--;
         // And whole brackets and quotes: the one that closes what opens in the change is in it, and the other way round
         // ("(P6x" to "(P2x" reads as cut off).
         for (const [open, shut] of ["()", "[]", "“”"]) {
