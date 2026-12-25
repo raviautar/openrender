@@ -2092,11 +2092,11 @@ export function commentHost() {
       return { x: n.x, y: n.y, box: noteBox(n, S.notes.get(id)?.el || null), kind: kindOf(n), text: n.text || "", page: pageOf(n) };
     },
     hit: (w) => E?.hit(w) ?? null,
-    // What a comment's area can sit on, from back to front: this page's boards, then its notes.
+    // What a comment's area can sit on, from back to front: this page's boards, then its notes (not an outline round boards).
     areas() {
       const out = [];
       for (const [file, b] of Object.entries(S.shown.boards)) if (pageOf(b) === S.pageId) out.push({ board: file, box: { x: b.x, y: b.y, w: b.w, h: b.h } });
-      for (const [id, n] of Object.entries(S.shown.notes)) if (pageOf(n) === S.pageId) out.push({ note: id, box: noteBox(n, S.notes.get(id)?.el || null) });
+      for (const [id, n] of Object.entries(S.shown.notes)) if (pageOf(n) === S.pageId && !E?.roundBoards(id)) out.push({ note: id, box: noteBox(n, S.notes.get(id)?.el || null) });
       return out;
     },
     describeArea: (file, area) => api.inside?.inArea(file, area) ?? Promise.resolve(null),

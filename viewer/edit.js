@@ -181,7 +181,37 @@ export function initEdit(D) {
       }
       return pts.length === 1 && Math.hypot(w.x - n.x - pts[0][0], w.y - n.y - pts[0][1]) <= sw;
     }
+    if (isOpen(n)) return onOpen(n, id, b, w, tol);
     return w.x >= b.x && w.x <= b.x + b.w && w.y >= b.y && w.y <= b.y + b.h;
+  }
+
+  // A box without a fill (No fill) is its line and its words: what lies inside it is taken by itself. Inside one a hit is
+  // "in", for when nothing else is there; round boards (a section drawn round them) its inside is the canvas's.
+  const isOpen = (n) => isBox(n) && /^(transparent|none)$/.test(n.fill ?? n.color ?? "");
+  const roundBoards = (id) => { const b = isOpen(cur().notes[id]) && boundsOf("n:" + id); return !!b && S.boardsOnPage.some((it) => it.b && intersects(it.b, b)); };
+  const inBox = (n, b, w, g) => {
+    const rx = b.w / 2 + g, ry = b.h / 2 + g, x = Math.abs(w.x - b.x - b.w / 2), y = Math.abs(w.y - b.y - b.h / 2);
+    return rx > 0 && ry > 0 && (n.kind === "oval" ? (x / rx) ** 2 + (y / ry) ** 2 <= 1 : x <= rx && y <= ry);
+  };
+  function onOpen(n, id, b, w, tol) {
+    if (!inBox(n, b, w, tol)) return false;
+    if (!inBox(n, b, w, -tol - strokeWidth(n, 2))) return true;
+    if (n.text) {
+      const words = document.createRange(), p = D.toScreen(w.x, w.y), o = stage.getBoundingClientRect();
+      words.selectNodeContents(D.noteEl(id));
+      const r = words.getBoundingClientRect(), x = p.x + o.left, y = p.y + o.top;
+      if (x >= r.left - 6 && x <= r.right + 6 && y >= r.top - 6 && y <= r.bottom + 6) return true;
+    }
+    return !roundBoards(id) && "in";
+  }
+  // The topmost note at w: {key}; or {inner: key}, an open box it is inside, for when no artboard is there.
+  function noteAt(w, tol, skip) {
+    let inner = null;
+    for (const id of [...noteIdsOnPage()].reverse()) {
+      const h = !skip?.(id) && hitNote(id, w, tol);
+      if (h === "in") inner ||= "n:" + id; else if (h) return { key: "n:" + id };
+    }
+    return { inner };
   }
 
   // The board a shape or words drawn at w go into: the topmost one there that can be changed, else null.
@@ -196,16 +226,15 @@ export function initEdit(D) {
 
   // A note, a board's frame (its edge), a board's inside, or nothing.
   function hitTest(w) {
-    const tol = 6 / S.z;
-    const ids = noteIdsOnPage();
-    for (let i = ids.length - 1; i >= 0; i--) if (hitNote(ids[i], w, tol)) return { key: "n:" + ids[i] };
+    const tol = 6 / S.z, { key, inner } = noteAt(w, tol);
+    if (key) return { key };
     for (let i = S.boardsOnPage.length - 1; i >= 0; i--) {
       const { b, file } = S.boardsOnPage[i];
       if (w.x < b.x - tol || w.x > b.x + b.w + tol || w.y < b.y - tol || w.y > b.y + b.h + tol) continue;
       const inside = w.x > b.x + tol && w.x < b.x + b.w - tol && w.y > b.y + tol && w.y < b.y + b.h - tol;
       return inside ? { content: file } : { key: "b:" + file };
     }
-    return null;
+    return inner ? { key: inner } : null;
   }
 
   function intersects(a, r) {
@@ -769,7 +798,8 @@ export function initEdit(D) {
         last = r;
         E.sel = new Set(base);
         const hits = [];
-        for (const k of allKeysOnPage()) { const b = boundsOf(k); if (b && intersects(b, r) && (k !== inside || (r.x <= b.x && r.y <= b.y && r.x + r.w >= b.x + b.w && r.y + r.h >= b.y + b.h))) hits.push(k); }
+        // (an open box that the drag began in isn't picked with what lies in it)
+        for (const k of allKeysOnPage()) { const b = boundsOf(k); if (b && intersects(b, r) && !(isOpen(itemOf(k)) && inBox(itemOf(k), b, w, 0)) && (k !== inside || (r.x <= b.x && r.y <= b.y && r.x + r.w >= b.x + b.w && r.y + r.h >= b.y + b.h))) hits.push(k); }
         for (const k of withGroups(hits)) E.sel.add(k);
         renderOverlay(false);
       },
@@ -855,17 +885,13 @@ export function initEdit(D) {
 
   // A note (not another line or arrow) or a board at a canvas point, as "n:<id>" or "b:<file>"; null on empty canvas.
   function stickAt(x, y, self = null) {
-    const tol = 6 / S.z;
-    const ids = noteIdsOnPage();
-    for (let i = ids.length - 1; i >= 0; i--) {
-      if (ids[i] === self || isLine(cur().notes[ids[i]])) continue;
-      if (hitNote(ids[i], { x, y }, tol)) return "n:" + ids[i];
-    }
+    const tol = 6 / S.z, { key, inner } = noteAt({ x, y }, tol, (id) => id === self || isLine(cur().notes[id]));
+    if (key) return key;
     for (let i = S.boardsOnPage.length - 1; i >= 0; i--) {
       const { b, file } = S.boardsOnPage[i];
       if (x >= b.x - tol && x <= b.x + b.w + tol && y >= b.y - tol && y <= b.y + b.h + tol) return "b:" + file;
     }
-    return null;
+    return inner;
   }
   // The outline of what an end being drawn or dragged would hold on to.
   let stickMark = null;
@@ -2357,6 +2383,6 @@ export function initEdit(D) {
     selection: () => [...E.sel],
     select: (keys) => { if (keys.length) D.inside?.exit(); setSel(keys); },
     firstBoard,
-    boundsOf,
+    boundsOf, roundBoards,
   };
 }
