@@ -176,14 +176,33 @@ def("PIVOTBY", "row_fields, col_fields, values, function, [field_headers], [row_
 
 // ---------- finding cells
 
-def("OFFSET", "reference, rows, columns, [height], [width]", "The cells a number of rows and columns away from others.", (a, X) => {
-  const g = a[0]; if (isErr(g)) return g; if (!isRef(g)) return E.VALUE;
-  const dr = whole(a[1], X), dc = whole(a[2], X), h = a[3] == null ? g.rows : whole(a[3], X), w = a[4] == null ? g.cols : whole(a[4], X);
+const away = lift(([rows, columns, height, width, g], X) => {
+  const dr = whole(rows, X), dc = whole(columns, X), h = whole(height, X), w = whole(width, X);
   const bad = firstErr(dr, dc, h, w); if (bad) return bad;
   if (!h || !w) return E.REF;
   // a height or width below zero counts up or to the left
   const r = g.r1 + dr, c = g.c1 + dc, r1 = h < 0 ? r + h + 1 : r, c1 = w < 0 ? c + w + 1 : c, r2 = r1 + Math.abs(h) - 1, c2 = c1 + Math.abs(w) - 1;
-  return r1 < 0 || c1 < 0 || r2 >= MAX_ROWS || c2 >= MAX_COLS ? E.REF : X.uses(new Ref(g.sheet, r1, c1, r2, c2));
+  return r1 < 0 || c1 < 0 || r2 >= MAX_ROWS || c2 >= MAX_COLS ? E.REF : new Ref(g.sheet, r1, c1, r2, c2);
+}, 4);
+// What a list of references reads, told in few pieces: 10,000 rows, one under the other, are one.
+function usesAll(list, X) {
+  let at = null;
+  for (const g of list.flat().filter(isRef).sort((a, b) => a.c1 - b.c1 || a.c2 - b.c2 || a.r1 - b.r1)) {
+    if (at && g.c1 === at.c1 && g.c2 === at.c2 && g.r1 <= at.r2 + 1) { at.r2 = Math.max(at.r2, g.r2); continue; }
+    if (at) X.uses(at);
+    at = new Ref(g.sheet, g.r1, g.c1, g.r2, g.c2);
+  }
+  if (at) X.uses(at);
+}
+def("OFFSET", "reference, rows, columns, [height], [width]", "The cells a number of rows and columns away from others.", (a, X) => {
+  const g = a[0]; if (isErr(g)) return g; if (!isRef(g)) return E.VALUE;
+  const out = away([a[1] ?? 0, a[2] ?? 0, a[3] ?? g.rows, a[4] ?? g.cols, g], X);
+  // several places: a list of references, as INDIRECT gives (one row at a time, =SUBTOTAL(103,OFFSET(A2,ROW(A2:A99)-ROW(A2),0)),
+  // is how the rows a filter leaves are counted by a condition; it used to be the first row alone)
+  if (isErr(out)) return out;
+  if (isRef(out) || out.length * out[0].length === 1) { const to = isRef(out) ? out : out[0][0]; return isRef(to) ? X.uses(to) : to; }
+  usesAll(out, X);
+  return Object.assign(out, { refs: true });
 });
 const R1C1 = /^(?:(?:'((?:[^']|'')+)'|([^!']+))!)?R(\[-?\d+\]|\d+)?C(\[-?\d+\]|\d+)?(?::R(\[-?\d+\]|\d+)?C(\[-?\d+\]|\d+)?)?$/i;
 def("INDIRECT", "reference_text, [a1]", "The cells a text names: =INDIRECT(\"B\"&5) is B5.", (a, X) => {

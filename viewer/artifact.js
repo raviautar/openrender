@@ -1014,8 +1014,8 @@ function onEvent(evt) {
     if (!deleting) showGone("This render was deleted", "It's in the Trash now, where you can restore it.", HOSTED);
     return;
   }
-  // a version named or its name taken off (a doc's Version history)
-  if (evt.type === "versions") { design?.onVersions?.(evt); return; }
+  // a version named or its name taken off (Version history)
+  if (evt.type === "versions") { versions?.changed(); design?.onVersions?.(evt); return; }
   if (evt.type === "sheet-back") { design?.onBack?.(evt); return; }
   if (evt.type === "renamed" && evt.title) {
     A.title = evt.title;

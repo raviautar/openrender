@@ -27,15 +27,15 @@ export function openMusic({ root, from, total, low = false, add, closed = () => 
   open?.close();
   const box = document.createElement("section"), heard = new Audio(), seeds = {}, kept = new Map();
   let on = null, turn = 0, url = null, gone = false;
-  box.className = `mo-rec mo-music${low ? " low" : ""}`;
+  box.className = `mo-card mo-music${low ? " low" : ""}`;
   box.setAttribute("role", "dialog");
   box.setAttribute("aria-label", "Music and effects");
   const chips = (kind, all) => Object.entries(all).map(([k, l]) => `<button type="button" class="mu-chip" data-${kind}="${k}" aria-pressed="false">${icon("play", 12)}<span>${esc(l)}</span></button>`).join("");
-  box.innerHTML = `<header>${icon("music", 16)}<b>Music and effects</b><span class="mr-at"></span><button type="button" class="icon-btn" data-m="close" aria-label="Close" data-tip="Close  Esc">${icon("x", 14)}</button></header>
+  box.innerHTML = `<header>${icon("music", 16)}<b>Music and effects</b><span class="mc-at"></span><button type="button" class="icon-btn" data-m="close" aria-label="Close" data-tip="Close  Esc">${icon("x", 14)}</button></header>
     <div class="mu-row" role="group" aria-label="Music">${chips("mood", MOODS)}</div><div class="mu-row mu-fx" role="group" aria-label="Effects">${chips("effect", EFFECTS)}</div>
-    <p class="mr-say" role="status">Press one to hear it. All of it is made here, by code, and free to use.</p>
-    <div class="mr-row"><button type="button" class="btn" data-m="other" hidden>Another tune</button><span></span><button type="button" class="btn primary" data-m="add" disabled>Add</button></div>`;
-  const $ = (s) => box.querySelector(s), say = $(".mr-say"), addBtn = $('[data-m="add"]'), other = $('[data-m="other"]');
+    <p class="mc-say" role="status">Press one to hear it. All of it is made here, by code, and free to use.</p>
+    <div class="mc-row"><button type="button" class="btn" data-m="other" hidden>Another tune</button><span></span><button type="button" class="btn primary" data-m="add" disabled>Add</button></div>`;
+  const $ = (s) => box.querySelector(s), say = $(".mc-say"), addBtn = $('[data-m="add"]'), other = $('[data-m="other"]');
   root.append(box);
   for (const t of ["pointerdown", "dblclick", "contextmenu", "wheel"]) box.addEventListener(t, (e) => e.stopPropagation());
 

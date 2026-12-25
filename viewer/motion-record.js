@@ -1,304 +1,196 @@
-// OpenRender motion: a recording made on the page and put where the time stands: the person's voice, their camera, or
-// their screen. The browser records it (MediaRecorder); nothing is sent anywhere but to OpenRender, as a file of the
-// animation. For a voice and a camera the animation plays along without its sound, so what is said fits what is seen.
+// OpenRender motion: your voice, your camera or your screen recorded straight into the animation. The browser asks for each
+// (and only when you pick it here); nothing is kept before Stop, and nothing leaves this OpenRender.
+//   Voice   talked over the animation while it plays from where you are, without its own sound: a sound that starts there
+//   Camera  the same with your picture: a video in the corner, over every scene
+//   Screen  what you do in a window, a tab or the whole screen: a scene of its own after the one you are in
 //
-//   canRecord(kind)   voice | camera | screen: whether this browser can here. Only a page on this computer or over https
-//                     is given a microphone.
-//   openRecorder({kind, root, from, end, low, play, stop, save, closed}) -> {close}
-//     from, end: where the recording goes and where the animation ends, in seconds
-//     low: it stands at the bottom, not the top: wherever the captions aren't, which are read out loud
-//     play()     plays the animation from there without its sound; stop() stands it still
-//     save({file, seconds, skip}) -> a promise; skip: how much of the file came before the animation played
-// One recorder at a time. What was recorded is never thrown away: Escape and a pulled plug end it and keep it, and a
-// recording that can't be saved can be taken as a file.
+//   createRecorder({before, stage, put}) -> {items(): the Add menu's rows, on(), stop()}
+//     before: the element it stands above; stage: {time(), total(), play(), pause(), seek(t)}      play() without sound
+//     put({kind, file, at, seconds}) -> a promise             kind: "voice" | "camera" | "screen"
+//   wavFrom(blob, Offline)
 
-import { icon, esc, store } from "./ui.js";
+import { esc, icon, toast } from "./ui.js";
+import { whyNot, typeFor } from "./motion-edit.js";
+import { wavOf } from "./zip-out.js";
 
-const MOST = 48 << 20;             // a file of an animation is at most 50 MB
-const LONGEST = 300;               // seconds, as long as an animation can be
-const TYPES = {
-  voice: ["audio/mp4;codecs=mp4a.40.2", "audio/webm;codecs=opus", "audio/ogg;codecs=opus"],
-  camera: ['video/mp4;codecs="avc1.64002A,mp4a.40.2"', 'video/mp4;codecs="avc1.42E01E,mp4a.40.2"', "video/mp4", "video/webm;codecs=vp9,opus", "video/webm"],
-};
-const WORDS = {
-  voice: { title: "Record your voice", icon: "mic", say: "The animation plays while you speak, without its sound.", file: "Voice" },
-  camera: { title: "Record the camera", icon: "video", say: "The animation plays while you record, without its sound.", file: "Camera" },
-  screen: { title: "Record the screen", icon: "monitor", say: "Your browser asks what to record: a tab, a window or the whole screen.", file: "Screen" },
-};
-const typeFor = (kind) => TYPES[kind === "voice" ? "voice" : "camera"].find((t) => MediaRecorder.isTypeSupported(t)) || null;
+export const LONGEST = { voice: 300, camera: 120, screen: 120 };        // seconds; a video of two minutes stays under 50 MB
+const BITS = 2800000;
+const NAMES = { voice: "Your voice", camera: "Your camera", screen: "Your screen" };
 
-export function canRecord(kind) {
-  const d = navigator.mediaDevices;
-  return !!(d && globalThis.MediaRecorder && (kind === "screen" ? d.getDisplayMedia : d.getUserMedia) && typeFor(kind));
+// A voice as a .wav: every browser reads it, and its length is in it (a browser's own recording has none).
+export async function wavFrom(blob, Offline = globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext) {
+  const b = await new Offline(1, 2, 48000).decodeAudioData(await blob.arrayBuffer());
+  return { bytes: wavOf({ numberOfChannels: 1, length: b.length, sampleRate: b.sampleRate, getChannelData: () => b.getChannelData(0) }), seconds: b.duration };
 }
 
-// Why the browser gave no microphone, camera or screen, in words.
-export function whyNot(e, kind) {
-  const what = kind === "screen" ? "the screen" : kind === "camera" ? "the camera" : "the microphone", name = e?.name || "";
-  if (name === "NotAllowedError" && /system/i.test(e.message || "")) return `This computer doesn't let the browser use ${what}. Allow it in the computer's privacy settings, then try again`;
-  if (name === "NotAllowedError") return kind === "screen" ? "Nothing was picked to record" : `The browser doesn't allow ${what} here. Allow it beside the address, then try again`;
-  if (name === "NotFoundError" || name === "OverconstrainedError") return `No ${kind === "camera" ? "camera" : "microphone"} was found on this computer`;
-  if (name === "NotReadableError") return `Something else on this computer is using ${what}, or it was unplugged`;
-  return `That didn't work: ${String(e?.message || e).slice(0, 160)}`;
-}
+const said = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
-const secs = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}.${Math.floor((s % 1) * 10)}`;
+const HOLDS = ["recording", "saving", "kept"];
+export function createRecorder({ before, stage, put }) {
+  let el = null, kind = "", stream = null, rec = null, meter = null, timer = 0, state = "", voice = true, startAt = 0, began = 0, parts = [], turn = 0;
+  const on = () => !!el;
+  const items = () => [{ label: "Record", icon: "record", items: [
+    { label: "Your voice…", icon: "mic", desc: "Talk while it plays", onSelect: () => open("voice") },
+    { label: "Your camera…", icon: "video", desc: "In the corner, over every scene", onSelect: () => open("camera") },
+    ...(navigator.mediaDevices?.getDisplayMedia ? [{ label: "Your screen…", icon: "monitor", desc: "As a scene of its own", onSelect: () => open("screen") }] : []),
+  ] }];
+  const $ = (q) => el?.querySelector(q);
 
-let open = null;
-export function openRecorder({ kind, root, from, end, low = false, play, stop, save, closed = () => {} }) {
-  open?.close();
-  const W = WORDS[kind], box = document.createElement("section"), cam = kind === "camera", screen = kind === "screen";
-  let streams = [], ctx = null, meter = null, rec = null, state = "ready", raf = 0, heardAt = 0, openedAt = 0, gone = false, asked = 0;
-  box.className = `mo-rec${low ? " low" : ""}`;
-  box.setAttribute("role", "dialog");
-  box.setAttribute("aria-label", W.title);
-  box.innerHTML = `<header>${icon(W.icon, 16)}<b>${W.title}</b><span class="mr-at">from ${secs(from)}</span><button type="button" class="icon-btn" data-r="close" aria-label="Close" data-tip="Close  Esc">${icon("x", 14)}</button></header>
-    ${cam ? '<video class="mr-see" muted playsinline aria-label="What the camera sees"></video>' : ""}
-    ${screen ? '<label class="mr-mic"><input type="checkbox" checked> With your voice</label>' : ""}
-    <div class="mr-level" ${screen ? "hidden" : ""}><i></i></div>
-    <p class="mr-say" role="status">${W.say}</p>
-    <div class="mr-row"><select aria-label="Microphone" data-r="mic" hidden></select>${cam ? '<select aria-label="Camera" data-r="cam" hidden></select>' : ""}<span></span><button type="button" class="btn primary" data-r="go">${icon("record", 14)}<span>Record</span></button></div>`;
-  const $ = (s) => box.querySelector(s), say = $(".mr-say"), go = $('[data-r="go"]'), bar = $(".mr-level i"), micPick = $('[data-r="mic"]'), camPick = $('[data-r="cam"]');
-  const tell = (t, bad = false) => { say.textContent = t; say.classList.toggle("bad", bad); };
-  const button = (words, ic, primary = true) => { go.innerHTML = `${ic ? icon(ic, 14) : ""}<span>${words}</span>`; go.classList.toggle("primary", primary); go.classList.toggle("stop", ic === "stop"); };
-  root.append(box);
-  // The stage under it takes presses to select things.
-  for (const t of ["pointerdown", "dblclick", "contextmenu", "wheel"]) box.addEventListener(t, (e) => e.stopPropagation());
-
-  // ---------- what is heard and seen
-
-  const letGo = () => { for (const s of streams) for (const t of s.getTracks()) t.stop(); streams = []; };
-  const micSet = () => { const id = micPick.value || store("oa-mic"); return { echoCancellation: true, noiseSuppression: true, autoGainControl: true, ...(id ? { deviceId: { ideal: id } } : {}) }; };
-  async function getReady() {
-    const me = ++asked;
-    letGo();
-    go.disabled = true;
-    tell(cam ? "The browser asks for the camera and the microphone" : "The browser asks for the microphone");
-    try {
-      const id = camPick?.value || (cam && store("oa-cam"));
-      const s = await navigator.mediaDevices.getUserMedia({ audio: micSet(), ...(cam ? { video: { width: { ideal: 1280 }, height: { ideal: 720 }, ...(id ? { deviceId: { ideal: id } } : {}) } } : {}) });
-      if (gone || me !== asked) { for (const t of s.getTracks()) t.stop(); return; }
-      streams = [s];
-      if (cam) { const v = $(".mr-see"); v.srcObject = s; v.play().catch(() => {}); }
-      listen(s);
-      await devices();
-      go.disabled = false;
-      tell(W.say);
-      go.focus({ preventScroll: true });
-    } catch (e) {
-      if (gone || me !== asked) return;
-      state = "refused";
-      tell(whyNot(e, kind), true);
-      button("Try again", null);
-      go.disabled = false;
-    }
+  async function open(what) {
+    if (HOLDS.includes(state)) { el.focus({ preventScroll: true }); return; }      // what is recorded stays until it is in, or thrown away
+    if (el) close();
+    if (!navigator.mediaDevices?.getUserMedia || !globalThis.MediaRecorder) { toast(globalThis.isSecureContext === false ? "A browser records only on this computer itself or over https" : "This browser can't record", { error: true, ms: 6000 }); return; }
+    kind = what; state = "asking"; const me = ++turn;
+    stage.pause();
+    el = document.createElement("section");
+    el.className = "mo-rec";
+    el.tabIndex = -1;
+    el.setAttribute("aria-label", `Record ${NAMES[kind].toLowerCase()}`);
+    clearInterval(timer); timer = setInterval(tick, 200);
+    addEventListener("beforeunload", leaving);
+    before.before(el);
+    el.addEventListener("click", (e) => ({ go, stop: () => stop(), close }[e.target.closest("[data-do]")?.dataset.do])?.());
+    el.addEventListener("change", (e) => { if (e.target.name === "voice") { voice = e.target.checked; if (kind === "camera") listen(me); } });
+    // Its own keys: Escape leaves it, or stops a recording; the page's (Space, arrows) don't reach under it.
+    el.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Escape") { e.preventDefault(); if (state === "recording") stop(); else if (!HOLDS.includes(state)) close(); } });
+    render();
+    if (kind !== "screen") await listen(me);
+    if (me === turn) $("[data-do=go]")?.focus();
   }
-  // Which one, when there is a choice. It is remembered in this browser.
-  async function devices() {
-    const all = await navigator.mediaDevices.enumerateDevices().catch(() => []);
-    for (const [pick, sort] of [[micPick, "audioinput"], [camPick, "videoinput"]]) {
-      if (!pick) continue;
-      const list = all.filter((d) => d.kind === sort && d.label && !/^(default|communications)$/.test(d.deviceId)), on = streams[0]?.getTracks().find((t) => t.kind === (sort === "audioinput" ? "audio" : "video"))?.getSettings?.().deviceId;
-      pick.hidden = list.length < 2;
-      pick.innerHTML = list.map((d) => `<option value="${esc(d.deviceId)}"${d.deviceId === on ? " selected" : ""}>${esc(d.label)}</option>`).join("");
-    }
+  function tick() {
+    const from = $(".mo-rec-from"), t = $(".mo-rec-time"), s = (performance.now() - began) / 1000;
+    if (from) from.textContent = said(stage.time());         // the time can be moved until it starts
+    if (t) t.textContent = said(s);
+    if (state === "recording" && s >= LONGEST[kind]) stop();
   }
-  function listen(s) {
-    if (!s.getAudioTracks().length) return;
-    try {
-      ctx ||= new (globalThis.AudioContext || globalThis.webkitAudioContext)();
-      ctx.resume?.().catch(() => {});
-      meter = ctx.createAnalyser();
-      meter.fftSize = 1024;
-      ctx.createMediaStreamSource(s).connect(meter);
-    } catch { meter = null; }
-    openedAt = performance.now(); heardAt = 0;
-    cancelAnimationFrame(raf);
-    const a = new Float32Array(1024), step = () => {
-      if (gone) return;
-      raf = requestAnimationFrame(step);
-      if (!meter) return;
-      meter.getFloatTimeDomainData(a);
-      let top = 0;
-      for (const v of a) top = Math.max(top, Math.abs(v));
-      bar.style.transform = `scaleX(${Math.min(1, Math.sqrt(top) * 1.15).toFixed(3)})`;
-      if (top > 0.004) heardAt = performance.now();
-      if (state === "ready" && !screen && ctx?.state === "running") {
-        const deaf = performance.now() - Math.max(heardAt, openedAt) > 4000;
-        if (deaf && !heardAt && say.textContent === W.say) tell("Nothing is heard yet. Is it the right microphone, and is it on?");
-        else if (heardAt && /^Nothing is heard/.test(say.textContent)) tell(W.say);
-      }
-    };
+  // What was said and isn't in the animation yet would be gone with the page: the browser asks first.
+  const leaving = (e) => { if (HOLDS.includes(state)) e.preventDefault(); };
+  // The microphone, or the camera with it, before the recording: a person sees that it hears them.
+  async function listen(me) {
+    let s = null;
+    try { s = await navigator.mediaDevices.getUserMedia(kind === "voice" ? { audio: SOUND } : { video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }, ...(voice ? { audio: SOUND } : {}) }); }
+    catch (e) { if (me !== turn) return; const why = whyNot(e, kind); close(); toast(why, { error: true, ms: 8000 }); return; }
+    if (me !== turn || !el) { free(s); return; }
+    free(stream); stream = s; state = "ready";
+    render();
+    level(s);
+  }
+  const SOUND = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+  const free = (s) => { for (const t of s?.getTracks() || []) t.stop(); };
+
+  function level(s) {
+    meter?.close(); meter = null;
+    const bar = $(".mo-rec-level i");
+    if (!bar || !s.getAudioTracks().length) return;
+    const c = new (globalThis.AudioContext || globalThis.webkitAudioContext)(), a = c.createAnalyser(), buf = new Float32Array(1024);
+    a.fftSize = 1024;
+    c.createMediaStreamSource(new MediaStream(s.getAudioTracks())).connect(a);
+    let live = true;
+    const step = () => { if (!live) return; a.getFloatTimeDomainData(buf); let top = 0; for (const v of buf) top = Math.max(top, Math.abs(v)); const b = $(".mo-rec-level i"); if (b) b.style.width = `${Math.round(Math.min(1, Math.sqrt(top)) * 100)}%`; requestAnimationFrame(step); };
     step();
+    meter = { close() { live = false; c.close().catch(() => {}); } };
   }
 
-  // ---------- recording
-
-  async function start() {
-    let s = streams[0];
-    if (screen) {
-      const voice = $(".mr-mic input").checked;
-      go.disabled = true;
-      try { s = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30 } }, audio: true }); } catch (e) { go.disabled = false; tell(whyNot(e, kind), true); return; }
-      if (gone) { for (const t of s.getTracks()) t.stop(); return; }
-      streams = [s];
-      let mic = null;
-      if (voice) { try { mic = await navigator.mediaDevices.getUserMedia({ audio: micSet() }); streams.push(mic); } catch (e) { tell(`${whyNot(e, "voice")}. It records without your voice`, true); } }
-      if (gone) return letGo();
-      go.disabled = false;
-      s = together(s, mic);
-    } else {
-      const n = await count();
-      if (!n || gone) return;
+  async function go() {
+    if (state !== "ready" && !(kind === "screen" && state === "asking")) return;
+    const me = turn;
+    if (kind === "screen") {
+      let s = null, mic = null;
+      try { s = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30 } }, audio: true }); }
+      catch (e) { const why = whyNot(e, kind); if (why) toast(why, { error: true, ms: 8000 }); return; }      // the browser's window closed: still here
+      if (voice) { try { mic = await navigator.mediaDevices.getUserMedia({ audio: SOUND }); } catch (e) { if (me === turn) toast(`${whyNot(e, "voice")}. Recording goes on without your voice`, { ms: 8000 }); } }
+      if (me !== turn || !el) { free(s); free(mic); return; }
+      stream = together(s, mic);
+      s.getVideoTracks()[0]?.addEventListener("ended", () => stop());       // the browser's own Stop sharing
+      return begin();
     }
-    record(s);
-  }
-  // One sound track of the two: a recorder takes no more than one.
-  function together(s, mic) {
-    const heard = [s, mic].filter((x) => x?.getAudioTracks().length);
-    if (!heard.length) return new MediaStream(s.getVideoTracks());
-    if (heard.length === 1) { $(".mr-level").hidden = false; listen(heard[0]); return new MediaStream([...s.getVideoTracks(), ...heard[0].getAudioTracks()]); }
-    ctx ||= new (globalThis.AudioContext || globalThis.webkitAudioContext)();
-    ctx.resume?.().catch(() => {});
-    const out = ctx.createMediaStreamDestination();
-    for (const x of heard) ctx.createMediaStreamSource(new MediaStream(x.getAudioTracks())).connect(out);
-    $(".mr-level").hidden = false;
-    listen(mic);
-    return new MediaStream([...s.getVideoTracks(), ...out.stream.getAudioTracks()]);
-  }
-  // Three, two, one: time to breathe in. Escape or a press on it stops the count.
-  let counting = 0;
-  async function count() {
-    const me = ++counting, big = document.createElement("div");
     state = "counting";
-    button("Cancel", null, false);
-    big.className = "mo-count"; big.setAttribute("aria-live", "assertive");
-    root.append(big);
-    for (const n of [3, 2, 1]) {
-      big.textContent = n;
-      await new Promise((r) => setTimeout(r, 800));
-      if (me !== counting || gone) break;
-    }
-    big.remove();
-    if (me !== counting || gone) return false;
-    return true;
+    startAt = stage.time() >= stage.total() - 0.05 ? 0 : stage.time();
+    stage.seek(startAt);
+    for (let n = 3; n > 0; n--) { render(n); await new Promise((r) => setTimeout(r, 800)); if (me !== turn || state !== "counting") return; }
+    begin();
   }
-  function notYet() { counting++; state = "ready"; button("Record", "record"); tell(W.say); }
-
-  function record(s) {
-    const type = typeFor(kind), parts = [], tracks = s.getTracks();
-    let size = 0, began = performance.now(), played = null, over = null, clock = 0;
-    try { rec = new MediaRecorder(s, { mimeType: type, audioBitsPerSecond: 128000, ...(kind === "voice" ? {} : { videoBitsPerSecond: screen ? 4e6 : 2.5e6 }) }); } catch (e) { state = "refused"; tell(whyNot(e, kind), true); return button("Try again", null); }
-    const now = () => (performance.now() - began) / 1000;
-    rec.ondataavailable = (e) => { if (!e.data?.size) return; parts.push(e.data); size += e.data.size; if (size > MOST) finish("It stopped by itself: a recording can be at most 48 MB"); };
-    rec.onerror = () => finish("The browser stopped recording");
-    rec.onstop = () => { clearInterval(clock); keep(new Blob(parts, { type: (rec.mimeType || type).split(";")[0] }), now0(), played == null ? 0 : Math.max(0, played), over); };
-    let ended = null;
-    const now0 = () => ended ?? now();
-    const finish = (why = null) => { if (state !== "recording") return; state = "saving"; ended = now(); over = why; button("Saving…", null, false); go.disabled = true; stop(); try { rec.state === "inactive" ? rec.onstop() : rec.stop(); } catch { rec.onstop(); } };
-    rec.finish = finish;
-    // The person ends the sharing in the browser's own bar, or a plug is pulled.
-    for (const t of tracks) t.addEventListener("ended", () => finish());
-    for (const x of streams) for (const t of x.getTracks()) t.addEventListener("ended", () => finish());
-    state = "recording";
-    box.classList.add("on");
-    root.closest("#motion-stage")?.classList.add("recording");
-    button("Stop", "stop");
-    go.disabled = false;
-    go.focus({ preventScroll: true });
-    micPick.disabled = true; if (camPick) camPick.disabled = true;
-    rec.onstart = () => { if (screen || played != null) return; played = now(); play(); };
-    began = performance.now();
+  // The sound of what is shared and the voice as one track: a recorder takes the first alone.
+  let mixer = null;
+  function together(s, mic) {
+    const sounds = [s, mic].filter((x) => x?.getAudioTracks().length);
+    if (!mic || sounds.length < 2) return new MediaStream([...s.getVideoTracks(), ...(sounds[0]?.getAudioTracks() || [])]);
+    mixer = new (globalThis.AudioContext || globalThis.webkitAudioContext)();
+    const out = mixer.createMediaStreamDestination();
+    for (const x of sounds) mixer.createMediaStreamSource(new MediaStream(x.getAudioTracks())).connect(out);
+    const all = new MediaStream([...s.getVideoTracks(), ...out.stream.getAudioTracks()]);
+    all.also = [s, mic];
+    return all;
+  }
+  function begin() {
+    const type = typeFor(kind, (t) => MediaRecorder.isTypeSupported(t)), me = turn;
+    parts = [];
+    try { rec = new MediaRecorder(stream, { ...(type ? { mimeType: type } : {}), ...(kind === "voice" ? { audioBitsPerSecond: 160000 } : { videoBitsPerSecond: BITS, audioBitsPerSecond: 128000 }) }); } catch (e) { close(); toast(whyNot(e, kind), { error: true, ms: 8000 }); return; }
+    rec.ondataavailable = (e) => { if (e.data?.size) parts.push(e.data); };
+    rec.onstop = () => done(me);
+    rec.onerror = () => stop();
     rec.start(1000);
-    if (!screen) setTimeout(() => rec.onstart?.(), 250);      // a browser that is slow to say so
-    const line = () => {
-      const t = now(), past = from + t - (played || 0) - end;
-      say.classList.remove("bad");
-      say.textContent = `Recording ${secs(t)}${!screen && past > 0.1 ? `, ${secs(past)} past the end` : ""}`;
-      if (t >= LONGEST) finish("It stopped by itself: a recording can be at most 5 minutes");
-    };
-    line();
-    clock = setInterval(line, 100);
+    began = performance.now(); state = "recording";
+    if (kind !== "screen") stage.play();
+    render();
+    level(stream);
+    $("[data-do=stop]")?.focus();
+  }
+  function stop() {
+    if (state !== "recording") return;
+    state = "saving"; stage.pause();
+    render();
+    try { rec.stop(); } catch { done(turn); }
+  }
+  async function done(me) {
+    if (me !== turn) return;
+    if (state === "recording") { state = "saving"; stage.pause(); render(); }       // the microphone was unplugged
+    const seconds = (performance.now() - began) / 1000, blob = new Blob(parts, { type: rec?.mimeType || parts[0]?.type || "" }), what = { kind, at: startAt, seconds };
+    try {
+      if (!blob.size) throw new Error("Nothing was recorded");
+      if (kind === "voice") { const w = await wavFrom(blob); what.file = new File([w.bytes], "Your voice.wav", { type: "audio/wav" }); what.seconds = w.seconds; }
+      else what.file = new File([blob], `${NAMES[kind]}.${/mp4/.test(blob.type) ? "mp4" : "webm"}`, { type: blob.type });
+      await put(what);
+      if (me === turn) close();
+    } catch (e) {
+      if (me !== turn) return;
+      // It is still here: a try more, or a file to keep. What was said isn't said again.
+      state = "kept"; kept = what.file || new File([blob], "Your recording.webm", { type: blob.type });
+      retry = () => put({ ...what, file: what.file || kept });
+      render(0, e.message);
+    }
+  }
+  let kept = null, retry = null;
+  function close() {
+    if (state === "recording") stage.pause();
+    turn++; state = ""; clearInterval(timer); removeEventListener("beforeunload", leaving);
+    if (rec && rec.state !== "inactive") { rec.onstop = null; try { rec.stop(); } catch {} }
+    rec = null; meter?.close(); meter = null; mixer?.close().catch(() => {}); mixer = null;
+    free(stream); for (const s of stream?.also || []) free(s); stream = null; parts = []; kept = null; retry = null;
+    el?.remove(); el = null;
   }
 
-  // Saved with the animation. When that fails it is still here: to try again, or to take as a file.
-  async function keep(blob, seconds, skip, over) {
-    letGo();
-    box.classList.remove("on");
-    root.closest("#motion-stage")?.classList.remove("recording");
-    $(".mr-level").hidden = true;
-    if (!blob.size || seconds < 0.2) { state = "refused"; tell("Nothing was recorded", true); button("Try again", null); go.disabled = false; return; }
-    const ext = /mp4/.test(blob.type) ? (kind === "voice" ? "m4a" : "mp4") : /ogg/.test(blob.type) ? "ogg" : "webm", file = new File([blob], `${W.file}.${ext}`, { type: blob.type });
-    const put = async () => {
-      state = "saving"; tell("Saving…"); go.disabled = true;
-      try { await save({ file, seconds, skip, over }); close(true); } catch (e) {
-        state = "unsaved";
-        tell(`It couldn't be saved: ${String(e?.message || e).slice(0, 160)}`, true);
-        button("Try again", null); go.disabled = false;
-        if (!$('[data-r="file"]')) {
-          const b = document.createElement("button");
-          b.type = "button"; b.className = "btn"; b.dataset.r = "file"; b.textContent = "Download it";
-          b.addEventListener("click", () => { const a = document.createElement("a"), url = URL.createObjectURL(file); a.href = url; a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 60000); });
-          go.before(b);
-        }
-      }
-    };
-    retry = put;
-    await put();
+  function render(count = 0, wrong = "") {
+    if (!el) return;
+    const held = el.contains(document.activeElement);
+    el.dataset.state = state;
+    const from = `<b class="mo-rec-from">${said(stage.time())}</b>`, rolling = state === "recording", btn = (id, label, cls = "") => `<button type="button" class="btn ${cls}" data-do="${id}">${label}</button>`;
+    const about = { voice: `It plays from ${from} while you talk, without its own sound.`, camera: `It plays from ${from} while you talk. You stand in the corner, over every scene.`, screen: "Your browser asks what to share. It becomes a scene of its own, as long as you record." }[kind];
+    const box = `<label class="mo-rec-voice"><input type="checkbox" name="voice" ${voice ? "checked" : ""}> With your voice</label>`;
+    const meterBox = `<span class="mo-rec-level" aria-hidden="true"><i></i></span>`;
+    el.innerHTML = `${kind === "camera" && stream ? `<video class="mo-rec-you" autoplay muted playsinline></video>` : ""}<div class="mo-rec-main">${
+      state === "counting" ? `<strong class="mo-rec-count" role="status">${count}</strong><span>Recording starts</span>`
+        : rolling ? `<i class="mo-rec-dot" aria-hidden="true"></i><strong class="mo-rec-time">0:00</strong><span class="mo-rec-say">Recording</span>${stream?.getAudioTracks().length ? meterBox : ""}`
+          : state === "saving" ? `<span role="status">Putting it in…</span>`
+            : state === "kept" ? `<span role="alert">It couldn't be put in: ${esc(wrong)}. The recording is still here.</span>`
+              : `<strong>${NAMES[kind]}</strong><span class="mo-rec-say">${about} At most ${LONGEST[kind] / 60} minutes.</span>${kind === "screen" ? box : `${state === "asking" ? "<span role=\"status\">Waiting for your browser…</span>" : stream?.getAudioTracks().length ? meterBox : ""}${kind === "camera" ? box : ""}`}`
+    }</div><div class="mo-rec-do">${rolling ? btn("stop", `<i class="mo-rec-square"></i>Stop`, "primary") : state === "saving" ? "" : state === "kept" ? `${btn("close", "Throw it away")}${btn("keep", "Save as a file")}${btn("again", "Try again", "primary")}` : `${btn("close", "Cancel")}${state === "counting" ? "" : `<button type="button" class="btn primary" data-do="go" ${state === "asking" && kind !== "screen" ? "disabled" : ""}><i class="mo-rec-dot"></i>Record</button>`}`}</div>`;
+    if (held && !el.contains(document.activeElement)) el.focus({ preventScroll: true });       // its keys stay its own
+    const v = $(".mo-rec-you"); if (v) v.srcObject = stream;
+    if (state === "kept") {
+      $("[data-do=keep]").onclick = () => { const a = document.createElement("a"), url = URL.createObjectURL(kept); a.href = url; a.download = kept.name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 60000); };
+      $("[data-do=again]").onclick = async () => { const me = turn; try { await retry(); if (me === turn) close(); } catch (e) { if (me === turn) toast(e.message, { error: true, ms: 6000 }); } };
+    }
   }
-  let retry = null;
-
-  // ---------- its buttons and keys
-
-  function press() {
-    if (state === "ready") return void start();
-    if (state === "counting") return notYet();
-    if (state === "recording") return rec.finish();
-    if (state === "refused") { state = "ready"; box.classList.remove("on"); button("Record", "record"); $(".mr-level").hidden = screen; micPick.disabled = false; if (camPick) camPick.disabled = false; if (screen) return void tell(W.say); return void getReady(); }
-    if (state === "unsaved") return void retry();
-  }
-  go.addEventListener("click", press);
-  $('[data-r="close"]').addEventListener("click", () => leave());
-  micPick.addEventListener("change", () => { store("oa-mic", micPick.value); getReady(); });
-  camPick?.addEventListener("change", () => { store("oa-cam", camPick.value); getReady(); });
-  function leave() {
-    if (state === "recording") return rec.finish();
-    if (state === "counting") return notYet();
-    if (state === "saving") return;
-    if (state === "unsaved" && !confirmed) { confirmed = true; tell("Close again to leave this recording behind, or download it first", true); return; }
-    close();
-  }
-  let confirmed = false;
-  // While it is open Space records and stops and Escape leaves; while it records no other key reaches the animation.
-  const keys = (e) => {
-    const inSelect = e.target.closest?.("select, input");
-    if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); return leave(); }
-    if (e.key === " " && !inSelect && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat && !go.disabled) press(); return; }
-    if (state === "recording" && !box.contains(e.target)) { e.preventDefault(); e.stopImmediatePropagation(); }
-  };
-  // (a button in it takes Space at keyup as a press of its own)
-  const keyup = (e) => { if (e.key === " " && !e.target.closest?.("select, input")) { e.preventDefault(); e.stopImmediatePropagation(); } };
-  const leaving = (e) => { if (["recording", "saving", "unsaved"].includes(state)) { e.preventDefault(); e.returnValue = ""; } };
-  addEventListener("keydown", keys, true);
-  addEventListener("keyup", keyup, true);
-  addEventListener("beforeunload", leaving);
-
-  function close(saved = false) {
-    if (gone) return;
-    gone = true;
-    open = null;
-    counting++;
-    cancelAnimationFrame(raf);
-    letGo();
-    ctx?.close?.().catch?.(() => {});
-    root.querySelector(".mo-count")?.remove();
-    root.closest("#motion-stage")?.classList.remove("recording");
-    removeEventListener("keydown", keys, true);
-    removeEventListener("keyup", keyup, true);
-    removeEventListener("beforeunload", leaving);
-    box.remove();
-    closed(saved);
-  }
-  if (screen) go.focus({ preventScroll: true }); else getReady();
-  return (open = { close: () => leave(), get state() { return state; } });
+  return { items, open, on, stop, close };
 }

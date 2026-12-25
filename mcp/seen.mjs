@@ -85,4 +85,6 @@ export const isStale = (e) => /changed since (it was|they were) read/.test(Strin
 
 // What the agent is told. how: how to read it, e.g. `Read it with get_doc`; alt: another way to make the change.
 export const staleText = (what, how, tool, alt = "") => `Nothing was written: ${what} changed since you read it, and your version would undo that change. ${how}, redo your change on what it says now, and call ${tool} again with the new base.${alt ? ` ${alt}` : ""}`;
+// It isn't there any more: reading it again finds nothing, so that is no way out. Forgotten here first (seen.note null).
+export const goneText = (what, tool, alt = "") => `Nothing was written: ${what} was taken out since you read it, maybe by the user. If it should be there again, call ${tool} again without a base.${alt ? ` ${alt}` : ""}`;
 export const unreadText = (what, how, tool, alt = "") => `Nothing was written: there is already something in ${what}, and it isn't clear which state of it you worked from (this connection hasn't read it, has read it in two states, or reconnected since), so work in it could be lost. If you just read it, call ${tool} again with the base that read printed. Else: ${how}, make your change on what it says, and call ${tool} again with the base it prints.${alt ? ` ${alt}` : ""}`;

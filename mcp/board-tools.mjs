@@ -435,6 +435,7 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
         if (!src || typeof src !== "object" || Array.isArray(src)) throw new ToolError(`item ${i + 1} is an object`);
         if (src.kind == null && src.type != null) src = { ...src, kind: src.type };
         if (!KINDS.includes(src.kind)) throw new ToolError(`item ${i + 1}: kind is one of ${KINDS.join(", ")}`);
+        if (src.ref == null && src.id != null && !Object.hasOwn(b.items, String(src.id))) src = { ...src, ref: src.id };
         const nid = newId();
         if (src.ref != null) {
           if (refs.has(String(src.ref))) throw new ToolError(`ref ${JSON.stringify(src.ref)} is used twice`);
@@ -445,6 +446,7 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
         return { src, where, id: nid, it: { kind: src.kind, ...fieldsOf(src, src.kind, b, where), page: pid } };
       });
       const byId = new Map(list.map((e) => [e.id, e]));
+      const signed = [...Object.values(b.items), ...list.map((e) => e.it)].some((it) => it.kind === "sticky" && it.author);
 
       for (const e of list) {
         const { src, it } = e;
@@ -454,7 +456,9 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
           it.page = pageOfEnds(b, it, pid);
           continue;
         }
-        if (!["section", "image", "video", "stroke", "table", "pagecard"].includes(it.kind) && it.author === undefined) it.author = who;
+        // A sticky's tag shows: the agent signs its own only where notes are signed (people's names beside them), or its name
+        // stood on all 24 of a board it made for someone.
+        if (it.author === undefined && (it.kind === "sticky" ? signed : !["section", "image", "video", "stroke", "table", "pagecard"].includes(it.kind))) it.author = who;
         if (it.author === null) delete it.author;
         if (it.kind === "table") { e.asked = it.h; Object.assign(it, fitTable(it)); }
         if (it.kind === "image") await shaped(it, files);
@@ -507,7 +511,13 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
       }
 
       // The rest: placed together, right of (or under) what the page holds, as layout says.
-      const top = list.filter((e) => e.it.kind !== "connector" && !placed(e) && !e.it.parent);
+      const all = list.filter((e) => e.it.kind !== "connector" && !placed(e) && !e.it.parent);
+      // Large words first in the list are the heading of what follows, and the texts right after them go with it: they
+      // stand above the rest (a flow put them under the last step).
+      const linked = new Set(list.flatMap((e) => (e.it.kind === "connector" ? [e.it.from?.item, e.it.to?.item] : [])));
+      let n = 0;
+      if (all[0]?.it.kind === "text" && Number(all[0].it.size) >= 24) while (all[n]?.it.kind === "text" && !linked.has(all[n].id)) n++;
+      const heading = n < all.length ? all.slice(0, n) : [], top = all.slice(heading.length);
       if (top.length) {
         // Room for the titles that stand above sections, where they are large.
         const head = Math.max(0, ...top.map((e) => titleRoom(e.it) - 25));
@@ -525,8 +535,11 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
           const under = new Map(rest.map(([e], j) => [e.id, { x: row[j].x, y: fh + row[j].y }]));
           rel = top.map((e) => f[e.id] ?? under.get(e.id));
         } else rel = arrange(sizes, layout, GAP);
-        const W = Math.max(...rel.map((q, i) => q.x + sizes[i].w)), H = Math.max(...rel.map((q, i) => q.y + sizes[i].h));
+        const heads = heading.map((e) => sizeOf(e.it)), over = heads.reduce((h, q) => h + q.h + 12, heads.length ? GAP : 0);
+        const W = Math.max(...heads.map((q) => q.w), ...rel.map((q, i) => q.x + sizes[i].w)), H = over + Math.max(...rel.map((q, i) => q.y + sizes[i].h));
         const spot = freeSpot(b, pid, W, H);
+        heading.reduce((y, e, i) => { e.it.x = Math.round(spot.x); e.it.y = Math.round(y); return y + heads[i].h + 12; }, spot.y);
+        spot.y += over;
         top.forEach((e, i) => { e.it.x = Math.round(spot.x + rel[i].x); e.it.y = Math.round(spot.y + rel[i].y + head); });
         // In a flow, a connector back to an earlier item runs round the row, not back through it: out of the
         // bottom and into the bottom, the next one over the top, and so on.

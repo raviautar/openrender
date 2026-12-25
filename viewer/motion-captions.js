@@ -18,16 +18,16 @@ export function openCaptions({ root, low = false, captions, voices, spans, from,
   open?.close();
   const box = document.createElement("section"), was = captions.map((c) => flat(c.text)).join("\n"), kept = new Set(captions.map((c) => flat(c.text)));
   let list = [], gone = false, turn = 0, timer = 0;
-  box.className = `mo-rec mo-says${low ? " low" : ""}`;
+  box.className = `mo-card mo-says${low ? " low" : ""}`;
   box.setAttribute("role", "dialog");
   box.setAttribute("aria-label", "Captions");
   const short = (v) => esc(v.name.length > 24 ? `${v.name.slice(0, 23)}…` : v.name);
-  box.innerHTML = `<header>${icon("caption", 16)}<b>Captions</b><span class="mr-at"></span><button type="button" class="icon-btn" data-c="close" aria-label="Close" data-tip="Close  Esc">${icon("x", 14)}</button></header>
+  box.innerHTML = `<header>${icon("caption", 16)}<b>Captions</b><span class="mc-at"></span><button type="button" class="icon-btn" data-c="close" aria-label="Close" data-tip="Close  Esc">${icon("x", 14)}</button></header>
     <textarea rows="7" spellcheck="true" aria-label="Captions, a line for each" placeholder="Write or paste what is said, a line for each caption. A long line is cut in two."></textarea>
     <label class="ms-times">Times<select>${captions.length ? '<option value="keep">As they are</option>' : ""}${voices.map((v, i) => `<option value="${i}">By the voice in “${short(v)}”</option>`).join("")}<option value="read">By how long they take to read${from > 0.05 ? `, from ${secs(from)}` : ""}</option></select></label>
-    <p class="mr-say" role="status"></p>
-    <div class="mr-row"><button type="button" class="btn" data-c="file">From a file…</button><span></span><button type="button" class="btn primary" data-c="save" disabled>${captions.length ? "Save" : "Add"}</button></div>`;
-  const $ = (s) => box.querySelector(s), text = $("textarea"), times = $("select"), say = $(".mr-say"), go = $('[data-c="save"]');
+    <p class="mc-say" role="status"></p>
+    <div class="mc-row"><button type="button" class="btn" data-c="file">From a file…</button><span></span><button type="button" class="btn primary" data-c="save" disabled>${captions.length ? "Save" : "Add"}</button></div>`;
+  const $ = (s) => box.querySelector(s), text = $("textarea"), times = $("select"), say = $(".mc-say"), go = $('[data-c="save"]');
   text.value = was;
   if (!captions.length) times.value = voices[0]?.score > 0 ? "0" : "read";
   root.append(box);

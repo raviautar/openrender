@@ -4,7 +4,7 @@
 
 import { GENERATED, TEXT_EXT, unwritten } from "../viewer/ds-compile.js";
 import { contentHash } from "../lib/base.mjs";
-import { makeSeen, isStale, staleText, unreadText } from "./seen.mjs";
+import { makeSeen, isStale, staleText, goneText, unreadText } from "./seen.mjs";
 import { syncFolder, syncLines } from "./ds-sync.mjs";
 import { localFile } from "./local-file.mjs";
 import { shown } from "./show-file.mjs";
@@ -107,7 +107,7 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       await dsOf(aid);
       if (typeof path !== "string" || !path) throw new ToolError("path is needed, e.g. README.md");
       const p = path.replace(/^project\//, "");
-      const buf = await client.call("GET", `${base(aid)}/file?path=${enc(p)}`, null, { raw: true });
+      const buf = await client.call("GET", `${base(aid)}/file?path=${enc(p)}`, null, { raw: true }).catch((e) => { if (e.status === 404) seen.note(aid, `project/${p}`, null); throw e; });
       const note = `base: ${seen.note(aid, `project/${p}`, contentHash(buf))}`;
       return shown(buf, note, "export_artifact with format zip saves every file");
     },
@@ -137,9 +137,12 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       }
       let r;
       try { r = await client.call("POST", `${base(aid)}/files`, { files, bases, ...(note ? { note } : {}), client: "mcp", ...as() }); } catch (e) {
-        if (isStale(e)) throw new ToolError(`${staleText(/^(.*?) changed since/.exec(e.message)[1], how, "write_design_system", "None of the files were written.")}`);
+        const p = isStale(e) && /^(.*?) changed since/.exec(e.message)[1];
+        if (p && files[p] !== null && (await now(aid, p).catch(() => "")) == null) { seen.note(aid, `project/${p}`, null); throw new ToolError(goneText(p, "write_design_system", "None of the files were written.")); }
+        if (p) throw new ToolError(staleText(p, how, "write_design_system", "None of the files were written."));
         throw e;
       }
+      for (const p of r.removed || []) seen.note(aid, `project/${p}`, null);
       for (const [p, h] of Object.entries(r.hashes || {})) {
         if (r.wrote.includes(p)) seen.wrote(aid, `project/${p}`, h); else seen.advance(aid, `project/${p}`, r.before?.[p], h);
       }
@@ -174,6 +177,7 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       const q = new URLSearchParams({ path: p, client: "mcp", as: "agent", name: agent() || "Agent", base: from, ...(family ? { family } : {}) });
       let r;
       try { r = await client.call("POST", `${base(aid)}/upload?${q}`, buf, { type: "application/octet-stream" }); } catch (e) {
+        if (isStale(e) && (await now(aid, p).catch(() => "")) == null) { seen.note(aid, `project/${p}`, null); throw new ToolError(goneText(p, "upload_design_system_asset")); }
         if (isStale(e)) throw new ToolError(staleText(p, "Look at it with get_design_system and its path, ask the user which one to keep", "upload_design_system_asset"));
         throw e;
       }

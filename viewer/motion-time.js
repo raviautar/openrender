@@ -260,8 +260,9 @@ export function soundsOf(m, L = layoutOf(m)) {
     const end = s.length != null ? Math.min(L.total, at + s.length) : L.total;
     out.push({ id: s.id, src: s.src, at, start: s.start ?? 0, length: end - at, open: s.length == null, volume: s.volume ?? 1, fadeIn: s.fadeIn ?? 0, fadeOut: s.fadeOut ?? 0, loop: !!s.loop, duck: s.duck || null });
   }
-  // A video's own sound, where it is in the picture.
-  for (const p of L.scenes) for (const el of p.scene.elements || []) {
+  // A video's own sound, where it is in the picture: in a scene, or under or over all of them.
+  const whole = ["under", "over"].filter((k) => m[k]?.length).map((k) => ({ start: 0, length: L.total, tail: L.total, into: 0, i: 0, scene: { elements: m[k] } }));
+  for (const p of [...L.scenes, ...whole]) for (const el of p.scene.elements || []) {
     if (el.type !== "video" || el.hidden || !((el.volume ?? 1) > 0 || el.keys?.volume)) continue;
     const sp = spanOf(el, { scene: p }), to = Math.min(sp.to, p.length);
     if (to > sp.from) out.push({ id: el.id, src: el.src, at: p.start + sp.from, start: el.start ?? 0, length: to - sp.from, open: false, volume: el.volume ?? 1, fadeIn: 0.05, fadeOut: 0.05, loop: !!el.repeat, duck: null, ...(el.keys?.volume?.length ? { keys: el.keys.volume, place: p } : {}), video: true });

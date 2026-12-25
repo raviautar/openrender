@@ -237,7 +237,7 @@ The names and numbers are invented: take the timing and the layout, and put the 
 ## Getting it out
 
 - `export_artifact {id, format}`: `mp4`, `gif` (480 px wide, no sound), `mov`, `html` (one file that plays by itself, offline), `srt` and `vtt` (the captions), `json`, or `png` with `time` (one frame, up to 1568 px on its long side). A video is made frame by frame in this computer's Chrome: about as long as it plays, so make it once it is right, not to look at it.
-- The user makes the same files with Export on its page, one scene alone too. MOV leaves the background out, for a title or a lower third laid over a film in Final Cut, Premiere, DaVinci Resolve or Keynote; keep words off a full-frame shape then, since only `background` is left out.
+- The user makes the same files with Export on its page, one scene alone too. MOV leaves the background out, for a title or a lower third laid over a film in Final Cut, Premiere, DaVinci Resolve or Keynote; put nothing full-size behind what should show then, since only `background` is left out. Its frames as PNGs in a .zip are there for other editors.
 
 ## What it can't do
 

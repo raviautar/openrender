@@ -258,3 +258,43 @@ export function mediaType(b) {
   if (at(0, "ID3") || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0)) return "mp3";
   return null;
 }
+
+// Only the ground goes, also between two scenes (clear: motion-draw.js): a picture or a shape over the whole of a scene is a
+// thing on it, and stays.
+export const clearOf = (m) => ({ ...m, clear: true, background: "transparent", scenes: m.scenes.map((s) => (s.background == null ? s : { ...s, background: "transparent" })) });
+
+// What was recorded, as the edits that put it in: a voice is a sound from where it started; a camera stands round in the
+// corner over every scene; a screen is a scene of its own after the one shown, or that one while it is empty.
+//   -> {ops, sel, over: seconds it is longer than the animation, under: other sounds that play meanwhile}
+export function recordedOps(m, { kind, src, w, h, at, seconds, scene }) {
+  const [W, H] = m.size, total = placeOf(m, null).length, len = Math.max(0.1, snapFrame(seconds, m.fps)), over = Math.max(0, at + len - total);
+  if (kind === "voice") {
+    const id = freshId(m, "voice"), nth = m.sounds.filter((s) => /^Your voice/.test(s.name || "")).length;
+    const under = m.sounds.filter((s) => !/^Your voice/.test(s.name || "") && !s.duck && (s.at || 0) < at + len && (s.loop || s.length == null || (s.at || 0) + s.length > at)).map((s) => s.id);
+    return { ops: [{ op: "sound.add", sound: { id, name: `Your voice${nth ? ` ${nth + 1}` : ""}`, src, at } }], sel: { kind: "sound", id }, over, under };
+  }
+  if (kind === "camera") {
+    const id = freshId(m, "you"), d = Math.round(Math.min(W, H) * 0.3), gap = Math.round(Math.min(W, H) * 0.05);
+    const el = { id, type: "video", name: "Your camera", src, x: W - gap - d / 2, y: H - gap - d / 2, w: d, h: d, fit: "cover", radius: Math.round(d / 2), ...(at > 0.05 ? { from: at } : {}), ...(at + len < total - 0.05 ? { to: at + len } : {}) };
+    return { ops: [{ op: "el.add", scene: "over", el }], sel: { kind: "el", id }, over, under: [] };
+  }
+  const i = m.scenes.findIndex((s) => s.id === scene), cur = m.scenes[i], empty = cur && !cur.elements.length, room = MAX_SECONDS - total + (empty ? cur.length : 0), length = Math.min(len, room);
+  if (length < 0.5) return { ops: [], sel: null, over: len, under: [] };
+  const k = Math.min(W / (w || W), H / (h || H)), id = freshId(m, "recording"), place = empty ? cur.id : freshId(m, "screen", [id]);
+  const el = { id, type: "video", name: "Your screen", src, x: W / 2, y: H / 2, w: Math.round((w || W) * k), h: Math.round((h || H) * k) };
+  return { ops: empty ? [{ op: "scene.set", scene: place, set: { length } }, { op: "el.add", scene: place, el }] : [{ op: "scene.add", at: i + 1, scene: { id: place, name: "Your screen", length, elements: [el] } }], sel: { kind: "scene", id: place }, over: len - length, under: [] };
+}
+
+// What a browser says when it can't record, as a sentence with what to do.
+export function whyNot(e, kind) {
+  const thing = { voice: "microphone", camera: "camera", screen: "screen" }[kind];
+  if (e?.name === "NotAllowedError" || e?.name === "SecurityError") return kind === "screen" ? "" : `Your browser may not use the ${thing}. Allow it beside the address of this page, then try again`;
+  if (e?.name === "NotFoundError" || e?.name === "OverconstrainedError") return `No ${thing} was found on this computer`;
+  if (e?.name === "NotReadableError") return `Another app is using the ${thing}. Close it there, then try again`;
+  return `The ${thing} couldn't be recorded: ${e?.message || "this browser gave no reason"}`;
+}
+// The first kind of file the browser can write that the animation can hold.
+export function typeFor(kind, can) {
+  const list = kind === "voice" ? ["audio/webm;codecs=opus", "audio/mp4", "audio/webm", "audio/ogg"] : ["video/mp4;codecs=avc1.42E01F,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"];
+  return list.find((t) => can(t)) || "";
+}

@@ -11,7 +11,7 @@ test("captions are pasted as a text, timed to the voice, and changed all in one 
     const v = hum(LINES, GAPS), total = Math.ceil(v.seconds) + 3, a = await J.call("/api/artifacts", { type: "motion", title: "Ledger" });
     const put = await fetch(new URL(`/api/artifacts/${a.id}/files/assets/take.wav`, J.s.url), { method: "PUT", body: v.wav, headers: { "content-type": "application/octet-stream" } }); assert.equal(put.ok, true);
     await J.call(`/api/artifacts/${a.id}/motion`, { motion: { size: [1280, 720], fps: 30, scenes: [{ id: "a", name: "All", length: total, elements: [] }], captions: [], sounds: [{ id: "take", name: "Take 1", src: "assets/take.wav", at: 1 }] } }, "PUT");
-    const captions = async () => (await J.call(`/api/artifacts/${a.id}/motion`)).motion.captions, SAY = `document.querySelector(".mo-says .mr-say").textContent`;
+    const captions = async () => (await J.call(`/api/artifacts/${a.id}/motion`)).motion.captions, SAY = `document.querySelector(".mo-says .mc-say").textContent`;
     await J.open(a.url);
     await J.until(`document.querySelectorAll(".mo-time .mt-row").length > 0`, "the timeline is shown");
     const card = async () => { await J.click(`document.querySelector(".mo-add")`, "Add"); await J.click(`[...document.querySelectorAll(".menu [role^=menuitem]")].find((b) => /^All captions/.test(b.textContent))`, "All captions"); await J.until(`!!document.querySelector(".mo-says textarea")`, "the card is there"); };
