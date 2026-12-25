@@ -77,9 +77,16 @@ const tidy = (v, step) => { const d = Math.max(0, Math.min(10, -Math.floor(Math.
 export function createTryout(X) {
   const { G, grid } = X;
   let el = null, ins = [], outs = [], rest = [], names = null;      // rest: numbers behind the result that have no slider yet
-  // What was tried last and not kept: {ins, outs, rest}, each cell pinned: rows are put in and sorted after it as well.
-  let last = null;
-  const forget = () => { for (const x of last ? [...last.ins, ...last.outs, ...last.rest] : []) X.unpin(x); last = null; };
+  // What was tried last and not kept: {ins, outs, rest}, each cell pinned: rows are put in and sorted after it as well. In
+  // this tab it is there after a reload too (stored), each number with its name and what it was: one whose cell says
+  // something else by then isn't offered.
+  const KEY = `oa-try-${X.A.id}`;
+  let last = null, offered = null, stored = null;                   // offered: the message with "Try them again"
+  try { const v = JSON.parse(sessionStorage.getItem(KEY)); if (Array.isArray(v)) stored = v.filter((x) => typeof x?.sid === "string" && Number.isInteger(x.r) && Number.isInteger(x.c) && typeof x.v === "number"); } catch {}
+  const store = () => { try { const l = last?.ins.filter((x) => x.tried && !x.gone).map(({ sid, r, c, v, was, name }) => ({ sid, r, c, v, was, name })); if (l?.length) sessionStorage.setItem(KEY, JSON.stringify(l)); else sessionStorage.removeItem(KEY); } catch {} };
+  addEventListener("pagehide", () => { if (last) store(); });
+  const forget = () => { for (const x of last ? [...last.ins, ...last.outs, ...last.rest] : []) X.unpin(x); last = null; stored = null; store(); };
+  const keepLast = (had) => { forget(); last = had; for (const x of [...had.ins, ...had.outs, ...had.rest]) X.pin(x); store(); };
   const on = () => !!el;
   const model = () => G.viewing?.liveModel || G.model;
   const nameOf = (x) => names.of(x.sid, x.r, x.c) || refOf(x);
@@ -103,7 +110,13 @@ export function createTryout(X) {
   function begin(from, to, more) {
     if (!from.length) return;
     X.trace?.close(); X.pivot?.close?.();
+    offered?.remove(); offered = null;
     names = createNames(G.engine);
+    if (!last && stored) {
+      const ins = stored.filter((x) => plain(G.engine, G.model, x) && value(x) === x.was && nameOf(x) === x.name).map((x) => ({ ...x, tried: true, own: true }));
+      stored = null;
+      if (ins.length) keepLast({ ins, outs: [], rest: [] });
+    }
     const M = G.model, sheets = { ...M.sheets };
     for (const sid of Object.keys(sheets)) sheets[sid] = { ...sheets[sid], cells: { ...sheets[sid].cells } };
     X.swapIn({ book: M.book, sheets }, { trying: true });
@@ -123,13 +136,30 @@ export function createTryout(X) {
     el.setAttribute("aria-label", "Try other numbers");
     document.body.append(el);
     el.addEventListener("pointerdown", (e) => e.stopPropagation());
-    el.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Escape" && !e.target.matches("input[type=text]")) close(); });
-    el.addEventListener("input", (e) => { if (e.target.type === "range") set(ins[+e.target.dataset.i], +e.target.value, { from: "slider" }); });
+    el.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      const field = e.target.matches("input[type=text]") ? e.target : null, x = field && ins[+field.dataset.i];
+      if (e.key === "Escape") {
+        // In a field the number before the typing comes back first.
+        if (x && before.x === x && field.value !== before.text) { set(x, before.v); figures(true); field.select(); } else close();
+      } else if (x && (e.key === "ArrowUp" || e.key === "ArrowDown")) { e.preventDefault(); set(x, x.v + (e.key === "ArrowUp" ? x.step : -x.step), { from: "slider" }); figures(true); field.select(); keepBefore(field); }
+    });
+    el.addEventListener("focusin", (e) => { if (e.target.type === "text") keepBefore(e.target); });
+    // The result goes along while a number is typed, as with the slider.
+    el.addEventListener("input", (e) => {
+      const x = ins[+e.target.dataset.i];
+      if (e.target.type === "range") set(x, +e.target.value, { from: "slider" });
+      else if (x) { const v = numberIn(e.target, x); if (v != null) set(x, v); }
+    });
     el.addEventListener("change", (e) => { if (e.target.type === "text") typed(e.target); });
     el.addEventListener("click", clicked);
     render();
-    el.querySelector("input[type=range]")?.focus({ preventScroll: true });
+    // Ready for a number where there are keys; on a phone that would bring its keyboard up over the sliders.
+    if (matchMedia("(pointer: coarse)").matches) el.querySelector("input[type=range]")?.focus({ preventScroll: true });
+    else { const f = el.querySelector("input[type=text]"); f?.focus({ preventScroll: true }); f?.select(); }
   }
+  let before = {};                                                  // the field being typed in: {x, v, text} before that
+  const keepBefore = (field) => { const x = ins[+field.dataset.i]; before = { x, v: x?.v, text: field.value }; };
   function input(x) { const cell = G.model.sheets[x.sid].cells[addr(x.r, x.c)], fmt = G.engine.fmtOf(x.sid, x.r, x.c); G.model.sheets[x.sid].cells[addr(x.r, x.c)] = { ...cell }; return { ...x, was: cell.v, v: cell.v, fmt, name: nameOf(x), ...reach(cell.v, fmt) }; }
   function watched(x) { return { ...x, name: nameOf(x), was: value(x), wasText: text(x) }; }
   function set(x, v, { from = "" } = {}) {
@@ -141,23 +171,27 @@ export function createTryout(X) {
     grid.schedule();
     figures();
   }
+  // The number a field says: 25 where the cell says 21% is 25%, as it is typed in the cell itself.
+  function numberIn(field, x) {
+    const said = field.value.trim(), { locale } = G.model.book, p = percentTyped(said, G.model.sheets[x.sid], x.r, x.c, locale) || parseInput(said, locale);
+    return typeof p?.v === "number" ? p.v : null;
+  }
   function typed(field) {
-    const x = ins[+field.dataset.i], said = field.value.trim(), { locale } = G.model.book;
-    // (25 where it says 21% is 25%, as it is typed in the cell itself)
-    const p = percentTyped(said, G.model.sheets[x.sid], x.r, x.c, locale) || parseInput(said, locale);
-    if (typeof p?.v === "number") set(x, p.v); else toast("Type a number");
+    const x = ins[+field.dataset.i], v = numberIn(field, x);
+    if (v != null) set(x, v); else { set(x, before.x === x ? before.v : x.v); toast("Type a number"); }
     figures(true);
+    keepBefore(field);
   }
   // kept: the numbers go into the sheet. Closed without that, what was tried is one press away.
   function close(kept = false) {
     if (!el) return;
     const held = (x) => ({ ...X.placeNow(x), own: true });
-    const had = { ins: ins.map((x) => ({ ...held(x), v: x.v, tried: x.v !== x.was })), outs: outs.map(held), rest: rest.map(held) };
+    const had = { ins: ins.map((x) => ({ ...held(x), v: x.v, was: x.was, name: x.name, tried: x.v !== x.was })), outs: outs.map(held), rest: rest.map(held) };
     el.remove(); el = null; ins = []; outs = []; rest = [];
     X.swapBack();
     X.focusSink?.();
-    if (kept === true) forget(); else if (had.ins.some((x) => x.tried)) { forget(); last = had; for (const x of [...had.ins, ...had.outs, ...had.rest]) X.pin(x); }
-    if (kept !== true && had.ins.some((x) => x.tried)) toast("The sheet is as it was", { ms: 7000, action: { label: "Try them again", onClick: () => again(had) } });
+    if (kept === true) forget(); else if (had.ins.some((x) => x.tried)) keepLast(had);
+    if (kept !== true && had.ins.some((x) => x.tried)) offered = toast("The sheet is as it was", { ms: 7000, action: { label: "Try them again", onClick: () => again(had) } });
   }
   function again(had) {
     if (el) return;
@@ -231,9 +265,9 @@ export function createTryout(X) {
     el.innerHTML = `<div class="dp-head"><span class="title">Try other numbers</span><span class="grow"></span><button type="button" class="icon-btn" data-do="close" aria-label="Close, the sheet stays as it was">${icon("x", 16)}</button></div>
       <div class="pv-body tr-body" tabindex="-1"><p class="tr-said">The cells they change are marked. The sheet stays as it was${X.A.readOnly ? "" : " until you keep them"}.</p>
       <section class="ty-outs"><h3>${outs.length > 1 ? "Results" : "Result"}</h3>${outs.map((x, i) => `<div class="tr-row ty-out"><button type="button" class="tr-what" data-go="out ${i}"><b>${esc(x.name)}</b><small data-diff="${i}"></small></button><strong class="tr-val" data-now="${i}" role="status"></strong>${drop(`out ${i}`)}</div>`).join("") || `<p class="tr-said">Pick a cell with a formula to watch it here.</p>`}</section>
+      ${tried.length ? `<button type="button" class="text-btn ty-more" data-do="last">${icon("undo", 14)}<span>Your last try: ${esc(tried.slice(0, 3).map(({ x, v }) => `${ins.length > 1 ? `${x.name} ` : ""}${written(v, x)}`).join("; "))}${tried.length > 3 ? "; …" : ""}</span></button>` : ""}
       ${ins.length + rest.length > 1 ? `<h3>${rest.length ? `${ins.length} of the ${ins.length + rest.length} numbers` : `${ins.length} numbers`} behind it</h3>` : ""}
       ${ins.map((x, i) => `<div class="ty-in"><div class="ty-line"><button type="button" class="tr-what" data-go="in ${i}"><b>${esc(x.name)}</b><small>${esc(refOf(x))}<span data-was="${i}" hidden></span></small></button><input type="text" inputmode="decimal" data-i="${i}" aria-label="${esc(x.name)}">${ins.length > 1 ? drop(`in ${i}`) : ""}</div><input type="range" data-i="${i}" min="${x.min}" max="${x.max}" step="${x.step}" value="${x.v}" aria-label="${esc(x.name)}"></div>`).join("")}
-      ${tried.length ? `<button type="button" class="text-btn ty-more" data-do="last">${icon("undo", 14)}<span>Your last try: ${esc(tried.slice(0, 3).map(({ x, v }) => `${ins.length > 1 ? `${x.name} ` : ""}${written(v, x)}`).join("; "))}${tried.length > 3 ? "; …" : ""}</span></button>` : ""}
       ${rest.length ? `<button type="button" class="text-btn ty-more" data-do="rest">${icon("plus", 14)}<span>${rest.length === 1 ? "1 more number" : `${rest.length} more numbers`}: ${esc(rest.slice(0, 3).map(nameOf).join("; "))}${rest.length > 3 ? "; …" : ""}</span></button>` : ""}
       ${canIn || canOut ? `<button type="button" class="text-btn ty-more" data-do="${canIn ? "slider" : "watch"}">${icon("plus", 14)}${canIn ? `A slider for ${addr(at.r, at.c)}` : `Watch ${addr(at.r, at.c)}`}</button>` : `<p class="tr-said">Click another number or result in the sheet to add it.</p>`}
       <div class="ty-foot"><button type="button" class="btn" data-do="reset">Reset</button><span class="grow"></span>${X.A.readOnly ? "" : `<button type="button" class="btn primary" data-do="keep">Keep these numbers</button>`}</div></div>`;

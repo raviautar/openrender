@@ -73,8 +73,9 @@ export function firstLook(html, { kind, title, look = null, cover = null }) {
 // In the page: only the title where it opens somewhere else than at its start (a link to a place in it, the tab or the
 // place in the text somebody had last), and away with all of it when it is open.
 const PLACE = String.raw`(function () {
-  var b = document.body, l = document.getElementById("first-look"), id = decodeURIComponent(location.pathname.split("/").pop()), k, i;
+  var b = document.body, l = document.getElementById("first-look"), id = location.pathname.split("/").pop(), k, i;
   try {
+    id = decodeURIComponent(id);
     if (location.hash || location.search) l.classList.add("fl-other");
     for (i = 0; i < localStorage.length; i++) {
       k = localStorage.key(i);

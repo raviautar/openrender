@@ -55,6 +55,7 @@ const BLOB_PARALLEL = 24;              // binary files fetched at once when a re
 const HISTORY_IN_ROW = 2 * 1024 * 1024;  // text of old versions a row carries; past it they go to the bucket, all at once
 const UPLOAD_PARALLEL = 8;
 const UNZIPPED_MAX = 48 << 20;   // what a page may send zipped (a CSV, a big paste), unzipped
+const UNZIP_AT_ONCE = 3;         // such bodies unzipped at the same time in one instance
 const gunzip = promisify(zlib.gunzip);
 const TMP_MAX = (Number(process.env.OPENRENDER_TMP_MB) || 256) * 1024 * 1024;   // renders kept in the temp folder; a serverless instance has 512 MB of it
 const TMP_FRESH_MS = 30000;            // one used this recently stays: a request may still read it
@@ -604,6 +605,14 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         p.takenOf.delete(name);
         if (error) { p.thumbsSent.delete(name); console.error("renders: thumb", error.message); }
       }
+      // A picture sent before and taken again for another render: only its mark goes up; and the names it has stay few.
+      for (const [name, ids] of p.takenOf) {
+        if (!p.thumbsSent.has(name)) continue;
+        p.takenOf.delete(name);
+        const bucket = ownBucket(supabase, user.id);
+        await Promise.all([...ids].map((id) => bucket.upload(`${user.id}/${id}/.thumbs/${name}`, Buffer.from("1"), { upsert: true, contentType: "text/plain" }))).catch((e) => console.error("renders: thumb mark", e.message));
+      }
+      while (p.takenOf.size > 200) p.takenOf.delete(p.takenOf.keys().next().value);
     };
     do {
       await send();
@@ -2047,21 +2056,25 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
 
   // The site's way in. request: a web Request; supabase: a client acting as the person; user: {id, email, name?}
   // or null. signal: the request's, aborted when the page drops it (a search stops then). Answers {status, headers, body}.
+  let unzipping = 0;
   async function handle({ method, url, headers = {}, body = null, signal = null }, { supabase, user }) {
     const u = new URL(url, "http://localhost");
     const p = u.pathname, pathAndQuery = p + u.search;
     const h = { host: u.host, ...Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v])) };
-    // a long CSV or paste, zipped by the page to fit one request (viewer/zip-long.js)
-    if (body?.length && h["x-oa-zip"] === "gzip") {
-      try { body = await gunzip(body, { maxOutputLength: UNZIPPED_MAX }); } catch (e) { return e.code === "ERR_BUFFER_TOO_LARGE" ? jsonOut(413, { error: `That's too big: at most ${UNZIPPED_MAX >> 20} MB at once here` }) : jsonOut(400, { error: "What was sent can't be read. Try again." }); }
-      delete h["content-length"];
-    }
     try {
       if (p.startsWith("/viewer/")) {
         const app = user ? (await personOf(user)).app : await anonApp();
-        return await runApp(app, method, pathAndQuery, h, body);
+        return await runApp(app, method, pathAndQuery, h, h["x-oa-zip"] ? null : body);
       }
       if (!user) return jsonOut(401, { error: "You're signed out. Sign in again to save your changes.", signedOut: true });
+      // A long CSV or paste, zipped by the page to fit one request (viewer/zip-long.js): only for someone signed in (a
+      // few KB of zeros unzip to the 48 MB), and a few at once an instance, so they can't fill its memory together.
+      if (body?.length && h["x-oa-zip"] === "gzip") {
+        if (unzipping >= UNZIP_AT_ONCE) return jsonOut(503, { error: "Busy with other big pastes just now. Try again in a moment." });
+        unzipping++;
+        try { body = await gunzip(body, { maxOutputLength: UNZIPPED_MAX }); } catch (e) { return e.code === "ERR_BUFFER_TOO_LARGE" ? jsonOut(413, { error: `That's too big: at most ${UNZIPPED_MAX >> 20} MB at once here` }) : jsonOut(400, { error: "What was sent can't be read. Try again." }); } finally { unzipping--; }
+        delete h["content-length"];
+      }
       if (p === "/api/events") {
         return await hello(supabase, user, u.searchParams.get("of"), h["last-event-id"]);
       }

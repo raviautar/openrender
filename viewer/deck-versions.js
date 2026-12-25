@@ -6,10 +6,10 @@
 // The deck's slides are compared by their hashes (deck-compare.js), so only the slide shown has its two files read.
 
 import { esc, SHOWN_VERSION } from "./ui.js";
-import { compareDecks, deckMarks, compareSlides, slideWords } from "./deck-compare.js";
+import { compareDecks, deckMarks, deckWords, compareSlides, slideTitle, slideWords } from "./deck-compare.js";
 
 const enc = encodeURIComponent;
-const when = (v) => (v.current ? "Now" : new Date(v.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }));
+const when = (v) => (v.current ? "Now" : v.name ? `“${v.name}”` : new Date(v.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }));
 const pathKey = (p) => (p || []).join(".");
 
 // host: {A, slides(), current(), overlay, toScreen(x, y), zoom(), layers(file), rects(file, paths), render()}
@@ -45,10 +45,17 @@ export function initDeckCompare(host) {
       C.cmp = cmp; C.other = o; C.otherDeck = other;
       C.labels = { older: when(newer === "shown" ? o : list[i]), newer: when(newer === "shown" ? list[i] : o) };
       C.ms = performance.now() - t0;
-      C.said = `${cmp.said[0].toUpperCase()}${cmp.said.slice(1)}, from ${C.labels.older} to ${C.labels.newer}`;
+      const say = (words) => { C.said = `${words[0].toUpperCase()}${words.slice(1)}, from ${C.labels.older} to ${C.labels.newer}`; tell(C.said); };
       C.ready = true;
-      tell(C.said);
+      say(cmp.said);
       host.render();
+      // ... and which slides those are that only one side has: their titles, from their files (up to four a kind are named)
+      const titles = new Map(), sides = { new: [nw, newer], gone: [older, newer === "shown" ? "other" : "shown"] };
+      await Promise.all(Object.entries(sides).flatMap(([kind, [from, side]]) => (cmp.which[kind].length > 4 ? [] : cmp.which[kind]).map(async (k) => {
+        const t = slideTitle(await text(side === "shown" ? SHOWN_VERSION : o.current ? null : o.id, from.deck.slides[k - 1].file));
+        if (t) titles.set(`${kind} ${k}`, t);
+      }))).catch(() => {});
+      if (titles.size) say(deckWords(cmp.which, titles));
     } catch (e) { C.said = ""; tell(""); }
   })();
 

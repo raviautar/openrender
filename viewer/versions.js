@@ -47,7 +47,7 @@ export function compareSelect(list, v, value, labelOf) {
   const opt = (id, label) => `<option value="${esc(id)}"${id === (value || "") ? " selected" : ""}>${esc(label)}</option>`;
   // (the first version has none before it: that row says so, as its Changes do)
   const first = isFirst(list, v);
-  return `<label class="vb-cmp"><span>Compared with</span><select>${opt("", first ? "Nothing: the first one" : "The version before")}${cur ? opt("now", "Now") : ""}${rest.length ? `<optgroup label="Another version">${rest.map((x) => opt(x.id, labelOf(x))).join("")}</optgroup>` : ""}</select></label>`;
+  return `<label class="vb-cmp"><span>Compared with</span><select>${opt("", first ? "No version before it" : "The version before")}${cur ? opt("now", "Now") : ""}${rest.length ? `<optgroup label="Another version">${rest.map((x) => opt(x.id, labelOf(x))).join("")}</optgroup>` : ""}</select></label>`;
 }
 
 // "Changes" in a version's bar: what changed between the two versions, and what the colours mean, behind one word, so
@@ -60,11 +60,21 @@ export function setChanges(bar, html) {
   p.innerHTML = html || "";
   b.hidden = !html;
   if (!html) { p.hidden = true; b.setAttribute("aria-expanded", "false"); }
+  inSight(p, bar);
+}
+// It hangs under the button's right end; one wider than there is room for moves right, so its start is read. On a phone it
+// is as wide as the screen, under the whole bar: over it, it would cover the button that closes it.
+function inSight(p, bar) {
+  p.style.right = p.style.top = "";
+  if (p.hidden) return;
+  if (getComputedStyle(p).position === "fixed") { p.style.top = `${Math.round(bar.getBoundingClientRect().bottom)}px`; return; }
+  const left = p.getBoundingClientRect().left;
+  if (left < 12) p.style.right = `${Math.floor(left - 12)}px`;
 }
 export function wireChanges(bar) {
   const b = bar.querySelector(".vb-chg-btn"), p = bar.querySelector(".vb-chg-pop");
   if (!b) return;
-  const set = (open) => { p.hidden = !open; b.setAttribute("aria-expanded", String(open)); };
+  const set = (open) => { p.hidden = !open; b.setAttribute("aria-expanded", String(open)); inSight(p, bar); };
   b.addEventListener("click", () => set(p.hidden));
   // (Escape closes it, not the version; a click elsewhere closes it too)
   bar.addEventListener("keydown", (e) => { if (e.key === "Escape" && !p.hidden) { e.preventDefault(); e.stopPropagation(); set(false); b.focus(); } });

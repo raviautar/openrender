@@ -50,7 +50,8 @@ export function createSound({ bytes, Context = globalThis.AudioContext || global
     const L = layoutOf(m), all = soundsOf(m, L), len = lasts(), nodes = [];
     for (const s of all) {
       const buf = ready.get(s.src), end = Math.min(s.at + s.length, until);
-      if (!buf || end <= t) continue;
+      // (one that starts after the stretch, as when a single scene is exported, isn't in it)
+      if (!buf || end <= Math.max(t, s.at)) continue;
       const from = Math.max(t, s.at), into = from - s.at + s.start, dur = end - from;
       if (!s.loop && into >= buf.duration) continue;
       const n = c.createBufferSource(), g = c.createGain(), steps = Math.max(2, Math.ceil(dur * 40)), curve = new Float32Array(steps);

@@ -14,7 +14,7 @@ export const nameLine = (v) => (v.name ? `<div class="ver-name">${esc(v.name)}</
 export const nameNow = (list, readOnly) => (readOnly || !list.length ? "" : `<div class="ver-now"><button type="button" class="ver-name-btn">${list[0].name ? "Rename the current version" : "Name the current version"}</button></div>`);
 export const nameButton = (v, readOnly) => (readOnly ? "" : `<button type="button" class="btn ver-name-it">${v.name ? "Rename" : "Name"}</button>`);
 // The window that asks. An empty field takes a name off.
-export const askWords = (v) => promptDialog({ title: v.name ? "Rename this version" : "Name this version", label: "Name", placeholder: "Sent to Anna", value: v.name || "", confirm: "Save", note: v.name ? "Left empty, the name goes. Without one it may be thinned out with the old versions." : "A version with a name is always kept.", empty: !!v.name });
+export const askWords = (v) => promptDialog({ title: v.name ? "Rename this version" : "Name this version", label: "Name", placeholder: v.name ? "No name" : "Sent to Anna", value: v.name || "", confirm: "Save", note: v.name ? "Left empty, the name goes. Without one it may be thinned out with the old versions." : "A version with a name is always kept.", empty: !!v.name });
 export async function askName(id, v) {
   const name = await askWords(v);
   if (name == null || name.trim() === (v.name || "")) return false;

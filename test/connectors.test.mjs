@@ -125,3 +125,19 @@ test("a stuck end shows on its thing's edge, not across its words", async () => 
   assert.equal(Math.round(e.x), 204);
   assert.equal(e.x2, 400);
 });
+
+test("an end given a new thing and no new place goes onto it; one placed with it, or on it already, stays", () => {
+  const c0 = canvas();
+  c0.boards["far.dc.html"] = { x: -900, y: 0, w: 400, h: 300, page: "p1" };
+  let c = run(c0, [{ op: "note.update", id: "a1", set: { to: "b:far.dc.html" } }]);
+  assert.deepEqual([c.notes.a1.x2, c.notes.a1.y2, c.notes.a1.to], [-700, 150, "b:far.dc.html"], "in the new board's middle");
+  assert.deepEqual([c.notes.a1.x, c.notes.a1.y], [200, 120], "the other end stays");
+  c = run(c0, [{ op: "note.update", id: "a1", set: { to: "b:far.dc.html", x2: -600, y2: 10 } }]);
+  assert.deepEqual([c.notes.a1.x2, c.notes.a1.y2], [-600, 10], "placed with it: where it was put");
+  c = run(c0, [{ op: "note.update", id: "a2", set: { to: "b:home.dc.html" } }]);
+  assert.deepEqual([c.notes.a2.x2, c.notes.a2.y2], [700, 150]);
+  const onIt = [{ op: "note.update", id: "a1", set: { to: "b:home.dc.html" } }];
+  assert.equal(followOps(canvas(), onIt), onIt, "on it already: as it was");
+  c = run(c0, [{ op: "note.update", id: "free", set: { from: "n:r1" } }]);
+  assert.deepEqual([c.notes.free.x, c.notes.free.y], [50, 450], "a start onto a note");
+});
