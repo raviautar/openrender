@@ -21,7 +21,7 @@ const DAY = 86400000;
 
 // What's picked: types ([]: all), only pinned ones, changed within, the order, and grid or list (null: whichever suits
 // the screen).
-export const FRESH = { types: [], pinned: false, agent: false, asks: false, changed: "any", sort: "recent", view: null };
+export const FRESH = { types: [], pinned: false, agent: false, asks: false, maker: null, changed: "any", sort: "recent", view: null };
 
 // What this browser kept last time, as JSON; anything unreadable falls back to the default.
 export function readChoice(text, oldSort = null) {
@@ -34,6 +34,7 @@ export function readChoice(text, oldSort = null) {
     pinned: c.pinned === true,
     agent: c.agent === true,
     asks: c.asks === true,
+    maker: typeof c.maker === "string" && c.maker.length <= 60 ? c.maker : null,
     changed: one(CHANGED, c.changed, "any"),
     sort: one(SORTS, c.sort, "recent"),
     view: one(VIEWS, c.view, null),
@@ -44,19 +45,29 @@ export const toggleType = (types, t) => (types.includes(t) ? types.filter((x) =>
 // The picked types that are still among the renders: one whose last render went hides nothing.
 export const typesOn = (choice, kinds) => choice.types.filter((t) => kinds.includes(t));
 // How many filters narrow the list (order and view don't).
-export const filtersOn = (choice, kinds) => typesOn(choice, kinds).length + Number(choice.pinned) + Number(!!choice.agent) + Number(!!choice.asks) + Number(choice.changed !== "any");
+export const filtersOn = (choice, kinds) => typesOn(choice, kinds).length + Number(choice.pinned) + Number(!!choice.agent) + Number(!!choice.asks) + Number(choice.maker != null) + Number(choice.changed !== "any");
 
 // The filters in words: "docs and sheets, pinned, changed in the last 7 days".
 export function inWords(choice, kinds) {
   const names = kinds.filter((k) => choice.types.includes(k)).map((k) => own(KIND_MANY, k) || kindLabel(k).toLowerCase());
   const types = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
   const changed = { today: "changed today", week: "changed in the last 7 days", month: "changed in the last 30 days" }[choice.changed];
-  return [types, choice.pinned && "pinned", choice.agent && "changed last by an agent", choice.asks && "where an agent asks you something", changed].filter(Boolean).join(", ");
+  return [types, choice.pinned && "pinned", choice.agent && "changed last by an agent", choice.asks && "where an agent asks you something", choice.maker != null && (choice.maker ? `made by ${choice.maker}` : "made by you"), changed].filter(Boolean).join(", ");
 }
 
 // Case and accents aside, as the search inside renders does.
 const fold = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const time = (iso) => new Date(iso || 0).getTime() || 0;
+// Who made it: the agent's name ("Agent" when it gave none), "" when the person did, null when the card doesn't say yet
+// (host.mjs puts it in the card, from the render's artifact.json; an old card gets it the next time the list is read).
+export const makerOf = (r) => (typeof r.card?.maker === "string" ? r.card.maker : null);
+// The makers to pick from, the person first, then the agents by how many they made; none when there's only one.
+export function makersOf(items) {
+  const n = new Map();
+  for (const r of items) { const m = makerOf(r); if (m != null) n.set(m, (n.get(m) || 0) + 1); }
+  if (n.size < 2) return [];
+  return [...n.keys()].sort((a, b) => Number(a !== "") - Number(b !== "") || n.get(b) - n.get(a) || a.localeCompare(b));
+}
 // Changed last by an agent: its change is the render's last write. host.mjs puts it in the card, which every save
 // writes again, so a person's edit after it takes it off.
 export const byAgent = (r) => !!r.card?.by?.name;
@@ -82,8 +93,10 @@ function changedSince(changed, now) {
 // them counts at once.
 export function filterRenders(items, { choice, q = "", inside = null, now = Date.now() }) {
   const types = typesOn(choice, kindsOf(items)), since = changedSince(choice.changed, now);
+  // (a maker none of them has any more, their last one gone, narrows nothing, as a type does)
+  const maker = choice.maker != null && items.some((r) => makerOf(r) === choice.maker) ? choice.maker : null;
   const words = fold(q).split(/\s+/).filter(Boolean);
-  return items.filter((r) => (!types.length || types.includes(r.type)) && (!choice.pinned || r.pinned) && (!choice.agent || byAgent(r)) && (!choice.asks || asksYou(r)) && time(r.updatedAt) >= since
+  return items.filter((r) => (!types.length || types.includes(r.type)) && (!choice.pinned || r.pinned) && (!choice.agent || byAgent(r)) && (!choice.asks || asksYou(r)) && (maker == null || makerOf(r) === maker) && time(r.updatedAt) >= since
     && (words.every((w) => fold(`${r.title} ${r.summary || ""} ${kindLabel(r.type)}`).includes(w)) || !!inside?.has(r.id)));
 }
 
@@ -139,27 +152,29 @@ const MONTHS = ["January", "February", "March", "April", "May", "June", "July", 
 // The heading a time goes under, in this computer's days, as Drive and claude.ai split a list: Today, Yesterday, Earlier
 // this week, Last week, Earlier this month, then the month ("November", with its year when it's another year's). A week
 // starts on Monday.
-export function dayHeading(iso, now = Date.now()) {
+// utc: UTC's days, for the server's page, which the browser's first look must match; then the browser's own.
+export function dayHeading(iso, now = Date.now(), utc = false) {
   const d = new Date(iso), n = new Date(now);
   if (Number.isNaN(+d)) return "Earlier";
-  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const Y = (x) => (utc ? x.getUTCFullYear() : x.getFullYear()), M = (x) => (utc ? x.getUTCMonth() : x.getMonth()), D = (x) => (utc ? x.getUTCDate() : x.getDate());
+  const day = (x) => Date.UTC(Y(x), M(x), D(x));
   const days = Math.round((day(n) - day(d)) / DAY);
   if (days <= 0) return "Today";
   if (days === 1) return "Yesterday";
-  const monday = day(n) - ((n.getDay() + 6) % 7) * DAY;
+  const weekday = utc ? n.getUTCDay() : n.getDay(), monday = day(n) - ((weekday + 6) % 7) * DAY;
   if (day(d) >= monday) return "Earlier this week";
   if (day(d) >= monday - 7 * DAY) return "Last week";
-  if (d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth()) return "Earlier this month";
-  return d.getFullYear() === n.getFullYear() ? MONTHS[d.getMonth()] : `${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+  if (Y(d) === Y(n) && M(d) === M(n)) return "Earlier this month";
+  return Y(d) === Y(n) ? MONTHS[M(d)] : `${MONTHS[M(d)]} ${Y(d)}`;
 }
 
 // The headings of a list as shown: the heading before each render where it changes, else null. Pinned ones are first
 // in every order and go under "Pinned"; none for an order by name, or while words are searched (by how well they match).
-export function headingsOf(items, sort, now = Date.now(), searching = false) {
+export function headingsOf(items, sort, now = Date.now(), searching = false, utc = false) {
   if (sort === "name" || searching) return items.map(() => null);
   let last = null;
   return items.map((r) => {
-    const t = timeOf(r, sort), h = r.pinned ? "Pinned" : t ? dayHeading(t, now) : "Never opened";
+    const t = timeOf(r, sort), h = r.pinned ? "Pinned" : t ? dayHeading(t, now, utc) : "Never opened";
     if (h === last) return null;
     last = h;
     return h;

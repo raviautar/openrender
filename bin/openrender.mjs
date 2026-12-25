@@ -74,8 +74,8 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
                                            network), source (.zip), pptx, pdf or png; slides as pdf, pptx, png or zip; a
                                            whiteboard as png; a doc as docx, pdf, html or md; a sheet as xlsx, csv or tsv
                                            (those two one tab: --sheet, its id or name; else the first); an animation as
-                                           html (plays by itself), json, srt, vtt or png (the frame at --time). Its MP4 and
-                                           GIF are made in the browser, with Export on its page
+                                           html (plays by itself), mp4, mov (a clear background), gif, json, srt, vtt or png
+                                           (the frame at --time)
   openrender import <file> [title]         a deck from a PowerPoint file (.pptx), a doc from a Markdown file (.md), or a
                                            design from a .zip that export source made; prints its id, its URL and what didn't come along
   openrender import <file> [title] [--into id] [--sheet s] [--text]   a sheet from an Excel (.xlsx), .csv or .tsv file, or

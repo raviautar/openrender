@@ -9,7 +9,7 @@
 //               before and after, so they survive edits around them
 
 import { parseDoc, serializeDoc, blockKey, plainOf, plainRuns, normRuns, runMarks, readText, bareUrl, urlHref, ATOM, TEXT_TYPES } from "./doc-md.js";
-import { lcs, merge3, mergeText } from "./doc-merge.js";
+import { lcs, merge3, mergeText, alike } from "./doc-merge.js";
 import { isArt, isWhole, artName, artAsCode } from "./doc-art.js";
 import { anchorArt, anchorTable, anchorCell, locateArt, artSwap, acceptSwap, swapText, swapParts, rowWords } from "./doc-art-edits.js";
 export { lcs, merge3, mergeText };
@@ -409,11 +409,16 @@ export function locate(blocks, an, sure = false, plains = null) {
   const plain = (bi) => (plains ? plains[bi] ?? "" : plainOf(blocks[bi]));
   const whole = quote ? before + quote + after : "";
   let only = null;
+  // Words that started their line, or ended it, when the suggestion was made (nothing before them, or after, and its
+  // line read so): in a line where they still do. "Rent" changed isn't the "Rent" that starts "Rent in Leiden".
+  const bt = typeof an.blockText === "string" ? an.blockText : null;
+  const atStart = !!quote && !before && bt != null && bt.startsWith(quote), atEnd = !!quote && !after && bt != null && bt.length < 200 && bt.endsWith(quote);
+  const edges = (p, k, len) => (!atStart || k === 0) && (!atEnd || k + len === p.length);
   if (whole) {
     const h = Number.isInteger(an.hint) && blocks[an.hint] && isText(blocks[an.hint]) ? an.hint : -1;
     const hp = h >= 0 ? plain(h) : "";
     const k = hp.indexOf(whole);
-    if (k >= 0) return { bi: h, start: k + before.length, end: k + before.length + quote.length, score: Infinity };
+    if (k >= 0 && edges(hp, k, whole.length)) return { bi: h, start: k + before.length, end: k + before.length + quote.length, score: Infinity };
     if (!hp.includes(quote) && blocks.length > 200) {
       only = new Set();
       if (plains?.joined != null) {
@@ -448,6 +453,9 @@ export function locate(blocks, an, sure = false, plains = null) {
         // Where the words were weighs more than words around them that happen to match somewhere else.
         score += near === 0 ? 3 : near <= 2 ? 1.5 : 0;
         score += sameBlock / 2;
+        // (its line as it was, word for word, and its words still at the line's start or end where they were)
+        if (bt != null && p === bt) score += 2;
+        if ((atStart || atEnd) && edges(p, start - before.length, before.length + quote.length + after.length)) score += 1.5;
         // Whole words stay whole words: "the" in "other" is a poor match (typing on after the words keeps them, though).
         const partial = (isWordCh(quote[0]) && !isWordCh(before.slice(-1)) && isWordCh(p[start - 1])) ||
           (isWordCh(quote.slice(-1)) && !isWordCh(after[0]) && isWordCh(p[end]));
@@ -613,7 +621,7 @@ export function findAgain(spot, blocks, an) {
 // How a suggestion names a block. A chart or a diagram is named as the code block an older copy takes it for, so that both
 // find what the other one kept.
 const asCode = (b) => (isArt(b) ? artAsCode([b])[0] : b);
-const keyFor = (b) => blockKey(asCode(b)), wordsFor = (b) => plainOf(asCode(b));
+export const keyFor = (b) => blockKey(asCode(b)), wordsFor = (b) => plainOf(asCode(b));
 
 // How many brackets in a text have their other half outside it.
 function unpaired(s, open, shut) {
@@ -626,26 +634,36 @@ function unpaired(s, open, shut) {
 // only on one side become add or del.
 // cells: a table that changed comes as what changed in it, each cell, row and column a suggestion of its own
 // (doc-table-edits.js), instead of taken out and put in whole.
-// The blocks of a changed stretch paired in order, as many pairs as can be (the first that can be taken first): a list of
-// [old index or -1, new index or -1], what goes before what comes where neither pairs. Long stretches go by position.
-function alignRun(olds, news, can) {
+// The blocks of a changed stretch paired in order, the pairs that read most alike (a line taken out beside one reworded is
+// two changes, the reworded one with its own line: paired by place, the first would be rewritten into the second and the
+// second taken out, and a word he typed in the second since would stand twice). Where nothing reads alike, by place, as
+// many as can be. A list of [old index or -1, new index or -1], what goes before what comes where neither pairs. Long
+// stretches go by position.
+// strict: only blocks that read alike pair (none by place).
+function alignRun(olds, news, can, like = null, strict = false) {
   const P = olds.length, Q = news.length, steps = [];
   if (P * Q > 4000) { for (let k = 0; k < Math.max(P, Q); k++) steps.push([k < P ? k : -1, k < Q ? k : -1]); return steps; }
-  const dp = Array.from({ length: P + 1 }, () => new Int32Array(Q + 1)), ok = olds.map((o) => news.map((n) => can(o, n)));
-  for (let x = P - 1; x >= 0; x--) for (let y = Q - 1; y >= 0; y--) dp[x][y] = Math.max(ok[x][y] ? 1 + dp[x + 1][y + 1] : 0, dp[x + 1][y], dp[x][y + 1]);
+  // (a pair counts by how much more than barely alike it reads; one that reads nothing alike counts a little, so
+  // blocks still pair by place when nothing better does)
+  const w = olds.map((o) => news.map((n) => { if (!can(o, n)) return 0; const v = like ? like(o, n) : 0; return v >= 0.4 ? 1 + v : strict ? 0 : 0.01; }));
+  const dp = Array.from({ length: P + 1 }, () => new Float64Array(Q + 1));
+  for (let x = P - 1; x >= 0; x--) for (let y = Q - 1; y >= 0; y--) dp[x][y] = Math.max(w[x][y] ? w[x][y] + dp[x + 1][y + 1] : 0, dp[x + 1][y], dp[x][y + 1]);
+  const eq = (a, b) => Math.abs(a - b) < 1e-9;
   let x = 0, y = 0;
   while (x < P || y < Q) {
-    if (x < P && y < Q && ok[x][y] && dp[x][y] === 1 + dp[x + 1][y + 1]) steps.push([x++, y++]);
-    else if (x < P && (y >= Q || dp[x + 1][y] === dp[x][y])) {
+    if (x < P && y < Q && w[x][y] && eq(dp[x][y], w[x][y] + dp[x + 1][y + 1])) steps.push([x++, y++]);
+    else if (x < P && (y >= Q || eq(dp[x + 1][y], dp[x][y]))) {
       // (by position where neither pairs with anything: the old one and the new one side by side, as before)
-      if (y < Q && dp[x][y + 1] === dp[x][y] && dp[x + 1][y + 1] === dp[x][y]) steps.push([x++, y++]);
+      if (!strict && y < Q && eq(dp[x][y + 1], dp[x][y]) && eq(dp[x + 1][y + 1], dp[x][y])) steps.push([x++, y++]);
       else steps.push([x++, -1]);
     } else steps.push([-1, y++]);
   }
   return steps;
 }
 
-export function suggestionsFor(oldMd, newMd, { cells = false } = {}) {
+// apart: a line rewritten into words nothing like its own is that line taken out and another put in (a Word file come
+// back: which line went and which came can then be told apart, each its own change).
+export function suggestionsFor(oldMd, newMd, { cells = false, apart = false } = {}) {
   const a = parseDoc(oldMd), b = parseDoc(newMd);
   const pairs = lcs(a.map(blockKey), b.map(blockKey));
   const out = [];
@@ -663,7 +681,8 @@ export function suggestionsFor(oldMd, newMd, { cells = false } = {}) {
     // Pair blocks of the same kind that both hold words (in order, as many as can be: a line taken out beside a changed
     // table doesn't push the table onto the next block); the rest are added or removed.
     const can = (o, n) => (isText(o) && isText(n) && o.type === n.type && (o.indent || 0) === (n.indent || 0)) || (cells && o.type === "table" && n.type === "table") || !!artSwap(o, n);
-    const steps = alignRun(olds, news, can);
+    const steps = alignRun(olds, news, can, (o, n) => (isText(o) && isText(n) ? alike(plainOf(o), plainOf(n)) : 1), apart);
+    const gapAt = out.length;
     for (const [ko, kn] of steps) {
       const o = ko >= 0 ? olds[ko] : null, n = kn >= 0 ? news[kn] : null;
       const oi = ko >= 0 ? i + ko : i + k;
@@ -687,10 +706,13 @@ export function suggestionsFor(oldMd, newMd, { cells = false } = {}) {
         }
         const quote = po.slice(pre, po.length - suf), text = pn.slice(pre, pn.length - suf);
         if (quote || text) {
-          if (quote.includes(ATOM) || text.includes(ATOM)) {
+          const whole = apart && po.trim() && pn.trim() && alike(po, pn) < 0.4;
+          if (quote.includes(ATOM) || text.includes(ATOM) || whole) {
             out.push({ kind: "del", key: keyFor(o), blockText: po.slice(0, 200), hint: oi });
             adds.push(n);
             flushAdds(oi);
+            // (a line rewritten whole is one change: its words out and the new ones in, together)
+            if (whole) out.push({ kind: "group", parts: out.splice(-2) });
           } else out.push({ kind: "text", ...anchorIn(a, oi, pre, po.length - suf), text });
         }
       } else if (cells && o?.type === "table" && n?.type === "table" && (tp = tableParts(a, oi, o, n))) {
@@ -709,6 +731,17 @@ export function suggestionsFor(oldMd, newMd, { cells = false } = {}) {
       }
     }
     flushAdds(i + olds.length - 1);
+    // (apart: lines taken out and lines put in where none reads like another are one change, together: which went for
+    // which can't be told, and taking one half alone would lose or double words)
+    if (apart) {
+      const plainPart = (x) => (x.kind === "del" && !x.swap && !x.swapped) || (x.kind === "add" && !x.end);
+      for (let k = gapAt; k < out.length; k++) {
+        let e = k;
+        while (e < out.length && plainPart(out[e])) e++;
+        const run = out.slice(k, e);
+        if (run.length > 1 && run.some((x) => x.kind === "del") && run.some((x) => x.kind === "add")) out.splice(k, run.length, { kind: "group", parts: run });
+      }
+    }
     i = pi + 1; j = pj + 1;
   }
   return out;
@@ -759,13 +792,13 @@ function findBlock(blocks, key, hint, text, plains = null) {
 export function acceptInto(blocks, s) {
   if (ofTable(s)) return acceptTable(blocks, s, spliceRuns, (m) => new EditError(m));
   if (s.kind === "text") {
-    const at = locate(blocks, s);
+    const at = locateSg(blocks, s);
     if (!at) throw new EditError("the words this suggestion changes are no longer there");
     const b = blocks[at.bi];
     const whole = at.start === 0 && at.end === plainOf(b).length && !s.text && s.quote;
     if (whole && s.block) blocks.splice(at.bi, 1);
     else {
-      b.inl = spliceRuns(b.inl, at.start, at.end, s.text || "");
+      b.inl = spliceRuns(b.inl, at.start, at.end, at.text ?? s.text ?? "");
       b.raw = null; b.dirty = true;
     }
     return blocks;
@@ -826,9 +859,47 @@ export function acceptInto(blocks, s) {
 }
 
 // Where a suggestion shows: {bi, start, end} for text, {bi} for del, {afterBi} for add (-1: the top), or null.
+// A suggestion's words where they still stand: whole words as they were (a letter or digit joined on is another word:
+// "9" in "19", "Jan" in "Janneke"), with the words on at least one side as they were. Where someone changed them since
+// (he made 9% 19%, she 21%), the words that stand between the same words before and after now are its place, marked
+// moved: it can't be taken as sure, and taken by hand it puts its words in place of those (21%, never 121%).
+function locateSg(blocks, s, plains = null) {
+  const at = locate(blocks, s, false, plains);
+  const q = s.quote || "";
+  if (!at || !q || at.cell) return at;
+  const p = plains ? plains[at.bi] ?? plainOf(blocks[at.bi]) : plainOf(blocks[at.bi]), b = s.before || "", a = s.after || "";
+  // The word or number its words are in, then and now ("1.250", with the point and comma inside a number).
+  const tok = (t, i, j) => {
+    const inNum = (k) => /[.,]/.test(t[k]) && /\d/.test(t[k - 1] || "") && /\d/.test(t[k + 1] || "");
+    while (i > 0 && (isWordCh(t[i - 1]) || inNum(i - 1))) i--;
+    while (j < t.length && (isWordCh(t[j]) || inNum(j))) j++;
+    return [i, j];
+  };
+  const was = b + q + a, [w0, w1] = tok(was, b.length, b.length + q.length), [n0, n1] = tok(p, at.start, at.end);
+  // (only for words that were a whole word, or a figure: letters struck inside a word next to letters put in beside
+  // them, by the same person, are one change of that word)
+  const joined = (w0 === b.length && w1 === b.length + q.length || /\d/.test(was.slice(w0, w1))) && was.slice(w0, w1) !== p.slice(n0, n1);
+  if (joined) {
+    // his word or number now, in place of hers whole: "19" becomes "21", "1.300" becomes "350"
+    const hers = was.slice(w0, b.length) + (s.text || "") + was.slice(b.length + q.length, w1);
+    return { ...at, start: n0, end: n1, text: hers, moved: true };
+  }
+  const need = (x) => Math.min(4, x.length);
+  const loose = b.length >= 4 && a.length >= 4 && suffixMatch(p.slice(0, at.start), b) < need(b) && prefixMatch(p.slice(at.end), a) < need(a);
+  if (!loose) return at;
+  // Found only by its own words, the words around them not as then ("12" of "12 bulbs" for the "12" of "Order 12 lamps"
+  // he made 14): the words between the same words before and after as then, in its line.
+  const k = p.indexOf(b);
+  if (k >= 0) {
+    const start = k + b.length, end = p.indexOf(a, start);
+    if (end > start && end - start <= q.length + 40) return { ...at, start, end, moved: true };
+  }
+  return at;
+}
+
 export function placeOf(blocks, s, plains = null) {
   if (ofTable(s)) return tablePlace(blocks, s);
-  if (s.kind === "text") return locate(blocks, s, false, plains);
+  if (s.kind === "text") return locateSg(blocks, s, plains);
   if (s.kind === "del") {
     const was = s.swap && locateArt(blocks, s.swap);
     if (was) return { bi: was.bi, swap: true };
@@ -913,7 +984,7 @@ export function sgParts(s) {
 
 // A suggestion in words, for the agent: replace “a” with “b”, add blocks, delete a block; a group's parts in turn.
 export function describeSuggestion(s) {
-  if (s.unsure || s.untracked) return `${s.unsure ? "(from Word; its words changed here since it went: the user looks first) " : "(changed in Word without tracking) "}${describeSuggestion({ ...s, unsure: false, untracked: false })}`;
+  if (s.unsure || s.untracked) return `${s.unsure ? `(from Word; ${s.why ? s.why.replace(/[.:].*$/, "").toLowerCase() : "its words changed here since it went"}: the user looks first) ` : "(changed in Word without tracking) "}${describeSuggestion({ ...s, unsure: false, untracked: false })}`;
   if (s.kind === "group") return (s.parts || []).filter((p) => !p.swapped).map((p) => (p.swap ? swapText(p.swap) : describeSuggestion(p))).join("; ");
   if (ofTable(s)) return describeTable(s);
   if (s.kind === "text") return s.quote && s.text ? `replace “${s.quote}” with “${s.text}”` : s.quote ? `delete “${s.quote}”` : `add “${s.text}”`;

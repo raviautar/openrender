@@ -1183,7 +1183,7 @@ export function initInspect(D, { readOnly = false } = {}) {
   more = initInspectMore({
     linkTyped,
     D, I, readOnly, marks, overlay, ask, model, models, frameReady, select, selectBySrc, exit, draw, emit, commit,
-    commitEdits, write, liveApply, fetchText, textual, refuse, describe, nodeName, comment, askAgent, pop, closePop, popItem,
+    commitEdits, commitEditsMany, write, liveApply, fetchText, textual, refuse, describe, nodeName, comment, askAgent, pop, closePop, popItem,
     reselect: () => reselect(),
     replaying: () => replaying > 0,
     replayed: () => replayed,

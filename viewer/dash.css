@@ -78,6 +78,7 @@ button.dx-warn-i span { color: var(--accent); }
 .dx-value { font-size: 26px; font-weight: 600; line-height: 1.15; color: var(--ink); font-variant-numeric: tabular-nums; word-break: break-word; }
 .dx-value.big { margin: 6px 0; }
 .dx-field { margin-top: 3px; color: var(--muted); font-size: 12.5px; }
+.dx-from { margin: 14px 0 6px; font-weight: 600; font-size: 13px; }
 .dx-sec { margin: 6px 0; border-top: 1px solid var(--line); padding-top: 4px; }
 .dx-sec > summary { list-style: none; cursor: pointer; padding: 8px 0; font-weight: 600; font-size: 13px; display: flex; align-items: center; gap: 6px; }
 .dx-sec > summary::-webkit-details-marker { display: none; }

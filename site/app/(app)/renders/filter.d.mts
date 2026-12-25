@@ -3,10 +3,12 @@
 export type Sort = "recent" | "opened" | "made" | "name" | "oldest";
 export type Changed = "any" | "today" | "week" | "month";
 export type View = "grid" | "list";
-export type Choice = { types: string[]; pinned: boolean; agent?: boolean; asks?: boolean; changed: Changed; sort: Sort; view: View | null };
-type Item = { id: string; type: string; title: string; summary?: string; pinned?: boolean; updatedAt: string; createdAt?: string; openedAt?: string | null; card?: { by?: { name: string; at: string }; asks?: { n: number; thread: string; by: string; text?: string } } | null };
+export type Choice = { types: string[]; pinned: boolean; agent?: boolean; asks?: boolean; maker?: string | null; changed: Changed; sort: Sort; view: View | null };
+type Item = { id: string; type: string; title: string; summary?: string; pinned?: boolean; updatedAt: string; createdAt?: string; openedAt?: string | null; card?: { maker?: string; by?: { name: string; at: string }; asks?: { n: number; thread: string; by: string; text?: string } } | null };
 export function byAgent(r: Item): boolean;
 export function asksYou(r: Item): boolean;
+export function makerOf(r: Item): string | null;
+export function makersOf(items: Item[]): string[];
 
 export const KIND_LABEL: Record<string, string>;
 export const SORTS: Record<Sort, string>;
@@ -28,5 +30,5 @@ export function dayFirst<T extends { id: string }>(list: T[], hits: Map<string, 
 export function segments(text: string, marks: [number, number][]): { text: string; match: boolean }[];
 export function hitLabel(hit: { kind: string; where: string }): string;
 export function timeOf(r: { updatedAt: string; createdAt?: string; openedAt?: string | null }, sort: Sort): string | null;
-export function dayHeading(iso: string, now?: number): string;
-export function headingsOf<T extends { pinned?: boolean; updatedAt: string; createdAt?: string; openedAt?: string | null }>(items: T[], sort: Sort, now?: number, searching?: boolean): (string | null)[];
+export function dayHeading(iso: string, now?: number, utc?: boolean): string;
+export function headingsOf<T extends { pinned?: boolean; updatedAt: string; createdAt?: string; openedAt?: string | null }>(items: T[], sort: Sort, now?: number, searching?: boolean, utc?: boolean): (string | null)[];

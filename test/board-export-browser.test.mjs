@@ -3,6 +3,8 @@
 // picture by itself, and on a phone the menu has the same. A real Chrome, a real mouse (test/journey-kit.mjs).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import zlib from "node:zlib";
 import { journey, skip } from "./journey-kit.mjs";
 
 const row = (label) => `[...document.querySelectorAll(".menu [role^=menuitem]")].find((b) => (b.querySelector(".label")?.firstChild?.textContent || b.textContent).trim() === ${JSON.stringify(label)})`;
@@ -40,6 +42,8 @@ test("a whiteboard out as SVG and PDF, and only what is picked", { skip, timeout
     const part = await J.download(() => J.click(row("2 selected items as PNG"), "2 selected items as PNG"), "the picked things as PNG", 60000);
     const [w, h] = pngSize(part.bytes);
     assert.ok(w > 1000 && w < 1300 && h > 380 && h < 560, `${w} × ${h}: twice the 500 × 160 they take, with a margin`);
+    const edge = await J.run(`(async () => { const i = new Image(); i.src = "data:image/png;base64,${part.bytes.toString("base64")}"; await i.decode(); const c = new OffscreenCanvas(i.width, 24), g = c.getContext("2d"); g.drawImage(i, 0, 0); return new Set(new Uint32Array(g.getImageData(0, 0, i.width, 24).data.buffer)).size; })()`);
+    assert.equal(edge, 1, "nothing round them: the board's lines or dots are not in the picture, as they aren't in the .svg");
     await J.until(`window.openRender.selection.length === 2`, "still picked");
     await menu();
     const psvg = String((await J.download(() => J.click(row("2 selected items as SVG"), "2 selected items as SVG"), "the picked things as SVG")).bytes);
@@ -54,11 +58,31 @@ test("a whiteboard out as SVG and PDF, and only what is picked", { skip, timeout
     await J.click(row("Copy as"), "Copy as"); await J.click(row("PNG"), "PNG");
     await J.until(`/Copied as PNG/.test(document.body.textContent)`, "a line says so", 60000);
     assert.deepEqual(await J.run(`navigator.clipboard.read().then((l) => l.flatMap((x) => [...x.types]))`), ["image/png"]);
+    // and the same two as files, from the same menu; the line says which file
+    for (const kind of ["SVG", "PNG"]) {
+      await J.clickAt(await J.spot(sticky("Order seeds")), { button: "right" });
+      await J.click(row("Save as"), "Save as");
+      const f = await J.download(() => J.click(row(kind), kind), `the picked things as a file, ${kind}`, 60000);
+      assert.ok(f.name.startsWith("Garden") && f.name.endsWith(kind.toLowerCase()), f.name);
+      if (kind === "SVG") { assert.match(String(f.bytes), /Dig beds/); assert.doesNotMatch(String(f.bytes), /Later/); } else assert.deepEqual(pngSize(f.bytes), [w, h]);
+      await J.until(`document.body.textContent.includes(${JSON.stringify(`Exported ${f.name}`)})`, "the line names the file");
+    }
 
     await menu();
     const pdf = await J.download(() => J.click(row("Whole board as PDF"), "Whole board as PDF"), "the board's PDF", 90000);
     assert.equal(pdf.name, "Garden.pdf");
     assert.equal((pdf.bytes.toString("latin1").match(/\/Type\s*\/Page\b(?!s)/g) || []).length, 2, "a page for each of its two pages");
+    // words as words, to select and to search: its fonts say which letters they draw
+    const letters = new Set();
+    for (const m of pdf.bytes.toString("latin1").matchAll(/stream\r?\n/g)) {
+      let t = "";
+      try { t = zlib.inflateSync(pdf.bytes.subarray(m.index + m[0].length), { finishFlush: zlib.constants.Z_SYNC_FLUSH }).toString("latin1"); } catch {}
+      if (!t.includes("begincmap")) continue;
+      for (const [, code] of t.matchAll(/^<[\dA-F]+> <([\dA-F]{4})>$/gm)) letters.add(String.fromCharCode(parseInt(code, 16)));
+      for (const [, a, b, code] of t.matchAll(/^<([\dA-F]+)> <([\dA-F]+)> <([\dA-F]{4})>$/gm)) for (let k = 0; k <= parseInt(b, 16) - parseInt(a, 16); k++) letters.add(String.fromCharCode(parseInt(code, 16) + k));
+    }
+    assert.deepEqual([..."OrderseedsDigbdsLaterGrnhou"].filter((x) => !letters.has(x)), [], `the letters its words are made of: ${[...letters].join("")}`);
+    if (process.env.JOURNEY_SHOTS) fs.writeFileSync(`${process.env.JOURNEY_SHOTS}/board.pdf`, pdf.bytes);
   });
 });
 

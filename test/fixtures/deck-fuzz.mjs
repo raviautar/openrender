@@ -47,20 +47,25 @@ export function makeCase(rand, mode) {
     // out of one box and another put in the next box at the same spot reads the same as a word changed, so there one
     // line put in or taken out at most, with the other changes
     // (words swapped between two boxes count as such a line too)
-    const structural = ops.some((o) => ["del", "ins", "delbox", "addbox", "swap"].includes(o));
-    const op = pick(mode === "keyed" ? ["edit", "edit", "edit", "del", "ins", "delbox", "addbox", "front", "swap", "cell", "empty", "inbox"] : structural ? ["edit", "edit", "cell", "empty"] : ["edit", "edit", "edit", "del", "ins", "delbox", "addbox", "swap", "cell", "empty"]);
+    // (and a cell emptied: with a box of the same word put in, the words read as before)
+    const structural = ops.some((o) => ["del", "ins", "delbox", "addbox", "swap", "empty"].includes(o));
+    const op = pick(mode === "keyed" ? ["edit", "edit", "edit", "del", "ins", "delbox", "addbox", "front", "swap", "cell", "empty", "inbox"] : structural ? ["edit", "edit", "cell"] : ["edit", "edit", "edit", "del", "ins", "delbox", "addbox", "swap", "cell", "empty"]);
     ops.push(op);
     const bx = boxes().filter((s) => s.paras.length), b = bx.length ? pick(bx) : null, tb = hers.find((s) => s.table);
     // (there, words changed into the very words of another line read as those moved: not done)
     const onSlide = () => hers.flatMap((x) => (x.table ? x.rows.flat() : x.paras)).map((p) => p.t);
     const fresh = (t) => { if (mode === "keyed") return edit(t); for (let n = 0; n < 20; n++) { const e = edit(t); if (!onSlide().includes(e) && !orig.has(e) && ![...orig.values()].includes(e)) return e; } return `${t} ${q++}`; };
+    // (there too, words put in that stand on the slide already, or swapped with words that stand twice, leave no trace
+    // in the words)
+    const put = () => (mode === "keyed" ? pick(VOCAB) : fresh(pick(VOCAB)));
+    const twice = (t) => onSlide().filter((x) => x === t).length > 1;
     if (op === "edit" && b) { const p = pick(b.paras); p.t = fresh(p.t); }
     else if (op === "del" && b) b.paras.splice(Math.floor(rand() * b.paras.length), 1);
-    else if (op === "ins" && b) b.paras.splice(Math.floor(rand() * (b.paras.length + 1)), 0, { t: pick(VOCAB), q: null });
+    else if (op === "ins" && b) b.paras.splice(Math.floor(rand() * (b.paras.length + 1)), 0, { t: put(), q: null });
     else if (op === "delbox" && b) hers.splice(hers.indexOf(b), 1);
-    else if (op === "addbox") hers.splice(Math.floor(rand() * (hers.length + 1)), 0, { id: 100 + hers.length, paras: [{ t: pick(VOCAB), q: null }] });
+    else if (op === "addbox") hers.splice(Math.floor(rand() * (hers.length + 1)), 0, { id: 100 + ops.length, paras: [{ t: put(), q: null }] });
     else if (op === "front" && hers.length > 1) { const i = Math.floor(rand() * hers.length); hers.push(hers.splice(i, 1)[0]); }
-    else if (op === "swap" && bx.length > 1) { const [x, y] = [pick(bx), pick(bx)]; if (x !== y) { const p1 = pick(x.paras), p2 = pick(y.paras); [p1.t, p2.t] = [p2.t, p1.t]; } }
+    else if (op === "swap" && bx.length > 1) { const [x, y] = [pick(bx), pick(bx)]; if (x !== y) { const p1 = pick(x.paras), p2 = pick(y.paras); if (mode === "keyed" || (!twice(p1.t) && !twice(p2.t))) [p1.t, p2.t] = [p2.t, p1.t]; } }
     else if (op === "cell" && tb) { const c = pick(tb.rows.flat()); c.t = fresh(c.t || "0"); }
     else if (op === "empty" && tb) pick(tb.rows.flat()).t = "";
     else if (op === "inbox" && b && b.paras.length > 1) { const p = b.paras.splice(Math.floor(rand() * b.paras.length), 1)[0]; b.paras.splice(Math.floor(rand() * (b.paras.length + 1)), 0, p); }
@@ -103,7 +108,7 @@ export function makeCase(rand, mode) {
     for (const t of minus(hersAll, now)) if (!left.some((e) => e.now === t)) bad.push(`dropped: her "${t}" isn't here and nothing says so`);
     return bad;
   }
-  return { html, section, sent, hers, back, wasSent, rs, ops, judge };
+  return { html, section, sent, hers, back, wasSent, rs, ops, judge, model: { shapes, orig, truth, added, inPlace, q: () => q++ } };
 }
 
 // Her copy as a PowerPoint file: slides [{name, shapes (her shapes, in the file's order), renumber?}], source "<id> <stamp>".

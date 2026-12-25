@@ -6,6 +6,9 @@
 //                          shown where it is in raw (-1 for a space), or null when the two don't go together
 //   inFile(raw, shown, a, b)   the letters a to b of shown -> [from, to] in raw, or null
 //   onPage(raw, shown, from, to)   the piece from to to of raw -> [a, b] of shown, or null when it shows nothing
+//   said(raw)              a piece of the file as a person reads it: no stars, no brackets, no list marks; a line stays a line
+
+import { parseInline, readText } from "./doc-md.js";
 
 // What a line starts with that the page doesn't show: a list's mark and its box, a heading's, a quote's.
 const LEAD = /^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?|#{1,6}[ \t]+|(?:>[ \t]?)+)+/;
@@ -37,6 +40,9 @@ export function align(raw, shown) {
   }
   return out;
 }
+
+// (Half a bold word picked leaves its stars on one side: those go too.)
+export const said = (raw) => String(raw ?? "").split("\n").map((l) => readText(parseInline(l.replace(LEAD, ""))).replace(/\*\*|__|`/g, "")).join("\n");
 
 export function inFile(raw, shown, a, b) {
   const at = align(raw, shown);

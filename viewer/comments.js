@@ -29,13 +29,14 @@ const GAP = 8;
 
 // Where a card goes for a pin whose tip is at s (the pin covers s.x..s.x+PIN, s.y-PIN..s.y), in an area W x H.
 // Beside the pin when it fits there, else under or above it, so the card never covers the pin.
-export function cardSpot(s, { w, h }, { W, H, Y0 = 0 }) {
+// margin: the pin stands in the margin right of a page's words: with no room right of it the card goes under it, not over them.
+export function cardSpot(s, { w, h }, { W, H, Y0 = 0 }, { margin = false } = {}) {
   // Y0: the top of what shows (iOS scrolls the page up under a keyboard), so the card's buttons stay in sight.
   const clampY = (y) => Math.max(Y0 + GAP, Math.min(y, H - h - GAP));
   const right = s.x + PIN + 10, left = s.x - w - 10;
   if (right >= GAP && right + w <= W - GAP) return { x: right, y: clampY(s.y - PIN - 6) };
-  if (left >= GAP && left + w <= W - GAP) return { x: left, y: clampY(s.y - PIN - 6) };
-  const x = Math.max(GAP, Math.min(s.x + PIN / 2 - w / 2, W - w - GAP));
+  if (!margin && left >= GAP && left + w <= W - GAP) return { x: left, y: clampY(s.y - PIN - 6) };
+  const x = Math.max(GAP, Math.min(margin ? s.x - 6 : s.x + PIN / 2 - w / 2, W - w - GAP));
   const below = s.y + GAP, above = s.y - PIN - GAP - h;
   if (below + h <= H - GAP) return { x, y: clampY(below) };
   if (above >= Y0 + GAP) return { x, y: Math.min(above, H - h - GAP) };   // a pin under the keyboard: the box stays in sight
@@ -361,6 +362,8 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     if (a.item) {
       const it = host.item?.(a.item);
       if (!it) return host.kind === "code" ? "A line that's gone" : "Item";
+      // Words picked in a file: those words, not the line they are in.
+      if (it.kind === "line" && a.words) { const w = (host.said?.(a.words) ?? a.words).replace(/\s+/g, " ").trim(); return `“${w.length > 48 ? `${w.slice(0, 47).trimEnd()}…` : w}”`; }
       const kind = { sticky: "Sticky note", text: "Text", shape: "Shape", section: "Section", connector: "Arrow", stroke: "Drawing", sticker: "Sticker", image: "Picture", line: "Line" }[it.kind] || "Item";
       return it.text ? `${kind} “${it.text.split("\n")[0].slice(0, 24)}”` : kind;
     }
@@ -415,7 +418,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     const label = `${n} for your agent`;
     if (forAgent.dataset.label !== label || was !== forAgent.dataset.words) {
       forAgent.dataset.label = label;
-      forAgent.innerHTML = `${icon("copy", 14)}<span>${n}<i> for your agent</i></span>`;      // (on a phone the number alone)
+      forAgent.innerHTML = `${icon("copy", 14)}${icon("sparkle", 14)}<span>${n}<i> for your agent</i></span>`;      // (on a phone the agent's mark and the number)
       forAgent.dataset.tip = `Copy the line to give your agent: ${forAgent.dataset.words}`;
       forAgent.setAttribute("aria-label", `${label}. Copy the line to give it`);
     }
@@ -523,12 +526,12 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     if (C.draft) {
       const dp = draftPage(C.draft);
       C.draft.pin.hidden = dp != null && dp !== host.pageId();
-      if (!C.draft.kept) placeCard(C.draft.card, ds, areaOf(C.draft));
+      if (!C.draft.kept) placeCard(C.draft.card, ds, areaOf(C.draft), inMargin(C.draft.anchor));
     }
     if (C.pop) {
       const t = threads.thread(C.pop.tid);
       const p = t && pointOf(t);
-      if (p) placeCard(C.pop.card, host.toScreen(p.x, p.y), areaOf(t));
+      if (p) placeCard(C.pop.card, host.toScreen(p.x, p.y), areaOf(t), inMargin(t.anchor));
     }
     placeArea();
     if (C.hover) placeHover();
@@ -536,13 +539,14 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
 
   // A card next to its pin, never over it: to the right, else to the left, and on a narrow screen (a phone) under
   // it or above it. Kept inside the part of the stage that shows, above a phone's keyboard.
-  function placeCard(card, s, r = null) {
+  const inMargin = (a) => !!(a?.item && a.words && host.margin?.());
+  function placeCard(card, s, r = null, margin = false) {
     const area = shownArea();
     // Never taller than what shows (a phone's keyboard up): its messages scroll, its reply box stays in sight.
     const mh = Math.round(Math.min(520, area.H - (area.Y0 || 0) - 2 * GAP)) + "px";
     if (card.style.maxHeight !== mh) card.style.maxHeight = mh;
     const size = { w: card.offsetWidth, h: card.offsetHeight }, z = host.z();
-    const { x, y } = (r && areaSpot({ x: s.x, y: s.y, w: r.w * z, h: r.h * z }, size, area)) || cardSpot(s, size, area);
+    const { x, y } = (r && areaSpot({ x: s.x, y: s.y, w: r.w * z, h: r.h * z }, size, area)) || cardSpot(s, size, area, { margin });
     card.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
   }
 
@@ -1585,7 +1589,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
   });
 
   // A comment on an element inside a board: x, y from the board's top left, element in words.
-  // Words picked in a line of code (code.js): the pin at w, where they end.
+  // Words picked in a line of code or on a Markdown page (code.js): the pin at w, where they end or in the margin beside them.
   // Comment mode stays as it was: off, the next words can be picked straight away.
   function commentOnWords(item, words, w) {
     startDraft(w, { item, words });

@@ -32,6 +32,7 @@ test("a formula's parts, by name and with their values, down to what was typed",
   assert.deepEqual(vat.reads.map((p) => [p.name, p.text, p.f]), [["Total, Money", "110", true], ["VAT", "0.21", false]]);
   const total = at("D5"), money = total.reads[0];
   assert.deepEqual([money.name, money.n, money.sum, money.cells.map((x) => `${x.name} ${x.text}`)], ["Money", 3, "110", ["Beans 42", "Leeks 40", "Kale 28"]]);
+  assert.deepEqual([money.cells.map((x) => x.f), at("B5").reads[0].cells.map((x) => x.f)], [[true, true, true], [false, false, false]], "which of them are worked out themselves");
   assert.deepEqual(at("D2").reads.map((p) => [p.name, p.text, p.f]), [["Beans, Kilos", "12", false], ["Beans, Price", "3.5", false]]);
 });
 
@@ -40,6 +41,9 @@ test("what reads a cell: formulas on every tab, and charts", () => {
   assert.equal(beans.f, "");
   assert.deepEqual(beans.users.map((u) => [u.name, u.text]), [["Beans, Money", "42"], ["Total, Kilos", "39"]]);
   assert.deepEqual(beans.charts.map((c) => c.title), ["Kilos by crop"]);
+  // and what reads those, nearest first, to the last one on another tab
+  assert.deepEqual(beans.later.map((u) => [u.sid, u.name, u.text]), [["s1", "Total, Money", "110"], ["s1", "With VAT", "133.1"], ["s2", "Harvest", "133.1"], ["s2", "In all", "173.1"]]);
+  assert.deepEqual(at("B3", "s2").later, []);
   assert.deepEqual(at("B8").users.map((u) => [u.sid, u.name, u.text]), [["s2", "Harvest", "133.1"]]);
 });
 
@@ -48,6 +52,13 @@ test("a formula copied down is one line; a range of a whole column reads no furt
   const m = { book: { sheets: [{ id: "s", name: "S" }], names: {}, locale: "en-US" }, sheets: { s: { tables: [], charts: [], cells: { ...grid(rows), G1: { f: "=SUM(B:B)" } } } } }, e = createEngine(m);
   const factor = traceOf({ engine: e, model: m }, { sid: "s", r: 0, c: 4 }, []);
   assert.deepEqual(factor.users.map((u) => [u.name, u.n]), [["Twice", 300]]);
+  // a running total: its thousands of steps are one line, and a number every row uses has all of them
+  const long = [["Day", "Km", "So far", "Share"]], N = 5000; for (let i = 2; i <= N; i++) long.push([`Day ${i}`, i % 9, i === 2 ? "=B2" : `=C${i - 1}+B${i}`, `=B${i}/$F$1`]); long[0].push("", 100);
+  const lm = { book: { sheets: [{ id: "s", name: "S" }], names: {}, locale: "en-US" }, sheets: { s: { tables: [], charts: [], cells: grid(long) } } }, le = createEngine(lm), t = Date.now();
+  const first = traceOf({ engine: le, model: lm }, { sid: "s", r: 1, c: 2 }, []);
+  assert.deepEqual([first.users.map((u) => u.g.r1), first.later.length, first.later[0].n > 2000], [[2], 1, true]);
+  assert.deepEqual(traceOf({ engine: le, model: lm }, { sid: "s", r: 0, c: 5 }, []).users.map((u) => u.n), [N - 1]);
+  assert.ok(Date.now() - t < 4000, `${Date.now() - t} ms`);
   const all = traceOf({ engine: e, model: m }, { sid: "s", r: 0, c: 6 }, [{ sid: "s", g: { r1: 0, c1: 1, r2: 1048575, c2: 1 }, color: "#000", start: 5, end: 8 }]);
   assert.deepEqual([all.reads[0].name, all.reads[0].nums, all.reads[0].sum, all.reads[0].cells.length, all.reads[0].cells[0].name], ["Km", 300, "45150", 50, "Day 300"]);
 });
