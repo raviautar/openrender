@@ -6,6 +6,8 @@
 // changed, not the 12 further on. Made-up words.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { startServer } from "./helpers.mjs";
 
 let S;
@@ -189,4 +191,80 @@ test("a line with an agent's suggestion taken out, words written since, an earli
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal((await j("POST", `${at}/suggestions/${(await s()).id}/accept`, {})).status, 200);
   assert.equal(await md(a.id), "Costs\n\nRent Gouda 400 a month\n\nHeating 90 a month\n");
+});
+
+// Two shops with the same rent; the agent's change is for Leiden's.
+const RENT = "Rent 500 a month", LEIDEN = ["## Leiden", RENT, "Heating 90"], GOUDA = ["## Gouda", RENT, "Heating 80"], NEW = ["## Leiden", "Rent 600 a month", "Heating 90"];
+const lined = (l) => `${l.join("\n\n")}\n`;
+async function rents(start = [...LEIDEN, ...GOUDA]) {
+  const { body: a } = await j("POST", "/api/artifacts", { type: "doc", title: "Rents" }), tab = `/api/artifacts/${a.id}/doc/tabs/t1`;
+  const put = async (l) => { const r = await j("PUT", tab, { markdown: l.length ? lined(l) : "", base: (await j("GET", tab)).body.hash }); assert.equal(r.status, 200, JSON.stringify(r.body)); };
+  await put(start);
+  const suggest = async (section, to) => { const r = await j("POST", `${tab}/edits`, { edits: [{ replace_section: section, markdown: `Rent ${to} a month\n\nHeating ${section === "Leiden" ? 90 : 80}` }], suggest: true, as: "agent", name: "Claude" }, { "x-openrender-agent": "Claude", "x-openrender-session": "s-rents" }); assert.equal(r.status, 200, JSON.stringify(r.body)); };
+  const items = async () => (await j("GET", `/api/artifacts/${a.id}/doc/suggestions`)).body.items, accept = async (s) => (await j("POST", `/api/artifacts/${a.id}/doc/suggestions/${s.id}/accept`, {})).status;
+  return { id: a.id, put, suggest, items, accept, file: path.join(S.app.store.rootOf(a.id), "doc", "t1.md") };
+}
+
+test("sections moved, put in or taken out in one save, the same line in each: the suggestion goes with its own section, or waits when that one is gone", async () => {
+  const DELFT = ["## Delft", RENT, "Heating 70"];
+  for (const [what, now, want] of [
+    ["behind the other", [...GOUDA, ...LEIDEN], [...GOUDA, ...NEW]],
+    ["one like it put in above", [...DELFT, ...LEIDEN, ...GOUDA], [...DELFT, ...NEW, ...GOUDA]],
+    ["one like it put in after", [...LEIDEN, ...GOUDA, ...DELFT], [...NEW, ...GOUDA, ...DELFT]],
+    ["its section taken out", GOUDA, null],
+    ["its line taken out", ["## Leiden", "Heating 90", ...GOUDA], null],
+    ["its line changed", ["## Leiden", "Rent 550 a month", "Heating 90", ...GOUDA], null],
+  ]) {
+    const d = await rents(); await d.suggest("Leiden", 600); await d.put(now);
+    const [s] = await d.items();
+    assert.equal(await d.accept(s), want ? 200 : 409, what);
+    assert.equal(await md(d.id), lined(want || now), what);
+  }
+});
+
+test("the doc's file changed by hand (an editor, an agent on this computer): what waits is followed there too, and one made on it since is on its own line", async () => {
+  for (const [what, now, want] of [
+    ["its line changed", ["## Leiden", "Rent 550 a month", "Heating 90", ...GOUDA], null],
+    ["its section taken out", GOUDA, null],
+    ["sections swapped", [...GOUDA, ...LEIDEN], [...GOUDA, ...NEW]],
+    ["lines put in above", ["Hello", "There", ...LEIDEN, ...GOUDA], ["Hello", "There", ...NEW, ...GOUDA]],
+  ]) {
+    const d = await rents(); await d.suggest("Leiden", 600);
+    assert.equal(await md(d.id), fs.readFileSync(d.file, "utf8"));
+    fs.writeFileSync(d.file, lined(now));
+    const [s] = await d.items();
+    assert.equal(s.lost != null || s.line === "Rent 550 a month", !want, `${what}: ${JSON.stringify(s)}`);
+    assert.equal(await d.accept(s), want ? 200 : 409, what);
+    assert.equal(await md(d.id), lined(want || now), what);
+  }
+  // written by hand, then one more suggestion, then saved on the page
+  const d = await rents(); await d.suggest("Leiden", 600);
+  fs.writeFileSync(d.file, lined([...GOUDA, ...LEIDEN]));
+  await d.suggest("Gouda", 700);
+  await d.put(["First", ...GOUDA, ...LEIDEN]);
+  for (const s of await d.items()) assert.equal(await d.accept(s), 200);
+  assert.equal(await md(d.id), lined(["First", "## Gouda", "Rent 700 a month", "Heating 80", ...NEW]));
+});
+
+test("a tab emptied, or its line taken out, and the version before restored: the suggestion is on its line again, with one that reads the same further on", async () => {
+  for (const [what, steps] of [["emptied", [[]]], ["emptied and typed on", [[], ["Hello"]]], ["its line out", [["## Leiden", "Heating 90", ...GOUDA]]]]) {
+    const d = await rents(); await d.suggest("Leiden", 600);
+    const vs = (await j("GET", `/api/artifacts/${d.id}/doc/versions`)).body, kept = (vs.versions || vs)[0].id;
+    await j("PATCH", `/api/artifacts/${d.id}/doc/versions/${kept}`, { name: "kept" });
+    for (const l of steps) await d.put(l);
+    assert.equal(await d.accept((await d.items())[0]), 409, `${what}: it waits meanwhile`);
+    assert.equal((await j("POST", `/api/artifacts/${d.id}/doc/versions/${kept}/restore`, {})).status, 200);
+    assert.equal(await d.accept((await d.items())[0]), 200, what);
+    assert.equal(await md(d.id), lined([...NEW, ...GOUDA]), what);
+  }
+});
+
+test("a paragraph pasted over a long list while an agent's suggestion waits on it: the save is quick", async () => {
+  const L = Array.from({ length: 800 }, (_, i) => `Lamp ${i} costs ${i * 7 % 90}`), d = await rents(["## Leiden", RENT, "Heating 90", ...L]);
+  await d.suggest("Leiden", 600);
+  const t0 = process.cpuUsage().user;
+  await d.put([Array.from({ length: 1500 }, (_, i) => `the lamps of room ${i}`).join(" ")]);
+  const ms = (process.cpuUsage().user - t0) / 1000;
+  assert.ok(ms < 2000, `${Math.round(ms)} ms`);
+  assert.equal(await d.accept((await d.items())[0]), 409);
 });

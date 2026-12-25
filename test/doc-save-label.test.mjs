@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createSync } from "../viewer/doc-sync.js";
-import { hashText } from "../viewer/doc-md.js";
+import { hashText, parseDoc, serializeDoc } from "../viewer/doc-md.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -54,4 +54,37 @@ test("a key after \"Saved\" takes it away at once; one key and a pause: \"Saved\
   assert.equal(S.said.at(-1).t, "", "not Saved any more: b isn't in");
   await sleep(150);
   assert.deepEqual([S.said.at(-1).t, S.server.text], ["Saved", S.text()]);
+});
+
+// A page reloaded while its last save was under way: that save can still land, after the page was opened again.
+test("a save that was on its way when the page was reloaded lands later: it is his own, so nothing is there twice and nobody is told that both changed", async () => {
+  let text = "One two\n", kept = null;
+  const saved = [hashText(text)], told = [], held = [];
+  const write = (md, base, sent = []) => {
+    if (base !== hashText(text)) { const since = saved.slice(saved.lastIndexOf(base) + 1), had = since.findLast((h) => sent.includes(h)) || null; throw Object.assign(new Error("stale"), { status: 409, data: { markdown: text, hash: hashText(text), ...(sent.length ? { had } : {}) } }); }
+    text = md; saved.push(hashText(md)); return { hash: hashText(md) };
+  };
+  const page = (put) => {
+    let blocks = [], n = 0;
+    const ids = (l) => { for (const b of l) b.id ||= `b${n++}`; return l; };
+    const E = { get blocks() { return blocks; }, composing: false, markdown: () => serializeDoc(blocks), setBlocks(b) { blocks = ids(b); }, leave: () => ({ blocks, history: null }), replaceKeepingCaret(b) { blocks = ids(b); } };
+    const drafts = { all: () => (kept ? [{ tab: "t1", key: "k", raw: JSON.stringify(kept), d: kept }] : []), set(t, d) { kept = d; }, drop() { kept = null; } };
+    const get = async (tab, { base, sent } = {}) => ({ tab, markdown: text, hash: hashText(text), ...(sent?.length ? { had: saved.slice(saved.lastIndexOf(base) + 1).findLast((h) => sent.includes(h)) || null } : {}) });
+    const sync = createSync({ E, withIds: ids, get, put, drafts, merged: (c, b) => told.push(...c, ...b), delay: 1e6 });
+    return { sync, write(md) { blocks = ids(parseDoc(md)); sync.schedule(); } };
+  };
+  const a = page((tab, md, base, sent) => new Promise(() => { held.push(() => write(md, base, sent)); }));
+  await a.sync.open("t1");
+  a.write("One two three\n\nFour five\n");
+  a.sync.save(); await sleep(5);                                      // under way, no answer yet
+  a.write("One two three\n\nFour\n\nfive six\n");
+  a.sync.keep();                                                      // the page goes: its words are kept in the browser
+  const b = page(async (tab, md, base, sent) => write(md, base, sent));
+  await b.sync.open("t1");
+  held[0]();                                                          // now the first save lands
+  b.write("One two three\n\nFour\n\nfive six seven\n");
+  assert.equal(await b.sync.save(), true);
+  assert.equal(text, "One two three\n\nFour\n\nfive six seven\n");
+  assert.deepEqual(told, []);
+  assert.equal(kept, null);
 });

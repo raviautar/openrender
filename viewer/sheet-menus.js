@@ -18,6 +18,7 @@ import { repeatsIn, deleteRows, splitPlan } from "./sheet-tidy.js";
 import { tableAt, mergeAt, regionAround, ruleLook } from "./sheet-ops.js";
 import { MAX_INDENT, STACKED } from "./sheet-shape.js";
 import { isCheck } from "./sheet-check.js";
+import { openCheck } from "./sheet-check-window.js";
 import { avatarColor, face, shown } from "./threads.js";
 
 const FULL_R = MAX_ROWS - 1, FULL_C = MAX_COLS - 1;
@@ -413,7 +414,7 @@ export function createMenus(X) {
       const p = e.target.closest("[data-p]"); if (p) { opts = PRESETS[p.dataset.p].map((o) => ({ ...o })); render(); return; }
       const del = e.target.closest("[data-del]"); if (del) { read(); opts.splice(Number(del.dataset.del), 1); render(); return; }
       if (e.target.closest(".sx-addopt")) { read(); opts.push({ label: `Option ${opts.length + 1}`, color: Object.values(CHIP)[opts.length % 8] }); render(); d.querySelector(".sx-opt:last-child input")?.select(); return; }
-      if (e.target.closest(".sx-fromcells")) { d.close(); if (still()) X.checks.open("list"); return; }
+      if (e.target.closest(".sx-fromcells")) { d.close(); if (still()) openCheck(X, "list"); return; }
       const dot = e.target.closest(".sx-dot");
       if (dot) { read(); const i = Number(dot.closest(".sx-opt").dataset.i); const list = Object.values(CHIP); opts[i].color = list[(list.indexOf(opts[i].color) + 1) % list.length]; render(); return; }
       const b = e.target.closest(".actions button");
@@ -449,7 +450,7 @@ export function createMenus(X) {
     const over = X.checks.listAt(r, c), opts = X.checks.options(r, c) || [], from = X.checks.place(r, c);
     const pick = (o) => put(o.v !== undefined ? { v: o.v, ...(cell?.type === "dropdown" ? {} : { type: "dropdown" }) } : o.label.startsWith("=") ? { v: o.label } : o.label);
     const edit = from ? { label: "Go to the list", icon: "arrow", onSelect: () => { X.switchSheet(from.sid); X.setSel(from.g.r1, from.g.c1, { range: from.g }); } }
-      : over ? { label: "Data validation", icon: "edit", onSelect: () => X.checks.open("list") }
+      : over ? { label: "Data validation", icon: "edit", onSelect: () => openCheck(X, "list") }
       : { label: "Edit options", icon: "edit", onSelect: () => editOptions(opts, (o) => apply([{ op: "cells.format", range: addr(r, c), type: "dropdown", options: o }]), true) };
     openMenu(null, [...(opts.length ? opts.map((o) => ({ label: o.label, iconHtml: `<span class="sx-chip" style="--c:${esc(o.color || CHIP.gray)}"></span>`, checked: G.engine.show(G.sid, r, c).text === o.label, onSelect: () => pick(o) })) : [{ head: "The list is empty" }]), "-",
       { label: "Clear", onSelect: () => set(null) }, edit], { x: at.x, y: at.y, keys });
@@ -783,7 +784,7 @@ export function createMenus(X) {
         { label: "Date", iconHtml: si("calendar"), checked: cell?.type === "date", onSelect: () => setType("date") },
         { label: "Person", icon: "person", checked: cell?.type === "person", onSelect: () => setType("person") },
         "-",
-        { label: "Data validation", hint: X.checks.on(G.sel.r, G.sel.c) ? "On" : "", disabled: G.readOnly, onSelect: () => X.checks.open() },
+        { label: "Data validation", hint: X.checks.on(G.sel.r, G.sel.c) ? "On" : "", disabled: G.readOnly, onSelect: () => openCheck(X) },
       ] },
       { label: "Formatting", icon: "bold", items: [
         { label: "Bold", icon: "bold", checked: !!curStyle().b, hint: K("⌘B"), onSelect: () => toggleStyle("b") },

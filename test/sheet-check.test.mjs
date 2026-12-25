@@ -162,3 +162,22 @@ test("an option that is a number goes in as one: 21% is 0.21, 5 adds up, 007 sta
   assert.deepEqual([1, 2, 3, 4].map((n) => m.sheets.s1.cells[`A${n}`].v), [0.21, 5, "007", 6]);
   assert.deepEqual([createEngine(m).show("s1", 0, 0).text, [0, 1, 2, 3].map((r) => right(m, r))], ["21%", [true, true, true, false]]);
 });
+
+test("a dropdown column an older version filled with \"3\" as text goes on as text, so its sum never counts half; emptied, or with a number in it, options go in as numbers", () => {
+  const options = ["1", "2", "3", "21%"].map((label) => ({ label })), drop = (v) => ({ ...(v == null ? {} : { v }), type: "dropdown", options });
+  const made = (...vs) => ({ book: emptyBook(), sheets: { s1: { ...emptySheet(), cells: Object.fromEntries(vs.map((v, i) => [`A${i + 1}`, drop(v)])) } } }), vals = (m) => Object.entries(m.sheets.s1.cells).filter(([a]) => a[0] === "A").map(([, c]) => c.v);
+  const m = made("3", "2", "21%", null, null, null);
+  applySheetOps(m, [{ op: "cells.set", at: "A4", values: [["3"], ["21%"]] }, { op: "cells.set", at: "A6", values: [["2"]] }, { op: "cells.set", at: "B1", values: [["=SUM(A1:A6)"], ["=COUNTA(UNIQUE(A1:A6))"], ['=SUMPRODUCT(--(A1:A6="3"))']] }]);
+  assert.deepEqual(vals(m), ["3", "2", "21%", "3", "21%", "2"]);
+  assert.equal(m.sheets.s1.cells.A5.fmt, undefined);
+  assert.deepEqual([0, 1, 2].map((r) => createEngine(m).value("s1", r, 1)), [0, 3, 2]);
+  applySheetOps(m, [{ op: "cells.replace", find: "2", replace: "1", range: "A2:A2" }]);
+  assert.equal(m.sheets.s1.cells.A2.v, "1");
+  // the only one there is picked again, one beside a number, one under another list: a number
+  const one = made("3", null), mixed = made("3", 2, null), other = made("3", null);
+  other.sheets.s1.cells.A2.options = [{ label: "10" }, { label: "20" }];
+  applySheetOps(one, [{ op: "cells.set", at: "A1", values: [["2"]] }]); applySheetOps(mixed, [{ op: "cells.set", at: "A3", values: [["3"]] }]); applySheetOps(other, [{ op: "cells.set", at: "A2", values: [["20"]] }]);
+  assert.deepEqual([vals(one)[0], vals(mixed)[2], vals(other)[1]], [2, 3, 20]);
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: Array(6).fill([null]) }]); applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["3"], ["2"]] }]);
+  assert.deepEqual(vals(m).slice(0, 2), [3, 2]);
+});
