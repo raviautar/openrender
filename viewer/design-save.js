@@ -9,7 +9,7 @@
 import { createSaveQueue } from "./save-queue.js";
 import { applyEdits, withoutGone } from "./canvas-undo.js";
 import { randomId } from "./canvas-ops.js";
-import { textHash, bothChanges } from "./board-source.js";
+import { textHash, bothChanges, typedOnTop } from "./board-source.js";
 
 const SLOW = 4000;               // a write the server has not answered by then goes on by itself: the page doesn't wait
 const KEPT = "What was changed since stays as it is";
@@ -115,13 +115,13 @@ export function createDesignSave({ S, id, client, toast, read, reload, commit, d
     return t;
   }
   // -> {ok, status, json()}, as fetch answers. keepalive: the page is going, and these are the words being typed.
-  async function writeBoard(file, html, base, { keepalive = false } = {}) {
+  async function writeBoard(file, html, base, { keepalive = false, typed = null } = {}) {
     const ok = (j) => ({ ok: true, status: 200, json: async () => j });
     let from = known.has(file) && textHash(known.get(file)) === base ? known.get(file) : null;
     const w = onTheWay.get(file);
     if (keepalive && w && w.meta.html !== html && textHash(w.meta.html) !== base) {
       // Made from the same text as a write still on its way: both changes in one, on top of that one.
-      const both = from != null ? bothChanges(from, w.meta.html, html) : null;
+      const both = typed && w.meta.base === base ? typedOnTop(typed, w.meta.html, html) : from != null ? bothChanges(from, w.meta.html, html) : null;
       if (both) { html = both; from = w.meta.html; base = textHash(from); }
     } else if (keepalive && w?.meta.html === html) return ok({});
     const b = Q.add([{ op: "board.html", file, html, base }], { file, html, base, from });

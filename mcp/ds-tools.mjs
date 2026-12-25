@@ -74,8 +74,9 @@ function bareTokens(text) {
     return !Object.values(j).some(any) && !(j.type?.groups || []).some((g) => g?.styles?.length) && !Object.keys(j.type?.families || {}).length;
   } catch { return false; }
 }
-function untouchedIndex(text) {
-  try { const j = JSON.parse(text); return !j.libraries?.length && !j.groups?.length && !Object.keys(j.assetGroups || {}).length && Object.keys(j).every((k) => ["v", "layout", "title", "namespace", "libraries", "groups", "assetGroups", "lastChange"].includes(k)); } catch { return false; }
+// (a group that is only the folder of pictures an agent put in was written by that upload, not by anybody's hand)
+function untouchedIndex(text, paths = []) {
+  try { const j = JSON.parse(text); return !j.libraries?.length && (j.groups || []).every((g) => j.lastChange?.via === "agent" && paths.some((p) => p.startsWith(`assets/${g}/`))) && !Object.keys(j.assetGroups || {}).length && Object.keys(j).every((k) => ["v", "layout", "title", "namespace", "libraries", "groups", "assetGroups", "lastChange"].includes(k)); } catch { return false; }
 }
 
 // A screenshot put in a system: what it is made of, for the tokens written next. Not a logo or an icon.
@@ -156,7 +157,7 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       if (unknown.length) {
         const now = await client.call("GET", base(aid));
         const there = new Map(now.files.filter((f) => f.text != null).map((f) => [f.path, f.text]));
-        const unread = unknown.filter((p) => there.get(p)?.trim() && files[p] !== there.get(p) && !(p === "design-system.json" && untouchedIndex(there.get(p))) && !(p === "README.md" && unwritten(there.get(p))) && !(p === "tokens.json" && bareTokens(there.get(p))));
+        const unread = unknown.filter((p) => there.get(p)?.trim() && files[p] !== there.get(p) && !(p === "design-system.json" && untouchedIndex(there.get(p), now.files.map((f) => f.path))) && !(p === "README.md" && unwritten(there.get(p))) && !(p === "tokens.json" && bareTokens(there.get(p))));
         if (unread.length && now.version) throw new ToolError(unreadText(unread.join(", "), how, "write_design_system", "None of the files were written."));
         for (const p of unknown) bases[p] = contentHash(there.has(p) ? there.get(p) : null);
         // the fonts put in before stay listed when the tokens written now don't say anything of fonts

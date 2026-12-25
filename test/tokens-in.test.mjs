@@ -81,7 +81,14 @@ test("an agent's import_file takes one, and hears what is still to do", async ()
   const said = await T.call("import_file", { name: "lumen-tokens.json", content: JSON.stringify(STUDIO), title: "Lumen two" });
   assert.match(said, /^Made the design system "Lumen two" \([\w-]+\): 10 colours, 1 text style, 3 spacing steps, 1 corner size, 1 shadow/);
   assert.match(said, /write_design_system: README\.md/);
-  right(await tokensOf(/\(([\w-]+)\)/.exec(said)[1]));
+  const made = /\(([\w-]+)\)/.exec(said)[1];
+  right(await tokensOf(made));
+  // what it made is its own work: the README is written at once, without a read first
+  assert.match(await T.call("write_design_system", { id: made, files: { "README.md": "# Lumen\nViolet, and calm.\n" } }), /^Wrote/);
+  // where a call remembers nothing of the one before, the answer has what the next one needs
+  const site = () => makeTools({ client, link: (p) => p, agent: () => "Tester", platform: "hosted" });
+  const there = await site().call("import_file", { name: "lumen-tokens.json", content: JSON.stringify(STUDIO), title: "Lumen three" }), bases = JSON.parse(/^bases, to write them again: (.*)$/m.exec(there)[1]);
+  assert.match(await site().call("write_design_system", { id: /\(([\w-]+)\)/.exec(there)[1], files: { "README.md": "# Lumen\nViolet, and calm.\n" }, bases }), /^Wrote/);
   // a file of passwords is still not taken, whatever its ending
   await assert.rejects(T.call("import_file", { name: "api-key-tokens.json", content: "{}" }), /looks like it holds keys or passwords/);
   await assert.rejects(T.call("import_file", { name: "tokens.csv", content: "a,b" }), /looks like it holds keys or passwords/);

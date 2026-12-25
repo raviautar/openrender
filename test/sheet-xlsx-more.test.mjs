@@ -88,6 +88,20 @@ test("Excel's rules by name come in as what they mean: highest, repeated, above 
   assert.deepEqual(looks(readXlsx(out))(1, 0), { b: true, i: true, st: true });
 });
 
+test("a rule of Excel's over two ranges at once: repeated and above the average count in both; the highest two of both are said to be left out", () => {
+  const dxfs = '<dxfs count="1"><dxf><fill><patternFill><bgColor rgb="FFFFC7CE"/></patternFill></fill></dxf></dxfs>';
+  const rule = (attrs) => `<conditionalFormatting sqref="A1:A4 C1:C4"><cfRule priority="1" dxfId="0" ${attrs}/></conditionalFormatting>`;
+  const read = (attrs) => readXlsx(changed(book({ op: "cells.set", at: "A1", values: [[1, 1, 3], [2, 1, 8], [4, 1, 9], [6, 1, 1]] }), { "xl/styles.xml": (s) => s.replace("</styleSheet>", `${dxfs}</styleSheet>`), "xl/worksheets/sheet1.xml": cfXml(rule(attrs)) }));
+  const marked = (m) => { const at = looks(m); return [0, 1, 2].map((c) => [0, 1, 2, 3].filter((r) => at(r, c)?.fill).map((r) => m.sheets.s1.cells["ABC"[c] + (r + 1)].v)); };
+  for (const [attrs, want] of [['type="duplicateValues"', [[1], [], [1]]], ['type="uniqueValues"', [[2, 4, 6], [], [3, 8, 9]]], ['type="aboveAverage"', [[6], [], [8, 9]]]]) {
+    const m = read(attrs);
+    assert.deepEqual([marked(m), m.left], [want, []], attrs);
+    assert.deepEqual(marked(readXlsx(write(m))), want, `${attrs}, out and in again`);
+  }
+  const m = read('type="top10" rank="2"');
+  assert.deepEqual([m.sheets.s1.cf, m.left.map((l) => l.what)], [[], ["Some conditional formats on “Sheet1” (A1:A4, C1:C4)"]]);
+});
+
 test("a rule that stops the ones under it does so here too", () => {
   const f = changed(book({ op: "cells.set", at: "A1", values: [[1], [9]] }, { op: "cf.add", range: "A1:A2", rule: { kind: "gt", value: 0, fill: "#ffc7ce" } }), {
     "xl/worksheets/sheet1.xml": (x) => x.replace("<conditionalFormatting", '<conditionalFormatting sqref="A1:A2"><cfRule type="cellIs" priority="0" stopIfTrue="1" operator="equal"><formula>9</formula></cfRule></conditionalFormatting><conditionalFormatting'),

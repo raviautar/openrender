@@ -157,3 +157,20 @@ test("a doc's numbered list made into slides goes to PowerPoint as one box with 
     assert.equal((body.match(/position: absolute/g) || []).length, 2, "back in as the title and one box");
   } finally { await B.stop(); }
 });
+
+// A doughnut comes in as a donut and a radar as a radar (ours has both), and PowerPoint's areas filled, not tinted.
+test("a doughnut, a radar and a filled area from PowerPoint", async () => {
+  const { chartOf } = await import("../lib/pptx-chart.mjs");
+  const { readXml } = await import("../lib/xml-read.mjs");
+  const ser = (name, vals) => `<c:ser><c:idx val="0"/><c:order val="0"/><c:tx><c:v>${name}</c:v></c:tx><c:cat><c:strLit><c:ptCount val="3"/>${["A", "B", "C"].map((l, i) => `<c:pt idx="${i}"><c:v>${l}</c:v></c:pt>`).join("")}</c:strLit></c:cat><c:val><c:numLit><c:ptCount val="3"/>${vals.map((v, i) => `<c:pt idx="${i}"><c:v>${v}</c:v></c:pt>`).join("")}</c:numLit></c:val></c:ser>`;
+  const chart = (inner) => readXml(`<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><c:chart><c:plotArea>${inner}</c:plotArea><c:legend/></c:chart></c:chartSpace>`);
+  const { emptyTheme, mapOf } = await import("../lib/pptx-look.mjs");
+  const read = (inner) => chartOf(chart(inner), { scheme: emptyTheme().scheme, map: mapOf(null) });
+  const d = read(`<c:doughnutChart><c:varyColors val="1"/>${ser("Spend", [5, 3, 2])}<c:holeSize val="50"/></c:doughnutChart>`);
+  assert.equal(d.chart.type, "donut");
+  assert.ok(!d.notes?.some?.((n) => /pie/.test(n)));
+  const r = read(`<c:radarChart><c:radarStyle val="marker"/>${ser("Skills", [4, 2, 5])}<c:axId val="1"/><c:axId val="2"/></c:radarChart>`);
+  assert.deepEqual([r.chart.type, r.data.series[0].values], ["radar", [4, 2, 5]]);
+  const a = read(`<c:areaChart><c:grouping val="standard"/>${ser("Visits", [1, 2, 3])}<c:axId val="1"/><c:axId val="2"/></c:areaChart>`);
+  assert.deepEqual([a.chart.type, a.chart.solid], ["area", true]);
+});
