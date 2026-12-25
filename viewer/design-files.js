@@ -4,7 +4,7 @@
 
 import { icon, esc, toast, confirmDialog } from "./ui.js";
 import { idOf, forget } from "./asked-once.js";
-import { dropped, picked, importMany, backSaid } from "./import-many.js";
+import { dropped, picked, importMany, backSaid, notOnto } from "./import-many.js";
 import { canImport, isSheetFile, whyNot, MOST_HOSTED, tooBig } from "./import-kinds.js";
 
 // What the server says could not come along (a header: a file has no other place for it).
@@ -79,8 +79,9 @@ function report(r) {
 let busy = false;
 // A file to a render of its own, and its page. folder: the one it goes in. stay: the page stays where it is (a file
 // dropped on a sheet): what was made comes back ({id, url, type, title}), and nothing else is said here.
-// asNew: a render of its own even when the file is one of his renders come back (Open as a new one instead).
-export async function importFile(file, { folder, stay = false, asNew = false } = {}) {
+// asNew: a render of its own even when the file is one of his renders come back (Open as a new one instead); instead: what
+// the import onto that render answered.
+export async function importFile(file, { folder, stay = false, asNew = false, instead = null } = {}) {
   if (!file || busy) return;
   if (!canImport(file)) { toast(`Not imported: ${whyNot(file)}`, { error: true, ms: 6000 }); return; }
   busy = true;
@@ -103,18 +104,19 @@ export async function importFile(file, { folder, stay = false, asNew = false } =
     }
     if (res.ok ? r : res.status < 500) forget(key);
     if (!res.ok || !r) throw new Error(r?.error || (res.status === 413 ? "the file is too big" : "something went wrong"));
+    if (instead) await notOnto(instead);
     note.remove();
     if (stay) { busy = false; return r; }
     // one of his own renders come back from someone (a doc's Word file, a sheet's Excel file, a deck's PowerPoint): it
     // went onto that render, to take or leave there; Open goes there, and it can still be a render of its own instead
-    if (r.back) {
+    if (r.back || r.backTo) {
       busy = false;
-      toast(`${file.name} came back onto “${r.title}”: ${backSaid(r)}.`, { ms: 15000, action: { label: "Open", onClick: () => { location.href = r.url; } }, also: { label: "Open as a new one instead", onClick: () => importFile(file, { folder, asNew: true }) } });
+      toast(`${file.name} came back onto “${r.title}”: ${backSaid(r)}.`, { ms: 15000, action: { label: "Open", onClick: () => { location.href = r.url; } }, also: { label: "Open as a new one instead", onClick: () => importFile(file, { folder, asNew: true, instead: r }) } });
       return;
     }
     if (r.type === "sheet") try { sessionStorage.setItem(`oa-tidy:${r.id}`, "1"); } catch {}      // the sheet says what's off in the file
     // a deck says what differs from the file itself, in one line over its slides
-    if (r.skipped.length && r.type !== "slides") report(r);
+    if (r.skipped?.length && r.type !== "slides") report(r);
     else {
       // What's good to know (the other addresses it loads from) is a quiet line on its page.
       if (r.notes?.length && r.type !== "slides") try { sessionStorage.setItem("oa-copied", JSON.stringify({ id: r.id, says: r.notes.join(" "), ms: 9000 })); } catch {}

@@ -40,7 +40,7 @@ test("its sound as a .wav: 16 bits, both channels, nothing past the ends", () =>
 
 test("without its ground: its own and its scenes' backgrounds go, what stands on them stays", () => {
   const m = { background: "#fff", scenes: [{ id: "a", background: "#111", elements: [{ id: "x", type: "shape", fill: "#222" }] }, { id: "b", elements: [] }] }, c = clearOf(m);
-  assert.equal(c.background, "transparent");
+  assert.equal(c.background, "transparent"); assert.equal(c.clear, true, "nor does one scene paint it over the other");
   assert.deepEqual(c.scenes.map((s) => s.background), ["transparent", undefined]);
   assert.equal(c.scenes[0].elements, m.scenes[0].elements);
   assert.equal(m.background, "#fff", "the animation itself isn't changed");

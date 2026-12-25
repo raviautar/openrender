@@ -15,6 +15,7 @@
 // Each step is linear or n log n in the rows, so 12 tabs of 400 rows take a few milliseconds.
 
 import { parseAddr, addr } from "./sheet-formula.js";
+import { matchBooks } from "./sheet-match.js";
 
 const REF = /(\$?)([A-Z]{1,3})(\$?)(\d{1,7})(?![\d(A-Za-z_])/g;
 const colIdx = (s) => { let n = 0; for (const ch of s) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
@@ -194,13 +195,21 @@ function tabWords(t) {
   return p.length ? `${p.join(", ")} on “${t.name}”` : "";
 }
 
-// Two states compared by what their cells hold (a value or a formula), not by how they look: an Excel file come back,
-// whose looks differ from the sheet's only by how Excel keeps them (lib/xlsx-back.mjs).
+// Two states compared by what their cells hold (a value or a formula), not by how they look, with rows and columns paired by
+// what is in them and never by a guess that isn't said (viewer/sheet-match.js): an Excel file come back, whose looks differ
+// from the sheet's only by how Excel keeps them (lib/xlsx-back.mjs). The same tabs as compareBooks', and match: the pairs,
+// with which of them are certain, for takeOps (viewer/sheet-back.js).
 export function compareValues(older, newer) {
-  const c = compareBooks(older, newer);
-  for (const t of c.tabs) if (t.cells.length) t.cells = t.cells.filter((d) => valueKey(d.was, d.ro, d.co) !== valueKey(d.now, d.rn, d.cn));
-  const words = c.tabs.map(tabWords).filter(Boolean);
-  return { tabs: c.tabs, said: words.length ? words.join("; ") : "nothing changed in the cells" };
+  const match = matchBooks(older, newer), was = new Map(older.book.sheets.map((s) => [s.id, s.name])), tabs = [];
+  const axis = (X) => { const o2n = new Map(), n2o = new Map(); X.a2b.forEach((j, i) => { if (j >= 0) { o2n.set(i, j); n2o.set(j, i); } }); return { o2n, n2o, onlyO: X.onlyA, onlyN: X.onlyB }; };
+  for (const s of newer.book.sheets) {
+    const M = match.tabs.get(s.id);
+    if (!M) tabs.push({ sid: s.id, name: s.name, only: "newer", cells: [], rows: null, cols: null });
+    else tabs.push({ sid: s.id, name: s.name, was: was.get(s.id), only: null, sorted: M.rows.sorted, moved: M.rows.moved, rows: axis(M.rows), cols: axis(M.cols), cells: M.cells });
+  }
+  for (const s of older.book.sheets) if (!newer.book.sheets.some((x) => x.id === s.id)) tabs.push({ sid: s.id, name: s.name, only: "older", cells: [], rows: null, cols: null });
+  const words = tabs.map(tabWords).filter(Boolean);
+  return { tabs, match, said: words.length ? words.join("; ") : "nothing changed in the cells" };
 }
 // Whether a tab of compareValues has a change in it.
 export const tabChanged = (t) => t.only === "newer" || (!t.only && !!(t.cells.length || t.rows.onlyN.length || t.rows.onlyO.length || t.cols.onlyN.length || t.cols.onlyO.length));

@@ -306,7 +306,7 @@ async function start() {
     find = { open: (q) => design.find(q, q && FOUND?.near) };
   } else if (A.type === "motion") {
     await threads.load();
-    design = await (await import("./motion.js")).startMotion(A, { threads, chat: () => chat, comments: () => comments, versions: () => versions, newMenu: openNewMenu });
+    design = await (await import("./motion.js")).startMotion(A, { bare: BARE, threads, chat: () => chat, comments: () => comments, versions: () => versions, newMenu: openNewMenu });
     startTalk(design.commentHost());
     tellSelected(A, () => design.selectedWords());
     find = initFind({ search: (q) => design.findIn(q) });
