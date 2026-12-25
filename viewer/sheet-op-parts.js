@@ -42,3 +42,7 @@ export function headed(g, value) {
   }
   return !any || g.r1 === g.r2 ? "no" : over ? "yes" : "maybe";
 }
+
+// An empty tick box says nothing yet: a row with nothing but those is a row still to be filled in (a list with its boxes
+// down to row 100, a row put in between two others).
+export const emptyBox = (c) => c?.type === "checkbox" && c.v !== true && !c.f;

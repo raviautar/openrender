@@ -16,12 +16,13 @@
 //     totals   the total rows, in order
 //     runs     [[r1, r2], ...]: the rows of data between the rest, two or more each, to be sorted each on its own
 import { addr, refsIn, rangeText, colName } from "./sheet-formula.js";
-import { headed, TOTAL } from "./sheet-op-parts.js";
+import { headed, TOTAL, emptyBox } from "./sheet-op-parts.js";
 
 const empty = (v) => v == null || v === "";
 
 export function linesOf(sheet, g, value, names) {
-  const filled = (r) => { let n = 0; for (let c = g.c1; c <= g.c2; c++) if (!empty(value(r, c))) n++; return n; };
+  // (a row of empty tick boxes alone is an empty one)
+  const filled = (r) => { let n = 0, some = g.c1 === g.c2; for (let c = g.c1; c <= g.c2; c++) { const v = value(r, c); if (!empty(v)) { n++; some ||= v !== false || !emptyBox(sheet.cells[addr(r, c)]); } } return some ? n : 0; };
   const words = (r) => { let n = 0, t = []; for (let c = g.c1; c <= g.c2; c++) { const v = value(r, c); if (empty(v)) continue; if (typeof v !== "string") return null; n++; t.push(v); } return t; };
   // the names: the first row of two or more cells, all words, over rows that have numbers under them
   let head = null, ask = null, from = g.r1;

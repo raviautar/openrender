@@ -4,7 +4,7 @@
 //
 // source: {search(q, opts) -> Promise<[{label, pageName?, go()}]>, replace?(q, words, all, hit, opts) -> how many,
 // opened?(): the bar is about to show (a sheet keeps the cells selected then, for "Selection"), placeholder?,
-// after?(h, hit): whether a match comes after the one just replaced, setup?: {scopes: [[key, label]], toggles: [[key,
+// after?(h, hit): whether a match comes after the one just replaced (a match may have box(): where it is on the screen), setup?: {scopes: [[key, label]], toggles: [[key,
 // label]]}: where to look and how, in a row of their own (opts: {scope, <toggle>: true})}
 // open(q, {score?, tries?}): opened for words already known (a search that led here): they're typed in, and the match
 // shown is the one score(hit) rates highest. tries: look again this often, for a page still drawing its words.
@@ -88,7 +88,17 @@ export function initFind(source) {
       el.classList.add("with-options");
     }
     input.addEventListener("pointerdown", () => { F.led = false; });
+    room();
     if (!quiet()) input.focus();
+  }
+  // How high the bar is, for a sheet on a phone to begin under it (sheet.css): it lay over the first rows, and a small
+  // list was all under it.
+  const room = () => document.body.style.setProperty("--find-room", F.el ? `${(F.el.offsetHeight || 0) + 14}px` : "0px");
+  // And elsewhere the bar steps aside when it lies over what was found (box(): where a sheet's cell is on the screen).
+  function aside(hit) {
+    F.el?.classList.remove("aside");
+    const at = hit?.box?.(), b = at && F.el?.getBoundingClientRect();
+    if (b && at.left < b.right && at.right > b.left && at.top < b.bottom && at.bottom > b.top) F.el.classList.add("aside");
   }
 
   // Replace (a doc's words): a second row under the find box. Replace changes the match shown and goes to the next;
@@ -112,6 +122,7 @@ export function initFind(source) {
       });
     }
     if (row) row.hidden = !show;
+    room();
     if (show) row.querySelector("input").focus();
   }
 
@@ -154,6 +165,7 @@ export function initFind(source) {
     if (hit?.land) hit.land(); else { hit?.clear?.(); source.closed?.(); }
     F.el?.remove();
     F.el = null;
+    room();
     F.hits = [];
     F.i = -1;
     F.q = "";
@@ -178,7 +190,7 @@ export function initFind(source) {
     if (!F.hits.length) return;
     F.i = (F.i + d + F.hits.length) % F.hits.length;
     count();
-    try { F.hits[F.i].go(); } catch (e) { console.error(e); }
+    try { F.hits[F.i].go(); aside(F.hits[F.i]); } catch (e) { console.error(e); }
     if (!quiet()) F.el?.querySelector("input")?.focus({ preventScroll: true });
     // On a phone, showing the match (words selected in a doc) mustn't leave the focus there: that raises the keyboard
     // over the match. It stays marked.

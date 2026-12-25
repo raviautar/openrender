@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { chartData, rangeNow, wholeOf } from "../viewer/sheet-chart.js";
+import { fillPicked } from "../viewer/sheet-chart-pick.js";
+import { parseAddr } from "../viewer/sheet-formula.js";
 import { startServer } from "./helpers.mjs";
 import { openSheet, until, $, click } from "./sheet-page.mjs";
 import { hooks } from "../viewer/sheet.js";
@@ -68,4 +70,16 @@ test("on the page: the chart button's own goes along, and an older one is mended
   X.undo(); await until(() => ch(0).range === "A1:B4"); assert.equal(ch(0).whole, undefined);
   X.side.addChart("column", { r1: 0, c1: 0, r2: 5, c2: 1 }); await until(() => ch(1)); assert.equal(ch(1).whole, "r");
   await p.stop();
+});
+
+test("a new chart from one cell of a pivot table, or of all of it picked, is of its rows without the total, and goes along", () => {
+  const m = book(PIVOT), pick = (e) => (at, to = at) => { const a = parseAddr(at), b = parseAddr(to); return fillPicked(e, "s2", { r1: a.r, c1: a.c, r2: b.r, c2: b.c }); }, of = pick(createEngine(m));
+  assert.deepEqual([of("A1"), of("B3"), of("A5"), of("A1", "B5"), of("A2", "B5")], ["A1:B4", "A1:B4", "A1:B4", "A1:B4", null]);
+  assert.deepEqual([of("A1", "B4"), of("B2", "B3"), of("D1")], [null, null, null], "a part of it, as picked, and nothing beside it");
+  // one with a column per month: the months, not the sums over all of them
+  const wide = pick(createEngine(book({ ...PIVOT, cols: "Month", from: "Sheet1!A1:C6" })));
+  assert.equal(wide("A2"), "A1:A4,C1:C4");
+  // what SORT fills has no total
+  const s = book(PIVOT); applySheetOps(s, [{ op: "cells.set", sheet: "s2", at: "F1", values: [["=SORT(Sheet1!A1:C4)"]] }]);
+  assert.equal(pick(createEngine(s))("G2"), "F1:H4");
 });

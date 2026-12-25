@@ -10,6 +10,7 @@ import { K } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText } from "./sheet-formula.js";
 import { chartData, chartSvg, autoTitle, rangeNow, titleOf, wholeOf, CHART_LABELS } from "./sheet-chart.js";
 import { chartParts, partsText } from "./sheet-chart-range.js";
+import { spilled } from "./sheet-spills.js";
 import { avatarColor, face, shown, shortTime, statusOf } from "./threads.js";
 import { CHART_TYPES, followAnchor, replacements, shiftRangeText, quietTable } from "./sheet-ops.js";
 import { sameName } from "./sheet-table.js";
@@ -287,15 +288,16 @@ export function createSide(X) {
       navigator.clipboard.writeText(svgText).then(() => toast("Chart copied as SVG"), () => toast("Couldn't copy the chart: the browser said no. Download it as a picture instead.", { error: true, ms: 12000, action: { label: "Download picture", onClick: () => saveChart(o, ch) } }));
     }
   }
-  function addChart(type, g, { whole = false } = {}) {
+  function addChart(type, g, { whole = false, of = null } = {}) {
     let d = chartData(G.engine, G.sid, rangeText(g), null, G.sheet());
     // Rows of a table picked without its header: the header comes along, for the series' names.
     if (!d.head) {
       const t = (G.sheet().tables || []).find((x) => { const tg = parseRange(x.range); return tg && x.header !== false && tg.r1 === g.r1 - 1 && g.c1 >= tg.c1 && g.c2 <= tg.c2; });
       if (t) { g = { ...g, r1: g.r1 - 1 }; d = chartData(G.engine, G.sid, rangeText(g), null, G.sheet()); }
     }
-    let range = rangeText(g), group;
-    ({ range, group, d } = chartPick(g, d, { lead: whole }));
+    let range = of, group;
+    if (of) d = chartData(G.engine, G.sid, of, null, G.sheet());
+    else ({ range, group, d } = chartPick(g, d, { lead: whole }));
     if (!type) {
       // a quick pick: dates or many points read as a line, a few parts of a whole as a pie, else bars
       const n = d.labels.length;
@@ -1094,7 +1096,9 @@ export function createSide(X) {
     const out = []; let total = 0;
     for (const at of scopes(opts)) {
       const sid = at.sheet, S = G.model.sheets[sid], hits = [], skip = new Set(at.skip || []), gs = at.range?.map((g) => parseRange(g));
-      for (const [a, cell] of Object.entries(S.cells)) {
+      // (what a pivot table or a list of FILTER's fills is found too)
+      const more = spilled(G.engine, sid, S).flatMap((f) => { const l = []; for (let r = f.r; r <= f.r2 && l.length < 200000; r++) for (let c = f.c; c <= f.c2; c++) if (r !== f.r || c !== f.c) l.push([addr(r, c), {}]); return l; });
+      for (const [a, cell] of more.length ? Object.entries(S.cells).filter(([, x]) => x.f || x.v != null).concat(more) : Object.entries(S.cells)) {
         const p = parseAddr(a);
         if (skip.has(p.r + 1) || (gs && !gs.some((g) => p.r >= g.r1 && p.r <= g.r2 && p.c >= g.c1 && p.c <= g.c2))) continue;
         const t = G.engine.show(sid, p.r, p.c).text;
@@ -1105,7 +1109,8 @@ export function createSide(X) {
       hits.sort((x, y) => x.p.r - y.p.r || x.p.c - y.p.c);
       total += hits.length;
       for (const { a, p, t } of hits.slice(0, 20000)) {
-        const h = { sid, a, ...p, label: `${a}: ${t}`, pageName: G.model.book.sheets.length > 1 ? X.sheetName(sid) : null, go: () => { if (!h.a) return; if (G.sid !== sid) X.switchSheet(sid); X.setSel(h.r, h.c); X.reveal(h.r, h.c); } };
+        const h = { sid, a, ...p, label: `${a}: ${t}`, pageName: G.model.book.sheets.length > 1 ? X.sheetName(sid) : null, go: () => { if (!h.a) return; if (G.sid !== sid) X.switchSheet(sid); X.setSel(h.r, h.c); X.reveal(h.r, h.c); },
+          box: () => { const o = grid.canvas.getBoundingClientRect(), b = grid.cellBox(h.r, h.c); return h.a && { left: o.left + b.x, top: o.top + b.y, right: o.left + b.x + b.w, bottom: o.top + b.y + b.h }; } };
         out.push(h);
       }
     }
