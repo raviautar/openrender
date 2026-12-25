@@ -41,6 +41,7 @@ test("a tab deleted here comes back with ⌘Z and with Undo; one an agent delete
     await J.until(`/Rye is 3\\.50/.test(document.querySelector(".doc-editor")?.textContent || "") && location.hash === "#tab=${prices}"`, "it is open again, its words as they were");
     await J.until(`!!document.querySelector(".dm.cm") && !!document.querySelector("ins.sg")`, "its comment and its suggestion are on it again");
     await J.toast(/“Prices” is back/, "said");
+    assert.equal(await J.run(`[...document.querySelectorAll(".toast")].some((t) => /“Prices” deleted/.test(t.textContent))`), false, "the line with Undo went with it");
 
     // Deleted again, then Undo on the line.
     await onTab(prices);
