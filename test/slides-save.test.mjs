@@ -330,6 +330,21 @@ test("undo while a slide's words are being written takes back the words", async 
   done(p);
 });
 
+test("a slide that goes by his own Undo isn't said to be deleted somewhere else; one an agent deletes is, also after he had deleted it and brought it back", async () => {
+  const p = await deck(), said = () => p.toasts().filter((t) => /was deleted somewhere else/.test(t));
+  p.key("m", { ctrlKey: true, code: "KeyM" });
+  await until(() => p.slides.length === 4);
+  const mine = p.cur.id;
+  await p.undo();
+  await until(() => p.slides.length === 3);
+  assert.deepEqual(said(), []);
+  await p.redo();
+  await until(() => p.slides.length === 4 && p.cur.id === mine);
+  await p.agent([{ op: "slide.remove", slide: mine }]);
+  await until(() => said().length === 1, "said when an agent deletes it");
+  done(p);
+});
+
 test("undo keeps what an agent did: its words on a slide you added, its order", async () => {
   const p = await deck();
   p.key("m", { ctrlKey: true, code: "KeyM" });

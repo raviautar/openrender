@@ -111,6 +111,7 @@
 - Words typed in an artboard while its new version was still on its way (an agent had just changed it, on a slow line) stay; they went with the old one, and nothing could be typed there afterwards. An artboard that finds no connection says so and comes by itself once there is one; it stayed empty.
 - A new design your agent has just drawn fills the screens in view first, on the hosted site eight at a time: with fifteen screens in a row the last one in view was white for 3 to 4 seconds and is there after about 2.
 - Words on an artboard can be edited when the line has dropped, once that artboard was selected. It said only that OpenRender couldn't be reached.
+- An artboard you changed on a slow or broken line doesn't load again once the change is saved.
 
 ### Slides
 
@@ -126,6 +127,7 @@
 - A chart with a few bars draws them narrower, and a target an agent marks as a line stays a line over the bars. Looking at a slide says when a few bars have no numbers on them, or a target is one more bar.
 - A slide opened without a connection says so and comes by itself once there is one; the browser's own error page stayed in its place.
 - You can type on while words you wrote without a connection are being saved. Before, that could close the text under your hands, and the next letter replaced all of it.
+- Undo after adding or duplicating a slide no longer says that the slide was deleted somewhere else.
 
 ### Sheets
 
