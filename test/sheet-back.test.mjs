@@ -39,7 +39,7 @@ test("an Excel file of this sheet comes back beside it as the bookkeeper's chang
   assert.equal(r.body.id, id, "onto the sheet it was sent from");
   assert.equal((await call("GET", "/api/artifacts")).body.length, list0, "no second sheet");
   assert.equal(r.body.by, "Mira Smit");
-  assert.deepEqual(r.body.cells.filter((c) => c.at[0] !== "E").map((c) => [c.at, c.was, c.now]).sort(), [["C3", "-164.2", "-146.2"], ["D5", "Coffee", "Coffee beans"]].sort(), "her two figures, not his 515.40 since");
+  assert.deepEqual(r.body.cells.filter((c) => c.at[0] !== "E").map((c) => [c.at, c.was, c.now]).sort(), [["C3", "-164.20", "-146.2"], ["D5", "Coffee", "Coffee beans"]].sort(), "her two figures, not his 515.40 since");
   assert.deepEqual(r.body.cells.filter((c) => c.at[0] === "E").map((c) => c.now), ["VAT code", "H", "L", "H", "L"], "and her column, where it goes");
   // what an agent is handed, to take all of it when the user says so: edit_sheet's own ops
   assert.deepEqual(r.body.plan.filter((o) => o.at === "C3" || o.at === "E1"), [{ op: "cells.set", sheet: "Café bank", at: "C3", values: [[-146.2]] }, { op: "cells.set", sheet: "Café bank", at: "E1", values: [["VAT code"], ["H"], ["L"], ["H"], ["L"]] }], "her column as one write");
@@ -74,7 +74,7 @@ test("his own note on a cell goes out and comes back as that note: not as a comm
   const sent = Buffer.from(await (await fetch(`${S.url}${at}/export?format=xlsx`)).arrayBuffer());
   const changed = (fn) => { const wb = readXlsx(sent), b = readBack(sent), m = { book: wb.book, sheets: wb.sheets }; fn(m.sheets[m.book.sheets[0].id].cells); return xlsx(m, { source: { id: b.source, sent: b.sent } }); };
   const a = await call("POST", "/api/artifacts/import?file=notes-a.xlsx", changed((C) => { C.C3 = { ...C.C3, v: -146.2 }; }), true);
-  assert.deepEqual([a.body.id, a.body.comments || 0, a.body.cells.map((c) => [c.at, c.now])], [id, 0, [["C3", "-146.2"]]]);
+  assert.deepEqual([a.body.id, a.body.comments || 0, a.body.cells.map((c) => [c.at, c.now])], [id, 0, [["C3", "-146.20"]]]);
   const b = await call("POST", "/api/artifacts/import?file=notes-b.xlsx", changed((C) => { C.C2 = { ...C.C2, note: "Joris says yes" }; }), true);
   assert.deepEqual([b.body.id, b.body.comments || 0, b.body.cells.map((c) => c.at)], [id, 0, ["C2"]], "her words over his: a change of the cell, to take or leave");
   assert.equal((await call("GET", `/api/artifacts/${id}/comments`)).body.threads.length, 0);
@@ -105,7 +105,7 @@ test("an agent given the file (import_file, no id): onto the sheet it was sent f
   const said = sheetImported(r, "link");
   assert.equal((await call("GET", "/api/artifacts")).body.length, list0, "no new sheet");
   assert.match(said, new RegExp(`^It came back onto "Café bank 2" \\(${made.body.id}\\), the sheet it was sent from, as Mira Smit's changes`));
-  assert.match(said, /^- C3 on “Café bank 2”: -164\.2 → -146\.2$/m);
+  assert.match(said, /^- C3 on “Café bank 2”: -164\.20 → -146\.2$/m);
   assert.match(said, /^2 comments by Mira Smit/m);
   const edit = JSON.parse(/edit_sheet (\{.*\})$/m.exec(said)[1]);
   assert.equal(edit.id, made.body.id);
