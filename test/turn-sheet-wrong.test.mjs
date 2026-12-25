@@ -148,13 +148,66 @@ test("eur, Euro and € are one money, A$ is none of $; a row that names no mone
   assert.equal(p.counted, "8 rows counted. 1 row has no “Ccy”: its “Amount” isn't in the totals here.");
 });
 
-test("one money for all adds up; a row in another one that comes later is said", async () => {
+test("one money for all adds up; one that turns up later has a total of its own, as when both were there from the start", async () => {
   const data = "Customer|Currency|Amount / Acme|EUR|300 / Beta|EUR|200 / Cato|EUR|100";
   const p = await turned(data);
   assert.equal(p.lede, "Amount comes to 600 in all. The highest is Acme, with 300.");
   assert.equal(p.counted, undefined);
   const q = await turned(data, { later: [{ op: "cells.set", at: "A5", values: rowsOf("Dora|USD|50") }] });
-  assert.match(q.counted, /“Currency” now has EUR and USD: the amounts are added up as they are, whatever they are in\./);
+  assert.equal(q.lede, "Amount comes to €600 and $50 in all. The highest is Acme, with €300.");
+  assert.deepEqual(q.tiles, ["Amount, total €600$50 €: Highest: Acme, 50% of it"]);
+  assert.equal(q.counted, "4 rows counted. “Currency” has USD now as well: it has a total of its own, and the charts are of what is in EUR.");
+  assert.match(q.rows.join(), /Dora\|USD\|50/);
+});
+
+test("a second money that turns up later: by month, with a balance and signs in the cells, each figure is of one money and none is of both", async () => {
+  const data = "Date|Client|Currency|Fee|Hours / 2026-10-02|Acme|EUR|100|2 / 2026-10-09|Beta|EUR|200|3 / 2026-11-03|Acme|EUR|300|4 / 2026-11-20|Cato|EUR|50|5 / 2026-11-21|Acme|EUR|0|1 / 2026-11-22|Beta|EUR|0|1";
+  const p = await turned(data, { f: { "D2:D12": "€#,##0.00" }, later: [{ op: "cells.set", at: "A8", values: rowsOf("2026-11-21|Dora|usd|1000|6 / 2026-11-25|Evi|USD|24|1 / 2026-11-26|Finn|CHF|7|1 / 2026-11-27|Gus||9|1") }] });
+  assert.equal(p.lede, "Fee comes to €650.00, $1,024.00 and 7.00 CHF in all. The highest is Nov 2026, with €350.00.");
+  assert.match(p.tiles[0], /^Fee, total €650\.00\$1,024\.00 ?7\.00 CHF €: Nov 2026, up to 2026-11-27: €350\.00, 17% up on Oct 2026/);
+  assert.ok(p.tiles.some((t) => t.startsWith("Hours, total 25")), "hours are hours, whatever the money: " + p.tiles.join(" / "));
+  assert.match(p.charts[0], /highest and last €350 \(Nov 2026\), lowest €300 \(Oct 2026\)/);
+  assert.ok(!/Dora|1,0/.test(p.charts[0]), p.charts[0]);
+  assert.equal(p.counted, "10 rows counted. “Currency” has USD and CHF now as well: each has a total of its own, and the charts are of what is in EUR. 1 row has no “Currency”: its “Fee” isn't in the totals here.");
+  assert.match(p.rows[0], /Cato\|EUR\|€50\.00\|5/);
+  assert.match(p.rows[0], /Dora\|usd\|\$1,000\.00\|6/);
+  assert.match(p.rows[0], /Finn\|CHF\|7\.00 CHF\|1/);
+  // the same rows and nothing new: as it always was
+  assert.match((await turned(data, { f: { "D2:D12": "€#,##0.00" } })).lede, /^Fee comes to €650\.00 in all\./);
+  // what there is at a moment is each money's own last one
+  const b = await turned("Date|Payee|Currency|Balance / 2026-10-02|Shop|EUR|500 / 2026-10-29|Pay|EUR|900 / 2026-11-03|Gas|EUR|700 / 2026-11-20|Bar|EUR|650", { later: [{ op: "cells.set", at: "A6", values: rowsOf("2026-11-20|Broker|USD|40 / 2026-11-28|Broker|USD|60") }] });
+  assert.match(b.lede, /^The latest Balance is €650 and \$60\./);
+});
+
+test("a club's fees leave out who has left, when a column plainly says so, and say it with the click that counts them", async () => {
+  const club = "Member|Team|Joined|Left|Fee / Ann|A|2024-01-05||100 / Bo|B|2024-02-10|2026-03-01|120 / Cy|A|2025-05-20||100 / Di|B|2025-06-11|2099-12-31|120 / Ed|A|2025-08-02||80";
+  const p = await turned(club);
+  assert.match(p.lede, /^Fee comes to 400 in all\./);
+  assert.equal(p.counted, "4 rows counted. 1 who has left, by “Left”, isn't in the figures. Count them too");
+  assert.match(p.rows[0], /Bo\|B\|2024-02-10\|2026-03-01\|120/, "the table keeps everybody");
+  assert.ok(!/\b520\b/.test([p.lede, ...p.tiles, ...p.charts].join()));
+  const all = await turned(club, { params: { gone: "counted" } });
+  assert.match(all.lede, /^Fee comes to 520 in all\./);
+  assert.equal(all.counted, "5 rows counted. 1 of them has left, by “Left”. Leave them out");
+  // by a status, also in one that comes later, and how many of each still counts everybody
+  const s = await turned("Name|Status|Contributie / Ann|Active|100 / Bo|Resigned|120 / Cy|Active|100 / Di|Honorary|0 / Ed|Active|80", { later: [{ op: "cells.set", at: "B4", values: [["opgezegd"]] }] });
+  assert.match(s.lede, /^Contributie comes to 180 in all\./);
+  assert.match(s.counted, /^3 rows counted\. 2 who have left, by “Status”, aren't in the figures\./);
+  const a = await turned("Lidnummer|Naam|Actief|Contributie / 1|Ann|Ja|100 / 2|Bo|Nee|120 / 3|Cy|Ja|100");
+  assert.match(a.lede, /Contributie comes to 200 in all\./);
+  // no members, or nothing plain: everything counts, as it did
+  for (const [data, sum] of [["Order|Status|Amount / 1|Open|100 / 2|Cancelled|120 / 3|Paid|80", "300"], ["Player|Foot|Fee / Ann|Left|100 / Bo|Right|120 / Cy|Left|80", "300"], ["Member|Left|Fee / Ann|3|100 / Bo|2|120 / Cy|4|80", "300"], ["Member|Status|Fee / Ann|Left|100 / Bo|Left|120", "220"]]) {
+    const q = await turned(data);
+    assert.ok([q.lede, ...q.tiles].some((x) => x.includes(sum)), data + ": " + q.lede);
+    assert.equal(q.counted, undefined, data);
+  }
+});
+
+test("a $ amount that turns up later in a column of € is said, as nothing says how much of the total it is", async () => {
+  const data = "Client|Revenue / Acme|300 / Beta|200 / Cato|100", f = { "B2:B4": "€#,##0" };
+  assert.equal((await turned(data, { f })).counted, undefined);
+  const p = await turned(data, { f, later: [{ op: "cells.set", at: "A5", values: [["Dora", "$50"]] }] });
+  assert.equal(p.counted, "4 rows counted. “Revenue” has amounts in $ now among those in €: they are added up as they are.");
 });
 
 // ---------- rows that come later
