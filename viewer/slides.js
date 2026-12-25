@@ -47,7 +47,7 @@ const READ_AGAIN_MS = 2500;      // the same, when this page knows the text from
 
 export const hooks = { parts: MORE };
 
-export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
+export async function startSlides(A, { readOnly = !!A.readOnly, renamed = null } = {}) {
   // Reloaded while it presented: black over the page until the slides are back, so the room never sees the editor.
   const cover = presentingAfterReload(A.id) ? document.body.appendChild(Object.assign(document.createElement("div"), { className: "player pl-cover" })) : null;
   if (cover) setTimeout(() => cover.remove(), 8000);
@@ -86,7 +86,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       return res;
     },
     // Left from an earlier visit, and in now: the deck shown was read before that, and may not have it as the server does.
-    onSaved: (j, [b]) => { if (b.meta.recovered) reload(); },
+    onSaved: (j, [b]) => { if (j.title) renamed?.(j.title); if (b.meta.recovered) reload(); },
     onRefused: (message, [b]) => {
       b.meta.refused = { message: plain(message), status: said, notes: saidNotes };
       if (b.meta.late || b.meta.recovered) lose(b.ops, b.meta.from);

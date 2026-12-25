@@ -36,7 +36,7 @@ const LATER = {
   "sheet-compare.js": "two versions compared", "sheet-back.js": "an Excel file that came back", "sheet-match.js": "an Excel file that came back", "sheet-said.js": "a formula, a rule or a chart in words", "sheet-why.js": "an error's card",
   "deck-take.js": "a PowerPoint file that came back", "sheet-figures.js": "a slide's numbers from a sheet", "slide-replace.js": "Find and replace in a deck",
   "artifact-more.js": "the ··· menu", "details.js": "the ··· menu", "share.js": "sharing and export", "design-files.js": "files brought in", "import-many.js": "files brought in", "agent-live.js": "what an agent did",
-  "comments.js": "comments", "panel.js": "the side panel", "chat.js": "the chat", "find.js": "Find", "versions.js": "the version history", "broken.js": "what doesn't work in an artboard",
+  "tell-selected.js": "telling the agent what is selected", "comments.js": "comments", "panel.js": "the side panel", "chat.js": "the chat", "find.js": "Find", "versions.js": "the version history", "broken.js": "what doesn't work in an artboard",
   "sheet-menus.js": "a sheet's menus", "sheet-side.js": "a sheet's comments and side panels", "sheet-chart.js": "a sheet's charts", "sheet-sort.js": "sorting", "sheet-try.js": "trying values out", "sheet-trace.js": "where a number comes from",
   "sheet-check-window.js": "the Data validation window", "sheet-autosum.js": "a sum by its key", "sheet-paste.js": "Paste special", "dash-cells.js": "the cells a dashboard's number comes from",
   "present.js": "presenting", "slides-more.js": "presenting and charts on a slide", "slide-chart.js": "charts on a slide", "doc-panels.js": "a doc's comment list, versions and export", "doc-beside.js": "two docs side by side", "emoji.js": "emoji",

@@ -8,12 +8,14 @@
 //     at     {r, c}: where it was pasted, so only the list there counts; left out: the list anywhere in the workbook
 //     more   [[key, words]]: the other buttons; note: a line said first
 //   asked(X, rows, {r, c}, sel)            for a paste there -> true when nothing is left to paste
+//                                          (a Total they would be written over is kept, when he says so)
 //   offerSplit(X, rows, sel)               lines pasted in one column: a split offered
 //   offerFile(X, tabs, {name, more})        the same for a file's tabs [{name, rows}], its names maybe under a title
 import { confirmDialog, esc, toast } from "./ui.js";
-import { addr, parseAddr } from "./sheet-formula.js";
+import { addr, parseAddr, parseRange, rangeText } from "./sheet-formula.js";
 import { listFor, namesRow, planAdd } from "./sheet-add-rows.js";
 import { valueChanges } from "./sheet-sort.js";
+import { totalsRow } from "./sheet-ops.js";
 
 const count = (n) => n.toLocaleString("en-US"), rowsOf = (n) => `${count(n)} row${n === 1 ? "" : "s"}`;
 const quoted = (l) => (l.length > 3 ? [...l.slice(0, 2), null] : l).map((x) => (x == null ? `${l.length - 2} more` : `“${x}”`)).reduce((a, x, i, all) => (i === 0 ? x : `${a}${i === all.length - 1 ? " and " : ", "}${x}`), "");
@@ -25,17 +27,21 @@ export async function offerAdd(X, rows, { at = null, more = [], note = "" } = {}
   if (headed) list = listFor(G.model, G.engine, rows[0], { sid, open: G.sid, at });
   else {
     // no names came along: the list right over them, and its names by where the rows were put
-    const top = G.sheet().tables?.length || at.r > 0 ? namesOver(G, at) : null;
+    const over = G.sheet().tables?.length || at.r > 0 ? namesOver(G, at) : null, top = over || (at.r > 0 ? rowAt(G, at.r - 1, at.c) : null);
     if (!top) return null;
     list = listFor(G.model, G.engine, top, { sid, at });
-    if (!list) return null;
+    if (!list || (!over && list.rows.length)) return null;
     given = [Array.from({ length: Math.max(...rows.map((r) => r.length)) }, (_, i) => list.names[at.c + i - list.g.c1] || ""), ...rows];
   }
   if (!list) return null;
   const to = {}, same = {};
-  let take = false, plan = planAdd(G.model, G.engine, list, given);
+  let take = false, both = false, plan = planAdd(G.model, G.engine, list, given);
+  // an emptied list: more rows than fit over what stands under it (a Total) are asked about, written as they are they would
+  // take its place; the others only when there is something to say
+  const moves = (p) => p.ops.find((x) => x.op === "rows.insert")?.count || 0, empty = !list.rows.length, tight = empty && !!moves(plan);
+  if (!headed && empty && !tight && !plan.twice) return null;
   // rows without their names go in as they are, unless some of them would count twice
-  if (!headed && plan.there + plan.differ.length < 2) {
+  if (!headed && !empty && plan.there + plan.differ.length < 2) {
     // (or stand a column off: words under a column of numbers, or a value past the last name with numbers under one of words)
     const off = plan.crossed.filter((x) => x.has !== "text"), over = plan.cols.some((x) => x.how === "out" && !x.empty), l = off.length || over ? [...off, ...plan.crossed.filter((x) => x.has === "text")] : [];
     if (!l.length) return null;
@@ -46,7 +52,7 @@ export async function offerAdd(X, rows, { at = null, more = [], note = "" } = {}
   // the list pasted over itself: as it is, nothing changes
   if (headed && at && !plan.add && !plan.differ.length && at.r === list.g.r1 && at.c === list.g.c1) return null;
   // (and one emptied, the same columns in the same places: nothing to ask)
-  if (headed && at && !list.rows.length && at.r === list.g.r1 && !plan.spelled.some((x) => !x.sure) && plan.cols.every((x) => x.how === "same" && x.to === at.c + x.i)) return null;
+  if (headed && at && empty && !tight && at.r === list.g.r1 && !plan.twice && !plan.spelled.some((x) => !x.sure) && plan.cols.every((x) => x.how === "same" && x.to === at.c + x.i)) return null;
   const still = X.still(), d = document.createElement("dialog");
   d.className = "oa-dialog sx-cf sx-add";
   d.setAttribute("aria-labelledby", "sx-add-title");
@@ -56,9 +62,11 @@ export async function offerAdd(X, rows, { at = null, more = [], note = "" } = {}
   function draw() {
     const p = plan, there = p.there - p.differ.length, odd = p.cols.filter((x) => !x.empty && !["same", "sum"].includes(x.how)), sure = p.spelled.filter((x) => x.sure), ask = p.spelled.filter((x) => !x.sure);
     const focus = d.contains(document.activeElement) ? document.activeElement.dataset?.k : null;
-    d.innerHTML = `<h2 id="sx-add-title">${p.add ? `Add ${rowsOf(p.add)} to the list on “${esc(list.tab)}”?` : p.differ.length ? `These rows are in the list on “${esc(list.tab)}” already` : `All ${rowsOf(p.there)} are in the list on “${esc(list.tab)}” already`}</h2>
+    d.innerHTML = `<h2 id="sx-add-title">${p.add ? `Add ${rowsOf(p.add)} to the list on “${esc(list.tab)}”?` : p.differ.length ? `These rows are in the list on “${esc(list.tab)}” already` : p.kin ? `All ${rowsOf(p.twice)} are on “${esc(p.kin)}” already` : `All ${rowsOf(p.there)} are in the list on “${esc(list.tab)}” already`}</h2>
       <ul>${note ? line(esc(note)) : ""}${p.add ? line(`They go in under row ${count(p.at)}${headed ? ", each column under its own name" : ""}.`) : ""}
+      ${empty && moves(p) ? line(`What stands under it moves down ${rowsOf(moves(p))}.`) : ""}
       ${there ? line(p.add || p.differ.length ? `${rowsOf(there)} ${there > 1 ? "are" : "is"} in the list already, so ${there > 1 ? "they aren't" : "it isn't"} added again.` : "Nothing in them is new.") : ""}
+      ${p.twice ? line(`${p.add || both ? `${rowsOf(p.twice)} ${p.twice > 1 ? "are" : "is"} on “${esc(p.kin)}” already. ` : ""}${tick("both", both, `Have ${p.twice > 1 ? "them" : "it"} here too`)}`) : ""}
       ${p.differ.length ? line(`${rowsOf(p.differ.length)} ${p.differ.length > 1 ? "are" : "is"} there too, but read${p.differ.length > 1 ? "" : "s"} otherwise. The list keeps its own:
         <ul class="sx-add-odd">${p.differ.slice(0, 4).map((x) => `<li>Row ${x.r + 1}${x.key ? ` (${esc(x.key)})` : ""}: ${x.cells.map((y) => `${esc(y.name)} is <b>${esc(y.was)}</b>, <b>${esc(y.now)}</b> in the new rows`).join("; ")}</li>`).join("")}${p.differ.length > 4 ? `<li>and ${count(p.differ.length - 4)} more</li>` : ""}</ul>
         ${tick("take", take, `Change ${p.differ.length > 1 ? "them" : "it"} to what the new rows say`)}`) : ""}
@@ -92,12 +100,12 @@ export async function offerAdd(X, rows, { at = null, more = [], note = "" } = {}
     }, 30);
   }
   draw();
-  const again = () => { plan = planAdd(G.model, G.engine, list, given, { to, same, take }); draw(); };
+  const again = () => { plan = planAdd(G.model, G.engine, list, given, { to, same, take, both }); draw(); };
   return new Promise((done) => {
     let answer = "none";
     d.addEventListener("change", (e) => {
       const k = e.target.dataset.k;
-      if (e.target.dataset.i != null) { const v = e.target.value; to[e.target.dataset.i] = v === "" ? null : v === "new" ? "new" : Number(v); } else if (k === "take") take = e.target.checked; else same[k] = e.target.checked;
+      if (e.target.dataset.i != null) { const v = e.target.value; to[e.target.dataset.i] = v === "" ? null : v === "new" ? "new" : Number(v); } else if (k === "take") take = e.target.checked; else if (k === "both") both = e.target.checked; else same[k] = e.target.checked;
       again();
     });
     d.addEventListener("keydown", (e) => e.stopPropagation());
@@ -108,7 +116,7 @@ export async function offerAdd(X, rows, { at = null, more = [], note = "" } = {}
       if (!still() || !G.model.sheets[list.sid]) { done("none"); return; }
       // (somebody may have changed the list while the question stood there)
       const now = listFor(G.model, G.engine, headed ? rows[0] : list.names, { sid: list.sid });
-      if (now) { list = now; plan = planAdd(G.model, G.engine, list, given, { to, same, take }); }
+      if (now) { list = now; plan = planAdd(G.model, G.engine, list, given, { to, same, take, both }); }
       const p = plan;
       if (G.sid !== list.sid) X.switchSheet(list.sid);
       const g = { r1: p.at, c1: list.g.c1, r2: p.at + Math.max(1, p.add) - 1, c2: list.g.c2 + p.cols.filter((x) => x.to === "new").length };
@@ -116,7 +124,7 @@ export async function offerAdd(X, rows, { at = null, more = [], note = "" } = {}
         if (p.add) X.setSel(p.at, list.g.c1, { range: g });
         let hid = 0; for (let r = g.r1; r <= g.r2 && p.add; r++) if (G.hiddenRows?.has(r)) hid++;
         if (p.add) { let r = g.r1; while (r < g.r2 && G.hiddenRows?.has(r)) r++; X.reveal(r, g.c1); }
-        X.undoToast(p.add ? `${rowsOf(p.add)} added, row${p.add > 1 ? "s" : ""} ${count(p.at + 1)}${p.add > 1 ? ` to ${count(p.at + p.add)}` : ""}${hid ? `. The filter hides ${count(hid)} of them` : p.there ? `. ${count(p.there)} ${p.there > 1 ? "were" : "was"} there already` : ""}` : `${rowsOf(p.differ.length)} changed to what the new ones say`);
+        X.undoToast(p.add ? `${rowsOf(p.add)} added, row${p.add > 1 ? "s" : ""} ${count(p.at + 1)}${p.add > 1 ? ` to ${count(p.at + p.add)}` : ""}${hid ? `. The filter hides ${count(hid)} of them` : p.there ? `. ${count(p.there)} ${p.there > 1 ? "were" : "was"} there already` : p.twice && !both ? `. ${count(p.twice)} on “${p.kin}” left out` : ""}` : `${rowsOf(p.differ.length)} changed to what the new ones say`);
         done("added");
       } else done("none");
     });
@@ -129,7 +137,24 @@ export async function offerAdd(X, rows, { at = null, more = [], note = "" } = {}
 export async function asked(X, rows, { r, c }, was) {
   if (X.G.sel !== was) return true;
   const said = await offerAdd(X, rows, { at: { r, c }, more: [["as", "Paste as it is"]] });
-  return !!said && said !== "as";
+  return !!said && said !== "as" ? true : keepTotal(X, rows, r, c);
+}
+// Rows put over a list's own. More of them than it has: its Total would go with them, asked; -> true when dealt with.
+// Fewer, and new ones: the rest of the old list stays under them and in its totals, said once they are in.
+async function keepTotal(X, rows, r, c) {
+  const { G } = X, S = G.sheet(), headed = namesRow(rows[0]), top = headed ? r : r - 1, names = top >= 0 ? rowAt(G, top, c) : null, list = names && listFor(G.model, G.engine, names, { sid: G.sid });
+  if (!list?.rows.length || list.g.r1 !== top || list.g.c1 !== c) return false;
+  const last = list.rows.at(-1), w = Math.max(...rows.map((x) => x.length)), t = [1, 2].map((n) => last + n).find((y) => totalsRow(S, y, list.g.c1, list.g.c2)), extra = t == null ? 0 : r + rows.length - t;
+  // (rows a filter hides are pasted round: as it is)
+  if (extra <= 0 && last >= r + rows.length) { leftUnder(X, list, rows, headed, r + rows.length, last); return false; }
+  if (extra <= 0 || [...(G.hiddenRows || [])].some((y) => y >= r && y <= t)) return false;
+  const still = X.still(), word = Array.from({ length: list.g.c2 - c + 1 }, (_, i) => S.cells[addr(t, c + i)]?.v).find((v) => typeof v === "string") || "Total";
+  const said = await confirmDialog({ title: `Keep “${word}” under them?`, body: `The list has ${rowsOf(last - top)}, these are ${count(rows.length - (headed ? 1 : 0))}. Pasted over it they would take the place of row ${count(t + 1)} too, “${word}”.`, confirm: "Keep it", other: "Paste over it" });
+  if (said === "other") return false;
+  if (!said || !still()) return true;
+  const g = { r1: r, c1: c, r2: r + rows.length - 1, c2: c + w - 1 }, values = rows.map((x) => Array.from({ length: w }, (_, i) => (x[i] === "" ? null : x[i] ?? null)));
+  if ((await X.guard([g])) && X.apply([{ op: "rows.insert", sheet: G.sid, at: t + 1, count: extra, widen: true }, { op: "cells.set", sheet: G.sid, at: addr(r, c), values }], { tell: false })) { X.setSel(r, c, { range: g }); X.undoToast(`${rowsOf(rows.length - (headed ? 1 : 0))} pasted, “${word}” is in row ${count(t + 1 + extra)}`); }
+  return true;
 }
 
 export async function offerFile(X, tabs, { name = "", more = [] } = {}) {
@@ -140,6 +165,19 @@ export async function offerFile(X, tabs, { name = "", more = [] } = {}) {
     return offerAdd(X, rows, { more, note: rest.length ? `From the tab “${t.name}” of ${name}. ${quoted(rest)} ${rest.length > 1 ? "stay" : "stays"} out.` : "" });
   }
   return null;
+}
+
+async function leftUnder(X, list, rows, headed, from, last) {
+  const { G } = X, n = rows.length - (headed ? 1 : 0), sid = G.sid, was = X.undoTop();
+  // (a few put right at the top of a long list, or most of them its own: no new month)
+  if (n < 3 || n * 3 < list.rows.length || planAdd(G.model, G.engine, list, [list.names, ...(headed ? rows.slice(1) : rows)]).there * 2 > n) return;
+  for (let i = 0; i < 40 && X.undoTop() === was; i++) await new Promise((ok) => setTimeout(ok, 50));
+  const top = X.undoTop(), k = last - from + 1, range = rangeText({ r1: from, r2: last, c1: list.g.c1, c2: list.g.c2 });
+  if (top === was || G.sid !== sid) return;
+  toast(`${rowsOf(k)} of the old list ${k > 1 ? "are" : "is"} still under them, from row ${count(from + 1)}`, { ms: 20000, action: { label: k > 1 ? "Clear them" : "Clear it", onClick: async () => {
+    if (G.sid !== sid || X.undoTop() !== top) { toast("The sheet has changed since. Select the rows and press Delete."); return; }
+    if ((await X.guard([parseRange(range)])) && X.apply([{ op: "cells.clear", sheet: sid, range, what: "contents" }])) X.undoToast(`${rowsOf(k)} cleared`);
+  } } });
 }
 
 // Lines with commas (or semicolons) in them, pasted in one column (at sel): a split offered, as a spreadsheet does.
@@ -160,6 +198,12 @@ function namesOver(G, { r, c }) {
   if (y >= 0 && !at(y)) y--;
   if (y < 1 || !at(y)) return null;
   while (y > 0 && at(y - 1)) y--;
+  return rowAt(G, y, c);
+}
+// The row of names a cell is in, or null.
+function rowAt(G, y, c) {
+  const S = G.sheet();
+  if (!S.cells[addr(y, c)]) return null;
   const row = []; let a = c; while (a > 0 && S.cells[addr(y, a - 1)]) a--;
   for (let k = a; k < a + 200 && S.cells[addr(y, k)]; k++) row.push(S.cells[addr(y, k)].v ?? null);
   return namesRow(row) ? row : null;

@@ -1026,18 +1026,20 @@ function growOrSay(model, sid, op, rows, written, R) {
 
 // After rows put in at at over a total that counts them (a move with grew): the ranges on sheet name of two rows or more
 // that end right over them take them in, as the ones on the sheet did then (rows.insert with widen). f: a formula, or a
-// range as text (bare).
-export function takeInRows(f, name, here, at, count, bare = false) {
+// range as text (bare). over: columns put in before the totals of these rows ([first, last], cols.insert with widen), the
+// same for what reads no other rows.
+export function takeInRows(f, name, here, at, count, bare = false, over = null) {
+  const k = Array.isArray(over) ? "c" : "r";
   if (typeof f !== "string" || !name) return f;
   const text = bare ? `=${f}` : f;
   if (!text.startsWith("=")) return f;
   const out = rewriteRefs(text, (t) => {
     if (t.kind !== "range" || t.parts?.length !== 2 || String(t.sheet ?? here).toLowerCase() !== String(name).toLowerCase()) return undefined;
     const [x, y] = t.parts;
-    if (x.r == null || y.r == null) return undefined;
-    const lo = x.r <= y.r ? x : y, hi = lo === x ? y : x;
-    if (hi.r !== at - 1 || hi.r - lo.r < 1) return undefined;
-    return refTokenText({ ...t, parts: t.parts.map((z) => (z === hi ? { ...z, r: at + count - 1 } : z)) });
+    if (x.r == null || y.r == null || x[k] == null || y[k] == null) return undefined;
+    const lo = x[k] <= y[k] ? x : y, hi = lo === x ? y : x;
+    if (hi[k] !== at - 1 || hi[k] - lo[k] < 1 || (k === "c" && (Math.min(x.r, y.r) < over[0] || Math.max(x.r, y.r) > over[1]))) return undefined;
+    return refTokenText({ ...t, parts: t.parts.map((z) => (z === hi ? { ...z, [k]: at + count - 1 } : z)) });
   });
   return bare ? out.slice(1) : out;
 }
@@ -1615,13 +1617,13 @@ function carryOp(move, op, names) {
   const { sheet, axis, at, count } = move, to = axis ? move.to ?? null : null, name = move.from ?? names.get(sheet);
   if (name == null) return { ops: [op], moves: [move] };
   const renamed = !axis, same = (x) => String(x).toLowerCase() === name.toLowerCase();
-  // rows put in over a total that counts them: what ends right over them takes them in (takeInRows)
-  const grew = move.grew && axis === "rows" && count > 0 && to == null;
-  const range = (t) => { const r = shiftRangeText(t, axis, at, count, to); return grew && r ? takeInRows(r, name, name, at, count, true) : r; }, index = (i) => shiftIndex(i, at, count, to), k = axis === "rows" ? "r" : "c";
+  // rows put in over a total that counts them, or columns before one: what ends right there takes them in (takeInRows)
+  const grew = move.grew && axis && count > 0 && to == null;
+  const range = (t) => { const r = shiftRangeText(t, axis, at, count, to); return grew && r ? takeInRows(r, name, name, at, count, true, move.grew) : r; }, index = (i) => shiftIndex(i, at, count, to), k = axis === "rows" ? "r" : "c";
   const formula = (cell, here) => {
     if (!cell?.f) return cell;
     let f = move.gone ? dropSheetIn(cell.f, name) : renamed ? renameSheetIn(cell.f, name, move.to) : shiftFormula(cell.f, { sheet: name, axis, at, count, to, here });
-    if (grew) f = takeInRows(f, name, here, at, count);
+    if (grew) f = takeInRows(f, name, here, at, count, false, move.grew);
     return f === cell.f ? cell : { ...cell, f };
   };
   const chart = (ch, here) => (move.gone ? dropFromChart(ch, name) : renamed ? renameInChart(ch, name, move.to) : shiftChart(ch, (x) => same(x ?? here), axis, at, count, range, to));
@@ -1642,7 +1644,7 @@ function carryOp(move, op, names) {
       if (part.frozen?.[axis] != null) out.frozen = { ...part.frozen, [axis]: shiftFrozen(part.frozen[axis], at, count, to) };
       if (part.merges) out.merges = rekey(part.merges, merge);
       if (part.protectedRanges) out.protectedRanges = rekey(part.protectedRanges, range);
-      if (part.tables) out.tables = each(part.tables, (t) => { const n = shiftTable(t, axis, at, count, to); return grew && n ? { ...n, range: takeInRows(n.range, name, name, at, count, true) } : n; });
+      if (part.tables) out.tables = each(part.tables, (t) => { const n = shiftTable(t, axis, at, count, to); return grew && n ? { ...n, range: takeInRows(n.range, name, name, at, count, true, move.grew) } : n; });
       if (part.views) out.views = each(part.views, (v) => shiftView(v, move));
       if (part.sources) out.sources = each(part.sources, (x) => shiftSource(x, move));
       if (part.groups) out.groups = each(part.groups, (g) => { const r = axisOf(g.range) === axis ? range(g.range) : g.range; return r ? { ...g, range: r } : null; });
@@ -1676,7 +1678,7 @@ function carryOp(move, op, names) {
   if (op.op === "sheet.rename" && op.sheet === sheet && renamed) return { ops: [op], moves: [{ ...move, from: op.name }] };
   if (op.op === "undo.shift" || op.op === "undo.move") {
     const here = op.sheet === sheet && op.axis === axis;
-    const r = !here ? { ops: [op], moves: [move] } : to == null && op.op === "undo.shift" ? carryShift(move, op) : carryRuns(move, op);
+    const r = !here ? { ops: [op], moves: [op.sheet === sheet ? grewPast(move, op) : move] } : to == null && op.op === "undo.shift" ? carryShift(move, op) : carryRuns(move, op);
     return op.held ? { ...r, ops: r.ops.map((o) => ({ ...o, held: carryHeld(op.held, [move], r.moves, op, names) })) } : r;
   }
   return { ops: [op], moves: [move] };
@@ -1737,6 +1739,9 @@ export function carrySort(move, op) {
   return { ops: left.length ? [{ ...op, at: Math.min(op.at, at), order: left.map((to) => places.indexOf(to)) }] : [], moves };
 }
 const upTo = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+
+// Columns that grew over some rows, once these rows are put in, taken out or moved.
+export const grewPast = (m, { axis, at, count, to = null }) => (Array.isArray(m.grew) && axis === "rows" ? { ...m, grew: [shiftIndex(m.grew[0], at, count, to) ?? at, shiftIndex(m.grew[1], at, count, to) ?? at - 1] } : m);
 
 // ---------- a move against the rows (or columns) an undo puts back, takes out or moves back
 //
@@ -2240,7 +2245,7 @@ const OPS = {
     const moved = R.lastShift?.();
     if (moved && moved.axis === "rows" && moved.at === at && moved.count === count) moved.grew = true;
     const g = growUnder(model, s.id, new Map([[at, null]]), R, new Set(), at + count - 1, true);
-    return { sheet: s.id, rows: g.rows, grew: [...total.map((a) => ({ kind: "formula", sheet: s.name, at: a })), ...g.grew], filled: g.filled };
+    return { sheet: s.id, rows: Array.from({ length: count }, (_, i) => at + i), grew: [...total.map((a) => ({ kind: "formula", sheet: s.name, at: a })), ...g.grew], filled: g.filled };
   },
   "rows.delete"(model, op, R) { const s = sheetOf(model, op.sheet); shiftSheet(model, s.id, "rows", rowOf(op.at), -posInt(op.count), R, { id: op.id }); },
   "cols.insert"(model, op, R) {
@@ -3383,8 +3388,22 @@ export function lastDataRow(sheet, g, r1 = g.r1) {
 // under them becomes SUM(B2:B5), as someone who adds an order above the Total line means (a sheet program leaves it out
 // without a word). Only a range of two or more rows in the formula's own column that ends right above the new rows, with
 // nothing but empty cells between them and the formula, or that starts right under them below a row without a number.
+// =B2+B3+B4 is a total too, of cells next to each other: lines put in (count at at, k: "r" or "c") between them or right
+// before it are added in their place. -> the ones they were put in right before.
+function widenPlus(model, s, at, count, k, R) {
+  const S = model.sheets[s.id], o = k === "r" ? "c" : "r", next = at + count, place = (p, i) => addr(k === "r" ? i : p.r, k === "r" ? p.c : i), ends = [];
+  for (const a of [...knownOf(S.cells).formulas]) {
+    const cell = S.cells[a], p = parseAddr(a);
+    if (!/^=\s*[a-z]+\d+(\s*\+\s*[a-z]+\d+)+\s*$/i.test(cell.f)) continue;
+    const was = cell.f.slice(1).toUpperCase().split("+").map((x) => { const q = parseAddr(x.trim()); return q?.[o] === p[o] ? q[k] - (q[k] < at ? 0 : count) : NaN; }), end = was.at(-1) === at - 1;
+    if (!was.every((v, i) => v === was[0] + i) || was[0] >= at || was.at(-1) < at - 1) continue;
+    if (end) { let i = next; while (i < p[k] && !hasContent(S.cells[place(p, i)])) i++; if (i !== p[k]) continue; ends.push(a); }
+    setCell(model, s.id, a, { ...cell, f: `=${Array.from({ length: was.length + count }, (_, i) => place(p, was[0] + i)).join("+")}` }, R);
+  }
+  return ends;
+}
 function widenTotals(model, s, at, count, R) {
-  const S = model.sheets[s.id], counts = [];
+  const S = model.sheets[s.id], counts = widenPlus(model, s, at, count, "r", R);
   const filled = (r, c) => { const x = S.cells[addr(r, c)]; return !!x && (x.f != null || (x.v != null && x.v !== "")); };
   for (const [a, cell] of Object.entries(S.cells)) {
     const p = cell.f && parseAddr(a);
@@ -3418,15 +3437,16 @@ function goesOn(S, r, c, locale) {
 function widenAcross(model, s, at, count, R, rows = null) {
   const S = model.sheets[s.id], name = s.name.toLowerCase(), end = at - 1, next = at + count, grew = [], filled = [];
   const here = (sheet, own) => String(sheet ?? own).toLowerCase() === name, ends = (g) => !!g && g.c2 === end && g.c1 < end;
+  // (a sum of the cells over it: one range, or all of them one by one)
+  const sums = (l, r) => { const own = ({ range: g }) => g && g.c1 === end && g.c2 === end && g.r2 < r; return l.some((x) => own(x) && x.range.r2 > x.range.r1) || (l.length > 1 && l.every(own)); };
+  const bare = (p) => { for (let c = next; c < p.c; c++) if (hasContent(S.cells[addr(p.r, c)])) return false; return true; };
+  const counts = (r) => { lo = Math.min(lo, r); hi = Math.max(hi, r); };
   let [lo, hi] = rows || [Infinity, -1];
+  if (!rows) for (const a of widenPlus(model, s, at, count, "c", R)) { counts(parseAddr(a).r); grew.push({ kind: "formula", sheet: s.name, at: a }); }
   if (!rows) for (const a of knownOf(S.cells).formulas) {
     const p = parseAddr(a);
-    if (p.c >= next) rewriteRefs(S.cells[a].f, (t) => {
-      const g = t.kind === "range" && here(t.sheet, s.name) ? refRange(t) : null;
-      if (!ends(g) || g.r1 !== p.r || g.r2 !== p.r) return;
-      for (let c = next; c < p.c; c++) if (hasContent(S.cells[addr(p.r, c)])) return;
-      lo = Math.min(lo, p.r); hi = Math.max(hi, p.r);
-    });
+    if (p.c < next || !bare(p)) continue;
+    rewriteRefs(S.cells[a].f, (t) => { const g = t.kind === "range" && here(t.sheet, s.name) ? refRange(t) : null; if (ends(g) && g.r1 === p.r && g.r2 === p.r) counts(p.r); });
   }
   if (hi < 0) return;
   // (the names over these rows, and a line of totals under them)
@@ -3440,7 +3460,8 @@ function widenAcross(model, s, at, count, R, rows = null) {
     return refTokenText({ ...t, parts });
   });
   for (const x of model.book.sheets) for (const a of [...knownOf(model.sheets[x.id]?.cells || {}).formulas]) {
-    const cell = model.sheets[x.id].cells[a], f = formula(cell.f, x.name, x === s ? parseAddr(a) : null);
+    const cell = model.sheets[x.id].cells[a], p = x === s ? parseAddr(a) : null;
+    const f = formula(cell.f, x.name, p);
     if (f !== cell.f) { setCell(model, x.id, a, { ...cell, f }, R); grew.push({ kind: "formula", sheet: x.name, at: a }); }
   }
   R.meta(s.id);
@@ -3450,7 +3471,7 @@ function widenAcross(model, s, at, count, R, rows = null) {
   for (let r = Math.max(0, lo - 1); r <= hi + 1; r++) {
     const x = S.cells[addr(r, end)], y = S.cells[addr(r, end - 1)];
     if (!x) continue;
-    const under = x.f && (!y?.f || moveFormula(y.f, 0, 1) === x.f) && refsIn(x.f).some(({ range: g }) => g && g.c1 === end && g.c2 === end && g.r2 < r && g.r2 > g.r1);
+    const under = x.f && (!y?.f || moveFormula(y.f, 0, 1) === x.f) && sums(refsIn(x.f), r);
     const look = { ...(x.fmt && (x.f || typeof x.v === "number") ? { fmt: x.fmt } : {}), ...(x.s && JSON.stringify(x.s) === JSON.stringify(y?.s) ? { s: x.s } : {}) };
     for (let c = at; c < next; c++) {
       const z = S.cells[addr(r, c)], sum = under && !hasContent(z);
@@ -3458,6 +3479,8 @@ function widenAcross(model, s, at, count, R, rows = null) {
       if (sum || look.fmt || look.s) setCell(model, s.id, addr(r, c), { ...look, ...z, ...(sum ? { f: moveFormula(x.f, 0, c - end) } : {}) }, R);
     }
   }
+  const moved = rows ? null : R.lastShift?.();
+  if (moved && moved.axis === "cols" && moved.at === at && moved.count === count) moved.grew = [lo - 1, hi + 1];      // (for what somebody typed meanwhile: takeInRows)
   return { sheet: s.id, cols: Array.from({ length: count }, (_, i) => at + i), grew, filled };
 }
 

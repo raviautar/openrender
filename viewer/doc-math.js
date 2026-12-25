@@ -107,20 +107,30 @@ function read(tex) {
       if (s[i] === "&") { i++; endCell(); continue; }
       if (s.startsWith("\\hline", i) || s.startsWith("\\hdashline", i)) { i += s.startsWith("\\hline", i) ? 6 : 10; continue; }
       if (s.startsWith("\\\\", i)) { i += 2; endCell(); rows.push([]); continue; }
-      const a = atom(true);
+      const at = i, a = atom(true);
       if (a) cell.push(a);
+      else if (i === at) { bad.push(`“${s[i]}”`); shape = true; i++; }      // (a } too many: without this step it would stand here for good)
     }
     endCell();
     if (rows.length > 1 && rows[rows.length - 1].every((c) => !c.k.length)) rows.pop();
     return { t: "table", rows, open, close, align: /align|split/.test(name) ? "rl" : /cases/.test(name) ? "ll" : "c" };
   }
+  // Parts in each other: past some hundreds it is no formula any more, and shows as typed.
+  let deep = 0;
+  function inside(f) {
+    if (deep >= 300) { bad.push("too many parts in each other"); shape = true; i = s.length; return null; }
+    deep++;
+    try { return f(); } finally { deep--; }
+  }
   // One thing alone: a group, a number, a letter, a command or an operator.
-  function baseOf() {
+  const baseOf = () => inside(alone), row = (end) => inside(() => rowOf(end)) || { t: "row", k: [] };
+  function alone() {
     ws();
     const c = s[i];
     if (c == null || c === "}" || c === "&" || c === "^" || c === "_") return null;
     if (c === "{") { i++; const r = row("}"); if (s[i] === "}") i++; else { bad.push("a { without its }"); shape = true; } return r; }
-    if (/[0-9.]/.test(c)) { const m = /^[0-9]*\.?[0-9]+|^[0-9]+/.exec(s.slice(i)); i += m[0].length; return { t: "n", v: m[0] }; }
+    const no = /[0-9.]/.test(c) && /^[0-9]*\.?[0-9]+/.exec(s.slice(i, i + 400));      // (a full stop or … alone is no number)
+    if (no) { i += no[0].length; return { t: "n", v: no[0] }; }
     if (/[A-Za-z]/.test(c)) { i++; return { t: "i", v: c }; }
     if (c === "\\") return command();
     if (c === "'") { i++; return { t: "o", v: "′" }; }
@@ -191,7 +201,7 @@ function read(tex) {
     for (ws(); s[i] === "{" || s[i] === "["; ws()) { if (s[i] === "[") { const j = s.indexOf("]", i); if (j < 0) break; v += s.slice(i, j + 1); i = j + 1; } else v += rawGroup(); }
     return { t: "bad", v };
   }
-  function row(end) {
+  function rowOf(end) {
     const k = [];
     for (;;) {
       ws();

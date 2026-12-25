@@ -76,3 +76,47 @@ test("rows without their names that stand a column off: said before they go in, 
   await until(() => f("D5") === "Mug"); assert.equal(f("E6"), 80);
   await p.stop();
 });
+
+test("a list emptied over its Total, more rows pasted without their names: asked, and the Total stays under them and counts them", async () => {
+  const p = await openSheet([{ op: "cells.set", at: "A1", values: [...JAN, ["Total", null, null, "=SUM(D2:D4)"]] }]);
+  const clear = () => { $(".sx-name").value = "A2:D4"; key($(".sx-name"), "Enter"); key($(".sx-sink"), "Backspace"); }, rows = (n) => Array.from({ length: n }, (_, i) => [`P-${i + 1}`, i % 2 ? "Ada Brook" : "Ben Castell", "Mug", String(10 * (i + 1))]);
+  clear(); await until(() => f("A2") === undefined);
+  paste("A2", rows(5)); await until(() => box());
+  const text = box().innerHTML.replace(/<[^>]+>/g, " ").replace(/\s+/g, " "); assert.match(text, /Add 5 rows to the list/); assert.match(text, /What stands under it moves down 2 rows/);
+  press("add"); await until(() => f("A6") === "P-5");
+  assert.deepEqual([f("A7"), f("D7"), val("D7"), f("A8")], ["Total", "=SUM(D2:D6)", 150, undefined]);
+  key($(".sx-sink"), "z", { metaKey: true }); await until(() => f("A5") === "Total");
+  // as many as fit: in they go
+  paste("A2", rows(3)); await until(() => f("A4") === "P-3"); assert.equal(box(), null); assert.deepEqual([f("A5"), val("D5")], ["Total", 60]);
+  await p.stop();
+});
+
+test("names typed first, with a title over them, and the rows pasted under: no question, also with a column more than the names", async () => {
+  const p = await openSheet([{ op: "cells.set", at: "A1", values: [["Orders of the shop"], [null], ["Order", "Customer", "Product"]] }]);
+  paste("A4", [["O-1", "Ada Brook", "Mug", "24"], ["O-2", "Ben Castell", "Vase", "80"]]); await until(() => f("A5") === "O-2"); assert.equal(box(), null); assert.equal(f("D5"), 80);
+  await p.stop();
+});
+
+test("more rows than the list has, pasted over it without their names: the Total under it is asked about, and kept it counts them all", async () => {
+  const p = await openSheet([{ op: "cells.set", at: "A1", values: [...JAN, ["Total", null, null, "=SUM(D2:D4)"]] }]);
+  const rows = Array.from({ length: 6 }, (_, i) => [`P-${i + 1}`, i % 2 ? "Ada Brook" : "Ben Castell", "Mug", String(10 * (i + 1))]), dialog = () => document.querySelector("dialog.oa-dialog"), say = (v) => click(dialog().querySelector(`[value="${v}"]`));
+  paste("A2", rows); await until(() => dialog());
+  assert.match(dialog().innerHTML.replace(/<[^>]+>/g, " ").replace(/\s+/g, " "), /Keep “Total” under them\? The list has 3 rows, these are 6\. .* row 5 too, “Total”/);
+  assert.equal(f("A2"), "O-1"); say("yes"); await until(() => f("A7") === "P-6");
+  assert.deepEqual([f("A2"), f("A8"), f("D8"), val("D8")], ["P-1", "Total", "=SUM(D2:D7)", 210]);
+  key($(".sx-sink"), "z", { metaKey: true }); await until(() => f("A5") === "Total"); assert.deepEqual([f("A2"), f("D5")], ["O-1", "=SUM(D2:D4)"]);
+  paste("A2", rows); await until(() => dialog()); say("other"); await until(() => f("A7") === "P-6"); assert.equal(f("A5"), "P-4");
+  await p.stop();
+});
+
+test("fewer rows than the list has, pasted over it: what is left of the old ones is said, and cleared with a press; a few put right are no new list", async () => {
+  const jan = Array.from({ length: 9 }, (_, i) => [`O-${i + 1}`, "Ada Brook", "Mug", 10]), p = await openSheet([{ op: "cells.set", at: "A1", values: [JAN[0], ...jan, ["Total", null, null, "=SUM(D2:D10)"]] }]);
+  const toasts = () => [...document.querySelectorAll(".toast")].filter((t) => /of the old list/.test(t.innerHTML));
+  paste("A2", jan.slice(0, 5).map((r, i) => [r[0], r[1], "Mug", i === 2 ? "12" : "10"])); await until(() => f("D4") === 12); await sleep(150); assert.equal(toasts().length, 0);
+  paste("A2", Array.from({ length: 6 }, (_, i) => [`P-${i + 1}`, "Ben Castell", "Vase", "100"])); await until(() => toasts().length === 1);
+  assert.match(toasts()[0].innerHTML, /3 rows of the old list are still under them, from row 8/); assert.equal(val("D11"), 630);
+  click(toasts()[0].querySelector("button")); await until(() => f("A8") === undefined);
+  assert.deepEqual([f("A7"), f("A10"), f("A11"), val("D11")], ["P-6", undefined, "Total", 600]);
+  key($(".sx-sink"), "z", { metaKey: true }); await until(() => f("A8") === "O-7");
+  await p.stop();
+});

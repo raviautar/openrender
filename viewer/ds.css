@@ -311,6 +311,21 @@ body.hide-pins .ds-pin { display: none; }
   .ds-frame, .ds-fit { min-width: 0; }
   body.ds-panel-open #ds-stage, body.is-ds.chat-open #ds-stage { right: 0; }
 }
+/* a phone: a colour's name and its buttons in one line, its values under them, two to a line; a name was cut after seven letters */
+@media (max-width: 640px) {
+  .ds-colors, .ds-colors tbody { display: block; }
+  .ds-colors tr { position: relative; display: flex; flex-wrap: wrap; align-items: center; padding: 2px 0 8px; border-bottom: 1px solid var(--line); }
+  .ds-colors tr:last-child { border-bottom: 0; }
+  .ds-colors td, .ds-colors th { border-bottom: 0; }
+  .ds-colors th { display: flex; align-items: center; overflow: hidden; }
+  .ds-colors th:first-child { display: none; }
+  .ds-colors tr:has(> th) { padding: 0; }
+  .ds-colors .ds-name { flex: 1 1 calc(100% - 150px); min-width: 0; }
+  .ds-colors th:not(.ds-tailh), .ds-colors .ds-val { order: 1; flex: 0 0 50%; min-width: 0; }
+  .ds-colors .ds-nm { margin-left: -6px; }
+  .ds-colors td.ds-end { flex: none; width: auto; padding-right: 0; position: static; box-shadow: none; }
+  .ds-colors th.ds-tailh { position: absolute; right: 0; top: 0; bottom: 0; width: auto; box-shadow: none; }
+}
 .ds-filespanel:not([hidden]) ~ .ds-ask { display: none; }
 /* no hover on a touch screen: the row actions stay in sight */
 @media (hover: none) { .ds-tail .ds-ib { opacity: 1; } }

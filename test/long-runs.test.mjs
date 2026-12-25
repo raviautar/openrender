@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { startServer } from "./helpers.mjs";
 import { headingOf } from "../viewer/doc-md.js";
 import { parseNumber } from "../viewer/sheet-format.js";
+import { readTokensFile } from "../lib/ds-from-code.mjs";
 import { readColumns } from "../viewer/sheet-read.js";
 import { applySheetOps, emptySheet } from "../viewer/sheet-ops.js";
 import { sheetTable } from "../mcp/sheet-tools.mjs";
@@ -41,5 +42,13 @@ test("a file with a long run of one sign in a cell comes in at once, the cell as
     const ms = Math.round(performance.now() - at), c = model.sheets.s1.cells;
     assert.ok(ms < 700, `${what}: ${ms} ms`);
     assert.deepEqual([c.B2.v, c.B3.v, c.C2.v, c.C3.v], [run, run, 5, 1250], what);
+  }
+});
+
+test("a tokens file with a long run of spaces or line breaks in a value is read at once, its other values as before", () => {
+  for (const sign of [" ", "\n"]) {
+    const at = performance.now(), r = readTokensFile("t.json", JSON.stringify({ color: { ink: { $type: "color", $value: "#112233  !important" }, odd: { $type: "color", $value: `a${sign.repeat(25000)}b` } } }));
+    assert.ok(performance.now() - at < 500, `${JSON.stringify(sign)}: ${Math.round(performance.now() - at)} ms`);
+    assert.match(r.files["tokens.json"], /#112233/i);
   }
 });

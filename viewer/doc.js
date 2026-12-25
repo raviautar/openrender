@@ -12,7 +12,7 @@ import { parseDoc, headings, readText, plainOf, plainRuns, slug, hashText, TEXT_
 import { spliceRuns } from "./doc-edits.js";
 import { createEditor, withIds, onMac } from "./doc-editor.js";
 import { createSync } from "./doc-sync.js";
-import { webPicture, isMedia } from "./doc-pictures.js";
+import { webPicture, isMedia, adding } from "./doc-pictures.js";
 import { mostFor, fitsHere } from "./import-kinds.js";
 import { initDocBars, DI } from "./doc-bars.js";
 import { initDocSide, wordsAtPress } from "./doc-side.js";
@@ -21,7 +21,7 @@ import { initDocArt } from "./doc-art-panel.js";
 import { initDocKeys } from "./doc-keys.js";
 import { initDocAt } from "./doc-at.js";
 import { askText } from "./doc-ask.js";
-import { wordsPicked } from "./tell-selected.js";
+import { wordsPicked } from "./said.js";
 import { K } from "./keys.js";
 import { FILES } from "./file-parts.js";
 import { fetchExport, picturesFor, tabTexts } from "./doc-send.js";
@@ -142,7 +142,7 @@ export async function startDoc(A, ctx) {
     onLink: (el, href) => bars.linkPeek(el, href),
     openLink: (href) => bars.openLink(href),
     onToast: (t, err) => toast(t, { error: !!err }),
-    uploadFile: (file) => upload(file),
+    uploadFile: (file) => upload(file), adding: (files) => adding(files, toast),
     onDropFiles: (files, x, y) => dropIn(files, x, y),
     suggesting: () => D.mode === "suggest",
     onSuggestInput: (e, sel) => side.onSuggestInput(e, sel),

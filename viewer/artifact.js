@@ -10,7 +10,6 @@ import { openShortcuts, asksShortcuts, pressed, K, IS_MAC } from "./keys.js";
 import { bindPalette, openPalette } from "./palette-key.js";
 import { saveName, nameLeft, withName, renamed } from "./names.js";
 import { initPhoneBar } from "./phone-bar.js";
-import { tellSelected } from "./tell-selected.js";
 import { countView, initToolbarToggle } from "./page-first.js";
 import { serverInfo } from "./server-info.js";
 import { later, soon, quiet } from "./later.js";
@@ -81,6 +80,7 @@ let versions = null;     // the version history of a design, a whiteboard or a d
 // the notices and the server's own words), what agents changed, the chat and find. A kind's own are in its module's
 // parts: comments with their pins, the side panel, the version history. A press before a part is in is done once it is.
 const more = later("./artifact-more.js", { first: true, plain: true }), changes = later("./agent-live.js", { last: true }), chatPart = later("./chat.js"), findPart = later("./find.js");
+const telling = later("./tell-selected.js", { plain: true }), tellSelected = (...a) => telling.when((m) => m.tellSelected(...a));
 later("./patience.js", { first: true, plain: true }).when((m) => { ask = m.patient(ask); });
 soon();
 // What artifact-more.js works with; it puts its notices here.
@@ -250,7 +250,7 @@ async function start() {
   } else if (A.type === "slides") {
     const mod = await import("./slides.js");
     parts = mod.parts;
-    design = await mod.startSlides(A, {});
+    design = await mod.startSlides(A, { renamed: (title) => onEvent({ type: "renamed", id, title }) });
     const host = design.commentHost();
     startTalk(host);
     design.hooks.commentElement = (file, x, y, element) => talked().then((c) => c.commentOnElement(file, x, y, element));
