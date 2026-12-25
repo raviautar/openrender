@@ -1111,7 +1111,9 @@ export function sgParts(s) {
   if (ofTable(s)) return tableCard(s);
   if (s.kind === "text") return [...(s.quote ? [["Delete", s.quote]] : []), ...(s.text ? [["Add", s.text]] : [])];
   if (s.kind === "add") {
-    const words = parseDoc(s.markdown || "").map((b) => (b.inl ? readText(b.inl) : isArt(b) ? artName(b) : plainOf(b)).trim()).filter(Boolean).join("\n");
+    // (a tab a line begins or ends with stays: it is part of how the line lines up)
+    const edges = (t) => String(t).replace(/^[^\S\t]+|[^\S\t]+$/g, "");
+    const words = parseDoc(s.markdown || "").map((b) => edges(b.inl ? readText(b.inl) : isArt(b) ? artName(b) : plainOf(b))).filter((t) => t.trim()).join("\n");
     return [["Add", words || (s.markdown || "").trim()]];
   }
   if (s.pending != null) return [["Take out placeholder", s.pending]];
