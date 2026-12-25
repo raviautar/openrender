@@ -7,7 +7,7 @@ import { systemItem, systemRow, newLookItem, chartColoursItem, defaultItem, read
 import { setSystemUsed } from "./system-use.js";
 import { initBroken } from "./broken.js";
 import { guardLinkDrops } from "./link-drop.js";
-import { api, onEvents, icon, inkOf, typeMark, esc, decoded, openMenu, confirmDialog, toast, TYPES, oneOf, openNewMenu, alsoNew, leaveOut, relTime, noteChanged, SHOWN_VERSION, touchOnly } from "./ui.js";
+import { api, onEvents, icon, inkOf, typeMark, esc, decoded, openMenu, confirmDialog, toast, whenUsed, TYPES, oneOf, openNewMenu, alsoNew, leaveOut, relTime, noteChanged, SHOWN_VERSION, touchOnly } from "./ui.js";
 import { createThreads, statusOf } from "./threads.js";
 import { initChat } from "./chat.js";
 import { initFind, boardWords } from "./find.js";
@@ -665,7 +665,12 @@ function tabIcon(own) {
   if (el) { el.type = own ? "image/svg+xml" : "image/png"; el.href = own ? ownIconUrl(own) : `/viewer/icons/${A.type}-192.png`; }
   tabs?.again(A);
 }
-const pickItsIcon = async () => { if (!A.readOnly) (await import("./icon-pick.js")).changeIcon(A, (a) => { Object.assign(A, { icon: undefined }, a); renderBar(); }); };
+const pickItsIcon = async () => {
+  if (A.readOnly) return;
+  let P;
+  try { P = await whenUsed(import("./icon-pick.js")); } catch (e) { toast(e.message, { error: true }); return; }
+  P.changeIcon(A, (a) => { Object.assign(A, { icon: undefined }, a); renderBar(); });
+};
 
 // What a copy was made from, beside its title: a link while that one exists, its name alone once it's gone.
 // A phone's bar has no room: there it's under Details in the ··· menu (details.js).

@@ -11,7 +11,7 @@
 //   (exported for tests). A change whose place isn't certain is never taken: it stays on the line, apart, with what is
 //   here now and what came, until it's done by hand or Done.
 
-import { esc, toast } from "./ui.js";
+import { esc, toast, whenUsed } from "./ui.js";
 
 const enc = encodeURIComponent;
 const clean = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
@@ -78,7 +78,7 @@ export function backLine({ stage, id, readOnly = false, slide, slides, commit, g
     // what can't be put in for sure stays on the line, apart: not sure where, or changed here since
     let left = [], put = 0;
     try {
-      const { edited } = await import("./deck-take.js");
+      const { edited } = await whenUsed(import("./deck-take.js"));
       const ok = await commit(s.file, (text) => {
         const r = edited(text, w.edits);
         left = [...r.apart, ...r.gone.map((e) => ({ ...e, apart: "since" }))];

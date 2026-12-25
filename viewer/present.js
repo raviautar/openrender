@@ -31,9 +31,12 @@ function slideFrame(id, file, w, h, after = null) {
   const load = () => { f.src = `/a/${enc(id)}/files/project/${enc(file)}?present=1`; setTimeout(() => { removeEventListener("message", on); done(false); }, 5000); };
   let done;
   f.ready = new Promise((r) => { done = r; });
+  // loaded and still not drawn a moment later: maybe the browser's own page for a connection gone (show() asks)
+  f.stuck = new Promise((r) => f.addEventListener("load", () => setTimeout(() => { if (!f.ok) r(); }, 1200)));
   const on = (ev) => {
     if (ev.source !== f.contentWindow || ev.data?.source !== "oa-board" || ev.data.type !== "ready") return;
     removeEventListener("message", on);
+    f.ok = true;
     done(true);
   };
   addEventListener("message", on);
@@ -83,13 +86,14 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
   root.setAttribute("role", "dialog");
   root.setAttribute("aria-label", "Presenting");
   root.tabIndex = -1;
-  root.innerHTML = `<div class="pl-stage"><div class="pl-box"></div></div><div class="pl-blank" hidden></div><div class="pl-notes" hidden></div>
+  root.innerHTML = `<div class="pl-stage"><div class="pl-box"><canvas class="pl-ink" width="${w}" height="${h}"></canvas></div></div><div class="pl-blank" hidden></div><div class="pl-notes" hidden></div>
     <div class="pl-pill" role="toolbar" aria-label="Presenting">
       <button type="button" class="pl-btn" data-a="prev" aria-label="Previous slide">${icon("left", 18)}</button>
       <span class="pl-count"></span>
       <button type="button" class="pl-btn" data-a="next" aria-label="Next slide">${icon("right", 18)}</button>
       <span class="pl-sep"></span>
       <button type="button" class="pl-btn" data-a="notes" aria-label="Speaker notes" aria-pressed="${notes}">${icon("notes", 17)}</button>
+      <button type="button" class="pl-btn" data-a="draw" aria-label="Draw on the slide (D)" aria-pressed="false">${icon("draw", 17)}</button>
       ${canFullScreen() ? `<button type="button" class="pl-btn" data-a="full" aria-label="Full screen">${icon("fullscreen", 17)}</button>` : ""}
       <button type="button" class="pl-btn" data-a="exit" aria-label="Stop presenting">${icon("x", 17)}</button>
     </div>`;
@@ -108,11 +112,39 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
     if (!f) { f = slideFrame(id, s.file, w, h, after); f.className = "pl-frame"; boxEl.append(f); frames.set(s.id, f); }
     return f;
   }
-  // Keep this slide and its neighbours loaded.
+  // Keep this slide and its neighbours loaded, and the slides around them that are there already, up to KEEP; the
+  // next ones load one by one meanwhile. So when the connection goes in the middle of a talk, it goes on: a deck of
+  // up to KEEP slides is all there, a longer one for the slides near where it is.
+  const KEEP = 12;
+  const near = (sid) => Math.abs(list.findIndex((s) => s.id === sid) - at);
   function keep() {
     const want = new Set([at - 1, at, at + 1].map((i) => list[i]?.id).filter(Boolean));
-    for (const [sid, f] of frames) if (!want.has(sid) && f !== shown) { f.remove(); frames.delete(sid); }
+    const far = [...frames].filter(([sid, f]) => !want.has(sid) && f !== shown && !f.ok && f !== loading).map(([sid]) => sid);
+    const spare = [...frames.keys()].filter((sid) => !want.has(sid) && frames.get(sid) !== shown && !far.includes(sid)).sort((a, b) => near(b) - near(a));
+    for (const sid of [...far, ...spare.slice(0, Math.max(0, frames.size - far.length - KEEP))]) { frames.get(sid).remove(); frames.delete(sid); }
     for (const sid of want) frameOf(list.find((s) => s.id === sid));
+  }
+  let loading = null;
+  function ahead() {
+    if (closed || loading || frames.size >= KEEP) return;
+    const s = [...list.slice(at + 2, at + KEEP), ...list.slice(Math.max(0, at - KEEP / 2), Math.max(0, at - 1)).reverse()].find((x) => !frames.has(x.id));
+    if (!s) return;
+    loading = frameOf(s);
+    loading.ready.then((ok) => { const f = loading; loading = null; if (!ok && frames.get(s.id) === f) { f.remove(); frames.delete(s.id); return; } setTimeout(ahead, 50); });
+  }
+  // Can this slide's file be had now? (A frame that never says it is drawn: a slow slide, or the connection gone.)
+  const reachable = (s) => Promise.race([fetch(`/a/${enc(id)}/files/project/${enc(s.file)}?present=1`, { method: "HEAD", cache: "no-store" }).then((r) => r.ok, () => false), new Promise((r) => setTimeout(() => r(false), 3000))]);
+  let cantSay = null;
+  function cant(s) {
+    cantSay?.remove();
+    cantSay = document.createElement("div");
+    cantSay.className = "pl-say";
+    cantSay.setAttribute("role", "status");
+    cantSay.textContent = `Slide ${list.indexOf(s) + 1} can't load: the connection is gone. The show stays here, and goes on once it is back.`;
+    chan?.postMessage({ type: "cant", text: cantSay.textContent });
+    root.append(cantSay);
+    const it = cantSay;
+    setTimeout(() => it.remove(), 6000);
   }
 
   function size() {
@@ -126,10 +158,20 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
   async function show(i, dir) {
     const s = list[i];
     const f = frameOf(s);
-    const was = shown;
+    const was = shown, from = at;
     at = i;
     keep();
-    await f.ready;
+    // A slide that can't load (the connection gone): not the browser's error page on the room's screen, the slide
+    // that was there stays, and says why.
+    const first = await Promise.race([f.ready, f.stuck.then(() => "stuck")]);
+    if (first !== true && was && !closed && !(await reachable(s))) {
+      if (frames.get(s.id) === f) { f.remove(); frames.delete(s.id); }
+      at = from;
+      cant(s);
+      render();
+      return false;
+    }
+    if (first === "stuck") await f.ready;
     if (closed) return;
     let t = was && was !== f ? (dir > 0 ? s.transition : list[i + 1]?.transition) : null;
     // Less motion asked for: a slide that would push in or move its parts fades in.
@@ -159,6 +201,7 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
     }
     if (shown && shown !== f) { shown.classList.remove("on"); ask(shown, "shown", { on: false }).catch(() => {}); }
     shown = f;
+    paintInk();
     links = [];
     films = [];
     ask(f, "links").then((l) => { if (shown === f && Array.isArray(l)) links = l.slice(0, 300); });
@@ -166,6 +209,7 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
     ask(f, "shown", { on: true }).catch(() => {});
     keep();
     render();
+    ahead();
   }
 
   // The link under the pointer, if any: the slide's own frame takes no clicks.
@@ -220,9 +264,10 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
   wake();
 
   let swiped = -Infinity;
-  onSwipe(stageEl, (d, e) => { swiped = e.timeStamp; step(d); });
+  onSwipe(stageEl, (d, e) => { if (drawing) return; swiped = e.timeStamp; step(d); });
   root.addEventListener("click", (e) => {
     if (e.timeStamp - swiped < 400) return;      // the click some browsers send after a swipe
+    if (drawing && e.target === inkEl) return;   // a line drawn, not a way on
     // A finger has no hover: a tap brings the pill (and its Stop) back. On the click, not the touch: iPhone Safari drops
     // a tap's click when the touch itself changes what shows.
     const asleep = root.classList.contains("idle");
@@ -249,8 +294,46 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
     else if (a === "next") step(1);
     else if (a === "notes") showNotes(!root.classList.contains("with-notes"));
     else if (a === "full") toggleFull();
+    else if (a === "draw") setDrawing(!drawing);
     else if (a === "exit") close();
   });
+
+  // Drawing on the slide, as with PowerPoint's pen: D or the pen button, E wipes this slide's lines, Esc stops drawing.
+  // The lines are in the slide's own pixels, over it, and stay with their slide until the show ends.
+  const inkEl = root.querySelector(".pl-ink"), ink = inkEl.getContext?.("2d") || null;
+  const inks = new Map();         // slide id -> lines [[x, y], ...]
+  let drawing = false, line = null;
+  function setDrawing(on) {
+    drawing = !!on;
+    root.classList.toggle("drawing", drawing);
+    root.querySelector('[data-a="draw"]').setAttribute("aria-pressed", String(drawing));
+  }
+  function paintInk() {
+    if (!ink) return;
+    ink.clearRect(0, 0, w, h);
+    ink.lineCap = ink.lineJoin = "round";
+    ink.strokeStyle = "#e5262d";
+    ink.lineWidth = Math.max(4, Math.round(w / 300));
+    for (const l of inks.get(list[at]?.id) || []) {
+      ink.beginPath();
+      l.forEach(([x, y], i) => (i ? ink.lineTo(x, y) : ink.moveTo(x, y)));
+      if (l.length === 1) ink.lineTo(l[0][0] + 0.5, l[0][1]);
+      ink.stroke();
+    }
+  }
+  const inkAt = (e) => { const b = boxEl.getBoundingClientRect(), z = b.width / w || 1; return [Math.round((e.clientX - b.left) / z), Math.round((e.clientY - b.top) / z)]; };
+  inkEl.addEventListener("pointerdown", (e) => {
+    if (!drawing) return;
+    e.preventDefault();
+    try { inkEl.setPointerCapture(e.pointerId); } catch {}
+    const sid = list[at]?.id;
+    if (!inks.has(sid)) inks.set(sid, []);
+    line = [inkAt(e)];
+    inks.get(sid).push(line);
+    paintInk();
+  });
+  inkEl.addEventListener("pointermove", (e) => { if (line) { line.push(inkAt(e)); paintInk(); } });
+  for (const t of ["pointerup", "pointercancel"]) inkEl.addEventListener(t, () => { line = null; });
 
   // A black or a white screen (B or ., W or ,, as in PowerPoint and Keynote, and from the presenter window): the room
   // sees nothing of the slide; the same key, or any way on, brings it back where it was.
@@ -268,6 +351,9 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const shade = { b: "black", B: "black", ".": "black", w: "white", W: "white", ",": "white" }[k];
     if (shade) { e.preventDefault(); setBlank(blank === shade ? null : shade); return; }
+    if ((k === "d" || k === "D") && !blank) { e.preventDefault(); setDrawing(!drawing); return; }
+    if ((k === "e" || k === "E") && !blank) { e.preventDefault(); inks.delete(list[at]?.id); line = null; paintInk(); return; }
+    if (k === "Escape" && drawing && !document.fullscreenElement) { e.preventDefault(); setDrawing(false); return; }
     if (blank && !["Shift", "Control", "Alt", "Meta"].includes(k)) { e.preventDefault(); if (k !== "Escape" || !document.fullscreenElement) setBlank(null); if (k !== "Escape") return; }
     if (["ArrowRight", "ArrowDown", "PageDown", " ", "n"].includes(k)) { e.preventDefault(); step(1); }
     else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace", "p"].includes(k)) { e.preventDefault(); step(-1); }
@@ -424,6 +510,11 @@ export async function startPresenter() {
   lostLine.hidden = true;
   lostLine.textContent = "The room's window isn't following. Look at it: if it shows the editor, press Present there again.";
   app.querySelector(".pr-bar").after(lostLine);
+  const cantLine = document.createElement("p");
+  cantLine.className = "pr-lost";
+  cantLine.setAttribute("role", "status");
+  cantLine.hidden = true;
+  lostLine.after(cantLine);
   const watch = () => { clearTimeout(lost); const n = sent; lost = setTimeout(() => { if (heardAt < n) lostLine.hidden = false; }, 3000); };
   const go = (i) => { at = Math.max(0, Math.min(list.length - 1, i)); render(); rh?.at(list[at]?.id); paintRh(); chan.postMessage({ type: "go", slide: list[at]?.id, n: ++sent }); watch(); };
 
@@ -505,6 +596,8 @@ export async function startPresenter() {
     // The slides the room goes through, its notes too: the deck may have changed since it began.
     if (m.type === "slides" && m.slides?.length) { const id = list[at]?.id; list = m.slides; at = Math.max(0, list.findIndex((s) => s.id === id)); render(); }
     if (m.type === "at") { heardAt = Math.max(heardAt, m.n || 0); if (m.n >= sent) lostLine.hidden = true; }
+    // The room couldn't go on (the slide can't load): said here too, for a while.
+    if (m.type === "cant") { cantLine.textContent = String(m.text || ""); cantLine.hidden = false; clearTimeout(cantLine.t); cantLine.t = setTimeout(() => { cantLine.hidden = true; }, 6000); }
     // The room's window came back after a reload: it goes where this one is.
     if (m.type === "back") { lostLine.hidden = true; chan.postMessage({ type: "go", slide: list[at]?.id, n: ++sent }); watch(); }
     // Said before it heard the last press here: not where it is going.

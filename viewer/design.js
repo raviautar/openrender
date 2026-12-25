@@ -988,7 +988,9 @@ export async function refreshIfChanged(at) {
   let j;
   try { j = await fetchCanvas(); } catch { return; }
   if (busy()) return;
-  if (j.rev !== S.rev) await refresh();
+  // The canvas changed (boards or notes added or moved by someone else): drawn as a change event would, what changed only;
+  // refresh() would load every board's frame again, a flicker on all of them and what he was typing gone (round 27).
+  if (j.rev !== S.rev) await reloadData();
   // A board's file written (edit_file, write_file, board.html, a reply's change) moves the render's time, not the canvas:
   // the boards whose file is another now are drawn again, each as an event would have it.
   // Not read through (a write of this page in between): the next check reads again.
