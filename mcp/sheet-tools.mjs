@@ -77,8 +77,8 @@ export const SHEET_TOOLS = [
   },
   {
     name: "fill_from_source",
-    description: "Fill cells from a web address or file, or refresh one. Cells it would overwrite come back: ask, then over: true.",
-    inputSchema: obj({ id, sheet, url: { type: "string" }, path: { type: "string" }, at: str("Else A1."), source: str("To refresh: its id."), format: { enum: ["csv", "tsv", "json"] }, over: { type: "boolean" }, base }, ["id"]),
+    description: "Fill cells from a web address or file, or refresh. Cells it would overwrite come back: ask, then over: true.",
+    inputSchema: obj({ id, sheet, url: { type: "string" }, path: { type: "string" }, at: str("Else A1"), source: str("Refresh: its id"), format: { enum: ["csv", "tsv", "json"] }, over: { type: "boolean" }, base }, ["id"]),
   },
   {
     name: "edit_sheet",
