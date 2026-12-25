@@ -200,7 +200,7 @@ const contexts = () => {
   return page.D ? { nothing: none, artboard: sel("b:A.dc.html"), note: sel("n:n1"), notes: sel("n:n1", "n:n2"), element: element([0, 1]), words: element([0, 0]), "the pen held": () => { none(); page.press("p", { code: "KeyP" }); } }
     : { nothing: () => { localStorage.setItem("oa-slide-clip", JSON.stringify({ html: "<p>Copied</p>", notes: "" })); none(); }, "the last slide": () => { none(); page.press("End"); }, element: element([0, 1]), words: element([0, 0]) };
 };
-const PAGE = ["find ⌘F", "search ⌘K", "search ⇧⌘K", "comment C", "comment ⌥⌘M", "help ⌘/", "help ?", "toolbar ⌥⌘."];      // round every page: keys.test.mjs
+const PAGE = ["find ⌘F", "search ⌘K", "search ⇧⌘K", "comment C", "comment ⌥⌘M", "hideComments ⇧⌥⌘M", "help ⌘/", "help ?", "toolbar ⌥⌘."];      // round every page: keys.test.mjs
 
 for (const [kind, open, silentOnes] of [
   ["design", design, ["paste ⌘V", "paste ⇧⌘V", "full ⇧⌘F"]],                                                                      // (⌘V waits for the paste event)

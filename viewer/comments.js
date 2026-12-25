@@ -48,6 +48,17 @@ export function cardSpot(s, { w, h }, { W, H, Y0 = 0 }, { margin = false } = {})
   return { x, y: H - s.y > s.y - PIN ? clampY(below) : clampY(above) };
 }
 
+// Pins that would lie on each other, by their places on the screen ([{x, y}]): [[index, ...], ...].
+// Each group is everything within reach of its first one, so a long row of pins is several groups and not one.
+export function gather(points, reach) {
+  const groups = [];
+  points.forEach((p, i) => {
+    const g = groups.find(([j]) => Math.abs(points[j].x - p.x) < reach && Math.abs(points[j].y - p.y) < reach);
+    if (g) g.push(i); else groups.push([i]);
+  });
+  return groups;
+}
+
 // The words to give an agent so it reads the comments on a render (lib/comments.mjs is where it finds them: list_comments).
 // Several titles (a page and the files beside it): all of them, in one line.
 export const askAgentWords = (title) => {
@@ -153,7 +164,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     setTimeout(() => document.removeEventListener("click", stop, true), 0);
   };
   layer.addEventListener("pointerdown", (e) => {
-    const pin = e.target.closest?.(".pin[data-thread]");
+    const pin = e.target.closest?.(".pin[data-thread], .pin.bunch");
     if (pin) delete pin.dataset.dragged;
     // A right press (or Ctrl+press on a Mac) on a pin is the design's at once: a right-drag pans, a still one opens
     // the design's menu, as anywhere else on it. So is the middle button, and a finger that joins one already given to it.
@@ -166,10 +177,10 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     if (C.moving) return;      // a second finger while one moves a pin
     pinPress = pin && e.button === 0 && (movable() || !C.on) ? { e, pin } : null;
     const p = pinPress;
-    if (p && e.pointerType === "touch" && movable()) p.hold = setTimeout(() => { if (pinPress === p) { p.held = true; pin.classList.add("lifted"); } }, HOLD_MS);
+    if (p && e.pointerType === "touch" && movable() && pin.dataset.thread) p.hold = setTimeout(() => { if (pinPress === p) { p.held = true; pin.classList.add("lifted"); } }, HOLD_MS);
   });
   layer.addEventListener("contextmenu", (e) => {
-    if (!e.target.closest?.(".pin[data-thread]")) return;
+    if (!e.target.closest?.(".pin[data-thread], .pin.bunch")) return;
     e.preventDefault();
     if (pinPress?.held) return;      // a held finger: the pin is lifted, no menu
     stage.dispatchEvent(new MouseEvent("contextmenu", e));
@@ -219,7 +230,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
       if (!stage.contains(e.target)) stage.dispatchEvent(new PointerEvent(e.type, e));
     }
     if (pinPress && e.pointerId === pinPress.e.pointerId) { clearTimeout(pinPress.hold); pinPress.pin.classList.remove("lifted"); pinPress = null; }
-    setTimeout(() => { for (const el of pins.values()) delete el.dataset.dragged; });
+    setTimeout(() => { for (const el of [...pins.values(), ...bunches.values()]) delete el.dataset.dragged; });
     if (still) still.click();
   };
   document.addEventListener("pointerup", endPress, true);
@@ -233,7 +244,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
   // off under the finger), so only the comment moves.
   window.addEventListener("wheel", (e) => { if (C.moving || pinPress) { e.preventDefault(); e.stopImmediatePropagation(); } }, { capture: true, passive: false });
   const C = {
-    on: false, draft: null, open: null, pop: null, panel: null, filter: "open", show: "all", hover: null, forced: null,
+    on: false, hide: false, draft: null, open: null, pop: null, panel: null, filter: "open", show: "all", hover: null, forced: null,
     drawn: null, peek: null,       // the area being drawn, and the pin the mouse is on
     moving: null,                  // a pin being dragged: {tid, pointer, pin, off, w: where its point is now}
   };
@@ -524,15 +535,62 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     return w;
   }
 
+  // Zoomed out under half size, pins that would lie on each other are one mark with their number; a press on it zooms in
+  // on them until they part. The open comment and the one being moved stay themselves.
+  const bunches = new Map();     // its first comment's id -> the mark
+  function bunch(can) {
+    const kept = new Set(), hid = new Set(), out = [];
+    for (const g of host.z() < 0.5 && ["design", "whiteboard"].includes(host.kind) ? gather(can, PIN) : []) {
+      if (g.length < 2) continue;
+      const list = g.map((i) => can[i]), { tid } = list[0];
+      let el = bunches.get(tid);
+      if (!el) {
+        el = document.createElement("button");
+        el.type = "button";
+        el.className = "pin bunch";
+        el.addEventListener("click", (e) => {
+          e.stopPropagation();
+          if (el.dataset.dragged) { delete el.dataset.dragged; return; }
+          zoomOn(el.list);
+          if (!e.detail) el.list[0].el.focus();      // (by a key: the mark is gone, its first comment has the keyboard)
+        });
+        layer.append(el);
+        bunches.set(tid, el);
+      }
+      kept.add(tid);
+      for (const x of list) hid.add(x.el);
+      el.list = list;
+      const n = String(list.length), asks = list.some((x) => x.el.classList.contains("asks"));
+      if (el.textContent !== n || el.classList.contains("asks") !== asks) {
+        el.textContent = n;
+        el.classList.toggle("asks", asks);
+        el.setAttribute("aria-label", `${n} comments${asks ? ", the agent asks you" : ""}. Zoom in on them`);
+      }
+      out.push([el, list[0]]);
+    }
+    for (const el of pins.values()) if (el.hidden !== hid.has(el)) el.hidden = hid.has(el);
+    for (const [tid, el] of bunches) if (!kept.has(tid)) { el.remove(); bunches.delete(tid); }
+    return out;
+  }
+  function zoomOn(list) {
+    const xs = list.map((o) => o.p.x), ys = list.map((o) => o.p.y), x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(...xs) - x0, h = Math.max(...ys) - y0;
+    const room = Math.min((stage.clientWidth - 240) / Math.max(1, w), (stage.clientHeight - 240) / Math.max(1, h));
+    host.centerOn(x0 + w / 2, y0 + h / 2, Math.min(1, Math.max(room, host.z() * 1.6)));
+  }
+
   function place() {
     // Where every pin goes first (a pin on a sticky reads the sticky's height), then they move: a read between the
     // moves would lay the page out again for each pin, on every frame of a pan.
-    const spots = [];
+    const spots = [], can = [];
     for (const [tid, el] of pins) {
       const t = threads.thread(tid);
       const p = t && pointOf(t);
-      if (p) spots.push([el, host.toScreen(p.x, p.y)]);
+      if (!p) continue;
+      const s = host.toScreen(p.x, p.y);
+      spots.push([el, s]);
+      if (C.open !== tid && C.moving?.tid !== tid && pinPress?.pin !== el) can.push({ tid, el, p, x: s.x, y: s.y });
     }
+    spots.push(...bunch(can));
     const at = C.draft && draftPoint(), ds = at && host.toScreen(at.x, at.y);
     if (ds) spots.push([C.draft.pin, ds]);
     const names = spots.length ? nameBoxes() : [];
@@ -755,6 +813,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     if (on && !C.on) host.clearSelection?.();
     C.on = on;
     stage.classList.toggle("commenting", on);
+    quietPins();
     btn?.setAttribute("aria-pressed", String(on));
     thumb.setAttribute("aria-pressed", String(on));
     if (!on) { setHover(null); keepDraft(); endArea?.(); }
@@ -1502,7 +1561,17 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
 
   btn?.addEventListener("click", () => setMode(!C.on));
   // The rows of the arrow beside it (artifact.js opens them, before this file is in as well).
-  const menu = () => { const n = markButton(); return [{ label: n ? `Show all comments · ${n} ask${n === 1 ? "s" : ""} you` : "Show all comments", icon: "list", checked: !!C.panel, onSelect: () => togglePanel() }]; };
+  const menu = () => { const n = markButton(); return [{ label: n ? `Show all comments · ${n} ask${n === 1 ? "s" : ""} you` : "Show all comments", icon: "list", checked: !!C.panel, onSelect: () => togglePanel() },
+    canHide() && { label: "Hide comments", checked: C.hide, hint: isMac() ? "⇧⌥⌘M" : "Ctrl+Alt+Shift+M", onSelect: hidePins }].filter(Boolean); };
+  // The pins out of the way of what they are on, until they are shown again or the page is opened anew. With the comment
+  // tool in the hand they show; the open comment's always does.
+  const canHide = () => ["design", "whiteboard", "slides"].includes(host.kind);
+  const quietPins = () => layer.classList.toggle("quiet", C.hide && !C.on);
+  function hidePins() {
+    C.hide = !C.hide;
+    quietPins();
+    toast(C.hide ? "Comments hidden" : "Comments shown");
+  }
 
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || e.isComposing) return;
@@ -1525,6 +1594,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     if (e.target.closest?.("input, textarea, select, [contenteditable], dialog") || host.focusOpen() || host.dragging?.()) return;
     if (document.body.classList.contains("vh-viewing")) return;     // an old version on screen
     const its = pressed(host.kind || "design", e).has("comment");
+    if (canHide() && pressed(host.kind, e).has("hideComments")) { e.preventDefault(); hidePins(); return; }
     if (its && e.altKey) { e.preventDefault(); setMode(!C.on); return; }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     // (A key another tool took, like R on slides, still ends comment mode below; only C waits for it.)

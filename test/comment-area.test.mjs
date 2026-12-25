@@ -279,3 +279,12 @@ test("the comment tool: a drag comments on the area with its outline shown, the 
   fire(document.body, "keydown", { key: "Escape" });
   assert.equal(C.on, false, "a second Escape ends it");
 });
+
+test("pins that would lie on each other, gathered by their places", async () => {
+  const { gather } = await import("../viewer/comments.js");
+  const p = (x, y = 0) => ({ x, y });
+  assert.deepEqual(gather([], 28), []);
+  assert.deepEqual(gather([p(0), p(100), p(27)], 28), [[0, 2], [1]]);
+  assert.deepEqual(gather([p(0), p(28), p(0, 28)], 28), [[0], [1], [2]], "side by side they stay themselves");
+  assert.deepEqual(gather([p(0), p(20), p(40), p(60)], 28), [[0, 1], [2, 3]], "a long row is several, not one");
+});

@@ -59,6 +59,9 @@ body.pin-moving, body.pin-moving * { cursor: grabbing !important; }
 .pin:hover, .pin.open, .pin.near { box-shadow: 0 0 0 2px var(--pin), 0 3px 10px rgba(21, 32, 56, 0.3); }
 /* The mouse just off a pin: a press there takes the pin (comments.js nearPin), and the cursor says so. */
 body.pin-near #stage, body.pin-near #stage * { cursor: pointer !important; }
+.pin[hidden], #pins.quiet .pin:not(.open, .draft) { display: none; }
+/* Several that would lie on each other, zoomed out: their number. */
+.pin.bunch, .pin.bunch.below { width: auto; min-width: 28px; padding: 0 6px; border-radius: 14px; font: 600 12.5px/1 var(--sans); }
 .pin.draft { pointer-events: none; }
 .pin.draft.kept { pointer-events: auto; opacity: 0.8; outline: 2px dashed var(--pin); outline-offset: 2px; }
 .c-card[hidden] { display: none; }
