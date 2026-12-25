@@ -25,7 +25,7 @@ export const OPS_TOOLS = [
   },
   {
     name: "deck_ops",
-    description: "Deck ops in one batch, all or none: slide.html {slide, html}, slide.update {slide, notes?, skip?, transition?, section?}, slide.layout {slide, layout}, slide.move {slide, after|to}, slide.remove {slide} (if asked, or yours), section.add {name, slides?}, section.update|remove {id}, deck.update {size?: 16:9|4:3, background?}. A slide by id or number.",
+    description: "Deck ops in one batch, all or none: slide.html {slide, html}, slide.update {slide, notes?, skip?, transition?, section?}, slide.layout {slide, layout}, slide.move {slide, after|to}, slide.remove {slide} (if asked, or yours), section.add {name, slides?}, section.update|remove {id}, deck.update {size?: 16:9|4:3, background?, theme_css?}. A slide by id or number.",
     inputSchema,
   },
 ];
@@ -58,7 +58,7 @@ const DECK = {
   "section.add": ["{name, slides?: [slides]}", ["name"], ["slides"]],
   "section.update": ["{id, name}", ["id", "name"]],
   "section.remove": ["{id}", ["id"]],
-  "deck.update": ["{size?: 16:9, 4:3 or like 1728x1080, background?: a CSS colour}", [], ["size", "background"]],
+  "deck.update": ["{size?: 16:9, 4:3 or like 1728x1080, background?: a CSS colour, theme_css?: like :root { --ink: #1b2a3a }, what it names changes and the rest of the theme stays}", [], ["size", "background", "theme_css"]],
 };
 const OTHER = { "page.remove": "remove_page", "slide.add": "add_slide" };
 // Other names for an op's own, by the kind of thing it is about.
@@ -358,7 +358,13 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
           return put({ op: name, id });
         }
         case "deck.update": {
-          if (op.size == null && op.background == null) fail("give size or background; the theme is project/theme.css, written with write_file or edit_file");
+          if (op.size == null && op.background == null && op.theme_css == null) fail("give size, background or theme_css");
+          if (op.theme_css != null) {
+            if (typeof op.theme_css !== "string" || !/@import|\{[^{}]*\}/.test(op.theme_css)) fail('theme_css is CSS, like ":root { --ink: #1b2a3a; --accent: #c2410c }"');
+            touched.theme = [touched.theme, op.theme_css].filter(Boolean).join("\n");
+            if (op.background != null) touched.ground = false;
+            if (op.size == null && op.background == null) return;
+          }
           touched.deck = true;
           return put({ op: name, ...(op.size != null ? { size: op.size } : {}), ...(op.background != null ? { background: op.background } : {}) });
         }
@@ -371,8 +377,8 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
     const inIt = (dk) => new Set(dk.slides.map((s) => s.section).filter(Boolean)), had = inIt(d.deck), has = inIt(after);
     const emptied = [];
     for (const s of after.sections) if (had.has(s.id) && !has.has(s.id)) { sent.push({ op: "section.remove", id: s.id }); emptied.push(s.name || s.id); }
-    let r;
-    try { r = await deck.ops(aid, sent); } catch (e) {
+    let r = d;
+    if (sent.length) try { r = await deck.ops(aid, sent); } catch (e) {
       if (isStale(e)) { const sid = e.data?.slide, notes = /notes changed/.test(e.message); throw new ToolError(staleText(sid ? `slide ${sid}${notes ? "'s notes" : ""}` : "a slide", `Read ${notes ? "them" : "it"} with get_deck (${notes ? "" : "html: true, "}slide: "${sid}")`, "deck_ops")); }
       throw e instanceof ToolError ? refused(e) : e;
     }
@@ -381,7 +387,9 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
       if (touched.html.has(s.id)) bases[s.id] = seen.wrote(aid, `project/${s.file}`, r.bases?.[s.file]);
       if (touched.notes.has(s.id)) notes_bases[s.id] = seen.wrote(aid, `notes/${s.id}`, contentHash(s.notes || ""));
     }
-    return say({ done: list.length, ...(emptied.length ? { sections_gone: `${emptied.map((n) => `“${n}”`).join(", ")} had no other slide, so ${emptied.length === 1 ? "it" : "they"} went` } : {}), ...(touched.deck ? { size: r.deck.size, background: r.deck.background } : {}), ...(touched.sections ? { sections: r.deck.sections } : {}), ...(touched.html.size ? { bases } : {}), ...(touched.notes.size ? { notes_bases } : {}), url: artifactLink(aid) });
+    let theme = null;
+    if (touched.theme) try { theme = await deck.addTheme(aid, touched.theme, touched.ground !== false); } catch (e) { throw new ToolError(`${sent.length ? "All was done but theme_css" : "Nothing was done"}: ${e.message}`); }
+    return say({ done: list.length, ...(emptied.length ? { sections_gone: `${emptied.map((n) => `“${n}”`).join(", ")} had no other slide, so ${emptied.length === 1 ? "it" : "they"} went` } : {}), ...(touched.deck ? { size: r.deck.size, background: r.deck.background } : {}), ...theme, ...(touched.sections ? { sections: r.deck.sections } : {}), ...(touched.html.size ? { bases } : {}), ...(touched.notes.size ? { notes_bases } : {}), url: artifactLink(aid) });
   }
 
   return { handlers: { design_ops, deck_ops } };

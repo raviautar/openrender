@@ -78,14 +78,14 @@ A number from a sheet, alone or in a sentence: an element with only it, written 
 - A copy to work from: `add_slide {id, copy_of: "3"}` lands after slide 3; `from` names another deck it is in.
 - `deck_ops {id, ops}` for many slides at once, all or none, for sections, and for another layout on a slide that is still empty: `[{"op": "section.add", "name": "Results", "slides": ["4", "5"]}, {"op": "section.update", "id": "Intro", "name": "Start"}, {"op": "slide.layout", "slide": "6", "layout": "quote"}, {"op": "slide.update", "slide": "7", "skip": true}]`.
 - `deck_ops {id, ops}` moves and removes: `{op: "slide.move", slide, after | to}`, `{op: "slide.remove", slide}`.
-- `{"op": "deck.update", size?, background?}`: 16:9, 4:3 or a size like `1728x1080` (placed things move and scale), or the slide background. The fonts, colours and text styles of every slide are `project/theme.css` (`write_file` or `edit_file`); change it for the whole deck rather than one slide's styles.
+- `{"op": "deck.update", size?, background?, theme_css?}`: 16:9, 4:3 or a size like `1728x1080` (placed things move and scale), or the slide background. The fonts, colours and text styles of every slide are `project/theme.css` (`write_file` or `edit_file`); change it for the whole deck rather than one slide's styles.
 - `turn_into {id, to: "doc"}` makes a doc with a section per slide: its heading, lists, tables, pictures and drawings, the notes quoted under a bold Notes line, skipped slides last. `to: "design"` makes one board per slide, four to a row. A doc, a whiteboard or a dashboard turned into slides lands here as a first draft: give each slide a heading that says its point, cut what can go in the notes, and look at every slide.
 
 A slide is named by its id, its file or its number (`"3"`).
 
 ## A good deck
 
-- Make the theme this talk's first: `set_deck {theme_css: ":root { ... }"}` with `--font` (and its `@import`), `--ink`, `--ink-2`, `--accent` and `--slide-bg` changes those and keeps the rest. The deck starts with a neutral placeholder theme; the openrender skill's "first draft" has examples of choices.
+- Make the theme this talk's first: `{"op": "deck.update", "theme_css": ":root { ... }"}` with `--font` (and its `@import`), `--ink`, `--ink-2`, `--accent` and `--slide-bg` changes those and keeps the rest. The deck starts with a neutral placeholder theme; the openrender skill's "first draft" has examples of choices.
 
 - A heading that says the slide's point as a sentence ("Churn fell by half"), not a label ("Churn").
 - Few words on the slide; what you'd say goes in the notes.
