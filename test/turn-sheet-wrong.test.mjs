@@ -293,6 +293,15 @@ test("a rate every row works out from the same two columns is one sum over the o
   assert.match((await turned("Product|Revenue|Profit|Margin % / Desk|1000|100|=C2/B2 / Chair|400|40|=C3/B3 / Lamp|100|50|=C4/B4 / Total|=SUM(B2:B4)|=SUM(C2:C4)|=AVERAGE(D2:D4)", { f: { "D2:D5": "0.0%" } })).tiles[2], /^Margin %, average 23\.3%/);
   assert.match((await turned("Product|Pieces|Pack size|Packs / Pen|100|10|=B2/C2 / Ink|60|6|=B3/C3")).tiles[2], /^Packs, total 20 /);
 });
+test("a rate times 100 is one sum over the other times 100, however it is written", async () => {
+  for (const f of ["=C#/B#*100", "=100*C#/B#", "=C#*100/B#", "=(C#/B#)*100", "=ROUND(C#/B#*100,1)", "=IFERROR(C#/B#*100,0)", "=IF(B#=0,0,C#/B#*100)"]) {
+    const r = (n) => f.replaceAll("#", n), p = await turned([["Product", "Revenue", "Profit", "Margin"], ["Desk", 1000, 100, r(2)], ["Chair", 400, 40, r(3)], ["Lamp", 100, 50, r(4)]]);
+    assert.match(p.tiles[2], /^Margin, overall 12\.\d+ Highest: Lamp, 50$/, f);
+  }
+  // times 100 in some rows only, and a part of something (Revenue / 100 * Profit), are no such rate
+  assert.doesNotMatch((await turned([["Product", "Revenue", "Profit", "Margin"], ["Desk", 1000, 100, "=C2/B2*100"], ["Chair", 400, 40, "=C3/B3"], ["Lamp", 100, 50, "=C4/B4*100"]])).tiles[2], /overall/);
+  assert.match((await turned([["Product", "Cost", "Rate", "Fee"], ["Desk", 1000, 10, "=B2/100*C2"], ["Chair", 400, 5, "=B3/100*C3"], ["Lamp", 100, 20, "=B4/100*C4"]])).tiles.at(-1), /^Fee, total 140 /);
+});
 
 // ---------- hours, and names written twice
 
