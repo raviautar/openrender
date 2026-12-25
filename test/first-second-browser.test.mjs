@@ -92,6 +92,7 @@ test("a sheet's menus come before its charts, comments and the rest: they open w
     const a = await J.call("/api/artifacts", { type: "sheet", title: "Bread week" }), held = [];
     await J.call(`/api/artifacts/${a.id}/sheet/ops`, { ops: [{ op: "cells.set", cell: "A1", rows: [["Bread", "Sold"], ["Rye", 12], ["Spelt", 9]] }] });
     const off = J.b.on((e) => { if (e.method === "Fetch.requestPaused" && e.sessionId === J.S) held.push(e.params.requestId); });
+    await J.b.send("Network.setCacheDisabled", { cacheDisabled: true }, J.S);
     await J.b.send("Fetch.enable", { patterns: [{ urlPattern: "*/viewer/sheet-side.js*" }] }, J.S);
     try {
       J.b.send("Page.navigate", { url: new URL(a.url, J.s.url).href }, J.S).catch(() => {});
