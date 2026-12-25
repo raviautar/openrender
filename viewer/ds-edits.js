@@ -13,6 +13,9 @@ const odd = (where, as) => { throw new Error(`The page can't change ${where} in 
 
 // A family's tokens: {tokens: [...]}, or the list by itself.
 const tokensIn = (raw, fam) => (Array.isArray(raw[fam]) ? raw[fam] : isObj(raw[fam]) && Array.isArray(raw[fam].tokens) ? raw[fam].tokens : []);
+// A name as a person types it, made into one a token can have (a CSS variable's): "Moss green" is Moss-green, "Café" Cafe.
+// null when nothing is left of it.
+export const typedName = (t) => cleanName(t) || cleanName(String(t ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9_.-]+/g, "-").replace(/^[^A-Za-z0-9]+|-+$/g, "").slice(0, 60));
 const named = (list, name) => list.filter((t) => cleanName(t?.name) === name);
 // The token the page shows under a name. Of several with one name it is the first with a value that can be used
 // (of colours, the first).

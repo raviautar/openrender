@@ -38,6 +38,10 @@
 }
 .app-side-card strong { color: var(--ink); font-size: 14px; }
 .app-side-link { color: var(--blue-2); font-weight: 600; }
+/* a button that reads as a word in a line */
+.app-word-button { padding: 6px 0; margin: -6px 0; border: 0; background: none; color: var(--blue-2); font: inherit; font-weight: 600; cursor: pointer; }
+.app-word-button:hover { text-decoration: underline; }
+@media (pointer: coarse) { .app-can-drop { display: none; } }
 
 /* The sheet */
 .app-sheet {

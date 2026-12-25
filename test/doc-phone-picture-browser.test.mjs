@@ -24,5 +24,10 @@ test("a picture tapped on a phone opens its menu: describe, size, replace, delet
     const rows = await J.run(`[...document.querySelectorAll('.menu[role="menu"] [role^="menuitem"]')].map((r) => r.textContent.trim())`);
     for (const want of ["Describe the picture", "Size", "Delete"]) assert.ok(rows.some((r) => r.startsWith(want)), `${want} in ${rows.join(", ")}`);
     assert.equal(await J.run(`document.activeElement?.closest?.(".doc-editor") ? "editor" : "not"`), "not", "no keyboard brought up");
+    // deleted from there: it says so, with an Undo in reach (a phone has no ⌘Z)
+    await J.run(`[...document.querySelectorAll('.menu[role="menu"] [role^="menuitem"]')].find((r) => r.textContent.trim().startsWith("Delete")).click()`);
+    await J.until(`!document.querySelector(".doc-editor img") && [...document.querySelectorAll(".toast")].some((t) => /Deleted/.test(t.textContent))`, "deleted, and said");
+    await J.run(`[...document.querySelectorAll(".toast")].find((t) => /Deleted/.test(t.textContent)).querySelector("button").click()`);
+    await J.until(`!!document.querySelector(".doc-editor img")`, "the picture back");
   }, { width: 390, height: 844 });
 });

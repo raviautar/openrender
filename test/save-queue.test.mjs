@@ -295,6 +295,8 @@ test("the notice says plainly that edits wait, and that they are in", () => {
   on({ state: "saving" }, { state: "idle" });
   on({ state: "idle" }, { state: "saving" });
   assert.equal(said.length, 2);
+  on({ state: "waiting", message: "You're signed out. Sign in again to save your changes." }, { state: "saving" });
+  assert.match(said[2].text, /save your changes\. Your changes are kept here/, "one full stop");
 });
 
 // A queue whose requests a test answers: refuse(ops) says no, lose() drops the answer after the work is done.

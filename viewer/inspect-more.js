@@ -1106,5 +1106,5 @@ export function initInspectMore(X) {
     pasteEvent(e);
   });
 
-  return { linkPop, selected, left, draw, targets, tab, menu, addTable, addDrawn, pasteEvent, onKey, typingKey, menuHere, step, down, resizeDown, align, cancelDrag: () => M.drag?.cancel() };
+  return { pickAlso, linkPop, selected, left, draw, targets, tab, menu, addTable, addDrawn, pasteEvent, onKey, typingKey, menuHere, step, down, resizeDown, align, cancelDrag: () => M.drag?.cancel() };
 }

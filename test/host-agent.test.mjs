@@ -221,6 +221,21 @@ test("hosted: a dashboard made from a sheet by an older OpenRender knows its she
   assert.equal(r.status, 200, JSON.stringify(r.body));
 });
 
+test("hosted: an empty dashboard is drawn from a sheet, on a server that opened neither", async (t) => {
+  const w = hosted(t), ann = w.person("ann");
+  const sheet = (await ann.call("POST", "/api/artifacts", { type: "sheet", title: "Costs" })).body.id;
+  await ann.call("POST", `/api/artifacts/${sheet}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["Month", "Rent"], ["January", 900], ["February", 950]] }] });
+  const id = (await ann.call("POST", "/api/artifacts", { type: "data" })).body.id, at = `/api/artifacts/${id}`;
+  const r = await ann.call("POST", `${at}/dash/start`, { artifact: sheet }, w.newHost());
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const three = w.newHost(), now = (await ann.call("GET", `${at}/dash`, null, three)).body;
+  assert.ok(now.files["parts.js"]);
+  assert.equal(Object.values(now.datasets)[0].source.artifact, sheet);
+  assert.equal((await ann.call("GET", at, null, three)).body.title, "Costs (dashboard)");
+  const bob = await w.person("bob").call("POST", "/api/artifacts", { type: "data" });
+  assert.equal((await w.person("bob").call("POST", `/api/artifacts/${bob.body.id}/dash/start`, { artifact: sheet })).status, 404, "somebody else's sheet isn't there for them");
+});
+
 test("hosted: a new logo goes into a design system, and one that is there is asked about", async (t) => {
   const { raw, call } = agent(t), png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
   const { id } = await call("create_artifact", { type: "design-system", title: "House" }), at = { id, path: "assets/Logos/a.png" };

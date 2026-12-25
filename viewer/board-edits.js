@@ -193,6 +193,33 @@ export function recolour(text, from, to) {
   return { edits };
 }
 
+// The ground of a whole artboard: {colour, path, tag} when an element as large as it carries it (an agent's screens),
+// {colour} when it is the page's own (body in its style part, as a new artboard has it); colour null when it is no plain one.
+const BODY_RULE = /((?:^|[}\s;,])body\s*\{)([^{}]*)(?=\})/gi, GROUND = /(^|;)(\s*background(?:-color)?\s*:\s*)([^;]*)/i;
+export function groundOf(text, { w, h }) {
+  const full = (v, px) => /^100(\.0+)?(%|vw|vh|dvh|svh)$/.test(v || "") || (/^[\d.]+px$/.test(v || "") && parseFloat(v) >= px - 1);
+  const body = B.kids(B.bodyOf(B.parse(text))), dc = body.findIndex((k) => k.tag === "x-dc"), at = dc < 0 ? [] : [dc];
+  for (const [i, k] of (dc < 0 ? body : B.kids(body[dc])).entries()) {
+    const st = Object.fromEntries(B.styleOf(k)), bg = st["background-color"] || st.background, all = /^0(px)?$/.test(st.inset || "");
+    if (!bg || /^(none|transparent)$/i.test(bg) || !(all || ((!st.width || full(st.width, w)) && (full(st.height, h) || full(st["min-height"], h))))) continue;
+    return { colour: colourIn(bg), path: [...at, i], tag: k.tag };
+  }
+  let colour = null;
+  for (const [, css] of text.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) for (const m of css.matchAll(BODY_RULE)) { const bg = GROUND.exec(m[2])?.[3]; if (bg) colour = colourIn(bg); }
+  return { colour };
+}
+// That page's own ground in another colour: the last rule that says it, else a rule of its own.
+export function withGround(text, to) {
+  let at = null;
+  for (const s of text.matchAll(/(<style\b[^>]*>)([\s\S]*?)<\/style>/gi)) for (const m of s[2].matchAll(BODY_RULE)) {
+    const g = GROUND.exec(m[2]);
+    if (g) { const from = s.index + s[1].length + m.index + m[1].length + g.index + g[1].length + g[2].length; at = [from, from + g[3].length]; }
+  }
+  if (at) return text.slice(0, at[0]) + to + text.slice(at[1]);
+  const rule = `<style>body{background:${to}}</style>`;
+  return /<\/helmet>/i.test(text) ? text.replace(/<\/helmet>/i, `${rule}</helmet>`) : text.replace(/<x-dc\b[^>]*>/i, (m) => `${m}<helmet>${rule}</helmet>`);
+}
+
 // An element's html with its style patched ({prop: value, or null to take it out}).
 function restyled(text, n, patch) {
   const open = text.slice(n.start, n.openEnd), css = B.styleText(B.patchStyle(B.styleOf(n), patch));
