@@ -100,11 +100,28 @@ export function noteCanvasWords(seen, aid, notes) {
   for (const [id, n] of Object.entries(notes || {})) if (n) m.set(id, { text: n.text, label: n.label });
 }
 
-export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who = async () => ({ own: false, by: null }) }) {
+// local: an OpenRender on this computer, whose server knows what each agent (by its name, over its chats and connections)
+// was shown and wrote (lib/unseen.mjs): a board this connection never read goes there to be asked about, so the agent's
+// own boards from an earlier connection are its own. The hosted site's requests each stand alone: refused here.
+export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who = async () => ({ own: false, by: null }), local = false }) {
   const { loadCanvas, ops: sendCanvas, readBytes, boardHtml, boards: made } = canvas;
 
   const readWords = (aid) => canvasWords(seen, aid);
-  async function design_ops({ id: aid, ops: list }) {
+  // An arrow or a line stuck to a board or a note the same batch adds after it goes after them, as if sent so.
+  function endsLast(list) {
+    if (!Array.isArray(list)) return list;
+    const at = new Map();
+    list.forEach((o, i) => {
+      if (o?.op === "board.add") for (const n of [o.file, o.name]) if (typeof n === "string") { at.set(`b:${n}`, i); at.set(`b:${n.replace(/\.dc\.html$/i, "")}`, i); at.set(`b:${n.replace(/\.dc\.html$/i, "")}.dc.html`, i); }
+      if (o?.op === "note.add") for (const n of [o.id, o.note?.id]) if (typeof n === "string") at.set(`n:${n}`, i);
+    });
+    const late = (o, i) => { const s = o?.op === "note.add" ? o.note : o?.op === "note.update" ? o.set : null; return !!s && typeof s === "object" && ["from", "to"].some((k) => typeof s[k] === "string" && (at.get(s[k]) ?? -1) > i); };
+    const now = [], after = [];
+    list.forEach((o, i) => (late(o, i) ? after : now).push(o));
+    return after.length ? [...now, ...after] : list;
+  }
+  async function design_ops({ id: aid, ops: given }) {
+    const list = endsLast(given);
     const { c, a, dir } = await loadCanvas(aid), ctx = { files: { write: new Map(), remove: new Set() }, defaultPage: c.launch?.page };
     const was = structuredClone(c), sent = [], from = [], added = [], pages = [], groups = [], htmls = new Map(), newBoards = [], said = [];
     // A board or a note of a group given a new x or y: the rest of its group goes along, as on the page (moved: by group,
@@ -184,12 +201,13 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
         }
         case "note.add": {
           if (!isObj(op.note)) fail("note is an object");
-          const { kind = "sticky", ...given } = op.note;
+          // its id given inside the note, as the canvas shows it: the op's id
+          const { kind = "sticky", id: inner, ...given } = op.note;
           if (kind !== "title1" && !NOTE_KINDS.includes(kind)) fail(`kind is one of ${NOTE_KINDS.join(", ")}`, false);
           const n = ends(newNote(kind === "title" ? "title1" : kind, given, (m) => fail(m, false), also(kind)), c, (m) => fail(m, false));
           if (n.page != null) n.page = pageIn(c.pages, n.page, (m) => fail(m, false));
           n.page ??= c.pages.some((p) => p.id === c.launch?.page) ? c.launch.page : c.pages[0].id;
-          const nid = put({ op: name, id: op.id ?? "n" + randomId(), note: n }).id;
+          const nid = put({ op: name, id: op.id ?? (typeof inner === "string" ? inner : null) ?? "n" + randomId(), note: n }).id;
           if (n.group) placed.add(`note:${nid}`);       // put into a group where it was asked: it stays there
           return added.push(nid);
         }
@@ -207,12 +225,14 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
           let base = op.base ?? seen.get(a.id, path);
           if (base == null) {
             const cur = await readBytes(a.id, path);
-            if (cur?.length && cur.toString("utf8") !== BLANK_BOARD) throw new ToolError(unreadText(`board ${file}`, `Read it with read_file (path: ${JSON.stringify(path)})`, "design_ops", ON_OP));
-            base = contentHash(cur ?? "");
+            const there = cur?.length && cur.toString("utf8") !== BLANK_BOARD;
+            if (there && !local) throw new ToolError(unreadText(`board ${file}`, `Read it with read_file (path: ${JSON.stringify(path)})`, "design_ops", ON_OP));
+            // on this computer, without a base: the server asks whether this agent was shown it or wrote it, in any chat
+            base = there ? null : contentHash(cur ?? "");
           }
           const html = boardHtml(op.html, b.w, b.h);
           htmls.set(file, html);
-          return put({ op: name, file, html, base });
+          return put({ op: name, file, html, ...(base != null ? { base } : {}) });
         }
         case "page.add": {
           if (!isObj(op.page)) fail("page is an object");

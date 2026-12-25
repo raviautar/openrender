@@ -91,3 +91,27 @@ test("a phone: on a doc and a sheet the agent's card waits as a line in the top 
     }
   } finally { b.close(); await s.stop(); fs.rm(dir, { recursive: true, force: true }, () => {}); }
 });
+
+// Every press on the card stays inside it, however many it has (Undo, Go there, See what changed, Open comment).
+test("the agent's card with all its presses: none sticks out of it", { skip, timeout: 90000 }, async () => {
+  const s = await startServer({ watch: false, browser: null });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-card-presses-"));
+  const b = openCdp(chrome, launchArgs(["--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", `--user-data-dir=${dir}`]));
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const j = async (m, p, body) => (await fetch(s.url + p, { method: m, headers: { "content-type": "application/json" }, body: body && JSON.stringify(body) })).json();
+  try {
+    const { id } = await j("POST", "/api/artifacts", { type: "design", title: "Presses" });
+    await j("POST", `/api/artifacts/${id}/canvas/ops`, { ops: [{ op: "board.add", file: "home.dc.html", entry: { x: 0, y: 0, w: 390, h: 844, title: "Home" }, html: "<h1>Home</h1>" }] });
+    const t = await j("POST", `/api/artifacts/${id}/comments`, { text: "Bigger title?", anchor: { board: "home.dc.html", x: 60, y: 60 } });
+    const { sessionId: S } = await b.page(1280, 800);
+    const run = async (expression) => (await b.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, S)).result?.value;
+    const until = async (expr, what) => { for (let i = 0; i < 120; i++) { if (await run(expr)) return; await wait(100); } assert.fail(`${what}: ${await run(`document.querySelector(".al-card")?.textContent`)}`); };
+    await b.load(S, `${s.url}/a/${id}`, { settle: 800 });
+    await run("window.openRender.setView(1, 100, 0)");
+    // an agent's change while he looks: a board far off, and an answer to his comment
+    await j("POST", `/api/artifacts/${id}/canvas/ops`, { ops: [{ op: "board.add", file: "far.dc.html", entry: { x: 9000, y: 0, w: 390, h: 844, title: "Far" }, html: "<h1>Far</h1>" }], client: "mcp", as: "agent", name: "Builder" });
+    await j("POST", `/api/artifacts/${id}/comments/${t.id}/messages`, { text: "Made it bigger. Red too?", as: "agent", name: "Builder" });
+    await until(`(() => { const c = document.querySelector(".al-card"); return c && !c.hidden && /Go there/.test(c.textContent) && /See what changed/.test(c.textContent) && /Open comment/.test(c.textContent); })()`, "the card with all its presses");
+    assert.deepEqual(await run(`(() => { const c = document.querySelector(".al-card").getBoundingClientRect(); return [...document.querySelectorAll(".al-card button")].filter((b) => { const r = b.getBoundingClientRect(); return r.width && (r.left < c.left - 1 || r.right > c.right + 1 || r.bottom > c.bottom + 1); }).map((b) => b.textContent); })()`), [], "no press sticks out of the card");
+  } finally { b.close(); await s.stop(); fs.rm(dir, { recursive: true, force: true }, () => {}); }
+});
