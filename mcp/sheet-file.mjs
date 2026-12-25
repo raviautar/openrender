@@ -109,6 +109,7 @@ function addedLines(r, link, undo) {
     link,
     ...(x.others ? [`Only its tab “${x.from}” was read: ${x.others.map((t) => `“${t}”`).join(", ")} stayed out.`] : []),
     ...(there ? [`${n(there)} of it ${there === 1 ? "was" : "were"} in the list already and went in no second time.`] : []),
+    ...(x.twice ? [`${n(x.twice)} of it ${x.twice === 1 ? "is" : "are"} on “${x.kin}” already, day and all, and stayed out, so that the tabs together count nothing twice: say so.`] : []),
     ...(x.differ.length ? [`${n(x.differ.length)} of it ${x.differ.length === 1 ? "is" : "are"} in the list too but read otherwise. The list kept its own; ask the user:`, ...listed(x.differ.map((d) => `row ${d.r + 1}${d.key ? ` (${d.key})` : ""}: ${d.cells.map((c) => `${c.name} is ${c.was}, ${c.now} in the file`).join("; ")}`))] : []),
     ...x.cols.map((c) => (c.how === "like" ? `Its column “${c.name}” went in “${c.to}”, by what is in it: say so.` : c.how === "new" ? `“${c.name}” is a new column, after the list's own.` : c.how === "sum" ? `“${c.name}” is worked out by the list's own formula, not taken from the file.` : `“${c.name}” isn't in the list and was left out: say so.`)),
     ...sure.map((s) => `“${s.from}” is written “${s.to}”, as in the list (${n(s.n)}).`),

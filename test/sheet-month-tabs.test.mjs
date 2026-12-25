@@ -118,3 +118,20 @@ test("a tab with one of the file's names in two is no list of it because it is o
   applySheetOps(m, [{ op: "cells.set", sheet: "s5", at: "D1", values: [["Kind", "Amount"], ["Rent", 5]] }]);
   assert.equal(from(m, text([["Day", "Kind", "Amount", "Paid"], ["2026-02-01", "Rent", 9, "yes"]]), { open: "s5" }).l.sid, "s1");
 });
+
+test("rows of the new file that are on last month's tab already stay out, unless they are wanted here too", () => {
+  const m = january(9), jan = list(9); copy(m);
+  applySheetOps(m, [{ op: "cells.clear", sheet: "s9", range: "A2:C10" }]);
+  const feb = list(5, "02", 100), file = text([["Day", "Kind", "Amount"], ...jan.slice(6).map((r, i) => (i ? r : [r[0], "FUN" === r[1].toUpperCase() ? "fun" : r[1].toLowerCase(), r[2]])), ...feb]);
+  const { p } = from(m, file, { open: "s9" });
+  assert.deepEqual([p.add, p.twice, p.there, p.kin], [5, 3, 0, "January"]);
+  const w = structuredClone(m); applySheetOps(w, p.ops); assert.equal(val(w, "s9", "E1")[0], sum(feb)); assert.equal(val(w, "s1", "E1")[0], sum(jan));
+  const e = createEngine(m), l = listFor(m, e, file[0], { open: "s9" }), q = planAdd(m, e, l, file, { both: true }); assert.deepEqual([q.add, q.twice], [8, 3]);
+  applySheetOps(m, q.ops); assert.equal(val(m, "s9", "E1")[0], sum(feb) + sum(jan.slice(6)));
+});
+
+test("a list without days, the same members and fees every month, comes in whole", () => {
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } }, rows = [["Member", "Kind", "Fee"], ["Ada", "Full", 40], ["Ben", "Half", 20], ["Cleo", "Full", 40]];
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: rows }, { op: "sheet.duplicate", sheet: "s1", id: "s9", name: "February" }, { op: "cells.clear", sheet: "s9", range: "A2:C4" }]);
+  const { p } = from(m, text(rows), { open: "s9" }); assert.deepEqual([p.add, p.twice], [3, 0]);
+});
