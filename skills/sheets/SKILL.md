@@ -98,12 +98,12 @@ The user can filter and sort just for themselves too. You don't see that, and it
 
 `fill_from_source {id, url, at}` (or `path` for a file on this computer; CLI `openrender sheet-fill <id> <url|file> --at A1`) fills a range with a CSV, a TSV, or JSON that is a list of objects: the columns' names first, then the rows. The sheet remembers where it came from, and the user gets a refresh button beside the range. Use it rather than `set_cells` when the data will change.
 
-- Refresh with `fill_from_source {id, source}` (the id or range `get_sheet` lists under "Filled from elsewhere"; for a file give `path` again; CLI `openrender sheet-refresh <id> [source]`). Nothing is read unless someone asks.
+- Refresh with `fill_from_source {id, source}` (the id or range `get_sheet` lists under "Filled from elsewhere"; for a file give `path` again; CLI `openrender sheet-refresh <id> [source]`). Nothing is read unless someone asks, or `every` is set and the sheet is open.
 - A refresh replaces what is in its range, also what someone typed there, and keeps the formats. Put your formulas beside or above the range, not in it.
 - When it would write over cells outside the range, or rows or columns put inside it, nothing is written and you are told which. Ask the user before `over: true`.
 - Private and local addresses are refused unless the user listed the host in `OPENRENDER_DATA_HOSTS`. Never put a key or password in an address: everyone who can open the sheet sees it.
 - Text from outside never becomes a formula. CSV is read as typed (`12%` is a percent); text in JSON stays text.
-- `source.update {source, url}` and `source.remove {source}` in `edit_sheet`; after a remove the cells stay.
+- `source.update {source, url, every}` and `source.remove {source}` in `edit_sheet`; after a remove the cells stay. `every`: minutes between readings while the sheet is open somewhere, 0 for only when asked; for a web address only, a file isn't read again by itself.
 
 ## Pivot tables
 

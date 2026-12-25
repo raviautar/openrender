@@ -13,7 +13,8 @@ import { asMeant } from "../viewer/deck-ops.js";
 import { basedWrites } from "../mcp/dash-tools.mjs";
 import { syncFolder, syncLines } from "../mcp/ds-sync.mjs";
 import { exportUrl, getExport, downloaded, saveAs, leftLines, importUrl, imported } from "../mcp/file-tools.mjs";
-import { isSheetFile, importSheet, sheetImported } from "../mcp/sheet-file.mjs";
+import { isSheetFile, isSheetText, importSheet, sheetImported } from "../mcp/sheet-file.mjs";
+import { localFile } from "../mcp/local-file.mjs";
 
 // The API is reached at OPENRENDER_URL. Links handed out use OPENRENDER_PUBLIC_URL when set (a proxy, say), else the same
 // server written as localhost.
@@ -76,8 +77,9 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
                                            (those two one tab: --sheet, its id or name; else the first); an animation as
                                            html (plays by itself), mp4, mov, gif, zip (its frames, clear background), json, srt, vtt or png
                                            (the frame at --time)
-  openrender import <file> [title]         a deck from a PowerPoint file (.pptx), a doc from a Markdown file (.md), or a
-                                           design from a .zip that export source made; prints its id, its URL and what didn't come along
+  openrender import <file> [title]         a deck from a PowerPoint file (.pptx), a doc from a Markdown, Word or text file
+                                           (.md, .docx, .txt), or a design from a .zip that export source made; prints its
+                                           id, its URL and what didn't come along
   openrender import <file> [title] [--into id] [--sheet s] [--text]   a sheet from an Excel (.xlsx), .csv or .tsv file, or
                                            new tabs in the sheet --into names (--sheet: a CSV into that tab, when it's
                                            empty; --text: its fields stay text, like 7.50)
@@ -686,13 +688,15 @@ async function main(argv) {
     case "import": {
       const id = option(args, "--into"), sheet = option(args, "--sheet"), text = option(args, "--text", { flag: true });
       need(args, 1, "openrender import <file> [title] [--into id] [--sheet s] [--text]");
-      if (isSheetFile(args[0])) {
+      // (a plain text file is a doc of its words, unless it is plainly a table or goes into a sheet)
+      const txt = /\.txt$/i.test(args[0]) ? localFile(args[0], { kind: "sheet", arg: "import", ToolError: CliError }) : null;
+      if (txt ? isSheetText(txt, { id, sheet, text }) : isSheetFile(args[0])) {
         const r = await importSheet({ call: (method, p, body, type) => call(method, p, body, type ? { type } : undefined), name: AGENT, path: args[0], title: args.slice(1).join(" ") || null, id, sheet, text, Err: CliError });
         return show(r, sheetImported(r, LINK + r.url, { undo: `openrender undo ${r.id} --last 1 takes it back` }));
       }
       if (id || sheet || text) throw new CliError("--into, --sheet and --text are for an Excel, CSV or TSV file");
-      let body;
-      try { body = fs.readFileSync(args[0]); } catch (e) { throw new CliError(`cannot read ${args[0]}: ${e.code || e.message}`); }
+      let body = txt;
+      if (!body) try { body = fs.readFileSync(args[0]); } catch (e) { throw new CliError(`cannot read ${args[0]}: ${e.code || e.message}`); }
       const r = await call("POST", importUrl(args.slice(1).join(" "), args[0], AGENT), body, { type: "application/zip" });
       return show(r, imported(r, LINK + r.url));
     }

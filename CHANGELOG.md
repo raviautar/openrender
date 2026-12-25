@@ -23,6 +23,8 @@
 - Sheets of 40,000 rows: sorting, typing, filling and inserting no longer stop the page. Sort, Remove duplicates and a table take in all rows of an export with an empty row now and then; they stopped at the first one.
 - Sheets: Sort takes the whole of an export that ends with its total. An empty row in it and a total under it made it sort the rows before that empty row only, without a word.
 - Sheets: Make chart on a list of orders draws the amount by month, or by a column of few names; it drew a line through every order number.
+- A .txt your agent or the command line brings in is a doc of its words, as on the home page; it became a sheet of one column. One whose lines are plainly a table (tabs, or the same commas or semicolons in every line) is a sheet, on the home page too.
+- Sheets: a range filled from a file no longer offers to refresh every 15 minutes where nothing can read that file again. An agent that asks for it hears why.
 - Sheets on a phone: what looks off after a file comes in is said over the width of the screen, and leaves half of the sheet in sight.
 - Sheets on a phone: a tap on the filter button of a selected heading opens the filter, the name box is as wide as the names in it, and sorting says A to Z or Oldest first.
 - Dashboards from a sheet: totals between the rows, dates written as text and two currencies are read as a person would; how many and how much never share an axis; the leading figure has the first chart, and what is open or unpaid says what it comes to. A dashboard you already have keeps its page as it is.

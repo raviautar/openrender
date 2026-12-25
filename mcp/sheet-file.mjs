@@ -2,6 +2,7 @@
 // `openrender import`. The server reads it (POST /api/artifacts/<id>/sheet/import); it only ever adds.
 
 import { readBack } from "../lib/xlsx-back.mjs";
+import { tableText } from "../lib/sheet-in.mjs";
 import path from "node:path";
 import { localFile } from "./local-file.mjs";
 
@@ -23,7 +24,10 @@ export const IMPORT_SHEET = {
   }, additionalProperties: false },
 };
 
-export const isSheetFile = (p) => /\.(xlsx|csv|tsv|txt)$/i.test(String(p || ""));
+export const isSheetFile = (p) => /\.(xlsx|csv|tsv)$/i.test(String(p || ""));
+// Whether a plain text file goes in as a sheet: said so (into a sheet, or its values as text), or plainly a table; else it
+// is a doc of its words, as on the home page.
+export const isSheetText = (buf, { id, sheet, text } = {}) => !!(id || sheet || text) || tableText(buf);
 // What to do with a file that another import tool takes, or that has to be saved as something else first; null when it's
 // one for `tool`.
 export function otherTool(file, tool) {
