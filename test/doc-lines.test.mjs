@@ -29,6 +29,7 @@ test("which line each became: put in above, changed, swapped, taken out, joined,
   assert.deepEqual(became(two, ["Costs", "To be agreed.", "End"]), [0, -1, -1, 2], "one of two that read the same taken out: which one can't be told");
   assert.deepEqual(became(["One line.", "Two words here.", "End"], ["One line. Two words here.", "End"]), [0, 0, 1], "joined with the one over it");
   assert.deepEqual(became(L, ["Rent Leiden 300 a monthRent Gouda 300 a month", "Staff"]), [0, 0, 1], "joined, two much alike");
+  assert.deepEqual(became(["Rent 450 a month", "Rent 450 a month without heating", "End"], ["Rent 450 a month without heating net", "End"]), [-1, 0, 1], "taken out, and the one under it, which had its words already, added to");
   const to = linesTo(doc(["Start", "We open on Monday. Tea is at four.", "End"]), doc(["Start", "We open on Monday.", "Tea is at four.", "End"]));
   assert.equal(to(1, { quote: "four", before: "Tea is at ", after: "." }), 2, "cut in two: the piece its words are in");
   assert.equal(to(1, { quote: "Monday", before: "We open on ", after: ". Tea is at four." }), 1);
@@ -54,6 +55,8 @@ test("a line taken out, words written elsewhere since, then Undo back to it: fou
   const lose = () => { const s = text(L, 1, "300", "400"); knowLines([s], doc(L)); carryLines([s], doc(L), doc(out)); carryLines([s], doc(out), doc(on)); assert.equal(lostLine(s), "Rent 300 a month"); return s; };
   let s = lose(); carryLines([s], doc(on), doc([...L, "On Monday"])); assert.equal(lostLine(s), null); assert.equal(s.hint, 1); assert.equal(s.round, undefined);
   s = lose(); carryLines([s], doc(on), doc([...on, "Rent 300 a month"])); assert.equal(lostLine(s), "Rent 300 a month", "the same words elsewhere, later: another line of his");
+  s = text(L, 1, "300", "400"); knowLines([s], doc(L)); carryLines([s], doc(L), doc(["Costs", "Rent 350 a month", ...L.slice(2)])); carryLines([s], doc(["Costs", "Rent 350 a month", ...L.slice(2)]), doc(out));
+  carryLines([s], doc(out), doc([...out, "Rent 300 a month"])); assert.equal(lostLine(s), "Rent 350 a month", "reworded, taken out, its older words written elsewhere");
   s = lose(); carryLines([s], doc(on), doc(["Rent 300 a month", "Other"]), undefined, { restored: true }); assert.equal(s.hint, 0);
 });
 
