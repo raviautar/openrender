@@ -7,7 +7,7 @@ import { refRange, tokenize } from "../viewer/sheet-formula.js";
 import { endsOf, inputsOf, reach } from "../viewer/sheet-try.js";
 
 const cells = {}; [["Crop", "Kilos", "Price", "Money"], ["Beans", 12, 3.5, "=B2*C2"], ["Kale", 7, 4, "=B3*C3"], ["Leeks", 20, 2, "=B4*C4"], ["Total", "", "", "=SUM(D2:D4)"], ["VAT", 0.21], ["With VAT", "=D5*(1+B6)"], ["Day", 46000], ["Paid", "=IF(B8>0,B7,0)"]].forEach((row, i) => row.forEach((v, j) => { if (v !== "") cells[String.fromCharCode(65 + j) + (i + 1)] = typeof v === "string" && v.startsWith("=") ? { f: v } : { v }; }));
-cells.B8.s = { nf: "yyyy-mm-dd" };
+cells.B8.fmt = "yyyy-mm-dd";
 const model = { book: { sheets: [{ id: "s1", name: "S" }], names: {}, locale: "en-US" }, sheets: { s1: { cells, charts: [], tables: [] } } }, engine = createEngine(model);
 const refsIn = (f, sid) => tokenize(f).filter((t) => t.type === "ref").map((t) => ({ sid, g: refRange(t) }));
 const at = (a) => ({ sid: "s1", r: Number(a.slice(1)) - 1, c: a.charCodeAt(0) - 65 }), name = (x) => String.fromCharCode(65 + x.c) + (x.r + 1);
