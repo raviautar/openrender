@@ -272,7 +272,7 @@ export function makeDocTools({ when = (t) => t, client, artifactLink, agent, Too
       // a chart lying across reads as type: bar across, as an agent says it (viewer/chart-kinds.js); writes take it back
       let out = `${head}\n${docChartsShown(r.markdown) || "(this tab is empty)\n"}`;
       if (suggestions && sg.length) {
-        out += "\n--- suggestions\n" + sg.map((s) => `${s.id} by ${s.by}${s.section ? ` in “${s.section}”` : ""}${s.gone ? " (its words are gone)" : ""}: ${s.what}${s.replies.length ? `\n  replies: ${s.replies.map((x) => `${x.from}: ${x.text}`).join(" | ")}` : ""}`).join("\n");
+        out += "\n--- suggestions\n" + sg.map((s) => `${s.id} by ${s.by}${s.section ? ` in “${s.section}”` : ""}${s.lost ? " (waits: its line was taken out, or changed along with one like it)" : s.gone ? " (its words are gone)" : ""}: ${s.what}${s.replies.length ? `\n  replies: ${s.replies.map((x) => `${x.from}: ${x.text}`).join(" | ")}` : ""}`).join("\n");
       }
       return out;
     },

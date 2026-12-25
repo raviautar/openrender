@@ -13,7 +13,7 @@ import { parseRange, parseAddr, addr, colName, commaMeant, MAX_ROWS, MAX_COLS } 
 import { DEFAULT_W, DEFAULT_H, mergeAt, tableAt, foldedLines, quietTable } from "./sheet-ops.js";
 import { prepareRules, lookOf } from "./sheet-cf.js";
 import { checksIn, fits } from "./sheet-check.js";
-import { isLinkFormula } from "./sheet-shape.js";
+import { isLinkFormula, INDENT, STACKED } from "./sheet-shape.js";
 import { webHref } from "./links.js";
 import { fitNumber, letterRows } from "./sheet-fit.js";
 import { inkOn, lineOn } from "./sheet-ink.js";
@@ -350,13 +350,15 @@ export function createGrid(G, stage) {
           if (k) { ctx.fillStyle = MARK[k]; ctx.fillRect(X(c), Y(p), w, h); }
         }
       }
-      // grid lines
+      // grid lines, unless this tab has none (an invoice)
+      if (!G.model.book.sheets.find((s) => s.id === sid)?.bare) {
       ctx.strokeStyle = theme.line;
       ctx.lineWidth = 1;
       ctx.beginPath();
       for (let p = p1; p <= p2 + 1; p++) { const y = Math.round(Y(p)) - 0.5; ctx.moveTo(X(c1), y); ctx.lineTo(X(c2 + 1), y); }
       for (let c = c1; c <= c2 + 1; c++) { const x = Math.round(X(c)) - 0.5; ctx.moveTo(x, Y(p1)); ctx.lineTo(x, Y(p2 + 1)); }
       ctx.stroke();
+      }
       // where the other version has rows or columns this one doesn't: a line there
       if (VM) {
         for (const [r, g] of VM.gapRows) { const p = placeOf(r); if (p >= p1 && p <= p2 + 1) { ctx.fillStyle = MARK_LINE[g.kind]; ctx.fillRect(X(c1), Y(p) - 1.5, X(c2 + 1) - X(c1), 3); } }
@@ -402,7 +404,9 @@ export function createGrid(G, stage) {
           ctx.strokeStyle = !color ? theme.ink : theme.dark ? lineOn(hue(color), theme.bg) : hue(color);
           ctx.lineWidth = style === "thick" ? 3 : style === "medium" ? 2 : 1;
           ctx.setLineDash(style === "dashed" ? [4, 3] : style === "dotted" ? [1, 2] : []);
-          ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+          // (two thin lines, one on either side of the edge)
+          const flat = y1 === y2 ? 1 : 0;
+          for (const d of style === "double" ? [-1, 1] : [0]) { ctx.beginPath(); ctx.moveTo(x1 + d * (1 - flat), y1 + d * flat); ctx.lineTo(x2 + d * (1 - flat), y2 + d * flat); ctx.stroke(); }
           ctx.setLineDash([]);
         };
         if (!m || r === m.r1) line(s.bt, x - 0.5, y - 0.5, x + w - 0.5, y - 0.5);
@@ -586,8 +590,9 @@ export function createGrid(G, stage) {
       const opt = (cell.options || []).find((o) => o.label === text);
       const color = type === "person" ? null : opt?.color || null;
       const tw = Math.min(w - 2 * pad - 4, ctx.measureText(text).width + (type === "person" ? 26 : 16));
-      const cx = x + pad - 1, cy = y + (h - 18) / 2;
-      roundRect(cx, cy, Math.max(18, tw), 18, 9);
+      const cw = Math.max(18, tw), side = st.al || (typeof shown.value === "number" ? "right" : "left");
+      const cx = side === "right" ? x + w - cw - pad + 1 : side === "center" ? x + (w - cw) / 2 : x + pad - 1, cy = st.va === "top" ? y + Math.min(3, (h - 18) / 2) : y + (h - 18) / 2;
+      roundRect(cx, cy, cw, 18, 9);
       const pale = under && inkOn(null, theme.ink, under, theme.bg) !== theme.ink;       // on a light fill: a pill as on a light page
       ctx.fillStyle = pale ? hexA(color || "#1b2333", color ? 0.22 : 0.08) : color ? chipBg(color) : theme.tint;
       ctx.fill();
@@ -599,7 +604,7 @@ export function createGrid(G, stage) {
       }
       ctx.fillStyle = pale ? (color ? darken(color) : inkOn(null, theme.ink, under, theme.bg)) : color ? chipInk(color) : theme.ink;
       ctx.textAlign = "left"; ctx.textBaseline = "middle";
-      ctx.save(); ctx.beginPath(); ctx.rect(cx, cy, Math.max(18, tw), 18); ctx.clip();
+      ctx.save(); ctx.beginPath(); ctx.rect(cx, cy, cw, 18); ctx.clip();
       ctx.fillText(text, cx + (type === "person" ? 19 : 7), cy + 9.5);
       ctx.restore();
       return;
@@ -610,11 +615,16 @@ export function createGrid(G, stage) {
     const va = st.va || "bottom";
     ctx.textBaseline = "alphabetic";
     const size = ((Number(st.size) || 10) * 4) / 3;
+    if (st.ro) { drawTurned(st, text, align === "left" && !st.al ? "center" : align, va, size, x, y, w, h, pad); return; }
+    // (in from its side: the room on that side is smaller, the words end where they did)
+    const inn = align === "center" ? 0 : Math.min((Number(st.in) || 0) * INDENT, Math.max(0, w - 2 * pad - 8));
+    if (inn) { w -= inn; if (align === "left") x += inn; }
     // a table's header: its words end where the filter mark begins
     const mark = tables.some(({ t, g }) => t.header !== false && r === g.r1 && c >= g.c1 && c <= g.c2 && !quietTable(t, S)) && w > 40 ? 16 : 0;
     if (st.wrap === "wrap") {
-      const lh = size * 1.3;
-      let lines = wrapLines(text, w - 2 * pad);
+      let lines = wrapLines(text, w - 2 * pad), lh = size * 1.3;
+      // (a row as high as Excel made it for its smaller lines: a little closer together before one is cut off)
+      if (lines.length > 1 && lines.length * lh > h - 3) lh = Math.max(size * 1.15, (h - 3) / lines.length);
       if (mark) { const beside = wrapLines(text, w - 2 * pad - mark); if (beside.length * lh <= h) { lines = beside; w -= mark; } }
       const total = lines.length * lh;
       let ty = va === "top" ? y + size + 3 : va === "middle" ? y + (h - total) / 2 + size : y + h - total + size - 4;
@@ -665,6 +675,27 @@ export function createGrid(G, stage) {
     decorate(st, text, align, x, w, pad, ty);
     ctx.restore();
     if (scaled) ctx.font = scaled;
+  }
+  // words turned in their cell: st.ro degrees to the left (90 reads upwards), to the right below 0; 255 has the letters
+  // under each other. They start at the edge the cell's words stand on (the bottom, unless it says otherwise).
+  function drawTurned(st, text, align, va, size, x, y, w, h, pad) {
+    ctx.save(); ctx.beginPath(); ctx.rect(x, y, w - 1, h - 1); ctx.clip();
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    const lines = String(text).split("\n"), lh = size * 1.25;
+    if (st.ro === STACKED) {
+      const letters = [...String(text).replace(/\n/g, " ")], high = letters.length * lh, cx = align === "left" ? x + pad + size / 2 : align === "right" ? x + w - pad - size / 2 : x + w / 2;
+      let ty = va === "top" ? y + 3 + lh / 2 : va === "middle" ? y + Math.max(3, (h - high) / 2) + lh / 2 : y + Math.max(3, h - high - 3) + lh / 2;
+      for (const l of letters) { ctx.fillText(l, cx, ty); ty += lh; }
+    } else {
+      const a = (st.ro * Math.PI) / 180, long = Math.max(...lines.map((l) => ctx.measureText(l).width)), thick = lines.length * lh;
+      const bw = Math.abs(Math.cos(a)) * long + Math.abs(Math.sin(a)) * thick, bh = Math.abs(Math.sin(a)) * long + Math.abs(Math.cos(a)) * thick;
+      const cx = align === "left" ? x + pad + bw / 2 : align === "right" ? x + w - pad - bw / 2 : x + w / 2;
+      // (too long for the cell: from its start)
+      const cy = bh > h - 6 ? (st.ro > 0 ? y + h - 4 - bh / 2 : y + 4 + bh / 2) : va === "top" ? y + 4 + bh / 2 : va === "middle" ? y + h / 2 : y + h - 4 - bh / 2;
+      ctx.translate(cx, cy); ctx.rotate(-a);
+      lines.forEach((l, i) => { const ty = (i - (lines.length - 1) / 2) * lh; ctx.fillText(l, 0, ty); if (st.u || st.st) { const lw = ctx.measureText(l).width; ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 1; for (const dy of [st.u ? size * 0.45 : null, st.st ? 0 : null]) if (dy != null) { ctx.beginPath(); ctx.moveTo(-lw / 2, ty + dy); ctx.lineTo(lw / 2, ty + dy); ctx.stroke(); } } });
+    }
+    ctx.restore();
   }
   // a bar rule's bar, under the number
   function drawBar(b, x, y, w, h) {

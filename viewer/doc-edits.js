@@ -419,7 +419,8 @@ export function plainsOf(blocks) {
   p.joined = p.join("\n\u0001");
   return p;
 }
-export function locate(blocks, an, sure = false, plains = null) {
+// own: the one line it can be in (a suggestion whose line is known), its number; nowhere else is looked.
+export function locate(blocks, an, sure = false, plains = null, own = -1) {
   if (!an) return null;
   const quote = an.quote || "", before = an.before || "", after = an.after || "";
   const plain = (bi) => (plains ? plains[bi] ?? "" : plainOf(blocks[bi]));
@@ -435,7 +436,7 @@ export function locate(blocks, an, sure = false, plains = null) {
     const hp = h >= 0 ? plain(h) : "";
     const k = hp.indexOf(whole);
     if (k >= 0 && edges(hp, k, whole.length)) return { bi: h, start: k + before.length, end: k + before.length + quote.length, score: Infinity };
-    if (!hp.includes(quote) && blocks.length > 200) {
+    if (own < 0 && !hp.includes(quote) && blocks.length > 200) {
       only = new Set();
       if (plains?.joined != null) {
         // (one search through all the words at once: plains.joined, each block's words from plains.starts[bi])
@@ -455,10 +456,13 @@ export function locate(blocks, an, sure = false, plains = null) {
     if (k >= 0 && hp.indexOf(before + after, k + 1) < 0) return { bi: an.hint, start: k + before.length, end: k + before.length, score: Infinity };
   }
   let best = null;
+  const each = (fn) => { if (own < 0) blocks.forEach(fn); else if (blocks[own]) fn(blocks[own], own); };
   const look = (b, bi) => {
     if (!isText(b)) return;
     const p = plain(bi);
-    const near = Number.isInteger(an.hint) ? Math.abs(bi - an.hint) : Infinity;
+    // (its own line written anew since, hardly a word as it was: its words there count as in any other line)
+    const anew = own >= 0 && !!bt && !p.includes(bt) && !bt.includes(p) && alike(p.slice(0, LINE_CHARS), bt) < 0.5;
+    const near = anew ? 3 : Number.isInteger(an.hint) ? Math.abs(bi - an.hint) : Infinity;
     const sameBlock = an.blockText ? Math.min(12, prefixMatch(p, an.blockText)) : 0;
     const consider = (start) => {
       const end = start + quote.length;
@@ -500,10 +504,10 @@ export function locate(blocks, an, sure = false, plains = null) {
       if (!before && !after && (p === (an.blockText || "") || bi === an.hint)) consider(0);
     }
   };
-  if (only) for (const bi of only) look(blocks[bi], bi); else blocks.forEach(look);
+  if (only) for (const bi of only) look(blocks[bi], bi); else each(look);
   // An insertion point with a change on both sides of it since (the suggestions before and after it in the sentence were
   // accepted): where the words right beside it still are.
-  if (!best && !quote && (before || after)) blocks.forEach((b, bi) => {
+  if (!best && !quote && (before || after)) each((b, bi) => {
     if (!isText(b)) return;
     const p = plainOf(b), here = bi === an.hint;
     // In another line, words on one side only say little: "the starter" of one sentence isn't the one of the next.
@@ -519,7 +523,7 @@ export function locate(blocks, an, sure = false, plains = null) {
   if (!best && quote.trim().length >= 12) {
     const parts = quote.trim().split(/\s+/), rare = parts.reduce((x, w) => (w.length > x.length ? w : x), "");
     const want = parts.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+"), re = new RegExp(want, "g");
-    blocks.forEach((b, bi) => {
+    each((b, bi) => {
       const p = isText(b) ? plainOf(b) : "";
       if (!p.includes(rare)) return;
       for (const m of p.matchAll(re)) {
@@ -638,6 +642,9 @@ export function findAgain(spot, blocks, an) {
 // find what the other one kept.
 const asCode = (b) => (isArt(b) ? artAsCode([b])[0] : b);
 export const keyFor = (b) => blockKey(asCode(b)), wordsFor = (b) => plainOf(asCode(b));
+// A line's words as a suggestion keeps them, to know its line by.
+const LINE_CHARS = 200;
+export const lineWords = (b, most = LINE_CHARS) => wordsFor(b).slice(0, most);
 
 // How many brackets in a text have their other half outside it.
 function unpaired(s, open, shut) {
@@ -821,11 +828,15 @@ function findBlock(blocks, key, hint, text, plains = null) {
 // The block a suggestion takes out. A table only as it was: known by its first words alone, a figure further down that
 // was changed since would go with it, and the table put in its place has the old one. (A Word file's keeps 20,000 letters.)
 function delAt(blocks, s, plains = null) {
-  const bi = findBlock(blocks, s.key, s.hint, s.blockText, plains), key = String(s.key || "");
+  const own = ownLine(blocks, s, plains), key = String(s.key || "");
+  if (own === null) return -1;
+  const bi = own === undefined ? findBlock(blocks, s.key, s.hint, s.blockText, plains) : findBlock([blocks[own]], s.key, 0, s.blockText) < 0 ? -1 : own;
   if (bi < 0 || blocks[bi].type !== "table") return bi;
   const now = keyFor(blocks[bi]);
   return now === key || (key.length === 20000 && now.startsWith(key)) ? bi : -1;
 }
+
+const LOST = "it can't be told any more which line this suggestion is for: that line was taken out, or changed along with one like it";
 
 // Apply a suggestion to blocks (changed in place). Throws EditError when its words are gone.
 // others: the doc's other suggestions, those on the same table kept with what they are on (doc-table-edits.js).
@@ -833,7 +844,7 @@ export function acceptInto(blocks, s, others = []) {
   if (ofTable(s)) return acceptTable(blocks, s, spliceRuns, (m) => new EditError(m), others);
   if (s.kind === "text") {
     const at = locateSg(blocks, s);
-    if (!at) throw new EditError("the words this suggestion changes are no longer there");
+    if (!at) throw new EditError(lostLine(s) != null ? LOST : "the words this suggestion changes are no longer there");
     const b = blocks[at.bi];
     const whole = at.start === 0 && at.end === plainOf(b).length && !s.text && s.quote;
     if (whole && s.block) blocks.splice(at.bi, 1);
@@ -845,13 +856,13 @@ export function acceptInto(blocks, s, others = []) {
   }
   if (s.kind === "del") {
     const bi = delAt(blocks, s);
-    if (bi < 0) throw new EditError("the block this suggestion removes is no longer there");
+    if (bi < 0) throw new EditError(lostLine(s) != null ? LOST : "the block this suggestion removes is no longer there");
     blocks.splice(bi, 1);
     return blocks;
   }
   if (s.kind === "add") {
     const p = placeOf(blocks, s);
-    if (!p) throw new EditError("the block this suggestion adds after is no longer there");
+    if (!p) throw new EditError(lostLine(s) != null ? LOST : "the block this suggestion adds after is no longer there");
     blocks.splice(p.afterBi + 1, 0, ...parseDoc(s.markdown || "").map((b) => ({ ...b, raw: null, dirty: true })));
     return blocks;
   }
@@ -870,7 +881,7 @@ export function acceptInto(blocks, s, others = []) {
     }
     const placed = parts.filter((p) => !done.has(p)).map((p) => ({ p, at: placeOf(blocks, p) }));
     if (!placed.length && swaps.size) { for (const [bi, b] of swaps) blocks[bi] = b; return blocks; }
-    if (!placed.length || placed.some((x) => !x.at)) throw new EditError("some of the words this suggestion changes are no longer there");
+    if (!placed.length || placed.some((x) => !x.at)) throw new EditError(lostLine(s) != null ? LOST : "some of the words this suggestion changes are no longer there");
     const dels = new Set(), texts = new Map(), adds = new Map();
     const list = (m, k) => { if (!m.has(k)) m.set(k, []); return m.get(k); };
     for (const { p, at } of placed) {
@@ -907,20 +918,37 @@ export function acceptInto(blocks, s, others = []) {
 const MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\b\\.?", DAY = "\\d{1,2}(?:st|nd|rd|th|\\.)?";
 const SPACED = new RegExp(`(?<![\\d.,])\\d{1,3}(?:[ \u00a0\u2009\u202f]\\d{3})+(?!\\d)(?:[.,]\\d+)?|\\b\\d{1,2}(?:[:.]\\d{2})?[ \u00a0]?[ap]\\.?m\\b|\\b${DAY} (?:\\p{L}{3,12}\\.? \\d{4}\\b|${MONTH})|\\b(?:\\p{L}{3,12}\\.? ${DAY}, \\d{4}\\b|${MONTH} ${DAY}(?!\\d))`, "giu");
 const spaced = (t, i, j) => { const o = Math.max(0, i - 40); for (const m of t.slice(o, j + 40).matchAll(SPACED)) { const a = o + m.index, z = a + m[0].length; if (a < j && z > i) return [Math.min(i, a), Math.max(j, z)]; } return [i, j]; };
-// A line's words as a suggestion's blockText has them (its first 200 characters).
-export const readsAs = (t, bt) => typeof t === "string" && typeof bt === "string" && (t === bt || (bt.length >= 200 && t.startsWith(bt)));
+// A suggestion's own line. The server follows it through every save (lib/docs.mjs follow) and keeps its number (hint) and
+// its words as they were then (line), or that it can't be told any more which line it is (lost: its words when it last
+// could be). The line's number; null: it can't be told, and it waits (never put on another line that reads like it, which
+// would change what nobody asked); undefined: not followed so far, so it is found by its words.
+// o: a suggestion, or what an "add" comes after.
+export function ownLine(blocks, o, plains = null) {
+  if (typeof o?.lost === "string") return null;
+  if (typeof o?.line !== "string") return undefined;
+  const words = plains ? (plains.words ||= blocks.map((b) => lineWords(b))) : null, w = (bi) => (words ? words[bi] : lineWords(blocks[bi]));
+  const h = Number.isInteger(o.hint) ? o.hint : -1;
+  if (blocks[h] && w(h) === o.line) return h;
+  // (a page not saved yet: lines put in over it, or its words being changed)
+  for (let d = h < 0 ? 0 : 1; d < Math.max(blocks.length - h, h + 1); d++) for (const bi of [h - d, h + d]) if (blocks[bi] && w(bi) === o.line) return bi;
+  if (h < 0) return null;
+  // (the empty lines a page has and the file doesn't put it a few further down)
+  let best = -1, top = 0, next = 0;
+  for (let bi = Math.max(0, h - 20); bi < Math.min(blocks.length, h + 21); bi++) { const k = alike(w(bi), o.line); if (k > top) { next = top; top = k; best = bi; } else if (k > next) next = k; }
+  return top >= 0.5 && top - next >= 0.15 ? best : null;
+}
+// The words of the line a suggestion was for, where that line (one of them, for a group) can't be told any more; else null.
+export function lostLine(s) {
+  if (s?.kind === "group") { for (const p of s.parts || []) { const l = lostLine(p); if (l != null) return l; } return null; }
+  const o = s?.kind === "add" ? (s.end ? null : s.after) : s;
+  return typeof o?.lost === "string" ? o.lost : null;
+}
+
 function locateSg(blocks, s, plains = null) {
-  let at = locate(blocks, s, false, plains);
-  // Found on another line than its own ("Rent 1.250 a month" also starts "Rent 1.250 a month without heating"), where its
-  // own line is known (followed: the server kept its line through every save since, lib/docs.mjs followHints): that is
-  // its line only where it reads as its line did. Else it is on its own line, the words there now or none, never the other
-  // line's, which it would change unasked. (A line not followed is found by its words, as before.)
-  const h = s.hint, bt = typeof s.blockText === "string" ? s.blockText : null;
-  let onHint = false;
-  if (at && !at.cell && bt && s.followed && Number.isInteger(h) && at.bi !== h) {
-    const pl = (bi) => (plains ? plains[bi] ?? plainOf(blocks[bi]) : plainOf(blocks[bi]));
-    if (!readsAs(pl(at.bi), bt)) { onHint = true; at = blocks[h] && isText(blocks[h]) ? locate(blocks, s, false, blocks.map((_, bi) => (bi === h ? pl(h) : ""))) : null; }
-  }
+  const own = ownLine(blocks, s, plains);
+  if (own === null) return null;
+  const known = own !== undefined, h = known ? own : s.hint;
+  const at = known ? locate(blocks, { ...s, hint: own }, false, plains, own) : locate(blocks, s, false, plains);
   const q = s.quote || "";
   if (!q || at?.cell) return at;
   // The word or number its words are in, then and now ("1.250", "9:30": with what stands inside a number).
@@ -953,10 +981,10 @@ function locateSg(blocks, s, plains = null) {
       }
       return out;
     };
-    const own = Number.isInteger(s.hint) && blocks[s.hint] ? find(s.hint) : [];
-    if (own.length === 1) return own[0];
-    if (own.length > 1 || onHint) return null;
-    const all = blocks.flatMap((_, bi) => (bi === s.hint ? [] : find(bi)));
+    const here = Number.isInteger(h) && blocks[h] ? find(h) : [];
+    if (here.length === 1) return here[0];
+    if (here.length > 1 || known) return null;
+    const all = blocks.flatMap((_, bi) => (bi === h ? [] : find(bi)));
     return all.length === 1 ? all[0] : null;
   }
   const p = plains ? plains[at.bi] ?? plainOf(blocks[at.bi]) : plainOf(blocks[at.bi]);
@@ -1046,7 +1074,9 @@ export function placeOf(blocks, s, plains = null) {
   if (s.kind === "add") {
     if (s.end) return { afterBi: blocks.length - 1 };          // appended: at the end, whatever is last now
     if (!s.after) return { afterBi: -1 };
-    const bi = findBlock(blocks, s.after.key, s.after.hint, s.after.text, plains);
+    const own = ownLine(blocks, s.after, plains);
+    if (own === null) return null;
+    const bi = own ?? findBlock(blocks, s.after.key, s.after.hint, s.after.text, plains);
     return bi < 0 ? null : { afterBi: bi };
   }
   if (s.kind === "group") {

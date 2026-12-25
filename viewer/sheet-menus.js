@@ -16,6 +16,7 @@ import { PASTES } from "./sheet-paste.js";
 import { planSort, dryRun, valueChanges, sayChanges } from "./sheet-sort.js";
 import { repeatsIn, deleteRows, splitPlan } from "./sheet-tidy.js";
 import { tableAt, mergeAt, regionAround, ruleLook } from "./sheet-ops.js";
+import { MAX_INDENT, STACKED } from "./sheet-shape.js";
 import { isCheck } from "./sheet-check.js";
 import { avatarColor, face, shown } from "./threads.js";
 
@@ -192,6 +193,10 @@ export function createMenus(X) {
         { label: "Top", iconHtml: si("vTop"), checked: curStyle().va === "top", onSelect: () => fmtRanges({ style: { va: "top" } }) },
         { label: "Middle", iconHtml: si("vMiddle"), checked: curStyle().va === "middle", onSelect: () => fmtRanges({ style: { va: "middle" } }) },
         { label: "Bottom", iconHtml: si("vBottom"), checked: !curStyle().va || curStyle().va === "bottom", onSelect: () => fmtRanges({ style: { va: null } }) },
+        "-",
+        { label: "Indent more", disabled: curStyle().in >= MAX_INDENT, onSelect: () => fmtRanges({ style: { in: (curStyle().in || 0) + 1 } }) },
+        { label: "Indent less", disabled: !curStyle().in, onSelect: () => fmtRanges({ style: { in: curStyle().in - 1 || null } }) },
+        { label: "Turn text", items: [["Not turned", null], ["Upwards", 90], ["Downwards", -90], ["Slanted up", 45], ["Slanted down", -45], ["Letters below each other", STACKED]].map(([label, ro]) => ({ label, checked: (curStyle().ro || null) === ro, onSelect: () => fmtRanges({ style: { ro } }) })) },
       ]),
       color: () => colours(b, "color"), fill: () => colours(b, "fill"), borders: () => borders(b),
       table: () => tableButton(b), chart: () => chartMenu(b), numfmt: () => numberFormat(b),
@@ -267,7 +272,7 @@ export function createMenus(X) {
     const P = openPop(anchor, { cls: "sx-borders", above: true });
     const k = (kind, ic, label) => `<button type="button" class="icon-btn" data-k="${kind}" aria-label="${label}" data-tip="${label}">${si(ic)}</button>`;
     P.el.innerHTML = `<div class="sx-bgrid">${k("all", "bAll", "All borders")}${k("outer", "bOuter", "Outer borders")}${k("inner", "bInner", "Inner borders")}${k("none", "bNone", "No borders")}${k("top", "bTop", "Top border")}${k("bottom", "bBottom", "Bottom border")}${k("left", "bLeft", "Left border")}${k("right", "bRight", "Right border")}</div>
-      <hr><div class="menu-head">Line</div><div class="sx-bstyle">${["thin", "medium", "thick", "dashed", "dotted"].map((s) => `<button type="button" class="chipbtn${borderStyle === s ? " on" : ""}" data-st="${s}">${s[0].toUpperCase() + s.slice(1)}</button>`).join("")}</div>
+      <hr><div class="menu-head">Line</div><div class="sx-bstyle">${["thin", "medium", "thick", "double", "dashed", "dotted"].map((s) => `<button type="button" class="chipbtn${borderStyle === s ? " on" : ""}" data-st="${s}">${s[0].toUpperCase() + s.slice(1)}</button>`).join("")}</div>
       <div class="menu-head">Colour</div><div class="cc-grid sx-cc"><button type="button" class="cc${!borderColor ? " on" : ""}" data-bc=""><span style="background:var(--ink)"></span></button>${PALETTE.map(([n, ink]) => `<button type="button" class="cc${borderColor === ink ? " on" : ""}" data-bc="${ink}" aria-label="${n}"><span style="background:${ink}"></span></button>`).join("")}</div>`;
     P.place();
     P.el.addEventListener("click", async (e) => {
@@ -1132,6 +1137,18 @@ export function createMenus(X) {
     const seen = seenNow();
     return { label: seen ? `Print as you see it (${seen.name})` : `Print (${X.sheetName()})`, iconHtml: PRINT_ICON, hint: K("⌘P"), onSelect: () => X.side.printTab() };
   }
+  // What of this tab prints: every cell, or only some (a print area, as Excel has one).
+  const entry = () => G.model.book.sheets.find((s) => s.id === G.sid) || {};
+  function areaItem() {
+    if (G.readOnly) return [];
+    const now = entry().print?.area, g = X.selRanges()[0], picked = g && (g.r1 !== g.r2 || g.c1 !== g.c2) ? rangeText(clipFormat(g)) : null;
+    const set = (area) => apply([{ op: "sheet.print", sheet: G.sid, area }]);
+    return !now && !picked ? [] : [{ label: "Print area", items: [
+      { label: "The whole tab", checked: !now, onSelect: () => set(null) },
+      ...(now ? [{ label: `Only ${now.replace(/,/g, ", ")}`, checked: true, onSelect: () => {} }] : []),
+      ...(picked && picked !== now ? [{ label: `Only ${picked}`, onSelect: () => set(picked) }] : []),
+    ] }];
+  }
   // The tour of this sheet from the chat (sheet-tour.js); before there is one, a sheet of some size has the words to ask for it.
   function tourItem() {
     const was = X.tour.last(), chat = X.ctx.chat?.();
@@ -1149,7 +1166,7 @@ export function createMenus(X) {
       "-",
       { label: "Export", icon: "download", onSelect: () => X.side.openExport() },
       // Print where somebody looks for it in a spreadsheet's File menu (and ⌘P), as the Share menu has it
-      printItem(),
+      printItem(), ...areaItem(),
       "-",
       { label: "Edit", icon: "undo", items: [
         { label: "Undo", hint: K("⌘Z"), onSelect: () => X.undo() },
@@ -1159,6 +1176,7 @@ export function createMenus(X) {
       { label: "View", icon: "zoomIn", items: [
         { label: "Show formulas", checked: !!G.showFormulas, hint: K("⌃`"), onSelect: toggleFormulas },
         { label: "Freeze", iconHtml: si("freeze"), items: freezeItems() },
+        { label: "Gridlines", checked: !entry().bare, disabled: G.readOnly, onSelect: () => apply([{ op: "sheet.gridlines", sheet: G.sid, on: !!entry().bare }]) },
         ...(H.fullItem ? [H.fullItem] : []),
       ] },
       "-",

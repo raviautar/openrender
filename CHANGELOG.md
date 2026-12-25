@@ -32,7 +32,7 @@
 - A Word file's contents list has its page numbers at once (about where Word puts them; Word puts in its own when it updates the file). It had none until then.
 - Pasted from a web page, Word or Google Docs, words keep a colour or a highlight somebody chose; the page's own black, grey, white, link blue, and the one colour a whole page is written in, stay out.
 - The find box in a doc says "Find in the doc" (it said "Find on every page").
-- An agent's suggestion accepted after its line was changed stays on that line (its words there now, or it says what is there), never another line with the same words; lines put in above it since are followed.
+- An agent's suggestion stays on its own line, whatever you do to the lines round it: words changed, lines put in, taken out, moved or swapped. When it can't be told any more which line that is, the suggestion waits and says so. It could go into another line that read much the same.
 - A doc's table keeps its figures and short words whole when a phone is turned or a window made narrow while it is open; they broke in two ("12, 960") until a reload.
 - A Word file that comes back: when a line was taken out and the one beside it reworded, and you changed one of the two meanwhile, both wait for your look. Your words could end up in the other line.
 - An agent's edit by a heading that is there more than once is refused, with names that tell them apart ("Leiden > Costs"). It changed the first one without a word.
@@ -61,6 +61,12 @@
 - SUMPRODUCT on every row, XLOOKUP for the nearest value and lookups with * no longer hold up a long sheet: 20,000 of them are worked out in a second or three; SUMPRODUCT took minutes.
 - A long sheet opens three times as fast the first time after the server starts.
 - In a long sheet that is still opening, what you type in the name box goes there; it went into A1.
+- From Excel, a formula with a comment, a link or a list of choices on its cell comes in as a formula. It came in as its last number, without a word.
+- From Excel and back, a sheet keeps its indents, double lines, turned words (week headings that read upwards), hidden gridlines, and how it prints: the print area, the rows on every page, paper, margins, header and footer. Indent, Turn text and Double are in the menus, Gridlines under View.
+- A print area: only those cells are in the PDF and the print. Select them, then Print area in the title's menu.
+- A PDF of a sheet keeps the line breaks in a cell, draws the lines you gave cells, leaves out rows folded away in a group, and makes a number too long for its cell smaller instead of cutting it off.
+- A colour rule or a filter "over 8:00" no longer takes in a shift of exactly eight hours worked out over midnight.
+- Excel files written by a program (Python's openpyxl) are no longer said to be protected when they aren't.
 
 ### Dashboards
 
