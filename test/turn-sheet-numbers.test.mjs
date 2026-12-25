@@ -561,3 +561,38 @@ test("a filter to one region: its chart has one line of numbers, in the colour i
   assert.doesNotMatch(one.charts[0], /North|empty/);
   assert.equal(fill(one), fill(all));
 });
+
+// ---------- made in the first month, looked at in the next
+
+const JAN = "Date|Who|Hours / 2026-01-02|Ana|3 / 2026-01-02|Bo|4 / 2026-01-05|Ana|5 / 2026-01-09|Bo|2 / 2026-01-14|Ana|6 / 2026-01-21|Bo|1 / 2026-01-28|Ana|4";
+const FEB = { op: "cells.set", at: "A9", values: rowsOf("2026-02-02|Ana|8 / 2026-02-06|Bo|7 / 2026-02-10|Ana|3 / 2026-02-17|Cas|5") };
+test("a page made while the list had one month draws its days, and goes by month once the list has two, the last one up to which day", async () => {
+  const f = { "A2:A40": "yyyy-mm-dd" }, jan = await turned(JAN, { f });
+  assert.equal(jan.lede, "Hours come to 25 in all. The highest is 2026-01-02, with 7.");
+  assert.match(jan.charts[0], /^Stacked column chart: Hours by Date, for each Who\. Ana and Bo by Date\. Together: highest 7 \(2 January 2026\)/);
+  const feb = await turned(JAN, { f, later: [FEB] });
+  assert.equal(feb.lede, "Hours come to 48 in all. The highest is Jan 2026, with 25.");
+  assert.deepEqual(feb.tiles, ["Hours, total 48 Feb 2026, up to 2026-02-17: 23, 8% down on Jan 2026"]);
+  assert.match(feb.charts[0], /Together: highest 25 \(Jan 2026\), lowest and last 23 \(Feb 2026\)/);
+  assert.equal(feb.rows[0].split(" / ")[0], "2026-01-02|Ana|3", "the rows keep their days");
+  // where the biggest month comes from: January's rows, and none of February's (found by leaving rows out)
+  const n = feb.dom.posted.length, traced = () => feb.dom.posted.slice(n).find((m) => m.t === "traced"); feb.dom.win.send({ t: "trace", n: 7, info: { source: "figures", field: "most", row: 0 } });
+  for (const end = Date.now() + 5000; !traced() && Date.now() < end;) await tick();
+  assert.deepEqual(JSON.parse(JSON.stringify(traced().trace.sources.map((x) => [x.n, x.rows]))), [[7, [[0, 7]]]]);
+  // a filter that leaves one month of somebody's days doesn't take it back to days
+  const cas = await turned(JAN, { f, later: [FEB], params: { pick1: "Cas" } });
+  assert.equal(cas.lede, "Hours come to 5 in all. The highest is Feb 2026, with 5.");
+});
+
+test("a reading for each day stays a day each, in the next month too", async () => {
+  const days = (n) => "Date|Steps" + Array.from({ length: n }, (_, i) => ` / ${new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10)}|${1000 + (i * 37) % 90}`).join(""), f = { "A2:A60": "yyyy-mm-dd" };
+  const p = await turned(days(20), { f, later: [{ op: "cells.set", at: "A22", values: rowsOf(days(45)).slice(21) }] });
+  assert.match(p.lede, /The highest is 2026-0\d-\d\d, with 1,089\.$/);
+});
+
+test("spending kept as amounts below nought: the lowest says where it went, not the highest", async () => {
+  const p = await turned("Category|Amount / Rent|-900 / Food|-310 / Trains|-45", { quick: false });
+  assert.equal(p.lede, "Amount comes to -1,255 in all. The lowest is Rent, with -900.");
+  assert.deepEqual(p.tiles, ["Amount, total -1,255 Lowest: Rent, -900"]);
+  assert.equal(await lede("Category|Amount / Rent|-900 / Salary|2000 / Trains|-45"), "Amount comes to 1,055 in all. The highest is Salary, with 2,000.");
+});
