@@ -156,7 +156,7 @@ export async function startSheet(A, ctx) {
   const notice = saveNotice(toast, () => Q);
   const Q = createSaveQueue({
     url: `${base}/ops`, client: CLIENT, storeKey: `oa-unsaved:${A.id}`, together: true, again: [409],
-    on: () => ({ seq: SY.base, run: SY.run, by: [CLIENT], ...(SY.also ? { also: SY.also } : {}) }),
+    on: () => ({ seq: SY.base, run: SY.run, by: [CLIENT], sums: 1, ...(SY.also ? { also: SY.also } : {}) }),
     onSaved, onRefused, onState: (st, was) => { setSaving(st.state); notice(st, was); },
     // A server of the release before doesn't know the growing step (it grows inside the write, or not at all): what
     // was written is sent without it, and the sheet read again shows what that server made of it.
