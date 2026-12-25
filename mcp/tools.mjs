@@ -40,7 +40,7 @@ import { MOTION_TOOLS, makeMotionTools, motionFile, motionBrief, timesToSee, war
 import { kindOf } from "../viewer/code-kinds.js";
 import { languageOf } from "../viewer/code-langs.js";
 import { HOME_TOOLS, makeHomeTools } from "./home-tools.mjs";
-import { makeSeen, baseArg, MEANT, isStale, staleText, unreadText, whoChanged } from "./seen.mjs";
+import { makeSeen, baseArg, MEANT, isStale, staleText, goneText, unreadText, whoChanged } from "./seen.mjs";
 import { readArgs, nearest } from "./args.mjs";
 import { say } from "./say.mjs";
 import { localFile } from "./local-file.mjs";
@@ -648,7 +648,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       let buf = await readBytes(aid, path, true);
       // a design system's files are named without project/ everywhere else
       if (buf == null && !path.startsWith("project/") && (await getArtifact(aid)).type === "design-system") { buf = await readBytes(aid, `project/${path}`, true); if (buf != null) path = `project/${path}`; }
-      if (buf == null) throw new ToolError(await noFile(aid, path));
+      if (buf == null) { seen.note(aid, path, null); throw new ToolError(await noFile(aid, path)); }
       const note = `base: ${seen.note(aid, path, contentHash(buf))}`;
       return shown(buf, note);
     },
@@ -673,6 +673,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       }
       let r;
       try { r = await writeBytes(aid, path, body, from); } catch (e) {
+        if (isStale(e) && (await readBytes(aid, path).catch(() => "")) == null) { seen.note(aid, path, null); throw new ToolError(goneText(path, "write_file")); }
         if (isStale(e)) throw new ToolError(staleText(path, how, "write_file"));
         throw e;
       }

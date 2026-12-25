@@ -51,3 +51,20 @@ test("a new render's link is said to be http where it is, so nobody gets https:/
   for (const [tool, args] of [["create_artifact", { type: "doc", title: "A" }], ["create_code", { kind: "html", code: "<p>Hi</p>", title: "B" }]]) assert.match(await tell(here, tool, args), /^Give the user this link as it stands \(http:\/\/, not https:\/\/\)/);
   assert.match(await tell(site, "create_artifact", { type: "doc", title: "C" }), /^Give the user this link; /);
 });
+
+test("a file taken out of a design system goes in again under its name: taken out by the agent itself, or by the user", async () => {
+  const T = chat(), id = await make(T, "design-system"), svg = (c) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><rect width="9" height="9" fill="${c}"/></svg>`).toString("base64");
+  const put = (c, args = {}) => T.call("upload_design_system_asset", { id, path: "assets/Logo/mark.svg", base64: svg(c), ...args });
+  await put("red");
+  await T.call("write_design_system", { id, files: { "assets/Logo/mark.svg": null, "guides/voice.md": "# Voice\n\nPlain." } });
+  assert.match(await put("blue"), /^Stored assets\/Logo\/mark\.svg/, "its own removal is no change of somebody else's");
+  // the user takes it out on the page: the agent is told so, and what to do if it should be there again
+  await call("POST", `/api/artifacts/${id}/ds/files`, { files: { "assets/Logo/mark.svg": null, "guides/voice.md": null } });
+  await assert.rejects(put("green"), /^Error: Nothing was written: assets\/Logo\/mark\.svg was taken out since you read it, maybe by the user\. If it should be there again, call upload_design_system_asset again without a base\.$/);
+  assert.match(await put("green"), /^Stored/);
+  await assert.rejects(T.call("write_design_system", { id, files: { "guides/voice.md": "# Voice\n\nWarm." } }), /guides\/voice\.md was taken out since you read it.*None of the files were written/);
+  assert.match(await T.call("write_design_system", { id, files: { "guides/voice.md": "# Voice\n\nWarm." } }), /^Wrote 1 file/);
+  await call("POST", `/api/artifacts/${id}/ds/files`, { files: { "guides/voice.md": null } });
+  await assert.rejects(T.call("get_design_system", { id, path: "guides/voice.md" }), /no file guides\/voice\.md/);
+  assert.match(await T.call("write_design_system", { id, files: { "guides/voice.md": "# Voice\n\nShort." } }), /^Wrote 1 file/, "read that it isn't there: nothing to lose");
+});
