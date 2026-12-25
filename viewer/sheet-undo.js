@@ -116,11 +116,12 @@ export function undoSheet(S, op, { setCell, meta, fits = () => true }) {
   });
   let told = false;
   const tell = () => { any = true; if (!told) { told = true; meta(); } };
+  const copied = new Set();      // (once for all of them: the heights of 40,000 rows, copied for each, took 4 s)
   for (const kind of ["cols", "rows", "frozen"]) each(kind, (k, w, n) => {
     const cur = S[kind]?.[k] ?? null, next = kind === "frozen" ? revert(cur ?? 0, w ?? 0, n ?? 0) : revert(cur ?? {}, w ?? {}, n ?? {});
     if (same(cur ?? (kind === "frozen" ? 0 : {}), next)) return;
     tell();
-    S[kind] = { ...S[kind] };
+    if (!copied.has(kind)) { copied.add(kind); S[kind] = { ...S[kind] }; }
     if ((isObj(next) && !filled(next)) || (k === "colsSet" && !next)) delete S[kind][k]; else S[kind][k] = next;
   });
   // What goes, goes first, then what only changes: a part that comes back may take the place either leaves.
