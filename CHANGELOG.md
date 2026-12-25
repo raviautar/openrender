@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Markdown files: words you pick in code on the page (a block, or a word in backticks) are found in the file, also with brackets or tags in them, such as list[0](x) or <b>. The comment, and what an agent gets, named the block's first line instead.
 - Design systems: Undo no longer stops at a value that is only written in another order. A colour you added, whose light value you cleared and brought back, stayed there at the next Undo as if somebody else had changed it.
 - Docs: a Word file you bring in a second time no longer offers what you accepted or rejected the first time. A word they had added, accepted twice, stood in the doc twice. It says how many of its changes were decided before, and offers only what is new in it.
 - Docs: accepting a suggestion that replaces a whole table no longer takes away a figure you changed in that table since. In a table of more than a few rows the old figure came back without a word; now the suggestion says its words are no longer there, and the table stays yours.
