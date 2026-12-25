@@ -270,7 +270,7 @@ test("a whiteboard built with the tools: a flow laid out for the agent, sections
   const back = g.items.find((x) => x.kind === "connector" && x.label === "again");
   assert.deepEqual([back.from, back.to], [{ item: at.d.id, side: "bottom" }, { item: at.a.id, side: "bottom" }]);
   const sticky = g.items.find((x) => x.text === "One");
-  assert.equal(sticky.author, "test", "the agent's name, from its client info");
+  assert.equal(sticky.author, undefined, "no name on a board where no note is signed");
   assert.equal(sticky.section, at.s.id);
   assert.deepEqual(g.items.find((x) => x.kind === "connector" && x.label === "yes").to, { item: at.c.id });
 

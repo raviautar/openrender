@@ -1,6 +1,6 @@
 ---
 name: whiteboard
-description: Make or change an OpenRender whiteboard (stickies, shapes, sections, connectors, tables, pages). Use for a whiteboard, brainstorm, flow chart, process map, retro, affinity map, mind map or diagram in OpenRender.
+description: Make or change an OpenRender whiteboard (stickies, shapes, sections, connectors, tables, pages). Use for a whiteboard, brainstorm, flow chart, process map, retro, affinity map, mind map or diagram.
 ---
 
 # Whiteboards in OpenRender

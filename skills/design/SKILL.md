@@ -1,13 +1,13 @@
 ---
 name: design
-description: Make or change an OpenRender design canvas (pages, phone and web boards, notes, tweaks). Use when the user asks for screens, a flow, a mockup, a landing page or a clickable prototype in OpenRender, or to change one.
+description: Make or change an OpenRender design canvas (pages, phone and web boards, notes, tweaks). Use when the user asks for screens, a flow, a mockup, a poster, a menu, a landing page or a clickable prototype, or to change one.
 ---
 
 # Designing in OpenRender
 
 A design is a canvas with pages. Each page holds boards (one screen or web page each, real HTML) and notes (stickies, text, arrows, shapes) around them.
 
-Follow the loop in the openrender skill. Read with `get_canvas` and `read_file`; its `selected` is what the user has picked in the open page, which "this", "these" and "those" mean. Write boards and notes with `design_ops` (`board.add`, `note.add`, several in one call), change part of a board with `edit_file {id, path: "project/Home.dc.html", edits}`, or its place, title or whole html with `board.update` and `board.html`; `note.update {id, set}` and `note.remove {id}` once notes are there. After each board, `look_at {id, board}`: it shows the board and names words that are cut off or lie on others. Look at the whole page (`look_at {id}`) before you say it's done.
+Follow the loop in the openrender skill. Read with `get_canvas` and `read_file`; its `selected` is what the user has picked in the open page, which "this", "these" and "those" mean. Write boards and notes with `design_ops` (`board.add`, `note.add`, several in one call), change part of a board with `edit_file {id, path: "project/Home.dc.html", edits}`, or its place, title or whole html with `board.update` and `board.html`; `note.update {id, set}` and `note.remove {id}` once notes are there. `look_at {id, board}` shows a board and names words that are cut off or lie on others: look at the first one before the others follow its look, at the others together when they are all there, and at the whole page (`look_at {id}`) once.
 
 ## Start
 

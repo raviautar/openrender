@@ -38,7 +38,7 @@ export function fakeDb() {
   const now = () => new Date((clock += 1000)).toISOString();
 
   function from(owner) {
-    let op = "select", cols = "*", values = null, one = null, max = Infinity, order = null, counted = false, head = false;
+    let op = "select", cols = "*", values = null, one = null, max = Infinity, order = null, counted = false, head = false, signal = null;
     const tests = [], q = {};
     const where = (t) => { tests.push(t); return q; };
     const get = (row, col) => readCol(row, col)[1];
@@ -60,9 +60,12 @@ export function fakeDb() {
       limit(n) { max = n; return q; },
       single() { one = "must"; return q; },
       maybeSingle() { one = "may"; return q; },
+      abortSignal(s) { signal = s; return q; },
       then: (ok, no) => (async () => {
         const i = { op, cols, values, owner };
         await H.wait(i);
+        // supabase-js: a query whose signal was aborted answers an error, with nothing done
+        if (signal?.aborted) return { data: null, error: { message: "AbortError: This operation was aborted", code: "" } };
         const no1 = await H.before?.(i); if (no1) return { data: null, error: no1.message ? no1 : { message: no1 } };
         const r = run();
         const no2 = await H.after?.(i); if (no2) return { data: null, error: { message: no2 } };
@@ -107,10 +110,11 @@ export function fakeDb() {
   const bucket = (mine) => ({
     // One level of a folder: files with an id, folders without one, as the real one answers.
     list: async (p, { limit = 100, offset = 0, sortBy } = {}) => {
-      const i = { op: "list", p }; await H.wait(i); const e = await H.before?.(i); if (e) return { data: null, error: { message: e } };
+      const i = { op: "list", p, limit, offset }; await H.wait(i); const e = await H.before?.(i); if (e) return { data: null, error: { message: e } };
       const here = new Map();
       for (const f of files.keys()) if (mine(f) && f.startsWith(`${p}/`)) { const [name, ...more] = f.slice(p.length + 1).split("/"); here.set(name, { name, id: more.length ? null : f, metadata: more.length ? null : { size: files.get(f).length } }); }
-      const all = [...here.values()].sort((a, b) => (a.name < b.name ? -1 : 1) * (sortBy?.order === "desc" ? -1 : 1));
+      const up = sortBy?.order === "desc" ? -1 : 1, came = [...here.values()];      // (files are held in the order they came)
+      const all = sortBy?.column === "created_at" ? (up < 0 ? came.reverse() : came) : came.sort((a, b) => (a.name < b.name ? -1 : 1) * up);
       return { data: all.slice(offset, offset + limit), error: null };
     },
     upload: async (p, buf, o = {}) => { const i = { op: "upload", p, size: buf.length }; await H.wait(i); if (!mine(p)) return { error: { message: "new row violates row-level security policy" } }; if (!KEY.test(p)) return { error: { message: `Invalid key: ${p}` } }; if (o.upsert === false && files.has(p)) return { error: { message: "The resource already exists" } }; const e = await H.before?.(i); if (e) return { error: e.message ? e : { message: e } }; files.set(p, Buffer.from(buf)); const e2 = await H.after?.(i); return { error: e2 ? { message: e2 } : null }; },

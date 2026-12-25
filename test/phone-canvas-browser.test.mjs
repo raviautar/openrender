@@ -232,3 +232,31 @@ test("a phone with the keyboard up: an artboard's name and a section's title, lo
     await typedAbove("the section's title");
   });
 });
+
+test("a phone: a note at the bottom never lies over a menu's rows, and an empty design's first artboards fit the screen", { skip, timeout: 180000 }, async () => {
+  await phone(test, async ({ s, run, until, tap, wait, call, S, b }) => {
+    const empty = await call("/api/artifacts", { type: "design", title: "Seed list" });
+    await b.load(S, `${s.url}${empty.url}`, { settle: 1200 });
+    await until(`document.querySelectorAll(".first-boards button").length > 0`, "the first artboards are offered");
+    const out = await run(`[...document.querySelectorAll(".stage-empty .card, .first-boards button")].map((e) => e.getBoundingClientRect()).filter((r) => r.left < 0 || r.right > innerWidth).length`);
+    assert.equal(out, 0, "nothing of the card is past the screen's edge");
+    const row = (name) => `[...document.querySelectorAll(".menu [role=menuitem]")].find((e) => e.offsetParent && e.innerText.trim() === "${name}")`;
+    const at = (e) => run(`(() => { const e = ${e}; e.scrollIntoView({ block: "nearest" }); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    await tap(await at(`document.querySelector("#more-btn")`));
+    await until(`!!${row("Rename")}`, "the menu opens");
+    await tap(await at(row("Rename")));
+    await until(`!document.querySelector("#title-input").hidden`, "the name can be typed");
+    await run(`document.querySelector("#title-input").select()`);
+    await b.send("Input.insertText", { text: "Seeds" }, S);
+    for (const type of ["rawKeyDown", "keyUp"]) await b.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }, S);
+    await until(`/Renamed/.test(document.querySelector(".toasts")?.innerText || "")`, "the note with Undo");
+    await tap(await at(`document.querySelector("#more-btn")`));
+    await until(`!!${row("Delete")}`, "the menu opens again");
+    const last = await at(row("Delete"));
+    assert.ok(await run(`!!document.querySelector(".toast")`), "the note is still there");
+    await tap(last);
+    await until(`!!document.querySelector("dialog[open]")`, "it asks before it deletes");
+    await wait(300);
+    assert.equal((await call(`/api/artifacts/${empty.id}`)).title, "Seeds");
+  });
+});

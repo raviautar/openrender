@@ -318,6 +318,11 @@ export function textFor(layout, text) {
 
 function partHtml(p, text, ind) {
   const pad = "  ".repeat(ind);
+  if (p.cls === "oa-stats") {
+    // Some of the numbers given: those alone, side by side, not the others' examples between them.
+    const has = p.kids.filter((k) => k.kids.some((x) => ![undefined, null, ""].includes(given(text, x))));
+    if (has.length && has.length < p.kids.length) p = { ...p, kids: has, style: p.style.replace("1fr 1fr", has.map(() => "1fr").join(" ")) };
+  }
   if (p.kids) return `${pad}<${p.tag} class="${p.cls}"${p.style ? ` style="${escAttr(p.style)}"` : ""}>\n${p.kids.map((k) => partHtml(k, text, ind + 1)).join("\n")}\n${pad}</${p.tag}>`;
   const v = given(text, p);
   if (p.list) {

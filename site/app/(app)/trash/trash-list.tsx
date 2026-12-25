@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { usePicks, PickBox, PickBar, SureButton } from "../renders/pick-bar";
 import { eachOf, postFor, said, many, afterGood } from "../renders/picks.mjs";
+import { filterTrash, kindLabel, kindsOf, kindsOn, nothingLine, toggleKind } from "./trash-filter.mjs";
 import "../renders/list.css";
 
 export type Trashed = { id: string; type: string; title: string; deletedAt: string; goesAt: string };
@@ -40,7 +41,12 @@ export function TrashList({ initial }: { initial: Trashed[] }) {
     // (a link within the site leaves the page without a pagehide)
     return () => { removeEventListener("pagehide", away); if (leavingTimer.current) clearTimeout(leavingTimer.current); away(); };
   }, []);
-  const picks = usePicks(items.map((r) => r.id));
+  // A name to find and kinds to show, on the page: after a tidy-up of forty, one is found without reading the list.
+  const [q, setQ] = useState("");
+  const [types, setTypes] = useState<string[]>([]);
+  const kinds = useMemo(() => kindsOf(items), [items]);
+  const shown = useMemo(() => filterTrash(items, { q, types }), [items, q, types]);
+  const picks = usePicks(useMemo(() => shown.map((r) => r.id), [shown]));
   const [batching, setBatching] = useState(false);
 
   // The Trash as it is now (after a batch, or an Undo that put renders back in).
@@ -143,6 +149,23 @@ export function TrashList({ initial }: { initial: Trashed[] }) {
   return (
     <>
       {items.length > 0 && (
+        <div className="app-trash-find">
+          <label className="app-search">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" /></svg>
+            <input type="search" placeholder="Find in the Trash…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find in the Trash by name" enterKeyHint="search" />
+          </label>
+          {kinds.length > 1 && (
+            <div className="app-filter" role="group" aria-label="Show">
+              {["all", ...kinds].map((k) => (
+                <button key={k} type="button" className="app-chip" aria-pressed={k === "all" ? !kindsOn(types, items).length : types.includes(k)} onClick={() => setTypes(k === "all" ? [] : toggleKind(types, k))}>
+                  {k === "all" ? "All" : kindLabel(k)}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      {items.length > 0 && (
         <div className="app-trash-tools">
           <button type="button" className="app-chip" disabled={batching} onClick={() => runAll([...items], "restore")}>Restore all</button>
           <SureButton label="Empty trash" sure={`Sure? Delete all ${items.length} for good`} disabled={batching} onYes={() => runAll([...items], "purge", { all: true })} />
@@ -167,9 +190,17 @@ export function TrashList({ initial }: { initial: Trashed[] }) {
           <p className="app-empty-title">The Trash is empty</p>
           <p className="app-empty-help">When you delete a render, it waits here first, so you can still restore it.</p>
         </div>
+      ) : shown.length === 0 ? (
+        <div className="app-empty">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img className="app-empty-art" src="/art/empty/empty-search.svg" alt="" width={160} height={107} />
+          <p className="app-empty-title">{nothingLine(items, { q, types })}</p>
+          <p className="app-empty-help">{items.length === 1 ? "One render is" : `${items.length} renders are`} in the Trash, but not these.</p>
+          <button type="button" className="app-chip" onClick={() => { setQ(""); setTypes([]); }}>Show all</button>
+        </div>
       ) : (
         <ul className={`app-list app-trash${picks.size ? " app-picking" : ""}`}>
-          {items.map((r) => (
+          {shown.map((r) => (
             <li key={r.id} className={`app-row app-trash-row${picks.has(r.id) ? " app-picked" : ""}`}
               onClick={(e) => {
                 // A row here opens nothing, so a click or tap on it picks it (shift: and all between). The way on a phone.
@@ -184,13 +215,13 @@ export function TrashList({ initial }: { initial: Trashed[] }) {
               </span>
               <span className="app-trash-acts">
                 <button type="button" className="app-chip" disabled={busy.includes(r.id)} onClick={() => act(r, "restore")}>Restore</button>
-                <SureButton label="Delete for good" sure="Sure? Delete for good" className="app-link" disabled={busy.includes(r.id)} onYes={() => act(r, "purge")} />
+                <SureButton label="Delete for good" sure="Sure? Delete for good" className="app-link app-trash-gone" disabled={busy.includes(r.id)} onYes={() => act(r, "purge")} />
               </span>
             </li>
           ))}
         </ul>
       )}
-      <PickBar n={picks.size} shown={items.length} onAll={picks.all} onClear={picks.clear}>
+      <PickBar n={picks.size} shown={shown.length} onAll={picks.all} onClear={picks.clear}>
         <button type="button" className="app-chip" disabled={batching} onClick={() => runAll(items.filter((x) => picks.has(x.id)), "restore")}>Restore</button>
         <SureButton label="Delete for good" sure={`Sure? Delete ${many(picks.size)} for good`} disabled={batching} onYes={() => runAll(items.filter((x) => picks.has(x.id)), "purge")} />
       </PickBar>
