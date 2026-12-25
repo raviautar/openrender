@@ -13,7 +13,8 @@
 //     -> {cols: [{i, name, to, how: "same" | "like" | "new" | "out" | "sum", left: [columns it could go in]}],
 //         add, there, blank, totals: rows new, there already, empty, or adding up the others,
 //         differ: [{r, key, cells: [{c, name, was, now, v}]}], spelled: [{c, name, from, to, n, sure}], missing: [names of
-//         columns that are full in the list and not in the file], at: the first new row, ops}
+//         columns that are full in the list and not in the file], dropped: [{r, key}] rows of the list the file ought to
+//         have and hasn't, crossed: [{name, has, gets, v}] columns whose values are of another kind, at: the first new row, ops}
 //
 // A row is there already when every column that both have says the same, as often as it stands in the list (two coffees of
 // 3.20 on one day are two). One with the same number or code of its own, or the same but for one column on a day the
@@ -87,8 +88,8 @@ function apart(a, b) {
   }
   return prev[b.length];
 }
-// "Ada Brooke" and "Ada Brook"; not "Room 1" and "Room 2", nor "Jo" and "Bo"
-const alike = (a, b) => a !== b && Math.min(a.length, b.length) >= 3 && a.replace(/\d/g, "") !== b.replace(/\d/g, "") && a.replace(/\D/g, "") === b.replace(/\D/g, "") && apart(a, b) <= (Math.min(a.length, b.length) >= 8 ? 2 : 1);
+// "Ada Brooke" and "Ada Brook"; not "Room 1" and "Room 2", nor "Mug" and "Jug"
+const alike = (a, b) => a !== b && Math.min(a.length, b.length) >= (a.length === b.length ? 4 : 3) && a.replace(/\d/g, "") !== b.replace(/\d/g, "") && a.replace(/\D/g, "") === b.replace(/\D/g, "") && apart(a, b) <= (Math.min(a.length, b.length) >= 8 ? 2 : 1);
 
 // what most of a column's values are
 const kindOf = (list) => {
@@ -223,6 +224,12 @@ export function planAdd(model, engine, list, given, { to = {}, same = {}, take =
     return [{ c: p.to, name: p.o.name, was: shows(was.v, was.fmt), now: shows(now.v, was.fmt && was.fmt !== "General" ? was.fmt : now.fmt), v: now.v, fmt: now.fmt }];
   }) })).filter((x) => x.cells.length).sort((a, b) => a.r - b.r);
 
+  // Rows of the list the file ought to have and hasn't (an order cancelled since, in an export of everything): between its
+  // first and its last day, or anywhere when there are no days; only when the file has most of the rows there
+  const d0 = day.length ? pairs.indexOf(day[0]) : -1, time = (x) => (x.keys[d0]?.startsWith("n") ? Number(x.keys[d0].slice(1)) : NaN), days = d0 < 0 ? [] : theirs.map(time).filter((x) => !Number.isNaN(x));
+  const lo = days.reduce((a, b) => Math.min(a, b), Infinity), hi = days.reduce((a, b) => Math.max(a, b), -Infinity), inside = mine.filter((x) => d0 < 0 || (time(x) > lo && time(x) < hi)), lost = inside.filter((x) => !x.hit);
+  const dropped = inside.length - lost.length > Math.max(2, lost.length * 3) ? lost.map((x) => ({ r: x.r, key: pairs.slice(code ?? 0).slice(0, code != null ? 1 : 3).map((p) => { const c = p.o.cells[x.k]; return has(c.v) ? shows(c.v, c.fmt) : ""; }).filter(Boolean).join(", ") })) : [];
+
   // ---------- the ops: room under the list, the new columns' names, the rows, and what is taken over
   const ops = [], last = list.rows.at(-1), start = last + 1, n = fresh.length, news = cols.filter((x) => x.to === "new"), right = g.c2 + news.length;
   if (n) {
@@ -264,5 +271,5 @@ export function planAdd(model, engine, list, given, { to = {}, same = {}, take =
   if (take) for (const x of differ) for (const y of x.cells) ops.push({ op: "cells.set", sheet: sid, at: addr(x.r, y.c), values: [[{ v: y.v }]] });
   // a value in a column worked out here that isn't what the formula gives, in the rows both have, is no matter of the rows
   const missing = own.filter((o) => o.name && !o.sum && !used.has(o.c) && o.full >= 0.8).map((o) => o.name);
-  return { cols, add: n, there: theirs.length - n, blank, totals, differ, spelled: spelled.map(({ at, both, ...x }) => x), missing, crossed, at: start, rows: theirs.length, ops };
+  return { cols, add: n, there: theirs.length - n, blank, totals, differ, spelled: spelled.map(({ at, both, ...x }) => x), missing, dropped, crossed, at: start, rows: theirs.length, ops };
 }

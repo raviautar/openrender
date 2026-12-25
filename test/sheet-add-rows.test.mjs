@@ -121,3 +121,15 @@ test("a slip in one of many: asked though the new rows hold the right name too, 
   // as often as the other: two people
   assert.deepEqual(add(m, [names, ["2026-02-01", "Anna Ruiz", "Site", 3], ["2026-02-02", "Anna Ruiz", "Site", 1], ["2026-02-03", "Ana Ruiz", "Plans", 6]]).spelled, []);
 });
+
+test("an export of everything so far: an order that is gone from it is named, and stays; the rows of the first and the last day aren't", () => {
+  const day = (i) => `2026-01-${String(2 + i).padStart(2, "0")}`, rows = Array.from({ length: 12 }, (_, i) => [`O-${i}`, day(i), "Ada Brook", 10 + i]), names = ["Order", "Date", "Customer", "Total"], m = made(rows, names);
+  const all = [names, ...rows.filter((_, i) => i !== 4 && i !== 0), ["O-20", "2026-02-03", "Ada Brook", 5]];
+  assert.deepEqual([add(m, all).dropped, add(m, all).add], [[{ r: 5, key: "O-4" }], 1]);
+  // the last week only, or another list of the same days: nothing is missing
+  assert.deepEqual(add(m, [names, ...rows.slice(9), ["O-20", "2026-02-03", "Ada Brook", 5]]).dropped, []);
+  assert.deepEqual(add(m, [names, ["O-30", day(1), "Bo Lind", 5], ["O-31", day(9), "Bo Lind", 5], ["O-32", day(11), "Bo Lind", 5]]).dropped, []);
+  // without numbers of their own: named by what stands in them
+  const un = (l) => l.map((r) => r.slice(1)), k = made(un(rows), names.slice(1));
+  assert.deepEqual(add(k, un(all)).dropped, [{ r: 5, key: "2026-01-06, Ada Brook, 14" }]);
+});

@@ -113,6 +113,7 @@ function addedLines(r, link, undo) {
     ...sure.map((s) => `“${s.from}” is written “${s.to}”, as in the list (${n(s.n)}).`),
     ...ask.map((s) => `“${s.from}” (${n(s.n)}) isn't in “${s.name}” yet, and “${s.to}” is: ask the user whether they are one.`),
     ...(x.totals ? [`${x.totals === 1 ? "Its last row adds" : `Its last ${x.totals} rows add`} up the others and stayed out.`] : []),
+    ...(x.dropped?.length ? [`${n(x.dropped.length)} of the list ${x.dropped.length === 1 ? "isn't" : "aren't"} in the file, though the ones around ${x.dropped.length === 1 ? "it" : "them"} are (cancelled since?). ${x.dropped.length === 1 ? "It stays" : "They stay"} in the list and in its totals; ask the user:`, ...listed(x.dropped.map((d) => `row ${d.r + 1}: ${d.key}`))] : []),
     ...(x.missing.length ? [`It has nothing for ${x.missing.map((m) => `“${m}”`).join(", ")}: empty in the new rows.`] : []),
     ...(x.grew.length ? [`These take the new rows in: ${x.grew.slice(0, 12).join(", ")}${x.grew.length > 12 ? ` and ${x.grew.length - 12} more` : ""}.`] : x.add ? ["No total, chart or rule over the list took the new rows in: look at the formulas that should."] : []),
     ...(x.add ? [`${undo[0].toUpperCase()}${undo.slice(1)}.`] : []),
