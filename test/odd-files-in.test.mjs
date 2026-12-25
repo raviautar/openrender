@@ -4,9 +4,11 @@ import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { startServer } from "./helpers.mjs";
 import { hosted } from "./fake-supabase.mjs";
-import { zip } from "../lib/zip.mjs";
+import { zip, unzip } from "../lib/zip.mjs";
+import { file as wordFile, word, p, r as run } from "./docx-samples.mjs";
 import { parseDelimited } from "../viewer/sheet-io.js";
 import { formatValue } from "../viewer/sheet-format.js";
+import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
 
 let S;
 before(async () => { S = await startServer({ watch: false, browser: null }); });
@@ -45,6 +47,14 @@ test("CSV: a date shows as the file writes it, with points and with a time too",
 test("CSV: a number under others takes nothing from them: 7 under 12%, 5% and 3% is 7", async () => {
   const c = await cellsOf((await send("rates.csv", "rate\n12%\n5%\n3%\n7\n")).id);
   assert.deepEqual([c.A5.v, looks(c.A5)], [7, "7"]);
+});
+
+test("a column pasted whole is as it was copied: 7 under 12%, 5% and 3% stays 7; a number added under three percents later still takes theirs", () => {
+  const m = { book: emptyBook("P"), sheets: { s1: emptySheet() } }, says = (a) => looks(m.sheets.s1.cells[a]);
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["12%"], ["5%"], ["3%"], ["7"]] }]);
+  assert.deepEqual(["A1", "A4"].map(says), ["12%", "7"]);
+  applySheetOps(m, [{ op: "cells.set", at: "B1", values: [["12%"], ["5%"], ["3%"]] }, { op: "cells.set", at: "B4", values: [[0.07], [0.08]] }]);
+  assert.deepEqual(["B4", "B5"].map(says), ["7%", "8%"]);
 });
 
 test("CSV: a quote mark that is never closed doesn't swallow the rest of the file, and is said", async () => {
@@ -106,13 +116,53 @@ test("Excel: a locked or old file, one cut off and one damaged say what to do, a
   const good = book('<row r="1"><c r="A1"><v>1</v></c></row>'), n = await count(), bad = Buffer.from(good);
   bad[bad.indexOf("xl/worksheets/sheet1.xml") + 30] ^= 0x55;
   const ole = Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.alloc(600)]);
-  for (const [bytes, says] of [[ole, /an old one \(\.xls\) or it has a password.*Save As, Excel Workbook/], [good.subarray(0, good.length >> 1), /stops halfway, its end is missing\. Download or copy it again/], [bad, /a part of it is damaged/], [Buffer.from("a,b\n1,2\n"), /not an Excel file \(\.xlsx\): it may be another kind of file/]]) {
+  for (const [bytes, says] of [[ole, /an old one \(\.xls\) or it has a password.*Save As, Excel Workbook/], [good.subarray(0, good.length >> 1), /stops halfway[:,] its end is missing\. Download or copy it again/], [bad, /a part of it is damaged/], [Buffer.from("a,b\n1,2\n"), /not an Excel file \(\.xlsx\): it may be another kind of file/]]) {
     const r = await send("sales.xlsx", bytes);
     assert.equal(r.status, 400, JSON.stringify(r));
     assert.match(r.error, says);
     assert.doesNotMatch(r.error, /\.zip/);
   }
   assert.equal(await count(), n);
+});
+
+// One byte wrong in a part of a file, which its zip notices.
+const flip = (buf, name) => { const b = Buffer.from(buf), list = b.indexOf(Buffer.from([0x50, 0x4b, 1, 2])); b[b.lastIndexOf(name, list) + name.length + 20] ^= 0x41; return b; };
+
+test("Word: a damaged or missing picture is left out and said, the rest comes in; a page inside the file is said", async () => {
+  const lost = Object.entries(unzip(word())).filter(([n]) => n !== "word/media/image1.png").map(([name, data]) => ({ name, data }));
+  for (const bytes of [flip(word(), "word/media/image1.png"), zip(lost)]) {
+    const r = await send("sale.docx", bytes);
+    assert.equal(r.status, 201, JSON.stringify(r));
+    assert.match(r.notes.join(" "), /A picture is missing from the file or damaged in it, so it didn't come in\./);
+    const md = (await (await fetch(`${S.url}/api/artifacts/${r.id}/doc/tabs/t1`)).json()).markdown;
+    assert.match(md, /Forty cakes[\s\S]*After the break/);
+    assert.doesNotMatch(md, /!\[/);
+  }
+  const page = await send("report.docx", wordFile({ body: `${p(run("Before"))}<w:altChunk r:id="rA"/>` }));
+  assert.match(page.notes.join(" "), /A part of it that is a whole file of its own \(a web page, say\) didn't come in: open it in Word, save it/);
+  assert.deepEqual((await send("fine.docx", word())).notes, []);
+});
+
+test("Word and PowerPoint: a file cut off or damaged says so and what to do, and leaves nothing", async () => {
+  const n = await count(), cut = word().subarray(0, 3000);
+  assert.match((await send("notes.md", Buffer.from("%PDF-1.7\n1 0 obj\n"))).error, /it isn't text but a PDF/);
+  for (const [name, bytes, says] of [["a.docx", cut, /The file a\.docx stops halfway: its end is missing\. Download or copy it again/], ["a.pptx", cut, /The file a\.pptx stops halfway/], ["a.zip", cut, /stops halfway/], ["a.docx", flip(word(), "word/document.xml"), /a part of it \(document\.xml\) is damaged\. Download or copy it again, or open it in Word and save it again/], ["a.docx", Buffer.from("%PDF-1.7 a paper"), /isn't a Word file/]]) {
+    const r = await send(name, bytes);
+    assert.equal(r.status, 400, `${name}: ${JSON.stringify(r)}`);
+    assert.match(r.error, says);
+  }
+  assert.equal(await count(), n);
+  const doc = (await (await fetch(`${S.url}/api/artifacts`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "doc", title: "Open" }) })).json()).id;
+  const into = await fetch(`${S.url}/api/artifacts/${doc}/doc/word`, { method: "POST", body: cut });
+  assert.deepEqual([into.status, /stops halfway/.test((await into.json()).error)], [400, true]);
+});
+
+test("a .zip: an artboard whose name can't be one is said; one of ordinary files says to unpack it, and leaves nothing", async () => {
+  const board = '<!doctype html><html><head><script src="./support.js"></script></head><body><x-dc><p>Hi</p></x-dc></body></html>', of = (o) => zip(Object.entries(o).map(([name, data]) => ({ name, data })));
+  const r = await send("work.zip", of({ "project/Home.dc.html": board, "project/ホーム.dc.html": board }));
+  assert.deepEqual([r.status, r.boards, r.skipped], [201, 1, ["ホーム.dc.html: an artboard's file name can have the letters A to Z, digits, points and dashes. Rename the file and bring it in again"]]);
+  const n = await count(), none = await send("papers.zip", of({ "papers/plan.docx": word(), "papers/list.csv": "a,b\n1,2\n" }));
+  assert.deepEqual([none.status, /no artboards were found\. If it holds other files, unpack it and drop them here/.test(none.error), await count()], [400, true, n]);
 });
 
 test("hosted: a CSV may have as many cells as an Excel file there, and more is said so and leaves nothing", async (t) => {
