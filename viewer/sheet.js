@@ -75,6 +75,7 @@ const MENUS = later("./sheet-menus.js", { first: true, plain: true });
 const LATE = hooks.parts = later("./sheet-parts.js", { next: true, plain: true });
 // Every function but the common ones: before the first look of a sheet that asks for one of them, else after it.
 const FNS = later("./sheet-fns.js", { next: true, plain: true });
+const engineOf = (model) => { if (!FNS.now() && asksMore(model)) FNS().catch(() => {}); return createEngine(model); };
 const SUM = later("./sheet-autosum.js", { next: true, plain: true }), F4 = later("./sheet-f4.js", { next: true, plain: true }), PASTE = later("./sheet-paste.js", { next: true, plain: true }), ADD = later("./sheet-add-box.js", { next: true, plain: true }), PUT = later("./sheet-put-back.js", { next: true, plain: true });
 function standIn(X) {
   const here = () => JSON.stringify([X.G.sid, X.G.sel]);
@@ -183,7 +184,7 @@ export async function startSheet(A, ctx) {
   let sortLater = false;
   const orders = new Map();
   bookHere(() => G.model.book);
-  G.engine = createEngine(G.model);
+  G.engine = engineOf(G.model);
   Object.assign(SY, { seq: first.seq || 0, run: first.run || null, base: first.seq || 0 });
   const nowhere = [];      // cells of what still waits, in rows or columns deleted since
   if (back.waiting.length) { SY.also = rebase(back.waiting, first, CLIENT, nowhere); Q.keep(); }
@@ -2623,7 +2624,7 @@ export async function startSheet(A, ctx) {
     G.viewing.against = "";
     G.versionMarks = null;
     G.model = { book: data.book, sheets: data.sheets };
-    G.engine = createEngine(G.model);
+    G.engine = engineOf(G.model);
     if (!G.model.sheets[G.sid]) G.sid = G.model.book.sheets[0].id;
     document.body.classList.add("sx-viewing");
     renderBackBar();
@@ -2681,7 +2682,7 @@ export async function startSheet(A, ctx) {
     G.viewing = { liveModel: G.model, liveEngine: G.engine, cache: new Map(), moves: [], ...how };      // moves: what others moved in the sheet since
     G.versionMarks = null;
     G.model = model;
-    G.engine = createEngine(model);
+    G.engine = engineOf(model);
     document.body.classList.add("sx-viewing");
     renderBackBar();
     seeRows({ sort: true });
@@ -2736,7 +2737,7 @@ export async function startSheet(A, ctx) {
     V.back = { id: bid, by: d.by, base: d.base, cmp: compareValues(d.base ? writtenIn(d.base, d.out) : V.data, V.data) };
     const all = takeOps(V.back.cmp, V.data, V.liveModel, undefined, d.base), asks = all.apart.length;
     G.model = { book: d.book, sheets: d.sheets };
-    G.engine = createEngine(G.model);
+    G.engine = engineOf(G.model);
     if (!G.model.sheets[G.sid] || !V.back.cmp.tabs.some((t) => t.sid === G.sid && tabChanged(t))) G.sid = V.back.cmp.tabs.find(tabChanged)?.sid || G.model.book.sheets[0].id;
     document.body.classList.add("sx-viewing");
     renderBackBar();
