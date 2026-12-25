@@ -222,7 +222,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   // A deck made from a doc says when the doc changed since, with one click to take it in (deck-follow.js).
   const fromDoc = docLine({ stage, id: A.id, docId: A.basedOn?.id || A.origin?.duplicatedFrom || null, readOnly, run: (ops, label) => run(ops, label), shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); } });
   // A PowerPoint of this deck come back from someone: what they changed in the slide in view's words, to take or leave.
-  const fromPptx = backLine({ stage, id: A.id, readOnly, slide: () => (S.view === "grid" || !current() ? null : current()), slides: () => slides(), commit: (file, fn, label) => inside.commitEdits(file, fn, label), go: (i) => go(i), shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); } });
+  const fromPptx = backLine({ stage, id: A.id, readOnly, slide: () => (S.view === "grid" || !current() ? null : current()), slides: () => slides(), commit: (file, fn, label) => inside.commitEdits(file, fn, label), go: (i) => go(i), undo: () => undo(), shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); } });
   fromPptx.check();
   // Which slide he has in view, and what he did last, told to the server (/viewing): an agent asked "too much text" or "more
   // like this" then knows where he is. Said when the slide changes, after each of his steps, and once a minute while the page

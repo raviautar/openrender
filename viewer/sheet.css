@@ -89,6 +89,7 @@ body.sx-viewing .sx-grid { position: relative; inset: auto; flex: 1; min-height:
 .sx-version .v-key.del { background: rgba(214, 64, 64, 0.4); }
 .sx-tab.v-chg .nm::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 6px; vertical-align: middle; border-radius: 50%; background: #e8a614; }
 .sx-version .btn { height: 30px; }
+@media (pointer: coarse) { .sx-version .btn { height: 40px; } .sx-back-chip { height: 40px; } }     /* a thumb (a version's bar, an Excel file come back) */
 
 /* ---------- the sheet tabs */
 
