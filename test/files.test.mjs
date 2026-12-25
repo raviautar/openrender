@@ -85,7 +85,8 @@ test("it holds for what starts inside and goes on later, and two at once each ha
 });
 
 test("no module of the server has the disk any other way", () => {
-  const list = [...real.readdirSync(path.join(ROOT, "lib")).filter((f) => f.endsWith(".mjs")).map((f) => `lib/${f}`), "site/lib/supabase/host.mjs"];
+  const list = [...real.readdirSync(path.join(ROOT, "lib")).filter((f) => f.endsWith(".mjs")).map((f) => `lib/${f}`), ...["site/lib", "site/app"].flatMap((d) => real.readdirSync(path.join(ROOT, d), { recursive: true }).filter((f) => /\.(mjs|js|tsx?)$/.test(f)).map((f) => `${d}/${f}`))];
+  assert.ok(list.includes("site/lib/supabase/host.mjs"));
   for (const f of list) {
     if (f === "lib/files.mjs") continue;
     const src = real.readFileSync(path.join(ROOT, f), "utf8");
