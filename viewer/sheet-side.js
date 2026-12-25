@@ -289,7 +289,7 @@ export function createSide(X) {
       navigator.clipboard.writeText(svgText).then(() => toast("Chart copied as SVG"), () => toast("Couldn't copy the chart: the browser said no. Download it as a picture instead.", { error: true, ms: 12000, action: { label: "Download picture", onClick: () => saveChart(o, ch) } }));
     }
   }
-  function addChart(type, g, { whole = false, of = null } = {}) {
+  function addChart(type, g, { whole = false, of = null, at = null } = {}) {
     let d = chartData(G.engine, G.sid, rangeText(g), null, G.sheet());
     // Rows of a table picked without its header: the header comes along, for the series' names.
     if (!d.head) {
@@ -305,11 +305,12 @@ export function createSide(X) {
       const dated = d.labelCol && /\d{4}|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b|\/|-/i.test(d.labels.join(" "));
       type = dated || n > 12 ? "line" : d.series.length === 1 && n <= 6 && d.series[0].values.every((v) => v == null || v >= 0) ? "pie" : "bar";
     }
-    putChart(type, range, group, null, d);
+    putChart(type, range, group, null, d, at);
   }
-  function putChart(type, range, group, top = null, d = chartData(G.engine, G.sid, { type, range, group, top }, null, G.sheet())) {
+  // at: the cell its corner goes on; left out, beside its list, clear of everything.
+  function putChart(type, range, group, top = null, d = chartData(G.engine, G.sid, { type, range, group, top }, null, G.sheet()), at = null) {
     const title = autoTitle(d);
-    const out = apply([{ op: "chart.add", type, ...over(range), title, auto: true, ...(group ? { group } : {}), ...(top ? { top } : {}) }]);
+    const out = apply([{ op: "chart.add", type, ...over(range), title, auto: true, ...(group ? { group } : {}), ...(top ? { top } : {}), ...(at ? { at } : {}) }]);
     if (!out) return;
     chartSel = out.results[0]?.id || null;
     renderCharts();
