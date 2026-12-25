@@ -22,7 +22,7 @@ Several screens side by side are a design, writing is a doc, numbers from data a
 
 ## The loop
 
-1. `create_code {kind, title, code}` makes it and writes it. A page of more than a screen goes up in parts: this first call has the styles and the first screen, whole and in its final look, and `edit_code` adds the rest under it. Give the user the link it returns before you go on.
+1. `create_code {kind, title, about}` first, without `code`: its page is there at once with that title and `about`, a line on what it will show, and you have the link to give before you go on. Then `edit_code {id, code, base}` with the hash it returned. A page of more than a screen goes up in parts: first the styles and the first screen, whole and in its final look, then the rest under it. A picture that takes long to draw comes after its words. A short text (a diagram, a snippet) goes along as `code` in the first call.
 2. `get_code {id, run: true}` runs it for 3 s (`wait` for longer) and says, by line, what fails or shows nothing. Fix it and check again. `look_at {id}` shows it a second after it loads (`width: 390` as on a phone; `part` for further down).
    To prove that it works, `look_at {id, steps: [{click: "Add"}, {type: "Milk", into: "Item"}, {press: "Enter"}]}` uses it first (click: words on it, a CSS selector or `[x, y]`), on a copy of what it saved, and shows where it ended. Nobody is there in these runs: the page has no focus, Claude and tools are refused, and `storage` reads what is saved but keeps nothing. Say what you didn't try.
 3. Before every later change, `get_code {id}`. It gives the whole text, its `hash`, who wrote last and the last run. The user may have edited it.

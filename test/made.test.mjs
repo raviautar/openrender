@@ -70,6 +70,10 @@ test("hosted: what the person's agents made since then, from their own rows, wit
   const later = (await as(ann, "GET", "/api/made")).body;
   assert.deepEqual((await as(ann, "GET", `/api/made?since=${encodeURIComponent(later.now)}`)).body.made, []);
   assert.equal((await as(ann, "POST", "/api/made", {})).status, 405);
+  // what it says it will show stands on its page until something is there; what a person's page sends as that is nobody's
+  const kit = (await as(ann, "POST", "/api/artifacts", { type: "design-system", title: "Kwiek", about: " Blue boxes,\n red parcels. " }, talk)).body;
+  assert.equal((await as(ann, "GET", `/api/artifacts/${kit.id}`)).body.about, "Blue boxes, red parcels.");
+  assert.equal((await as(ann, "POST", "/api/artifacts", { type: "doc", title: "Hers", about: "x" })).body.about, undefined);
 });
 
 test("hosted: Your renders' card says which job made it and when an agent's change is its last write", async (t) => {

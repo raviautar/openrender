@@ -31,13 +31,13 @@ test("an agent's renders: said on the open page, opened in tabs, kept on reload,
     await until(`document.readyState === "complete"`);
     await wait(600);       // its first look at what agents made
     const plan = await make({ type: "doc", title: "Street party plan" });
-    const poster = await make({ type: "design", title: "Street party poster" });
+    const poster = await make({ type: "design", title: "Street party poster", about: "When, where and what to bring, to read from across the road." });
     assert.equal(await until(`document.querySelector(".made-line")?.textContent.replace(/\\s+/g, " ").trim()`), "Claude Code is making “Street party poster” and 1 more Open");
     await run(`document.querySelector(".made-open").click()`);
     await until(`location.pathname === "/a/${poster.id}" && document.querySelectorAll(".tabs-row .tab").length === 2`);
     assert.equal(await tabs(), "Street party plan | *Street party poster");
     // being made: an empty design says so instead of "This design is empty"
-    assert.equal(await until(`document.querySelector(".making-note")?.textContent.replace(/\\s+/g, " ").trim()`), "Claude Code is making this designIt shows here as it comes.");
+    assert.equal(await until(`document.querySelector(".making-note")?.textContent.replace(/\\s+/g, " ").trim()`), "Street party posterWhen, where and what to bring, to read from across the road.Claude Code is making this designIt shows here as it comes.");
     assert.equal(await run(`getComputedStyle(document.querySelector("#empty")).visibility`), "hidden");
     // the bars move down by the row, nothing is under it
     const bars = await run(`[document.querySelector(".topbar").getBoundingClientRect().height, document.querySelector(".tabs-row").getBoundingClientRect().height, document.querySelector(".subbar").getBoundingClientRect().top, document.querySelector("#stage").getBoundingClientRect().top]`);

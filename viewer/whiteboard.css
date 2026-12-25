@@ -96,7 +96,7 @@ body.exporting.paper .wb-pagecard { box-shadow: 0 0 0 1px var(--wb-section-edge)
 .wb-conn svg { position: absolute; left: 0; top: 0; overflow: visible; }
 .wb-conn.sel .hit { stroke: color-mix(in srgb, var(--accent) 38%, transparent); stroke-width: 8px; }
 .wb-label {
-  position: absolute; transform: translate(-50%, -50%); padding: 1px 7px; border-radius: 6px; white-space: pre; z-index: 1;
+  position: absolute; transform: translate(-50%, -50%); padding: 0.08em 0.54em; border-radius: 0.46em; white-space: pre; z-index: 1;
   background: var(--wb-bg); color: var(--wb-ink); font: 500 13px/1.35 var(--note-font); min-width: 8px; min-height: 1.35em;
 }
 .wb-conn.editing .wb-label { box-shadow: 0 0 0 1.5px var(--accent); }

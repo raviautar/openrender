@@ -2362,6 +2362,8 @@ export async function startDash(A, ctx = {}) {
 
   return {
     onChange, onOther, refresh, refreshIfChanged, onVersions: () => loadHistory(),
+    // Its page is still the one a new dashboard starts with (lib/dash-files.mjs starterPage).
+    blank: () => /<p id="lede" data-dash-hint>/.test(String(S.docs.files?.["index.html"]?.text ?? S.docs.files?.["index.html"] ?? "")),
     history: { get canUndo() { return S.undo.length > 0; }, get canRedo() { return S.redo?.length > 0; }, undo: undoPencil, redo: redoPencil },
     closePanels() { closePanel(); },
     renamed: () => {},

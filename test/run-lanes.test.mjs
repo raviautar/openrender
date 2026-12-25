@@ -15,9 +15,14 @@ test("every file in the browsers' lane is there, once", () => {
 });
 
 test("a test file that starts a browser of its own runs in the browsers' lane", () => {
-  const own = files.filter((f) => /\bopenCdp\(|from "\.\/journey-kit\.mjs"/.test(fs.readFileSync(path.join(HERE, f), "utf8")));       // the journeys start theirs in test/journey-kit.mjs
+  const own = files.filter((f) => /\bopenCdp\(|from "\.\/journey-kit\.mjs"|env\.OPENRENDER_TEST_BROWSER\b/.test(fs.readFileSync(path.join(HERE, f), "utf8")));       // the journeys start theirs in test/journey-kit.mjs
   assert.ok(own.length > 3);
   assert.deepEqual(own.filter((f) => !ONE_AT_A_TIME.includes(f)), []);
+});
+
+test("a test that needs Chrome runs wherever there is one: OPENRENDER_TEST_BROWSER=0 switches it off, none waits to be switched on", () => {
+  const asks = files.filter((f) => /env\.OPENRENDER_TEST_BROWSER\b(?! === "0")/.test(fs.readFileSync(path.join(HERE, f), "utf8")));
+  assert.deepEqual(asks, []);
 });
 
 test("the whole suite leaves the journeys out unless JOURNEYS=1, and they run one at a time when they do", () => {

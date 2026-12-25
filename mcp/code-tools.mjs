@@ -17,18 +17,19 @@ const str = (description) => ({ type: "string", description });
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 const id = { type: "string" };
 const kind = { type: "string", enum: KIND_ORDER };
-const language = str("A code file's language (python, .py); typed react: tsx.");
+const language = str("code: python, .py; typed react: tsx.");
 
 export const CODE_TOOLS = [
   {
     name: "create_code",
-    description: "Make a code render: a web page (html), React component, SVG, Mermaid diagram, 3D part (CAD, STL) or a file in any language (code). Pages keep data (window.storage), own or shared; onChange hears others' edits.",
+    description: "Make a code render: a web page (html), React component, SVG, Mermaid diagram, 3D part (CAD, STL) or any file (code). Pages keep data (window.storage), own or shared; onChange hears others' edits.",
     inputSchema: obj({
       kind, language,
       title: { type: "string" },
-      code: str("react: a default export, no props; html: one page; part: replicad, the first answer tells how."),
+      code: str("react: a default export, no props; html: one page; part: replicad, the answer tells how."),
       page: { type: "string" },
-    }, ["code"]),
+      about: str("No code: its page at once."),
+    }),
   },
   {
     name: "get_code",
@@ -131,15 +132,17 @@ export function makeCodeTools({ when = (t) => t, client, artifactLink, agent, To
   const onPage = (r) => (r.by === "server" ? "in OpenRender's own browser" : "on the user's open page");
   const seen = (r) => (r.watched == null ? "" : r.watched ? `, watched for ${one(r.watched, "second")}` : ", in its first moment");
   const handlers = {
-    async create_code({ kind: k, language: l, title, code, page }) {
-      text(code, "code");
+    // Without code: its page, link and title at once, and what it will show (about) until edit_code writes it.
+    async create_code({ kind: k, language: l, title, about, code, page }) {
+      if (code == null && k == null) throw new ToolError("code is needed: the whole text; or kind and title for its page at once, written with edit_code after");
+      if (code != null) text(code, "code");
       if (page != null && (typeof page !== "string" || !String(title ?? "").trim())) throw new ToolError("page goes with a title, the name the page loads it by (style.css)");
-      if (Buffer.byteLength(code) > MAX_TEXT) throw new ToolError("A code render can be at most 23 MB.");
-      const want = kindFor(code, { kind: k, language: l });
+      if (code != null && Buffer.byteLength(code) > MAX_TEXT) throw new ToolError("A code render can be at most 23 MB.");
+      const want = kindFor(code ?? "", { kind: k, language: l });
       if (want.error) throw new ToolError(want.error);
-      const a = await client.call("POST", "/api/artifacts", { type: "code", kind: want.kind, ...(want.language ? { language: want.language } : {}), ...(title == null ? {} : { title }) });
+      const a = await client.call("POST", "/api/artifacts", { type: "code", kind: want.kind, ...(want.language ? { language: want.language } : {}), ...(title == null ? {} : { title }), ...(typeof about === "string" ? { about } : {}) });
       let r;
-      try { r = await client.call("PUT", base(a.id), { text: code, ...as() }); }
+      try { r = code == null ? await client.call("GET", base(a.id)) : await client.call("PUT", base(a.id), { text: code, ...as() }); }
       catch (e) { throw new ToolError(`Made ${a.id} (${artifactLink(a.id)}), but its text wasn't written: ${e.message}. Write it with edit_code and code.`); }
       // The page loads this one by its title from now on, whichever session made either (lib/code.mjs beside).
       let linked = null;
@@ -147,6 +150,7 @@ export function makeCodeTools({ when = (t) => t, client, artifactLink, agent, To
         try { await client.call("PATCH", `/api/artifacts/${enc(page)}`, { loads: { [String(a.title).trim()]: a.id } }); linked = `${page} loads it as ${String(a.title).trim()}.`; }
         catch (e) { linked = `Not linked to ${page}: ${e.message}`; }
       }
+      if (code == null) return pretty({ id: a.id, title: a.title, kind: r.kind, language: r.language, hash: r.hash, url: artifactLink(a.id), ...(linked ? { page: linked } : {}), tell: `${giveLink(artifactLink(a.id))} now: its title stands there while you write. Its text next: edit_code {id, code, base: the hash}, a long page's styles and first screen first.` });
       return pretty({ title: a.title, ...JSON.parse(written(a.id, r)), ...(linked ? { page: linked } : {}), tell: `${giveLink(artifactLink(a.id))} now; the page updates live while you work.` });
     },
 
