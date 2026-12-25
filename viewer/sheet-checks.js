@@ -60,7 +60,7 @@ export function createChecks(X) {
       <div class="sx-line cmp"><span></span>${pick("op", OPS, rule.op || "between")}</div>
       <div class="sx-cfrow"><input class="v1" aria-label="Value" value="${esc(typed("value"))}" autocomplete="off" spellcheck="false"><span class="and">and</span><input class="v2" aria-label="Second value" value="${esc(typed("value2"))}" autocomplete="off" spellcheck="false"></div>
       <label class="sx-tick"><input type="checkbox" class="no"${old ? (rule.refuse ? " checked" : "") : " checked"}> Refuse anything else. Without it, the cell is marked.</label>
-      <label class="sx-line"><span>Say</span><input class="words" value="${esc(rule.words || "")}" maxlength="255" placeholder="Our own words, if you leave this empty"></label>
+      <label class="sx-line"><span>Message</span><input class="words" value="${esc(rule.words || "")}" maxlength="255" placeholder="Optional: what it says then"></label>
       <p class="bad" role="alert" hidden></p>
       <div class="actions">${old ? `<button type="button" class="btn" value="off">Remove</button>` : ""}<button type="button" class="btn" value="no">Cancel</button><button type="button" class="btn primary" value="yes">Save</button></div>`;
     document.body.append(d);
@@ -70,7 +70,7 @@ export function createChecks(X) {
       $(".cmp").hidden = h === "formula"; $(".and").hidden = !two; $(".v2").hidden = !two;
       $(".v1").placeholder = h === "formula" ? `=COUNTIF(A:A,${addr(g.r1, g.c1)})=1` : day ? show(46023, { holds: "date" }) : h === "time" ? "09:00" : h === "length" ? "Letters" : "Number";
       $(".v2").placeholder = day ? show(46387, { holds: "date" }) : h === "time" ? "17:00" : $(".v1").placeholder;
-      for (const o of $(".op").options) o.textContent = (day && DAYS[o.value]) || OPS.find(([v]) => v === o.value)[1];
+      for (const o of $(".op").querySelectorAll("option")) o.textContent = (day && DAYS[o.value]) || OPS.find(([v]) => v === o.value)[1];
     };
     fit();
     const bad = (t) => { $(".bad").textContent = t; $(".bad").hidden = !t; };

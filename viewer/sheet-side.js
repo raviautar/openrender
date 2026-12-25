@@ -929,7 +929,7 @@ export function createSide(X) {
     for (let p = 0; p < n; p++) { const r = G.order.row(p); if (!G.hiddenRows.has(r)) rows.push(r); }
     if (rows.length === n && rows.every((r, i) => r === i)) return null;
     const v = (S.views || []).find((x) => x.id === S.mine?.view);
-    return { rows, n, name: v ? v.name : mine ? "Just you" : "filtered", says: `${v ? `The view “${v.name}”` : mine ? "Your own filters and order" : "The filters everyone sees"}: ${rows.length} of ${n} rows` };
+    return { rows, n, name: v ? v.name : mine ? "Just you" : "filtered", says: `${v ? `The view “${v.name}”` : mine ? "Your own filters and order" : "The filters everyone sees"}: ${rows.length.toLocaleString("en-US")} of ${n.toLocaleString("en-US")} rows` };
   }
   function downloadSeen() {
     const seen = seenNow(), cols = G.engine.bounds(G.sid).cols;

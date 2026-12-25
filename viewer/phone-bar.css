@@ -48,7 +48,7 @@
 .one-bar body.play-open .topbar .left { flex: 1 1 auto; }
 
 /* a sheet's cell and formula, under the bar */
-.one-bar .sx-namebox { width: 68px; }
+.one-bar .sx-namebox { width: 88px; }
 
 /* while words are typed on a canvas the tools are away: over a keyboard they sat on the sticky being typed in, and as
    the keyboard rose they came up under a finger still tapping */
