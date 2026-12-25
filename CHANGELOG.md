@@ -4,6 +4,7 @@
 
 ### In every render
 
+- On a phone the buttons of a comment (Resolve, ··· and Close) are as big as a thumb. They stood 26 pixels apart.
 - On a phone, ··· opens at the first press while the keyboard is up; the first press only closed the keyboard.
 - What an agent makes shows its title and a line on what it will show from the first second, dashboards, design systems and web pages too, in place of "No data yet" or an empty page.
 - Your agent's closing message is short: the link, and what you have to check first. After a small change it is two lines on what is different, without the same questions again.
@@ -26,6 +27,7 @@
 
 ### Whiteboards
 
+- A click or a tap on the dot at a box's side offers the next box there, joined by an arrow; a second one makes it, ready to type in. Only dragging the dot did something.
 - A picture you add puts the pen away, so dragging it moves it. The pen drew a line across it.
 - With the arrow or another tool in hand, the bar of what you picked before is out of the way. On a phone it lay over the next note, and no arrow could start there.
 - When Undo can't take something back because an agent or somebody else changed it a moment before, the board says so. It just came back.
@@ -112,6 +114,7 @@
 
 ### Sheets
 
+- A row you put in right under the names of a list is counted by every total that reads those rows. On an invoice the total took it in and the VAT by rate gave a wrong amount or an error.
 - A sheet with a number under a format that is for words alone ("Nr. "@, from an Excel file) is drawn again: the number shows as it is, as in Excel.
 - Something you typed without a line, in a row that somebody deleted before you were back: the page now says it isn't saved, and where you had typed it, also when it opens while the server is away for a moment. Then it said nothing.
 - A tab for each month: a copy of January's tab adds up its own cells. Its pivot table and its named ranges went on reading January, without a word. A list you empty and fill with more rows than it had is counted to its last row, and a line says which totals, with an Undo; the rows past the old end were left out.

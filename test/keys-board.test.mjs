@@ -90,6 +90,29 @@ test("an arrow dropped on the empty board offers a box: Return makes it, and doe
   await until(() => Object.keys(shown().items).length === n);
 });
 
+test("a press on a side's dot, without a drag, offers a box straight on from there; where one stands already, one beside it", async () => {
+  await pick("c");
+  const n = Object.keys(shown().items).length, dot = () => document.querySelector(".wb-dot.d-right"), ghost = () => document.querySelector(".wb-ghost");
+  const offer = async () => { await until(dot); fire(dot(), "pointerdown", at(700, 50)); fire(stage, "pointermove", at(701, 50)); fire(stage, "pointerup", at(701, 50)); assert.ok(ghost(), "the box on offer"); };
+  await offer();
+  fire(ghost(), "click", at(700, 50));
+  assert.ok(ghost(), "the click of that same press makes nothing yet");
+  press("Escape");
+  assert.ok(!ghost(), "Escape: no box");
+  assert.equal(Object.keys(shown().items).length, n);
+  await pick("c");
+  const make = async () => { await offer(); fire(ghost(), "pointerdown", at(800, 50)); fire(ghost(), "click", at(800, 50)); await sleep(10); const it = shown().items[or.selection[0]]; for (let i = 0; i < 3; i++) press("Escape"); return it; };
+  const one = await make();
+  assert.deepEqual([one.kind, one.shape, one.x > 700, one.y], ["shape", "rect", true, 0]);
+  await pick("c");
+  const two = await make();
+  assert.equal(two.x, one.x);
+  assert.ok(two.y >= one.y + one.h || two.y + two.h <= one.y, `beside it, not on it (${two.y})`);
+  assert.equal(Object.keys(shown().items).length, n + 4, "two boxes, an arrow to each");
+  for (let i = 0; i < 2; i++) press("z", { code: "KeyZ", metaKey: true });
+  await until(() => Object.keys(shown().items).length === n);
+});
+
 test("the shortcut list is the board's: every key in it does something, and no other key does", async () => {
   const page = {
     contexts: { nothing: () => pick(), note: () => pick("b"), group: () => pick("g1", "g2"), "the last page": async () => { await pick(); press("PageDown"); } },
