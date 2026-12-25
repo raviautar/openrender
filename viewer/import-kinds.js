@@ -13,10 +13,10 @@ export const tooBig = (file) => `the hosted site takes files of up to 4 MB, and 
 // What this server takes of a file that goes into an open render, in bytes: the hosted site's limit there, else the
 // server's own, which it says itself. Asked only for a file that is over it.
 export const mostFor = async (file) => (file.size > MOST_HOSTED && (await fetch("/api/info").then((r) => r.json(), () => null))?.hosted ? MOST_HOSTED : Infinity);
-// Throws, in words, for a file that is more than that. A video: no import, so no words about one.
+// Throws, in words, for a file that is more than that. A video or a sound isn't imported, so no words about that.
 export async function fitsHere(file) {
   if (!(file.size > await mostFor(file))) return;
-  throw new Error(/^(video|audio)\//.test(file.type) ? `the hosted site takes files of up to 4 MB, and this one is ${Math.ceil(file.size / (1 << 20))} MB. Make it shorter or smaller first` : tooBig(file));
+  throw new Error(canImport(file) ? tooBig(file) : `the hosted site takes files of up to 4 MB, and this one is ${Math.ceil(file.size / (1 << 20))} MB. Make it shorter or smaller first`);
 }
 
 // Why a file can't come in, in words, or null when it can (hosted: the hosted site's limit per file counts too).

@@ -63,6 +63,7 @@ test("a photo that is more than the hosted site takes goes in as a JPEG that fit
   await assert.rejects(webPicture(of(7 << 20, "party.gif", "image/gif"), { open: opens, draw: smaller, most }), /this picture is 7 MB, and one can be at most 4 MB here/);
   await assert.rejects(fitsHere(of(9 << 20, "walk.mp4", "video/mp4")), /takes files of up to 4 MB, and this one is 9 MB\. Make it shorter or smaller first/);
   await assert.rejects(fitsHere(of(9 << 20, "Report.docx", "")), /this one is 9 MB\. Make its pictures smaller first \(in Word/);
+  await assert.rejects(fitsHere(of(9 << 20, "song.m4a", "")), /this one is 9 MB\. Make it shorter or smaller first/);
   hosted = false;
   assert.equal(await webPicture(photo, { open: opens, draw: smaller, most: await mostFor(photo) }), photo, "on a computer of his own it goes in as it is");
   asked = 0;
@@ -75,6 +76,7 @@ test("a deck and a whiteboard check a picture as a doc does, before it is sent",
   assert.match(src("slides"), /f = await webPicture\(f, \{ most: await mostFor\(f\) \}\);\s+await fitsHere\(f\);/);
   assert.match(src("whiteboard"), /async upload\(file, ext = null\) \{\s+try \{ file = await webPicture\(file, \{ most: await mostFor\(file\) \}\); await fitsHere\(file\);/);
   assert.match(src("sheet-side"), /await fitsHere\(f\);/);
+  assert.match(src("motion-media"), /file = await webPicture\(file, \{ most \}\); await fitsHere\(file\);/);
 });
 
 test("a dropped HEIC with no type is a picture; another file says so and doesn't open over the doc", async () => {
