@@ -43,7 +43,7 @@ import { MOTION_TOOLS, makeMotionTools, motionFile, motionBrief, timesToSee, war
 import { kindOf } from "../viewer/code-kinds.js";
 import { languageOf } from "../viewer/code-langs.js";
 import { HOME_TOOLS, makeHomeTools } from "./home-tools.mjs";
-import { makeSeen, baseArg, MEANT, isStale, staleText, goneText, unreadText, whoChanged } from "./seen.mjs";
+import { makeSeen, baseArg, MEANT, isStale, staleText, goneText, unreadText, whoChanged, versionsBrief } from "./seen.mjs";
 import { readArgs, nearest } from "./args.mjs";
 import { say } from "./say.mjs";
 import { localFile, mediaIn } from "./local-file.mjs";
@@ -56,12 +56,11 @@ import { takeUpload } from "./upload.mjs";
 export class ToolError extends Error {}
 
 const enc = encodeURIComponent;
-// How many versions the artifact keeps (list_versions lists them).
-async function versionCount(client, aid) { try { return (await client.call("GET", `/api/artifacts/${enc(aid)}/versions`)).length; } catch { return 0; } }
 // When the user last opened it and what changed after that, version by version (by whom, what), so an agent coming to
 // it later can say what is new to them without guessing a date.
-async function sinceOpened(client, a, when) {
+async function sinceOpened(client, a, when, last) {
   if (!a.openedAt) return { userOpened: "never" };
+  if (last && Date.parse(last) <= Date.parse(a.openedAt)) return { userOpened: when(a.openedAt), changedSince: "nothing" };      // (without the list)
   let list = [];
   try { list = await client.call("GET", `/api/artifacts/${enc(a.id)}/versions?read=0`); } catch { return { userOpened: when(a.openedAt) }; }
   const after = list.filter((v) => Date.parse(v.at) > Date.parse(a.openedAt));
@@ -769,10 +768,10 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       const { c, a, index, raw } = await loadCanvas(aid, { write: false, read: page == null ? "1" : JSON.stringify({ page }) });
       const sys = await systemNote(a);
       // versions: how many the design keeps (list_versions lists them); not part of canvas.json
-      const versions = a.readOnly ? 0 : await versionCount(client, aid);
+      const { count: versions, last } = a.readOnly ? { count: 0 } : await versionsBrief(client, aid);
       const head = sys ? sys + "\n" : "";
       if (page == null) noteCanvasWords(seen, aid, c.notes);
-      const opened = a.readOnly ? {} : await sinceOpened(client, a, when);
+      const opened = a.readOnly ? {} : await sinceOpened(client, a, when, last);
       const picked = a.readOnly ? {} : await selectedNow(client, aid);
       // where he is looking: the page, and the board in the middle of his view (mcp/user-on.mjs)
       const on = a.readOnly ? null : await userOn(client, aid), looking = on ? { looking: on } : {};
