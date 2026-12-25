@@ -47,7 +47,7 @@
 - A new sheet takes the name of the file you bring into it, and a new deck its first heading, as on your computer.
 - An empty Your renders lets you choose a file. It only said to drop one, which a phone can't.
 - An artboard cut off in the wrong place (a tag or a style that is never closed) no longer holds the server when the list of changes is asked for: 6 seconds at 120 KB, minutes at a megabyte, for everybody on it. The same for searching and exporting such a page, and for a page that shows one picture thousands of times: up to half a minute, now about a second.
-- A long run of one sign in a text (spaces or tabs pasted from a file, a line of dots) no longer holds the server when that doc, whiteboard or sheet is saved, exported or turned into something else, or when a CSV file with it comes in: up to 40 seconds for 30,000 of them, now a moment.
+- A long run of one sign in a text (spaces or tabs pasted from a file, a line of dots) no longer holds the server when that doc, whiteboard or sheet is saved, exported or turned into something else, or when a CSV or design tokens file with it comes in, or a design system's README has it: up to 40 seconds for 30,000 of them, now a moment.
 - A dashboard you only open stays where it is in Your renders, with its date and the agent's name. It said it was edited just now and went to the top, each time.
 - Connect your agent says when your agent has come in, with something to ask it first right there, and what to do when a line doesn't work; Cursor is named, and where each agent keeps its file. An empty Your renders starts with connecting your agent, and takes a file you drop on it.
 - A chat on a render says when no agent is connected to your account yet, with the way to connect one. It said it was waiting for one.
@@ -61,6 +61,8 @@
 
 ### Docs
 
+- An equation with one } too many inside a matrix, cases or aligned lines no longer stops the page, and the server when that doc is exported or checked: it shows as typed, in red, with what isn't understood.
+- An equation with a full stop or dots in it (x = 1. or 1, 2, ..., n) is drawn, and its doc exports to Word and HTML again; it failed on the first dot that isn't part of a number.
 - On a phone, the bar at the bottom makes a line a heading (with the lists). Deleting a line, a table or a picture says so, with an Undo beside it.
 - On the hosted site, an agent that replaces a section of a doc is told which lines somebody else wrote there went with it, and how to bring them back. It wasn't told, so words you had just typed could go without a word.
 - Tabs in a Word file stay tabs, in the doc, on paper and back out to Word, so opening hours and other columns made with tabs line up; a tab put in or taken out in a file that comes back is a change. They came in as spaces.

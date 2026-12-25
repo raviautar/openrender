@@ -5,16 +5,17 @@
 // the window he is in, not the last picked in the other; one he stays in says them again every ten minutes, as the
 // server forgets them after half an hour. One goes at a time and the newest after it, so on a slow line an older one never
 // comes in last, and they hold one connection of the browser's few; only a page that is going asks it to be kept
-// (keepalive: one of those that hangs keeps its connection after the page has given it up).
+// (keepalive: one of those that hangs keeps its connection after the page has given it up). One without an answer is
+// given up after a while: on another network the newest would wait minutes for it, and the agent go by an older one.
 //
-// tellSelected(A, now() -> [words], {send?, doc?, win?, every?, hold?, keep?})   (the rest: for tests)
+// tellSelected(A, now() -> [words], {send?, doc?, win?, every?, hold?, keep?, wait?})   (the rest: for tests)
 
 import { said } from "./said.js";
 
-export function tellSelected(A, now, { send = null, doc = globalThis.document, win = globalThis, every = 500, hold = 400, keep = 10 * 60000 } = {}) {
+export function tellSelected(A, now, { send = null, doc = globalThis.document, win = globalThis, every = 500, hold = 400, keep = 10 * 60000, wait = 15000 } = {}) {
   if (A.readOnly) return null;
   let last = null, timer = null, sentAt = 0, on = false, next = null;
-  const put = send || ((items, going) => fetch(`/api/artifacts/${encodeURIComponent(A.id)}/selected`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ items }), ...(going ? { keepalive: true } : {}) }).catch(() => {}));
+  const put = send || ((items, going) => fetch(`/api/artifacts/${encodeURIComponent(A.id)}/selected`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ items }), ...(going ? { keepalive: true } : { signal: AbortSignal.timeout?.(wait) }) }).catch(() => {}));
   // (what it said, and when, is kept for an agent's server that asks the page: viewer/said.js)
   const go = (items) => { sentAt = Date.now(); said.selected = { items, at: sentAt }; if (on) next = items; else say(items); };
   const say = async (items) => { on = true; try { await put(items); } catch {} on = false; if (next) { const n = next; next = null; say(n); } };
