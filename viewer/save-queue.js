@@ -98,10 +98,12 @@ export function createSaveQueue({
   async function ask(text, ms, ctl = new AbortController()) {
     const t = setTimeout(() => ctl.abort(), Math.min(FOREVER, ms));
     try {
-      const res = await send(url, { method: "POST", headers: { "content-type": "application/json" }, body: text, signal: ctl.signal });
+      // (a paste of 400,000 cells is more than the hosted site takes at once: zipped it fits)
+      const { body, headers } = text.length > 1e6 ? await (await import("./zip-long.js")).zipLong(text) : { body: text };
+      const res = await send(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body, signal: ctl.signal });
       const j = await res.json().catch(() => null);
       if (res.ok && j) return { answer: j };
-      const message = j?.error || `${res.status} ${res.statusText || ""}`.trim(), later = !!j?.again || [...LATER, ...again].includes(res.status);
+      const message = j?.error || (res.status === 413 ? "that's more than the hosted site takes at once" : `${res.status} ${res.statusText || ""}`.trim()), later = !!j?.again || [...LATER, ...again].includes(res.status);
       if (res.status === 404 && j?.forGood) return { refused: "this render was deleted for good", status: 404 };
       // In the trash, or another person is signed in now: it may be there again later.
       if (res.status === 404 && (j?.gone || /^no artifact /.test(message))) return { failed: "this render can't be opened right now (it may be in the Trash)", said: true, later: true };

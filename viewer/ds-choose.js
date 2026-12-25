@@ -81,6 +81,19 @@ export function systemRow(a, anchor, changed = () => {}) {
   } }];
 }
 
+// In the ··· menu of a render that keeps the look it had on its system (uses.before, lib/ds.mjs earlier): one press for the
+// look the system gives now, and Undo. changed(): what is open is drawn anew.
+export function newLookItem(a, changed = () => {}) {
+  if (a.readOnly || !a.uses?.before) return [];
+  const set = async (systemLook) => { await api.patch(a.id, { systemLook }); a.uses = { ...a.uses, before: !systemLook }; changed(); };
+  return [{ label: "Use the system’s new look", icon: "design-system", tip: `It keeps the look it had. This gives it the fonts and colours “${a.uses.title}” gives now.`, onSelect: async () => {
+    try {
+      await set("now");
+      toast(`Drawn with the look “${a.uses.title}” gives now`, { ms: 8000, action: { label: "Undo", onClick: () => set(null).catch((e) => toast(e.message, { error: true })) } });
+    } catch (e) { toast(e.message, { error: true }); }
+  } }];
+}
+
 // A design system's own menu: whether new designs and decks use it. now: readDefaults()'s answer. done(): it changed.
 export function defaultItem(a, now, done = () => {}) {
   const on = now?.designSystem?.id === a.id;

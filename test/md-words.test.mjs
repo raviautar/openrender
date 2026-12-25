@@ -62,6 +62,25 @@ test("words on the page are found in the file, and back", () => {
   assert.equal(onPage(raw, shown, raw.indexOf("https://example.com"), raw.indexOf("/list)")), null, "a link's address shows nothing");
 });
 
+// Brackets and tags in code are its words: taken for links and markup, the block's words weren't found, and a comment on
+// them said the block's first line.
+test("code, in a block and in a line, is found letter for letter", () => {
+  const code = ["const a = list[0](x);", "  <b>Hall</b> 900", "# not a heading", "", "f(a, b) => a &amp; b"], shown = code.join("\n");
+  for (const raw of [`\`\`\`js\n${shown}\n\`\`\``, `~~~\n${shown}\n~~~`, `- \`\`\`js\n${shown}\n  \`\`\``]) for (const l of code.filter(Boolean)) {
+    const w = l.trim(), a = shown.indexOf(w), r = inFile(raw, shown, a, a + w.length);
+    assert.equal(r && raw.slice(...r), w, raw);
+    assert.equal(shown.slice(...onPage(raw, shown, ...r)), w);
+  }
+  const raw = "Use `<b>` or `a[1](2)`, **not** ``a`b``, [here](x.html).", page = "Use <b> or a[1](2), not a`b, here.";
+  for (const [w, file] of [["<b>", "<b>"], ["a[1](2)", "a[1](2)"], ["a`b", "a`b"], ["here", "here"], ["or a[1]", "or `a[1]"]]) {
+    const a = page.indexOf(w), r = inFile(raw, page, a, a + w.length);
+    assert.equal(r && raw.slice(...r), file);
+  }
+  const t = Date.now();
+  align("`a ".repeat(20000) + "x", "x"); align("```\n".repeat(20000) + "x", "x");
+  assert.ok(Date.now() - t < 3000, `${Date.now() - t} ms`);
+});
+
 test("a list's mark, a table's bars, a quote's and a fence are not words", () => {
   const all = (raw, shown) => { const r = inFile(raw, shown, 0, shown.length); return r && raw.slice(...r); };
   assert.equal(all("- [x] Seeds for **spring**", "Seeds for spring"), "Seeds for **spring");

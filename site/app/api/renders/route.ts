@@ -3,7 +3,7 @@ import { form, go } from "@/lib/supabase/auth";
 
 const KINDS = ["design", "doc", "whiteboard", "slides", "sheet", "data", "design-system"];
 
-// GET: your renders as JSON (GET /api/search finds words in them). POST (form: kind, title?): a new render, then its page.
+// GET: your renders as JSON (GET /api/search finds words in them). POST (form: kind, title?, zone?: a sheet’s time zone): a new render, then its page.
 export async function GET(request: Request) {
   const { supabase, user } = await personAndClient();
   if (!user) return Response.json({ error: "sign in first" }, { status: 401 });
@@ -18,7 +18,7 @@ export async function POST(request: Request) {
   const f = await form(request);
   const kind = KINDS.includes(f.kind) ? f.kind : "design";
   try {
-    const made = await theHost().create(supabase, user, { kind, title: (f.title || "").trim() || undefined });
+    const made = await theHost().create(supabase, user, { kind, title: (f.title || "").trim() || undefined, timeZone: f.zone || undefined });
     return go(request, `/a/${encodeURIComponent(made.id)}`);
   } catch (e) {
     console.error("renders: create", e instanceof Error ? e.message : e);

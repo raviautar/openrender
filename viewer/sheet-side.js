@@ -4,11 +4,11 @@
 
 import { tellLeft, askDateOrder, isSheetFile, keepAside } from "./design-files.js";
 import { icon, esc, openMenu, closeMenu, toast, confirmDialog, shownBottom, touchOnly } from "./ui.js";
-import { fitsHere } from "./import-kinds.js";
+import { fitsHere, tooBig } from "./import-kinds.js";
 import { askName, nameLine, nameNow } from "./version-name.js";
 import { K } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText } from "./sheet-formula.js";
-import { chartData, chartSvg, autoTitle, CHART_LABELS } from "./sheet-chart.js";
+import { chartData, chartSvg, autoTitle, titleOf, CHART_LABELS } from "./sheet-chart.js";
 import { chartParts, partsText } from "./sheet-chart-range.js";
 import { listDialog, sentence } from "./design-files.js";
 import { avatarColor, initial, face, shown, shortTime, statusOf } from "./threads.js";
@@ -293,11 +293,11 @@ export function createSide(X) {
       const dated = d.labelCol && /\d{4}|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b|\/|-/i.test(d.labels.join(" "));
       type = dated || n > 12 ? "line" : d.series.length === 1 && n <= 6 && d.series[0].values.every((v) => v == null || v >= 0) ? "pie" : "bar";
     }
-    putChart(type, range, group, d);
+    putChart(type, range, group, null, d);
   }
-  function putChart(type, range, group, d = chartData(G.engine, G.sid, { range, group }, null, G.sheet())) {
+  function putChart(type, range, group, top = null, d = chartData(G.engine, G.sid, { type, range, group, top }, null, G.sheet())) {
     const title = autoTitle(d);
-    const out = apply([{ op: "chart.add", type, range, title, auto: true, ...(group ? { group } : {}) }]);
+    const out = apply([{ op: "chart.add", type, range, title, auto: true, ...(group ? { group } : {}), ...(top ? { top } : {}) }]);
     if (!out) return;
     chartSel = out.results[0]?.id || null;
     renderCharts();
@@ -330,6 +330,23 @@ export function createSide(X) {
     const d2 = range !== rangeText(g) || group ? chartData(G.engine, G.sid, { range, ...(group ? { group } : {}) }, null, G.sheet()) : d;
     return { range, group, d: d2.series.length ? d2 : d };
   }
+  // A chart as its columns, to be changed in words (viewer/sheet-said.js was): null for one across rows or of another tab.
+  function saidOf(ch) {
+    const d = chartData(G.engine, G.sid, ch, null, G.sheet(), G.model.sheets), v = d.vecs || [];
+    if (d.byRows || !d.series.length || v.some((x) => x.sid !== G.sid)) return null;
+    return { r: v[0].at[Math.min(1, v[0].at.length - 1)], c: v[0].k, was: (T) => {
+      const col = (k) => T.cols.find((x) => x.c === k), numbers = d.series.map((s) => col(s.col)).filter(Boolean);
+      return numbers.length ? { type: ch.type, label: d.labelCol ? col(v[0].k) : null, numbers, group: ch.group, top: ch.top } : null;
+    } };
+  }
+  function changeChart(id, x) {
+    const ch = chartsOf().find((c) => c.id === id); if (!ch) return;
+    if (!apply([{ op: "chart.update", chart: id, type: x.type, ...(x.range ? { range: x.range } : {}), group: x.group || null, top: x.top || null }])) return;
+    renderCharts();
+    chartSettings(id);
+    document.querySelector('.sx-chartset [name="say"]')?.focus();
+    X.undoToast(x.say);
+  }
   // the chart's settings: type, range, title, legend, stacked, hidden rows
   const STACKS = ["bar", "column", "stacked", "area"], NO_VALUES = ["scatter", "radar"];
   function chartSettings(id) {
@@ -339,10 +356,12 @@ export function createSide(X) {
     const p = document.createElement("div");
     p.className = "sx-chartset";
     p.innerHTML = `<div class="dp-head"><span class="title">Chart</span><span class="grow"></span><button type="button" class="icon-btn" data-x aria-label="Close">${icon("x", 16)}</button></div>
+      ${!G.readOnly && saidOf(ch) ? '<div class="sx-say"><input name="say" class="sx-search" placeholder="Say it: by month, the 10 largest" aria-label="Say what to change" autocomplete="off"></div>' : ""}
       <label>Type<select name="type">${CHART_TYPES.map((t) => `<option value="${t}" ${t === ch.type ? "selected" : ""}>${{ bar: "Column", stacked: "Stacked column", column: "Bar" }[t] || CHART_LABELS[t]}</option>`).join("")}</select></label>
       <label>Data<input name="range" value="${esc(ch.range)}" spellcheck="false"></label>
-      <label>Title<input name="title" value="${esc(ch.title || "")}" placeholder="No title"></label>
+      <label>Title<input name="title" value="${esc((ch.auto ? titleOf(ch, chartData(G.engine, G.sid, ch, null, G.sheet(), G.model.sheets)) : ch.title) || "")}" placeholder="No title"></label>
       <label>Rows<select name="group"><option value="" ${!ch.group ? "selected" : ""}>Each row</option><option value="label" ${ch.group === "label" ? "selected" : ""}>Summed by label</option><option value="month" ${ch.group === "month" ? "selected" : ""}>Summed by month</option></select></label>
+      <label>Show<select name="top">${[[0, "All of them"], [5, "The 5 largest"], [10, "The 10 largest"], [20, "The 20 largest"], [-5, "The 5 smallest"], [-10, "The 10 smallest"]].concat([0, 5, 10, 20, -5, -10].includes(ch.top || 0) ? [] : [[ch.top, `The ${Math.abs(ch.top)} ${ch.top > 0 ? "largest" : "smallest"}`]]).map(([v, l]) => `<option value="${v}" ${v === (ch.top || 0) ? "selected" : ""}>${l}</option>`).join("")}</select></label>
       <label class="ck"><input type="checkbox" name="legend" ${ch.legend !== false ? "checked" : ""}>Legend</label>
       <label class="ck"><input type="checkbox" name="values" ${ch.values ? "checked" : ""} ${NO_VALUES.includes(ch.type) ? "disabled" : ""}>Values on the chart</label>
       <label class="ck"><input type="checkbox" name="stacked" ${ch.stacked || ch.type === "stacked" ? "checked" : ""} ${STACKS.includes(ch.type) ? "" : "disabled"}>Stacked</label>
@@ -351,15 +370,19 @@ export function createSide(X) {
     const set = (patch) => { if (G.readOnly) return; apply([{ op: "chart.update", chart: id, ...patch }]); };
     p.addEventListener("change", (e) => {
       const n = e.target.name;
+      if (n === "say") return;
       if (n === "type") { set({ type: e.target.value }); p.querySelector('[name="stacked"]').disabled = !STACKS.includes(e.target.value); p.querySelector('[name="values"]').disabled = NO_VALUES.includes(e.target.value); }
       if (n === "range") { if (chartParts(e.target.value)) set({ range: e.target.value }); else toast("The data is a range like A1:C9, A1:A9,C1:C9 or Data!A1:C9", { error: true }); }
       if (n === "title") set({ title: e.target.value.trim() || null });
       if (n === "group") set({ group: e.target.value || null });
+      if (n === "top") set({ top: Number(e.target.value) || null });
       if (n === "legend") set({ legend: e.target.checked });
       if (n === "values") set({ values: e.target.checked });
       if (n === "stacked") set(ch.type === "stacked" && !e.target.checked ? { type: "bar", stacked: false } : { stacked: e.target.checked });
       if (n === "hidden") set({ hidden: e.target.checked });
     });
+    const words = p.querySelector('[name="say"]'), said = words && X.said.field(words, "chart", { close: () => {}, chart: { id, title: ch.title, ...saidOf(ch) } });
+    words?.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); e.stopPropagation(); said.go(); } });
     // Escape in a list (Type, Rows) leaves the list, as anywhere; once more closes the panel
     p.tabIndex = -1;
     p.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.isComposing || e.keyCode === 229) return; if (e.key === "Enter" && e.target.tagName === "INPUT") e.target.blur(); if (e.key === "Escape" && e.target.tagName === "SELECT") { e.preventDefault(); p.focus(); return; } if (e.key === "Escape") { p.remove(); X.focusSink(); } });
@@ -859,11 +882,11 @@ export function createSide(X) {
     let busy = toast("Importing…", { ms: 60000 });
     try {
       await fitsHere(f);
-      const body = await f.arrayBuffer();
+      const { body, headers } = await (await import("./zip-long.js")).zipLong(await f.arrayBuffer());      // a long CSV, on the hosted site
       const send = async (order) => {
-        const res = await fetch(`${X.base}/import?format=${fmt}&name=${enc(f.name)}&sheet=${enc(G.sid)}${order ? `&order=${order}` : "&ask=1"}`, { method: "POST", body });
-        const r = await res.json();
-        if (!res.ok) throw new Error(r.error || res.statusText);
+        const res = await fetch(`${X.base}/import?format=${fmt}&name=${enc(f.name)}&sheet=${enc(G.sid)}${order ? `&order=${order}` : "&ask=1"}`, { method: "POST", headers, body });
+        const r = await res.json().catch(() => null);
+        if (!res.ok || !r) throw new Error(r?.error || (res.status === 413 ? tooBig(f) : "something went wrong"));
         return r;
       };
       let r = await send(null);
@@ -937,7 +960,7 @@ export function createSide(X) {
     for (let p = 0; p < n; p++) { const r = G.order.row(p); if (!G.hiddenRows.has(r)) rows.push(r); }
     if (rows.length === n && rows.every((r, i) => r === i)) return null;
     const v = (S.views || []).find((x) => x.id === S.mine?.view);
-    return { rows, n, name: v ? v.name : mine ? "Just you" : "filtered", says: `${v ? `The view “${v.name}”` : mine ? "Your own filters and order" : "The filters everyone sees"}: ${rows.length} of ${n} rows` };
+    return { rows, n, name: v ? v.name : mine ? "Just you" : "filtered", says: `${v ? `The view “${v.name}”` : mine ? "Your own filters and order" : "The filters everyone sees"}: ${rows.length.toLocaleString("en-US")} of ${n.toLocaleString("en-US")} rows` };
   }
   function downloadSeen() {
     const seen = seenNow(), cols = G.engine.bounds(G.sid).cols;
@@ -1105,7 +1128,7 @@ export function createSide(X) {
   renderCharts();
   return {
     place, changed, moved, sheetShown, selChanged, escape, hover, cellClicked, copySelected,
-    showChart: (id) => { selectChart(id); bringChart(id); }, filterClicked, addChart, putChart, commentOn, openThread, openPanel, closePanel, threadsLoaded: () => { rebuildMarks(); renderPanel(); },
+    showChart: (id) => { selectChart(id); bringChart(id); }, filterClicked, addChart, putChart, changeChart, commentOn, openThread, openPanel, closePanel, threadsLoaded: () => { rebuildMarks(); renderPanel(); },
     openHistory, loadHistory, historySoon, versionClosed, cellHistory, importFile, openExport, exportItems, findIn, findOpened, findAfter, replaceIn,
   };
 }

@@ -12,7 +12,7 @@ import { LINK_DROP_SAID } from "./link-drop.js";
 import { askName, nameButton, nameLine, nameNow, verLabel } from "./version-name.js";
 import { icon, esc, decoded, toast, say, openDialogOrMenu, openMenu, relTime, confirmDialog, TYPES, openNewMenu, api, shownBottom, menuButton, menuJustLeft, touchOnly } from "./ui.js";
 import { preparePage, sourceRight, plainError } from "./dash-html.js";
-import { lookCss, BASE_CSS, FONT_LINK, LOOKS, DEFAULT_LOOK, CHART_PALETTES, PAGE_COLORS, FONTS, TEXT_SIZES, resolveLook, lookName } from "./dash-looks.js";
+import { lookCss, BASE_CSS, FONT_LINK, LOOKS, DEFAULT_LOOK, CHART_PALETTES, PAGE_COLORS, FONTS, TEXT_SIZES, resolveLook, lookName, LOOK_NOW } from "./dash-looks.js";
 import { avatarColor, initial, face, shown, shortTime, statusOf } from "./threads.js";
 import { K, pressed } from "./keys.js";
 import { attachRuntime } from "./render-host.js";
@@ -46,9 +46,15 @@ async function req(method, url, body, type, limit) {
   writes.open++; writes.sent++;
   try { return await ask(method, url, body, type, limit); } finally { writes.open--; }
 }
+const sentAs = async (body, type) => {
+  if (body == null) return { headers: {} };
+  let sent = type ? body : JSON.stringify(body), zip = {};
+  if ((sent.size ?? sent.length) > 1e6) ({ body: sent, headers: zip } = await (await import("./zip-long.js")).zipLong(sent));    // a long CSV, on the hosted site
+  return { headers: { "content-type": type || "application/json", ...zip }, body: sent };
+};
 // a source takes as long as where it reads from; everything else has a time limit
-const ask = (method, url, body, type, limit) => jsonFrom(url, {
-  method, headers: body != null ? { "content-type": type || "application/json" } : {}, body: body == null ? undefined : type ? body : JSON.stringify(body),
+const ask = async (method, url, body, type, limit) => jsonFrom(url, {
+  method, ...(await sentAs(body, type)),
   limit: /\/dash\/source\/[^/]+$/.test(url) ? 0 : limit,
 });
 
@@ -74,8 +80,10 @@ const noClose = (t) => String(t).replace(/<\/script/gi, "<\\/script");
 
 // A look linked to a design system (look.system.designSystem) follows it: the system's current look, read from the
 // server, with the person's tweaks on top. What dash/look stores is the look as it was when picked, used until then.
+// system.look: by which rules (dash-looks.js LOOK_NOW); without one it looks as it did before they were counted, until the
+// system changes. system.classes: the system's own classes too.
 const SYS_LOOKS = new Map();
-const sysLook = (look) => { const id = look?.system?.designSystem; const l = id && SYS_LOOKS.get(id); return l ? { ...l, ...(look.tweaks ? { tweaks: look.tweaks } : {}) } : look; };
+const sysLook = (look) => { const id = look?.system?.designSystem; const l = id && SYS_LOOKS.get(id); if (!l) return look; const { classes, ...rest } = l, { look: number, classes: on } = look.system; return { ...rest, system: { ...l.system, ...(number ? { look: number } : {}), ...(on ? { classes: true } : {}) }, ...(on && classes ? { classes } : {}), ...(look.tweaks ? { tweaks: look.tweaks } : {}) }; };
 
 // The frame's whole document: the look, the libraries, what the page needs to start, and the page.
 // The same to draw with: on the hosted site a frame can't read a font from its address (it is nobody there), so the page
@@ -165,7 +173,7 @@ export async function startDash(A, ctx = {}) {
   async function followSystem(send = true) {
     const id = S.docs.look?.system?.designSystem;
     if (!id) return;
-    try { SYS_LOOKS.set(id, await req("GET", `/api/artifacts/${enc(id)}/ds/look`)); } catch { return; }
+    try { SYS_LOOKS.set(id, await req("GET", `/api/artifacts/${enc(id)}/ds/look${S.docs.look.system.look >= 2 ? "" : "?before=1"}`)); } catch { return; }
     fontsIn(id);
     if (send) { sendLook(); renderProps(); }
   }
@@ -702,7 +710,7 @@ export async function startDash(A, ctx = {}) {
     const old = S.docs;
     S.docs = now;
     if (S.lifting) { S.liftHeld = true; return; }
-    if (!same(old.look?.system?.designSystem, now.look?.system?.designSystem)) followSystem();
+    if (!same(old.look?.system?.designSystem, now.look?.system?.designSystem) || !same(old.look?.system?.look, now.look?.system?.look)) followSystem();
     if (!behind()) {
       for (const f of [S.frame, S.next]) {
         if (!f) continue;
@@ -1803,7 +1811,7 @@ export async function startDash(A, ctx = {}) {
   async function loadSystems() {
     try {
       const all = (await api.list()).filter((a) => a.type === "design-system");
-      systems = (await Promise.all(all.map(async (a) => { try { const look = await req("GET", `/api/artifacts/${enc(a.id)}/ds/look`); SYS_LOOKS.set(a.id, look); return { ...look, system: { name: a.title, designSystem: a.id }, note: "Design system" }; } catch { return null; } }))).filter(Boolean);
+      systems = (await Promise.all(all.map(async (a) => { try { const look = await req("GET", `/api/artifacts/${enc(a.id)}/ds/look`); if (a.id !== S.docs.look?.system?.designSystem) SYS_LOOKS.set(a.id, look); return { ...look, system: { name: a.title, designSystem: a.id }, note: "Design system" }; } catch { return null; } }))).filter(Boolean);
     } catch { systems = []; }
     renderProps();
   }
@@ -2050,7 +2058,8 @@ export async function startDash(A, ctx = {}) {
   }
   function lookOf(l, tweaks) {
     if (l.system.name === DEFAULT_LOOK.system.name) return tweaks ? { system: { name: "Default look" }, tweaks } : {};
-    if (l.system.designSystem) return { system: { name: l.system.name, designSystem: l.system.designSystem }, light: l.light, dark: l.dark, ...(l.fonts ? { fonts: l.fonts } : {}), ...(l.corners != null ? { corners: l.corners } : {}), ...(l.fontFaces ? { fontFaces: l.fontFaces } : {}), ...(tweaks ? { tweaks } : {}) };
+    const on = S.docs.look?.system, look = on?.designSystem === l.system.designSystem ? on.look : LOOK_NOW;
+    if (l.system.designSystem) return { system: { name: l.system.name, designSystem: l.system.designSystem, ...(look ? { look } : {}) }, light: l.light, dark: l.dark, ...(l.fonts ? { fonts: l.fonts } : {}), ...(l.corners != null ? { corners: l.corners } : {}), ...(l.fontFaces ? { fontFaces: l.fontFaces } : {}), ...(tweaks ? { tweaks } : {}) };
     return { system: { name: l.system.name }, light: l.light, dark: l.dark, ...(tweaks ? { tweaks } : {}) };
   }
   // a look's corners without a tweak: the design system's, else 8

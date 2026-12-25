@@ -11,6 +11,12 @@ import { dict } from "./own.js";
 
 const P = (ground, card, text, muted, border, good, warning, bad, charts) => ({ ground, card, text, muted, border, good, warning, bad, charts });
 
+// The rules by which a design system's names become the look of what uses it (which colour is the ground, which the accent,
+// where its fonts come from: ds-compile.js) get better; LOOK_NOW counts them. A render keeps the number it was put on its
+// system with (store.mjs systemLook, a dashboard's look: system.look); one from before they were counted has none and looks
+// as it did, until the system changes or a person asks for the new look (lib/ds.mjs earlier).
+export const LOOK_NOW = 2;
+
 export const DEFAULT_LOOK = {
   system: { name: "Default look" },
   light: P("#f6f8fc", "#ffffff", "#152038", "#5b6886", "#dbe4f3", "#1a7f37", "#8a5a00", "#c2334a",

@@ -26,6 +26,8 @@ import { createGrid, REF_COLORS, openingZoom } from "./sheet-grid.js";
 import { createMenus, SI } from "./sheet-menus.js";
 import { createSide } from "./sheet-side.js";
 import { createNotes } from "./sheet-notes.js";
+import { createChecks } from "./sheet-checks.js";
+import { totalRow } from "./sheet-totals.js";
 import { createSaid } from "./sheet-saidbox.js";
 import { createPivotPanel } from "./sheet-pivot-panel.js";
 import { createWhose } from "./sheet-whose.js";
@@ -52,10 +54,13 @@ const TRYING = "You're trying other numbers. Keep them, or close the panel, to e
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 async function req(method, url, body) {
-  const res = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  let sent = body ? JSON.stringify(body) : undefined, zip = {};
+  // more than the hosted site takes at once (a paste of 400,000 cells) goes zipped
+  if (sent?.length > 1e6) ({ body: sent, headers: zip } = await (await import("./zip-long.js")).zipLong(sent));
+  const res = await fetch(url, { method, headers: { ...(body ? { "content-type": "application/json" } : {}), ...zip }, body: sent });
   let data = null;
   try { data = await res.json(); } catch {}
-  if (!res.ok) throw new Error(data?.error || `${res.status} ${res.statusText}`);
+  if (!res.ok) throw new Error(data?.error || (res.status === 413 ? "that's more than the hosted site takes at once" : `the server answered ${res.status}`));
   return data;
 }
 
@@ -216,6 +221,7 @@ export async function startSheet(A, ctx) {
   const menus = createMenus(X);
   const side = createSide(X);
   const pivot = createPivotPanel(X);
+  X.checks = createChecks(X);
   const notes = X.notes = createNotes(X);
   X.said = createSaid(X);
   // The rows of a tab its filters hide, for an op that leaves them alone.
@@ -1334,8 +1340,8 @@ export async function startSheet(A, ctx) {
     // ⌘Enter with a range picked: what was typed goes into each of its cells in one step, a formula moved for each as a
     // copy is (as in Sheets and Excel; Ctrl+Enter elsewhere stays a new line)
     if (e.key === "Enter" && e.metaKey && MAC && E.sid === G.sid && (G.sel.ranges.length > 1 || G.sel.ranges.some((g) => g.r1 !== g.r2 || g.c1 !== g.c2))) { e.preventDefault(); fillTyped(); return; }
-    if (e.key === "Enter") { e.preventDefault(); const run = G.run; if (commitEdit() && !moveInside(e.shiftKey ? -1 : 1, 0)) { if (run && !e.shiftKey) { setSel(G.sel.r, run.c); move(1, 0); } else move(e.shiftKey ? -1 : 1, 0); } return; }
-    if (e.key === "Tab") { e.preventDefault(); const run = G.run || { c: G.sel.c }; if (commitEdit() && !moveInside(0, e.shiftKey ? -1 : 1)) { move(0, e.shiftKey ? -1 : 1); if (!e.shiftKey) G.run = run; } return; }
+    if (e.key === "Enter") { e.preventDefault(); const run = G.run; if (commitEdit(true) && !moveInside(e.shiftKey ? -1 : 1, 0)) { if (run && !e.shiftKey) { setSel(G.sel.r, run.c); move(1, 0); } else move(e.shiftKey ? -1 : 1, 0); } return; }
+    if (e.key === "Tab") { e.preventDefault(); const run = G.run || { c: G.sel.c }; if (commitEdit(true) && !moveInside(0, e.shiftKey ? -1 : 1)) { move(0, e.shiftKey ? -1 : 1); if (!e.shiftKey) G.run = run; } return; }
     // F4 in a formula: the reference at the caret goes A1, $A$1, A$1, $A1 and back.
     if ((e.metaKey || e.ctrlKey) && e.key === ";" && !e.shiftKey && !e.altKey) {
       e.preventDefault();
@@ -1371,17 +1377,21 @@ export async function startSheet(A, ctx) {
     // arrows leave a cell whose typing replaced it (not a formula, not opened to edit)
     if (E.origin === "type" && !E.formula && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key) && el === edText) {
       e.preventDefault();
-      if (commitEdit()) move(e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0, e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0);
+      if (commitEdit(true)) move(e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0, e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0);
       return;
     }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") { /* the field's own undo */ return; }
   }
 
   // Store what was typed. false when it was refused.
-  function commitEdit() {
+  // by: a key or a click of whoever types. Only then a check on the cell may refuse (sheet-checks.js), with the words still in
+  // the editor; a tab shut or a sheet switched takes them in, marked.
+  function commitEdit(by = false) {
     const E = G.editing;
     if (!E) return true;
     const text = closeBrackets(edText.value);
+    const no = by && text !== E.orig && !E.gone && G.model.sheets[E.sid] ? X.checks.refused(E, text) : null;
+    if (no) { toast(no, { error: true }); return false; }
     G.editing = null;
     ed.hidden = true;
     sugg.hidden = true;
@@ -1403,7 +1413,7 @@ export async function startSheet(A, ctx) {
       const shownWas = theirs && G.engine.show(E.sid, E.r, E.c).text;
       const done = !!apply([{ op: "cells.set", sheet: E.sid, at: addr(E.r, E.c), values: [[val]] }], { sel: { sid: E.sid, sel: { r: E.r, c: E.c, ranges: [{ r1: E.r, c1: E.c, r2: E.r, c2: E.c }], end: { r: E.r, c: E.c } } } });
       if (done && theirs) sayOver([{ by: "Someone", sid: E.sid, cell: addr(E.r, E.c), was: String(shownWas || now).slice(0, 200), put: theirs }]);
-      if (done) afterTyped(E.sid, E.r, E.c);
+      if (done) { afterTyped(E.sid, E.r, E.c); X.checks.after(E.sid, E.r, E.c); }
       return done;
     };
     if (text !== E.orig) {
@@ -1466,12 +1476,12 @@ export async function startSheet(A, ctx) {
   // What was typed or pasted may make a table: a block with a text first row, or a row typed under a table.
   function afterTyped(sid, r, c, g = null) {
     if (sid !== G.sid) return;
-    const S = G.sheet();
+    const S = G.sheet(), asTyped = { value: (y, x) => G.engine.value(G.sid, y, x), typing: true };
     widen(S, r, c);
     showLines(S, r, c);
     const t = tableAt(S, r, c);
     if (t && !g) return;
-    const under = !g && (S.tables || []).find((x) => { const tg = parseRange(x.range); return tg && tg.r2 === r - 1 && c >= tg.c1 && c <= tg.c2 && !totalsRow(S, r, tg.c1, tg.c2); });
+    const under = !g && (S.tables || []).find((x) => { const tg = parseRange(x.range); return tg && tg.r2 === r - 1 && c >= tg.c1 && c <= tg.c2 && !totalRow(S, r, tg.c1, tg.c2, asTyped); });
     if (under) { const tg = parseRange(under.range); applyMore([{ op: "table.update", table: under.id, grow: true, range: rangeText({ ...tg, r2: r }) }]); return; }
     // A header typed just right of a table's header row: a new column of that table, as in Excel.
     const beside = !g && (S.tables || []).find((x) => { const tg = parseRange(x.range); return tg && x.header !== false && tg.r1 === r && tg.c2 === c - 1; });
@@ -1480,7 +1490,7 @@ export async function startSheet(A, ctx) {
     if ((S.tables || []).some((x) => { const tg = parseRange(x.range); return tg && tg.r2 >= region.r1 && tg.r1 <= region.r2 && tg.c2 >= region.c1 && tg.c1 <= region.c2; })) return;
     const block = headedBlock(S, region, (rr, cc) => G.engine.value(G.sid, rr, cc));
     // a row of totals under the rows stays out of the table: a sort or a filter would take it in among them
-    while (block && block.r2 > block.r1 + 1 && totalsRow(S, block.r2, block.c1, block.c2)) block.r2--;
+    while (block && block.r2 > block.r1 + 1 && totalRow(S, block.r2, block.c1, block.c2, asTyped)) block.r2--;
     if (looksLikeTable(S, block)) applyMore([{ op: "table.add", range: rangeText(block), auto: true }]);
   }
   X.afterTyped = afterTyped;
@@ -1658,7 +1668,7 @@ export async function startSheet(A, ctx) {
     e.preventDefault();
     const E = G.editing;
     if (E && E.formula && (h.area === "cell") && pointable()) { startPoint(h, e); return; }
-    if (E) { if (!commitEdit()) return; }
+    if (E) { if (!commitEdit(true)) return; }
     sc.setPointerCapture(e.pointerId);
     const add = e.metaKey || e.ctrlKey;
     if (h.area === "corner") { setSel(0, 0, { range: { r1: 0, c1: 0, r2: FULL_R, c2: FULL_C } }); focusSink(); return; }
@@ -1671,7 +1681,7 @@ export async function startSheet(A, ctx) {
       const twice = e.pointerType !== "touch" && e.timeStamp - lastFill < 400;
       lastFill = twice ? -1e9 : e.timeStamp;
       if (twice) { const s = G.fillHandle(), t = s && fillDownTo(s); if (t) fill(s, t); focusSink(); return; }
-      drag = { kind: "fill", src: G.fillHandle(), tap: e.pointerType === "touch" ? { r: h.r, c: h.c, x: e.clientX, y: e.clientY, t: e.timeStamp } : null };
+      drag = { kind: "fill", src: G.fillHandle(), tap: e.pointerType === "touch" ? { r: h.r, c: h.c, x: e.clientX, y: e.clientY, t: e.timeStamp, h } : null };
       focusSink();
       return;
     }
@@ -1866,7 +1876,7 @@ export async function startSheet(A, ctx) {
       const t = G.fillTo;
       G.fillTo = null;
       // For a finger the handle reaches over a good part of its cell: one that lifts where it landed was a tap on the cell.
-      if (!t && d.tap && e.timeStamp - d.tap.t < 500 && Math.hypot(e.clientX - d.tap.x, e.clientY - d.tap.y) <= 8) { tapCell(d.tap.r, d.tap.c); return; }
+      if (!t && d.tap && e.timeStamp - d.tap.t < 500 && Math.hypot(e.clientX - d.tap.x, e.clientY - d.tap.y) <= 8) { if (!side.filterClicked(d.tap.r, d.tap.c, d.tap.h)) tapCell(d.tap.r, d.tap.c); return; }
       if (t) fill(d.src, t);
       grid.schedule();
     }

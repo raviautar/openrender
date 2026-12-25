@@ -160,6 +160,9 @@ function planOf(model, sid, g, c, desc, { value, include = false, over = false, 
   return danger.length ? { ...out, danger } : out;
 }
 
+// An error compared as text ({"error":"#REF!"}) is named by its sign where someone reads it.
+const bare = (v) => (typeof v === "string" && v.startsWith('{"error":') ? JSON.parse(v).error : v);
+
 // A copy of the book to try ops on. With the live engine: the tabs no op touches and no formula of theirs can feel hold
 // their formulas as the values they show (a plain number, text or yes/no; an error or a list keeps its formula), so the
 // copy's engine works out only what can change: a sort of one month of a year, not the eleven others (200 ms).
@@ -218,7 +221,7 @@ export function dryRun(model, sid, g, runs, ops, live = null) {
   for (const [s, a] of formulas) {
     if (s === sid && moving(parseAddr(a).r)) continue;
     const now = copy.sheets[s]?.cells[a]?.f ? val(after, s, a) : undefined;
-    if (!same(now, was.get(`${s}!${a}`))) danger.push({ at: `${copy.book.sheets.find((x) => x.id === s)?.name}!${a}`, was: was.get(`${s}!${a}`), now: now ?? "gone", wasText: wasText.get(`${s}!${a}`), nowText: now === undefined ? "gone" : text(after, s, a) });
+    if (!same(now, was.get(`${s}!${a}`))) danger.push({ at: `${copy.book.sheets.find((x) => x.id === s)?.name}!${a}`, was: bare(was.get(`${s}!${a}`)), now: bare(now) ?? "gone", wasText: wasText.get(`${s}!${a}`), nowText: now === undefined ? "gone" : text(after, s, a) });
   }
   for (const [r1, r2] of runs) for (let r = r1; r <= r2; r++) {
     const k = print(after, r), list = rowsBefore.get(k);
@@ -228,7 +231,7 @@ export function dryRun(model, sid, g, runs, ops, live = null) {
     // named by what the row says (“Total”), with the first value that would change
     const was = JSON.parse(list[0]), now = JSON.parse(shows(after, r)), at = Math.max(0, was.findIndex((v, j) => v !== now[j]));
     let label = null; for (let cc = g.c1; cc <= g.c2 && label == null; cc++) { const v = copy.sheets[sid].cells[addr(r, cc)]?.v; if (typeof v === "string" && v) label = v; }
-    danger.push({ at: label ? `“${label}”` : `row ${r + 1}`, was: was[at], now: now[at] });
+    danger.push({ at: label ? `“${label}”` : `row ${r + 1}`, was: bare(was[at]), now: bare(now[at]) });
   }
   return danger;
 }
@@ -258,7 +261,7 @@ export function valueChanges(model, ops, live = null) {
       const { r } = parseAddr(a);
       let label = null;
       for (let c = 0; c < 26 && label == null; c++) { const v = cells[addr(r, c)]?.v; if (typeof v === "string" && v.trim()) label = v.trim(); }
-      out.push({ sheet: s.name, at: at.get(cell.__k), label, was: w, now, wasText: wasText.get(cell.__k), nowText: cell.f ? shows(after, s.id, a) : null });      // where it is now, by where it was
+      out.push({ sheet: s.name, at: at.get(cell.__k), label, was: bare(w), now: bare(now), wasText: wasText.get(cell.__k), nowText: cell.f ? shows(after, s.id, a) : null });      // where it is now, by where it was
     }
   }
   return out;

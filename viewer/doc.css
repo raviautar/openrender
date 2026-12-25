@@ -1,6 +1,4 @@
 /* OpenRender doc page: the column, the blocks, the bars over them, the margin cards and the doc's panels. */
-@import url("./doc-art.css");
-@import url("https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,500;0,8..60,600;1,8..60,400&display=swap");
 
 :root {
   --doc-serif: var(--serif);
@@ -640,6 +638,7 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
 .dx-txt { color: var(--ink); font-size: 13px; font-weight: 500; }
 .dx-label { flex: 1; display: flex; flex-direction: column; }
 .dx-note { color: var(--muted); font-size: 12px; }
+.dx-label > .dx-note { margin: 0; }
 .dx-paper { display: flex; align-items: center; gap: 14px; margin: 10px 4px 0; color: var(--muted); font-size: 12.5px; }
 .dx-paper span { flex: 1; }
 .dx-paper label { display: inline-flex; align-items: center; gap: 5px; color: var(--ink); cursor: pointer; }

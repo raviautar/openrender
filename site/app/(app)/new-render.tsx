@@ -10,6 +10,8 @@ export function NewRender({ kind, className, children }: { kind: string; classNa
       action="/api/renders"
       method="post"
       onSubmit={(e) => {
+        // A sheet's TODAY() goes by the clock of the person who makes it, also when their agent reads it.
+        if (kind === "sheet") (e.currentTarget.elements.namedItem("zone") as HTMLInputElement).value = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
         // A doc keeps its own empty Title (the doc page shows a placeholder); the list names it by date instead.
         if (kind === "doc") return;
         const when = new Date().toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).replace(",", "");
@@ -18,6 +20,7 @@ export function NewRender({ kind, className, children }: { kind: string; classNa
     >
       <input type="hidden" name="kind" value={kind} />
       <input type="hidden" name="title" value="" />
+      {kind === "sheet" && <input type="hidden" name="zone" value="" />}
       <button type="submit" className={className}>{children}</button>
     </form>
   );

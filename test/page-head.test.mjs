@@ -123,3 +123,10 @@ test("its picture, taken when a link is previewed, of a doc and of a slide", { s
     assert.equal((await call("GET", `/api/artifacts/${a.id}/activity`, null, B)).views ?? 0, 0, "taking it is no visit");
   } finally { await B.stop(); }
 });
+
+test("the page's styles all stand in its head: none waits for another to name it, which on a phone is a round trip of white screen", () => {
+  const html = fs.readFileSync(path.join(ROOT, "viewer/artifact.html"), "utf8"), sheets = [...html.matchAll(/<link rel="stylesheet" href="\/viewer\/([\w-]+\.css)">/g)].map((m) => m[1]);
+  assert.ok(sheets.length > 10 && sheets.indexOf("doc-art.css") === sheets.indexOf("doc.css") - 1, sheets.join(" "));
+  for (const f of sheets) assert.doesNotMatch(fs.readFileSync(path.join(ROOT, "viewer", f), "utf8"), /@import/, f);
+  assert.equal((html.match(/<link rel="stylesheet" href="https:/g) || []).length, 1, "the fonts in one request");
+});

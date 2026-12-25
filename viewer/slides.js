@@ -854,11 +854,23 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     if (!file || at == null) return;
     const from = indexOf(file);
     if (from < 0) return;
-    if (at === from || at === from + 1) return;
-    // Before the slide it was dropped on, wherever that is by the time it moves.
-    const next = slides()[at];
-    run([{ op: "slide.move", slide: file, ...(next ? { before: next.id } : {}) }], "Move slide").then(() => go(indexOf(file)));
+    // The picked slides go together when one of them is dragged, in their order, as one Undo.
+    const many = pickedIds(), group = many.includes(slides()[from].id) ? many : [slides()[from].id];
+    if (group.length === 1 && (at === from || at === from + 1)) return;
+    // Before the first slide from the one dropped on that isn't going along, wherever that is by the time they move.
+    let k = at;
+    while (slides()[k] && group.includes(slides()[k].id)) k++;
+    moveGroup(group, slides()[k]?.id || null).then(() => { go(indexOf(file)); paintPicked(); });
   });
+  // Slides moved before the slide next (null: to the end), in the deck's order, in one step.
+  function moveGroup(group, next) {
+    return run(() => {
+      const ids = group.filter((id) => slides().some((x) => x.id === id));
+      if (next && !slides().some((x) => x.id === next)) next = null;
+      let prev = next ? null : slides().filter((x) => !ids.includes(x.id)).pop()?.id;
+      return ids.map((id) => { const op = { op: "slide.move", slide: id, ...(next ? { before: next } : prev ? { after: prev } : { index: 0 }) }; prev = id; return op; });
+    }, group.length > 1 ? `Move ${group.length} slides` : "Move slide");
+  }
   function clearDrop() { dropAt = null; for (const x of stripList.querySelectorAll(".drop-before, .drop-after")) x.classList.remove("drop-before", "drop-after"); }
 
   function slideMenu(i) {
@@ -878,7 +890,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       { label: "Move", icon: "up", disabled: ro, items: [
         { label: "Move up", icon: "up", disabled: i === 0, onSelect: () => moveSlide(s.id, -1) },
         { label: "Move down", icon: "down", disabled: i === slides().length - 1, onSelect: () => moveSlide(s.id, 1) },
-        { label: "Move to…", icon: "hash", disabled: slides().length < 2, onSelect: () => moveSlideTo(s.id) },
+        { label: pickedIds().includes(s.id) ? `Move ${pickedIds().length} slides to…` : "Move to…", icon: "hash", disabled: slides().length < 2, onSelect: () => moveSlideTo(s.id) },
       ] },
       "-",
       { label: "Delete slide", icon: "trash", hint: "⌫", danger: true, disabled: ro, onSelect: () => deleteSlide(i) },
@@ -890,6 +902,8 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   }
   // Far in one go: the number the slide will have.
   async function moveSlideTo(id) {
+    const many = pickedIds();
+    if (many.includes(id)) return movePickedTo(many);
     const n = slides().length, now = indexOf(id) + 1;
     const said = await promptDialog({ title: `Move slide ${now}`, label: `To slide number (1 to ${n})`, placeholder: String(now), confirm: "Move" });
     if (said == null || indexOf(id) < 0) return;
@@ -897,6 +911,17 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     if (!Number.isInteger(to) || to < 1 || to > slides().length) { toast(`A slide number from 1 to ${slides().length}`); return; }
     if (to === indexOf(id) + 1) return;
     return run(() => [{ op: "slide.move", slide: id, index: to - 1 }], "Move slide").then(() => go(indexOf(id)));
+  }
+
+  // The picked slides, the first of them to the number said, the rest after it in their order.
+  async function movePickedTo(ids) {
+    const rest = slides().filter((x) => !ids.includes(x.id)), now = indexOf(ids[0]) + 1, n = rest.length + 1;
+    const said = await promptDialog({ title: `Move ${ids.length} slides`, label: `The first of them to slide number (1 to ${n})`, placeholder: String(now), confirm: "Move" });
+    if (said == null) return;
+    const to = Number(said.replace(/^slide\s*/i, ""));
+    if (!Number.isInteger(to) || to < 1 || to > n) { toast(`A slide number from 1 to ${n}`); return; }
+    const next = slides().filter((x) => !ids.includes(x.id))[to - 1]?.id || null;
+    return moveGroup(ids, next).then((j) => { if (j) { go(indexOf(ids[0])); paintPicked(); } });
   }
 
   // ---------- speaker notes: saved a moment after the typing stops, and at once when anything else is done. Until the
@@ -2384,12 +2409,53 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       await Promise.allSettled(slides().map((s) => textOf(s.file)));
       const { slideParts } = await import("./slide-layouts.js");
       slides().forEach((s, i) => {
+        // one hit for each match, so Replace knows which (part: its place among the parts with words, k: in it)
+        let part = 0;
         for (const p of slideParts(S.texts.get(s.file) || "")) {
-          if (p.words && p.words.toLowerCase().includes(needle)) out.push({ label: p.words, slide: s.id, pageName: `Slide ${i + 1}`, go: () => { if (S.view !== "one") setView_("one"); go(i); } });
+          if (!p.words) continue;
+          const low = p.words.toLowerCase();
+          for (let at = low.indexOf(needle), k = 0; needle && at >= 0; at = low.indexOf(needle, at + needle.length), k++) out.push({ label: p.words, slide: s.id, part, k, pageName: `Slide ${i + 1}`, go: () => { if (S.view !== "one") setView_("one"); go(i); } });
+          part++;
         }
-        if (s.notes && s.notes.toLowerCase().includes(needle)) out.push({ label: `Notes: ${s.notes}`, slide: s.id, pageName: `Slide ${i + 1}`, go: () => { if (S.view !== "one") setView_("one"); go(i); notesTa.focus(); } });
+        const low = (s.notes || "").toLowerCase();
+        for (let at = low.indexOf(needle), k = 0; needle && at >= 0; at = low.indexOf(needle, at + needle.length), k++) out.push({ label: `Notes: ${s.notes}`, slide: s.id, notes: true, k, pageName: `Slide ${i + 1}`, go: () => { if (S.view !== "one") setView_("one"); go(i); notesTa.focus(); } });
       });
       return out;
+    },
+    // Replace: in the words a slide shows and in its notes, as find matched them; every slide in one step, one Undo.
+    // One match: the k-th in its slide, known by the matches in the parts before it; where the slide's words and its
+    // parts don't count alike (a word split by a bold letter), none, and find goes on to the next.
+    async replaceIn(q, w, all, hit) {
+      if (readOnly) return null;
+      const { replaceWords, replaceText, countWords } = await import("./slide-replace.js");
+      const { slideParts } = await import("./slide-layouts.js");
+      const needle = q.toLowerCase(), many = (t) => { let n = 0; for (let i = String(t).toLowerCase().indexOf(needle); i >= 0; i = String(t).toLowerCase().indexOf(needle, i + needle.length)) n++; return n; };
+      let n = 0;
+      const j = await run(async () => {
+        const ops = [];
+        for (const s of all ? slides() : slides().filter((x) => x.id === hit?.slide)) {
+          if (!all && hit.notes) {
+            const r = replaceText(s.notes || "", q, w, { only: hit.k });
+            if (r.n) { ops.push({ op: "slide.update", slide: s.id, notes: r.text }); n += r.n; }
+            continue;
+          }
+          const t = await textNow(s.file);
+          let only = null;
+          if (!all) {
+            const parts = slideParts(t).filter((p) => p.words);
+            only = parts.slice(0, hit.part).reduce((a, p) => a + many(p.words), 0) + hit.k;
+            if (countWords(t, q) !== parts.reduce((a, p) => a + many(p.words), 0)) continue;
+          }
+          const r = replaceWords(t, q, w, { only });
+          if (r.n && r.html !== t) { ops.push({ op: "slide.html", slide: s.id, html: r.html, base: B.textHash(t) }); n += r.n; }
+          if (all && s.notes) {
+            const rn = replaceText(s.notes, q, w);
+            if (rn.n) { ops.push({ op: "slide.update", slide: s.id, notes: rn.text }); n += rn.n; }
+          }
+        }
+        return ops;
+      }, all ? `Replace “${q}”` : "Replace", { refused: "Couldn't replace" });
+      return j ? n : 0;
     },
     closePanels() {},
   };

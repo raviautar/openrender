@@ -3,7 +3,8 @@
 // data-oa-chart too; PowerPoint out gives them as they are then (measure.js chartOf). Runs in Node and in the browser.
 //
 // systemLook(look, sy) -> the look (slide-chart.js lookOf) by those names; sy: what the server says of the system,
-// {vars, kit: {colors: [{name, value}], charts: [name]}}. Without one, the look as it is. On a dark slide the words stay light.
+// {vars, kit: {colors: [{name, value}], charts: [name], before?}}. Without one, or on a deck that keeps the look it had
+// (before, lib/ds.mjs earlier), the look as it is. On a dark slide the words stay light.
 // inSystem(spec, look) -> the chart with its series' colours by name: the ones it was given that are the system's, or, given
 // none (deck: true, it follows the deck), the system's own in their order. Off the system such a chart follows the deck again.
 
@@ -14,7 +15,7 @@ export const byName = (name, value) => `var(--${String(name).replace(/\./g, "\\.
 
 export function systemLook(look, sy) {
   const kit = sy?.kit;
-  if (!kit?.colors?.length) return look;
+  if (!kit?.colors?.length || kit.before) return look;
   const vars = sy.vars || {}, v = (k, own) => (NAMED.test(own || "") ? own : `var(--${k}, ${vars[k] || own})`);
   const value = new Map(kit.colors.map((c) => [c.name, c.value]));
   return {

@@ -29,6 +29,9 @@ const MARKED = /^[-+]?(?:0|[1-9]\d*|[1-9]\d{0,2}(?:([.,])\d{3})+)(?:([.,])\d+)?$
 function textNumber(t, mark) {
   const s = String(t).trim(), m = MARKED.exec(s);
   if (!m || (m[1] && m[2] && m[1] === m[2])) return null;
+  // more than 15 digits before the decimal mark is a code (a card, a booking, a campaign): a number would lose the last
+  // ones, and two of them would be one
+  if ((s.match(/\d/g) || []).length > 15 && s.replace(/[.,]\d{1,2}$|[.,]\d{4,}$/, "").replace(/\D/g, "").length > 15) return null;
   const group = m[1] || "", dec = m[2] || "";
   // one mark, three digits after it, once: a thousands mark or a decimal one, as the column has it
   const one = !group && dec && /^[-+]?[1-9]\d{0,2}[.,]\d{3}$/.test(s);
@@ -204,7 +207,7 @@ export function dataRows(engine, sid, sheet, g, from = g.r1) {
   for (let r = from; r <= g.r2; r++) {
     let any = false;
     for (let c = g.c1; c <= g.c2 && !any; c++) { const v = engine.value(sid, r, c); any = v != null && v !== ""; }
-    if (any && !totalsRow(sheet, r, g.c1, g.c2)) out.push(r);
+    if (any && !totalsRow(sheet, r, g.c1, g.c2, (y, c) => engine.value(sid, y, c))) out.push(r);
   }
   return out;
 }

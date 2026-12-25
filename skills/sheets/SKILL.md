@@ -76,13 +76,13 @@ Errors: `#DIV/0!`, `#REF!` (a reference to a deleted row, column or tab), `#NAME
 | `merge`, `unmerge` | `range` |
 | `table.add`, `table.update`, `table.remove` | `range`, `name?`, `table`, `header?` |
 | `sort` | `table` or `range`, `by: [{col: "B", desc?}]`, `header?`: true keeps the first row of a range on top (done by itself over numbers or dates; the answer says). Last rows that add up the rows above (a total) stay at the bottom. |
-| `filter.set`, `filter.clear` | `table`, `col: "B"`, `values` (the ones to show) or `test` (gt, lt, gte, lte, eq, ne, between, contains, empty, notEmpty) with `value`, `value2`; `query` shows rows holding a text |
+| `filter.set`, `filter.clear` | `table`, `col: "B"`, `values` (the ones to show) or `test` (gt, lt, gte, lte, eq, ne, between, contains, empty, notEmpty) with `value`, `value2`, or `test: "either"` with `tests: [{test, value}, …]` for one of several; `query` shows rows holding a text |
 | `view.add`, `view.update`, `view.remove`, `view.apply` | `name`, `table?`, `filters?: [{col, values or test, value?}]`, `sort?: [{col, desc?}]`, `query?`; `view` (id or name) for the others |
-| `chart.add`, `chart.update`, `chart.remove` | `type` (column or bar: standing; bar across; stacked, line, area, pie, scatter), `range`, `title?`, `at?`, `w?`, `h?`, `legend?`, `values?` (`true`: each value written on the chart, for one that is printed or presented), `byRows?`, `group?` (`"label"`: one bar per label, summed, for thousands of rows of a few regions; `"month"`: days summed by month), `auto?` (the title follows the data); `chart` for the others |
+| `chart.add`, `chart.update`, `chart.remove` | `type` (column or bar: standing; bar across; stacked, line, area, pie, scatter), `range`, `title?`, `at?`, `w?`, `h?`, `legend?`, `values?` (`true`: each value written on the chart, for one that is printed or presented), `byRows?`, `group?` (`"label"`: one bar per label, summed, for thousands of rows of a few regions; `"month"`: days summed by month), `top?` (10: the ten largest only, -10: the smallest), `auto?` (the title follows the data); `chart` for the others |
 | `pivot.add` | `from: "Sheet1!A1:D9"` (the data, header row first), `rows: ["Day"]`, `cols?: ["Sport"]` (one; a field of dates can be `{field: "Day", group: "month"}`, or "quarter" or "year"), `values: [{field: "km", by: "sum"}]`, `filters?: [{field, keep: [values]} or {field, match: ">=2"}]`, `at?` ("Sheet2!F1"; left out, a new sheet "Pivot table" after the data's) |
 | `pivot.update` | `sheet`, `at?` (A1), and any of `from`, `rows`, `cols`, `values`, `filters`; what is left out stays |
 | `name.set`, `name.remove` | `name`, `ref: "Sheet1!B2:B9"`, or a formula |
-| `cf.add`, `cf.remove` | `range`, `rule`: `{kind: "scale", colors?}` (two or three, lowest to highest), `{kind: "bars", color?}` (a bar as long as the number), `{kind: "icons", icons?}` (3Arrows, 3TrafficLights1, 3Symbols, 3Flags, 3Stars, 5Rating) or `{kind: gt, lt, between, contains or eq, value, value2?, fill?, color?, bold?}`, or `{kind: formula, value: "=$G2=\"No\""}`: a formula written for the range's first cell, true where it colours (a `$` before the column colours whole rows); `id` |
+| `cf.add`, `cf.remove` | `range`, `rule`: `{kind: "scale", colors?}` (two or three, lowest to highest), `{kind: "bars", color?}` (a bar as long as the number), `{kind: "icons", icons?}` (3Arrows, 3TrafficLights1, 3Symbols, 3Flags, 3Stars, 5Rating) or `{kind: gt, lt, between, contains or eq, value, value2?, fill?, color?, bold?}`, or `{kind: formula, value: "=$G2=\"No\""}`: a formula written for the range's first cell, true where it colours (a `$` before the column colours whole rows); `{kind: "check", holds: whole, number, date, time, length or formula, op: "between", value: 1, value2: 100, refuse?: true, words?}` colours nothing and says what the cells may hold: what doesn't fit is marked red, or with `refuse` isn't taken when a person types it (`op`: between, not between, =, <>, >, <, >=, <=); `id` |
 | `protect.range` | `range`, `on` (false also for a part of a protected range) |
 | `book.update` | `locale?` (en-US, en-GB, nl-NL, de-DE or fr-FR), `timeZone?` (like Europe/Amsterdam; TODAY and NOW follow it) |
 
@@ -119,6 +119,8 @@ A sheet someone keeps using (a budget, dues, a rota, a tracker):
 - Every cell they type in has the same light fill, also the ones they fill in each month, and one line at the top says so. The rest is worked out.
 - Nothing yet looks like nothing: a format such as `#,##0.00;-#,##0.00;` keeps a page of 0.00 away, and a status is a word ("paid up", "paid ahead", "nothing due yet"), not a minus sign.
 - Prices or amounts that are your guess say so beside the total, not only in the chat.
+
+The sheet opens on its first tab, so the answer goes there; the list or the imported file it adds up comes after it (`sheet.move`, `to: 0`).
 Then `look_at {id, sheet}`: text cut off at a column's edge, a chart on top of cells, a legend nobody can read. Fix what you see.
 
 ## Into a dashboard

@@ -5,7 +5,7 @@
 import { icon, esc, toast, confirmDialog } from "./ui.js";
 import { idOf, forget } from "./asked-once.js";
 import { dropped, picked, importMany, backSaid, notOnto } from "./import-many.js";
-import { canImport, isSheetFile, whyNot, MOST_HOSTED, tooBig } from "./import-kinds.js";
+import { canImport, isSheetFile, whyNot, MOST_HOSTED, fitsSite, tooBig } from "./import-kinds.js";
 
 // What the server says could not come along (a header: a file has no other place for it).
 export function leftOut(res) {
@@ -58,7 +58,7 @@ export function designFileItems(ctx, i, get) {
 
 // ---------- in: a .zip with a design's source, a PowerPoint file as a deck, a Markdown file as a doc, Excel or CSV as a sheet
 
-const KINDS = { doc: ".docx,.md,.txt,.markdown,.mdown,.mkd,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document", deck: ".pptx,.ppsx,.potx,.pptm,.ppsm,.potm,application/vnd.openxmlformats-officedocument.presentationml.presentation", design: ".zip,application/zip,application/x-zip-compressed,.png,.jpg,.jpeg,.gif,.webp,.svg", sheet: ".xlsx,.csv,.tsv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" };
+const KINDS = { doc: ".docx,.md,.txt,.markdown,.mdown,.mkd,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document", deck: ".pptx,.ppsx,.potx,.pptm,.ppsm,.potm,application/vnd.openxmlformats-officedocument.presentationml.presentation", design: ".zip,application/zip,application/x-zip-compressed,.png,.jpg,.jpeg,.gif,.webp,.svg", sheet: ".xlsx,.csv,.tsv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", system: ".json,.tokens,application/json" };
 export { isSheetFile, canImport, whyNot } from "./import-kinds.js";
 
 // What didn't come along, before its page opens (a deck says it on its own page: viewer/slides-imported.js).
@@ -67,7 +67,7 @@ function report(r) {
   d.className = "oa-dialog";
   d.setAttribute("aria-label", "Imported");
   d.innerHTML = `<h2>Imported, but not all of it</h2><p>These parts were left out:</p><ul class="left-list">${r.skipped.slice(0, 40).map((s) => `<li>${esc(s)}</li>`).join("")}${many > 40 ? `<li>and ${many - 40} more</li>` : ""}</ul>${(r.notes || []).map((s) => `<p>${esc(s)}</p>`).join("")}
-    <div class="actions"><button type="button" class="btn primary">Open the ${r.type === "doc" ? "doc" : r.type === "sheet" ? "sheet" : "design"}</button></div>`;
+    <div class="actions"><button type="button" class="btn primary">Open the ${r.type === "doc" ? "doc" : r.type === "sheet" ? "sheet" : r.type === "design-system" ? "design system" : "design"}</button></div>`;
   document.body.append(d);
   const go = () => { location.href = r.url; };
   d.querySelector("button").addEventListener("click", go);
@@ -90,8 +90,12 @@ export async function importFile(file, { folder, stay = false, asNew = false, in
   let status = 0;
   let note = toast(`Importing ${file.name}…`, { ms: 300000 });
   try {
-    if (file.size > MOST_HOSTED && (await fetch("/api/info").then((r) => r.json(), () => null))?.hosted) { status = 413; throw new Error(tooBig(file)); }
-    const send = (order) => fetch(`/api/artifacts/import?file=${encodeURIComponent(file.name)}&mid=${idOf(key)}${asNew ? "&new=1" : ""}${folder ? `&folder=${encodeURIComponent(folder)}` : ""}${isSheetFile(file) ? (order ? `&order=${order}` : "&ask=1") : ""}`, { method: "POST", headers: { "content-type": "application/zip" }, body: file });
+    let body = file, zip = {};
+    if (file.size > MOST_HOSTED && (await fetch("/api/info").then((r) => r.json(), () => null))?.hosted) {
+      if (!fitsSite(file)) { status = 413; throw new Error(tooBig(file)); }
+      ({ body, headers: zip } = await (await import("./zip-long.js")).zipLong(file, { hosted: () => true }));
+    }
+    const send = (order) => fetch(`/api/artifacts/import?file=${encodeURIComponent(file.name)}&mid=${idOf(key)}${asNew ? "&new=1" : ""}${folder ? `&folder=${encodeURIComponent(folder)}` : ""}${isSheetFile(file) ? (order ? `&order=${order}` : "&ask=1") : ""}`, { method: "POST", headers: { "content-type": "application/zip", ...zip }, body });
     let res = await send(null);
     status = res.status;
     let r = await res.json().catch(() => null);
@@ -103,7 +107,7 @@ export async function importFile(file, { folder, stay = false, asNew = false, in
       res = await send(order); status = res.status; r = await res.json().catch(() => null);
     }
     if (res.ok ? r : res.status < 500) forget(key);
-    if (!res.ok || !r) throw new Error(r?.error || (res.status === 413 ? "the file is too big" : "something went wrong"));
+    if (!res.ok || !r) throw new Error(r?.error || (res.status === 413 ? tooBig(file) : "something went wrong"));
     if (instead) await notOnto(instead);
     note.remove();
     if (stay) { busy = false; return r; }
@@ -130,7 +134,7 @@ export async function importFile(file, { folder, stay = false, asNew = false, in
 // A file dropped on a sheet or a dashboard that doesn't go in it: a render of its own, and the page stays open; one line
 // says where it went, with a way there. One that can't come in at all: one line says why. Nothing is thrown away, nobody
 // is taken off the page they're on.
-const KIND = { design: "a design", whiteboard: "a whiteboard", doc: "a doc", slides: "a deck", sheet: "a sheet", code: "a code render" };
+const KIND = { design: "a design", whiteboard: "a whiteboard", doc: "a doc", slides: "a deck", sheet: "a sheet", code: "a code render", "design-system": "a design system" };
 // where: words after "in your files" (", linked here"). Returns what was made, or nothing.
 export async function keepAside(f, { where = "" } = {}) {
   if (!canImport(f)) { toast(`${f.name} isn't brought in: ${whyNot(f)}.`, { error: true, ms: 9000 }); return; }
@@ -178,6 +182,7 @@ export const importItems = (opt) => [
   { label: "Import a PowerPoint…", iconHtml: `<span class="type-ink" data-type="slides">${icon("slides", 16)}</span>`, onSelect: () => pickFile("deck", opt) },
   { label: "Import a Word or Markdown file…", iconHtml: `<span class="type-ink" data-type="doc">${icon("doc", 16)}</span>`, onSelect: () => pickFile("doc", opt) },
   { label: "Import a design or pictures…", iconHtml: `<span class="type-ink" data-type="design">${icon("design", 16)}</span>`, onSelect: () => pickFile("design", opt) },
+  { label: "Import a Figma tokens file…", iconHtml: `<span class="type-ink" data-type="design-system">${icon("design-system", 16)}</span>`, onSelect: () => pickFile("system", opt) },
   { label: "Import a folder…", icon: "folder", onSelect: () => pickFile("folder", opt) },
 ];
 

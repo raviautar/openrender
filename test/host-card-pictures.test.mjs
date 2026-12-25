@@ -128,3 +128,40 @@ test("hosted: a picture of a board as it was doesn't go on a card a later save w
   assert.ok([...s.db.files.keys()].some((f) => f.startsWith("ann/.thumbs/")), "the old board's picture is kept");
   assert.equal(s.row(id).card.thumbnail.url, undefined, "but not named on the newer card");
 });
+
+test("hosted: a render deleted for good takes the pictures taken of it along, and nothing else: not another's, not a copy's cover, not a file of hers with such a name", async (t) => {
+  const s = hosted(t), ann = s.person("ann"), B = standIn(s.tmpRoot), h = s.newHost({ browser: { path: B, ready: async () => B } });
+  const design = async (title, words) => {
+    const id = await ann.make("design", title);
+    const r = await ann.call("POST", `/api/artifacts/${id}/canvas/ops`, { ops: words.map((x, n) => ({ op: "board.add", file: `b${n}.dc.html`, entry: { x: n * 500, y: 0, w: 390, h: 844 }, html: `<!doctype html><p>${x}</p>` })) }, h);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    return id;
+  };
+  const look = async (id) => { assert.equal((await ann.call("GET", `/api/artifacts/${id}/thumbs`, null, h)).status, 200); await h.settle(ann.ctx.supabase, ann.ctx.user, 20000); };
+  const kept = () => [...s.db.files.keys()].filter((f) => f.startsWith("ann/.thumbs/")).map((f) => f.slice("ann/.thumbs/".length)).sort();
+  const one = await design("Poster", ["Spring sale", "Checkout"]); await look(one);
+  const before = kept(); assert.equal(before.length, 2);
+  const cover = s.row(one).card.thumbnail.url.slice("/thumbs/".length), copy = (await ann.call("POST", `/api/artifacts/${one}/duplicate`, {}, h)).body.id;
+  await look(copy);
+  assert.equal(s.row(copy).card.thumbnail.url, `/thumbs/${cover}`, "the copy has the same cover");
+  const two = await design("Menu", ["Soup of the day"]); await look(two);
+  const mine = "0123456789abcdef-10x10.jpg", put = await ann.call("PUT", `/api/artifacts/${two}/files/assets/${mine}`, Buffer.from("her own"), h);
+  assert.ok(put.status < 300, JSON.stringify(put.body));
+  s.db.files.set(`ann/.thumbs/${mine}`, Buffer.from("from before pictures had a mark"));
+  assert.equal(kept().length, 4);
+
+  assert.equal((await ann.call("DELETE", `/api/artifacts/${one}`, undefined, h)).status, 200);
+  await h.purge(ann.ctx.supabase, ann.ctx.user, one, { trashedOnly: true });
+  const after = kept();
+  assert.deepEqual(before.filter((n) => !after.includes(n)), before.filter((n) => n !== cover), "its other board's picture is gone, the cover its copy shows stays");
+  assert.ok(after.includes(mine), "one without a mark stays");
+  assert.deepEqual([...s.db.files.keys()].filter((f) => f.startsWith(`ann/${one}/`)), []);
+  assert.equal(String((await ann.call("GET", `/a/${two}/files/assets/${mine}`, null, h)).body), "her own");
+
+  // The copy's second board shows the picture that went: it is taken again when somebody looks.
+  const gone = before.find((n) => n !== cover);
+  assert.equal((await ann.call("GET", `/thumbs/${gone}`, null, s.newHost())).status, 404);
+  const other = s.newHost({ browser: { path: B, ready: async () => B } });
+  await ann.call("GET", `/api/artifacts/${copy}/thumbs`, null, other); await other.settle(ann.ctx.supabase, ann.ctx.user, 20000);
+  assert.ok(kept().includes(gone), "taken again");
+});

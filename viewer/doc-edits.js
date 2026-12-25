@@ -698,6 +698,12 @@ export function suggestionsFor(oldMd, newMd, { cells = false, apart = false } = 
         // as run → runs, not as an added "s").
         if (pre < po.length || pre < pn.length) while (pre > 0 && isWordCh(po[pre - 1]) && (isWordCh(po[pre]) || isWordCh(pn[pre]))) pre--;
         if (po.length - suf > pre || pn.length - suf > pre) while (suf > 0 && isWordCh(po[po.length - suf]) && (isWordCh(po[po.length - suf - 1]) || isWordCh(pn[pn.length - suf - 1]))) suf--;
+        // And whole numbers: a figure made longer or shorter is that figure changed ("12" to "12.50", "1.250" to
+        // "1.250,50"), not ".50" put in behind it, which put over another figure would read as one longer number.
+        const num = (t, k) => /\d/.test(t[k] || "") || (/[.,]/.test(t[k] || "") && /\d/.test(t[k - 1] || "") && /\d/.test(t[k + 1] || ""));
+        const numStart = (t, k) => num(t, k) || (/[.,]/.test(t[k] || "") && /\d/.test(t[k + 1] || ""));
+        if (pre < po.length || pre < pn.length) while (pre > 0 && num(po, pre - 1) && (numStart(po, pre) || numStart(pn, pre))) pre--;
+        if (po.length - suf > pre || pn.length - suf > pre) while (suf > 0 && num(po, po.length - suf) && (num(po, po.length - suf - 1) || num(pn, pn.length - suf - 1) || /[.,]/.test(pn[pn.length - suf - 1] || ""))) suf--;
         // And whole brackets and quotes: the one that closes what opens in the change is in it, and the other way round
         // ("(P6x" to "(P2x" reads as cut off).
         for (const [open, shut] of ["()", "[]", "“”"]) {
@@ -795,6 +801,15 @@ function findBlock(blocks, key, hint, text, plains = null) {
   return best;
 }
 
+// The block a suggestion takes out. A table only as it was: known by its first words alone, a figure further down that
+// was changed since would go with it, and the table put in its place has the old one. (A Word file's keeps 20,000 letters.)
+function delAt(blocks, s, plains = null) {
+  const bi = findBlock(blocks, s.key, s.hint, s.blockText, plains), key = String(s.key || "");
+  if (bi < 0 || blocks[bi].type !== "table") return bi;
+  const now = keyFor(blocks[bi]);
+  return now === key || (key.length === 20000 && now.startsWith(key)) ? bi : -1;
+}
+
 // Apply a suggestion to blocks (changed in place). Throws EditError when its words are gone.
 export function acceptInto(blocks, s) {
   if (ofTable(s)) return acceptTable(blocks, s, spliceRuns, (m) => new EditError(m));
@@ -811,7 +826,7 @@ export function acceptInto(blocks, s) {
     return blocks;
   }
   if (s.kind === "del") {
-    const bi = findBlock(blocks, s.key, s.hint, s.blockText);
+    const bi = delAt(blocks, s);
     if (bi < 0) throw new EditError("the block this suggestion removes is no longer there");
     blocks.splice(bi, 1);
     return blocks;
@@ -873,8 +888,7 @@ export function acceptInto(blocks, s) {
 function locateSg(blocks, s, plains = null) {
   const at = locate(blocks, s, false, plains);
   const q = s.quote || "";
-  if (!at || !q || at.cell) return at;
-  const p = plains ? plains[at.bi] ?? plainOf(blocks[at.bi]) : plainOf(blocks[at.bi]), b = s.before || "", a = s.after || "";
+  if (!q || at?.cell) return at;
   // The word or number its words are in, then and now ("1.250", with the point and comma inside a number).
   const tok = (t, i, j) => {
     const inNum = (k) => /[.,]/.test(t[k]) && /\d/.test(t[k - 1] || "") && /\d/.test(t[k + 1] || "");
@@ -882,24 +896,58 @@ function locateSg(blocks, s, plains = null) {
     while (j < t.length && (isWordCh(t[j]) || inNum(j))) j++;
     return [i, j];
   };
-  const was = b + q + a, [w0, w1] = tok(was, b.length, b.length + q.length), [n0, n1] = tok(p, at.start, at.end);
+  // (the word or number of its words without the spaces round them: "12 " struck is the figure 12, not 12 and the word
+  // after it, which may be his since)
+  const b = s.before || "", a = s.after || "", was = b + q + a, ls = q.length - q.trimStart().length, ts = q.length - q.trimEnd().length;
+  if (ls + ts >= q.length) return at;
+  const q0 = b.length + ls, q1 = b.length + q.length - ts, [w0, w1] = tok(was, q0, q1);
+  const whole = w0 === q0 && w1 === q1 || /\d/.test(was.slice(w0, w1));
+  const c0 = Math.min(w0, b.length), c1 = Math.max(w1, b.length + q.length);
+  const hers = was.slice(c0, b.length) + (s.text || "") + was.slice(b.length + q.length, c1);
+  if (!at) {
+    // Its words aren't there any more: a word or figure changed since (1.250 he made 1.350) is found as the one word or
+    // figure between the same words before and after as then, once in its line (else once in the doc).
+    const pre = was.slice(0, c0), post = was.slice(c1), lead = was.slice(c0, w0), trail = was.slice(w1, c1);
+    if (!whole || /\s/.test(was.slice(w0, w1)) || pre.length + post.length < 6 || s.kind !== "text") return null;
+    const find = (bi) => {
+      const p = plains ? plains[bi] ?? plainOf(blocks[bi]) : plainOf(blocks[bi]), out = [];
+      if (typeof p !== "string") return out;
+      for (let i = pre ? p.indexOf(pre) : 0; i >= 0; i = pre ? p.indexOf(pre, i + 1) : -1) {
+        const k = i + pre.length, t = k + lead.length, [t0, t1] = tok(p, t, t), e = t1 + trail.length;
+        if (p.startsWith(lead, k) && t0 === t && t1 > t && p.startsWith(trail, t1) && p.startsWith(post, e) && (post || e === p.length)) out.push({ bi, start: k, end: e, text: hers, moved: true });
+        if (!pre) break;
+      }
+      return out;
+    };
+    const own = Number.isInteger(s.hint) && blocks[s.hint] ? find(s.hint) : [];
+    if (own.length === 1) return own[0];
+    if (own.length > 1) return null;
+    const all = blocks.flatMap((_, bi) => (bi === s.hint ? [] : find(bi)));
+    return all.length === 1 ? all[0] : null;
+  }
+  const p = plains ? plains[at.bi] ?? plainOf(blocks[at.bi]) : plainOf(blocks[at.bi]);
+  const [n0, n1] = tok(p, at.start + ls, at.end - ts);
   // (only for words that were a whole word, or a figure: letters struck inside a word next to letters put in beside
   // them, by the same person, are one change of that word)
-  const joined = (w0 === b.length && w1 === b.length + q.length || /\d/.test(was.slice(w0, w1))) && was.slice(w0, w1) !== p.slice(n0, n1);
-  if (joined) {
-    // his word or number now, in place of hers whole: "19" becomes "21", "1.300" becomes "350"
-    const hers = was.slice(w0, b.length) + (s.text || "") + was.slice(b.length + q.length, w1);
-    return { ...at, start: n0, end: n1, text: hers, moved: true };
-  }
+  const joined = whole && was.slice(w0, w1) !== p.slice(n0, n1);
+  // his word or number now, in place of hers whole: "19" becomes "21", "1.300" becomes "350"
+  if (joined) return { ...at, start: Math.min(n0, at.start), end: Math.max(n1, at.end), text: hers, moved: true };
   const need = (x) => Math.min(4, x.length);
   const loose = b.length >= 4 && a.length >= 4 && suffixMatch(p.slice(0, at.start), b) < need(b) && prefixMatch(p.slice(at.end), a) < need(a);
   if (!loose) return at;
   // Found only by its own words, the words around them not as then ("12" of "12 bulbs" for the "12" of "Order 12 lamps"
-  // he made 14): the words between the same words before and after as then, in its line.
+  // he made 14): the words between the same words before and after as then, in its line. Where its own words still
+  // stand there whole (he wrote more round them), those, and his words stay.
   const k = p.indexOf(b);
   if (k >= 0) {
     const start = k + b.length, end = p.indexOf(a, start);
-    if (end > start && end - start <= q.length + 40) return { ...at, start, end, moved: true };
+    if (end > start && end - start <= q.length + 40) {
+      for (let x = p.indexOf(q, start); x >= 0 && x + q.length <= end; x = p.indexOf(q, x + 1)) {
+        const [y0, y1] = tok(p, x + ls, x + q.length - ts);
+        if (y0 === x + ls && y1 === x + q.length - ts) return { ...at, start: x, end: x + q.length };
+      }
+      return { ...at, start, end, moved: true };
+    }
   }
   return at;
 }
@@ -910,7 +958,7 @@ export function placeOf(blocks, s, plains = null) {
   if (s.kind === "del") {
     const was = s.swap && locateArt(blocks, s.swap);
     if (was) return { bi: was.bi, swap: true };
-    const bi = findBlock(blocks, s.key, s.hint, s.blockText, plains);
+    const bi = delAt(blocks, s, plains);
     return bi < 0 ? null : { bi };
   }
   if (s.kind === "add") {

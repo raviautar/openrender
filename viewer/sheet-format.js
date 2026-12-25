@@ -510,6 +510,8 @@ export function parseNumber(s, locale = "en-US") {
 
 // A year in two figures: 00 to 29 are 2000 to 2029, 30 to 99 are 1930 to 1999, as Excel reads them.
 const fullYear = (s) => (s.length > 2 ? +s : +s + (+s < 30 ? 2000 : 1900));
+// How such a day shows its year: as it was written, but in full before 2000, so 31-12-30 is seen to be in 1930.
+export const yearShown = (written, day) => (written.length > 2 || day < toSerial(2000, 1, 1) ? "yyyy" : "yy");
 const pad = (s, k) => (/^0\d/.test(s) ? k + k : k);
 const LETTERS = "([\\p{L}]{3,10})";
 const DAY_FIRST = new RegExp(`^(\\d{1,2})(\\.? |\\.|[-/])${LETTERS}(?:\\.?,? |\\.|[-/])(\\d{4}|\\d{2})$`, "u"), NAME_FIRST = new RegExp(`^${LETTERS}(?:\\.? |-)(\\d{1,2})(?:,? |-)(\\d{4})$`, "u");
@@ -550,7 +552,7 @@ export function readDate(text, locale = "en-US", { dmy = null, loose = false } =
       fmt = L.date;
     } else if ((m = DAY_FIRST.exec(t)) && (mo = month(m[3]))) {
       const by = m[2][0] === "." ? ". " : m[2] === " " ? " " : m[2];
-      d = +m[1]; y = fullYear(m[4]); fmt = by === "-" || by === "/" ? `${pad(m[1], "d")}${by}mmm${by}${m[4].length > 2 ? "yyyy" : "yy"}` : `d${by}mmm yyyy`;
+      d = +m[1]; y = fullYear(m[4]); fmt = by === "-" || by === "/" ? `${pad(m[1], "d")}${by}mmm${by}${yearShown(m[4], toSerial(y, mo, d))}` : `d${by}mmm yyyy`;
     } else if ((m = NAME_FIRST.exec(t)) && (mo = month(m[1]))) { d = +m[2]; y = +m[3]; fmt = "mmm d, yyyy"; }
     else if (!loose) return null;
     else if ((m = /^(\d{1,2})[-/](\d{4})$/.exec(t))) [y, mo, d] = [+m[2], +m[1], 1];
@@ -618,8 +620,8 @@ export function parseInput(text, locale = reading) {
   const L = loc(locale);
   let n = parseNumber(t, locale);
   if (n != null) {
-    // typed with thousands separators: it keeps them
-    const grouped = L.dec === "," ? new RegExp(`\\d\\${L.group === " " ? "s" : L.group}\\d{3}`).test(t) : /\d,\d{3}/.test(t);
+    // typed with thousands separators: it keeps them (1.0845 has none: a rate, with the point as its decimal mark)
+    const grouped = L.dec === "," ? new RegExp(`\\d\\${L.group === " " ? "s" : L.group}\\d{3}(?!\\d)`).test(t) : /\d,\d{3}(?!\d)/.test(t);
     if (!grouped) return { v: n };
     const decs = (t.split(L.dec)[1] || "").replace(/\D/g, "").length;
     return { v: n, fmt: decs ? "#,##0." + "0".repeat(Math.min(decs, 10)) : "#,##0" };
@@ -632,7 +634,7 @@ export function parseInput(text, locale = reading) {
     return { v: (m[1] === "-" ? -n : n) / 100, fmt: decs ? "0." + "0".repeat(decs) + "%" : "0%" };
   }
   // € 12,50 keeps its space: the way it was written is how it shows
-  if ((m = /^(-?)\s*([$€£¥])(\s*)(-?[\d.,\s]+)$/.exec(t)) && (n = parseNumber(m[4], locale)) != null) {
+  if ((m = /^(-?)\s*([$€£¥])(\s*)([-\u2212]?[\d.,\s]+)$/.exec(t)) && (n = parseNumber(m[4], locale)) != null) {
     const neg = m[1] === "-" || n < 0;
     return { v: neg ? -Math.abs(n) : n, fmt: `${m[2]}${m[3] ? " " : ""}#,##0${cents(m[4])}` };
   }
@@ -641,7 +643,7 @@ export function parseInput(text, locale = reading) {
   const d = parseDate(t, locale), o = !d && DAYLIKE.test(t) && parseDate(t, locale, !L.dmy);
   if (d) return d;
   if (o) { const [a, b, y] = t.split(/[/.-]/), sep = t.match(/[/.-]/)[0], two = (x) => (x.length > 1 && x[0] === "0" ? "dd" : "d");
-    return { ...o, fmt: L.dmy ? `${two(a).replace(/d/g, "m")}${sep}${two(b)}${sep}${y.length > 2 ? "yyyy" : "yy"}` : `${two(a)}${sep}${two(b).replace(/d/g, "m")}${sep}${y.length > 2 ? "yyyy" : "yy"}` }; }
+    return { ...o, fmt: L.dmy ? `${two(a).replace(/d/g, "m")}${sep}${two(b)}${sep}${yearShown(y, o.v)}` : `${two(a)}${sep}${two(b).replace(/d/g, "m")}${sep}${yearShown(y, o.v)}` }; }
   // an amount in brackets is a negative one, as in bookkeeping: (500), ($1,200.50), $(40). (1) is a note and (020) an area code.
   if (/^\((\d|0\d+)\)$/.test(t) && t !== "(0)") return { v: s };
   if ((m = /^([$€£¥]?)\s*\(([^()+-]*\d[^()+-]*)\)\s*([€£]?)$/.exec(t))) {

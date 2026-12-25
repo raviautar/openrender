@@ -156,7 +156,7 @@ Short animations made from code. This section says what OpenRender does, and was
 | Captions from a text, timed to a recorded voice | ✅ by the voice's pauses and how long each line is; the words are the person's or the agent's, nothing listens to them |
 | Warnings before anyone watches: text past the edge, too small, too brief, on top of other text, a colour or a file that isn't there | ✅ |
 | Out as a page that plays by itself, the file, the captions or one frame as PNG | ✅ `export_artifact` or `openrender export` |
-| MP4 and GIF, MOV and PNG frames with a clear background, all of it or one scene | ✅ made in the person's own browser, from Export on the page, with progress and a way to stop; for an agent in this computer's Chrome, `export_artifact` (not the frames), all of it |
+| MP4, MOV and GIF, and PNG frames with a clear background, all of it or one scene | ✅ made in the person's own browser, from Export on the page, with progress and a way to stop; for an agent in this computer's Chrome, `export_artifact`, all of it |
 | A made-up voice, or video from a model | ⬜ not planned: record your own, or give it the files |
 | Turn an animation into something else, or something else into one | ⬜ ask an agent: it reads the one and makes the other |
 | Animations on the hosted site | ⬜ New and ⌘K don't offer one there, and an agent is told that they work on your own computer |
@@ -183,6 +183,6 @@ Short animations made from code. This section says what OpenRender does, and was
 | MCP connector: artifacts, files, boards, notes and pages as tools | ✅ |
 | Claude Code plugin with skills | ✅ |
 | A command line for scripts (`openrender`) | ✅ |
-| Export and import by an agent | ✅ `export_artifact` and `import_file` (PowerPoint, Markdown, Excel, CSV, TSV, a design's .zip), or `openrender export` and `import` |
+| Export and import by an agent | ✅ `export_artifact` and `import_file` (PowerPoint, Markdown, Excel, CSV, TSV, a design's .zip, a Figma tokens .json), or `openrender export` and `import` |
 | Comments and chat that reach the agent | 🟡 the agent reads them when you ask (list_comments), then replies, resolves or opens it again, and puts its own question on the spot (`add_comment`); nothing sends them to it yet |
 | Everything a person can do | ✅ by tool, and with `openrender tool` from a shell, as the same change with the same Undo, save a few small things: fit a sheet's row to its text, a sheet's older version or one cell's history, one chart or one element as a picture, tidying a whiteboard, renaming a design system's file. Yours alone, on purpose: what a render may ask Claude or a server for, deleting for good, accepting a suggestion, saving or discarding a draft you see, the values you turned a tweak to |

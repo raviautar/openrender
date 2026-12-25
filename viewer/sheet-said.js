@@ -4,10 +4,12 @@
 // guess: then the question is the person's agent's. No DOM, no Node.
 //
 //   readTable(engine, model, sid, g) -> T          the table in g (0-based, its names in the first row), read once
-//   said(text, T, {want, today, col, fill}) -> {kind, say, ...} or {left: "the word", why}
+//   said(text, T, {want, today, col, was}) -> {kind, say, ...} or {left: "the word", why}
 //     want    "chart", "rule", "filter" or "formula": where it was typed. col: the column the person stands in, which
 //             is meant when a number or an "is empty" names none. today: a serial.
-//     chart   {kind: "chart", type, range, group?}
+//     was     a chart that is there, {type, label, numbers, group, top}: the words change it ("as a line", "by month",
+//             "add cost", "the ten largest", "all of them"), and what they don't speak of stays
+//     chart   {kind: "chart", type, range, group?, top?}
 //     rule    {kind: "rule", range, rule: for cf.add}
 //     filter  {kind: "filter", filters: [[column, {values} | {op, value, value2?}]], sort?: [{c, desc?}]}
 //     formula {kind: "formula", f}
@@ -87,6 +89,14 @@ function wordsOf(text) {
     if (t) out.push({ t, comma });
   }
   return out;
+}
+
+// "top 10", "ten largest", "largest ten", "3 lowest": how many, below nothing for the smallest.
+const COUNTS = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split(" ");
+function topOf(p) {
+  const m = /^(?:only |the )?(?:(top|highest|largest|biggest|best|most|bottom|lowest|smallest|worst|least) ([a-z]+|\d+)|([a-z]+|\d+) (highest|largest|biggest|best|lowest|smallest|worst))$/.exec(p);
+  const t = m && (m[2] || m[3]), n = !m ? 0 : /^\d+$/.test(t) ? Number(t) : COUNTS.indexOf(t) + 1;
+  return n > 0 && n <= 1000 ? { top: /^(bottom|lowest|smallest|worst|least)$/.test(m[1] || m[4]) ? -n : n } : null;
 }
 
 const singular = (t) => (/(?:ss|us|is)$/.test(t) ? t : /ies$/.test(t) ? t.replace(/ies$/, "y") : /(?:ch|sh|x|z)es$/.test(t) ? t.replace(/es$/, "") : t.replace(/s$/, ""));
@@ -176,9 +186,9 @@ function tokensOf(W, T, today, want) {
     if ((h = seek(i, 6, (p) => { const at = wordOf(p); return at.length && (p.length > 1 || at.length === 1) && !op.has(p) && !(FILL.has(p) && prev?.k !== "op") && { at }; }))) { push({ k: "word", at: h.at, text: h.at[0].v }, h.n); continue; }
     if (days && (!days.year || prev?.k !== "op" || !["gt", "lt", "gte", "lte"].includes(prev.op) || T.cols.every((x) => x.kind !== "number"))) { push({ k: "days", days }, days.n); continue; }
     if ((h = seek(i, longest, (p) => { const col = colBare(p); return col && { col }; }))) { push({ k: "col", col: h.col }, h.n); continue; }
+    if ((h = seek(i, 3, topOf))) { push({ k: "top", v: h.top }, h.n); continue; }
     const num = numberAt(W, i, T.locale);
     if (num) { push({ k: "num", v: num.v, text: num.text }, num.n); continue; }
-    if ((h = seek(i, 3, (p) => (/^(top|highest|largest|biggest|best) \d+$/.test(p) ? { top: Number(p.split(" ")[1]) } : /^(bottom|lowest|smallest|worst) \d+$/.test(p) ? { top: -Number(p.split(" ")[1]) } : null)))) { push({ k: "top", v: h.top }, h.n); continue; }
     if ((h = seek(i, 3, (p) => (/^(duplicates?|doubles?|duplicated|repeated|more than once|twice)$/.test(p) ? { v: "many" } : /^(unique|only once)$/.test(p) ? { v: "once" } : /^(above|over|higher than) (the )?average$/.test(p) ? { v: "above" } : /^(below|under|lower than) (the )?average$/.test(p) ? { v: "below" } : /^(negative|below zero|under zero|minus)$/.test(p) ? { v: "negative" } : /^(overdue|past due|in the past)$/.test(p) ? { v: "past" } : /^(in the future|upcoming)$/.test(p) ? { v: "future" } : /^(weekends?|on (a )?weekend)$/.test(p) ? { v: "weekend" } : null)))) { push({ k: "kind", v: h.v }, h.n); continue; }
     if ((h = seek(i, 3, (p) => (/^(colou?r scale|heat ?map|scale)$/.test(p) ? { v: "scale" } : want === "rule" && /^(data )?bars?$/.test(p) ? { v: "bars" } : /^(arrows|icons|traffic lights|flags|stars)$/.test(p) ? { v: p } : null)))) { push({ k: "scale", v: h.v }, h.n); continue; }
     if (w === "over" && want === "chart" && (W[i + 1] && (/^(time|months?|days?)$/.test(fold(W[i + 1].t)) || seek(i + 1, longest, (p) => { const col = colOf(p); return col?.kind === "date" && { col }; })))) { const unit = { month: "month", months: "month", day: "day", days: "day", time: "time" }[fold(W[i + 1].t)]; push({ k: "by", ...(unit ? { unit } : {}) }, unit ? 2 : 1); continue; }
@@ -276,6 +286,7 @@ function conditions(Q, T, { col: at, fmt }) {
       }
       if (v?.k === "lost" && op === "contains") { add({ col: q.col, test: "contains", value: v.text }); i = j; continue; }
       if (v?.k === "lost" && (op === "is" || op === "ne") && q.col.kind === "text") stop(v.text, `“${v.text}” isn't in ${q.col.name}`);
+      if (v?.k === "num" && op === "contains") { add({ col: q.col, test: "contains", value: v.src }); i = j; continue; }
       if (v?.k === "num") {
         if (q.col.kind !== "number") stop(v.src, `${q.col.name} holds ${q.col.kind === "date" ? "dates" : "words"}`);
         if (op === "between") { const w = Q[j + 1]?.k === "and" ? Q[j + 2] : null; if (w?.k !== "num") stop(v.src, "between needs two numbers"); add({ col: q.col, test: "between", value: Math.min(v.v, w.v), value2: Math.max(v.v, w.v) }); i = j + 2; continue; }
@@ -304,7 +315,7 @@ function conditions(Q, T, { col: at, fmt }) {
         const here = T.cols.find((x) => x.c === at); if (!here) stop(q.src, "say which column"); add({ col: here, test: q.op }); continue;
       }
       if (n?.k === "days") { const w = second(i + 1, q.op); if (w > 0) { add(twoDays(only("date", n.src), n.days, Q[w].days)); i = w; continue; } if (q.op === "between") stop(n.src, "between needs two days"); add(dayCond(only("date", n.src), q.op, n.days)); i++; continue; }
-      if (n?.k === "num") { Q.splice(i, 0, { k: "col", col: only("number", `${q.src} ${n.src}`) }); i--; continue; }
+      if (n?.k === "num") { const here = q.op === "contains" && T.cols.find((x) => x.c === at); Q.splice(i, 0, { k: "col", col: here || only("number", `${q.src} ${n.src}`) }); i--; continue; }
       if (q.op === "from" && n?.k === "word") continue;
       if (n?.k === "word") {
         if (n.at.length !== 1) stop(n.text, n.at.length ? `“${n.text}” is in ${n.at.map((x) => x.col.name).join(" and in ")}` : `“${n.text}” isn't in this table`);
@@ -332,6 +343,36 @@ function conditions(Q, T, { col: at, fmt }) {
   }
   return { conds, rest: rest.filter((q) => q.k !== "and" && q.k !== "noun") };
 }
+
+// The conditions with their ors: [[a], [b, c]] is a, and b or c. An or stands between what one column may be ("over 100 or
+// under 10", "in March or April", "paid or empty"), or between all that is said ("north or over 100"). Anything else can be
+// read two ways ("north and paid or over 100"), and isn't guessed.
+function groupsOf(Q, T, at) {
+  const parts = [[]], isWord = (x) => x?.k === "word";
+  Q.forEach((q, i) => {
+    const a = Q[i - 1], b = Q[i + 1];
+    if (q.k === "or" && !(isWord(a) && isWord(b) && (a.q || b.q || a.at.some((x) => b.at.some((y) => y.col === x.col))))) parts.push([]); else parts.at(-1).push(q);
+  });
+  const groups = [], rest = [], no = (why) => stop("or", why);
+  let mixed = false;
+  for (const [i, part] of parts.entries()) {
+    const was = groups.at(-1)?.at(-1), said = part.filter((q) => q.k !== "and");
+    // "order no. is 1005 or 1006"
+    const more = i && was?.test === "eq" && said.length === 1 && said[0].k === "num" ? { conds: [{ ...was, value: said[0].v, text: said[0].text }], rest: [] } : conditions(part, T, i && was ? { ...at, col: was.col.c } : at);
+    rest.push(...more.rest);
+    if (!i) { for (const c of more.conds) groups.push([c]); continue; }
+    const [x, ...then] = more.conds;
+    if (!was || !x) no("say the whole condition on both sides of “or”");
+    if ([was, x].some((c) => c.not || c.test === "ne")) no("say it without “not” on a side of “or”");
+    if (x.col !== was.col) { mixed = true; if (groups.length > 1) no("say which belong together, or make one for each"); }
+    groups.at(-1).push(x);
+    for (const c of then) groups.push([c]);
+  }
+  if (mixed && groups.length > 1) no("say which belong together, or make one for each");
+  return { groups, conds: groups.flat(), rest };
+}
+// Several of them: "Amount is over 100 or under 10", "Region is North or Amount is over 100".
+const sayGroups = (groups, locale) => groups.map((g) => g.map((c, i) => { const t = sayCond(c, locale); return i && c.col === g[i - 1].col ? t.replace(`${c.col.name} `, "").replace(/^is /, "") : t; }).join(" or ")).join(" and ");
 
 const quote = (t) => `"${String(t).replace(/"/g, '""')}"`;
 const listed = (list, or = "or") => (list.length < 2 ? list.join("") : `${list.slice(0, -1).join(", ")} ${or} ${list.at(-1)}`);
@@ -369,7 +410,18 @@ function testOf(c, T) {
   }
 }
 
+// (more than one test in it, a comma outside of any brackets, asks for an AND around it)
+const several = (t) => /,(?![^(]*\))/.test(t);
+const testOfGroup = (g, T) => (g.length === 1 ? testOf(g[0], T) : `OR(${g.map((c) => testOf(c, T)).map((t) => (several(t) ? `AND(${t})` : t)).join(",")})`);
+
 // ---------- as a filter
+
+// What one column may be, one of several: each a test of its own (viewer/sheet-ops.js filterTest).
+function filterOfGroup(g, T) {
+  if (g.length === 1) return filterOf(g[0], T);
+  if (g.some((c) => c.col !== g[0].col)) stop("or", "rows are shown where every condition holds, so “or” goes within one column here");
+  return { op: "either", tests: g.flatMap((c) => (c.test === "in" ? c.raws.map((v) => ({ op: "eq", value: v })) : [filterOf(c, T)])) };
+}
 
 function filterOf(c, T) {
   switch (c.test) {
@@ -407,9 +459,35 @@ function criteriaOf(c, T) {
   }
 }
 
+// The lists of criteria whose sums make up the answer, for conditions with an or in them: [[sign, criteria]]. Each of the
+// alternatives on its own; where a row can be in two of them, less those in both.
+function termsOf(groups, T) {
+  const parts = groups.map((g) => g.flatMap((c) => (c.test === "in" && !c.not ? c.raws.map((v, i) => ({ c, v, crit: criteriaOf({ ...c, raws: [v] }, T), i })) : [{ c, crit: criteriaOf(c, T) }])));
+  const apart = (list) => list.every((a, i) => list.every((b, k) => k <= i || never(a, b)));
+  const loose = parts.filter((list) => list.length > 1 && !apart(list));
+  if (loose.length > 1 || loose[0]?.length > 2 || parts.reduce((n, p) => n * p.length, 1) > 12) stop("or", "that is too much at once: ask for each on its own");
+  let out = [[1, []]];
+  for (const list of parts) out = out.flatMap(([sign, crit]) => [...list.map((x) => [sign, [...crit, ...x.crit]]), ...(loose[0] === list ? [[-sign, [...crit, ...list[0].crit, ...list[1].crit]]] : [])]);
+  return out;
+}
+// Whether no row can be both: two words of a column, two stretches that don't meet. (One that moves with today can come to
+// meet another.)
+function never(a, b) {
+  if (a.c.col !== b.c.col) return false;
+  if (a.v != null && b.v != null) return true;
+  const one = (x, t) => x.c.test === t, moves = (x) => /TODAY/.test(`${x.c.f}${x.c.f2}`) || ["past", "future"].includes(x.c.test);
+  if (one(a, "empty") !== one(b, "empty")) return true;
+  if (moves(a) || moves(b)) return false;
+  const span = ({ c }) => ({ gt: [c.value, 1, Infinity, 0], gte: [c.value, 0, Infinity, 0], lt: [-Infinity, 0, c.value, 1], lte: [-Infinity, 0, c.value, 0], eq: [c.value, 0, c.value, 0], between: [c.value, 0, c.value2, 0], negative: [-Infinity, 0, 0, 1], days: [c.from ?? -Infinity, 0, c.to ?? Infinity, 1] }[c.test]);
+  const [x, y] = [span(a), span(b)];
+  if (!x || !y) return false;
+  const before = (p, q) => p[2] < q[0] || (p[2] === q[0] && !!(p[3] || q[1]));
+  return before(x, y) || before(y, x);
+}
+
 // ---------- the whole sentence
 
-export function said(text, T, { want = null, today, col = null } = {}) {
+export function said(text, T, { want = null, today, col = null, was = null } = {}) {
   const W = wordsOf(text);
   if (!W.length || !T?.cols.length || !T.rows) return { left: "", why: "" };
   try {
@@ -417,7 +495,7 @@ export function said(text, T, { want = null, today, col = null } = {}) {
     const lost = Q.find((q, i) => q.k === "lost" && Q[i - 1]?.op !== "contains" && !(Q[i - 1]?.k === "op" && ["is", "ne"].includes(Q[i - 1].op) && Q[i - 2]?.k === "col"));
     if (lost) stop(lost.text, `“${lost.text}” is no column here and stands in none`);
     const kind = want || (Q.some((q) => q.k === "fill" || q.k === "scale") ? "rule" : Q.some((q) => q.k === "by" || q.k === "type") ? "chart" : "filter");
-    return { chart, rule, filter, formula }[kind](Q, T, { today, col });
+    return { chart, rule, filter, formula }[kind](Q, T, { today, col, was, text });
   } catch (e) {
     if (e && typeof e.left === "string") return { left: e.left, why: e.why || "" };
     throw e;
@@ -425,26 +503,29 @@ export function said(text, T, { want = null, today, col = null } = {}) {
 }
 const noMore = (rest) => { const q = rest.find((x) => x.k !== "and"); if (q) stop(q.src || q.text || q.k, ""); };
 
-function chart(Q, T) {
+function chart(Q, T, { was = null, text = "" } = {}) {
   const no = (q, why) => stop(q.src, why);
   const noun = Q.find((q) => q.k === "noun");
   Q = Q.filter((q) => q !== noun);
   const agg = Q.find((q) => q.k === "agg"), top = Q.find((q) => q.k === "top");
   if (agg && agg.agg !== "sum") no(agg, "a chart here adds up");
-  if (top) no(top, "a chart here shows them all");
+  if (was) Q = asWas(Q, T, was, text);
   const type = Q.find((q) => q.k === "type")?.type || null, by = Q.findIndex((q) => q.k === "by");
-  const rest = Q.filter((q, i) => !["type", "agg", "and", "fill"].includes(q.k) && i !== by);
+  const rest = Q.filter((q, i) => !["type", "agg", "and", "fill", "top"].includes(q.k) && i !== by);
   const other = rest.find((q) => q.k !== "col"); if (other) no(other, "a chart here shows every row");
   const cols = rest.map((q) => q.col), after = by >= 0 ? new Set(Q.slice(by + 1).filter((q) => q.k === "col").map((q) => q.col)) : new Set();
+  // "the ten largest customers by amount": the amounts are what they are largest by, and the bars are the customers
+  if (top && [...after].every((c) => c.kind === "number") && cols.some((c) => c.kind !== "number")) after.clear();
   const unit = Q[by]?.unit;
   if (unit && !["month", "day", "time"].includes(unit)) no(Q[by], `a chart here goes by month or by day`);
   const range = (list) => list.map((c) => `${colName(c.c)}${T.g.r1 + 1}:${colName(c.c)}${T.r2 + 1}`).join(",");
-  const numbers = cols.filter((c) => c.kind === "number" && !after.has(c)), KINDS = { bar: "Column chart", column: "Bar chart", line: "Line chart", area: "Area chart", stacked: "Stacked column chart", pie: "Pie chart", donut: "Donut chart", scatter: "Scatter chart", histogram: "Histogram" };
+  const numbers = cols.filter((c) => c.kind === "number" && !after.has(c)), KINDS = { bar: "Column chart", column: "Bar chart", line: "Line chart", area: "Area chart", stacked: "Stacked column chart", pie: "Pie chart", donut: "Donut chart", scatter: "Scatter chart", histogram: "Histogram", combo: "Columns and a line", waterfall: "Waterfall", radar: "Radar" };
   if (type === "histogram") { const c = numbers[0] || cols[0]; if (!c || c.kind !== "number" || cols.length > 1) stop("histogram", "a histogram is of one column of numbers"); return { kind: "chart", type, range: range([c]), say: `Histogram of ${c.name}` }; }
   if (type === "scatter") { const two = cols.filter((c) => c.kind === "number"); if (two.length !== 2 || cols.length !== 2) stop("scatter", "a scatter chart is of two columns of numbers"); return { kind: "chart", type, range: range(by >= 0 && after.has(two[1]) ? [two[1], two[0]] : two), say: `Scatter chart of ${two[0].name} against ${two[1].name}` }; }
   const labels = cols.filter((c) => c.kind !== "number" || after.has(c)), dates = T.cols.filter((c) => c.kind === "date");
   if (unit && !labels.length) { if (dates.length !== 1) stop(Q[by].src, dates.length ? `say which date: ${dates.slice(0, 3).map((c) => c.name).join(", ")}` : "no column holds dates"); labels.push(dates[0]); }
   if (labels.length !== 1) stop(labels[1]?.name || "", labels.length ? "a chart here goes by one column" : "say by what: by month, by region");
+  if (was && !numbers.length) stop("", "say of which column of numbers");
   if (!numbers.length) {
     // "orders per month" is how many of them, and a chart adds a column up
     if (noun) stop(noun.src, "a chart here adds up a column, it doesn't count rows");
@@ -453,7 +534,24 @@ function chart(Q, T) {
   const label = labels[0], dated = label.kind === "date", days = dated && unit !== "month" && unit !== "day" ? T.read(label.c) : [], short = days.length && days.reduce((a, b) => Math.max(a, b)) - days.reduce((a, b) => Math.min(a, b)) <= 62, group = dated ? (unit === "day" || short ? "label" : "month") : "label";
   const kind = type || (dated ? "line" : "bar");
   if ((kind === "pie" || kind === "donut") && numbers.length > 1) stop(numbers[1].name, "a pie is of one column");
-  return { kind: "chart", type: kind, range: range([label, ...numbers]), group, say: `${KINDS[kind]} of ${listed(numbers.map((c) => c.name), "and")} by ${dated ? (group === "month" ? "month" : "day") : label.name}` };
+  // "the ten largest customers": the first column named orders them
+  const most = top ? { top: top.v } : {}, same = was && was.label === label && was.numbers.length === numbers.length && was.numbers.every((c, i) => c === numbers[i]), by2 = same && !unit ? was.group : group;
+  return { kind: "chart", type: kind, ...(same ? {} : { range: range([label, ...numbers]) }), ...(by2 ? { group: by2 } : {}), ...most, say: `${KINDS[kind]} of ${listed(numbers.map((c) => c.name), "and")} by ${dated ? (by2 === "month" ? "month" : same && !by2 ? label.name : "day") : label.name}${top ? `, the ${Math.abs(top.v)} ${top.v > 0 ? "largest" : "smallest"}` : ""}` };
+}
+
+// The words that change a chart, with what they leave out put in as the chart has it.
+function asWas(Q, T, was, text) {
+  const has = (k) => Q.some((q) => q.k === k), by = Q.findIndex((q) => q.k === "by"), cols = (list) => list.filter((q) => q.k === "col").map((q) => q.col);
+  const before = cols(by < 0 ? Q : Q.slice(0, by)), after = by < 0 ? [] : cols(Q.slice(by + 1)), more = /^\s*(?:and |also )?(?:add|plus|with|also)\b|\b(?:too|as well)\s*[.!]?$/i.test(text);
+  if (!Q.length && !/\ball\b|\bevery/i.test(text)) stop("", "say what to change: as a line, by month, the 10 largest");
+  const named = before.filter((c) => c.kind === "number"), label = after[0] || before.find((c) => c.kind !== "number");
+  if (["scatter", "histogram"].includes(Q.find((q) => q.k === "type")?.type) && !named.length) Q = [...Q, ...was.numbers.map((col) => ({ k: "col", col, src: col.name }))];
+  const type = Q.filter((q) => q.k === "type"), top = Q.filter((q) => q.k === "top");
+  if (["scatter", "histogram"].includes(type[0]?.type)) return Q;
+  const numbers = more ? [...new Set([...was.numbers, ...named])] : named.length ? named : was.numbers, unit = Q[by]?.unit;
+  const word = (col) => ({ k: "col", col, src: col.name });
+  const rest = Q.filter((q) => !["type", "top", "col", "by", "and", "agg"].includes(q.k));
+  return [...rest, ...Q.filter((q) => q.k === "agg"), ...(type.length ? type : [{ k: "type", type: was.type }]), ...(top.length ? top : was.top && !/\ball\b|\bevery/i.test(text) ? [{ k: "top", v: was.top }] : []), ...numbers.map(word), { k: "by", src: "by", ...(unit || (!label && was.group === "month" && was.label?.kind === "date") ? { unit: unit || "month" } : {}) }, ...(label ? [word(label)] : unit && was.label?.kind !== "date" ? [] : was.label ? [word(was.label)] : [])];
 }
 
 function rule(Q, T, at) {
@@ -468,7 +566,7 @@ function rule(Q, T, at) {
   }
   noTotals(T);
   const look = { fill: fill?.fill || (top?.v < 0 ? COLOURS.red : COLOURS.yellow), ...(bold ? { b: true } : {}) }, first = (c) => addr(T.r1, c);
-  const { conds, rest } = conditions(Q, T, at);
+  const { groups, conds, rest } = groupsOf(Q, T, at);
   if (top) {
     const c = rest.length === 1 && rest[0].k === "col" && rest[0].col.kind === "number" ? rest[0].col : !rest.length && here?.kind === "number" ? here : null;
     if (!c || conds.length) stop(top.src, "say of which column of numbers");
@@ -478,8 +576,8 @@ function rule(Q, T, at) {
   }
   noMore(rest);
   if (!conds.length) stop("", "say which cells: amount over 1000, status is late");
-  const whole = rows || conds.length > 1, range = whole ? rangeText({ r1: T.r1, r2: T.r2, c1: T.g.c1, c2: T.g.c2 }) : colRange(conds[0].col);
-  const tests = conds.map((c) => testOf(c, T)), one = tests.length === 1 && !/,(?![^(]*\))/.test(tests[0]), name = conds.map((c) => sayCond(c, T.locale)).join(" and ");
+  const whole = rows || groups.length > 1 || conds.some((c) => c.col !== conds[0].col), range = whole ? rangeText({ r1: T.r1, r2: T.r2, c1: T.g.c1, c2: T.g.c2 }) : colRange(conds[0].col);
+  const tests = groups.map((g) => testOfGroup(g, T)), one = tests.length === 1 && !several(tests[0]), name = sayGroups(groups, T.locale);
   return { kind: "rule", range, rule: { kind: "formula", value: one ? `=${tests[0]}` : `=AND(${tests.join(",")})`, at: first(whole ? T.g.c1 : conds[0].col.c), name, ...look }, say: `${whole ? "Rows where" : "Cells where"} ${name}${fill ? ` in ${fill.name}` : ""}` };
 }
 
@@ -506,12 +604,12 @@ function filter(Q, T, at) {
     order.push({ c: c.col.c, name: c.col.name, day: c.col.kind === "date", text: c.col.kind === "text", ...(dir?.dir === -1 ? { desc: true } : {}) });
     Q = Q.filter((q) => q !== c && q.k !== "sort");
   }
-  const { conds, rest } = conditions(Q, T, at);
+  const { groups, conds, rest } = groupsOf(Q, T, at);
   noMore(rest);
   if (!conds.length && !order.length) stop("", "say which rows: status is paid, amount over 1000");
   for (const c of conds) c.today = at.today;
-  const seen = new Set(), filters = conds.map((c) => { if (seen.has(c.col)) stop(c.col.name, `one condition for ${c.col.name} at a time`); seen.add(c.col); return [c.col.c, filterOf(c, T)]; });
-  const say = [conds.length ? `Rows where ${conds.map((c) => sayCond(c, T.locale)).join(" and ")}` : "", order.length ? `${conds.length ? "sorted" : "Sorted"} by ${order[0].name}${!order[0].desc ? "" : order[0].day ? ", newest first" : order[0].text ? ", Z to A" : ", highest first"}` : ""].filter(Boolean).join(", ");
+  const seen = new Set(), filters = groups.map((g) => { const c = g[0]; if (seen.has(c.col)) stop(c.col.name, `one condition for ${c.col.name} at a time`); seen.add(c.col); return [c.col.c, filterOfGroup(g, T)]; });
+  const say = [conds.length ? `Rows where ${sayGroups(groups, T.locale)}` : "", order.length ? `${conds.length ? "sorted" : "Sorted"} by ${order[0].name}${!order[0].desc ? "" : order[0].day ? ", newest first" : order[0].text ? ", Z to A" : ", highest first"}` : ""].filter(Boolean).join(", ");
   return { kind: "filter", filters, ...(order.length ? { sort: order.map(({ c, desc }) => ({ c, ...(desc ? { desc } : {}) })) } : {}), say };
 }
 
@@ -519,17 +617,15 @@ function formula(Q, T, at) {
   const agg = Q.find((q) => q.k === "agg")?.agg;
   if (!agg) stop("", "say total, average, count, highest or lowest");
   noTotals(T);
-  const { conds, rest } = conditions(Q.filter((q) => q.k !== "agg" && q.k !== "row"), T, { ...at, col: null });
+  const { groups, conds, rest } = groupsOf(Q.filter((q) => q.k !== "agg" && q.k !== "row"), T, { ...at, col: null });
   const cols = rest.filter((q) => q.k === "col").map((q) => q.col); noMore(rest.filter((q) => q.k !== "col"));
   if (cols.length > 1) stop(cols[1].name, "of one column at a time");
   let c = cols[0] || null;
   const at0 = T.elsewhere ? `${sheetRef(T.sheet)}!` : "", cells = (x) => `${colName(x.c)}${T.r1 + 1}:${colName(x.c)}${T.r2 + 1}`;
-  const crit = conds.map((x) => criteriaOf(x, T));
-  if (crit.some((x) => !x)) {
-    // one of several words: each on its own, added up
-    if (conds.length !== 1 || !["sum", "count"].includes(agg)) stop(conds.find((x, i) => !crit[i]).values.at(-1), "one word a column");
-  }
-  const flat = crit.filter(Boolean).flat(), refs = (list) => list.map((x, i) => (i % 2 ? x : at0 + x)).join(",");
+  // (one of several: each on its own, added up)
+  const terms = termsOf(groups, T);
+  if (terms.length > 1 && !["sum", "count"].includes(agg)) stop(conds.find((x) => x.test === "in" && x.values.length > 1)?.values.at(-1) || "or", "with “or” only a total or a count");
+  const flat = terms[0][1], where = sayGroups(groups, T.locale), added = (f) => terms.map(([sign, crit], i) => `${sign < 0 ? "-" : i ? "+" : ""}${f(crit)}`).join(""), refs = (list) => list.map((x, i) => (i % 2 ? x : at0 + x)).join(",");
   if (agg === "count") {
     // "how many customers": each once
     if (c && !conds.length && c.kind === "text" && c.values.size < T.rows - c.empty) return { kind: "formula", f: `=ROWS(UNIQUE(${c.empty || T.gap ? `FILTER(${at0}${cells(c)},${at0}${cells(c)}<>"")` : at0 + cells(c)}))`, say: `Number of different values in ${c.name}` };
@@ -538,15 +634,13 @@ function formula(Q, T, at) {
     const full = T.cols.find((x) => !x.empty);
     if (!full && T.gap && !c) stop("", "say of which column: there are empty rows between, and no column is filled in on every row");
     if (!conds.length) { if (!full) return { kind: "formula", f: `=ROWS(${at0}${cells(T.cols[0])})`, say: "Number of rows" }; c = full; return { kind: "formula", f: `=COUNTA(${at0}${cells(c)})`, say: "Number of rows" }; }
-    if (c) flat.push(cells(c), '"<>"');
-    else if (T.gap) flat.push(cells(full), '"<>"');
-    const f = crit.some((x) => !x) ? conds[0].raws.map((v) => `COUNTIFS(${refs([`${cells(conds[0].col)}`, word(v)])})`).join("+") : `COUNTIFS(${refs(flat)})`;
-    return { kind: "formula", f: `=${f}`, say: `Number of rows where ${conds.map((x) => sayCond(x, T.locale)).join(" and ")}` };
+    const on = c || (T.gap ? full : null);
+    return { kind: "formula", f: `=${added((crit) => `COUNTIFS(${refs([...crit, ...(on ? [cells(on), '"<>"'] : [])])})`)}`, say: `Number of rows where ${where}` };
   }
   if (!c) { c = leading(T); if (!c) stop("", "say of which column"); }
   if (c.kind === "text") stop(c.name, `${c.name} holds words`);
   const F = { sum: ["SUM", "SUMIFS"], average: ["AVERAGE", "AVERAGEIFS"], max: ["MAX", "MAXIFS"], min: ["MIN", "MINIFS"] }[agg], what = { sum: "Total", average: "Average", max: "Highest", min: "Lowest" }[agg];
   const own = `${at0}${cells(c)}`;
-  const f = !conds.length ? `${F[0]}(${own})` : crit.some((x) => !x) ? conds[0].raws.map((v) => `${F[1]}(${own},${refs([cells(conds[0].col), word(v)])})`).join("+") : `${F[1]}(${own},${refs(flat)})`;
-  return { kind: "formula", f: `=${f}`, say: `${what} ${agg === "sum" || agg === "average" ? "of " : ""}${c.name}${conds.length ? ` where ${conds.map((x) => sayCond(x, T.locale)).join(" and ")}` : ""}`, fmtOf: addr(T.r1, c.c) };
+  const f = !conds.length ? `${F[0]}(${own})` : terms.length > 1 ? added((crit) => `${F[1]}(${own},${refs(crit)})`) : `${F[1]}(${own},${refs(flat)})`;
+  return { kind: "formula", f: `=${f}`, say: `${what} ${agg === "sum" || agg === "average" ? "of " : ""}${c.name}${conds.length ? ` where ${where}` : ""}`, fmtOf: addr(T.r1, c.c) };
 }
