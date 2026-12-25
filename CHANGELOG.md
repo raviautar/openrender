@@ -8,6 +8,7 @@
 - Sheets: Data validation, as in Excel and Google Sheets: whole numbers, amounts, dates, lengths of text, a list or a formula, with your own message. What doesn't fit is refused or gets a red corner, whichever you choose. An Excel file's own checks come in and go out again.
 - Sheets: a chart can show the 10 largest (or smallest) only, writes its months and amounts in the sheet's language, and is changed by saying it in its settings: "by month", "the 5 largest", "as a line".
 - Sheets: "or" in a filter (over 800 or under 100), in its window and in words.
+- Sheets: the list in a filter's window, and the one of a pivot table, has amounts and days in their own order; $1,018 stood before $120, and April before March.
 - Sheets: a formula, a colour rule, a filter or a chart asked for in plain words ("total of cost where status is paid") is made at once, without an agent, when the words are clear. When they aren't, your agent gets them with the cells named.
 - Sheets: an error in a cell says what is wrong and where it starts, with the likely fix one press away.
 - Sheets: after a file comes in, a line says what looks off (amounts that are text, rows that stand there twice, totals between the rows) and puts it right in one press, with Undo.

@@ -28,9 +28,16 @@ export function typedTest(op, a, b, { days = false, times = false, locale = "en-
   return { op, value: num(a), ...(op === "between" ? { value2: num(b) } : {}) };
 }
 
+// The values of a column as its list has them, {text: value}: numbers and days by how much they are, however they are
+// written (€ 120,00 before € 1.018,47; March before April), then words; what is empty stands first.
+export function listOrder(seen) {
+  const order = new Intl.Collator(undefined, { numeric: true }), rank = (t) => (t === "" ? 0 : typeof seen.get(t) === "number" ? 1 : 2);
+  return [...seen.keys()].sort((a, b) => rank(a) - rank(b) || (rank(a) === 1 ? seen.get(a) - seen.get(b) : 0) || order.compare(a, b));
+}
+
 export function filterColumn(X, t, k, { si }) {
   const { G } = X, g = parseRange(t.range), c = g.c1 + k, r0 = g.r1 + (t.header !== false ? 1 : 0), locale = G.model.book.locale || "en-US";
-  const counts = new Map();
+  const counts = new Map(), seen = new Map();
   // a total row isn't one of the values (sheet-ops.js totalRowsIn)
   const last = lastDataRow(G.sheet(), g, r0), totals = totalRowsIn(G.sheet(), G.sid, g, r0, last, (sid, r, cc) => G.engine.show(sid, r, cc));
   let nums = 0, days = 0, times = false, fmt = null;
@@ -38,12 +45,13 @@ export function filterColumn(X, t, k, { si }) {
     if (totals.has(r)) continue;
     const s = G.engine.show(G.sid, r, c), v = s.value;
     counts.set(s.text, (counts.get(s.text) || 0) + 1);
+    if (!seen.has(s.text)) seen.set(s.text, v);
     if (typeof v !== "number") { if (v != null && v !== "") nums--; continue; }
     nums++;
     if (isDateFormat(s.fmt)) { days++; fmt ||= s.fmt; if (!Number.isInteger(v)) times = true; }
   }
-  const dated = days > 0 && days * 2 > nums, order = new Intl.Collator(undefined, { numeric: true });
-  const values = [...counts.keys()].sort((a, b) => order.compare(a, b)), lower = values.map((v) => v.toLowerCase());
+  const dated = days > 0 && days * 2 > nums;
+  const values = listOrder(seen), lower = values.map((v) => v.toLowerCase());
   const f = X.mine.seen(t).filters?.[colName(c)] || {};
   const on = new Set(f.values ? values.filter(((set) => (v) => set.has(v.toLowerCase()))(new Set(f.values.map((v) => String(v).toLowerCase())))) : values);
   const was = (v) => (v == null ? "" : dated && typeof v === "number" ? formatValue(Math.floor(v), "yyyy-mm-dd", locale).text : typeof v === "number" ? v.toLocaleString(locale, { useGrouping: false, maximumFractionDigits: 10 }) : v);
