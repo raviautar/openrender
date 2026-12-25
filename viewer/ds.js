@@ -1605,7 +1605,12 @@ export async function startDs(A, ctx = {}) {
   async function refresh() { await reload(); if (S.viewing) return; render(); renderFiles(); }
   // The hosted site reads again every few seconds: nothing happens unless something changed, and never over an old
   // version or words that aren't saved yet.
-  async function refreshIfChanged() { if (!S.viewing) await saves.refreshIfChanged().catch(() => {}); }
+  // at: the render's updatedAt (artifact.js), when known: it isn't read again while that is the one it was read for.
+  let readFor = null;
+  async function refreshIfChanged(at) {
+    if (S.viewing || (at != null && at === readFor)) return;
+    if (await saves.refreshIfChanged().catch(() => false)) readFor = at ?? null;
+  }
   // Leaving with something unsaved: it is sent, and the browser asks.
   addEventListener("beforeunload", (e) => {
     const a = document.activeElement;
