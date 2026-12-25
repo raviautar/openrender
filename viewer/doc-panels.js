@@ -10,7 +10,7 @@ import { askWords, noVersions } from "./version-name.js";
 import { K } from "./keys.js";
 import { pairBlocks, markWords, counted, saidOf } from "./doc-compare.js";
 import { avatarColor, face, shown } from "./threads.js";
-import { parseDoc, readText, hashText, blockKey, TEXT_TYPES } from "./doc-md.js";
+import { parseDoc, plainOf, readText, hashText, blockKey, TEXT_TYPES } from "./doc-md.js";
 import { isArt } from "./doc-art.js";
 import { FILES } from "./file-parts.js";
 import { fetchExport } from "./doc-send.js";

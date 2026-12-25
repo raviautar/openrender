@@ -1,22 +1,15 @@
-// OpenRender sheets: the functions. Shared by the page and the server. The values they work with and the helpers they
-// share are in sheet-values.js; here are the common ones, and sheet-fn-*.js holds the rest by family.
+// OpenRender sheets: the common functions. Shared by the page and the server. The values they work with and the helpers
+// they share are in sheet-values.js; sheet-fn-*.js holds the rest by family, and sheet-fns.js has all of them: the server
+// and the tests import that one. The page's first look has these alone (sheet.js FNS brings the rest, before the first
+// look of a sheet that asks for one of them).
 //
 // FUNCS[name] = {args, desc, fn(args, X)}; see sheet-values.js for what a function gets.
 
 import { formatValue, toSerial, fromSerial, dayParts, roundTo, calendarOrder, isDateFormat, textDay, englishCode } from "./sheet-format.js";
 import { F, def, Sum, sumOf, isErr, E, Ref, isRef, toArr, scalar, toNum, toStr, toBool, each, nums, eachNum, resized, least, most, many, lift, spread, firstErr, num1, asRead, finite, power, compareValues, wild, criterion, day, dateArgs, addMonths, lookupIn, longest } from "./sheet-values.js";
-import { soFar, inOrder, lookUp, rowOf, rowLike, rowBeside, countOf, eachMatch, cellsOf } from "./sheet-kept.js";
+import { soFar, inOrder, lookUp, rowOf, rowLike, rowBeside, rowJoined, countOf, eachMatch, cellsOf } from "./sheet-kept.js";
 
 export * from "./sheet-values.js";
-import "./sheet-fn-math.js";
-import "./sheet-fn-stats.js";
-import "./sheet-fn-money.js";
-import "./sheet-fn-text.js";
-import "./sheet-fn-dates.js";
-import "./sheet-fn-arrays.js";
-import "./sheet-fn-info.js";
-import "./sheet-fn-query.js";
-export { noFunction } from "./sheet-fn-google.js";
 
 // Math
 // A range that many formulas ask about is gone through once (sheet-kept.js): soFar() and inOrder() below.
@@ -214,6 +207,9 @@ def("XLOOKUP", "search_key, lookup_range, result_range, [if_not_found], [match_m
     const at = new Ref(a[2].sheet, a[2].r1 + row, a[2].c1, a[2].r1 + row, a[2].c1 + to.cols - 1);
     return X.uses(at);
   }
+  const beside = mm === 0 && Array.isArray(a[1]) && isRef(a[2]) && a[2].rows > 1 ? rowJoined(a[1], key, X, sm < 0) : undefined;
+  if (beside === -1) return a[3] != null ? a[3] : E.NA;
+  if (beside !== undefined && beside < a[2].rows) return X.uses(new Ref(a[2].sheet, a[2].r1 + beside, a[2].c1, a[2].r1 + beside, a[2].c2));
   const look = toArr(a[1], X), res = toArr(a[2], X);
   const vertical = look.length > 1 || (look[0]?.length || 0) === 1;
   const list = vertical ? look.map((r) => r[0]) : look[0];
@@ -616,9 +612,22 @@ export function pivotCompute(a, X) {
 def("PIVOT", "column_field, kind, range, [kind, range, …]", "A pivot table: row fields, values summed (or counted, averaged…) and filters, with a Total row.", (a, X) => pivotCompute(a, X));
 
 export const FUNCS = F;
-export const FUNC_NAMES = Object.keys(F).sort();
+// sheet-fns.js says here that every function is in, before anything that imports it runs; then: what waits for that.
+export const MORE = { in: false, then: [] };
+const COMMON = new Set(Object.keys(F)), CALL = /([a-z_][\w.]*)\s*\(/gi;
+// Whether a formula, or the text of some, calls anything but the functions above.
+export const more = (f) => { CALL.lastIndex = 0; for (let m; (m = CALL.exec(f)); ) if (!COMMON.has(m[1].toUpperCase())) return true; return false; };
+// The same of a book ({book, sheets}): its formulas, its names and its rules.
+export function asksMore({ book, sheets }) {
+  if (more(JSON.stringify(book.names || ""))) return true;
+  for (const { cells, rows, cols, ...S } of Object.values(sheets)) {
+    for (const a in cells) { const f = cells[a]?.f; if (f && more(f)) return true; }
+    if (more(JSON.stringify(S))) return true;
+  }
+  return false;
+}
 
 // The functions there were before arguments were counted: a sheet may hold one with an argument too many or too few, and
 // its answer stays. Not for SUMIF, COUNTIF, AVERAGEIF and DATE: what they gave for a second condition or a day left out was
-// a plausible figure and a wrong one.
-for (const name of "SUM AVERAGE MIN MAX COUNT COUNTA COUNTBLANK PRODUCT MEDIAN LARGE SMALL SUMPRODUCT ROUND ROUNDUP ROUNDDOWN INT ABS SQRT MOD POWER EXP LN LOG10 PI IRR SUMIFS COUNTIFS IF IFS IFERROR IFNA AND OR XOR NOT TRUE FALSE CHOOSE ISBLANK ISNUMBER ISTEXT ISERROR ISNA NA ROWS COLUMNS ROW COLUMN VLOOKUP HLOOKUP XLOOKUP MATCH INDEX CONCAT CONCATENATE TEXTJOIN LEFT RIGHT MID LEN UPPER LOWER PROPER TRIM SUBSTITUTE FIND SEARCH TEXT VALUE REPT EXACT TODAY NOW YEAR MONTH DAY WEEKDAY EDATE EOMONTH DATEDIF NETWORKDAYS SEQUENCE UNIQUE SORT FILTER PIVOT".split(" ")) F[name].loose = true;
+// a plausible figure and a wrong one. (IRR and NETWORKDAYS: sheet-fns.js)
+for (const name of "SUM AVERAGE MIN MAX COUNT COUNTA COUNTBLANK PRODUCT MEDIAN LARGE SMALL SUMPRODUCT ROUND ROUNDUP ROUNDDOWN INT ABS SQRT MOD POWER EXP LN LOG10 PI SUMIFS COUNTIFS IF IFS IFERROR IFNA AND OR XOR NOT TRUE FALSE CHOOSE ISBLANK ISNUMBER ISTEXT ISERROR ISNA NA ROWS COLUMNS ROW COLUMN VLOOKUP HLOOKUP XLOOKUP MATCH INDEX CONCAT CONCATENATE TEXTJOIN LEFT RIGHT MID LEN UPPER LOWER PROPER TRIM SUBSTITUTE FIND SEARCH TEXT VALUE REPT EXACT TODAY NOW YEAR MONTH DAY WEEKDAY EDATE EOMONTH DATEDIF SEQUENCE UNIQUE SORT FILTER PIVOT".split(" ")) F[name].loose = true;

@@ -108,13 +108,13 @@ async function sheetRun(seed) {
   const at = `/api/artifacts/${w.id}/sheet`, storage = browserStorage(), edits = [], rows = new Map(), dropped = new Set();
   const all = JSON.stringify, sorting = () => ({ range: `A${pick([1, 1, 2, 3])}:CZ200`, by: [{ col: "A", desc: R() < 0.5 }] });
   const tell = (ops, why) => { for (const o of ops) { if (o.op === "gone") continue; for (const v of (all(o).match(/[ek]\d+x/g) || [])) told.set(v, why); } if (ops.some((o) => o.op === "gone")) for (const o of ops) told.set(`cell ${o.a}`, why); };
-  let mood = "ok", goneCells = 0, n = 0;
+  let mood = "ok", goneCells = 0, n = 0, shut = "it has no sheet";
   w.net = () => (mood === "ok" ? (R() < 0.15 ? pick(["lost", "slow", "twice", "gone"]) : "ok") : mood === "bad" ? pick(["gone", "broken", "hang", "lost", "ours", "slow", "twice"]) : mood);
   const log = [];
   const realNow = Date.now;
   let pages = [];
   Object.defineProperty(w, "open", { get: () => pages });
-  const open = async (store = storage) => { const p = new SheetPage(w, store, (ops, why) => { if (ops[0].op === "gone") goneCells++; tell(ops, why); }); const ok = await p.start().catch(() => false); if (ok) pages.push(p); else p.q?.stop(); return ok ? p : null; };
+  const open = async (store = storage) => { const p = new SheetPage(w, store, (ops, why) => { if (ops[0].op === "gone") goneCells++; tell(ops, why); }); const ok = await p.start().catch((e) => { shut = `${e.stack} ${e.cause?.code || ""}`; return false; }); if (ok) pages.push(p); else p.q?.stop(); return ok ? p : null; };
   try {
     const names = Array.from({ length: 6 }, (_, i) => `k${++n}x`);
     for (const k of names) rows.set(k, "there");
@@ -164,7 +164,7 @@ async function sheetRun(seed) {
     for (let i = 0; i < 400 && pages.some((p) => p.q.size); i++) { for (const p of pages) p.q.kick(); await sleep(10); }
     for (const p of pages) assert.equal(p.q.size, 0, `${p.client} is stuck: ${JSON.stringify(p.q.state)}`);
     const last = await open();                                                 // and a visit weeks later sends what closed pages left
-    assert.ok(last);
+    assert.ok(last, `the last page doesn't open: ${shut}`);
     for (let i = 0; i < 400 && last.q.size; i++) await sleep(10);
     const cells = Object.entries((await w.call(at)).body.sheets.s1.cells), rowName = new Map(cells.filter(([a]) => /^A\d+$/.test(a)).map(([a, c]) => [a.slice(1), c.v]));
     for (const { e, k } of edits) {

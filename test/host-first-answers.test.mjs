@@ -50,6 +50,18 @@ test("a dashboard's page asks for the scripts of its frame with its own, by the 
   assert.ok(texts.every((m) => m[1] === at), at);
 });
 
+test("a sheet that asks for a rarer function has all of them on their way with its answers; one that doesn't hasn't", async (t) => {
+  const w = hosted(t), a = w.person("ann"), asked = async (f) => {
+    const id = await a.make("sheet", "Orders"), r = await a.call("POST", `/api/artifacts/${id}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [[640, f]] }] });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const p = await open(w, a, id), files = (html) => [...html.matchAll(/<link rel="modulepreload" href="\/of\/[^"]+\/viewer\/([\w-]+\.js)">/g)].map((m) => m[1]), at = files(p.at), end = files(p.end);
+    assert.ok(at.includes("sheet-funcs.js") && !at.includes("sheet-fns.js")); assert.deepEqual(end.filter((x) => at.includes(x)), []);
+    return end;
+  };
+  assert.deepEqual(await asked("=SUM(A1:A1)"), []);
+  const more = await asked("=SUBTOTAL(9,A1:A1)"); for (const x of ["sheet-fns.js", "sheet-fn-math.js", "sheet-fn-query.js"]) assert.ok(more.includes(x), more.join(" "));
+});
+
 test("somebody else's render, or none, has no page to bring anything", async (t) => {
   const w = hosted(t), a = w.person("ann"), b = w.person("ben"), id = await a.make("doc", "Mine");
   for (const x of [id, "nothere12345"]) { const r = await w.host().handle({ method: "GET", url: `/a/${x}`, headers: {}, body: null }, b.ctx); assert.equal(r.status, 404); assert.equal(r.more, undefined); }

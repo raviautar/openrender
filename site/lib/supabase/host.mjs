@@ -479,6 +479,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   const loadSearch = async () => (searchMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "search.mjs")).href));
   let zipMod = null;
   const loadZip = async () => (zipMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "zip.mjs")).href));
+  let funcsMod = null;
+  const loadFuncs = async () => (funcsMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "viewer", "sheet-funcs.js")).href));
   // The render a Word, Excel or PowerPoint file was sent from (its custom properties name it: lib/docx.mjs SOURCE_PROP,
   // lib/xlsx-back.mjs, lib/pptx.mjs DECK_PROP), or null. Only that one small part of the file is read.
   async function cameFrom(buf) {
@@ -2086,7 +2088,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     html = firstLook(html.slice(0, at) + links + html.slice(at), head);
     const end = html.lastIndexOf("</body>");
     if (end < 0) return { ...r, headers, body: Buffer.from(html) };
-    return { ...r, headers, body: Buffer.from(html.slice(0, end)), more: more().then((x) => Buffer.from(x + html.slice(end)), (e) => { console.error("renders: first answers", e.message); return Buffer.from(html.slice(end)); }) };
+    return { ...r, headers, body: Buffer.from(html.slice(0, end)), more: more(fromKept).then((x) => Buffer.from(x + html.slice(end)), (e) => { console.error("renders: first answers", e.message); return Buffer.from(html.slice(end)); }) };
   }
 
   // What a render's page asks as it opens, one after the other and some of it more than once, is answered here and sent
@@ -2097,12 +2099,12 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // agents changed before a design is opened is asked by itself, as agent?opening=1: design.js waitsFor.)
   const FIRST = { design: ["/canvas", "/canvas/backgrounds", "/files?times=1", "/tweaks", "/agent?opening=1"], whiteboard: ["/board"], doc: ["/doc", "/doc/suggestions"], slides: ["/deck", "/deck/doc", "/pptx-back", "/thumbs"], sheet: ["/sheet", "/sheet/back"], data: ["/dash"], "design-system": ["/ds"] };
   const FIRST_MS = 1200, FIRST_EACH = 3e5, FIRST_ALL = 8e5, BIG = 1e6;
-  async function firstAnswers(ctx, id, head, headers) {
+  async function firstAnswers(ctx, id, head, headers, fromKept) {
     const base = `/api/artifacts/${encodeURIComponent(id)}`, answers = {}, end = Date.now() + FIRST_MS;
     // All of it is read as of the one look at the row the page took.
     const as = { supabase: ctx.supabase, user: { ...ctx.user, [HEAD]: head } };
     const h = Object.fromEntries(Object.entries(headers).filter(([k]) => !/^(if-|range$|accept|sec-|content-)/.test(k)));
-    let room = FIRST_ALL, rev = null, closed = false;
+    let room = FIRST_ALL, rev = null, closed = false, ahead = "";
     const get = async (url) => {
       if (closed || room <= 0) return null;
       return keep(url, await handle({ method: "GET", url, headers: h }, as).catch(() => null));
@@ -2129,6 +2131,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       let then = [], slides = [];
       try {
         const j = JSON.parse(got || "null");
+        // (a sheet that asks for a rarer function waits for all of them, sheet.js FNS: they are on their way with the rest)
+        if (head.kind === "sheet" && j && (await loadFuncs()).asksMore(j)) { const at = moduleGraph("sheet.js"); ahead = moduleGraph("sheet-fns.js").filter((m) => !at.includes(m)).map((m) => `<link rel="modulepreload" href="${fromKept(m)}">`).join(""); }
         if (head.kind === "doc") then = (j.tabs || []).slice(0, 1).map((t) => `/doc/tabs/${encodeURIComponent(t.id)}`);
         if (head.kind === "slides") slides = j.deck.slides.map((s) => `${base}/files/project/${s.file.split("/").map(encodeURIComponent).join("/")}`);
       } catch {}
@@ -2149,7 +2153,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     clearTimeout(timer);
     closed = true;
     const js = (x) => JSON.stringify(x).replace(/</g, "\\u003c");
-    return `<script>window.__orFirst={rev:${js(rev)},answers:${js(answers)}}</script>`;
+    return `${ahead}<script>window.__orFirst={rev:${js(rev)},answers:${js(answers)}}</script>`;
   }
 
   // One open of a render's page: a view in its activity and opened_at, in one statement (public.record_view), without
@@ -2371,7 +2375,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
           const head = await fetchHead(supabase, user, id, `id, rev, kind, title, updated_at${ICON}, look:card->preview, cover:card->thumbnail->>url`);
           if (!head) return jsonOut(404, { error: `no artifact ${id}` });
           const r = await titled(await runApp((await personOf(user)).app, method, pathAndQuery, h, body), head, url);
-          return method === "GET" && r.status === 200 ? withHeadStart(r, { ...head, who: whoOf(user.id) }, u.searchParams, () => firstAnswers({ supabase, user }, id, head, h)) : r;
+          return method === "GET" && r.status === 200 ? withHeadStart(r, { ...head, who: whoOf(user.id) }, u.searchParams, (kept) => firstAnswers({ supabase, user }, id, head, h, kept)) : r;
         }
         if (p.startsWith("/api/") && m[2] === "/opened") return await opened(supabase, user, id, method, body);
         if (p.startsWith("/api/") && m[2] === "/activity" && method === "GET") {

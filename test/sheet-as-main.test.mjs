@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createEngine } from "../viewer/sheet-engine.js";
+import "../viewer/sheet-fns.js";
 import { addr } from "../viewer/sheet-formula.js";
 
 const book = (cells, more = {}) => ({ book: { sheets: [{ id: "s1", name: "Sheet1" }], names: {}, locale: "en-US", ...more }, sheets: { s1: { cells } } });

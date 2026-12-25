@@ -42,7 +42,8 @@ export function areaPress(e, { stage, toWorld, show, done, tap = () => {}, held 
   const on = {
     pointermove(ev) {
       if (ev.pointerId !== id) return;
-      if (!ready) { if (far(ev) > TOUCH_SLOP) stop(); return; }
+      if (!ready && far(ev) > TOUCH_SLOP) { if (!((ev.at ?? ev.timeStamp) - (e.at ?? e.timeStamp) >= hold)) { stop(); return; } start(); }      // (as heldMs, pinch.js)
+      if (!ready) return;
       if (!drawing && !touch && far(ev) < SLOP) return;
       mine(ev);
       drawing = true;
@@ -62,14 +63,16 @@ export function areaPress(e, { stage, toWorld, show, done, tap = () => {}, held 
     keydown(ev) { if (ev.key === "Escape" && (drawing || ready)) { if (drawing || touch) mine(ev); stop(); } },
   };
   for (const [t, fn] of Object.entries(on)) doc.addEventListener(t, fn, true);
-  if (touch) timer = setTimeout(() => {
+  const start = () => {
+    clearTimeout(timer);
     ready = true;
     held();
     stage.classList.add("area-hold");
     const d = 24, a = toWorld(x0 - d, y0 - d), b = toWorld(x0 + d, y0 + d);
     show(rectOf(a, b));
     try { navigator.vibrate?.(8); } catch {}
-  }, hold);
+  };
+  if (touch) timer = setTimeout(start, hold);
   else try { stage.setPointerCapture?.(id); } catch {}
   return stop;
 }

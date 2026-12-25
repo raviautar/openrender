@@ -23,6 +23,7 @@
 import { LOCALES, loc, parseInput, parseDate, isDateFormat, yearShown } from "./sheet-format.js";
 import { colName } from "./sheet-formula.js";
 import { linesOf } from "./sheet-lines.js";
+import { READ } from "./sheet-op-parts.js";
 
 // An amount written with its currency's code, EUR 306.00 or 306,00 EUR, and one with its minus at the end, 1.234,50- as SAP
 // writes them. A cell by itself keeps such words; in a column of numbers they are amounts like the others.
@@ -347,3 +348,5 @@ export function readColumns(rows, locale = "en-US", { order: asked = null, place
   if (places) zonedTimes(rows, out, top, width, said, (c) => (head != null && typeof rows[head][c] === "string" && rows[head][c].trim() ? `“${rows[head][c].trim()}”` : `Column ${colName(c)}`));
   return { rows: out, said, unsure, ...(lang ? { lang } : {}) };
 }
+
+READ.columns = readColumns;

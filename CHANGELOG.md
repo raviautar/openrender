@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Sheets
+
+- A sheet stands there half a second sooner on a phone with a slow line (3.5 s where it was 4.0): the functions few sheets use come right after the first picture, and before it only in a sheet that uses one.
+- In a list of 40,000 rows, a formula on every row that asks for two things at once is there in seconds: a lookup by customer and day (MATCH or XLOOKUP by conditions, or by columns joined with &), FILTER, the sum of the last seven days, the place in an order by SUMPRODUCT, SUM of an IF, a search with * or ? in the middle of a word. Such a column took from one minute to half an hour.
+
 ### The hosted site
 
 - An agent reads a design, a whiteboard or a deck with many versions sooner. Every old version was loaded first, only to count them; for a big one that was several megabytes each time.
@@ -26,6 +31,7 @@
 ### Dashboards
 
 - You and somebody else add a word at the same place in the same moment, and one starts with the letters of the other (car, carpet): you are asked which stays. The shorter one went without a word.
+- ⌘Z pressed right after ⇧⌘Z, just as the dashboard is drawn again, counts. It sometimes did nothing.
 
 ### Designs
 
@@ -35,6 +41,7 @@
 - Hold what you drag at the edge of the window and the view moves on with it: artboards, shapes, a selection box, a comment, and the things on a whiteboard. A scroll on the way keeps it under the pointer.
 - Zoomed out on a big design or whiteboard, comments that would lie on each other are one mark with their number; press it to zoom in on them. Hide comments, in the menu beside Comment or with ⇧⌥⌘M, puts them out of the way, on slides too.
 - An artboard or a note you drag snaps to the edges and centres of the ones near it, and an artboard to the same gap as its neighbours have, with red lines that show it. Hold ⌘ (Ctrl) to place it freely.
+- On a phone, a comment, an artboard's name or a sticky you hold and then drag moves every time. On a big design that was still drawing, the canvas could move instead, or a menu opened.
 
 ## 0.18.0, 25 December 2026
 

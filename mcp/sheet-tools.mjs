@@ -10,7 +10,7 @@ import { parseAddr, parseRange, rangeText, blocksOf } from "../viewer/sheet-form
 import { say } from "./say.mjs";
 import { selectedNow } from "./selected.mjs";
 import { sheetSystemLine } from "./ds-tools.mjs";
-import { FUNCS } from "../viewer/sheet-funcs.js";
+import { FUNCS } from "../viewer/sheet-fns.js";
 import { decodeText } from "../viewer/dash-page.js";
 import { keptKind, agentKind, kindSaid } from "../viewer/chart-kinds.js";
 

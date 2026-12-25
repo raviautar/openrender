@@ -3,6 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createEngine } from "../viewer/sheet-engine.js";
+import "../viewer/sheet-fns.js";
 
 const MAR = {
   A1: { v: "Date" }, B1: { v: "Amount" }, C1: { v: "Category" },

@@ -338,6 +338,18 @@ export async function startDash(A, ctx = {}) {
     el.srcdoc = html;
     return f;
   }
+  // The page that had the keys goes once it has answered: a key pressed in it just before (⌘Z right after ⇧⌘Z) may still
+  // be on its way here, and word from a frame that is gone comes with no sender.
+  function leaveFrame(f) {
+    f.gone = true;
+    f.el.classList.add("next");
+    f.rt?.detach();
+    f.rt = null;
+    const waiting = f.saved;      // (an Undo that asked for its words first)
+    f.saved = () => { waiting?.(); dropFrame(f); };
+    post(f, { t: "save" });
+    setTimeout(f.saved, 1000);
+  }
   function dropFrame(f) { if (!f) return; if (SPEAK?.f === f) stopSpeaking(); f.rt?.detach(); frames.delete(f); f.el.remove(); if (S.lifting === f) lifted(null); }
 
   // ---------- reading aloud: the frame sends the words of its data-read element, a paragraph at a time; the voice is
@@ -421,9 +433,9 @@ export async function startDash(A, ctx = {}) {
     f.el.classList.remove("next");
     // somebody in the old page is at the same place in the new one
     const inIt = !!old && document.activeElement === old.el;
-    dropFrame(old);
+    if (!inIt) dropFrame(old);
     f.y = old?.y;   // it goes to where the old one was: that is no reading down (aside)
-    if (inIt) intoFrame({ at: old.at, y: old.y, swap: true }, f); else if (old?.y) post(f, { t: "scroll", y: old.y });
+    if (inIt) { intoFrame({ at: old.at, y: old.y, swap: true }, f); leaveFrame(old); } else if (old?.y) post(f, { t: "scroll", y: old.y });
     refreshPanel("data");
   }
 
@@ -574,7 +586,7 @@ export async function startDash(A, ctx = {}) {
     const m = e.data;
     if (!m || m.oa !== "dash") return;
     const f = [...frames].find((x) => x.el.contentWindow === e.source);
-    if (!f) return;
+    if (!f || (f.gone && m.t !== "key" && m.t !== "saved")) return;
     switch (m.t) {
       case "need": for (const id of m.ids || []) deliver(f, id); break;
       case "ready":

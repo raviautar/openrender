@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createEngine } from "../viewer/sheet-engine.js";
+import "../viewer/sheet-fns.js";
 import { calc, table } from "./sheet-fn.mjs";
 
 // A numbers and an error; B numbers kept as text, and words; C TRUE, FALSE and nothing; D nothing and an empty text; E numbers

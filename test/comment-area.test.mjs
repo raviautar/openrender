@@ -96,6 +96,11 @@ test("a finger pans and taps as before, and draws once it has held still", async
   assert.ok(hold.fire("pointermove", 200, 220).stopped, "the pan doesn't");
   hold.fire("pointerup", 200, 220);
   assert.deepEqual(hold.said, [["held"], ["done", box(50, 50, 50, 60)]]);
+  // Held long enough by the events' own times, on a page too busy to notice before the finger moved.
+  const busy = press({ pointerType: "touch", timeStamp: 1000 });
+  assert.ok(busy.fire("pointermove", 200, 220, { timeStamp: 1050 }).stopped);
+  busy.fire("pointerup", 200, 220);
+  assert.deepEqual(busy.said, [["held"], ["done", box(50, 50, 50, 60)]]);
   const still = press({ pointerType: "touch" });
   await wait(40);
   still.fire("pointerup", 100, 100);

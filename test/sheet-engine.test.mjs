@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
 import { createEngine } from "../viewer/sheet-engine.js";
 import fs from "node:fs";
-import { FUNCS, FUNC_NAMES, argRange } from "../viewer/sheet-funcs.js";
+import { FUNCS, FUNC_NAMES, argRange } from "../viewer/sheet-fns.js";
 import { addr, parseAddr, moveFormula, shiftFormula, renameSheetIn } from "../viewer/sheet-formula.js";
 
 const NOW = Date.UTC(2026, 11, 10, 12);     // Thursday 10 December 2026, noon

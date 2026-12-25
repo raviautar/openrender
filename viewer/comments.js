@@ -22,7 +22,7 @@ import { pressed } from "./keys.js";
 import { draftStore } from "./comment-drafts.js";
 import { isMac } from "./pan.js";
 import { sendBox, sendsOnEnter, leftOver } from "./send-box.js";
-import { keepTouchFocus } from "./pinch.js";
+import { heldMs, keepTouchFocus } from "./pinch.js";
 import { edgePan } from "./edge-pan.js";
 import { areaPress, areaOn, areaSpot, tapOnly, overNow } from "./comment-area.js";
 
@@ -98,6 +98,8 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
   const movable = () => !host.readOnly && ["design", "whiteboard", "slides"].includes(host.kind);
   // Space held or the hand tool: a drag pans, also one that begins on a pin.
   const panning = () => stage.matches(".space, .hand");
+  // A finger that held still on a pin (p.hold) lifts it.
+  const lift = (p) => { if (p.hold && pinPress === p) { p.held = true; p.pin.classList.add("lifted"); } };
   // A press on a pin becomes the design's: a pan, a pinch with another finger, a right-drag.
   function handOver(p, move = null) {
     if (pinPress === p) pinPress = null;
@@ -177,12 +179,13 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     if (C.moving) return;      // a second finger while one moves a pin
     pinPress = pin && e.button === 0 && (movable() || !C.on) ? { e, pin } : null;
     const p = pinPress;
-    if (p && e.pointerType === "touch" && movable() && pin.dataset.thread) p.hold = setTimeout(() => { if (pinPress === p) { p.held = true; pin.classList.add("lifted"); } }, HOLD_MS);
+    if (p && e.pointerType === "touch" && movable() && pin.dataset.thread) p.hold = setTimeout(() => lift(p), HOLD_MS);
   });
   layer.addEventListener("contextmenu", (e) => {
     if (!e.target.closest?.(".pin[data-thread], .pin.bunch")) return;
     e.preventDefault();
-    if (pinPress?.held) return;      // a held finger: the pin is lifted, no menu
+    if (pinPress) lift(pinPress);
+    if (pinPress?.held || C.moving) return;      // a held finger: the pin is lifted, or on its way already; no menu
     stage.dispatchEvent(new MouseEvent("contextmenu", e));
   });
   document.addEventListener("pointermove", (e) => {
@@ -203,6 +206,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     if (!p) return;
     const slop = p.e.pointerType === "touch" ? 10 : 4;
     if (e.pointerId !== p.e.pointerId || Math.hypot(e.clientX - p.e.clientX, e.clientY - p.e.clientY) < slop) return;
+    if (heldMs(p.e, e) >= HOLD_MS) lift(p);
     const t = movable() && !panning() && threads.thread(p.pin.dataset.thread), at = t && pointOf(t);
     // A finger that didn't hold first pans; so does any drag where pins can't move.
     if (!at || (p.e.pointerType === "touch" && !p.held)) { handOver(p, e); return; }

@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applySheetOps, emptyBook, emptySheet, regionAround } from "../viewer/sheet-ops.js";
+import "../viewer/sheet-fns.js";
 import { sortPlan } from "./sort-plan.mjs";
 import { planSort } from "../viewer/sheet-sort.js";
 import { fillCrosses } from "../viewer/sheet-lines.js";

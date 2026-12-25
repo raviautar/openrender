@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { sheet, calc, table } from "./sheet-fn.mjs";
 import { toSerial, fromSerial } from "../viewer/sheet-format.js";
+import "../viewer/sheet-fns.js";
 
 const VALUE = "#VALUE!", NUM = "#NUM!";
 const d = toSerial;
