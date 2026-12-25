@@ -77,7 +77,7 @@ test("a deck's PowerPoint come back with changed words and a comment lands on it
   assert.match(await slide("one"), /Paying from month 7/);
   // what waits, slide by slide
   const w = (await (await fetch(`${S.url}/api/artifacts/${id}/pptx-back`)).json()).waiting;
-  assert.deepEqual(w.map((x) => [x.slide, x.by, x.file, x.edits]), [
+  assert.deepEqual(w.map((x) => [x.slide, x.by, x.file, x.edits.map(({ was, now, n, k }) => ({ was, now, n, k }))]), [
     ["one", "Femke Jansen", "Shed plan FJ.pptx", [{ was: "Paying from month 7", now: "First repayment in month 7", n: 1, k: 0 }]],
     ["two", "Femke Jansen", "Shed plan FJ.pptx", [{ was: "A builder is hard to find", now: "We are talking to one already", n: 1, k: 0 }]],
   ]);

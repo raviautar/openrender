@@ -5,6 +5,7 @@
 //   page.draw(text)                     the file drawn, up to its first megabyte
 //   page.picked()                       what is picked on the page: {from, to, words, line, last, spot} or null; words as the
 //                                       file has them, line and last the first and last line (from 1), spot where they end
+//   page.margin()                       how far in the page the margin right of its words starts: a comment's pin stands there
 //   page.lineAt(clientY)                the line of the file drawn there (from 1), or null
 //   page.box(line)                      where a line is drawn, in the page's own coordinates (scrolled along): {x, y, w, h}
 //   page.rects(from, to)                where that piece of the file is drawn, the same way: [{x, y, w, h}]
@@ -106,5 +107,6 @@ export function mdPage(art) {
     }
     return out;
   }
-  return { draw, picked, box, lineAt, rects };
+  const margin = () => Math.min(art.clientWidth - parseFloat(getComputedStyle(art).paddingRight) + 6, art.clientWidth - 30);
+  return { draw, picked, box, lineAt, rects, margin };
 }

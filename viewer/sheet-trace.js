@@ -4,8 +4,9 @@
 // back, so a figure is followed step by step to what was typed.
 //
 //   createNames(engine) -> {of(sid, r, c): "Beans, Kilos", span(sid, g): "Kilos, 8 rows"}      what a cell is called
-//   traceOf({engine, model}, at: {sid, r, c}, refs) -> {f, from, name, reads: [], users: [], charts: []}
-//   createTrace(X) -> {items(r, c): the cell menu's row, open(), close(), place(): with every drawing, refs(): outlines}
+//   traceOf({engine, model}, at: {sid, r, c}, refs) -> {f, from, name, reads: [], users: [], later: [], charts: []}
+//                                                      users read the cell; later read those, and so on to the end
+//   createTrace(X) -> {items(r, c): the cell menu's row, open(), close(), on(), place(): with every drawing, refs(): outlines}
 
 import { addr, blocksOf, parseRange, rangeText, sheetRef } from "./sheet-formula.js";
 import { chartParts } from "./sheet-chart-range.js";
@@ -15,7 +16,7 @@ import { esc, icon } from "./ui.js";
 const filled = (v) => v != null && v !== "";
 const words = (v) => (typeof v === "string" && v.trim() ? v.trim().replace(/\s+/g, " ") : "");
 const cut = (s, n = 48) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);
-const MOST_READ = 200000, MOST_UP = 20000;
+const MOST_READ = 200000, MOST_UP = 20000, MOST_ON = 3000;
 
 export function createNames(engine) {
   const heads = new Map();
@@ -73,17 +74,29 @@ export function traceOf({ engine, model }, at, refs = []) {
     seen.add(key);
     reads.push({ ...partOf(engine, names, x.sid, x.g, locale), color: x.color });
   }
-  const users = [], by = new Map();
-  for (const u of engine.readers(sid, r, c)) { if (u.sid === sid && u.r === r && u.c === c) continue; if (!by.has(u.sid)) by.set(u.sid, []); by.get(u.sid).push(addr(u.r, u.c)); }
-  for (const s of model.book.sheets) for (const a of blocksOf(by.get(s.id) || [])) { const g = parseRange(a), n = (g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1); users.push({ sid: s.id, g, n, name: names.span(s.id, g), text: n === 1 ? engine.show(s.id, g.r1, g.c1).text : "" }); }
-  users.sort((a, b) => (b.sid === sid) - (a.sid === sid) || a.n - b.n);
+  // Cells as few rows: a formula copied down is one.
+  const rowsFor = (list) => {
+    const by = new Map(), out = [];
+    for (const u of list) { if (!by.has(u.sid)) by.set(u.sid, []); by.get(u.sid).push(addr(u.r, u.c)); }
+    for (const s of model.book.sheets) for (const a of blocksOf(by.get(s.id) || [])) { const g = parseRange(a), n = (g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1); out.push({ sid: s.id, g, n, name: names.span(s.id, g), text: n === 1 ? engine.show(s.id, g.r1, g.c1).text : "" }); }
+    return out.sort((a, b) => (b.sid === sid) - (a.sid === sid) || a.n - b.n);
+  };
+  // What reads it, and what reads those, step by step to the end: the total and the tax behind a price.
+  const been = new Set([`${sid} ${r} ${c}`]), later = [];
+  const next = (list) => { const out = []; for (const x of list) for (const u of engine.readers(x.sid, x.r, x.c)) { const k = `${u.sid} ${u.r} ${u.c}`; if (!been.has(k)) { been.add(k); out.push(u); } } return out; };
+  let step = next([at]);
+  const users = rowsFor(step), steps = [];
+  // (what reads thousands of cells isn't followed on: a running total down a long sheet has a step for every row)
+  for (let n = step.length; n < MOST_ON && (step = next(step)).length; n += step.length) steps.push(step);
+  // A few: in the order they follow from it. Many: a column of them as one line.
+  if (steps.reduce((n, l) => n + l.length, 0) <= 40) for (const l of steps) later.push(...rowsFor(l)); else later.push(...rowsFor(steps.flat()));
   const charts = [];
   for (const s of model.book.sheets) for (const ch of model.sheets[s.id]?.charts || []) {
     let parts = null;
     try { parts = chartParts(ch.range); } catch {}
     if ((parts || []).some((p) => (p.sheet == null ? s.id : engine.sheetId(p.sheet)) === sid && p.g && r >= p.g.r1 && r <= p.g.r2 && c >= p.g.c1 && c <= p.g.c2)) charts.push({ sid: s.id, id: ch.id, at: ch.at, title: ch.title || "" });
   }
-  return { f: cell?.f || "", from, name: names.of(sid, r, c), value: engine.show(sid, r, c), reads, users, charts };
+  return { f: cell?.f || "", from, name: names.of(sid, r, c), value: engine.show(sid, r, c), reads, users, later, charts };
 }
 
 // One thing a formula reads: a cell, with its value and whether a formula makes it; or a range, with how many cells have
@@ -106,7 +119,7 @@ function partOf(engine, names, sid, g, locale) {
   }
   const days = isDateFormat(fmt), more = read >= MOST_READ;
   big.sort((x, y) => Math.abs(y.v) - Math.abs(x.v) || x.r - y.r || x.c - y.c);
-  return { sid, g, one: false, name: names.span(sid, g), n: filledN, nums, more, sum: nums && !days && !more ? formatValue(sum, fmt, locale).text ?? String(sum) : "", cells: big.slice(0, 50).map((x) => ({ r: x.r, c: x.c, name: g.c1 === g.c2 ? names.of(sid, x.r, x.c).split(", ")[0] : names.of(sid, x.r, x.c), text: engine.show(sid, x.r, x.c).text })), cellsN: big.length };
+  return { sid, g, one: false, name: names.span(sid, g), n: filledN, nums, more, sum: nums && !days && !more ? formatValue(sum, fmt, locale).text ?? String(sum) : "", cells: big.slice(0, 50).map((x) => ({ r: x.r, c: x.c, name: g.c1 === g.c2 ? names.of(sid, x.r, x.c).split(", ")[0] : names.of(sid, x.r, x.c), text: engine.show(sid, x.r, x.c).text, f: !!engine.formulaAt(sid, x.r, x.c) })), cellsN: big.length };
 }
 
 export function createTrace(X) {
@@ -146,7 +159,7 @@ export function createTrace(X) {
     if (!stay) { back.push(at); opened.clear(); }
     mine = true;
     X.goTo(`${sheetRef(X.sheetName(sid))}!${rangeText(g)}`);
-    if (!stay) look({ sid, r: g.r1, c: g.c1 }); else selKey = keyOf(G.sel);
+    if (!stay) look({ sid, r: g.r1, c: g.c1 }); else { selKey = keyOf(G.sel); render(); }
     mine = false;
     clear(g);
   }
@@ -171,6 +184,8 @@ export function createTrace(X) {
     const [list, i] = (b.dataset.go || "").split(" ");
     if (!list) return;
     const p = shown[list][+i];
+    // several cells: they are shown on the sheet, and each of them here, to go on from
+    if (list === "reads" && !p.one && p.cells.length && !opened.has(`r${i}`)) { opened.add(`r${i}`); drawnFor = ""; }
     step(p.sid, p.g, list === "reads" ? !p.one : p.n > 1);
   }
 
@@ -188,20 +203,22 @@ export function createTrace(X) {
     const f = S.cells[addr(at.r, at.c)]?.f || "", refs = f ? X.refsIn(f, at.sid) : [];
     shown = { ...traceOf(G, at, refs), refs };
     const T = shown, many = (n, w) => `${n.toLocaleString("en-US")} ${w}${n === 1 ? "" : "s"}`;
-    const what = T.f ? `<code class="tr-f">${colored(T.f, refs)}</code>` : T.from ? `<p class="tr-said">It comes out of the formula in <button type="button" class="linkish" data-do="from">${addr(T.from.r, T.from.c)}</button>.</p>` : `<p class="tr-said">${G.engine.value(at.sid, at.r, at.c) == null ? "Nothing is in it." : "It was typed or brought in: no formula makes it."}</p>`;
+    const what = T.f ? `<code class="tr-f">${colored(T.f, refs)}</code>` : T.from ? `<p class="tr-said">It comes out of the formula in <button type="button" class="linkish" data-do="from">${addr(T.from.r, T.from.c)}</button>.</p>` : `<p class="tr-said">${G.engine.value(at.sid, at.r, at.c) == null ? "Nothing is in it." : "Typed in: no formula makes it."}</p>`;
     const reads = T.reads.map((p, i) => {
       if (p.one) return row(`data-go="reads ${i}"`, { color: p.color, name: p.name, ref: cellRef(p.sid, p.g), text: p.text || "empty", more: p.f });
       const open = opened.has(`r${i}`), few = open ? p.cells : [];
       const said = p.n === 0 ? "empty" : p.nums > 1 && p.sum ? `${p.sum} in all` : many(p.n, "cell");
       return row(`data-go="reads ${i}"`, { color: p.color, name: p.name, ref: `${cellRef(p.sid, p.g)}${p.n ? `, ${many(p.n, "cell")}${p.more ? " and more" : ""}` : ""}`, text: said })
-        + (p.cells.length ? `<div class="tr-in">${few.map((x, k) => row(`data-cell="${i} ${k}"`, { name: x.name, ref: addr(x.r, x.c), text: x.text })).join("")}<button type="button" class="linkish" data-fold="r${i}" aria-expanded="${open}">${open ? "Show less" : p.cellsN > 1 ? `Its ${Math.min(p.cellsN, 50)}${p.cellsN > 50 ? " largest" : " numbers"}, largest first` : "Its number"}</button></div>` : "");
+        + (p.cells.length ? `<div class="tr-in">${few.map((x, k) => row(`data-cell="${i} ${k}"`, { name: x.name, ref: addr(x.r, x.c), text: x.text, more: x.f })).join("")}<button type="button" class="linkish" data-fold="r${i}" aria-expanded="${open}">${open ? "Show less" : p.cellsN > 1 ? `Its ${Math.min(p.cellsN, 50)}${p.cellsN > 50 ? " largest" : " numbers"}, largest first` : "Its number"}</button></div>` : "");
     }).join("");
-    const users = T.users.slice(0, opened.has("u") ? 200 : 8).map((p, i) => row(`data-go="users ${i}"`, { name: p.name, ref: `${cellRef(p.sid, p.g)}${p.n > 1 ? `, ${many(p.n, "cell")}` : ""}`, text: p.text, more: p.n === 1 })).join("") + (T.users.length > 8 ? `<button type="button" class="linkish" data-fold="u" aria-expanded="${opened.has("u")}">${opened.has("u") ? "Show less" : `All ${T.users.length}`}</button>` : "");
+    const using = (key, k) => T[key].slice(0, opened.has(k) ? 200 : 8).map((p, i) => row(`data-go="${key} ${i}"`, { name: p.name, ref: `${cellRef(p.sid, p.g)}${p.n > 1 ? `, ${many(p.n, "cell")}` : ""}`, text: p.text, more: p.n === 1 })).join("") + (T[key].length > 8 ? `<button type="button" class="linkish" data-fold="${k}" aria-expanded="${opened.has(k)}">${opened.has(k) ? "Show less" : `All ${T[key].length}`}</button>` : "");
+    const users = using("users", "u"), later = using("later", "l");
     const charts = T.charts.map((ch, i) => row(`data-chart="${i}"`, { name: ch.title || "A chart", ref: ch.sid === at.sid ? "Chart" : `Chart on ${X.sheetName(ch.sid)}`, text: "" })).join("");
     el.innerHTML = `<div class="dp-head">${back.length ? `<button type="button" class="icon-btn" data-do="back" aria-label="Back to ${addr(back.at(-1).r, back.at(-1).c)}" data-tip="Back to ${addr(back.at(-1).r, back.at(-1).c)}">${icon("back", 16)}</button>` : ""}<span class="title">${T.f || T.from ? "Where it comes from" : "What uses it"}</span><span class="grow"></span><button type="button" class="icon-btn" data-do="close" aria-label="Close">${icon("x", 16)}</button></div>
       <div class="pv-body tr-body" tabindex="-1"><div class="tr-here"><span><small>${esc(cellRef(at.sid, { r1: at.r, c1: at.c, r2: at.r, c2: at.c }))}</small>${T.name ? ` ${esc(T.name)}` : ""}</span><strong>${esc(T.value.text || "")}</strong></div>${what}
       ${T.f ? `<section><h3>Made from</h3>${reads || `<p class="tr-said">Nothing on the sheet: only what is written in the formula.</p>`}</section>` : ""}
       <section><h3>Used in</h3>${users + charts || `<p class="tr-said">No formula and no chart reads it.</p>`}</section>
+      ${later ? `<section><h3>And through those</h3>${later}</section>` : ""}
       ${X.ctx.chat?.() && T.f ? `<button type="button" class="btn tr-ask" data-do="ask">${icon("sparkle", 14)}Ask agent to explain it</button>` : ""}</div>`;
   }
   // With every drawing: another cell picked by hand is what it is about now; new values show.
@@ -212,6 +229,7 @@ export function createTrace(X) {
     render();
   }
   // What it reads, outlined on the grid in the colours of the panel, while the panel is open.
+  const on = () => !!el;
   const refs = () => (el && shown?.f ? shown.reads.filter((p) => p.sid === G.sid).map((p) => ({ g: p.g, color: p.color })) : []);
-  return { items, open, close, place, refs };
+  return { items, open, close, on, place, refs };
 }

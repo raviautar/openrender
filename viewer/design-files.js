@@ -36,8 +36,8 @@ export function tellLeft(res, title, lead, which = () => true) {
 export function designFileItems(ctx, i, get) {
   const board = ctx.board?.(), page = ctx.page?.();
   const pick = "Select an artboard first";
-  const run = (query, fallback) => get(ctx.id, query, fallback, (res) => {
-    if (!tellLeft(res, "What isn't in the file", "Everything else is in the file. These parts are missing or different:")) toast(query.format === "html" ? "Exported. It opens offline too" : "Exported");
+  const run = (query, fallback) => get(ctx.id, query, fallback, (res, name) => {
+    if (!tellLeft(res, "What isn't in the file", "Everything else is in the file. These parts are missing or different:")) toast(`Exported ${name}${query.format === "html" ? ". It opens offline too" : ""}`);
   });
   const items = [
     { label: "One HTML file", icon: "download", items: [

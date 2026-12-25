@@ -1848,7 +1848,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
 
   // ---------- a render's page gets going at once: its scripts preloaded (the kind's whole module graph, instead of
   // one import after another) and, at its end, the answers to its first reads (firstAnswers below). Its scripts and
-  // styles come from /v/<the viewer's version>/viewer/, kept by the browser for good (site/next.config.ts):
+  // styles come from /at/<the viewer's version>/viewer/, kept by the browser for good (site/next.config.ts):
   // the next open asks for none of them. A module imports the others by ./name, so they all come from there.
 
   const graphs = new Map();   // entry -> the /viewer/ modules it imports, itself included
@@ -1874,7 +1874,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (q.has("version") || q.has("export") || q.has("embed")) return r;
     const mods = [...new Set([...moduleGraph("artifact.js"), ...(KIND_MODULE[kind] ? moduleGraph(KIND_MODULE[kind]) : [])])];
     let kept = null;
-    try { kept = `/v/${viewerVersion(path.join(repoRoot, "viewer"))}/viewer/`; } catch (e) { console.error("viewer version:", e.message); }
+    try { kept = `/at/${viewerVersion(path.join(repoRoot, "viewer"))}/viewer/`; } catch (e) { console.error("viewer version:", e.message); }
     const fromKept = (m) => (kept ? kept + m.slice("/viewer/".length) : m);
     const links = mods.map((m) => `<link rel="modulepreload" href="${fromKept(m)}">`).join("");
     let html = r.body.toString("utf8");
@@ -1937,7 +1937,11 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       await Promise.all([...rest.map((x) => base + x), "/api/info"].map((x) => get(x)));
       // A deck's slides, in one turn: they are only files of a render that is here, and there can be a hundred.
       if (slides.length) await serial(`${ctx.user.id}/${id}`, async () => {
-        for (const url of slides) if (p.loaded.get(id)?.rev === rev) keep(url, await runApp(p.app, "GET", url, h, null));
+        // (no more once the page has its answer or the room is used: the render's turn isn't held for nothing)
+        for (const url of slides) {
+          if (closed || room <= 0 || p.loaded.get(id)?.rev !== rev) break;
+          keep(url, await runApp(p.app, "GET", url, h, null));
+        }
       });
     })();
     let timer = null;

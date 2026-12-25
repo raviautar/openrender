@@ -145,7 +145,7 @@ export function initNotices({ A = null, hosted = false, toast = () => {}, open =
     toast(hosted ? "On: when your agent is done with this render or answers while you're elsewhere, this computer says so" : "On: when your agent is done with a render or answers while you're elsewhere, this computer says so. An OpenRender page has to be open.", { ms: 7000 });
   }
   return {
-    item: () => (can() ? [{ label: "Notify me when my agent is done", checked: isOn(), onSelect: toggle }] : []),
+    item: () => (can() ? [{ label: "Notify me when my agent is done", icon: "bell", desc: hosted ? "With this render, or when it answers, while this page is open behind something else" : "With any render, or when it answers, while a page of OpenRender is open behind something else", checked: isOn(), onSelect: toggle }] : []),
     sign(evt) { if (hosted && isOn() && work.sign(evt)) again(); },
   };
 }

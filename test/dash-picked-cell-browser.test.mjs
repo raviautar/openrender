@@ -18,6 +18,9 @@ test("one click on a table's cell: Sources opens and the cell keeps its bar; the
     await J.wait(900);                                       // the page is drawn again at its new width
     assert.ok(await J.frameSpot(`document.querySelector('.oa-bar:not([hidden]) [data-a="ask"]')`), "Ask agent is still by the cell");
     assert.ok(await J.frameSpot(`(() => { const s = document.querySelector(".oa-sel:not([hidden])").getBoundingClientRect(), c = (${cell}).getBoundingClientRect(); return Math.abs(s.top + 2 - c.top) < 3 && Math.abs(s.left + 2 - c.left) < 3 ? document.querySelector(".oa-sel") : null; })()`), "the frame is on the cell as it is drawn now");
+    // named after its own block, not the chart beside it that shows the same numbers; the code is folded
+    assert.equal(await J.run(`document.querySelector(".dx-field").textContent`), "Every row, Kilos, 2026-02-01");
+    assert.deepEqual(await J.run(`[!!document.querySelector(".dx-how"), !!document.querySelector(".dx-how[open]")]`).then(([has, open]) => (has ? open : false)), false);
     const nums = `[...document.querySelectorAll("[data-draw] svg text")].filter((t) => t.textContent.trim() === "20")`;
     await J.server(() => J.frameSpot(`${nums}[0]`), (x) => !!x, "the chart's 20");
     assert.ok(await J.frameSpot(`${nums}.every((t) => t.getBoundingClientRect().top >= t.ownerSVGElement.getBoundingClientRect().top) ? ${nums}[0] : null`), "the number over the tallest column is inside the drawing, not cut off");
