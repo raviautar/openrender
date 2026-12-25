@@ -5,6 +5,8 @@
 ### The hosted site
 
 - An agent that reads a design, a whiteboard or a deck no longer waits for all its old versions to come out of storage, only to say how many there are. With many versions of a big one that was several megabytes a time.
+- Your agent's first look at a render with many versions is quicker: asking your open page what you have selected brought every old version out of storage first. The same went for the first thing you picked on a page.
+- Your agent knows which artboards you have in view on a design, whichever of the site's servers it reaches; "make this one blue" could leave it asking which one you mean.
 
 ### Docs
 

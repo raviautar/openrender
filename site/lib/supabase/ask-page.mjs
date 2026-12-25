@@ -55,7 +55,7 @@ export function askPage({ url, key, topic, ms = ASK_MS, WS = globalThis.WebSocke
 }
 
 // Of several open pages' answers, the one he is at: the selection that changed last, the deck window he did something
-// in last (else the one that said it last).
+// in last (else the one that said it last), the design window he moved in last.
 export function hereOf(answers) {
   const fresh = (x) => Number.isFinite(x?.ago) && x.ago >= 0;
   let selected = null, viewing = null;
@@ -63,7 +63,10 @@ export function hereOf(answers) {
     const s = a?.selected;
     if (s && Array.isArray(s.items) && fresh(s) && (!selected || s.ago < selected.ago)) selected = { items: s.items.filter((x) => typeof x === "string").slice(0, 20), ago: s.ago };
     const v = a?.viewing;
-    if (v && typeof v.slide === "string" && fresh(v)) {
+    if (v && typeof v.page === "string" && Array.isArray(v.boards) && fresh(v)) {
+      const moved = (x) => (Number.isFinite(x.movedAgo) && x.movedAgo >= 0 ? x.movedAgo : 1e12 + x.ago);
+      if (!viewing?.page || moved(v) < moved(viewing)) viewing = { page: v.page, boards: v.boards.filter((x) => typeof x === "string").slice(0, 6), shown: Number(v.shown) || 0, ago: v.ago, movedAgo: v.movedAgo };
+    } else if (v && typeof v.slide === "string" && fresh(v)) {
       const score = (x) => (Number.isFinite(x.didAgo) ? x.didAgo : 1e12 + x.ago);
       if (!viewing || score(v) < score(viewing)) viewing = { slide: v.slide, ago: v.ago, ...(typeof v.did === "string" && Number.isFinite(v.didAgo) ? { did: v.did, didAgo: v.didAgo } : {}) };
     }
