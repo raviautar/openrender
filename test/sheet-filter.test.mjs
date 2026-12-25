@@ -47,3 +47,31 @@ test("make table takes the rows after an empty one, the window finds one among m
   await until(() => mine()?.A?.values.length === 2); assert.deepEqual(mine().A.values, ["N0001", "N0002"]);
   net.gate = null; fire("online"); await sleep(100); await p.stop();
 });
+
+test("a second condition with or in the window, for oneself and for everyone, and it is there when the window opens again", async () => {
+  const p = await openSheet([{ op: "cells.set", at: "A1", values: [["Item", "Amount"], ["a", 5], ["b", 50], ["c", 500], ["d", null]] }, { op: "table.add", range: "A1:B5", own: true }]);
+  const X = hooks.X, t = () => X.G.sheet().tables[0], d = () => $("dialog.sx-filter"), yes = () => d().querySelector('.actions [value="yes"]').click();
+  const shows = (f) => [5, 50, 500, null].filter((v) => filterTest(f)(v, String(v ?? "")));
+  try {
+    X.menus.filterColumn(t(), 1);
+    d().querySelector('[data-t="cond"]').click();
+    d().querySelector("[data-or]").click();
+    const rows = () => [...d().querySelectorAll(".sx-ftest")];
+    assert.equal(rows().length, 2);
+    for (const [i, op, v] of [[0, "gt", "100"], [1, "lt", "10"]]) { rows()[i].querySelector("select").value = op; rows()[i].querySelector(".v1").value = v; }
+    yes();
+    const mine = () => X.mine.seen(t()).filters?.B;
+    await until(mine);
+    assert.deepEqual(mine(), { op: "either", tests: [{ op: "gt", value: 100 }, { op: "lt", value: 10 }] });
+    assert.deepEqual(shows(mine()), [5, 500]);
+    X.menus.filterColumn(t(), 1);
+    assert.deepEqual(rows().map((r) => r.querySelector(".v1").getAttribute("value")), ["100", "10"]);
+    d().querySelector('.actions [value="no"]').click();
+    // an agent's, or everyone's: the same through an op, and a file keeps it
+    const r = await p.post(`${p.at}/ops`, { ops: [{ op: "filter.set", table: t().id, col: "B", test: "either", tests: [{ test: "gt", value: 100 }, { op: "empty" }] }] });
+    assert.ok(!r.error, JSON.stringify(r));
+    const kept = (await p.model()).sheets.s1.tables[0].filters["1"];
+    assert.deepEqual(shows(kept), [500, null]);
+    assert.match((await p.post(`${p.at}/ops`, { ops: [{ op: "filter.set", table: t().id, col: "B", test: "either", tests: [{ test: "gt", value: 100 }] }] })).error, /either takes tests/);
+  } finally { await p.stop(); }
+});

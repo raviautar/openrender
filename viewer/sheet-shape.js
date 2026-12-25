@@ -143,7 +143,8 @@ export function fitTable(t) {
   for (const [k, f] of Object.entries(isObj(t.filters) ? t.filters : {})) {
     if (!/^\d{1,5}$/.test(k) || !isObj(f)) continue;
     const values = Array.isArray(f.values) ? f.values.map((v) => (v == null ? "" : wordOf(v) ?? String(v))) : undefined;
-    const fit = withFields(f, { values: values && f.values.every((v, i) => v === values[i]) ? f.values : values, op: typeof f.op === "string" ? f.op : undefined, value: wordOf(f.value) == null ? undefined : f.value, value2: wordOf(f.value2) == null ? undefined : f.value2 });
+    const fit = withFields(f, { values: values && f.values.every((v, i) => v === values[i]) ? f.values : values, op: typeof f.op === "string" ? f.op : undefined, value: wordOf(f.value) == null ? undefined : f.value, value2: wordOf(f.value2) == null ? undefined : f.value2, tests: undefined });
+    if (fit.op === "either") { const tests = (Array.isArray(f.tests) ? f.tests : []).filter((x) => x && typeof x === "object" && typeof x.op === "string" && x.op !== "either").slice(0, 12).map((x) => withFields(x, { value: wordOf(x.value) == null ? undefined : x.value, value2: wordOf(x.value2) == null ? undefined : x.value2, values: undefined, tests: undefined })); if (!tests.length) continue; fit.tests = tests; }
     if (fit.values || fit.op) filters[k] = fit;
   }
   return { ...withFields(t, { id: idOf(t), name: wordOf(t.name) || undefined, query: wordOf(t.query) || undefined, filters: undefined }), ...(Object.keys(filters).length ? { filters } : {}) };

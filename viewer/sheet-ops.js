@@ -75,7 +75,7 @@
 //   sort {sheet, range | table, by: [{col: "B" | 1-based, desc?}], header?}   last rows that add up the rows above
 //                                                  (a total) stay at the bottom. opts.headed: without header, a range
 //                                                  whose first row names numbers under it keeps that row on top
-//   filter.set {sheet, table, col, values? (the ones to show), test?: gt | lt | gte | lte | eq | ne | between | contains | empty |
+//   filter.set {sheet, table, col, values? (the ones to show), test?: gt | lt | gte | lte | eq | ne | between | contains | empty | either (tests: [{test, value}, …]: one of them) |
 //                                                  notEmpty, value?, value2?, query?}; filter.clear {sheet, table, col?}
 //                                                  these and sort are for everyone; a view is for who opens it
 //   view.add {sheet, name, table?, filters?: [{col, values? | test?, value?, value2?}], query?, sort?: [{col, desc?}], id?}
@@ -2861,8 +2861,12 @@ function spillsOf(engine, sid, S, g) {
 function filterFrom(op) {
   const f = {};
   if (op.values != null) { if (!Array.isArray(op.values)) fail("values is the list of values to show"); f.values = op.values.map((v) => (v == null ? "" : String(v))); }
+  if (op.test === "either") {
+    if (!Array.isArray(op.tests) || op.tests.length < 2 || op.tests.length > 12) fail('either takes tests: [{test: "gt", value: 100}, {test: "lt", value: 10}]');
+    return { op: "either", tests: op.tests.map((x) => { const test = x?.test ?? x?.op; if (!test || test === "either") fail("each of tests is {test, value?, value2?}"); return filterFrom({ test, value: x.value, value2: x.value2 }); }) };
+  }
   if (op.test != null) {
-    if (!["gt", "lt", "gte", "lte", "eq", "ne", "between", "contains", "empty", "notEmpty"].includes(op.test)) fail("test is gt, lt, gte, lte, eq, ne, between, contains, empty or notEmpty");
+    if (!["gt", "lt", "gte", "lte", "eq", "ne", "between", "contains", "empty", "notEmpty"].includes(op.test)) fail("test is gt, lt, gte, lte, eq, ne, between, contains, empty, notEmpty, or either with tests");
     f.op = op.test; if (op.value !== undefined) f.value = op.value; if (op.value2 !== undefined) f.value2 = op.value2;
   }
   return f;
@@ -3293,6 +3297,8 @@ export function looksLikeTable(sheet, g) {
 // ---------- filters: which rows of a table are hidden, from its criteria and the shown values
 
 export function filterTest(f) {
+  // one of several conditions on the column ("over 100 or under 10")
+  if (f.op === "either" && Array.isArray(f.tests)) { const any = f.tests.map(filterTest); return (v, text) => !any.length || any.some((t) => t(v, text)); }
   const tests = [];
   if (f.values) { const set = new Set(f.values.map((v) => String(v).toLowerCase())); tests.push((v, text) => set.has(String(text ?? "").toLowerCase())); }
   if (f.op) {

@@ -361,6 +361,10 @@ dialog.sx-options[open] { margin-top: 14vh; }
 .sx-vals span:nth-child(2) { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sx-vals .n { color: var(--faint); font-size: 12px; }
 .sx-fc { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
+.sx-chartset .sx-say input { width: 100%; box-sizing: border-box; }
+.sx-ftests, .sx-ftest { display: flex; flex-direction: column; gap: 8px; }
+.sx-forw { color: var(--muted); font-size: 13px; }
+.sx-for { align-self: flex-start; }
 .sx-fc [hidden] { display: none; }
 dialog.oa-dialog .actions .grow { flex: 1; }
 .sx-sortrows { display: flex; flex-direction: column; gap: 8px; margin: 10px 0 6px; }
