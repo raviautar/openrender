@@ -350,6 +350,14 @@ test("the title's ··· menu has Print with ⌘P under Export, where a spreadsh
   } finally { await p.stop(); }
 });
 
+test("the menu says Not set for a sheet without a time zone, and has the sheet's own among the ones to choose", async () => {
+  const { zoneChoices } = await import("../viewer/sheet-menus.js");
+  const none = zoneChoices(null, "Europe/Amsterdam"), kolkata = zoneChoices("Asia/Kolkata", "America/New_York");
+  assert.deepEqual([none.set, none.said], [null, "Not set"]);
+  assert.deepEqual([kolkata.set, kolkata.said, kolkata.list.filter((z) => z === "Asia/Kolkata").length], ["Asia/Kolkata", "Asia/Kolkata", 1]);
+  assert.ok(zoneChoices(null, "Africa/Lagos").list.includes("Africa/Lagos"));
+});
+
 test("a new dropdown under a header like Paid starts as Yes / No; under Priority as High, Medium, Low; else Status as before", async () => {
   const { presetFor } = await import("../viewer/sheet-menus.js");
   assert.deepEqual(["Paid", "paid?", "Coming", "Confirmed", "Priority", "Room", ""].map((h) => presetFor(h).map((o) => o.label).join("/")),

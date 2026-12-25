@@ -459,14 +459,9 @@ export function createMenus(X) {
       const loc = LOCALES[L] ? { "en-US": "English (United States)", "en-GB": "English (United Kingdom)", "nl-NL": "Dutch (Netherlands)", "de-DE": "German (Germany)", "fr-FR": "French (France)" }[L] : L;
       const lb = add(row({ label: "Locale", icon: "globe", hint: loc }));
       lb.addEventListener("click", () => subBeside(lb, Object.keys(LOCALES).map((k) => ({ label: { "en-US": "English (United States)", "en-GB": "English (United Kingdom)", "nl-NL": "Dutch (Netherlands)", "de-DE": "German (Germany)", "fr-FR": "French (France)" }[k] || k, checked: k === L, onSelect: () => apply([{ op: "book.update", locale: k }]) }))));
-      const tz = G.model.book.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
-      const tb = add(row({ label: "Time zone", icon: "clock", hint: tz.replace(/_/g, " ") }));
-      tb.addEventListener("click", () => {
-        const zones = ["UTC", "Europe/Amsterdam", "Europe/London", "Europe/Berlin", "America/New_York", "America/Chicago", "America/Los_Angeles", "America/Paramaribo", "Asia/Tokyo", "Asia/Singapore", "Australia/Sydney"];
-        const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
-        if (!zones.includes(here)) zones.unshift(here);
-        subBeside(tb, zones.map((z) => ({ label: z.replace(/_/g, " "), checked: z === tz, onSelect: () => apply([{ op: "book.update", timeZone: z }]) })));
-      });
+      const zone = zoneChoices(G.model.book.timeZone, Intl.DateTimeFormat().resolvedOptions().timeZone);
+      const tb = add(row({ label: "Time zone", icon: "clock", hint: zone.said }));
+      tb.addEventListener("click", () => subBeside(tb, zone.list.map((z) => ({ label: z.replace(/_/g, " "), checked: z === zone.set, onSelect: () => apply([{ op: "book.update", timeZone: z }]) }))));
     }
     input.addEventListener("input", render);
     input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.isComposing || e.keyCode === 229) return; if (e.key === "Enter") list.querySelector("button")?.click(); if (e.key === "Escape") { closePop(); X.focusSink(); } });
@@ -767,15 +762,15 @@ export function createMenus(X) {
     const { g } = cleanBlock(), c = Math.min(Math.max(G.sel.c, g.c1), g.c2), value = (r, cc) => G.engine.value(G.sid, r, cc);
     const p = splitPlan(G.model, G.sid, { r1: g.r1, r2: g.r2, c1: c, c2: c }, value, sep);
     if (!p.ops.length) { toast(p.why); return; }
-  // (a table's own rows; else from the block the selected cell is in, or the sheet's top)
-  function sortWords(c, t) {
-    const g = t ? parseRange(t.range) : null, b = g || { r1: G.sheet().frozen?.rows ? G.sheet().frozen.rows - 1 : 0, r2: G.engine.bounds(G.sid).rows - 1 };
-    return sortNames((r) => G.engine.show(G.sid, r, c), b.r1 + (t && t.header !== false ? 1 : 0), b.r2);
-  }
     const said = changesSaid(p.ops), still = X.still();
     if (said && !(await confirmDialog({ title: `Split column ${colName(c)} at ${p.name}?`, body: `It goes into ${p.cols} columns; the columns right of it move over.${said}`, confirm: "Split" }))) return;
     if (!still()) return;
     if (apply(p.ops)) X.undoToast(`Split column ${colName(c)} at ${p.name} into ${p.cols} columns`);
+  }
+  // (a table's own rows; else from the block the selected cell is in, or the sheet's top)
+  function sortWords(c, t) {
+    const g = t ? parseRange(t.range) : null, b = g || { r1: G.sheet().frozen?.rows ? G.sheet().frozen.rows - 1 : 0, r2: G.engine.bounds(G.sid).rows - 1 };
+    return sortNames((r) => G.engine.show(G.sid, r, c), b.r1 + (t && t.header !== false ? 1 : 0), b.r2);
   }
   function sortBy(desc, col = colName(G.sel.c)) {
     const b = sortBlock();
