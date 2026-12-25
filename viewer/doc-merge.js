@@ -63,6 +63,18 @@ function rising(nums) {
 // ---------- which item of one list is which of another, when only what they say tells
 
 const words = (s) => s.match(TOKEN)?.filter((w) => WORD.test(w)) || [];
+// A text's words, how often each: counted once for a text held beside many others (a long paragraph pasted over a list
+// is held beside every line of it). n: how many in all.
+let bags = new Map(), held = 0;
+function bagOf(s) {
+  let bag = bags.get(s);
+  if (bag) return bag;
+  const all = words(s), of = new Map();
+  for (const w of all) of.set(w, (of.get(w) || 0) + 1);
+  if (bags.size >= 2000 || held > 2e6) { bags = new Map(); held = 0; }
+  bags.set(s, bag = { of, n: all.length }); held += s.length;
+  return bag;
+}
 export function alike(a, b) {           // 0 to 1: how much two texts share, by words or by a common start and end
   if (a === b) return 1;
   if (!a || !b) return 0;
@@ -70,11 +82,10 @@ export function alike(a, b) {           // 0 to 1: how much two texts share, by 
   let p = 0, s = 0;
   while (p < min && a[p] === b[p]) p++;
   while (s < min - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++;
-  const wa = words(a), wb = words(b), bag = new Map();
-  for (const w of wa) bag.set(w, (bag.get(w) || 0) + 1);
+  const wa = bagOf(a), wb = bagOf(b), [few, more] = wa.of.size < wb.of.size ? [wa.of, wb.of] : [wb.of, wa.of];
   let hit = 0;
-  for (const w of wb) { const n = bag.get(w) || 0; if (n) { hit++; bag.set(w, n - 1); } }
-  return Math.max((p + s) / max, wa.length + wb.length ? (2 * hit) / (wa.length + wb.length) : 0);
+  for (const [w, n] of few) hit += Math.min(n, more.get(w) || 0);
+  return Math.max((p + s) / max, wa.n + wb.n ? (2 * hit) / (wa.n + wb.n) : 0);
 }
 
 // Pairs [i, j]: the same item in a and x. Equal ones in order first, then equal ones that moved, then, between two
@@ -138,10 +149,10 @@ function pairUp(a, x, { key, like, kin = () => true, moves = true, least = 9, on
 const kindOf = (b) => (isText(b) ? "text" : b.type);
 // Charts and diagrams may say who they are: the same id is the same block, whatever it shows now.
 const artId = (b) => (isArt(b) && readArt(b).id) || "";
-export const blockPairs = (a, x) => pairUp(a, x, {
+export const blockPairs = (a, x) => { const said = new Map(), textOf = (b) => { let t = said.get(b); if (t == null) said.set(b, t = plainOf(b)); return t; }; return pairUp(a, x, {
   key: blockKey, kin: (p, q) => kindOf(p) === kindOf(q) && (artId(p) === artId(q) || !artId(p) || !artId(q)),
-  like: (p, q) => (p.type === "image" ? (p.src === q.src ? 1 : 0) : artId(p) && artId(p) === artId(q) ? 1 : alike(plainOf(p), plainOf(q))),
-});
+  like: (p, q) => (p.type === "image" ? (p.src === q.src ? 1 : 0) : artId(p) && artId(p) === artId(q) ? 1 : alike(textOf(p), textOf(q))),
+}); };
 
 // Give blocks read again from the server the ids the same blocks had, so what is kept by id (Undo, a fold) still holds.
 export function adoptIds(old, blocks) {
