@@ -269,6 +269,18 @@ test("colours read in every form, WCAG contrast, the grounds a usage names", () 
   assert.equal(contrastBadge(m, m.colors[2], "light"), null, "no grounds named, no badge");
 });
 
+test("contrast: only words a colour is said to carry, never what it is said not to, nor a card on its ground", () => {
+  const on = (usage) => { const m = parseTokens({ color: { tokens: [{ name: "x", value: "#A8D5D8", usage }, ...["wall", "lead", "white", "red", "surface.raised"].map((name) => ({ name, value: "#ffffff" }))] } }); return groundsOf(m, m.colors[0]); };
+  assert.deepEqual(on("The leak advice's ground, with lead words; short notes on lead. Never words on white"), ["lead"]);
+  assert.deepEqual(on("Hover and pressed on red; links and error text on white and on wall"), ["white", "wall"]);
+  assert.deepEqual(on("A card, a table or a field standing on wall"), []);
+  assert.deepEqual(on("A selected or hovered row on wall"), []);
+  assert.deepEqual(on("Words on wall, never on white"), ["wall"]);
+  assert.deepEqual(on("Table text on surface.raised"), ["surface.raised"]);
+  assert.deepEqual(on("White words read on it; as text on white"), ["white"]);
+  assert.deepEqual(on("Second-rank words on wall, red and lead"), ["wall", "red", "lead"]);
+});
+
 // ---------- paths, the marker, the parts of a system
 
 test("paths a system refuses", () => {

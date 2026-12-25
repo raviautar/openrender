@@ -158,7 +158,7 @@ async function start() {
     A.installItems = () => [...(HOSTED ? [] : installItems(A)), ...notices.item()];
   }
   if (!BARE) { together = initRelated(A, { home: () => !HOSTED, changed: renderUsed }); A.related = () => together.items(); A.relatedCount = () => together.count(); }
-  if (!BARE) { tabs = initTabs(A); making = initMaking(A); }
+  if (!BARE) { tabs = initTabs(A); making = initMaking(A, () => design); }
   if (A.type !== "design-system" && A.type !== "code" && A.type !== "motion") initToolbarToggle(A.type);
   threads = createThreads(id);
   if (!BARE) events = onEvents(onEvent, (says) => {
