@@ -5,6 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createEngine } from "../viewer/sheet-engine.js";
+import "../viewer/sheet-fns.js";
 import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
 import { addr, parseAddr } from "../viewer/sheet-formula.js";
 import { NOW } from "./sheet-fn.mjs";
@@ -105,6 +106,20 @@ function formula(R, n, hows) {
     (r) => `=COUNTIF(${at(r, "A")},${like(r)})&"/"&SUMIF(${at(r, "A")},${like(r)},${at(r, "B")})&"/"&COUNTIFS(${at(r, "A")},${like(r)},${at(r, "C")},C${r})`,
     (r) => `=IFERROR(VLOOKUP(${like(r)},${at(r, "A", "C")},2,FALSE),"none")&"/"&IFERROR(MATCH(${like(r)},${at(r, "C")},0),"none")`,
     (r) => `=XLOOKUP(${like(r)},${at(r, "A")},${at(r, "B")},"none",2,${way})&"/"&IFERROR(XMATCH(${like(r)},${at(r, "C")},2,${way}),"none")`,
+    (r) => `=COUNTIF(${at(r, "A")},LEFT(A${r},1)&"*"&RIGHT(A${r},1))&"/"&IFERROR(MATCH("*"&LEFT(A${r},2)&"?*",${at(r, "A")},0),"none")&"/"&SUMIF(${at(r, "A")},"?"&MID(A${r},2,9),${at(r, "B")})`,
+    // the numbers between two
+    (r) => `=SUMIFS(${at(r, "B")},${at(r, "B")},">="&B${r},${at(r, "B")},"${R.one(["<", "<="])}"&B${r}+${R.one([1, 5, 40])})&"/"&COUNTIFS(${at(r, "B")},">"&B${r}-2,${at(r, "A")},${when(r)},${at(r, "B")},"<"&B${r})`,
+    (r) => `=MAXIFS(${at(r, "C")},${at(r, "B")},"<"&B${r},${at(r, "B")},">"&B${r}-9)&"/"&IFERROR(AVERAGEIFS(${at(r, "B")},${at(r, "B")},">="&B${r}),"none")`,
+    (r) => `=SUMPRODUCT((${at(r, "B")}>=B${r}-1)*(${at(r, "B")}<B${r}+3)*${at(r, "B")})`,
+    (r) => `=SUMPRODUCT((B${r}${R.one(["<", ">=", "<="])}${at(r, "B")})*(${at(r, "A")}=A${r}))+1&"/"&SUMPRODUCT(--(${at(r, "B")}<B${r}),--(${at(r, "B")}>=B${r}-4))`,
+    // by several conditions
+    (r) => `=IFERROR(MATCH(1,(${at(r, "A")}=${key(r)})*(${at(r, "C")}${R.one(["=", "<>", ">"])}C${r}),0),"none")&"/"&IFERROR(MATCH(TRUE,${at(r, "B")}>B${r},0),"none")&"/"&IFERROR(MATCH(1,--(${at(r, "A")}=A${r}),0),"none")`,
+    (r) => `=XLOOKUP(1,(${at(r, "A")}=A${r})*(${at(r, "B")}=B${r}),${at(r, "C")},"none")&"/"&COUNTA(XLOOKUP(TRUE,${at(r, "A")}=${key(r)},${at(r, "A", "C")},7))`,
+    (r) => `=SUM(FILTER(${at(r, "B")},${at(r, "A")}=${key(r)},0))&"/"&TEXTJOIN(",",TRUE,FILTER(${at(r, "A", "C")},(${at(r, "A")}=A${r})*(${at(r, "B")}>=B${r}),"none"))`,
+    (r) => `=IFERROR(LOOKUP(2,1/((${at(r, "A")}=${key(r)})*(${at(r, "C")}=C${r})),${at(r, "B")}),"none")&"/"&IFERROR(LOOKUP(2,1/(${at(r, "A")}=A${r}),${at(r, "C")}),"none")`,
+    (r) => `=${R.one(["SUM", "MAX", "MIN", "AVERAGE", "COUNT", "MEDIAN"])}(IF(${at(r, "A")}=${key(r)},${at(r, "B")}))&"/"&SUM(IF((${at(r, "A")}=A${r})*(${at(r, "B")}>B${r}),${at(r, "B")}))`,
+    // by columns joined
+    (r) => `=IFERROR(MATCH(A${r}&C${r},${at(r, "A")}&${at(r, "C")},0),"none")&"/"&XLOOKUP(A${r}&"|"&B${r},${at(r, "A")}&"|"&${at(r, "B")},${at(r, "C")},"none",0,${way})&"/"&COUNTA(XLOOKUP(B${r}&"",${at(r, "B")}&"",${at(r, "A", "C")},7))`,
     // the nearest number, of a list in any order
     (r) => `=XLOOKUP(B${r}+${R.one([0.5, -0.5, 0])},${at(r, "B")},${at(r, "A")},"none",${R.one([1, -1])},${way})`,
     (r) => `=IFERROR(XMATCH(B${r}*1.01,${at(r, "B")},${R.one([1, -1])},${way}),"none")`,

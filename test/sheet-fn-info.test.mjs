@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createEngine } from "../viewer/sheet-engine.js";
+import "../viewer/sheet-fns.js";
 import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
 import { parseAddr } from "../viewer/sheet-formula.js";
 import { table, NOW } from "./sheet-fn.mjs";

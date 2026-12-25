@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createEngine } from "../viewer/sheet-engine.js";
-import { F, Ref } from "../viewer/sheet-funcs.js";
+import { F, Ref } from "../viewer/sheet-fns.js";
 import { sheet, calc, table, NOW } from "./sheet-fn.mjs";
 
 const V = "#VALUE!", N = "#NUM!", D = "#DIV/0!", NA = "#N/A";

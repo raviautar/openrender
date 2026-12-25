@@ -13,6 +13,7 @@
 // subtotals the sum is of those two. An average or a count in the way is left out; a text or an error among the numbers
 // doesn't end them, and neither do rows of the same list that have no number yet (as Excel takes them).
 
+import "./sheet-fns.js";      // what it writes comes from what the cells show: with every function in, or not at all
 import { addr, rangeText, refsIn } from "./sheet-formula.js";
 import { isDateFormat } from "./sheet-format.js";
 import { toast, touchOnly } from "./ui.js";

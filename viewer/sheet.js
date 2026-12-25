@@ -11,11 +11,11 @@
 // over the grid, comments on cells, version history, import and export.
 
 import { whenUsed, use, icon, esc, openMenu, closeMenu, confirmDialog, toast, say, relTime, touchOnly, keyboardUp, keyboardBar, shownTop, shownBottom } from "./ui.js";
-import { later } from "./later.js";
+import { later, whenIn } from "./later.js";
 import { K, pressed } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, parse, ownForm, editForm, refRange, shiftFormula, moveFormula, bookHere, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { editText as plainEdit, typedDay, displayGeneral, formatValue, isDateFormat, todayIn, nowIn, LOCALES } from "./sheet-format.js";
-import { FUNCS, FUNC_NAMES } from "./sheet-funcs.js";
+import { FUNCS, MORE, more, asksMore } from "./sheet-funcs.js";
 import { sheetSystem } from "./sheet-system.js";
 import { createEngine } from "./sheet-engine.js";
 import { applySheetOps, putCell, percentTyped, shiftSteps, moveBack, shiftRangeText, shiftIndex, shiftView, filteredRows, viewOrder, tableAt, mergeAt, regionAround, looksLikeTable, quietTable, widthOf, foldedLines, usedBy } from "./sheet-ops.js";
@@ -73,6 +73,14 @@ export const hooks = {};
 // table's hold lines of the other parts, so those two wait for all of it.
 const MENUS = later("./sheet-menus.js", { first: true, plain: true });
 const LATE = hooks.parts = later("./sheet-parts.js", { next: true, plain: true });
+// Every function but the common ones: before the first look of a sheet that asks for one of them, else after it. Until
+// they are in, a formula that calls one is #NAME?: nothing that comes from it may be written or copied. The menus and
+// the other parts that do so import them, and run only with them (sheet-menus.js); a copy waits (copySelection).
+const FNS = later("./sheet-fns.js", { next: true, plain: true });
+const askFor = (asks) => { if (!MORE.in && asks()) FNS().catch(() => {}); };
+const engineOf = (model) => { askFor(() => asksMore(model)); return createEngine(model); };
+// What an address or a file fills cells with (sheet-ops.js source.fill), kept from an earlier visit.
+const READ_IN = later("./sheet-read.js", { rare: true });
 const SUM = later("./sheet-autosum.js", { next: true, plain: true }), F4 = later("./sheet-f4.js", { next: true, plain: true }), PASTE = later("./sheet-paste.js", { next: true, plain: true }), ADD = later("./sheet-add-box.js", { next: true, plain: true }), PUT = later("./sheet-put-back.js", { next: true, plain: true });
 function standIn(X) {
   const here = () => JSON.stringify([X.G.sid, X.G.sel]);
@@ -169,6 +177,8 @@ export async function startSheet(A, ctx) {
   // What an earlier visit could not send goes first, so the sheet read now has it.
   const back = A.readOnly ? { saved: 0, refused: [], waiting: [] } : await Q.recover();
   const first = await req("GET", base);
+  const kept = JSON.stringify(back.waiting), waits = [...(!MORE.in && (asksMore(first) || more(kept)) ? [FNS] : []), ...(/"source\./.test(kept) ? [READ_IN] : [])];
+  await Promise.all(waits.map(whenIn));
   const G = {
     A, model: { book: first.book, sheets: first.sheets }, engine: null, sid: null,
     sel: { r: 0, c: 0, ranges: [{ r1: 0, c1: 0, r2: 0, c2: 0 }], end: { r: 0, c: 0 } },
@@ -180,8 +190,10 @@ export async function startSheet(A, ctx) {
   let sortLater = false;
   const orders = new Map();
   bookHere(() => G.model.book);
-  G.engine = createEngine(G.model);
+  G.engine = engineOf(G.model);
   Object.assign(SY, { seq: first.seq || 0, run: first.run || null, base: first.seq || 0 });
+  // (what others wrote while the page waited came with no word of it here)
+  if (waits.length) SY.stale = { sheets: first.book.sheets.map((s) => s.id), seq: 0, every: true };
   const nowhere = [];      // cells of what still waits, in rows or columns deleted since
   if (back.waiting.length) { SY.also = rebase(back.waiting, first, CLIENT, nowhere); Q.keep(); }
   for (const ops of stillToSend(back.waiting)) try { applySheetOps(G.model, ops, { engine: G.engine, undo: false }); G.engine.rebuild(); } catch {}
@@ -421,6 +433,7 @@ export async function startSheet(A, ctx) {
     if (record && out.undo.length) { entry = { undo: out.undo, sid: G.sid, sel: sel || snapSel() }; U.undo.push(entry); if (U.undo.length > 200) U.undo.shift(); U.redo = []; }
     lastStep = entry;
     out.batch = send(sortedOps(ops, out.results), entry);
+    askFor(() => more(JSON.stringify(ops)));
     if (record) growStep(out.results);
     // rows put in right over a total: what took them in with it is said, and the toast's Undo takes back all of it
     const put = record ? out.results.filter((r, i) => /^(rows|cols)\.insert$/.test(ops[i]?.op) && r?.grew?.length) : [];
@@ -822,6 +835,7 @@ export async function startSheet(A, ctx) {
     // a tab deleted elsewhere: its cells go here too (only the book says it's gone)
     if (d.book?.sheets) for (const sid of Object.keys(model.sheets)) if (!d.book.sheets.some((x) => x.id === sid)) delete model.sheets[sid];
     model.book = d.book;
+    askFor(() => asksMore(model));
     if (G.viewing) return;
     // typing in it: the cell closes now, and one line says the words weren't saved, with the words
     if (G.editing && !model.sheets[G.editing.sid]) commitEdit();
@@ -1327,6 +1341,7 @@ export async function startSheet(A, ctx) {
     const E = G.editing;
     const el = E?.from === "bar" ? inputEl : edText;
     if (!E || !E.formula) { sugg.hidden = true; return; }
+    if (!MORE.in) FNS().then(() => { if (G.editing === E) suggest(); }, () => {});
     const pos = el.selectionStart, text = el.value;
     const word = /[A-Za-z][A-Za-z0-9_.]*$/.exec(text.slice(0, pos));
     const before = word ? text.slice(0, pos - word[0].length) : "";
@@ -1340,7 +1355,7 @@ export async function startSheet(A, ctx) {
       sugg.classList.add("list");
     } else if (fnPos && word[0].length >= 1) {
       const w = word[0].toUpperCase();
-      const list = FUNC_NAMES.filter((n) => n.startsWith(w)).slice(0, 8);
+      const list = Object.keys(FUNCS).filter((n) => n.startsWith(w)).sort().slice(0, 8);
       if (list.length && !(list.length === 1 && list[0] === w && text[pos] === "(")) {
         suggestIndex = Math.min(suggestIndex, list.length - (inWords ? 0 : 1));
         sugg.dataset.word = word[0];
@@ -2364,38 +2379,52 @@ export async function startSheet(A, ctx) {
 
   // ---------- copy, cut and paste: tab-separated text and an HTML table for other apps; formulas move within the sheet
 
-  function blockOf(list, g) {
+  function blockOf(list, g, sid = G.sid) {
     const rows = [], vals = [], fmts = [];
     for (const r of list) {
       const row = [], vrow = [], frow = [];
-      for (let c = g.c1; c <= g.c2; c++) { const sh = G.engine.show(G.sid, r, c); row.push(sh.text ?? ""); const v = sh.value; vrow.push(v && typeof v === "object" ? sh.text : v ?? null); frow.push(v && typeof v === "object" ? null : sh.fmt); }
+      for (let c = g.c1; c <= g.c2; c++) { const sh = G.engine.show(sid, r, c); row.push(sh.text ?? ""); const v = sh.value; vrow.push(v && typeof v === "object" ? sh.text : v ?? null); frow.push(v && typeof v === "object" ? null : sh.fmt); }
       rows.push(row); vals.push(vrow); fmts.push(frow);
     }
     return { rows, vals, fmts };
   }
-  let clip = null;
+  // copying: a copy whose figures wait for the functions that aren't in yet; what is pasted meanwhile waits for it
+  let clip = null, copying = null;
   function copySelection(cut, ev = null) {
     const runs = blockRuns().map(X.clip), list = blockRows(runs), g = { ...runs[0], r1: Math.min(...runs.map((x) => x.r1)), r2: Math.max(...runs.map((x) => x.r2)) };
     // the rows one by one, where the sheet has them in another order or apart
     const apart = G.order.on && !(runs.length === 1 && list.every((r, i) => !i || r > list[i - 1]));
     if (cut && apart) { toast("You sorted these rows just for you, and in the sheet they don't lie together. Copy them instead, or sort for everyone first.", { error: true }); return; }
-    const { rows, vals, fmts } = blockOf(list, g);
-    const tsv = rows.map((r) => r.map((x) => (/[\t\n"]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x)).join("\t")).join("\n");
     const S = G.sheet();
     // the cells themselves (formulas, formats), as they are now: what a paste puts down, also from an older version, once
     // the tab changed, in another sheet or window
     const W = g.c2 - g.c1 + 1, raw = list.length * W <= 200000;
     const own = (r, c) => { const x = S.cells[addr(r, c)]; return x ? JSON.parse(JSON.stringify(x)) : null; };
     const widths = Array.from({ length: W }, (_, j) => S.cols?.[colName(g.c1 + j)]?.w ?? null);
-    const html = `<meta charset="utf-8"><table${raw ? ` data-or-c="${g.c1}" data-or-w="${widths.map((w) => w ?? "").join()}"` : ""}>${rows.map((r, i) => `<tr${raw ? ` data-or-r="${list[i]}"` : ""}>${r.map((x, j) => { const st = S.cells[addr(list[i], g.c1 + j)]?.s || {}; const css = [st.b ? "font-weight:bold" : "", st.i ? "font-style:italic" : "", st.fill ? `background:${st.fill}` : "", st.color ? `color:${st.color}` : ""].filter(Boolean).join(";"); const c = raw ? own(list[i], g.c1 + j) : null; return `<td${css ? ` style="${esc(css)}"` : ""}${copiedCell(vals[i][j], fmts[i][j])}${c ? ` data-or-x="${esc(JSON.stringify(c))}"` : ""}>${esc(x)}</td>`; }).join("")}</tr>`).join("")}</table>`;
     // Copied with a filter on, the rows it hides stay behind; cut, the whole block moves.
     const skip = cut ? {} : hiddenIn(g), gone = new Set((skip.skip || []).map((r) => r - 1));
     const taken = apart ? list : Array.from({ length: g.r2 - g.r1 + 1 }, (_, i) => g.r1 + i).filter((r) => !gone.has(r));
-    clip = { sid: G.sid, g, cut, tsv, vals, fmts, widths, skip, ...(apart ? { rows: list } : {}), taken, cells: raw ? taken.map((r) => Array.from({ length: W }, (_, j) => own(r, g.c1 + j))) : null };
+    const held = clip = { sid: G.sid, g, cut, tsv: null, vals: [], fmts: [], widths, skip, ...(apart ? { rows: list } : {}), taken, cells: raw ? taken.map((r) => Array.from({ length: W }, (_, j) => own(r, g.c1 + j))) : null };
     G.copied = { sid: G.sid, g, ...(apart ? { gs: runs } : {}) };
-    if (ev) { ev.clipboardData.setData("text/plain", tsv); ev.clipboardData.setData("text/html", html); }
-    else {
-      try { navigator.clipboard.write([new ClipboardItem({ "text/plain": new Blob([tsv], { type: "text/plain" }), "text/html": new Blob([html], { type: "text/html" }) })]); } catch { navigator.clipboard?.writeText(tsv); }
+    // what the cells show: for other apps, and for Values only here
+    const texts = () => {
+      const at = held.g, from = list.map((r) => r + at.r1 - g.r1), cells = G.model.sheets[held.sid].cells, { rows, vals, fmts } = blockOf(from, at, held.sid);
+      const tsv = rows.map((r) => r.map((x) => (/[\t\n"]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x)).join("\t")).join("\n");
+      const html = `<meta charset="utf-8"><table${raw ? ` data-or-c="${at.c1}" data-or-w="${widths.map((w) => w ?? "").join()}"` : ""}>${rows.map((r, i) => `<tr${raw ? ` data-or-r="${from[i]}"` : ""}>${r.map((x, j) => { const st = cells[addr(from[i], at.c1 + j)]?.s || {}; const css = [st.b ? "font-weight:bold" : "", st.i ? "font-style:italic" : "", st.fill ? `background:${st.fill}` : "", st.color ? `color:${st.color}` : ""].filter(Boolean).join(";"); const c = raw ? cells[addr(from[i], at.c1 + j)] : null; return `<td${css ? ` style="${esc(css)}"` : ""}${copiedCell(vals[i][j], fmts[i][j])}${c ? ` data-or-x="${esc(JSON.stringify(c))}"` : ""}>${esc(x)}</td>`; }).join("")}</tr>`).join("")}</table>`;
+      Object.assign(held, { tsv, vals, fmts });
+      return html;
+    };
+    const write = (html, not) => {
+      try { navigator.clipboard.write([new ClipboardItem({ "text/plain": new Blob([held.tsv], { type: "text/plain" }), "text/html": new Blob([html], { type: "text/html" }) })]).catch(not); } catch { navigator.clipboard?.writeText(held.tsv); }
+    };
+    if (MORE.in || !asksMore(G.model) || list.every((r) => widths.every((_, j) => { const x = S.cells[addr(r, g.c1 + j)]; return x && !x.f; }))) {
+      const html = texts();
+      copying = null;
+      if (ev) { ev.clipboardData.setData("text/plain", held.tsv); ev.clipboardData.setData("text/html", html); } else write(html);
+    } else {
+      const slow = setTimeout(() => toast("One moment, this is still loading"), 1200);
+      const not = () => { if (clip !== held) return; if (held.tsv == null) clip = null; G.copied = null; toast("Not copied. Copy it once more", { error: true }); };      // (some browsers take it only right at the key)
+      const mine = copying = FNS().then(() => { if (clip === held) write(texts(), not); }).catch(not).finally(() => { clearTimeout(slow); if (copying === mine) copying = null; });
     }
     grid.schedule();
     tickCopy();
@@ -2407,11 +2436,20 @@ export async function startSheet(A, ctx) {
     if (document.activeElement !== sink || G.editing) return;
     e.preventDefault();
     const text = e.clipboardData.getData("text/plain"), html = e.clipboardData.getData("text/html");
-    paste(text, html, pasteHow);
+    if (copying) pasteCopied(pasteHow); else paste(text, html, pasteHow);
     pasteHow = "";
   });
+  // The copy is on its way still: that is what this paste is for, not what was on the clipboard before it.
+  async function pasteCopied(how) {
+    const at = here(), held = clip;
+    await copying;
+    if (clip !== held || held.tsv == null) return;      // (said there)
+    if (here() !== at) { toast("Not pasted: another cell was selected meanwhile. Paste it once more", { error: true }); return; }
+    await paste(held.tsv, "", how);
+  }
   // how: "" as it is, or a kind of Paste special (sheet-paste.js PASTES)
   async function pasteFromClipboard(how = "") {
+    if (copying) return pasteCopied(how);
     const read = async () => {
       let text = "", html = "";
       try {
@@ -2619,7 +2657,7 @@ export async function startSheet(A, ctx) {
     G.viewing.against = "";
     G.versionMarks = null;
     G.model = { book: data.book, sheets: data.sheets };
-    G.engine = createEngine(G.model);
+    G.engine = engineOf(G.model);
     if (!G.model.sheets[G.sid]) G.sid = G.model.book.sheets[0].id;
     document.body.classList.add("sx-viewing");
     renderBackBar();
@@ -2677,7 +2715,7 @@ export async function startSheet(A, ctx) {
     G.viewing = { liveModel: G.model, liveEngine: G.engine, cache: new Map(), moves: [], ...how };      // moves: what others moved in the sheet since
     G.versionMarks = null;
     G.model = model;
-    G.engine = createEngine(model);
+    G.engine = engineOf(model);
     document.body.classList.add("sx-viewing");
     renderBackBar();
     seeRows({ sort: true });
@@ -2732,7 +2770,7 @@ export async function startSheet(A, ctx) {
     V.back = { id: bid, by: d.by, base: d.base, cmp: compareValues(d.base ? writtenIn(d.base, d.out) : V.data, V.data) };
     const all = takeOps(V.back.cmp, V.data, V.liveModel, undefined, d.base), asks = all.apart.length;
     G.model = { book: d.book, sheets: d.sheets };
-    G.engine = createEngine(G.model);
+    G.engine = engineOf(G.model);
     if (!G.model.sheets[G.sid] || !V.back.cmp.tabs.some((t) => t.sid === G.sid && tabChanged(t))) G.sid = V.back.cmp.tabs.find(tabChanged)?.sid || G.model.book.sheets[0].id;
     document.body.classList.add("sx-viewing");
     renderBackBar();
@@ -2834,6 +2872,13 @@ export async function startSheet(A, ctx) {
     updateBars();
     grid.schedule();
     if (G.editing) suggest();
+  });
+  // a formula written before they were in, here or by somebody else
+  if (!MORE.in) MORE.then.push(() => {
+    if (![G.model, G.viewing?.liveModel].some((m) => m && asksMore(m))) return;
+    for (const e of [G.engine, G.viewing?.liveEngine]) e?.rebuild();
+    redrawAll();
+    X.side.changed({ cells: new Map(), sheets: new Set(), structure: new Set([G.sid]), book: true });
   });
   // (asked for again once the page is quiet: viewer/later.js). A tab with charts is read with them: they don't wait.
   const menus = MENUS();

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import zlib from "node:zlib";
 import { applySheetOps, emptyBook, emptySheet, normalizeSheet } from "../viewer/sheet-ops.js";
 import { createEngine } from "../viewer/sheet-engine.js";
-import { FUNCS } from "../viewer/sheet-funcs.js";
+import { FUNCS } from "../viewer/sheet-fns.js";
 import { xlsx, readXlsx } from "../lib/xlsx.mjs";
 import { fileFormula, openFormula, NOT_EXCEL } from "../lib/xlsx-formulas.mjs";
 import { zip, crc32 } from "../lib/zip.mjs";

@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createEngine } from "../viewer/sheet-engine.js";
+import "../viewer/sheet-fns.js";
 import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
 import { table, sheet, calc } from "./sheet-fn.mjs";
 

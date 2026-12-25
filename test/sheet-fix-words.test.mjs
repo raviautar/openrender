@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { sheet, calc, table } from "./sheet-fn.mjs";
 import { parseInput, formatValue, editText, toSerial } from "../viewer/sheet-format.js";
+import "../viewer/sheet-fns.js";
 import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
 
 const VALUE = "#VALUE!", d = toSerial;

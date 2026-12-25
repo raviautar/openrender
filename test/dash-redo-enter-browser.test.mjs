@@ -39,6 +39,19 @@ test("a dashboard's edited words come back with Redo; Return sends a comment, Sh
     await J.key("meta+z");
     await J.server(page, (h) => !h.includes("Bread rolls today"), "Undo again");
     await shows(false, "the page shows it");
+    // A key pressed in the frame that is just giving way to the new one is heard: that frame sends keys (F13, which do
+    // nothing) until it is told to go, the second "save" it gets, and the page is busy for a moment as the new one is ready.
+    await J.run(`(() => { window.HEARD = 0; window.LOST = 0;
+      addEventListener("message", (e) => { const m = e.data; if (m?.t === "key" && m.key === "F13") { if (e.source) HEARD++; else LOST++; } if (m?.t === "ready") for (const end = performance.now() + 200; performance.now() < end;); }, true); return true; })()`);
+    await J.frameSpot(`(() => { if (document.visibilityState !== "visible") return null; let saves = 0; const t = setInterval(() => parent.postMessage({ oa: "dash", t: "key", key: "F13" }, "*"), 2); addEventListener("message", (e) => { if (e.data?.t === "save" && ++saves === 2) clearInterval(t); }); return document.body; })()`);
+    await J.key("meta+shift+z");
+    await J.server(page, (h) => h.includes("Bread rolls today"), "⇧⌘Z once more");
+    await J.until(`document.querySelectorAll(".dx-frame").length === 1 && HEARD > 0`, "keys came from the frame");
+    await J.wait(500);
+    assert.equal(await J.run("LOST"), 0, "keys pressed in the frame that was going and not heard");
+    await J.key("meta+z");
+    await J.server(page, (h) => !h.includes("Bread rolls today"), "and Undo from the new one");
+    await shows(false, "the page shows it");
     await J.menu("Edit", "Redo");
     await J.server(page, (h) => h.includes("Bread rolls today"), "the menu's Redo puts them back");
     await shows(true, "the page shows it");

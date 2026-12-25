@@ -3,6 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createEngine } from "../viewer/sheet-engine.js";
+import "../viewer/sheet-fns.js";
 import { emptyBook, emptySheet, applySheetOps, filterTest } from "../viewer/sheet-ops.js";
 import { parseRange, addr } from "../viewer/sheet-formula.js";
 import { toSerial, todayIn } from "../viewer/sheet-format.js";

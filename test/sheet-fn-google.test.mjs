@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
 import { createEngine } from "../viewer/sheet-engine.js";
-import { noFunction } from "../viewer/sheet-funcs.js";
+import { noFunction } from "../viewer/sheet-fns.js";
 import { parseAddr } from "../viewer/sheet-formula.js";
 import { fileFormula, notOurs } from "../lib/xlsx-formulas.mjs";
 import { table } from "./sheet-fn.mjs";

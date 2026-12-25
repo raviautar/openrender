@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createEngine } from "../viewer/sheet-engine.js";
+import "../viewer/sheet-fns.js";
 import { addr } from "../viewer/sheet-formula.js";
 
 export const NOW = Date.UTC(2026, 11, 10, 12);     // Thursday 10 December 2026, noon

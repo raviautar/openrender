@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createEngine } from "../viewer/sheet-engine.js";
+import "../viewer/sheet-fns.js";
 import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
 
 test("INDIRECT of several tab names: SUMIF and COUNTIF give one result per tab, SUM and N each tab's cell, and a change on one tab follows", () => {
