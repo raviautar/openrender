@@ -1831,9 +1831,10 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // GET /api/events. No live stream across serverless instances: it says hello and closes, and the page's browser asks
   // again after `retry`. of: the render the page shows. Then the hello says which revision that is at and which other
   // renders of the person's changed last, so a page with nothing new to read asks for nothing more (viewer/known.js).
-  // The browser sends the last id back by itself: since when all of it has been the same.
+  // The browser sends the last id back by itself: since when all of it has been the same. next: retry, which the browser
+  // keeps to itself, for the page to notice a visit that got no answer (viewer/ui.js onEvents).
   async function hello(supabase, user, id, last) {
-    const say = (retry, data = {}, mark = "") => ({ status: 200, headers: { "content-type": "text/event-stream", "cache-control": "no-store" }, body: Buffer.from(`retry: ${retry}\n${mark ? `id: ${mark}\n` : ""}event: hello\ndata: ${JSON.stringify(data)}\n\n`) });
+    const say = (retry, data = {}, mark = "") => ({ status: 200, headers: { "content-type": "text/event-stream", "cache-control": "no-store" }, body: Buffer.from(`retry: ${retry}\n${mark ? `id: ${mark}\n` : ""}event: hello\ndata: ${JSON.stringify({ ...data, next: retry })}\n\n`) });
     if (!id || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) return say(RECONNECT_MS);
     const mine = (cols) => supabase.from("renders").select(cols).eq("owner_id", user.id).is("deleted_at", null);
     const [here, there] = await Promise.all([mine("rev").eq("id", id).maybeSingle(), mine("id, updated_at").neq("id", id).order("updated_at", { ascending: false }).limit(5)]);

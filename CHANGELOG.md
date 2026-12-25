@@ -8,6 +8,7 @@
 - What an agent makes shows its title and a line on what it will show from the first second, dashboards, design systems and web pages too, in place of "No data yet" or an empty page.
 - Your agent's closing message is short: the link, and what you have to check first. After a small change it is two lines on what is different, without the same questions again.
 - The heading of what your agent makes is the answer: "Under twelve? Take the short course" in place of "Which course is for you?", with the chart under it showing the number the heading names. Fewer pages come out on a pale grey ground, and it offers a file for others once, not after every change.
+- A price page your agent makes shows everything there is to choose at once, on a phone too, each with its price; the small and the medium dog were behind a tap.
 - Ask your agent for a logo and the idea sits in the name itself: one letter that is what you do (the i of a driving school as a learner in a belt), made from the typeface's own outline, in place of a bold word with a coloured full stop.
 - Forms your agent makes for a pen have boxes to tick of 5 mm and room to sign in; the boxes were 3 mm. On its slides the words that explain the picture can be read from the last row.
 - A page your agent makes says each thing once; the date, the price and the promise came back in a strip of facts and at the end. People are shown by their things or as one simple figure.
@@ -54,6 +55,7 @@
 - A render opened in the minutes the site gets a new version opens by itself. Its page could stay empty until it was reloaded, and so could a dashboard's picture in Your renders.
 - What you copied in a render (a slide, boards, an element, its look) goes from the browser when you sign out, or when someone else signs in on it, so the next person can't paste it. The sign-in method you used last stays.
 - An agent whose connection breaks in the middle of a call can send the same call again: what it did is there once, and the answer says it was done already.
+- A page whose connection died without a word (another network, a hotel's router) hears again within seconds of what somebody else changed; it could take minutes.
 
 ### Docs
 

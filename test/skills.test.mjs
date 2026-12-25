@@ -185,6 +185,7 @@ test("the general guide: the heading is the answer and the chart shows its numbe
   const guide = fs.readFileSync(path.join(ROOT, "skills/openrender/SKILL.md"), "utf8");
   assert.match(guide, /\*\*The heading is the answer\*\*, true and whole when somebody reads only that/);
   assert.match(guide, /the chart shows the very number the heading names/);
+  assert.match(guide, /all they choose between stands in the first view, on a phone too, each as itself with its price on it/);
   assert.match(guide, /a pale grey, grey-green or grey-blue ground .* One colour on it is full and bright/);
   assert.match(guide, /not again after every change, unless they ask/);
 });
@@ -201,6 +202,7 @@ test("the dashboard guide: the page is there before the sums, nothing says a cha
   const guide = fs.readFileSync(path.join(ROOT, "skills/data/SKILL.md"), "utf8");
   assert.match(guide, /^1\. `create_artifact \{type: "data", title, about\}` before you work anything out, a script over their file included, and give the link/m);
   assert.match(guide, /Beside them only what neither the sentence nor a chart says.* never the charts' numbers over again\. It ends with what is to be settled or done/);
+  assert.match(guide, /The page's heading is one sentence from the rows, large/);
   assert.match(guide, /The amounts stand on its bars or points/);
   assert.match(guide, /the next chart goes into that one .* the average hides it/);
   assert.match(guide, /not a brick or orange red with grey bars on white.*`pageColor` a light tint as #hex, `font` the one that suits them/);
