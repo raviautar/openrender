@@ -110,6 +110,19 @@ test("words put in an artboard while the server is away: once they are in, the a
   save.Q.stop();
 });
 
+test("an artboard closed while typing a second text and the first is still being written: both go, the second on top of the first", async () => {
+  const S = { data: normalize({ v: 2 }), server: normalize({ v: 2 }), rev: "a", waiting: new Set(), ackSeq: 0, pageId: "p1" }, sent = [];
+  const save = createDesignSave({ S, id: "x", client: "tab", toast() {}, commit() {}, reload: async () => {}, read: async () => html("fig"),
+    queue: { storage: memory(), openNow: async () => new Set(), fetch: (_, { body }) => { sent.push(JSON.parse(body)); return new Promise(() => {}); } } });
+  const from = "<body><h1>fig</h1><p>plum</p></body>", first = from.replace("fig", "fig pie"), both = first.replace("plum", "plum jam");
+  save.writeBoard("one.dc.html", first, textHash(from));
+  // (inspect.js saveDraftNow: every text typed and not written yet, on the artboard as it was)
+  save.writeBoard("one.dc.html", both, textHash(from), { keepalive: true, typed: { from, edits: [{ path: [0], tag: "h1", text: "fig pie" }, { path: [1], tag: "p", text: "plum jam" }] } });
+  save.Q.leave();
+  assert.deepEqual(sent.at(-1).batches.map((b) => [b.ops[0].html, b.ops[0].base]), [[first, textHash(from)], [both, textHash(first)]]);
+  save.Q.stop();
+});
+
 test("Redo of words typed in a note after somebody else wrote in it: theirs stay, once", () => {
   let c = normalize({ v: 2, pages: [{ id: "p1", name: "One" }], boards: {}, notes: { n1: note("plan", 0) } });
   const mine = [withWas(c, { op: "note.update", id: "n1", set: { text: "plan mine" } })], back = invertOps(c, mine);

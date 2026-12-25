@@ -198,7 +198,8 @@ export const DESIGN = {
       const path = B.pathOf(el), tag = el.tag, before = B.textOf(el, shown), t = retype(R, before, w);
       frames.set(file, B.applyEdits(shown, [{ path, tag, text: t.text }]).text);
       // Each element typed in waits until it is written; one typed in again has the newest words (inspect.js unwritten).
-      const key = `${file}|${path}`, prev = unwritten.get(key), mine = { file, path, tag, text: t.text, edit: { ...t, adds: [...(prev?.edit.adds || []).filter((x) => t.text.includes(x)), ...t.adds], label: `types “${t.text}” in ${file} (was “${before}”), leaving` } };
+      // (What was typed away before that is typed away in them too.)
+      const key = `${file}|${path}`, prev = unwritten.get(key), mine = { file, path, tag, text: t.text, edit: { ...t, adds: [...(prev?.edit.adds || []).filter((x) => t.text.includes(x)), ...t.adds], removes: [...(prev?.edit.removes || []).filter((x) => !t.text.includes(x)), ...t.removes], label: `types “${t.text}” in ${file} (was “${before}”), leaving` } };
       unwritten.set(key, mine);
       let was = before;
       try { was = B.inverseChange(models.get(file) ?? shown, { path, tag, text: "" }).text; } catch {}
@@ -210,7 +211,7 @@ export const DESIGN = {
         try { now = B.inverseChange(text, { path: at, tag: as, text: "" }).text; } catch {}
         if (now !== was) { const q = B.findByWords(text, as, was) || B.findByWords(text, null, was); if (q) { at = q; as = B.nodeAt(B.parse(text), q)?.tag || as; } }
         return [{ path: at, tag: as, text: t.text, was: { text: was } }];
-      }, { typed: true }), { ...t, label: `types “${t.text}” in ${file} (was “${before}”)` });
+      }, { typed: true }), { ...t, removes: mine.edit.removes, label: `types “${t.text}” in ${file} (was “${before}”)` });
       if (res) for (const o of owed) o.sent = true;
       if (unwritten.get(key) === mine) unwritten.delete(key);
       if (!res && frames.has(file)) reloadFrame(file);
@@ -224,10 +225,11 @@ export const DESIGN = {
       for (const file of new Set(list.map((d) => d.file))) {
         const of = list.filter((d) => d.file === file), model = models.get(file);
         let next = model;
-        for (const d of of) { for (const o of w.owed) if (o.p === p && d.edit.adds.includes(o.x)) o.sent = true; try { next = B.applyEdits(next, [{ path: d.path, tag: d.tag, text: d.text }]).text; } catch {} }
+        const edits = [];
+        for (const d of of) { const e = { path: d.path, tag: d.tag, text: d.text }; for (const o of w.owed) if (o.p === p && d.edit.adds.includes(o.x)) o.sent = true; try { next = B.applyEdits(next, [e]).text; edits.push(e); } catch {} }
         if (next === model) continue;
         p.now = { adds: of.flatMap((d) => d.edit.adds), removes: of.flatMap((d) => d.edit.removes), copies: [], label: of.map((d) => d.edit.label).join(" and ") };
-        save.writeBoard(file, next, B.textHash(model), { keepalive: true });
+        save.writeBoard(file, next, B.textHash(model), { keepalive: true, typed: { from: model, edits } });
         p.now = null;
       }
     }

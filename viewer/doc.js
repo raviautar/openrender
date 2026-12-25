@@ -9,7 +9,7 @@
 
 import { api, icon, esc, toast, say, openMenu, relTime, TYPES, openNewMenu, glide, menuOpen, menuButton, touchOnly } from "./ui.js";
 import { compareSelect, changesButton, setChanges, wireChanges, legend } from "./versions.js";
-import { parseDoc, headings, readText, plainOf, plainRuns, slug, TEXT_TYPES } from "./doc-md.js";
+import { parseDoc, headings, readText, plainOf, plainRuns, slug, hashText, TEXT_TYPES } from "./doc-md.js";
 import { spliceRuns } from "./doc-edits.js";
 import { createEditor, withIds } from "./doc-editor.js";
 import { createSync } from "./doc-sync.js";
@@ -415,6 +415,7 @@ export async function startDoc(A, ctx) {
             let d = null;
             try { d = JSON.parse(raw); } catch {}
             if (typeof d?.md === "string" && typeof d.baseMd === "string") out.push({ tab, key, raw, d });
+            else if (d?.went && !(Date.now() - d.at < 864e5)) localStorage.removeItem(localStorage.key(i--));      // (its window is gone)
           }
         } catch {}
         return out.sort((a, b) => (a.d.at || 0) - (b.d.at || 0));
@@ -423,7 +424,14 @@ export async function startDoc(A, ctx) {
         const key = `${draftKey(tab)}~${CLIENT}`;
         try { if (d) localStorage.setItem(key, JSON.stringify({ ...d, at: Date.now(), title: D.info.tabs.find((t) => t.id === tab)?.title || titles.get(tab) })); else localStorage.removeItem(key); return true; } catch { return false; }
       },
-      drop(f) { try { if (localStorage.getItem(f.key) === f.raw) localStorage.removeItem(f.key); } catch {} },
+      drop(f, saved) {
+        try {
+          if (localStorage.getItem(f.key) !== f.raw) return;
+          localStorage.removeItem(f.key);
+          if (saved && f.key.includes("~")) localStorage.setItem(f.key, JSON.stringify({ went: hashText(f.d.md), at: Date.now() }));
+        } catch {}
+      },
+      went(tab) { try { return JSON.parse(localStorage.getItem(`${draftKey(tab)}~${CLIENT}`))?.went ?? null; } catch { return null; } },
     },
   });
   const retry = () => { sync.retry(); if (due) saveTitle(); side.retry(); };
@@ -831,21 +839,21 @@ export async function startDoc(A, ctx) {
     if (D.info.tabs.length < 2) { toast("A doc keeps at least one tab"); return; }
     if (E.held("delete a tab")) return;
     const title = D.info.tabs.find((x) => x.id === tid)?.title || "The tab", open = D.tab === tid;
-    // The tab on screen goes as it was seen here: with words in it that came in since, it stays and shows them.
-    const here = sync.tab === tid ? E.markdown() : null;
+    // The tab on screen goes as it was seen here: with words in it that came in since, it stays and shows them. (Another
+    // one picked right before may be on screen by the time it goes.)
+    const here = sync.tab === tid ? E.markdown() : null, s = sync.deleting(tid);
     const go = async (again) => {
       if (here != null) { sync.deleting(tid); await sync.save(); }          // (a save on its way first: its answer has the hash)
       const shown = here != null && sync.tab === tid, same = () => sync.tab === tid && E.markdown() === here;
-      if (!shown || same()) try { return await req("DELETE", `${base}/tabs/${enc(tid)}${shown ? `?base=${enc(sync.baseHash)}` : ""}`); } catch (e) {
-        if (e.status !== 409 || !shown) throw e;
+      if (!shown || same()) try { return await req("DELETE", `${base}/tabs/${enc(tid)}${here != null ? `?base=${enc(s.baseHash)}` : ""}`); } catch (e) {
+        if (e.status !== 409 || here == null) throw e;
         sync.deleting(tid, false);
         await sync.pull(tid);
         // (What the server had more of was my own: a save whose answer got lost.)
         if (!again && same()) return go(true);
       }
-      throw Object.assign(new Error("Someone wrote in this tab a moment ago, so it's still here. Delete it again if it can go."), { stays: true });
+      throw Object.assign(new Error(`Someone wrote in “${title}” a moment ago, so it's still here. Delete it again if it can go.`), { stays: true });
     };
-    sync.deleting(tid);
     deletedHere.add(tid);
     // (Still on screen, as no other could be opened: what is written in it from here on is kept, for Undo or a new tab.)
     try { await go(); await reloadInfo(); if (D.tab === tid) sync.deleting(tid, false); else deletedHere.delete(tid); offerTabBack({ tid, title, open }, `“${title}” deleted`); } catch (e) { sync.deleting(tid, false); deletedHere.delete(tid); toast(e.message, e.stays ? { ms: 8000 } : { error: true }); }

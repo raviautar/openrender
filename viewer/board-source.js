@@ -768,3 +768,14 @@ export function bothChanges(from, a, b) {
   const [x, y] = [part(a), part(b)].sort((p, q) => p.at - q.at || p.end - q.end);
   return x.end < y.at ? from.slice(0, x.at) + x.put + from.slice(x.end, y.at) + y.put + from.slice(y.end) : null;
 }
+
+// Words typed in elements (edits, made on from), html with them in, and now: the same text with a write of the page's
+// own that is still on its way. All of it as one, also when those words, or the first of them, are in that write
+// already; null when an element isn't in its place there.
+export function typedOnTop({ from, edits }, now, html) {
+  const both = bothChanges(from, now, html);
+  if (both != null) return both;
+  const [a, b] = [parse(from), parse(now)];
+  const there = (path) => path.every((_, i) => kids(nodeAt(a, path.slice(0, i))).length === kids(nodeAt(b, path.slice(0, i))).length) && nodeAt(a, path)?.tag === nodeAt(b, path)?.tag;
+  try { return edits.every((e) => there(e.path)) ? applyEdits(now, edits).text : null; } catch { return null; }
+}

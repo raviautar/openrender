@@ -366,7 +366,8 @@ export function parseOpen(s) { const [t, more] = tokenize(`=${String(s).trim()}`
 
 // What a formula has that doesn't belong there, with the way it goes for the two that come up most.
 const odd = (t) => `unexpected ${t.text}${t.text === ";" ? " (arguments go with commas)" : t.text === "[" ? " (no table and column of that name: give the cells, like B2:B9)" : ""}`;
-export function parse(text) {
+// written: a reference's node has it as it was typed too (as: "$E$1"), for who writes a part of the formula again.
+export function parse(text, { written = false } = {}) {
   const all = tokenize(text), toks = all.filter((t) => t.type !== "ws");
   const apart = new Set();      // what stands after a space
   all.forEach((t, i) => { if (all[i - 1]?.type === "ws") apart.add(t); });
@@ -452,7 +453,7 @@ export function parse(text) {
     if (t.type === "err") return { t: "err", v: t.value };
     if (t.type === "ref") {
       const g = refRange(t);
-      const to = t.sheetTo != null ? { sheetTo: t.sheetTo } : {};
+      const to = { ...(t.sheetTo != null ? { sheetTo: t.sheetTo } : {}), ...(written ? { as: refTokenText({ ...t, trim: 0 }) } : {}) };
       if (t.kind === "cell") return { t: "ref", sheet: t.sheet, ...to, r: g.r1, c: g.c1 };
       const range = { t: "range", sheet: t.sheet, ...to, ...g }, how = { t: "num", v: t.trim };
       return t.trim ? { t: "fn", name: "TRIMRANGE", args: [range, how, how] } : range;
