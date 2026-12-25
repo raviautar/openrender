@@ -503,6 +503,18 @@ test("closed while typing a second text and the first is still being written: bo
   await onServer(p, "slide-a.html", /First words[\s\S]*Second words/);
 });
 
+test("closed while typing again in the same text and its first words are still being written: the newest are saved", async () => {
+  const p = await deck();
+  const f = await p.type([0], "First words");
+  p.net = (r) => (r.method === "POST" ? "hang" : "up");
+  p.in(() => f.blur());
+  await until(() => p.post().length);
+  await p.type([0], "First words, and more");
+  p.net = "up";
+  p.leave();
+  await onServer(p, "slide-a.html", /First words, and more/);
+});
+
 test("closed while typing on in the notes and the first words are still being written: all of them are saved", async () => {
   const p = await deck();
   p.net = (r) => (r.method === "POST" ? "hang" : "up");

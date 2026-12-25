@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Slides and designs: words typed in one place and then in the next, or typed on in the same one, are all there when you close the page while the first are still on their way; the last ones were put on a slide or an artboard of their own at your next visit.
 - Slides: speaker notes typed on after a short pause are saved when you close the page right then; the last words weren't, and the next visit said the notes had changed since. Closed just as someone else's notes came between, yours are kept with theirs.
 - Docs: lines typed while OpenRender couldn't be reached, taken in by a second window and typed on there, are in the doc once; when both windows had saved, a line was there twice, as it was and as it became.
 - Docs: a tab you delete right after picking another one stays when somebody wrote in it a moment ago, and the line says which tab it is; it went with their words.

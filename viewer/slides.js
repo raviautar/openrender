@@ -360,14 +360,14 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     // A slide is written with a slide.html op, refused (409) when it changed since the text it was made from. When the
     // server can't be reached, hangs or breaks, the queue keeps it and the page goes on as if it were written.
     // keepalive: the page is going, and these are the words being typed. undoing: nothing to keep when the slide is gone.
-    async writeBoard(file, html, base, { keepalive = false, undoing = false } = {}) {
+    async writeBoard(file, html, base, { keepalive = false, undoing = false, typed = null } = {}) {
       const ok = (j) => ({ ok: true, status: 200, json: async () => j });
       const from = S.known.has(file) && B.textHash(S.known.get(file)) === base ? S.known.get(file) : null;
       if (keepalive) {
         const w = Q.pending.filter((b) => b.meta.file === file).pop();
         if (w?.meta.html === html) return ok({});
         // Made from the same text as a write still on its way: both changes in one, on top of that one.
-        const both = w?.meta.base === base && from != null ? B.bothChanges(from, w.meta.html, html) : null;
+        const both = w?.meta.base === base && typed ? B.typedOnTop(typed, w.meta.html, html) : null;
         if (both) { html = both; base = B.textHash(w.meta.html); }
       }
       const b = send([{ op: "slide.html", slide: file, html, base }], { file, html, base, from });

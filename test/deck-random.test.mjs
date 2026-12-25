@@ -321,12 +321,12 @@ export const DECK = {
       if (Q.state.state === "waiting" && S.known.has(file)) return S.known.get(file);
       try { return await textOf(file, { fresh: true }); } catch (e) { if ((e.status >= 400 && e.status < 500 && (undoing || e.status !== 404)) || !S.known.has(file)) throw e; return S.known.get(file); }
     }
-    async function writeBoard(file, html, base, edit, { undoing = false, keepalive = false } = {}) {
+    async function writeBoard(file, html, base, edit, { undoing = false, keepalive = false, typed = null } = {}) {
       const ok = (j) => ({ ok: true, status: 200, j }), from = S.known.has(file) && B.textHash(S.known.get(file)) === base ? S.known.get(file) : null;
       if (keepalive) {
         const q = Q.pending.filter((b) => b.meta.file === file).pop();
         if (q?.meta.html === html) return ok({});
-        const both = q?.meta.base === base && from != null ? B.bothChanges(from, q.meta.html, html) : null;
+        const both = q?.meta.base === base && typed ? B.typedOnTop(typed, q.meta.html, html) : null;
         if (both) { html = both; base = B.textHash(q.meta.html); }
       }
       const b = send([{ op: "slide.html", slide: file, html, base }], { file, html, base, from }, edit), j = keepalive ? LATE : await answerTo(b);
@@ -401,8 +401,9 @@ export const DECK = {
       for (const file of new Set(list.map((d) => d.file))) {
         const of = list.filter((d) => d.file === file), model = models.get(file);
         let next = model;
-        for (const d of of) { for (const o of d.owed) o.sent = true; try { next = B.applyEdits(next, [{ path: d.path, tag: d.tag, text: d.text }]).text; } catch {} }
-        if (next !== model) writeBoard(file, next, B.textHash(model), { adds: of.flatMap((d) => d.edit.adds), removes: of.flatMap((d) => d.edit.removes), copies: [], label: of.map((d) => d.edit.label).join(" and "), again: true }, { keepalive: true });
+        const edits = [];
+        for (const d of of) { const e = { path: d.path, tag: d.tag, text: d.text }; for (const o of d.owed) o.sent = true; try { next = B.applyEdits(next, [e]).text; edits.push(e); } catch {} }
+        if (next !== model) writeBoard(file, next, B.textHash(model), { adds: of.flatMap((d) => d.edit.adds), removes: of.flatMap((d) => d.edit.removes), copies: [], label: of.map((d) => d.edit.label).join(" and "), again: true }, { keepalive: true, typed: { from: model, edits } });
       }
     }
 

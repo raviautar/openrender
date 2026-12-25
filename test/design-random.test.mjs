@@ -225,10 +225,11 @@ export const DESIGN = {
       for (const file of new Set(list.map((d) => d.file))) {
         const of = list.filter((d) => d.file === file), model = models.get(file);
         let next = model;
-        for (const d of of) { for (const o of w.owed) if (o.p === p && d.edit.adds.includes(o.x)) o.sent = true; try { next = B.applyEdits(next, [{ path: d.path, tag: d.tag, text: d.text }]).text; } catch {} }
+        const edits = [];
+        for (const d of of) { const e = { path: d.path, tag: d.tag, text: d.text }; for (const o of w.owed) if (o.p === p && d.edit.adds.includes(o.x)) o.sent = true; try { next = B.applyEdits(next, [e]).text; edits.push(e); } catch {} }
         if (next === model) continue;
         p.now = { adds: of.flatMap((d) => d.edit.adds), removes: of.flatMap((d) => d.edit.removes), copies: [], label: of.map((d) => d.edit.label).join(" and ") };
-        save.writeBoard(file, next, B.textHash(model), { keepalive: true });
+        save.writeBoard(file, next, B.textHash(model), { keepalive: true, typed: { from: model, edits } });
         p.now = null;
       }
     }
