@@ -11,7 +11,7 @@ import { api, icon, esc, toast, say, openMenu, relTime, TYPES, openNewMenu, glid
 import { parseDoc, headings, readText, plainOf, plainRuns, slug, hashText, TEXT_TYPES } from "./doc-md.js";
 import { spliceRuns } from "./doc-edits.js";
 import { createEditor, withIds, onMac } from "./doc-editor.js";
-import { createSync } from "./doc-sync.js";
+import { createSync, browserDrafts } from "./doc-sync.js";
 import { webPicture, isMedia, adding } from "./doc-pictures.js";
 import { mostFor, fitsHere } from "./import-kinds.js";
 import { initDocBars, DI } from "./doc-bars.js";
@@ -389,7 +389,6 @@ export async function startDoc(A, ctx) {
 
   // ---------- saving and merging (doc-sync.js)
 
-  const draftKey = (tab) => `oa-doc-draft-${A.id}-${tab}`;
   sync = createSync({
     E, withIds,
     get: (tab, { base: from, sent = [] } = {}) => req("GET", `${base}/tabs/${enc(tab)}${sent.length ? `?base=${enc(from)}&sent=${sent.map(enc).join(",")}` : ""}`, null, { wait: 30000 }),
@@ -414,36 +413,7 @@ export async function startDoc(A, ctx) {
     },
     // Words a save never got through for stay in this browser, for when the page is opened again. Each window has its
     // own (…~page-x1y2), so two on one tab don't write over each other's; one with no ~ is from before that.
-    drafts: {
-      all() {
-        const out = [];
-        try {
-          for (let i = 0; i < localStorage.length; i++) {
-            const key = localStorage.key(i);
-            const tab = key.startsWith(draftKey("")) && key.slice(draftKey("").length).split("~")[0];
-            if (!tab) continue;
-            const raw = localStorage.getItem(key);
-            let d = null;
-            try { d = JSON.parse(raw); } catch {}
-            if (typeof d?.md === "string" && typeof d.baseMd === "string") out.push({ tab, key, raw, d });
-            else if (d?.went && !(Date.now() - d.at < 864e5)) localStorage.removeItem(localStorage.key(i--));      // (its window is gone)
-          }
-        } catch {}
-        return out.sort((a, b) => (a.d.at || 0) - (b.d.at || 0));
-      },
-      set(tab, d) {
-        const key = `${draftKey(tab)}~${CLIENT}`;
-        try { if (d) localStorage.setItem(key, JSON.stringify({ ...d, at: Date.now(), title: D.info.tabs.find((t) => t.id === tab)?.title || titles.get(tab) })); else localStorage.removeItem(key); return true; } catch { return false; }
-      },
-      drop(f, saved) {
-        try {
-          if (localStorage.getItem(f.key) !== f.raw) return;
-          localStorage.removeItem(f.key);
-          if (saved && f.key.includes("~")) localStorage.setItem(f.key, JSON.stringify({ went: hashText(f.d.md), at: Date.now() }));
-        } catch {}
-      },
-      went(tab) { try { return JSON.parse(localStorage.getItem(`${draftKey(tab)}~${CLIENT}`))?.went ?? null; } catch { return null; } },
-    },
+    drafts: browserDrafts({ storage: () => localStorage, doc: A.id, client: CLIENT, title: (tab) => D.info.tabs.find((t) => t.id === tab)?.title || titles.get(tab) }),
   });
   const retry = () => { sync.retry(); if (due) saveTitle(); side.retry(); };
   addEventListener("focus", retry);
@@ -850,13 +820,13 @@ export async function startDoc(A, ctx) {
     if (D.info.tabs.length < 2) { toast("A doc keeps at least one tab"); return; }
     if (E.held("delete a tab")) return;
     const title = D.info.tabs.find((x) => x.id === tid)?.title || "The tab", open = D.tab === tid;
-    // The tab on screen goes as it was seen here: with words in it that came in since, it stays and shows them. (Another
-    // one picked right before may be on screen by the time it goes.)
+    // The tab on screen goes as it was seen here: with words in it that came in since, it stays and shows them, also when
+    // another one picked right before is on screen by then.
     const here = sync.tab === tid ? E.markdown() : null, s = sync.deleting(tid);
     const go = async (again) => {
       if (here != null) { sync.deleting(tid); await sync.save(); }          // (a save on its way first: its answer has the hash)
-      const shown = here != null && sync.tab === tid, same = () => sync.tab === tid && E.markdown() === here;
-      if (!shown || same()) try { return await req("DELETE", `${base}/tabs/${enc(tid)}${here != null ? `?base=${enc(s.baseHash)}` : ""}`); } catch (e) {
+      const same = () => (sync.text(tid) ?? here) === here;
+      if (here == null || same()) try { return await req("DELETE", `${base}/tabs/${enc(tid)}${here != null ? `?base=${enc(s.baseHash)}` : ""}`); } catch (e) {
         if (e.status !== 409 || here == null) throw e;
         sync.deleting(tid, false);
         await sync.pull(tid);

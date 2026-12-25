@@ -6,7 +6,7 @@
 //   SEEDS=2000 FROM=1 node --test test/doc-random.test.mjs       more of them
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { createSync } from "../viewer/doc-sync.js";
+import { createSync, browserDrafts } from "../viewer/doc-sync.js";
 import { createHistory } from "../viewer/doc-history.js";
 import { cloneBlock } from "../viewer/doc-merge.js";
 import { concatRuns, sliceRuns, spliceRuns } from "../viewer/doc-edits.js";
@@ -41,7 +41,7 @@ export const DOC = {
     for (const t of Object.values(state.tabs)) for (const x of wordsOf(t)) n.set(x, (n.get(x) || 0) + 1);
     // A new line of one or two words, taken in by a second window and written on in the first, is two lines: too short to
     // say they are one (doc-merge.js starts).
-    const short = (x) => { const on = lines.filter((l) => wordsOf(l).includes(x)).sort((a, b) => a.length - b.length); return on.length > 1 && wordsOf(on[0]).length < 3 && on.slice(1).every((l) => l.startsWith(on[0])); };
+    const short = (x) => { if (process.env.STRICT) return false; const on = lines.filter((l) => wordsOf(l).includes(x)).sort((a, b) => a.length - b.length); return on.length > 1 && wordsOf(on[0]).length < 3 && on.slice(1).every((l) => l.startsWith(on[0])); };
     for (const [x, who] of w.typed) {
       if (!n.get(x) && !w.gone.has(x)) bad.push(`${x} (${who}) is lost`);
       if (n.get(x) > 1 && !twiceTold && !w.gone.has(x) && !w.both?.has(x) && !short(x)) bad.push(`${x} (${who}) is there ${n.get(x)} times`);
@@ -56,7 +56,9 @@ export const DOC = {
   // ---------- a page
 
   open(w, p) {
-    const store = () => { if (p.storage.keeps === false) throw new Error("no storage"); return p.storage; };
+    // (a browser with no room, or a page that is gone)
+    const full = { get length() { return p.storage.length; }, key: (i) => p.storage.key(i), getItem: (k) => p.storage.getItem(k), removeItem: (k) => p.storage.removeItem(k), setItem() { throw new Error("no storage"); } };
+    const storage = () => { if (stopped) throw new Error("the page is gone"); return p.storage.keeps === false ? full : p.storage; };
     const base = `/api/artifacts/${w.id}/doc`, D = { info: null }, titles = new Map(), deletedHere = new Set();
     let blocks = [], hist = createHistory(), n = 0, stopped = false, readAt = null, failedOnce = false, seenAt = null;
     const req = async (method, url, body) => { const r = await p.fetch(url, { method, body: body == null ? null : JSON.stringify(body) }), j = await r.json().catch(() => null); if (stopped) return new Promise(() => {}); if (!r.ok || !j) throw Object.assign(new Error(j?.error || String(r.status)), { status: r.status, data: j }); return j; };
@@ -68,7 +70,7 @@ export const DOC = {
       leave() { hist.leave(snap()); return { blocks, history: hist }; },
       replaceKeepingCaret(b, { own = false } = {}) { const was = snap(); if (own) { hist.settle(was); hist.begin(snap, null); } blocks = some(b); if (own) hist.settle(snap()); else hist.absorb(was, snap()); },
     };
-    const key = (tab) => `oa-doc-draft-${w.id}-${tab}`, texts = () => { const out = {}; if (sync.tab) out[sync.tab] = E.markdown(); return out; };
+    const texts = () => { const out = {}; if (sync.tab) out[sync.tab] = E.markdown(); return out; };
     const sync = createSync({
       E, withIds: ids, delay: FAR, most: FAR, retries: [FAR],
       get: (tab, { base: from, sent = [] } = {}) => req("GET", `${base}/tabs/${tab}${sent.length ? `?base=${from}&sent=${sent.join(",")}` : ""}`),
@@ -76,16 +78,7 @@ export const DOC = {
       failed: () => { failedOnce = true; },
       gone: () => { reloadInfo(); },
       merged: (conflicts, back) => { if (conflicts.length || back.length) { w.told.add(p.name); p.toast(`both changed: ${[...conflicts, ...back.map((x) => x.b)].map(plainOf).join(" / ")}`); } },
-      drafts: {
-        all() {
-          const out = [];
-          for (let i = 0; i < p.storage.length; i++) { const k = p.storage.key(i), tab = k.startsWith(key("")) && k.slice(key("").length).split("~")[0]; if (!tab) continue; const raw = p.storage.getItem(k); let d = null; try { d = JSON.parse(raw); } catch {} if (typeof d?.md === "string" && typeof d.baseMd === "string") out.push({ tab, key: k, raw, d }); }
-          return out.sort((a, b) => (a.d.at || 0) - (b.d.at || 0));
-        },
-        set(tab, d) { if (stopped) return false; const k = `${key(tab)}~${p.client}`; try { if (d) store().setItem(k, JSON.stringify({ ...d, at: ++w.clock, title: titles.get(tab) })); else p.storage.removeItem(k); return true; } catch { return false; } },
-        drop(f, saved) { if (stopped || p.storage.getItem(f.key) !== f.raw) return; p.storage.removeItem(f.key); if (saved) try { store().setItem(f.key, JSON.stringify({ went: hashText(f.d.md) })); } catch {} },
-        went(tab) { return JSON.parse(p.storage.getItem(`${key(tab)}~${p.client}`))?.went ?? null; },
-      },
+      drafts: browserDrafts({ storage, doc: w.id, client: p.client, title: (tab) => titles.get(tab), now: () => ++w.clock }),
     });
     w.clock ||= 0;
     let looking = Promise.resolve(), infoFailed = false;
@@ -215,9 +208,9 @@ export const DOC = {
       for (const x of wordsOf(here)) w.gone.add(x);
       const go = async (again) => {
         if (here != null) { sync.deleting(tid); await sync.save(); }
-        const shown = here != null && sync.tab === tid, same = () => sync.tab === tid && E.markdown() === here;
+        const same = () => (sync.text(tid) ?? here) === here;
         w.removing = { tid, shown: here, p };
-        if (!shown || same()) try { return await req("DELETE", `${base}/tabs/${tid}${here != null ? `?base=${s.baseHash}` : ""}`); } catch (e) {
+        if (here == null || same()) try { return await req("DELETE", `${base}/tabs/${tid}${here != null ? `?base=${s.baseHash}` : ""}`); } catch (e) {
           if (e.status !== 409 || here == null) throw e;
           sync.deleting(tid, false);
           await sync.pull(tid);
