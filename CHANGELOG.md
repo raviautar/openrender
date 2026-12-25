@@ -134,10 +134,10 @@ What you made stays where it is and looks as it did. To update the plugin from G
 ### Your own site
 
 - The hosted site: sign in with Google or a link by email, and your designs, whiteboards, docs, slides, sheets, dashboards and design systems are private to your account, on any device. Code renders, animations, folders and the archive are in the local app only.
-- A render shows its title at once, with a doc's first lines, a sheet's first rows (on a phone) or a deck's cover. An open takes far fewer requests, and typing in a sheet of 40,000 rows is saved in about a second.
+- A render shows its title at once, with a doc's first lines and, on a phone, a sheet's first rows or a deck's cover. An open takes far fewer requests, and typing in a sheet of 40,000 rows is saved in about a second.
 - Connect an agent with a token of its own and one command. It signs with the token's name, so two of them can be told apart. Its changes show on the open page within a second or two.
 - A long CSV or text file (up to 40 MB) comes in, and a phone photo over 4 MB goes in as a JPEG that fits.
-- Your renders: pick several to open them together, pin or delete them, filter by who made them, and download a render as its usual file from its card. Deleted renders stay in the Trash for 30 days.
+- Your renders: pick several to open them together, pin or delete them, filter by who made them, and download a doc, a deck, a sheet, a design or a design system from its card. Deleted renders stay in the Trash for 30 days.
 - A page left open while a new version goes up goes on whole and offers a reload.
 - `site/scripts/import-local.mjs` copies a laptop's renders to the site. It only looks unless you give it `--copy`, and says what stays behind and why.
 
