@@ -86,6 +86,22 @@ test("a save's answer that brings somebody else's words on the next slide: that 
   p.closed = true;
 });
 
+test("a change that is refused, and the deck read again for it: a slide somebody wrote on meanwhile is drawn again, once", async () => {
+  const p = await deck();
+  p.click(p.all(".strip-item .thumb")[2]);
+  await p.frame("slide-c.html");
+  await sleep(60);
+  const f = await p.frame("slide-b.html"), at = f.loads;
+  await p.theirs(words("Pear late"), { op: "slide.remove", slide: "c" });
+  p.write(p.$("#slide-notes textarea"), "on a slide that is gone");
+  await until(() => /Notes not saved/.test(said(p)), "refused, and said");
+  await until(() => p.order === "a b", "the deck as it is now");
+  await until(() => f.loads > at && /Pear late/.test(f.text), "the slide as it is now");
+  await sleep(100);
+  assert.equal(f.loads, at + 1);
+  p.closed = true;
+});
+
 test("notes typed on before the first ones are saved, over somebody else's: both are there, and no alarm", async () => {
   const p = await deck(), ta = p.$("#slide-notes textarea");
   await p.theirs({ op: "slide.update", slide: "a", notes: "late one" });

@@ -146,7 +146,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     if (behind && S.frames.get(file)) loadFrame(S.frames.get(file));
     queueMicrotask(() => { renderLayoutBar(); renderStripItem(file); });
   }
-  // The slides' hashes, as the answer to a write of ours has them. ours: the files that write was about. Others that are
+  // The slides' hashes, as the answer to a write of ours has them, or the deck read again. ours: the files that write was about. Others that are
   // new to this page were written by someone else a moment before: they load again. On the hosted site nothing else
   // would say so: its next look (refreshIfChanged) finds the deck as this answer had it.
   function newHashes(j, ours = (j.files || []).map((f) => f.replace(/^project\//, ""))) {
@@ -2174,6 +2174,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   // One read at a time. An answer to a write that came while it was read is newer: the deck is read again. What can't
   // be read now is read a little later, and the deck stays as it is meanwhile.
   let reading = null, readAgain = false;
+  const heard = new Set();         // slides an event said were written, loaded again for it since the deck was last read
   function reload() {
     readAgain = true;
     reading ||= (async () => {
@@ -2183,6 +2184,8 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
         try {
           const d = await readDeck();
           if (n !== S.answers) { readAgain = true; continue; }
+          newHashes(d, [...heard]);
+          heard.clear();
           took(d);
         } catch { clearTimeout(reloadTimer); reloadTimer = setTimeout(reload, 4000); break; }
         if (!S.loaded) opened();
@@ -2230,6 +2233,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       if (!/\.html$/.test(file)) continue;
       forget(file);
       markDirty(file);
+      heard.add(file);
       const f = S.frames.get(file);
       if (f) loadFrame(f);
       fire("boardfile", file);
@@ -2354,7 +2358,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   return {
     onOther: (evt) => { fromDoc.onOther(evt); behind.onOther(evt); },
     hooks, editorApi: D, onChange, onThumb: (evt) => { if (evt.url && evt.file) { S.thumbs[evt.file] = evt.url; S.dirty.delete(evt.file); renderStripItem(evt.file); } },
-    refresh: async () => { forget(); for (const f of S.frames.values()) loadFrame(f); await reload(); loadThumbs(); },
+    refresh: async () => { forget(); for (const f of S.frames.values()) { heard.add(f.file); loadFrame(f); } await reload(); loadThumbs(); },
     refreshIfChanged,
     // the design system changed: live slides swap its tokens themselves; pictures of slides are taken again
     systemChanged: () => { S.thumbs = {}; for (const li of stripList.querySelectorAll(".strip-item")) updateStripItem(li); clearTimeout(thumbTimer); thumbTimer = setTimeout(loadThumbs, 800); },
