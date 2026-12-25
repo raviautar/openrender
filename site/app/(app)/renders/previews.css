@@ -16,6 +16,24 @@
 .app-thumb[data-kind="doc"] i:nth-child(2) { top: 44%; width: 40%; }
 .app-thumb[data-kind="doc"] i:nth-child(3) { top: 58%; width: 32%; }
 
+/* Every other kind: its mark (renders-list.tsx ICON) drawn big on a sheet, on the kind's own ground and in its ink, the
+   colours of the phone list's marks (list.css .app-ico). A deck's sheet is a slide. */
+.app-thumb-mark { position: absolute; left: 50%; top: 16%; bottom: 0; width: 56%; transform: translateX(-50%); display: grid; place-items: center; background: #fff; border-radius: 6px 6px 0 0; box-shadow: 0 8px 20px rgba(14, 17, 48, 0.12); color: var(--blue-2); }
+.app-thumb-mark svg { width: 38%; max-width: 72px; height: auto; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; stroke-linecap: round; }
+.app-thumb[data-kind="slides"] { background: #fff1e6; }
+.app-thumb[data-kind="slides"] .app-thumb-mark { top: 18%; bottom: 18%; width: 64%; border-radius: 6px; color: #c2561a; }
+.app-thumb[data-kind="slides"] .app-thumb-mark svg { width: 26%; }
+.app-thumb[data-kind="sheet"] { background: #e8f7ee; }
+.app-thumb[data-kind="sheet"] .app-thumb-mark { color: #1f7a45; }
+.app-thumb[data-kind="whiteboard"] { background: #fff8db; }
+.app-thumb[data-kind="whiteboard"] .app-thumb-mark { color: #8a6a00; }
+.app-thumb[data-kind="data"] { background: #f1ecff; }
+.app-thumb[data-kind="data"] .app-thumb-mark { color: #6a4bd8; }
+.app-thumb[data-kind="design-system"] { background: var(--baby); }
+.app-thumb[data-kind="design-system"] .app-thumb-mark circle:nth-child(1) { fill: #c8daf4; }
+.app-thumb[data-kind="design-system"] .app-thumb-mark circle:nth-child(2) { fill: #fad8ba; }
+.app-thumb[data-kind="design-system"] .app-thumb-mark circle:nth-child(3) { fill: #d0e4c8; }
+
 /* A render's own picture: a sheet on a soft ground, as the laptop's home draws its cards (viewer/home.css). */
 .app-thumb.app-thumb-real { background: var(--soft); --prev-line: #c9d3e6; --prev-title: #8a96b2; --prev-arrow: #8a96b2; --prev-ink: #121a33; --prev-muted: #55617d; --prev-hair: #e3e9f5; --prev-stage: #f3f6fd; }
 .app-thumb-real::before { content: none; }
@@ -53,3 +71,4 @@
 .app-prev-ds i { display: block; border-radius: 4px; flex: 1; box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.08); }
 .app-prev-cover { top: 12%; width: 300px; max-width: 86%; }
 .app-prev-cover iframe { display: block; width: 100%; height: 600px; border: 0; pointer-events: none; }
+.app-prev-cover img { display: block; width: 100%; height: auto; pointer-events: none; user-select: none; }

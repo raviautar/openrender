@@ -2,7 +2,8 @@
 // everybody, past their time, a few people's folders at a time, whenever anyone asks for a pass or an instance starts,
 // never while somebody waits for it. There is no schedule to do it on; with the service key, through Storage's REST.
 //
-//   openSweep({url, key, bucket, fetch?, every?, batch?}) -> {run(now?) -> Promise<{folders, removed}>, soon()}
+//   openSweep({url, key, bucket, fetch?, every?, batch?}) -> {run(now?) -> Promise<{folders, removed}>, soon(), all(until)}
+//   all: every folder from the first, batch after batch, until the last or the time given (the daily Trash job)
 import { uploadUntil, UPLOAD_KEEP_MS } from "./upload-pass.mjs";
 
 export function openSweep({ url, key, bucket = "render-assets", fetch: get = globalThis.fetch, every = 5 * 60000, batch = 20 } = {}) {
@@ -16,8 +17,10 @@ export function openSweep({ url, key, bucket = "render-assets", fetch: get = glo
   async function run(now = Date.now()) {
     if (!url || !key) return { folders: 0, removed: 0 };
     // a few people's folders (those without an id are folders), from where the last sweep stopped
-    let folders = (await list("", batch, at)).filter((f) => !f.id && /^[0-9a-f-]{8,64}$/i.test(f.name));
-    at = folders.length < batch ? 0 : at + batch;
+    // (on by what was listed, not by what is a person's folder: a stray file at the top would otherwise end the round)
+    const listed = await list("", batch, at);
+    const folders = listed.filter((f) => !f.id && /^[0-9a-f-]{8,64}$/i.test(f.name));
+    at = listed.length < batch ? 0 : at + batch;
     let removed = 0;
     for (const f of folders) {
       const dir = `${f.name}/.incoming`, old = (await list(dir, 1000).catch(() => [])).filter((x) => x.id && uploadUntil(x.name) + UPLOAD_KEEP_MS < now).map((x) => `${dir}/${x.name}`);
@@ -27,8 +30,18 @@ export function openSweep({ url, key, bucket = "render-assets", fetch: get = glo
     }
     return { folders: folders.length, removed };
   }
+  async function all(until, now = Date.now()) {
+    let folders = 0, removed = 0;
+    at = 0;
+    do {
+      const r = await run(now);
+      folders += r.folders; removed += r.removed;
+    } while (at > 0 && Date.now() < until);
+    return { folders, removed };
+  }
   return {
     run,
+    all,
     // at most once in `every` an instance, in the background; what fails waits for the next time
     soon() {
       if (running || Date.now() - last < every) return;

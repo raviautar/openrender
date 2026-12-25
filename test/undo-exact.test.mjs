@@ -9,6 +9,8 @@ import { applyEdits, undoOp } from "../viewer/canvas-undo.js";
 import { invertOps } from "../viewer/canvas-ops.js";
 import { rescaleSlide } from "../viewer/slide-layouts.js";
 import { applyOps as applyMotion, emptyMotion, patchOf } from "../viewer/motion-ops.js";
+import { applyBoardOps, emptyBoard } from "../viewer/board-ops.js";
+import { undoOf as undoOfBoard } from "../viewer/board-undo.js";
 import { applySheetOps, emptyBook, emptySheet, normalizeSheet } from "../viewer/sheet-ops.js";
 
 let srv;
@@ -114,4 +116,17 @@ test("an animation's caption style set, undone and done again is on the server t
   const back = applyMotion(now, [patchOf(now, was)]).motion;
   assert.equal(back.captionStyle, undefined);
   assert.deepEqual(applyMotion(back, [patchOf(back, now)]).motion.captionStyle, { size: 40 });
+});
+
+test("a locked arrow goes with its notes to another page, and back with them on Undo", () => {
+  let b = emptyBoard();
+  const run = (ops) => { b = applyBoardOps(b, ops, { defaultPage: "p1" }).board; };
+  run([{ op: "item.add", id: "n1", item: { kind: "sticky", x: 0, y: 0, w: 180, h: 180, text: "One" } }, { op: "item.add", id: "n2", item: { kind: "sticky", x: 400, y: 0, w: 180, h: 180, text: "Two" } },
+    { op: "item.add", id: "a1", item: { kind: "connector", from: { item: "n1" }, to: { item: "n2" } } }, { op: "item.update", id: "a1", set: { locked: true } }, { op: "page.add", page: { id: "p2", name: "Later" } }]);
+  const was = b;
+  run([{ op: "item.update", id: "n1", set: { page: "p2" } }, { op: "item.update", id: "n2", set: { page: "p2" } }]);
+  assert.equal(b.items.a1.page, "p2");
+  run([undoOfBoard(was, b)]);
+  assert.deepEqual(["n1", "n2", "a1"].map((id) => b.items[id].page), ["p1", "p1", "p1"]);
+  assert.equal(b.items.a1.locked, true);
 });

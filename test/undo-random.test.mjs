@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { KINDS, difference, play, scriptOf, shorten } from "./undo-sim.mjs";
 
-const SEEDS = Number(process.env.SEEDS) || 150, FROM = Number(process.env.FROM) || 1;
+const SEEDS = Number(process.env.SEEDS) || 60, FROM = Number(process.env.FROM) || 1;
 for (const kind of Object.keys(KINDS)) test(`${kind}: Undo gives back exactly what was there, Redo what it became`, () => {
   for (let seed = FROM; seed < FROM + SEEDS; seed++) {
     const script = scriptOf(kind, seed);

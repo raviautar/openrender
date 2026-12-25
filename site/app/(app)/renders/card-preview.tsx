@@ -1,12 +1,14 @@
 // A render's card picture in Your renders, drawn from its card (host.mjs works it out with OpenRender's own store),
 // the way the laptop's home draws it (viewer/home.js thumb): a design's or whiteboard's first page as boxes, a doc's
 // first lines, a sheet's top left, a dashboard's outline, a design system's colours, or the board set as its
-// thumbnail, live and scaled down. Nothing to draw: null, and the list shows the kind's own picture.
+// thumbnail: its picture once taken, else the board itself, live and scaled down. Nothing to draw: null, and the list
+// shows the kind's own picture.
 
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { coverPicture, linePath, stickerBox, writtenLines } from "./pictures.mjs";
 import "./previews.css";
 
-type Box = { kind: string; x: number; y: number; w: number; h: number; x2?: number; y2?: number; fill?: string; d?: string };
+type Box = { kind: string; x: number; y: number; w: number; h: number; x2?: number; y2?: number; fill?: string; d?: string; lines?: number; name?: string };
 type Line = { k: string; t?: string; n?: number; c?: boolean; num?: number };
 type Cell = { t: string; n?: boolean; b?: boolean; fill?: string; color?: string; al?: string } | null;
 type Preview = {
@@ -18,7 +20,7 @@ type Preview = {
 };
 // job: the agent's session that made it; by: the agent whose change is its last write; asks: the threads where an agent
 // asks him something and waits, the newest named (host.mjs cardOf).
-export type Card = { preview: Preview | null; thumbnail: { w: number; h: number; src: string } | null; icon?: string; job?: string; by?: { name: string; at: string }; asks?: { n: number; thread: string; by: string; text?: string } };
+export type Card = { preview: Preview | null; thumbnail: { w: number; h: number; src: string; url?: string } | null; icon?: string; job?: string; maker?: string; by?: { name: string; at: string }; asks?: { n: number; thread: string; by: string; text?: string } };
 
 // Sticky fills: the design's own colours (viewer/design.js), so a card looks like its design.
 const FILL: Record<string, string> = {
@@ -33,20 +35,30 @@ const INK: Record<string, string> = { ink: "#1f2433", terracotta: "#c4623f", bla
 const COLOR = /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%]+\)|hsla?\([\d\s.,%deg]+\)|[a-z]{3,20})$/i;
 const color = (c?: unknown) => (typeof c === "string" && COLOR.test(c.trim()) ? c.trim() : undefined);
 
+// The words on a sticky or a box as lines of ink (viewer/home.js written): a brainstorm doesn't look empty.
+function written(b: Box, i: number): ReactNode {
+  const ls = writtenLines(b);
+  if (!ls.length) return null;
+  return <g key={`w${i}`}>{ls.map((l, j) => <rect key={j} x={l.x} y={l.y} width={l.w} height={l.h} rx={l.h / 2} fill="#1b2130" opacity={0.32} />)}</g>;
+}
+
 function boxes(p: Preview): ReactNode {
   const W = p.width || 1, H = p.height || 1;
   const pad = Math.max(W, H) * 0.03;
   const parts = (p.boxes || []).map((b, i) => {
     if (b.kind === "board") return <rect key={i} x={b.x} y={b.y} width={b.w} height={b.h} rx={Math.min(b.w, b.h) * 0.04} fill="#fff" stroke="var(--prev-line)" strokeWidth={0.6} vectorEffect="non-scaling-stroke" />;
-    if (b.kind === "sticky") return <rect key={i} x={b.x} y={b.y} width={b.w} height={b.h} fill={FILL[b.fill || ""] || FILL.yellow} />;
+    if (b.kind === "sticky") return [<rect key={i} x={b.x} y={b.y} width={b.w} height={b.h} fill={FILL[b.fill || ""] || FILL.yellow} />, written(b, i)];
     if (b.kind === "title") return <rect key={i} x={b.x} y={b.y + b.h * 0.2} width={b.w} height={b.h * 0.6} rx={b.h * 0.1} fill="var(--prev-title)" opacity={0.7} />;
     if (b.kind === "rect" || b.kind === "oval") {
       const fill = FILL[b.fill || ""] || color(b.fill) || "#e4e7ee";
-      return b.kind === "oval"
+      return [b.kind === "oval"
         ? <ellipse key={i} cx={b.x + b.w / 2} cy={b.y + b.h / 2} rx={b.w / 2} ry={b.h / 2} fill={fill} />
-        : <rect key={i} x={b.x} y={b.y} width={b.w} height={b.h} fill={fill} />;
+        : <rect key={i} x={b.x} y={b.y} width={b.w} height={b.h} fill={fill} />, written(b, i)];
     }
+    if (b.kind === "sticker") { const at = stickerBox(b); return at ? <Sticker key={i} name={b.name as string} {...at} /> : null; }
     if (b.kind === "stroke" && typeof b.d === "string" && /^[ML\d.\s-]+$/.test(b.d)) return <path key={i} d={b.d} fill="none" stroke={(typeof b.fill === "string" && Object.hasOwn(INK, b.fill) ? INK[b.fill] : color(b.fill)) || "#2b3245"} strokeWidth={1.2} strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />;
+    const d = linePath(b);
+    if (d) return <path key={i} d={d} fill="none" stroke="var(--prev-arrow)" strokeWidth={0.8} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />;
     if (b.kind === "arrow" || b.kind === "line") return <line key={i} x1={b.x} y1={b.y} x2={b.x2} y2={b.y2} stroke="var(--prev-arrow)" strokeWidth={0.8} vectorEffect="non-scaling-stroke" />;
     return null;
   });
@@ -125,15 +137,45 @@ function system(p: Preview): ReactNode {
   );
 }
 
-// The board set as the thumbnail (or a deck's first slide), live and scaled to the card.
+// A sticker as the whiteboard draws it (viewer/stickers.js, the same file the laptop's home draws it with, fetched once
+// and only for a card that has one); a plain dot until then. Its name only picks one of the drawings: an unknown name is
+// the plain dot, and nothing of the render goes into the markup.
+type Draw = (name: string, initial?: string) => string;
+let stickers: Promise<Draw | null> | null = null;
+function stickerDrawing(): Promise<Draw | null> {
+  const at = "/viewer/stickers.js";
+  return (stickers ||= import(/* webpackIgnore: true */ /* turbopackIgnore: true */ at).then((m) => m.stickerSvg as Draw, () => { stickers = null; return null; }));
+}
+function Sticker({ name, x, y, w, h }: { name: string; x: number; y: number; w: number; h: number }) {
+  const [svg, setSvg] = useState<string | null>(null);
+  useEffect(() => {
+    let on = true;
+    stickerDrawing().then((draw) => { if (on && draw) setSvg(draw(name, "").replace("<svg ", `<svg x="${x}" y="${y}" width="${w}" height="${h}" `)); });
+    return () => { on = false; };
+  }, [name, x, y, w, h]);
+  if (!svg) return <circle cx={x + w / 2} cy={y + h / 2} r={Math.min(w, h) * 0.32} fill="#dfe2e8" />;
+  return <g dangerouslySetInnerHTML={{ __html: svg }} />;
+}
+
+// The board set as the thumbnail (or a deck's first slide): its picture once taken, else the board live and scaled to the
+// card. A picture that doesn't come (gone from the bucket) gives way to the live board too.
 function cover(t: NonNullable<Card["thumbnail"]>, width: number): ReactNode {
   if (!(t.w > 0 && t.h > 0) || typeof t.src !== "string" || !t.src.startsWith("/a/")) return null;
   const s = width / t.w;
+  const frame = `/viewer/thumb.html?src=${encodeURIComponent(t.src)}&w=${t.w}&h=${t.h}&s=${s.toFixed(4)}`;
+  const img = coverPicture(t);
   return (
     <span className="app-prev-sheet app-prev-cover">
-      <ThumbFrame src={`/viewer/thumb.html?src=${encodeURIComponent(t.src)}&w=${t.w}&h=${t.h}&s=${s.toFixed(4)}`} />
+      {img ? <CoverPicture key={img.src} img={img} frame={frame} /> : <ThumbFrame src={frame} />}
     </span>
   );
+}
+
+function CoverPicture({ img, frame }: { img: NonNullable<ReturnType<typeof coverPicture>>; frame: string }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return <ThumbFrame src={frame} />;
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img {...img} onError={() => setFailed(true)} />;
 }
 
 // The live picture loads only once it is shown: a phone's list hides the pictures, and Chrome loads a hidden frame even
