@@ -37,7 +37,7 @@ async function phone(fn) {
     const tap = async (sel) => { const r = await box(sel); assert.ok(r, `nothing to tap: ${sel}`); const x = r.x + r.w / 2, y = r.y + r.h / 2; await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] }); await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await sleep(250); };
     // The finger rests before it lifts, so the page stops where it is and doesn't glide on to its end.
     const swipe = async (from, to) => { const at = (y) => [{ x: 195, y }]; await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(from) }); for (let i = 1; i <= 8; i++) { await send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(from + ((to - from) * i) / 8) }); await sleep(20); } await sleep(200); await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); };
-    await fn({ s, post, open: (p) => b.load(sessionId, `${s.url}${p}`, { settle: 300 }), run, until, box, tap, swipe });
+    await fn({ s, post, send, open: (p) => b.load(sessionId, `${s.url}${p}`, { settle: 300 }), run, until, box, tap, swipe });
   } finally {
     b.close();
     await s.stop();
@@ -238,4 +238,21 @@ test("a text box and a table put on a slide on a phone: the keyboard comes with 
   await tap('.toolbar [data-tool="table"]');
   await typed("Who");
   await saved(/<th[^>]*>Who</, "the words of the table's first cell");
+}));
+
+test("a new deck of the hosted site takes its heading as its name in the page it is typed in, with no live events there", { skip, timeout: 120000 }, () => phone(async ({ post, send, open, run, until, tap }) => {
+  const { id } = await post("/api/artifacts", { type: "slides", title: "Slides, 25 Dec 17:39" });
+  await send("Network.enable", {});
+  await send("Network.setBlockedURLs", { urls: ["*/api/events*"] });
+  await open(`/a/${id}`);
+  await tap(`[...document.querySelectorAll("button")].find((x) => x.textContent.trim() === "Title")`);
+  await until(`!!document.querySelector('.slide-box iframe.on.ready')`, "the slide drawn");
+  assert.match(await run("document.title"), /^Slides, 25 Dec 17:39/);
+  await until(`!!document.querySelector(".in-box")`, "its heading picked");
+  await tap(".in-box");
+  await until(`document.activeElement?.className === "kb-catcher" || !!document.querySelector(".inspect-softkeys")`, "typing in it");
+  await run(`document.execCommand("insertText", false, "Spring in the kitchen garden")`);
+  await sleep(400);
+  await run(`document.activeElement.blur()`);
+  await until(`document.title.startsWith("Spring in the kitchen garden")`, "the name in the page");
 }));

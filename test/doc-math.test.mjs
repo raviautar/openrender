@@ -96,3 +96,16 @@ test("lines starting with $$ that never close read fast and stay words", () => {
   assert.ok(blocks.every((b) => b.type === "p"));
   assert.equal(serializeDoc(blocks), md);
 });
+
+test("a full stop, dots or a } too many in a formula: drawn or shown as typed, and it always ends", () => {
+  const m = (tex) => mathml(tex).replace(/<annotation.*/s, "");
+  assert.match(m("x = 1."), /<mn>1<\/mn><mo>\.<\/mo>/);
+  assert.match(m("1, 2, ..., n"), /<mo>\.<\/mo><mo>\.<\/mo><mo>\.<\/mo><mo>,<\/mo><mi>n<\/mi>/);
+  assert.match(m(".5 + 1.25"), /<mn>\.5<\/mn><mo>\+<\/mo><mn>1\.25<\/mn>/);
+  // (this one never ended: the page stood still, and so did the server when it was exported or checked)
+  for (const tex of ["\\begin{matrix} a & b} \\\\ c & d \\end{matrix}", "\\begin{cases} x} \\end{cases}", "{\\begin{aligned} a }"]) {
+    assert.match(m(tex), /<merror>/, tex);
+    assert.ok(problems(tex).length && omml(tex), tex);
+  }
+  for (const part of ["{", "x^{", "\\sqrt", "\\not", "\\begin{matrix}", "\\substack{"]) assert.match(m(part.repeat(1500)), /<merror>/, part);
+});

@@ -902,7 +902,7 @@ export function authorPart(md) {
     } else while (i < lines.length && !/^##?\s/.test(lines[i]) && lines[i].trim() !== "---") i++;
     parts.push([]);
   }
-  return parts.map((x, i) => { const t = x.join("\n").replace(/\s+$/, ""); return i ? t.replace(/^\s*\n/, "") : t; }).filter((t) => t.trim()).join("\n\n");
+  return parts.map((x, i) => { const t = x.join("\n").trimEnd(); return i ? t.replace(/^\s*\n/, "") : t; }).filter((t) => t.trim()).join("\n\n");
 }
 
 // A generated line that changes with the system's files: one that isn't known may be from before they did, so it isn't kept.
