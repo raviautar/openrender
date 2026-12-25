@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Slides, presenting: a film on a slide plays and pauses with a click on it, with its sound, and the show stays on the slide; a film set to play by itself starts when its slide shows, and every film stops when its slide goes.
 - Slides: Copy link to present from here, in a slide's menu: the link opens the show at that slide.
 - Slides, presenting: B or . makes the room's screen black, W or , white, as in PowerPoint and Keynote, also from the presenter window, which says so; the same key, or any way on, brings the slide back where it was.
 - Slides, a PowerPoint file that comes back: a changed figure with a comma or a full stop right behind it keeps its bold, and the line its other looks; a change that would run across two looks waits on the line, to do by hand, instead of making the line plain.
