@@ -43,7 +43,7 @@ const DESIGN = {
   "board.update": ["{file, set: {x, y, w, h, title, page, interactive, radius, group, locked}}", ["file", "set"]],
   "board.html": ["{file, html, base?}", ["file", "html"], ["base"]],
   "board.remove": ["{file, base?}", ["file"], ["base"]],
-  "board.same": ["{file: the board it is on, find: a selector such as header, nav.tabs or button.primary, text?: its words when find gives more than one; html: one element, in its place on every board where it stands (each keeps its own words where they differ; keep: false puts html as it is) or set: {style, attrs}; put?: true also puts html on boards without it, where it stands; boards?: only these}", ["file"], ["find", "text", "path", "html", "set", "put", "boards", "keep"]],
+  "board.same": ["{file: the board it is on, find: a selector such as header, nav.tabs or button.primary, text?: its words when find gives more than one; html: one element, in its place on every board where it stands (each keeps its own words where they differ; keep: false puts html as it is) or set: {style, attrs}; put?: true also puts html on boards without it, where it stands; page? or boards?: only those}", ["file"], ["find", "text", "path", "html", "set", "put", "boards", "page", "keep"]],
   "note.add": ["{note: {kind: sticky, title, arrow, line, rect, oval, pen or image; x, y; and by kind text, w, h, fill, color, size, maxW (where a title wraps), x2, y2, from, to (\"b:<board>\" or \"n:<note id>\"), d, src (assets/<name>), bold, italic}}", ["note"], ["id"]],
   "note.update": ["{id, set: {x, y, text, w, h, fill, color, size... as in note.add, group, locked}}", ["id", "set"]],
   "note.remove": ["{id}", ["id"]],
@@ -255,7 +255,8 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
           try { at = pickPart(src, op); } catch (e) { if (e instanceof ChangeError) fail(e.message); throw e; }
           if (!at.path) fail(`on board ${file}, ${at.why}`, false);
           const sig = describe(src, at.path), was = outerOf(src, at.path), place = op.put ? placeOf(src, at.path) : null, how = { html: op.html, set: op.set, keep: op.keep !== false, was };
-          const on = Array.isArray(op.boards) ? [...new Set([file, ...op.boards.map(board)])] : [file, ...Object.keys(c.boards).filter((f) => f !== file)];
+          const onPage = op.page != null ? pageIn(c.pages, op.page, (m) => fail(m, false)) : null;
+          const on = Array.isArray(op.boards) ? [...new Set([file, ...op.boards.map(board)])] : [file, ...Object.keys(c.boards).filter((f) => f !== file && (onPage == null || pageOfItem(c, c.boards[f]) === onPage))];
           const changed = [], left = [];
           free(c.boards[file], "board", file);
           for (const f of on) {

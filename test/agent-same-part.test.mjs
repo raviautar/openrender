@@ -56,3 +56,13 @@ test("same header on every board in one op: each keeps its title, the left-alone
   await assert.rejects(t.call("design_ops", { id, ops: [{ op: "board.same", file: "Home", find: "main *", set: { style: { color: "red" } } }] }), /2 match main/);
   await assert.rejects(t.call("design_ops", { id, ops: [{ op: "board.same", file: "Home", find: "header" }] }), /html, what goes in its place, or set/);
 });
+
+test("page keeps it to one page", async () => {
+  const t = connect("Claude");
+  const { id } = JSON.parse(await t.call("create_artifact", { type: "design", title: "Pages" }));
+  await t.call("design_ops", { id, ops: [{ op: "page.add", page: { name: "Two" } }] });
+  await t.call("design_ops", { id, ops: [{ op: "board.add", name: "A", html: screen("A"), w: 390, h: 844 }, { op: "board.add", name: "B", html: screen("B"), w: 390, h: 844 }, { op: "board.add", name: "C", html: screen("C"), w: 390, h: 844, page: "Two" }] });
+  const r = JSON.parse(await t.call("design_ops", { id, ops: [{ op: "board.same", file: "A", find: "header", html: `<header class="bar"><span class="logo">Pool</span><h1>A</h1></header>`, page: "Page 1" }] }));
+  assert.deepEqual(r.same[0].changed.sort(), ["A.dc.html", "B.dc.html"]);
+  assert.match(await file(id, "C"), /logo">Tidepool</);
+});
