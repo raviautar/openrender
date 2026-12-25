@@ -493,3 +493,29 @@ test("a whiteboard's link picture is twice as sharp, so its thin lines hold", ch
   const b = await bytes(`/a/${a.id}/picture.jpg`);
   assert.deepEqual(imageSize(b), { w: 2400, h: 1260 });
 });
+
+// A Mac's Chrome can end at its start while another one opens or closes ("Library not loaded", its own framework).
+test("a picture is made although the browser ended by itself right at its start; one that keeps ending is said", chrome, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-ends-")), said = console.error, own = findBrowser();
+  const ends = (name, times) => {
+    const f = path.join(dir, name), log = path.join(dir, `${name}.log`);
+    fs.writeFileSync(f, `#!/bin/sh\ncase "$*" in *"/f-"*) echo start >> "${log}"; [ "$(wc -l < "${log}")" -le ${times} ] && kill -ABRT $$;; esac\nexec "${own}" "$@"\n`, { mode: 0o755 });
+    return { browser: f, starts: () => fs.readFileSync(log, "utf8").trim().split("\n").length };
+  };
+  const picture = async (b) => {
+    const s = await startServer({ watch: false, browser: b.browser });
+    try {
+      const send = async (m, p, body) => (await fetch(s.url + p, { method: m, headers: { "content-type": "application/json" }, body: body && JSON.stringify(body) })).json();
+      const a = await send("POST", "/api/artifacts", { type: "code", kind: "svg", title: "Dot" }), url = `/api/artifacts/${a.id}/code`;
+      await send("PUT", url, { text: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 40"><rect width="80" height="40" fill="#c33"/></svg>`, base: (await send("GET", url)).hash });
+      const r = await fetch(`${s.url}/api/artifacts/${a.id}/export?format=png`);
+      return { status: r.status, body: Buffer.from(await r.arrayBuffer()) };
+    } finally { await s.stop(); }
+  };
+  console.error = () => {};
+  try {
+    const once = ends("once", 1), always = ends("always", 99), [a, b] = [await picture(once), await picture(always)];
+    assert.equal(a.status, 200, a.body.toString().slice(0, 200)); assert.equal(a.body.toString("latin1", 1, 4), "PNG"); assert.equal(once.starts(), 2);
+    assert.equal(b.status, 500); assert.match(b.body.toString(), /did not make the png; try again/); assert.equal(always.starts(), 2);
+  } finally { console.error = said; fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
+});

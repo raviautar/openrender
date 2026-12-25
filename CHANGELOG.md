@@ -32,7 +32,7 @@
 - A Word file's contents list has its page numbers at once (about where Word puts them; Word puts in its own when it updates the file). It had none until then.
 - Pasted from a web page, Word or Google Docs, words keep a colour or a highlight somebody chose; the page's own black, grey, white, link blue, and the one colour a whole page is written in, stay out.
 - The find box in a doc says "Find in the doc" (it said "Find on every page").
-- An agent's suggestion accepted after its line was changed stays on that line (its words there now, or it says what is there), never another line with the same words; lines put in above it since are followed.
+- An agent's suggestion stays on its own line, whatever you do to the lines round it: words changed, lines put in, taken out, moved or swapped. When it can't be told any more which line that is, the suggestion waits and says so. It could go into another line that read much the same.
 - A doc's table keeps its figures and short words whole when a phone is turned or a window made narrow while it is open; they broke in two ("12, 960") until a reload.
 - A Word file that comes back: when a line was taken out and the one beside it reworded, and you changed one of the two meanwhile, both wait for your look. Your words could end up in the other line.
 - An agent's edit by a heading that is there more than once is refused, with names that tell them apart ("Leiden > Costs"). It changed the first one without a word.
@@ -86,6 +86,7 @@
 ### Code
 
 - An agent can take a web page out as `html`, as it asks for it; only `file` worked.
+- 3D parts: ⌘Z pressed right after a size takes that size back. For a moment after each change it did nothing, or took back the change before.
 
 ### For developers
 

@@ -14,7 +14,7 @@ import { parseDoc, readText, hashText, blockKey, TEXT_TYPES } from "./doc-md.js"
 import { isArt } from "./doc-art.js";
 import { FILES } from "./file-parts.js";
 import { fetchExport } from "./doc-send.js";
-import { locateSpan, diffBlocks, sgParts, lcs } from "./doc-edits.js";
+import { locateSpan, diffBlocks, sgParts, lcs, lostLine } from "./doc-edits.js";
 
 export function createPanels(C) {
   const { ctx, S, E, id, base, req, own, enc, closePanel, renderMargin, activate, openCard, decideAll, who, quoted, blank, paperOf, places } = C;
@@ -120,7 +120,7 @@ export function createPanels(C) {
       it.className = "dp-item sgi";
       const sgGone = s.tab === ctx.tab() && !places().some((x) => x.kind === "sg" && x.id === s.id && (x.bid || x.ghost));
       it.innerHTML = `<div class="dp-where">${esc(tabName(s.tab))} · suggestion</div><div class="mc-head">${who(s.author, s.at)}</div>
-        <div class="mc-text">${esc(sgParts(s).map(([k, v]) => (v.trim() ? `${k} “${v.trim().replace(/\s*\n\s*/g, " ")}”` : `${k} ${blank(v)}`)).join(" · "))}</div>${sgGone ? `<div class="dp-gone">Its words are no longer in the doc</div>` : ""}`;
+        <div class="mc-text">${esc(sgParts(s).map(([k, v]) => (v.trim() ? `${k} “${v.trim().replace(/\s*\n\s*/g, " ")}”` : `${k} ${blank(v)}`)).join(" · "))}</div>${lostLine(s) != null ? `<div class="dp-gone">Which line it is for can't be told any more</div>` : sgGone ? `<div class="dp-gone">Its words are no longer in the doc</div>` : ""}`;
       it.addEventListener("click", async (e) => { if (s.tab !== ctx.tab()) await ctx.goTab(s.tab); aside(); (e.detail ? activate : openCard)("sg", s.id, true); });      // (detail 0: pressed with a key)
       box.append(it);
     }
