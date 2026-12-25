@@ -8,14 +8,13 @@
 //   makeMp4({m, from, to, w, h, picture, sound, onProgress, signal}) -> {blob, notes}
 //   makeGif({m, from, to, w, h, fps, picture, onProgress, signal}) -> {blob, notes}
 //   makeFrames({m, from, to, w, h, name, picture, sound, onProgress, signal}) -> {blob, notes}    name_0001.png and on, sound.wav
-//   clearOf(m) -> m without its own and its scenes' backgrounds; wavOf(buffer) -> its bytes as a .wav
 
 import { esc, icon, toast } from "./ui.js";
 import { createMp4 } from "./motion-mp4.js";
 import { createGif } from "./motion-gif.js";
-import { createZip } from "./zip-out.js";
+import { createZip, wavOf } from "./zip-out.js";
 import { soundsOf, layoutOf } from "./motion-time.js";
-import { clock, gifWidths } from "./motion-edit.js";
+import { clock, gifWidths, clearOf } from "./motion-edit.js";
 import { sizeText } from "./details.js";
 
 const stopped = (signal) => { if (signal?.aborted) throw Object.assign(new Error("stopped"), { name: "AbortError" }); };
@@ -143,15 +142,6 @@ export async function makeGif({ m, from, to, w, h, fps, picture, onProgress = ()
     await pause();
   }
   return { blob: new Blob(gif.finish(), { type: "image/gif" }), notes: soundsOf(m).length ? ["A GIF has no sound"] : [] };
-}
-// Only the ground goes: a picture or a shape over the whole of a scene is a thing on it, and stays.
-export const clearOf = (m) => ({ ...m, background: "transparent", scenes: m.scenes.map((s) => (s.background == null ? s : { ...s, background: "transparent" })) });
-export function wavOf(b) {
-  const ch = Array.from({ length: b.numberOfChannels }, (_, i) => b.getChannelData(i)), n = b.length, k = ch.length, v = new DataView(new ArrayBuffer(44 + n * k * 2)), say = (p, s) => { for (let i = 0; i < s.length; i++) v.setUint8(p + i, s.charCodeAt(i)); };
-  say(0, "RIFF"); v.setUint32(4, 36 + n * k * 2, true); say(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, k, true);
-  v.setUint32(24, b.sampleRate, true); v.setUint32(28, b.sampleRate * k * 2, true); v.setUint16(32, k * 2, true); v.setUint16(34, 16, true); say(36, "data"); v.setUint32(40, n * k * 2, true);
-  for (let i = 0, p = 44; i < n; i++) for (const c of ch) { v.setInt16(p, Math.max(-1, Math.min(1, c[i])) * 32767, true); p += 2; }
-  return new Uint8Array(v.buffer);
 }
 export async function makeFrames({ m, from, to, w, h, name = "frame", picture, sound, onProgress = () => {}, signal }) {
   const fps = m.fps, first = Math.round(from * fps), n = Math.max(1, Math.round((to - from) * fps)), zip = createZip(), notes = [], c = document.createElement("canvas"), digits = Math.max(4, String(n).length);

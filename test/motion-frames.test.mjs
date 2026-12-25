@@ -1,13 +1,13 @@
 // An animation's frames for a video editor: the .zip the page writes (viewer/zip-out.js) read by the zip reader we have and
-// by the computer's own, its sound as a .wav, and the drawing without its ground (viewer/motion-out.js). No browser.
+// by the computer's own, its sound as a .wav, and the drawing without its ground (viewer/motion-edit.js). No browser.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { createZip, crc32 } from "../viewer/zip-out.js";
-import { clearOf, wavOf } from "../viewer/motion-out.js";
+import { createZip, crc32, wavOf } from "../viewer/zip-out.js";
+import { clearOf } from "../viewer/motion-edit.js";
 import { readZip } from "../lib/zip.mjs";
 
 test("a .zip written piece by piece reads back, names with accents too", async (t) => {

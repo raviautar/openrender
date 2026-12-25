@@ -218,3 +218,6 @@ export function mediaType(b) {
   if (at(0, "ID3") || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0)) return "mp3";
   return null;
 }
+
+// Only the ground goes: a picture or a shape over the whole of a scene is a thing on it, and stays.
+export const clearOf = (m) => ({ ...m, background: "transparent", scenes: m.scenes.map((s) => (s.background == null ? s : { ...s, background: "transparent" })) });

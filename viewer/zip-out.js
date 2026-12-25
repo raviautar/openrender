@@ -1,5 +1,6 @@
 // A .zip made in the browser from pieces as they come, each stored as it is (pictures don't get smaller by packing).
 //   createZip({at}) -> {add(name, bytes), size(), finish() -> [parts for a Blob]}
+//   wavOf(buffer) -> a decoded sound's bytes as a .wav, 16 bits
 // The plain format, without its 64-bit extension: up to 65,535 files and 4 GB, and add says so past that.
 
 const TABLE = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
@@ -29,4 +30,12 @@ export function createZip({ at = new Date() } = {}) {
       return parts;
     },
   };
+}
+
+export function wavOf(b) {
+  const ch = Array.from({ length: b.numberOfChannels }, (_, i) => b.getChannelData(i)), n = b.length, k = ch.length, v = new DataView(new ArrayBuffer(44 + n * k * 2)), say = (p, s) => { for (let i = 0; i < s.length; i++) v.setUint8(p + i, s.charCodeAt(i)); };
+  say(0, "RIFF"); v.setUint32(4, 36 + n * k * 2, true); say(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, k, true);
+  v.setUint32(24, b.sampleRate, true); v.setUint32(28, b.sampleRate * k * 2, true); v.setUint16(32, k * 2, true); v.setUint16(34, 16, true); say(36, "data"); v.setUint32(40, n * k * 2, true);
+  for (let i = 0, p = 44; i < n; i++) for (const c of ch) { v.setInt16(p, Math.max(-1, Math.min(1, c[i])) * 32767, true); p += 2; }
+  return new Uint8Array(v.buffer);
 }
