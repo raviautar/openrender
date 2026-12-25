@@ -2,6 +2,7 @@
 // sheet as it was, a person and the agent writing at once, a comment on a cell, versions and restore.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { startServer, ROOT, ageLastVersion } from "./helpers.mjs";
@@ -71,6 +72,13 @@ test("the sheet tools are listed, and create_artifact makes a sheet", async () =
   for (const n of ["get_sheet", "set_cells", "edit_sheet"]) assert.ok(tools.some((t) => t.name === n), n);
   assert.ok(JSON.stringify(tools.find((t) => t.name === "create_artifact").inputSchema).includes("sheet"));
   const a = await C.ok("create_artifact", { type: "sheet", title: "Agent sheet" });
+  // A file goes into the sheet just made (a small model made a second one beside it, and the first stayed empty), in
+  // the place of its untouched first tab.
+  assert.match(a.tell, new RegExp(`import_file with id ${a.id}`));
+  const f = await C.ok("create_artifact", { type: "sheet", title: "From a file" }), csv = path.join(S.dataDir, "expenses.csv");
+  fs.writeFileSync(csv, "Date,Amount\n2026-01-02,12.50\n");
+  await C.request("tools/call", { name: "import_file", arguments: { path: csv, id: f.id } });
+  assert.deepEqual((await (await fetch(`${S.url}/api/artifacts/${f.id}/sheet`)).json()).book.sheets.map((x) => x.name), ["expenses"]);
   assert.equal(a.type, "sheet");
 });
 
