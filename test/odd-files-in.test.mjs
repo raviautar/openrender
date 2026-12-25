@@ -165,9 +165,9 @@ test("a .zip: an artboard whose name can't be one is said; one of ordinary files
   assert.deepEqual([none.status, /no artboards were found\. If it holds other files, unpack it and drop them here/.test(none.error), await count()], [400, true, n]);
 });
 
-test("hosted: a CSV may have as many cells as an Excel file there, and more is said so and leaves nothing", async (t) => {
+test("hosted: a CSV with more cells than it may have is refused in words and leaves nothing", async (t) => {
   const w = hosted(t), ann = w.person("ann");
-  const many = await ann.call("POST", "/api/artifacts/import?file=long.csv", Buffer.from("1\n".repeat(200001)));
-  assert.deepEqual([many.status, many.body.error], [413, "the file has more than 200,000 cells. Split it into smaller files."]);
+  const many = await ann.call("POST", "/api/artifacts/import?file=long.csv", Buffer.from("1\n".repeat(500001)));
+  assert.deepEqual([many.status, many.body.error], [413, "the file has more than 500,000 cells. Split it into smaller files."]);
   assert.equal(w.db.rows.length, 0);
 });
