@@ -2028,11 +2028,14 @@ export function createEditor(root, opts = {}) {
     withIds(list);
     remember(true);
     let at;
-    if (!sel) { at = E.blocks.length; E.blocks.push(...list); }
+    // (the notes stay at the end: what is put in at the end of the doc, or in a note, goes in before them)
+    const notesFrom = (k) => { while (k > 0 && E.blocks[k - 1].type === "footnote") k--; return k; };
+    if (!sel) { at = notesFrom(E.blocks.length); E.blocks.splice(at, 0, ...list); }
     else {
       const b = byId(sel.a.bid);
       const i = indexOf(b.id);
-      if (sel.a.cell) at = i + 1;
+      if (b.type === "footnote") at = notesFrom(i);
+      else if (sel.a.cell) at = i + 1;
       else if (b.type === "p" && !textOf(b).length) { E.blocks.splice(i, 1); at = i; }
       else if (isText(b) && sel.a.off > 0 && sel.a.off < textOf(b).length) {
         const right = { type: b.type === "p" || LIST_TYPES.includes(b.type) ? b.type : "p", inl: sliceRuns(b.inl, sel.a.off), indent: b.indent || 0, attrs: {} };

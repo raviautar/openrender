@@ -3,9 +3,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { startServer } from "./helpers.mjs";
-import { near } from "../lib/code-libs.mjs";
+import { near, openLibs } from "../lib/code-libs.mjs";
+import { keepTo } from "../lib/files.mjs";
 
 const WEB = {
   "https://cdn.jsdelivr.net/npm/chart.js@4": ["text/javascript", "window.Chart = 4;"],
@@ -138,4 +140,21 @@ test("a server that wants an access token leaves the addresses as they are", asy
   const { id } = await (await fetch(`${S.url}/api/artifacts`, { method: "POST", headers, body: JSON.stringify({ type: "code", kind: "html", title: "Boats" }) })).json();
   assert.ok((await fetch(`${S.url}/api/artifacts/${id}/code`, { method: "PUT", headers, body: JSON.stringify({ text: PAGE }) })).ok);
   assert.ok((await (await fetch(`${S.url}/a/${id}/run/`, { headers: { ...headers, "sec-fetch-dest": "iframe" } })).text()).endsWith(PAGE));
+});
+
+test("kept in, as each person is on the hosted site: a page's libraries are kept and read in their own folder, nobody else's", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "or-libs-")), at = (...p) => path.join(root, ...p), web = madeUp();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  for (const d of ["ann/page", "ben/page"]) fs.mkdirSync(at(d), { recursive: true });
+  const libs = openLibs({ store: { rootOf: (id) => at(id) }, fetchWeb: web.fetch }), ann = { own: [at("ann")] }, ben = { own: [at("ben")] };
+  const ask = (who, id) => keepTo(who, () => libs.get(id, "cdn.jsdelivr.net", "/npm/chart.js@4"));
+  assert.equal(String((await ask(ann, "ann/page")).buf), "window.Chart = 4;");
+  web.on = false;
+  assert.equal(String((await ask(ann, "ann/page")).buf), "window.Chart = 4;", "hers, without a connection");
+  assert.equal((await ask(ben, "ann/page")).buf, undefined, "hers isn't there for somebody else");
+  fs.symlinkSync(at("ann/page/.libs"), at("ben/page/.libs"));
+  assert.equal((await ask(ben, "ben/page")).buf, undefined, "nor through a link");
+  web.on = true;
+  await ask(ben, "ann/page").catch(() => {});
+  assert.deepEqual(fs.readdirSync(at("ann/page/.libs")).length, 2, "and nothing is written there");
 });

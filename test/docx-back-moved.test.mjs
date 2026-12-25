@@ -51,3 +51,105 @@ test("a line she moved and he changed meanwhile: it stands once, his words stay,
     assert.ok(waits >= 1);
   }
 });
+
+// Her Word session as a list of lines: what the paragraphs read after it (new lines by their words, untracked; tracked:
+// a line she takes out struck, one she puts in marked). After Accept all: her lines, or what waits leaves no line twice
+// and none of his lost.
+async function session(lines, hers, { tracked = false, his = lines } = {}) {
+  const { body: a } = await j("POST", "/api/artifacts", { type: "doc", title: "Plan" }), tab = `/api/artifacts/${a.id}/doc/tabs/t1`;
+  await j("PUT", tab, { markdown: `${lines.join("\n\n")}\n` });
+  const files = readZip(Buffer.from(await (await fetch(`${S.url}/api/artifacts/${a.id}/doc/export?format=docx`)).arrayBuffer())), d = files.find((f) => f.name === "word/document.xml"), x = d.data.toString("utf8");
+  const all = x.match(/<w:p[ >](?:(?!<w:p[ >])[\s\S])*?<\/w:p>/g), mine = lines.map((t) => all.find((p) => p.includes(`>${t.replace(/^## /, "")}<`)));
+  const fresh = (t) => (/^## /.test(t) ? `<w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr>${run(t.slice(3))}</w:p>` : `<w:p>${run(t)}</w:p>`);
+  let body;
+  if (!tracked) body = hers.map((t) => (lines.includes(t) ? mine[lines.indexOf(t)] : fresh(t))).join("");
+  else {
+    // (the lines she kept in their order stay; one she takes out is struck where it was; hers come marked where she put them)
+    const L2 = Array.from({ length: lines.length + 1 }, () => Array(hers.length + 1).fill(0));
+    for (let i = lines.length - 1; i >= 0; i--) for (let k = hers.length - 1; k >= 0; k--) L2[i][k] = lines[i] === hers[k] ? L2[i + 1][k + 1] + 1 : Math.max(L2[i + 1][k], L2[i][k + 1]);
+    const out = [];
+    const marked = (t) => fresh(t).replace(/^<w:p>(<w:pPr>(?:(?!<\/w:pPr>).)*<\/w:pPr>)?/, (m, pp) => `<w:p>${pp ? pp.replace("</w:pPr>", `<w:rPr><w:ins ${at()}/></w:rPr></w:pPr>`) : `<w:pPr><w:rPr><w:ins ${at()}/></w:rPr></w:pPr>`}`).replace(/(<w:r>(?:(?!<\/w:p>).)*<\/w:r>)<\/w:p>$/, `<w:ins ${at()}>$1</w:ins></w:p>`);
+    let i = 0, k = 0;
+    while (i < lines.length || k < hers.length) {
+      if (i < lines.length && k < hers.length && lines[i] === hers[k]) { out.push(mine[i]); i++; k++; }
+      else if (k < hers.length && (i === lines.length || L2[i][k + 1] >= L2[i + 1][k])) out.push(marked(hers[k++]));
+      else { const m = mine[i++]; out.push(m.replace(/(<w:pPr>(?:(?!<\/w:pPr>).)*)<\/w:pPr>/, `$1<w:rPr><w:del ${at()}/></w:rPr></w:pPr>`).replace(/^(<w:p[^>]*>)(?!<w:pPr>)/, `$1<w:pPr><w:rPr><w:del ${at()}/></w:rPr></w:pPr>`).replace(/(<w:r>(?:(?!<\/w:p>).)*<\/w:r>)/, (r) => `<w:del ${at()}>${r.replace(/<w:t( [^>]*)?>/g, "<w:delText$1>").replace(/<\/w:t>/g, "</w:delText>")}</w:del>`)); }
+    }
+    body = out.join("");
+  }
+  d.data = Buffer.from(x.slice(0, x.indexOf(mine[0])) + body + x.slice(x.indexOf(mine.at(-1)) + mine.at(-1).length));
+  if (his !== lines) await j("PUT", tab, { markdown: `${his.join("\n\n")}\n`, base: (await j("GET", tab)).body.hash });
+  const r = await (await fetch(`${S.url}/api/artifacts/import?file=back.docx`, { method: "POST", body: zip(files) })).json();
+  assert.equal(r.id, a.id, JSON.stringify(r));
+  const items = (await j("GET", `/api/artifacts/${a.id}/doc/suggestions`)).body.items;
+  for (const s of items) if (!s.unsure) assert.equal((await j("POST", `/api/artifacts/${a.id}/doc/suggestions/${s.id}/accept`, {})).status, 200);
+  return { now: (await j("GET", tab)).body.markdown.trim().split("\n\n"), waits: items.filter((s) => s.unsure).length };
+}
+const safe = ({ now, waits }, lines, hers, label) => {
+  for (const t of new Set(now)) assert.equal(now.filter((v) => v === t).length, 1, `${label}: “${t}” stands once: ${JSON.stringify(now)}`);
+  if (!waits) assert.deepEqual(now, hers, label);
+  else for (const t of lines.filter((t) => hers.includes(t))) assert.ok(now.includes(t), `${label}: “${t}” kept: ${JSON.stringify(now)}`);
+};
+
+test("a section moved whole (its heading and two lines), tracked or not: once, in its new place, or all of it waits", async () => {
+  const lines = ["## Costs", "Rent goes up in May.", "Power is 200 a month.", "## People", "We hire two bakers.", "Noor starts in June."];
+  const hers = ["## People", "We hire two bakers.", "Noor starts in June.", "## Costs", "Rent goes up in May.", "Power is 200 a month."];
+  for (const tracked of [false, true]) safe(await session(lines, hers, { tracked }), lines, hers, `tracked ${tracked}`);
+});
+
+test("a line moved beside a line she adds, or where she took one out: once, or all of it waits", async () => {
+  const A = ["Rent goes up in May.", "The shop opens at nine.", "Paint comes from Leiden.", "We close on Sundays."];
+  for (const tracked of [false, true]) {
+    const h1 = [A[0], "Order flour on Mondays.", A[3], A[1], A[2]];
+    safe(await session(A, h1, { tracked }), A, h1, `beside a new line, tracked ${tracked}`);
+    const B = [...A, "Ask Noor about the permit."], h2 = [B[0], B[1], B[4], B[3]];
+    safe(await session(B, h2, { tracked }), B, h2, `where one went, tracked ${tracked}`);
+  }
+});
+
+test("moved without tracking under a line she changes: nothing taken out without its new form, nothing twice", async () => {
+  const lines = ["Intro.", "Ask Noor about the permit. It takes 2 weeks.", "The shop in Gouda costs -500 a month.", "End."];
+  const hers = ["Intro.", "The shop in Gouda costs -500 a week.", "Ask Noor about the permit. It takes 2 weeks.", "End."];
+  const { now, waits } = await session(lines, hers);
+  for (const t of new Set(now)) assert.equal(now.filter((v) => v === t).length, 1, JSON.stringify(now));
+  assert.ok(now.some((t) => /The shop in Gouda/.test(t)), `the shop line stays in some form: ${JSON.stringify(now)}`);
+  if (!waits) assert.deepEqual(now, hers);
+});
+
+test("a line moved right beside a line she rewrote (TBD to Budget): never both, never neither", async () => {
+  const lines = ["Intro.", "TBD", "Rent goes up in May.", "Ask Noor about the permit.", "End."];
+  for (const tracked of [false, true]) for (const hers of [["Intro.", "Ask Noor about the permit.", "Budget", "Rent goes up in May.", "End."], ["Intro.", "Budget", "Ask Noor about the permit.", "Rent goes up in May.", "End."]]) {
+    const { now, waits } = await session(lines, hers, { tracked });
+    for (const t of new Set(now)) assert.equal(now.filter((v) => v === t).length, 1, JSON.stringify(now));
+    assert.ok(now.filter((t) => t === "TBD" || t === "Budget").length === 1, `TBD or Budget, once: ${JSON.stringify(now)} (tracked ${tracked})`);
+    if (!waits) assert.deepEqual(now, hers);
+  }
+});
+
+test("the same when lines around it changed here since: what belongs together is told by the file as it went out", async () => {
+  const lines = ["Costs", "Rent in Delft", "TBD", "We hire 4 people.", "Rent 1.250 a month", "Drills and paint."], hers = ["Costs", "Rent in Delft", "TBD", "Budget 1.250 a month", "We hire 4 people.", "Drills and paint."];
+  for (const tracked of [false, true]) for (const his of [lines.with(2, "Noor does it"), ["Costs", "TBD", "His own line.", "We hire 4 people.", "Rent in Delft", "Rent 1.250 a month", "Drills and paint."], lines.toSpliced(3, 0, "His own line.").with(2, "Noor does it")]) {
+    const { now } = await session(lines, hers, { tracked, his });
+    for (const t of ["We hire 4 people.", "Drills and paint.", ...his.filter((v) => !lines.includes(v))]) assert.equal(now.filter((v) => v === t).length, 1, `${t}: ${JSON.stringify(now)} (tracked ${tracked})`);
+    assert.equal(now.filter((t) => / 1\.250 a month$/.test(t)).length, 1, `the rent once, in his form or hers: ${JSON.stringify(now)} (tracked ${tracked})`);
+  }
+});
+
+test("the same with paragraphs of more than 200 and more than 300 characters", async () => {
+  const long = (n, w) => `${w} ${Array.from({ length: n }, (_, i) => `${w.toLowerCase()}${i}`).join(" ")}.`, moved = long(60, "Harbour"), kept = long(45, "Orchard"), was = long(40, "Lantern"), now0 = was.replace("lantern2 ", "copper ");
+  const lines = ["Costs", "TBD", kept, moved, was, "End."], hers = ["Costs", "TBD", kept, now0, moved, "End."];
+  for (const tracked of [false, true]) for (const his of [lines, lines.with(1, "Noor does it"), ["Costs", kept, "His own line.", moved, "TBD", was, "End."]]) {
+    const { now } = await session(lines, hers, { tracked, his });
+    assert.equal(now.filter((t) => t === moved).length, 1, `the moved one once (tracked ${tracked}): ${JSON.stringify(now.map((t) => t.slice(0, 20)))}`);
+    assert.equal(now.filter((t) => t === was || t === now0).length, 1, `the reworded one once (tracked ${tracked}): ${JSON.stringify(now.map((t) => t.slice(0, 20)))}`);
+  }
+});
+
+test("two lines that differ in a figure change places: both figures stay, or it waits", async () => {
+  const lines = ["Intro.", "The shop in Delft costs 900 a month.", "The shop in Gouda costs 1.250 a month.", "Paint.", "The shop in Gouda costs 1.250 a month.", "The shop in Gouda costs 500 a month."], hers = [lines[0], lines[1], lines[5], lines[3], lines[4], lines[2]];
+  for (const tracked of [false, true]) {
+    const { now } = await session(lines, hers, { tracked });
+    assert.equal(now.filter((t) => / 500 /.test(t)).length, 1, `${JSON.stringify(now)} (tracked ${tracked})`);
+    assert.equal(now.filter((t) => / 1\.250 /.test(t)).length, 2, `${JSON.stringify(now)} (tracked ${tracked})`);
+  }
+});
