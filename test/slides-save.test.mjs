@@ -552,6 +552,26 @@ test("an agent rewrote the slide while your words could not reach the server: yo
   done(p);
 });
 
+test("an agent rewrote the slide, the save of your words is refused and the connection goes right then: the words are not dropped", async () => {
+  const p = await deck();
+  let go;
+  const slow = new Promise((r) => { go = r; });
+  p.net = (r) => (r.method === "POST" ? slow : "up");
+  const f = await p.type([0], "Mine");
+  p.in(() => f.blur());
+  await until(() => p.deck.history.canUndo);          // (no answer for a while: the page goes on)
+  await p.agent([{ op: "slide.html", slide: "a", html: "<h1>Theirs</h1>" }]);
+  await slideMenu(p, 1, "Duplicate");
+  p.net = "down";
+  go();
+  await until(() => p.toasts().some((t) => /can't be reached/.test(t)), "away");
+  await sleep(100);
+  p.net = "up";
+  p.fire("online");
+  await until(async () => { for (const s of p.slides) if (/Mine/.test((await p.file(s.file)) || "")) return true; }, "the words, on a slide", 8000);
+  done(p);
+});
+
 test("someone deletes the slide you are typing on: the words are on a new slide, and undo of an edit on a deleted slide makes none", async () => {
   const p = await deck();
   const gone = (slide) => fetch(`${S.url}/api/artifacts/${p.id}/deck/ops`, { method: "POST", headers: { "content-type": "application/json", connection: "close" }, body: JSON.stringify({ ops: [{ op: "slide.remove", slide }] }) });

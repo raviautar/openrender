@@ -152,6 +152,9 @@ async function hostedServer({ type, R }) {
   return S;
 }
 
+// What a page says with nobody else about: that it couldn't be reached, or that all is well.
+const NO_FAULT = /fetch failed|bad gateway|\b502\b|can't be read right now|(^|: )closed$|^Saved what was left from your last visit$|^Tab deleted$|(its two ends are on different pages now|so it is in no section)$| had just (put|named) /i;
+
 // ---------- a run
 
 // K, what a kind brings:
@@ -164,8 +167,10 @@ async function hostedServer({ type, R }) {
 //   parse(files) -> its state as a page holds it; check(state) -> what is broken in it; alike(shown, state)
 //   others(before, after, ops) -> what changed that the ops don't speak of
 // An edit is {ops, adds, removes, copies, label}: the words it brings, takes out on purpose, and has twice from now on.
-export async function randomRun(K, seed, { hosted = false, steps = 70, log = [] } = {}) {
-  const R = chance(seed), w = { R, K, pages: [], flight: [], agent: null, seed };
+// alone: one page at a time and no agent. Nobody else writes, so nothing may be refused, put beside or said to have changed:
+// only the page's own saves, still on their way or left by its last visit, can have come between.
+export async function randomRun(K, seed, { hosted = false, steps = 70, log = [], alone = false } = {}) {
+  const R = chance(seed), w = { R, K, pages: [], flight: [], agent: null, seed, alone };
   let nWord = 0, nName = 0, nPage = 0;
   const made = [];                        // [{b, id}]: the batches of the pages' queues, and the id each was noted by
   const batches = new Map();              // id -> {page, adds, removes, copies, undo, text, status, told}
@@ -303,9 +308,9 @@ export async function randomRun(K, seed, { hosted = false, steps = 70, log = [] 
   const look = (p) => { Promise.resolve(p.on.poll(server.updatedAt())).catch(() => {}); };
   async function open({ storage = R.pick([mine, mine, hers]), session = browserStorage(), again = "" } = {}) {
     const p = { name: `page-${++nPage}`, storage, session, private: storage.keeps === false, toasts: [], owes: [], heard: [], hears: true, offline: false, closed: false, ready: false };
-    if (!again && R() < 0.08) { p.storage = keepsNothing(); p.private = true; }
+    if (!again && !alone && R() < 0.08) { p.storage = keepsNothing(); p.private = true; }
     p.client = p.name;
-    p.toast = (m) => { p.toasts.push(String(m)); if (process.env.TRACE) say(`      ${p.name} says: ${m}`); return { remove() {} }; };
+    p.toast = (m) => { p.toasts.push(String(m)); if (process.env.TRACE) say(`      ${p.name} says: ${m}`); if (alone && !NO_FAULT.test(m) && !K.fine?.(w, m) && ![...batches.values()].some((b) => b.status === "refused" && ownGone(b))) faults.push(`${p.name}, all alone, says: ${m}`); return { remove() {} }; };
     p.queue = { fetch: (...a) => p.fetch(...a), storage: p.storage, openNow: async () => w.slots(), online: () => !p.offline, wait: () => FAR, timeout: () => FAR };
     net(p);
     p.see = null;
@@ -344,6 +349,8 @@ export async function randomRun(K, seed, { hosted = false, steps = 70, log = [] 
     w.pages = w.pages.filter((x) => x !== p);
     say(`${p.name} ${how}`);
   }
+  // Alone, an edit of something the page itself had just deleted is refused, and that is as it should be.
+  const ownGone = (e) => (e.text.match(/"[\w-]+"/g) || []).some((x) => [...batches.values()].some((b) => b !== e && b.page === e.page && new RegExp(`"op":"[^"]*(remove|delete|undo\\.added)[^"]*"[^{}]*${x}`).test(b.text)));
   // Its page sent the words of a refused edit again by itself, on what the server has: those are followed then.
   const sentAgain = (e) => e.adds.length > 0 && [...batches.values()].some((b) => b !== e && b.page === e.page && b.status !== "refused" && e.adds.every((x) => b.text.includes(x)));
   const settleToasts = () => {
@@ -357,7 +364,7 @@ export async function randomRun(K, seed, { hosted = false, steps = 70, log = [] 
     if (first.ops) { const r = await direct("POST", K.ops, { ops: first.ops }, {}, { edit: { id: "start", adds: [], removes: [], copies: [], label: "the start", text: JSON.stringify(first.ops) } });
     if (r.status !== 200) throw new Error(`the start was refused: ${JSON.stringify(r.body)}`); }
     server.rough?.();
-    await open({ storage: mine }); await open({ storage: R.pick([mine, hers]) });
+    await open({ storage: mine }); if (!alone) await open({ storage: R.pick([mine, hers]) });
     for (let i = 0; i < steps; i++) {
       const up = w.pages.filter((p) => p.ready && !p.closed), p = up.length ? R.pick(up) : null, x = R();
       if (x < 0.40 && w.flight.length) {
@@ -369,7 +376,7 @@ export async function randomRun(K, seed, { hosted = false, steps = 70, log = [] 
         const e = p.on.edit(R);
         if (e) say(`${i} ${p.name} ${e}`);
       } else if (x < 0.68 && p) { const e = R() < 0.65 ? p.on.undo() : p.on.redo(); if (e) say(`${i} ${p.name} ${e}`); }
-      else if (x < 0.76) { const e = await K.agent(w, R, { fresh: hosted }); if (e) say(`${i} agent ${e}`); }
+      else if (x < 0.76) { if (alone) continue; const e = await K.agent(w, R, { fresh: hosted }); if (e) say(`${i} agent ${e}`); }
       else if (x < 0.84 && p) {
         if (hosted) { say(`${i} ${p.name} looks`); look(p); }
         else if (!p.hears) { if (p.offline) continue; p.hears = true; p.heard.length = 0; p.on.refresh(); say(`${i} ${p.name} hears again`); }
@@ -379,8 +386,8 @@ export async function randomRun(K, seed, { hosted = false, steps = 70, log = [] 
       else if (x < 0.89 && p) p.on.again();
       else if (x < 0.92 && p) { p.offline = !p.offline; if (p.offline) p.hears = false; say(`${i} ${p.name} ${p.offline ? "offline" : "online"}`); }
       else if (x < 0.935) { await Promise.all(w.flight.filter((f) => f.stage === "there")); await server.restart(); w.restarts = (w.restarts || 0) + 1; if (w.agent) w.agent.old = true; for (const q of w.pages) q.hears = false; say(`${i} server restarted`); }
-      else if (x < 0.96 && p) { const how = R() < 0.4 ? "killed" : "closed", re = R() < 0.5; shut(p, how); if (re) await open({ storage: p.storage, session: how === "killed" ? undefined : p.session, again: ` (${p.name} reloaded)` }); }
-      else if (x < 0.98 && w.pages.length < 4) await open();
+      else if (x < 0.96 && p) { const how = R() < 0.4 ? "killed" : "closed", re = alone || R() < 0.5; shut(p, how); if (re) await open({ storage: p.storage, session: how === "killed" ? undefined : p.session, again: ` (${p.name} reloaded)` }); }
+      else if (x < 0.98 && w.pages.length < (alone ? 1 : 4)) await open(alone ? { storage: mine } : {});
       else if (later.length) { const f = later.shift(); await server.ask(f.method, f.url, f.body, {}, f.req); server.landed?.(); say(`${i} a request of ${f.page.name} once more`); }
       await ticks();
       settleToasts();
@@ -435,7 +442,8 @@ export async function randomRun(K, seed, { hosted = false, steps = 70, log = [] 
     }
     amended();
     for (const e of batches.values()) {
-      if (e.status === "refused" && !e.told && !sentAgain(e) && !(e.private && e.page.closed)) faults.push(`${e.id} (${e.label}) was refused and nobody was told`);
+      if (alone && e.status === "refused" && !e.told && !ownGone(e) && !sentAgain(e)) faults.push(`${e.id} (${e.label}) was refused, with nobody else there`);
+      else if (e.status === "refused" && !e.told && !sentAgain(e) && !(e.private && e.page.closed)) faults.push(`${e.id} (${e.label}) was refused and nobody was told`);
       if (e.status === "sent") faults.push(`${e.id} (${e.label}) never got to the server, and nobody was told`);
     }
     faults.push(...(K.end?.(w, { state, have, typed, batches, twice }) || []));
@@ -450,13 +458,13 @@ export async function randomRun(K, seed, { hosted = false, steps = 70, log = [] 
 }
 
 // Many seeds of a kind; a line of what went wrong for each, the whole story of the first. FAULTS=file: all of them there.
-export async function seeds(K, { count, hosted = false, steps } = {}) {
+export async function seeds(K, { count, hosted = false, steps, alone = false } = {}) {
   const bad = [], n = SEEDS || count, err = console.error;
   console.error = () => {};
   let edits = 0;
   try {
     for (let s = FROM; s < FROM + n; s++) {
-      try { edits += (await randomRun(K, s, { hosted, steps })).batches; } catch (e) { bad.push(e.message); if (process.env.FAULTS) fs.appendFileSync(process.env.FAULTS, `${e.message}\n\n`); }
+      try { edits += (await randomRun(K, s, { hosted, steps, alone })).batches; } catch (e) { bad.push(e.message); if (process.env.FAULTS) fs.appendFileSync(process.env.FAULTS, `${e.message}\n\n`); }
     }
   } finally { console.error = err; }
   return { runs: n, edits, bad };

@@ -84,6 +84,16 @@ test("a total, an average and a count in words are the formula that gives them",
   }
 });
 
+test("a column called Total, Number or Count beside it: the first word still says what to do", () => {
+  const m = { book: emptyBook(), sheets: {} }, s1 = m.book.sheets[0].id;
+  m.sheets[s1] = emptySheet();
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["Who", "Price", "Number", "Total", "Number of seats"], ["Ann", 4, 3, 12, 1], ["Bo", 5, 2, 10, 2], ["Ann", 2, 9, 18, 4]] }]);
+  const T2 = readTable(createEngine(m), m, s1, parseRange("A1:E4")), f = (text) => said(text, T2, { want: "formula", today }).f ?? null;
+  for (const [text, want] of [["total of total where who is ann", '=SUMIFS(D2:D4,A2:A4,"Ann")'], ["total of number", "=SUM(C2:C4)"], ["total price", "=SUM(B2:B4)"], ["sum of total", "=SUM(D2:D4)"], ["highest total", "=MAX(D2:D4)"], ["total number of seats", "=SUM(E2:E4)"], ["average number of seats", "=AVERAGE(E2:E4)"]]) assert.equal(f(text), want, text);
+  // nothing says what to do with it: the agent's
+  for (const text of ["total where who is ann", "number of seats"]) assert.equal(f(text), null, text);
+});
+
 test("a chart in words adds up what it says", () => {
   const d = (text) => { const x = ask(text, "chart"); assert.ok(x.range, `${text}: ${x.why}`); return { ...x, d: chartData(engine, sid, x, null, model.sheets[sid]) }; };
   const a = d("amount by region");
