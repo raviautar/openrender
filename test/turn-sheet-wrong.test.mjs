@@ -88,12 +88,12 @@ test("what a bank or a shop calls it: Saldo na mutatie, Balance (EUR), Stock val
 test("a column called Total that is quantity times price is what the page leads with; one that adds up the months beside it is still no month", async () => {
   for (const name of ["Total", "Sum", "Totaal"]) {
     const p = await turned(`Product|Qty|Unit price|${name} / Chair|4|50|=B2*C2 / Desk|2|300|=B3*C3 / Lamp|10|20|=B4*C4 / Sofa|1|900|=B5*C5`);
-    assert.equal(p.lede, `${name} comes to 1,900 in all. The highest is Sofa, with 900.`);
-    assert.equal(p.tiles[2], `${name} 1,900 Highest: Sofa, 47% of it`);
+    assert.equal(p.lede, "The total is 1,900. The highest is Sofa, with 900.");
+    assert.equal(p.tiles.at(-1), `${name} 1,900 Highest: Sofa, 47% of it`);
   }
   // typed, on days, and the fifth number of the row
   const q = await turned("Date|Product|Qty|Price|Discount|Tax|Total / 2026-11-02|Chair|4|50|0|42|242 / 2026-11-03|Desk|2|300|100|105|605 / 2026-11-04|Lamp|10|20|0|42|242");
-  assert.match(q.lede, /^Total comes to 1,089 in all\./);
+  assert.match(q.lede, /^The total is 1,089\./);
   const m = await turned("Region|Jan|Feb|Mar|Total|Average / North|50|60|70|180|60 / South|40|45|50|135|45");
   assert.deepEqual(m.tiles.map((t) => t.split(" ")[0]), ["Total", "Jan,", "Feb,", "Mar,"]);
   assert.ok(!m.charts.some((c) => /Total|Average/.test(c)), m.charts.join());
@@ -114,7 +114,7 @@ test("a list with its total, its average and its count beside it is the dashboar
   assert.match(q.lede, /^Amount comes to 1,000 in all/);
   // a summary of the list by something still stands for it: by its own names, or by names typed into the formulas
   for (const rows of [[["Sort", "Sum"], ["Work", "=SUMIF(B$2:B$5,F2,C$2:C$5)"], ["Goods", "=SUMIF(B$2:B$5,F3,C$2:C$5)"]], [["Sort", "Sum"], ["Work", '=SUMIF(B2:B5,"Work",C2:C5)'], ["Goods", '=SUMIF(B2:B5,"Goods",C2:C5)'], ["All", "=SUM(C2:C5)"]]])
-    assert.match((await turned(LIST, beside(rows))).lede, /^Sum comes to 1,000 in all\. The highest is Goods, with 600/, rows[1][1]);
+    assert.match((await turned(LIST, beside(rows))).lede, /^The total is 1,000\. The highest is Goods, with 600/, rows[1][1]);
 });
 
 test("a sum for each tab, or for each month's column, is what the page leads with, all of it", async () => {
@@ -223,11 +223,25 @@ test("a club's fees leave out who has left, when a column plainly says so, and s
   const a = await turned("Lidnummer|Naam|Actief|Contributie / 1|Ann|Ja|100 / 2|Bo|Nee|120 / 3|Cy|Ja|100");
   assert.match(a.lede, /Contributie comes to 200 in all\./);
   // no members, or nothing plain: everything counts, as it did
-  for (const [data, sum] of [["Order|Status|Amount / 1|Open|100 / 2|Cancelled|120 / 3|Paid|80", "300"], ["Player|Foot|Fee / Ann|Left|100 / Bo|Right|120 / Cy|Left|80", "300"], ["Member|Left|Fee / Ann|3|100 / Bo|2|120 / Cy|4|80", "300"], ["Member|Status|Fee / Ann|Left|100 / Bo|Left|120", "220"]]) {
+  for (const [data, sum] of [["Player|Foot|Fee / Ann|Left|100 / Bo|Right|120 / Cy|Left|80", "300"], ["Member|Left|Fee / Ann|3|100 / Bo|2|120 / Cy|4|80", "300"], ["Member|Status|Fee / Ann|Left|100 / Bo|Left|120", "220"]]) {
     const q = await turned(data);
     assert.ok([q.lede, ...q.tiles].some((x) => x.includes(sum)), data + ": " + q.lede);
     assert.equal(q.counted, undefined, data);
   }
+});
+
+test("orders that were refunded or cancelled count as they do in the sheet, are said with what they come to, and a click leaves them out", async () => {
+  const data = "Order|Item|Status|Amount / 1|Mug|Shipped|100 / 2|Vase|Cancelled|120 / 3|Mug|Refunded|50 / 4|Bowl|Shipped|80 / 5|Bowl|Shipped|30", f = { "D2:D6": "€#,##0" };
+  const p = await turned(data, { f });
+  assert.match(p.lede, /€380\b/);
+  assert.equal(p.counted, "5 rows counted. 2 say “Cancelled” or “Refunded”, €170 of “Amount”, and are counted. Leave them out");
+  const q = await turned(data, { f, params: { gone: "out" } });
+  assert.match(q.lede, /€210\b/);
+  assert.equal(q.counted, "5 rows counted. 2 say “Cancelled” or “Refunded”, €170 of “Amount”, and are left out of the figures. Count them too");
+  assert.match(q.rows.join("\n"), /Vase/, "the table keeps every row");
+  assert.ok(!/€380|€120/.test([...q.tiles, ...q.charts].join()), [...q.tiles, ...q.charts].join());
+  // taken off already (a minus), nothing went back, or no money: nothing to say
+  for (const d of ["Order|Status|Amount / 1|Shipped|100 / 2|Refunded|-40 / 3|Shipped|80", "Order|Status|Amount / 1|Shipped|100 / 2|New|40 / 3|Shipped|80", "Book|Status|Pages / A|Returned|100 / B|Lent|40 / C|Lent|80"]) assert.equal((await turned(d)).counted, undefined, d);
 });
 
 test("a $ amount that turns up later in a column of € is said, as nothing says how much of the total it is", async () => {
@@ -254,10 +268,10 @@ test("a list that grows by thousands is counted to its end, also by a dashboard 
 
 test("the number of a week, a month, a quarter or a day is never added up", async () => {
   const p = await turned("Week|Who|Hours / 48|Ann|38 / 48|Bo|20 / 49|Ann|40 / 49|Bo|16 / 50|Ann|36 / 50|Bo|24");
-  assert.equal(p.lede, "Hours comes to 174 in all. The highest is Ann, with 114.");
+  assert.equal(p.lede, "Hours come to 174 in all. The highest is Ann, with 114.");
   assert.equal(p.tiles.length, 1);
   assert.match(p.rows[0], /^48\|Ann\|38 /);
-  assert.equal((await turned("Week|Hours / 51|38 / 52|40 / 1|36 / 2|25")).lede, "Hours comes to 139 in all. The highest is 52, with 40.");
+  assert.equal((await turned("Week|Hours / 51|38 / 52|40 / 1|36 / 2|25")).lede, "Hours come to 139 in all. The highest is 52, with 40.");
   for (const [name, n] of [["Month", 12], ["Maand", 3], ["Quarter", 4], ["Kwartaal", 2], ["Day", 31], ["Fiscal month", 9]]) {
     assert.deepEqual((await turned(`Region|${name}|Sales / N|1|100 / S|${n}|200 / N|2|50`)).tiles, ["Sales, total 350 Highest: S, 57% of it"], name);
   }
@@ -284,7 +298,7 @@ test("a rate every row works out from the same two columns is one sum over the o
 
 test("hours kept as times are a number of hours, and the page says so; times of the day stay times", async () => {
   const p = await turned([["Who", "Hours"], ["Ann", { v: 7.5 / 24, fmt: "hh:mm" }], ["Bo", { v: 8.25 / 24, fmt: "hh:mm" }], ["Cy", { v: 31.75 / 24, fmt: "[h]:mm" }], ["Total", "=SUM(B2:B4)"]], { f: { B5: "[h]:mm" } });
-  assert.equal(p.lede, "Hours comes to 47.50 in all. The highest is Cy, with 31.75.");
+  assert.equal(p.lede, "Hours come to 47.50 in all. The highest is Cy, with 31.75.");
   assert.ok(p.notes.includes("“Hours” is counted in hours: 7:30 in the sheet is 7.5 here."), p.notes.join());
   assert.equal(p.rows[0], "Ann|7.50 / Bo|8.25 / Cy|31.75");
   assert.equal(p.counted, "3 rows counted; left out as total: “Total”.");
@@ -318,7 +332,7 @@ test("an answer “Average” that happens to be the average of the ones above i
   const data = "Rating|Votes / Good|30 / Bad|10 / Average|20 / Poor|15";
   const p = await turned(data);
   assert.equal(p.counted, "“Average” 20 is left out as a total. Count it as a row 3 rows counted.");
-  assert.equal((await turned(data, { params: { other: ["Average"] } })).lede, "Votes comes to 75 in all. The highest is Good, with 30.");
+  assert.equal((await turned(data, { params: { other: ["Average"] } })).lede, "Votes come to 75 in all. The highest is Good, with 30.");
   assert.equal((await turned("Rating|Votes / Good|30 / Bad|10 / Average|20")).counted, "2 rows counted; left out as total: “Average”.");
 });
 

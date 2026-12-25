@@ -33,7 +33,7 @@ async function read({ title, rows }) {
   await tick(5);
   const said = (e) => e.textContent.replace(/\s+/g, " ").trim(), all = (s) => [...dom.document.querySelectorAll(s)].filter((e) => !e.hidden && !e.closest("[hidden]"));
   if (process.env.TOTALS_DEBUG) console.log(JSON.stringify(report()?.check), dom.posted.filter((m) => m.t === "report").map((m) => JSON.stringify(m).slice(0, 600)).join("\n"));
-  return { check: report()?.check, lede: all("#lede").map(said)[0] || "", tiles: all(".tiles section").map(said), notes: all(".note").map(said), text: all(".note").map(said).join(" ") };
+  return { check: report()?.check, lede: all("#lede").map(said)[0] || "", tiles: all(".tiles section").map(said), notes: all(".note").map(said), text: all(".note").map(said).join(" "), exact: Object.fromEntries((dom.win.dash.data("figures").data || []).map((r) => [r.name, r.value])) };
 }
 const num = (t) => Number(String(t).replace(/[^\d.\-]/g, ""));
 
@@ -42,9 +42,11 @@ export function figuresOf(p, measures) {
   const out = {};
   for (const m of measures) {
     const tile = p.tiles.find((t) => t.startsWith(`${m}, total `));
-    const lede = new RegExp(`(?:^|\\. )${m} comes to ([^ ,]+(?:,\\d{3})*(?:\\.\\d+)?)`).exec(p.lede);
+    const lede = new RegExp(`(?:^|\\. )${m} comes? to ([^ ,]+(?:,\\d{3})*(?:\\.\\d+)?)`).exec(p.lede);
     const got = tile ? /total (\S+)/.exec(tile)[1] : lede ? lede[1] : null;
-    out[m] = got == null || !/\d/.test(got) ? null : num(got);
+    const shown = got == null || !/\d/.test(got) ? null : num(got), exact = p.exact?.[m];
+    // (from a thousand up it stands there without its cents: the value behind it, when that is what it rounds)
+    out[m] = shown != null && Math.abs(exact) >= 1000 && Math.round(exact) === shown ? exact : shown;
   }
   return { figures: out, unsure: /not sure/i.test(p.text) };
 }

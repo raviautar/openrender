@@ -123,9 +123,10 @@ Under the title, one sentence from the rows ("Run volume is up 12% on last month
 So that a person can put it in front of their boss:
 
 - What the sentence says is what the eye meets first. One chart leads: across the whole page, taller than the rest, and named by what it shows ("Wholesale fell from 19 orders a month to 7"), not by its axes. What tells the story in it has the strong colour (`--dash-chart-1`) and the rest `--cds-chart-muted`, with a word at the spot where it turns. A colour for each series only when the series are the point. Several shops, teams or products side by side over time: a small chart each on one scale, the one it is about in the strong colour, not a tangle of lines.
-- Few cards, and none that repeats another's numbers. A figure reads as a person says it: 15 h 44, not 944 min; €24k, not 24313.2.
+- Few cards, six or so, and none that repeats another's numbers: what is over and what is under the budget is one chart, not a list, a chart and a table of the same. A figure reads as a person says it: 15 h 44, not 944 min; €24k, not 24313.2.
 - Its colours are the business's own (`dash/look`): from their logo, page or goods, else two that belong to the subject. The default blue is nobody's.
-- On a phone (390 px) a table of up to four columns fits: short headings, 6 to 8 px between columns, and only the first column's words wrap. A wider one scrolls in a box of its own (`overflow-x: auto`), the names first; they stay in place while the rest moves.
+- A chart is as wide as its element (`el.clientWidth`, with no least width) and its words stay 11 px and up. Drawn at 520 and shrunk to a phone they are 7 px high: leave names out there (every second month), or put the numbers on the bars and drop the axis. `look_at` says which drawings can't be read at 390 px. There the bars keep half the width (a long name goes above its bar), and small cards stand two in a row.
+- On a phone (390 px) a table of up to four columns fits: short headings, 6 to 8 px between columns, and only the first column's words wrap. A wider one scrolls in a box of its own (`overflow-x: auto`), the names first, then the columns the question is about; the names stay in place while the rest moves.
 
 A failed check names what threw and where: the nearest `data-draw` or `id`; for a throw in a drawing, calc, loader or `onData`, also the line in index.html (or the .js file) when the stack gives one; for an error at a script's top level, its line and the last `id` before that script.
 

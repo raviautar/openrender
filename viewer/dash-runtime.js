@@ -197,9 +197,25 @@
     }
     return null;
   }
-  // The number under a press, as it stands in the words there; no year, and no heading.
+  // The value behind a number in words that says only where all of them come from ("44 came in and 29 got closed", from
+  // one row of ten numbers): the one of its sources' values that it is, when just one is. The very number before one it rounds.
+  function fieldOf(n, el, ids, own) {
+    const all = [];
+    for (const source of ids) {
+      const r = resultOf(source);
+      if (r?.status !== "ok" || !calcs.has(source)) continue;
+      if (!r.data || typeof r.data !== "object") { all.push({ source, field: null, row: null, v: r.data }); continue; }
+      const rows = rowsOf(r);
+      // (in a list some other number is 30 too, by chance: a short one counts only in the list the words name)
+      if (rows.length === 1 || (rows.length <= 200 && (source === own || n.replace(/\D/g, "").length > 2))) rows.forEach((x, row) => { if (isRow(x)) for (const field of Object.keys(x)) if (typeof x[field] === "number") all.push({ source, field, row, v: x[field], rows }); });
+    }
+    const digits = n.replace(/[^\d.]/g, ""), on = all.filter(({ source, field, v, rows }) => typeof v === "number" && fits(el, n, v, { source, field, rows }));
+    for (const some of [on.filter((x) => String(Math.abs(x.v)) === digits), on]) if (some.length) return some.length === 1 ? { source: some[0].source, field: some[0].field, row: some[0].row, value: valueText(some[0].v) } : null;
+    return null;
+  }
+  // The number under a press, as it stands in the words there; no year, no day of a month.
   function numberAt({ x, y }, hit) {
-    if (!hit?.closest || hit.closest("h1, h2, h3, h4, h5, h6, button, label, th, .tick, .oa-ui")) return null;
+    if (!hit?.closest || hit.closest("button, label, th, .tick, .oa-ui")) return null;
     const c = document.caretPositionFromPoint?.(x, y), g = c ? null : document.caretRangeFromPoint?.(x, y), n = c ? c.offsetNode : g?.startContainer;
     if (n?.nodeType !== 3 || !hit.contains(n)) return null;
     let a = c ? c.offset : g.startOffset, b = a;
@@ -207,6 +223,8 @@
     while (b < n.data.length && /\S/.test(n.data[b])) b++;
     const box = document.createRange(); box.setStart(n, a); box.setEnd(n, b);
     const r = box.getBoundingClientRect(), w = n.data.slice(a, b).replace(/^[("“‘[]+|[)"”’\].,;:!?]+$/g, "");
+    const MONTH = /^(jan|feb|mar|mrt|mär|apr|may|mei|mai|jun|jul|aug|sep|oct|okt|nov|dec|dez)/i, beside = [n.data.slice(0, a).trim().split(/\s+/).at(-1), n.data.slice(b).trim().split(/\s+/)[0]];
+    if (/^\d{1,2}$/.test(w) && beside.some((x) => MONTH.test(x || ""))) return null;
     return x >= r.left - 3 && x <= r.right + 3 && y >= r.top - 3 && y <= r.bottom + 3 && /^[-+−~≈]?\p{Sc}?[-−]?\d[\d.,]*(%|\p{Sc}|[kKmMhx]|bn|mln)?$/u.test(w) && !/^(19|20)\d\d$/.test(w) ? w : null;
   }
   function data(id) {
@@ -1326,9 +1344,13 @@
     const info = whatIs(el);
     if (!at?.hit || !el.contains(at.hit)) return info;
     if (info.kind === "chart") { const mark = markAt(at.hit, el); if (mark) return { ...info, mark }; }
-    if (info.value != null && info.kind !== "chart") return info;
-    const drawn = at.hit.closest("[data-draw]"), loose = drawn && (info.source || depsOf(drawn).length) ? null : numberAt(at, at.hit);
-    return loose ? { ...info, loose } : info;
+    // (a sentence that names a record of ten numbers names none of them)
+    const record = info.kind === "figure" && !info.field && isRow(resultOf(info.source)?.data);
+    if (info.value != null && info.kind !== "chart" && !record) return info;
+    const drawn = at.hit.closest("[data-draw]"), ids = [...new Set([info.source, ...depsOf(at.hit)].filter(Boolean))], n = numberAt(at, at.hit), of = n && ids.length ? fieldOf(n, at.hit, ids, info.source) : null;
+    if (of) return { ...info, kind: "figure", untied: undefined, key: null, shown: n, ...of };
+    if (record || (n && drawn && !info.source && ids.length)) return { ...info, kind: "figure", source: info.source || ids[0], field: null, row: null, value: null, shown: n || info.text, untied: true };
+    return n && !(drawn && ids.length) && !at.hit.closest("h1, h2, h3, h4, h5, h6") ? { ...info, loose: n } : info;
   }
   function whatIs(el) {
     const idEl = el.closest("[id]:not(#dash-root)");

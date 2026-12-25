@@ -15,11 +15,14 @@ const one = async (...a) => { const t = await trace(...a); assert.equal(t.source
 
 test("a total comes from its column in every row, a part of it from the rows it is made of", async () => {
   assert.deepEqual(await one(ORDERS, (rows) => [{ total: sum(rows, "Amount") }], { field: "total", row: 0 }), { id: "orders", of: 12, n: 12, rows: [[0, 12]], fields: ["Amount"], by: [] });
-  assert.deepEqual(await one(ORDERS, (rows) => [{ mugs: sum(rows.filter((r) => r.Product === "Mugs"), "Amount") }], { field: "mugs", row: 0 }), { id: "orders", of: 12, n: 6, rows: [[0, 1], [2, 1], [4, 1], [6, 1], [8, 1], [10, 1]], fields: ["Amount"], by: ["Product"] });
+  assert.deepEqual(await one(ORDERS, (rows) => [{ mugs: sum(rows.filter((r) => r.Product === "Mugs"), "Amount") }], { field: "mugs", row: 0 }), { id: "orders", of: 12, n: 6, rows: [[0, 1], [2, 1], [4, 1], [6, 1], [8, 1], [10, 1]], fields: ["Amount"], by: [], only: { column: "Product", is: ["Mugs"] } });
+  // what it leaves out is said, where that is shorter
+  assert.deepEqual((await one([...ORDERS, { ...ORDERS[1], Product: "Pens" }, { ...ORDERS[1], Product: "Bags" }], (rows) => [{ rest: sum(rows.filter((r) => r.Product !== "Cards"), "Amount") }], { field: "rest", row: 0 })).only, { column: "Product", not: ["Cards"] });
+  assert.deepEqual((await one(ORDERS.map((r, i) => ({ ...r, Product: `P${i % 6}` })), (rows) => [{ rest: sum(rows.filter((r) => r.Product !== "P2"), "Amount") }], { field: "rest", row: 0 })).only, { column: "Product", not: ["P2"] });
 });
 
 test("rows counted name no number column, and say what they are counted by", async () => {
-  assert.deepEqual(await one(ORDERS, (rows) => [{ open: rows.filter((r) => r.Status === "Open").length }], { field: "open", row: 0 }), { id: "orders", of: 12, n: 3, rows: [[0, 1], [5, 1], [10, 1]], fields: [], by: ["Status"] });
+  assert.deepEqual(await one(ORDERS, (rows) => [{ open: rows.filter((r) => r.Status === "Open").length }], { field: "open", row: 0 }), { id: "orders", of: 12, n: 3, rows: [[0, 1], [5, 1], [10, 1]], fields: [], by: [], only: { column: "Status", is: ["Open"] } });
 });
 
 test("a row of a table worked out is found by its name in every working out, also when others are gone before it", async () => {
@@ -100,6 +103,8 @@ test("the panel says the cells and shows their rows; without a sheet, the rows; 
   assert.match(html, /Orders 2026!D4:D5, D8:D9, D14:D15/);
   assert.match(html, /<table>Row\|Date\|Status\|Amount\|Product\|Qty;4\|2026-01-12\|Paid\|14\|/);
   assert.match(html, /All 6 rows/);
+  assert.match(say(T({ by: [], only: { column: "Status", is: ["Open", "Late"] } })), /in 6 of 12 rows with “Open” or “Late” in Status</);
+  assert.match(say(T({ by: [], only: { column: "Status", not: [""] } })), /in 6 of 12 rows with something in Status</);
   const file = say(T(), {}, { ...answer, place: undefined });
   assert.doesNotMatch(file, /Show in the sheet|<table>Row/);
   assert.match(file, /<table>Date\|/);
@@ -128,7 +133,7 @@ test("the frame works a calc's number out again without touching the page, and l
   await f.send({ orders: ok(ORDERS) });
   const before = f.doc.querySelector("#c").innerHTML, m = await asked(f, { source: "total", field: "v", row: 0 });
   assert.equal(m.n, 7);
-  assert.deepEqual(JSON.parse(JSON.stringify(m.trace)), { sources: [{ id: "orders", of: 12, n: 3, rows: [[0, 1], [5, 1], [10, 1]], fields: ["Amount"], by: ["Status"] }] });
+  assert.deepEqual(JSON.parse(JSON.stringify(m.trace)), { sources: [{ id: "orders", of: 12, n: 3, rows: [[0, 1], [5, 1], [10, 1]], fields: ["Amount"], by: [], only: { column: "Status", is: ["Open"] } }] });
   assert.equal(f.doc.querySelector("#c").innerHTML, before);
   assert.deepEqual(JSON.parse(JSON.stringify((await asked(f, { source: "total", whole: true })).trace.whole)), true);
   assert.equal((await asked(f, { source: "nope", field: "v", row: 0 })).trace.unknown, "loading");
@@ -145,4 +150,14 @@ test("rows a loader let through are led back to the source's own; rows it made c
   const s = (await asked(f, { source: "total", field: "v", row: 0 })).trace.sources[0];
   assert.equal(s.made, true);
   assert.equal(s.n, 12);
+});
+
+test("a calc that gives one value, with a step in between, is led back as precisely as a field", async () => {
+  const f = await openFrame(PAGE.replace("<script>", `<script>
+dash.calc("open", { inputs: ["orders"], fn: (rows) => rows.filter((r) => r.Status === "Open") });
+dash.calc("openN", { inputs: ["open"], fn: (rows) => rows.length });
+dash.calc("read", { inputs: [], fn: () => dash.data("openN").data * 2 });`), { datasets: ["orders"] });
+  await f.send({ orders: ok(ORDERS) });
+  // (a press sends no row and no field: null, and null is not the first row)
+  for (const source of ["openN", "read"]) { const t = (await asked(f, { source, field: null, row: null, where: null })).trace; assert.deepEqual([t.whole, t.sources?.[0].rows, t.sources?.[0].only].map((x) => x && JSON.parse(JSON.stringify(x))), [undefined, [[0, 1], [5, 1], [10, 1]], { column: "Status", is: ["Open"] }], source); }
 });

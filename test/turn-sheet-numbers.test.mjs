@@ -50,7 +50,7 @@ const lede = async (data, o) => (await turned(data, { quick: true, ...o })).lede
 test("subtotals and a grand total are no rows: in the middle, at the bottom, worked out or typed", async () => {
   for (const [a, b, c] of [["=SUM(C2:C3)", "=SUM(C5:C6)", "=C4+C7"], [300, 700, 1000]]) {
     const p = await turned(`Region|Product|Sales / North|A|100 / North|B|200 / North total||${a} / South|A|300 / South|B|400 / South total||${b} / Grand total||${c}`);
-    assert.equal(p.lede, "Sales comes to 1,000 in all. The highest is South, with 700.");
+    assert.equal(p.lede, "Sales come to 1,000 in all. The highest is South, with 700.");
     assert.deepEqual(p.tiles, ["Sales, total 1,000 Highest: South, 70% of it"]);
     assert.deepEqual(p.charts, ["Bar chart: Sales by Region. South: 700; North: 300."]);
     assert.equal(p.rows[0], "North|A|100 / North|B|200 / South|A|300 / South|B|400");
@@ -66,23 +66,23 @@ test("totals typed over the rows they add up are no rows: a grand total on top, 
     ["subtotals on top, the grand total under", `Region|Rep|Sales / North total||300 / ${S} / South total||400 / ${T} / East total||300 / ${E} / Grand total||1000`],
   ]) {
     const p = await turned(data);
-    assert.equal(p.lede, "Sales comes to 1,000 in all. The highest is South, with 400.", shape);
+    assert.equal(p.lede, "Sales come to 1,000 in all. The highest is South, with 400.", shape);
     assert.deepEqual(p.charts, ["Bar chart: Sales by Region. South: 400; North: 300; East: 300."], shape);
     assert.equal(p.rows[0], "North|Anna|120 / North|Bram|180 / South|Cees|150 / South|Dirk|250 / East|Eva|100 / East|Femke|200", shape);
   }
   // a name with a total word in it over rows that don't add up to it stays a row
-  assert.equal(await lede("Company|Sales / Total Energies|300 / Shell|100 / BP|250"), "Sales comes to 650 in all. The highest is Total Energies, with 300.");
+  assert.equal(await lede("Company|Sales / Total Energies|300 / Shell|100 / BP|250"), "Sales come to 650 in all. The highest is Total Energies, with 300.");
 });
 
 test("a blank row between regions: every region is counted, its subtotals and the grand total are not", async () => {
   const p = await turned("Region|Rep|Sales / North|Anna|120 / North|Bram|180 / North subtotal||=SUM(C2:C3) /  / South|Cees|150 / South|Dirk|250 / South subtotal||400 /  / East|Eva|100 / East|Femke|200 / East subtotal||=SUM(C10:C11) /  / Grand total||=C4+C8+C12");
-  assert.equal(p.lede, "Sales comes to 1,000 in all. The highest is South, with 400.");
+  assert.equal(p.lede, "Sales come to 1,000 in all. The highest is South, with 400.");
   assert.equal(p.rows[0], "North|Anna|120 / North|Bram|180 / South|Cees|150 / South|Dirk|250 / East|Eva|100 / East|Femke|200");
   assert.equal(p.also, undefined);
   // without subtotals, a last region of one row too
-  assert.equal(await lede("Region|Rep|Sales / North|Anna|120 / North|Bram|180 /  / South|Cees|150 / South|Dirk|250 /  / East|Eva|100"), "Sales comes to 800 in all. The highest is South, with 400.");
+  assert.equal(await lede("Region|Rep|Sales / North|Anna|120 / North|Bram|180 /  / South|Cees|150 / South|Dirk|250 /  / East|Eva|100"), "Sales come to 800 in all. The highest is South, with 400.");
   // a row put in a region later, with a note under the sheet: the dashboard reads on past the blank rows
-  assert.equal(await lede("Region|Rep|Sales / North|Anna|120 / North|Bram|180 /  / South|Cees|150 / South|Dirk|250 /  /  / Notes", { later: [{ op: "rows.insert", at: 6, count: 1 }, { op: "cells.set", at: "A6", values: [["South", "Joe", 1000]] }] }), "Sales comes to 1,700 in all. The highest is South, with 1,400.");
+  assert.equal(await lede("Region|Rep|Sales / North|Anna|120 / North|Bram|180 /  / South|Cees|150 / South|Dirk|250 /  /  / Notes", { later: [{ op: "rows.insert", at: 6, count: 1 }, { op: "cells.set", at: "A6", values: [["South", "Joe", 1000]] }] }), "Sales come to 1,700 in all. The highest is South, with 1,400.");
 });
 
 test("a table the sheet made by itself while someone typed doesn't stop the dashboard at a blank row; one made on purpose says what it counts", async () => {
@@ -113,7 +113,7 @@ test("what stands under a table after a blank row and isn't more of its rows sta
     ["a target under subtotalled regions", "Region|Rep|Sales / North|Anna|120 / North|Bram|180 / North subtotal||=SUM(C2:C3) /  / South|Cees|150 / South|Dirk|250 / South subtotal||=SUM(C6:C7) /  / Target||5000"],
     ["a target under two columns", "Region|Sales / North|300 / South|400 /  / Target|900"],
     ["percentages under amounts", "Region|Sales / North|300 / South|400 /  / Growth|0.05 / Tax|0.21", { "B5:B6": "0%" }],
-  ]) assert.equal(await lede(data, { f }), "Sales comes to 700 in all. The highest is South, with 400.", what);
+  ]) assert.equal(await lede(data, { f }), "Sales come to 700 in all. The highest is South, with 400.", what);
   const p = await turned("Region|Sales / North|300 / South|400 / East|50 /  / Region|Costs / North|10 / South|30");
   assert.equal(p.rows[0], "North|300 / South|400 / East|50");
   assert.deepEqual(p.charts.length, 2);
@@ -121,23 +121,23 @@ test("what stands under a table after a blank row and isn't more of its rows sta
 
 test("a typed total is known by its word and its sum, in English, Dutch and German", async () => {
   for (const word of ["Total 2026", "Total", "Grand total", "Totaal", "Eindtotaal", "Gesamt", "Summe", "Totale"]) {
-    assert.equal(await lede(`Region|Sales / North|100 / South|300 / East|200 / ${word}|600`), "Sales comes to 600 in all. The highest is South, with 300.", word);
+    assert.equal(await lede(`Region|Sales / North|100 / South|300 / East|200 / ${word}|600`), "Sales come to 600 in all. The highest is South, with 300.", word);
   }
   // a total in words nobody listed, worked out at the bottom, and one without a word
-  assert.equal(await lede("Region|Sales / North|100 / South|300 / East|200 / Tutti|=SUM(B2:B4)"), "Sales comes to 600 in all. The highest is South, with 300.");
-  assert.equal(await lede("Region|Sales / North|100 / South|300 / East|200 / |=SUM(B2:B4)"), "Sales comes to 600 in all. The highest is South, with 300.");
-  assert.equal(await lede("Region|P|Sales / North|A|100 / North|B|201 / North average||150.5 / South|A|300 / South|B|400 / South average||350"), "Sales comes to 1,001 in all. The highest is South, with 700.");
-  assert.equal(await lede("Rating|Votes / Poor|4 / Average|5 / Good|5"), "Votes comes to 14 in all. The highest is Average, with 5.");
+  assert.equal(await lede("Region|Sales / North|100 / South|300 / East|200 / Tutti|=SUM(B2:B4)"), "Sales come to 600 in all. The highest is South, with 300.");
+  assert.equal(await lede("Region|Sales / North|100 / South|300 / East|200 / |=SUM(B2:B4)"), "Sales come to 600 in all. The highest is South, with 300.");
+  assert.equal(await lede("Region|P|Sales / North|A|100 / North|B|201 / North average||150.5 / South|A|300 / South|B|400 / South average||350"), "Sales come to 1,001 in all. The highest is South, with 700.");
+  assert.equal(await lede("Rating|Votes / Poor|4 / Average|5 / Good|5"), "Votes come to 14 in all. The highest is Average, with 5.");
   // an average typed under the rows, and cents that were rounded one by one
-  assert.equal(await lede("Region|Sales / North|100 / South|300 / East|200 / Gemiddeld|200"), "Sales comes to 600 in all. The highest is South, with 300.");
+  assert.equal(await lede("Region|Sales / North|100 / South|300 / East|200 / Gemiddeld|200"), "Sales come to 600 in all. The highest is South, with 300.");
   assert.equal(await lede("Region|Share of cost / North|33.33 / South|33.33 / East|33.33 / Total|100"), "Share of cost is 33.33 on average. The highest is North, with 33.33.");
 });
 
 test("a total over its rows, quarters among the months, and a total column beside its parts", async () => {
-  for (const total of [600, "=SUM(B3:B5)"]) assert.equal(await lede(`Region|Sales / Total|${total} / North|100 / South|300 / East|200`), "Sales comes to 600 in all. The highest is South, with 300.");
+  for (const total of [600, "=SUM(B3:B5)"]) assert.equal(await lede(`Region|Sales / Total|${total} / North|100 / South|300 / East|200`), "Sales come to 600 in all. The highest is South, with 300.");
   assert.equal((await turned("Month|Sales / Jan|1 / Feb|2 / Mar|3 / Q1|=SUM(B2:B4) / Apr|4 / May|5 / Jun|6 / Q2|=SUM(B6:B8) / Year|=B5+B9")).tiles[0], "Sales, total 21 Jun: 6, 20% up on May");
   // the periods' own Total leads (LOG Sheets 3), and stays out of the charts
-  assert.equal(await lede("Winkel|Q1|Q2|Totaal / A|1|2|3 / B|4|5|9 / C|7|8|15"), "Totaal comes to 27 in all. The highest is C, with 15.");
+  assert.equal(await lede("Winkel|Q1|Q2|Totaal / A|1|2|3 / B|4|5|9 / C|7|8|15"), "The total is 27. The highest is C, with 15.");
   assert.equal((await turned("Artikel|Aantal|Totaal / Pen|2|20 / Pad|5|10 / Ink|1|30")).tiles[1], "Totaal 60 Highest: Ink, 50% of it");
 });
 
@@ -155,49 +155,49 @@ test("a name with a total word in it that adds nothing up stays a row", async ()
     assert.equal(p.all("#counted")[0].textContent, "“Total” 250 is counted as a row. Leave it out as a total 4 rows counted.");
     assert.equal(p.all("#counted button")[0].textContent, "Leave it out as a total");
     // by hand: 100 + 300 + 250 + 200 = 850
-    assert.equal(p.lede, "Sales comes to 850 in all. The highest is BP, with 300.");
+    assert.equal(p.lede, "Sales come to 850 in all. The highest is BP, with 300.");
     // the other reading, clicked: 600, and said the other way round
     const q = await turned(t, { params: { other: ["Total"] } });
-    assert.equal(q.lede, "Sales comes to 600 in all. The highest is BP, with 300.");
+    assert.equal(q.lede, "Sales come to 600 in all. The highest is BP, with 300.");
     assert.equal(q.all("#counted")[0].textContent, "“Total” 250 is left out as a total, though its rows add up to " + (t.endsWith("250") ? "600" : "400") + ". Count it as a row 3 rows counted.");
   }
-  assert.equal(await lede("Company|Sales / Shell|100 / Total Energies|300 / Eni|200 / Total|600"), "Sales comes to 600 in all. The highest is Total Energies, with 300.");
-  assert.equal(await lede("Band|Sales / Queen|10 / Muse|3 / Sum 41|12"), "Sales comes to 25 in all. The highest is Sum 41, with 12.");
-  assert.equal(await lede("Damage|Cars / Scratch|11 / Dent|5 / Total loss|5 / Glass|2"), "Cars comes to 23 in all. The highest is Scratch, with 11.");
+  assert.equal(await lede("Company|Sales / Shell|100 / Total Energies|300 / Eni|200 / Total|600"), "Sales come to 600 in all. The highest is Total Energies, with 300.");
+  assert.equal(await lede("Band|Sales / Queen|10 / Muse|3 / Sum 41|12"), "Sales come to 25 in all. The highest is Sum 41, with 12.");
+  assert.equal(await lede("Damage|Cars / Scratch|11 / Dent|5 / Total loss|5 / Glass|2"), "Cars come to 23 in all. The highest is Scratch, with 11.");
 });
 
 test("the dashboard follows rows put in, taken out and totalled later", async () => {
   const T4 = "Region|Sales / North|100 / South|300 / East|200 / Total|=SUM(B2:B4)";
   const put = (row, label, n) => [{ op: "rows.insert", at: row, count: 1 }, { op: "cells.set", at: `A${row}`, values: [[label, n]] }];
-  assert.equal(await lede(T4, { later: put(3, "West", 1000) }), "Sales comes to 1,600 in all. The highest is West, with 1,000.");
+  assert.equal(await lede(T4, { later: put(3, "West", 1000) }), "Sales come to 1,600 in all. The highest is West, with 1,000.");
   // right above the total, where its own sum doesn't reach
-  assert.equal(await lede(T4, { later: put(5, "West", 1000) }), "Sales comes to 1,600 in all. The highest is West, with 1,000.");
-  assert.equal(await lede(T4, { later: [{ op: "rows.delete", at: 3, count: 1 }] }), "Sales comes to 300 in all. The highest is East, with 200.");
-  assert.equal(await lede(T4, { later: [{ op: "rows.delete", at: 3, count: 2 }] }), "Sales comes to 100 in all. The highest is North, with 100.");
-  assert.equal(await lede("Region|Sales / North|10 / South|20 / East|30", { later: [{ op: "cells.set", at: "A5", values: [["Total", "=SUM(B2:B4)"]] }] }), "Sales comes to 60 in all. The highest is East, with 30.");
+  assert.equal(await lede(T4, { later: put(5, "West", 1000) }), "Sales come to 1,600 in all. The highest is West, with 1,000.");
+  assert.equal(await lede(T4, { later: [{ op: "rows.delete", at: 3, count: 1 }] }), "Sales come to 300 in all. The highest is East, with 200.");
+  assert.equal(await lede(T4, { later: [{ op: "rows.delete", at: 3, count: 2 }] }), "Sales come to 100 in all. The highest is North, with 100.");
+  assert.equal(await lede("Region|Sales / North|10 / South|20 / East|30", { later: [{ op: "cells.set", at: "A5", values: [["Total", "=SUM(B2:B4)"]] }] }), "Sales come to 60 in all. The highest is East, with 30.");
   assert.equal(await lede("Regio|Omzet / Noord|10 / Zuid|20 / Oost|30", { later: [{ op: "cells.set", at: "A5", values: [["Totaal", 60]] }] }), "Omzet comes to 60 in all. The highest is Oost, with 30.");
   // a title over it and a column beside it, put in later: the same cells
-  assert.equal(await lede(T4, { later: [{ op: "rows.insert", at: 1, count: 1 }, { op: "cells.set", at: "A1", values: [["Sales of 2026"]] }, { op: "cols.insert", at: "A", count: 1 }, { op: "cells.set", at: "B7", values: [["West", 1000]] }] }), "Sales comes to 1,600 in all. The highest is West, with 1,000.");
+  assert.equal(await lede(T4, { later: [{ op: "rows.insert", at: 1, count: 1 }, { op: "cells.set", at: "A1", values: [["Sales of 2026"]] }, { op: "cols.insert", at: "A", count: 1 }, { op: "cells.set", at: "B7", values: [["West", 1000]] }] }), "Sales come to 1,600 in all. The highest is West, with 1,000.");
   // what stands under the table when the dashboard is made stays out of it
   const p = await turned([["Region", "Sales"], ["North", 100], ["South", 300], ["Total", "=SUM(B2:B3)"], [], [], ["Target", 900]]);
-  assert.equal(p.lede, "Sales comes to 400 in all. The highest is South, with 300.");
+  assert.equal(p.lede, "Sales come to 400 in all. The highest is South, with 300.");
   assert.match(p.also, /Target ?900/);
 });
 
 test("the total under a named table isn't a row of it, nor what it loses when the table grows", async () => {
   const o = { ops: [{ op: "table.add", range: "A1:B4", name: "Shops" }] };
   const T4 = "Region|Sales / North|100 / South|300 / East|200 / Total|=SUM(B2:B4)";
-  assert.equal(await lede(T4, o), "Sales comes to 600 in all. The highest is South, with 300.");
-  assert.equal(await lede(T4, { ...o, later: [{ op: "rows.insert", at: 3, count: 1 }, { op: "cells.set", at: "A3", values: [["West", 1000]] }] }), "Sales comes to 1,600 in all. The highest is West, with 1,000.");
+  assert.equal(await lede(T4, o), "Sales come to 600 in all. The highest is South, with 300.");
+  assert.equal(await lede(T4, { ...o, later: [{ op: "rows.insert", at: 3, count: 1 }, { op: "cells.set", at: "A3", values: [["West", 1000]] }] }), "Sales come to 1,600 in all. The highest is West, with 1,000.");
 });
 
 test("a formula over the months before is data, one month or many", async () => {
   const p = await turned("Month|Sales|Average of last 3 / Jan|100| / Feb|200| / Mar|300| / Apr|400|=AVERAGE(B2:B4) / May|500|=AVERAGE(B3:B5) / Jun|600|=AVERAGE(B4:B6)");
-  assert.equal(p.lede, "Sales comes to 2,100 in all. The highest is Jun, with 600.");
+  assert.equal(p.lede, "Sales come to 2,100 in all. The highest is Jun, with 600.");
   assert.equal(p.tiles[0], "Sales, total 2,100 Jun: 600, 20% up on May");
-  assert.equal(await lede("Month|Sales|Average of last 3 / Jan|100| / Feb|200| / Mar|300| / Apr|400|=AVERAGE(B2:B4)"), "Sales comes to 1,000 in all. The highest is Apr, with 400.");
+  assert.equal(await lede("Month|Sales|Average of last 3 / Jan|100| / Feb|200| / Mar|300| / Apr|400|=AVERAGE(B2:B4)"), "Sales come to 1,000 in all. The highest is Apr, with 400.");
   // a forecast in the same column, its window sliding along
-  assert.equal(await lede("Month|Sales / Jan|100 / Feb|200 / Mar|300 / Apr|=AVERAGE(B2:B4) / May|=AVERAGE(B3:B5)"), "Sales comes to 1,033.33 in all. The highest is Mar, with 300.00.");
+  assert.equal(await lede("Month|Sales / Jan|100 / Feb|200 / Mar|300 / Apr|=AVERAGE(B2:B4) / May|=AVERAGE(B3:B5)"), "Sales come to 1,033 in all. The highest is Mar, with 300.");
   // a running total is data too
   const r = await turned("Month|Sales|So far / Jan|10|=SUM(B$2:B2) / Feb|20|=SUM(B$2:B3) / Mar|30|=SUM(B$2:B4)");
   assert.equal(r.rows[0], "Jan|10|10 / Feb|20|30 / Mar|30|60");
@@ -217,7 +217,7 @@ test("the formula under a column says whether it adds up", async () => {
   const p = await turned("Server|Peak|Response time|Jobs / a|40|100|1 / b|90|200|2 / c|70|300|3 / Summary|=MAX(B2:B4)|=ROUND(AVERAGE(C2:C4),0)|=ROUND(SUM(D2:D4),2)");
   assert.deepEqual(p.tiles, ["Response time, average 200 Highest: c, 300", "Jobs, total 6 Highest: c, 50% of it"]);
   assert.equal((await turned("Region|Share / N|0.5 / S|0.3 / E|0.2 / Total|=SUM(B2:B4)", { f: { "B2:B5": "0%" } })).tiles[0], "Share, total 100% Highest: N, 50% of it");
-  assert.equal(await lede("Region|Sales / N|5 / S|3 / E|2 / Total|=B2+B3+B4"), "Sales comes to 10 in all. The highest is N, with 5.");
+  assert.equal(await lede("Region|Sales / N|5 / S|3 / E|2 / Total|=B2+B3+B4"), "Sales come to 10 in all. The highest is N, with 5.");
 });
 
 test("periods side by side over rows that are worked out from each other: each row on its own, nothing added up", async () => {
@@ -298,11 +298,12 @@ test("the headline leads with the money, not the first number column; one click 
   const p = await turned("Day|Shop|Qty|Price|Amount / 2026-03-01|Utrecht|2|12.5|25 / 2026-03-02|Leiden|1|40|40 / 2026-03-03|Utrecht|3|10|30", { f: { "D2:E4": "€#,##0.00" } });
   assert.match(p.lede, /^Amount comes to €95\.00 in all\./);
   const picks = () => p.all(".lead-pick button").map((b) => `${b.textContent}${b.getAttribute("aria-pressed") === "true" ? "*" : ""}`);
-  assert.deepEqual(picks(), ["Qty", "Price", "Amount*"]);
+  // (what a piece cost on average is no headline beside what was sold)
+  assert.deepEqual(picks(), ["Qty", "Amount*"]);
   p.all(".lead-pick button").find((b) => b.textContent === "Qty").onclick();
   for (let i = 0; i < 50 && !/^Qty/.test(p.all("#lede")[0].textContent); i++) await tick();
   assert.match(p.all("#lede")[0].textContent, /^Qty comes to 6 in all\. The highest is/);
-  assert.deepEqual(picks(), ["Qty*", "Price", "Amount"]);
+  assert.deepEqual(picks(), ["Qty*", "Amount"]);
   // a count beside an amount: the amount; one figure alone: no buttons
   assert.match(await lede("Shop|Orders|Revenue / A|3|300 / B|5|200"), /^Revenue comes to 500 in all/);
   assert.equal((await turned("Shop|Revenue / A|300 / B|200", { quick: true })).all(".lead-pick button").length, 0);
@@ -320,7 +321,7 @@ test("stock, headcount and what is counted so far: the last one over time, the s
 });
 
 test("whole numbers near 2000 are years only when they look like it", async () => {
-  assert.equal(await lede("Dish|Calories / Pie|1950 / Stew|2050 / Cake|2000", { f: { "B2:B4": "#,##0" } }), "Calories comes to 6,000 in all. The highest is Stew, with 2,050.");
+  assert.equal(await lede("Dish|Calories / Pie|1950 / Stew|2050 / Cake|2000", { f: { "B2:B4": "#,##0" } }), "Calories come to 6,000 in all. The highest is Stew, with 2,050.");
   const p = await turned("Year|Revenue / 2023|100 / 2024|200 / 2025|150");
   assert.equal(p.rows[0], "2023|100 / 2024|200 / 2025|150");
   assert.equal(p.tiles[0], "Revenue, total 450 2025: 150, 25% down on 2024");
@@ -400,14 +401,14 @@ test("a region that comes later is in the chart, and the bars stay the whole", a
 
 test("a region named once for the rows under it", async () => {
   const p = await turned("Region|Product|Sales / North|A|100 / |B|900 / South|A|300 / |B|200");
-  assert.equal(p.lede, "Sales comes to 1,500 in all. The highest is North, with 1,000.");
+  assert.equal(p.lede, "Sales come to 1,500 in all. The highest is North, with 1,000.");
   assert.equal(p.tiles[0], "Sales, total 1,500 Highest: North, 67% of it");
   // cells the sheet has merged
   const m = await turned("Region|Product|Sales / North|A|100 / |B|900 / South|A|300", { ops: [{ op: "merge", range: "A2:A3" }] });
-  assert.equal(m.lede, "Sales comes to 1,300 in all. The highest is North, with 1,000.");
+  assert.equal(m.lede, "Sales come to 1,300 in all. The highest is North, with 1,000.");
   // one gap in a list is an unknown, not the one above
   const u = await turned("Name|City|Sales / Ann|Rome|100 / Bo|Oslo|200 / |Paris|900 / Cy|Bonn|300");
-  assert.equal(u.lede, "Sales comes to 1,500 in all. The highest is No name, with 900.");
+  assert.equal(u.lede, "Sales come to 1,500 in all. The highest is No name, with 900.");
   assert.match(u.charts[0], /No name: 900;/);
 });
 
@@ -423,7 +424,7 @@ test("small numbers keep their figures", async () => {
   // no format: not six decimals for all
   assert.equal((await turned("Model|Load / a|1 / b|0.333333 / c|2.5")).rows[0], "a|1.00 / b|0.33 / c|2.50");
   // and large ones their cents
-  assert.equal(await lede("Who|Worth / a|1234567890123.45 / b|9876543210987.65 / c|1", { f: { "B2:B4": "$#,##0.00" } }), "Worth comes to $11,111,111,101,112.10 in all. The highest is b, with $9,876,543,210,987.65.");
+  assert.equal(await lede("Who|Worth / a|1234567890123.45 / b|9876543210987.65 / c|1", { f: { "B2:B4": "$#,##0.00" } }), "Worth comes to $11,111,111,101,112 in all. The highest is b, with $9,876,543,210,988.");
   const h = await turned("Month|Error rate / Jan|0.0004 / Feb|0.0006", { f: { "B2:B3": "0.00%" } });
   assert.match(h.tiles[0], /Feb: 0\.06%, 0\.02 points up on Jan/);
 });

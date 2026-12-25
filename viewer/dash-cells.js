@@ -33,7 +33,7 @@ export function addressOf(s, r, { most = FEW } = {}) {
   if (!p?.rows?.length || !p.cols) return null;
   const rows = sheetRows(s.rows, p.rows), cols = r.columns || [];
   // none of its columns makes the number: the rows are counted, by what they say, or whole
-  const names = s.fields.length ? s.fields : s.by;
+  const names = s.fields.length ? s.fields : [...(s.only ? [s.only.column] : []), ...s.by];
   const spans = names.length ? names.map((f) => p.cols[cols.indexOf(f)]).filter(Boolean).map((c) => [c, c]) : [[p.cols[0], p.cols.at(-1)]];
   if (!spans.length || !rows.length) return null;
   // columns beside each other are one block
@@ -69,12 +69,14 @@ export function cellsHtml(trace, { pick, name, result, table, all = false, title
   return box(lead + trace.sources.map((s) => {
     const r = result(s.id), rows = r?.rows || [], a = addressOf(s, r), link = a && linkTo(s, r, { value: trace.whole ? "" : pick.mark?.value || pick.shown || "", title });
     const where = a ? `${esc(a.name)}!${a.ranges.map(esc).join(", ")}${a.more ? ` and ${count(a.more)} more places` : ""}` : "";
-    const b = (x) => `<b>${esc(x)}</b>`, one = s.n === 1;
-    const said = `${s.fields.length ? `${listed(s.fields.map(b))} in ` : ""}${one ? "1 row" : s.n === s.of ? `all ${count(s.n)} rows` : `${count(s.n)} of ${count(s.of)} rows`}${s.fields.length || trace.whole || s.made ? "" : ", counted"}${!one && s.by.length ? `, by ${listed(s.by.slice(0, 4).map(esc))}` : ""}`;
+    const b = (x) => `<b>${esc(x)}</b>`, one = s.n === 1, word = (v) => (v === "" ? "nothing" : `“${esc(String(v).slice(0, 40))}”`), or = (a) => (a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} or ${a.at(-1)}`);
+    const only = !s.only ? "" : s.only.is ? ` with ${or(s.only.is.map(word))} in ${esc(s.only.column)}` : s.only.not.length === 1 && s.only.not[0] === "" ? ` with something in ${esc(s.only.column)}` : ` without ${or(s.only.not.map(word))} in ${esc(s.only.column)}`;
+    const cells = s.fields.length > 4 ? `${s.fields.length} columns, ${b(s.fields[0])} to ${b(s.fields.at(-1))},` : listed(s.fields.map(b));
+    const said = `${s.fields.length ? `${cells} in ` : ""}${one ? "1 row" : s.n === s.of ? `all ${count(s.n)} rows` : `${count(s.n)} of ${count(s.of)} rows`}${only}${s.fields.length || trace.whole || s.made || one ? "" : ", counted"}${!one && s.by.length ? `, by ${listed(s.by.slice(0, 4).map(esc))}` : ""}`;
     const idx = []; for (const [at, n] of s.rows) for (let i = at; i < at + n && idx.length < (all ? 500 : FEW); i++) idx.push(i);
     const at = a ? sheetRows(s.rows, r.place.rows).flatMap(([x, n]) => Array.from({ length: Math.min(n, 500) }, (_, i) => x + i)) : [];
     // its number first, then what it is picked by and what makes it: a narrow panel shows three or four
-    const cols = r?.columns || [], first = cols[0], order = [...new Set([first, ...s.by, ...s.fields, ...cols])].filter((c) => cols.includes(c)), no = cols.includes("Row") ? "#" : "Row";
+    const cols = r?.columns || [], first = cols[0], order = [...new Set([first, ...(s.only ? [s.only.column] : []), ...s.by, ...s.fields, ...cols])].filter((c) => cols.includes(c)), no = cols.includes("Row") ? "#" : "Row";
     return `<p class="dx-said">${said}</p>
       <p class="dx-addr">${where ? `<code>${where}</code>` : `<span class="dx-muted">${esc(name(s.id))}</span>`}${link ? ` <a class="btn" href="${esc(link)}" target="_blank" rel="noopener">Show in the sheet</a>` : ""}</p>
       ${table(a ? [no, ...order] : order, idx.map((i, k) => (a ? { [no]: at[k], ...rows[i] } : rows[i])), { name: "these rows", max: idx.length, hlField: s.fields })}

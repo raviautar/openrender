@@ -8,9 +8,11 @@
 //
 //   traceOf(T, want, {ms, rest}) -> {sources: [{id, of, rows: [[first, how many], ...], n, fields, by}], late?, whole?} | {unknown: why}
 //     T       {source, data: what source gives now, rows: {id: its rows}, columns: {id: names}, work(rows by id) -> what source gives then}
-//     want    {field, row, key?: {column: value}}; no field: that row, all of it; no row either: all that source gives (whole)
+//     want    {field, row, key?: {column: value}}; no field: that row, all of it; no row either: all that source gives: the one
+//             value it is, or everything in it (whole)
 //     fields  the columns whose numbers make it; none: the rows are counted
 //     by      the columns it is picked, grouped or timed by
+//     only    {column, is: [its words]} or {column, not: [its words]}: what tells its rows from the others, when one column does
 //     late    the time was up: the rows are enough for the number, and there may be too many
 
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
@@ -27,19 +29,36 @@ function same(a, b) {
 const listOf = (d) => (Array.isArray(d) ? d : d && typeof d === "object" ? [d] : []);
 export const runsOf = (list) => { const out = []; for (const i of list) { const l = out.at(-1); if (l && l[0] + l[1] === i) l[1]++; else out.push([i, 1]); } return out; };
 const GONE = Symbol("gone"), FEW = 60;
+// The column whose words the rows kept have and the others don't, a few on one of the two sides; of more, the one with the
+// fewest words.
+function apartBy(columns, rows, kept) {
+  if (kept.length < 2 || kept.length === rows.length) return null;
+  const mine = new Set(kept);
+  let out = null, least = Infinity;
+  for (const column of columns) {
+    const is = new Set(), not = new Set();
+    let words = true;
+    for (let i = 0; i < rows.length && words; i++) { const v = rows[i][column]; if (v != null && typeof v !== "string") words = false; else (mine.has(i) ? is : not).add(v ?? ""); }
+    if (!words || [...is].some((v) => not.has(v))) continue;
+    if (Math.min(is.size, not.size) > 3 || is.size + not.size >= least) continue;
+    least = is.size + not.size;
+    out = is.size <= not.size || is.size === 1 ? { column, is: [...is] } : { column, not: [...not] };
+  }
+  return out;
+}
 
 export async function traceOf(T, want, { ms = 1500, rest = () => new Promise((r) => setTimeout(r, 0)) } = {}) {
-  const ids = Object.keys(T.rows), base = listOf(T.data), whole = want.field == null && !(want.row >= 0), b = whole ? null : base[want.row];
-  if (!whole && (!b || (want.field != null && !Object.hasOwn(b, want.field)))) return { unknown: "row" };
+  const ids = Object.keys(T.rows), base = listOf(T.data), all = want.field == null && !Number.isInteger(want.row), whole = all && !!T.data && typeof T.data === "object", b = all ? null : base[want.row];
+  if (!all && (!b || (want.field != null && !Object.hasOwn(b, want.field)))) return { unknown: "row" };
   const own = (id) => (want.field == null ? T.columns[id].filter((c) => isNum(b[c])) : [want.field]);      // (of a row as it stands)
   // the source itself: the very cell
-  if (ids.length === 1 && ids[0] === T.source) return whole ? { whole: true, sources: [{ id: T.source, of: base.length, n: base.length, rows: [[0, base.length]], fields: [], by: [] }] } : { sources: [{ id: T.source, of: base.length, n: 1, rows: [[want.row, 1]], fields: own(T.source), by: [] }] };
+  if (ids.length === 1 && ids[0] === T.source) return all ? { whole: true, sources: [{ id: T.source, of: base.length, n: base.length, rows: [[0, base.length]], fields: [], by: [] }] } : { sources: [{ id: T.source, of: base.length, n: 1, rows: [[want.row, 1]], fields: own(T.source), by: [] }] };
   if (!ids.length) return { unknown: "nothing" };
 
   // the row the number is in, in another working out: by its key, else by the first words in it that no other row has, else by its place
   const only = b && Object.keys(b).find((k) => k !== want.field && typeof b[k] === "string" && b[k] && base.filter((r) => r?.[k] === b[k]).length === 1);
   const at = (d) => {
-    if (whole) return d;
+    if (all) return d;
     const l = listOf(d), r = want.key ? l.find((x) => x && Object.entries(want.key).every(([k, v]) => String(x[k] ?? "") === v)) : only ? l.find((x) => x?.[only] === b[only]) : l.length === base.length ? l[want.row] : undefined;
     return !r ? GONE : want.field == null ? r : Object.hasOwn(r, want.field) ? r[want.field] : GONE;
   };
@@ -115,7 +134,8 @@ export async function traceOf(T, want, { ms = 1500, rest = () => new Promise((r)
     }
     // (a source that only has to be there for the page's code to run plays no part)
     if (!fields.length && !by.length && ids.length > 1 && same(work(id, [...keep[id], ...keep[id]]), target)) continue;
-    sources.push({ id, of: T.rows[id].length, n: keep[id].length, rows: runsOf(keep[id]), fields, by });
+    const only = apartBy(T.columns[id], T.rows[id], keep[id]);
+    sources.push({ id, of: T.rows[id].length, n: keep[id].length, rows: runsOf(keep[id]), fields, by: only ? by.filter((c) => c !== only.column) : by, ...(only ? { only } : {}) });
   }
   return { sources, ...(whole ? { whole: true } : up ? { late: true } : {}) };
 }
