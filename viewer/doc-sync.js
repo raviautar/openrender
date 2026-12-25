@@ -141,7 +141,7 @@ export function createSync({
   function based(md, parts) {
     let blocks = null;
     for (const p of parts) {
-      const m = merge3(parseDoc(p.from), blocks || parseDoc(md), parseDoc(p.md));
+      const m = merge3(parseDoc(p.from), parseDoc(p.md), blocks || parseDoc(md));
       blocks = m.blocks.filter((b) => !m.conflicts.includes(b));
     }
     return blocks ? serializeDoc(blocks) : md;
@@ -345,10 +345,10 @@ export function createSync({
     if (x) { drafts.note(cur.tab, [x.id, ...x.has], { saved: true }); for (const id of [x.id, ...x.has]) its.add(id); }
     const here = parts.filter((p) => its.has(p.id) || known.has(p.id) || cur.parts.some((q) => q.id === p.id));
     if (!here.includes(whole)) {
-      const { blocks, conflicts, back } = merge3(parseDoc(based(got ?? d.baseMd, here.filter((p) => !its.has(p.id)))), E.blocks, parseDoc(d.md));
+      // (as in every window that has them: his words, and what the server has onto those)
+      const { blocks, conflicts, back } = merge3(parseDoc(based(got ?? d.baseMd, here.filter((p) => !its.has(p.id)))), withIds(parseDoc(d.md)), E.blocks);
       E.replaceKeepingCaret(blocks, { own: true });
-      // (Here the draft, the other side of this merge, is what this person wrote.)
-      if (conflicts.length || back.length) merged(conflicts, back.map((x) => ({ ...x, mine: !x.mine })));
+      if (conflicts.length || back.length) merged(conflicts, back);
     }
     cur.parts.push(...parts.filter((p) => !here.includes(p)).map((p) => (got != null && p.sent?.includes(got) ? { ...p, from: got } : p)));
     (cur.taken ||= []).push(f);

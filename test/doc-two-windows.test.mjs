@@ -1,6 +1,6 @@
 // Two windows of one browser with the same words, typed while the line was away: every way the two go on with them, an
-// agent in the same line meanwhile, and both sending when the line is back, the answer to the first one coming at once,
-// late or never. Nothing is lost, and what stands there twice stands there twice with one window too (two people who
+// agent in the same line meanwhile, and both sending when the line is back, one after the other or at the same moment, the
+// answer to the first one coming at once, late or never. Nothing is lost, and what stands there twice stands there twice with one window too (two people who
 // rewrite one line at the same moment: both versions are kept). Made-up words.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -78,6 +78,8 @@ async function both(t, a, b, g, order, answer) {
   await p.sync.save(); await q.sync.save();
   W.write(agent[g](W.text)); W.down = false;
   if (answer !== "at once") { W.late = x === p ? "a" : "b"; W.lost = answer === "never"; }
+  // (at the same moment: each is refused for what the agent wrote and merges it in, and then one of them is first)
+  if (answer === "with the other's") { W.late = null; await Promise.all([x.sync.save(), y.sync.save()]); await W.settle(p, q); return { md: W.text, pages: [p, q].map((z) => z.E.markdown()) }; }
   const sent = x.sync.save();
   if (W.late) { for (let i = 0; i < 50 && !W.go; i++) await new Promise(setImmediate); } else await sent;
   await y.sync.save();
@@ -92,7 +94,7 @@ test("two windows with the same words from while the line was away: nothing is l
     const want = new Set(words(second[b](first[a](typed[t](START))))), kept = twice(await alone(t, a, b, g)).length > 0;
     // (one moves the line, the other writes in it and an agent splits it: three versions, both of his are kept)
     if (a === "moves it up" && b === "writes in it" && g === "splits it") continue;
-    for (const order of ["the first", "the second"]) for (const answer of ["at once", "late", "never"]) {
+    for (const order of ["the first", "the second"]) for (const answer of ["at once", "late", "never", "with the other's"]) {
       const { md, pages } = await both(t, a, b, g, order, answer), has = new Set(words(md)), lost = [...want].filter((w) => !has.has(w));
       const how = `${t} typed; the first ${a}, the second ${b}, an agent ${g}; ${order} saves first, its answer comes ${answer}: ${JSON.stringify(md)}`;
       if (lost.length) bad.push(`LOST ${lost}: ${how}`);
