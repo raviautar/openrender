@@ -85,7 +85,7 @@ test("Word: the page number at the foot, a contents Word fills with page numbers
 test("Word and PDF: a table's caption stays on its page", () => {
   const doc = parts(docx("Trees and heat", parseDoc(PAPER)))["word/document.xml"];
   // Above it: keep with the next (the table).
-  assert.match(doc, /<w:p><w:pPr><w:keepNext\/><\/w:pPr><w:r><w:rPr><w:i\/>(<w:iCs\/>)?<\/w:rPr><w:t xml:space="preserve">Table 1: Surface heat by district/);
+  assert.match(doc, /<w:p(?: w14:paraId="[0-9A-F]{8}")?><w:pPr><w:keepNext\/><\/w:pPr><w:r><w:rPr><w:i\/>(<w:iCs\/>)?<\/w:rPr><w:t xml:space="preserve">Table 1: Surface heat by district/);
   // Under it: every row of that table keeps with the next.
   const second = doc.slice(doc.indexOf(">Elm<") - 400, doc.indexOf(">Elm<"));
   assert.match(second, /<w:keepNext\/>/);

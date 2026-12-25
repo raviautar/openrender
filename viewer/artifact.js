@@ -267,7 +267,7 @@ async function start() {
     if (A.designSystem) systemSoon(0);
     tellSelected(A, () => design.selectedWords());
     // (Match case and Whole words, as in Word; Google Docs has Match case)
-    find = initFind({ search: (q, o) => design.findIn(q, o), replace: A.readOnly ? null : (q, w, all, hit, o) => design.replaceIn(q, w, all, hit, o), closed: () => design.refocus?.(), setup: { toggles: [["case", "Match case"], ["whole", "Whole words"]] } });
+    find = initFind({ search: (q, o) => design.findIn(q, o), replace: A.readOnly ? null : (q, w, all, hit, o) => design.replaceIn(q, w, all, hit, o), closed: () => design.refocus?.(), placeholder: "Find in the doc", setup: { toggles: [["case", "Match case"], ["whole", "Whole words"]] } });
   } else if (A.type === "sheet") {
     await threads.load();
     const mod = await import("./sheet.js");

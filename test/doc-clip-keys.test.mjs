@@ -66,3 +66,22 @@ test("as a word ends, -- becomes a dash, (c) ©, 1/2 ½ and -> →, as Google Do
   typeIn(r.root, "--- ");
   assert.equal(r.E.blocks[0].type, "divider", "--- on its own line is still a rule");
 });
+
+test("pasted from a web page: a colour or a highlight somebody chose comes along, the page's own black, grey, white and link blue don't", () => {
+  const d = openDoc("\n");
+  d.caret(0, 0);
+  paste(d, "x", '<p style="color: rgb(32, 33, 36); background-color: rgb(255, 255, 255);">Plain words, <span style="color: rgb(200, 0, 0);">red ones</span>, <span style="background-color: rgb(255, 255, 0);">marked ones</span>, <mark>a mark</mark>, <span style="color:#777">grey</span>, <a href="https://x.test" style="color: rgb(26, 13, 171)">a link</a>, <code style="background:#f1f3f4">code</code>.</p>');
+  assert.equal(d.md().trim(), "Plain words, [red ones]{color=#c80000}, [marked ones]{bg=#ffff00}, [a mark]{bg=#ffff00}, grey, [a link](https://x.test), `code`.");
+});
+
+test("pasted from a page that writes all its words in one colour (navy): that colour is the page's, it goes; Google Docs' black too", () => {
+  const d = openDoc("\n");
+  d.caret(0, 0);
+  const navy = (t) => `<p style="color:#1b2a6b">${t}</p>`;
+  paste(d, "x", navy("The plan for the new shop opens with the rent, then the ovens, then who works when.") + navy("Then the money: what comes in each week and what goes out, and the <span style=\"color:#d00000\">risk</span> in it."));
+  assert.equal(d.md().trim(), "The plan for the new shop opens with the rent, then the ovens, then who works when.\n\nThen the money: what comes in each week and what goes out, and the [risk]{color=#d00000} in it.");
+  const g = openDoc("\n");
+  g.caret(0, 0);
+  paste(g, "x", '<b style="font-weight:normal;" id="docs-internal-guid-x"><span style="color:#000000;background-color:transparent;font-weight:400">Black words </span><span style="color:#000000;background-color:#ffff00">marked</span></b>');
+  assert.equal(g.md().trim(), "Black words [marked]{bg=#ffff00}");
+});
