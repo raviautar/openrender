@@ -1,7 +1,7 @@
 // OpenRender: a design, a deck, a doc or a whiteboard that starts on a design system ("With a design system…" in the New
 // menus), and the one new designs and decks use when nothing is said (lib/defaults.mjs; a server without it just doesn't offer that).
 
-import { api, icon, esc, toast, TYPES } from "./ui.js";
+import { api, icon, esc, toast, openMenu, TYPES } from "./ui.js";
 
 const enc = encodeURIComponent;
 // {designSystem: {id, title} | null}, or null where this server keeps no default.
@@ -36,7 +36,7 @@ export async function chooseSystem({ open = (a) => { location.href = a.url; } } 
   } else {
     const row = (id, title, colours, tag = "") => `<label class="dsc-row"><input type="radio" name="dsc" value="${esc(id)}"${id === (def || systems[0].id) ? " checked" : ""}><span class="dsc-cols" aria-hidden="true">${colours.slice(0, 5).map((c) => `<i style="background:${esc(c)}"></i>`).join("")}</span><span class="dsc-name">${esc(title)}</span>${tag}</label>`;
     d.innerHTML = `<h2>Start with a design system</h2>
-      <div class="dsc-kinds" role="radiogroup" aria-label="Make">${["design", "slides", "doc", "whiteboard"].map((t, i) => `<label><input type="radio" name="dsc-kind" value="${t}"${i ? "" : " checked"}><span><span class="type-ink" data-type="${t}">${icon(t, 16)}</span>${esc(TYPES[t].one)}</span></label>`).join("")}</div>
+      <div class="dsc-kinds" role="radiogroup" aria-label="Make">${["design", "slides", "doc", "sheet", "whiteboard"].map((t, i) => `<label><input type="radio" name="dsc-kind" value="${t}"${i ? "" : " checked"}><span><span class="type-ink" data-type="${t}">${icon(t, 16)}</span>${esc(TYPES[t].one)}</span></label>`).join("")}</div>
       <div class="dsc-list" role="radiogroup" aria-label="Design system">${systems.map((a) => row(a.id, a.title, ((a.preview || a.card?.preview)?.colors || []).map((c) => (typeof c === "string" ? c : c?.css || "")), a.id === def ? '<span class="chip">Default</span>' : "")).join("")}${def ? row("", "None", []) : ""}</div>
       ${now ? `<label class="dsc-def"><input type="checkbox" name="dsc-def"> Use it for every new design and deck</label>` : ""}
       <div class="actions"><button type="button" class="btn" value="no">Cancel</button><button type="button" class="btn primary" value="yes">Make it</button></div>`;
@@ -63,6 +63,23 @@ export async function chooseSystem({ open = (a) => { location.href = a.url; } } 
   d.showModal();
 }
 export const systemItem = (opt) => ({ label: "With a design system…", iconHtml: `<span class="type-ink" data-type="design-system">${icon("design-system", 16)}</span>`, onSelect: () => chooseSystem(opt) });
+
+// The ··· menu of a render that has no panel to pick its system in (a doc, a sheet, a whiteboard): the one it uses, and the
+// others. changed(): it uses another one now.
+export function systemRow(a, anchor, changed = () => {}) {
+  if (a.readOnly || !["doc", "sheet", "whiteboard"].includes(a.type)) return [];
+  return [{ label: "Design system", icon: "design-system", hint: a.uses?.title || "None", onSelect: async () => {
+    let list;
+    try { list = (await api.list()).filter((x) => x.type === "design-system" && (!x.archivedAt || x.id === a.designSystem)); } catch (e) { toast(e.message, { error: true }); return; }
+    const use = (x) => async () => {
+      if ((x?.id || null) === (a.designSystem || null)) return;
+      try { await api.patch(a.id, { designSystem: x?.id || null }); toast(x ? `Uses “${x.title}” now` : "Uses no design system now"); changed(); } catch (e) { toast(e.message, { error: true }); }
+    };
+    openMenu(anchor, [{ head: "Design system" }, { label: "None", checked: !a.designSystem, onSelect: use(null) },
+      ...list.map((x) => ({ label: x.title, checked: x.id === a.designSystem, onSelect: use(x) })),
+      ...(list.length ? [] : [{ head: "No design systems yet. Make one from + New." }])], { label: "Design system" });
+  } }];
+}
 
 // A design system's own menu: whether new designs and decks use it. now: readDefaults()'s answer. done(): it changed.
 export function defaultItem(a, now, done = () => {}) {

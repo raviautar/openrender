@@ -14,6 +14,7 @@ import { K } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, parse, refRange, shiftFormula, moveFormula, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { editText, displayGeneral, formatValue, isDateFormat, todayIn, LOCALES } from "./sheet-format.js";
 import { FUNCS, FUNC_NAMES } from "./sheet-funcs.js";
+import { sheetSystem } from "./sheet-system.js";
 import { createEngine } from "./sheet-engine.js";
 import { applySheetOps, totalsRow, shiftSteps, moveBack, shiftRangeText, shiftIndex, shiftView, filteredRows, viewOrder, tableAt, mergeAt, regionAround, looksLikeTable, widthOf, foldedLines, DEFAULT_W, DEFAULT_H } from "./sheet-ops.js";
 import { copiedCell, pastedCell } from "./sheet-io.js";
@@ -159,6 +160,7 @@ export async function startSheet(A, ctx) {
     if (!d || !g || !d.height || !(d.top > g.top && d.top < g.bottom)) return 0;
     return g.bottom - d.top;
   };
+  G.system = sheetSystem({ redraw: () => { X.grid?.schedule(); X.side?.changed(); X.menus?.updateDock(); } });
   const grid = createGrid(G, stage.querySelector(".sx-grid"));
 
   // the controller the menus and side parts use
@@ -2534,6 +2536,8 @@ export async function startSheet(A, ctx) {
 
   return {
     onChange,
+    // the design system it is on, or none: its colours, font and charts (lib/ds.mjs sheetLook)
+    systemChanged: (look) => G.system.set(look),
     selectedWords,
     // an Excel file of it came back, or one was taken or left (lib/http.mjs)
     onBack: (evt) => loadBacks(evt),

@@ -42,9 +42,15 @@ test("a design and a deck start on the design system asked for, also on an insta
   }
   const n = w.db.rows.length;
   assert.match((await a.call("POST", "/api/artifacts", { type: "design", designSystem: "nope" }, two)).body.error, /no design system nope/);
-  assert.match((await a.call("POST", "/api/artifacts", { type: "sheet", designSystem: sys }, two)).body.error, /goes with a design, slides, a doc, a whiteboard, an animation or a web page/);
+  assert.match((await a.call("POST", "/api/artifacts", { type: "design-system", designSystem: sys }, two)).body.error, /goes with a design, slides, a doc, a sheet, a dashboard, a whiteboard, an animation or a web page/);
   assert.equal(w.db.rows.length, n, "nothing half made");
   assert.equal(good(await a.call("POST", "/api/artifacts", { type: "doc", title: "On it", designSystem: sys }, two)).designSystem, sys, "a doc too");
+  const sheet = good(await a.call("POST", "/api/artifacts", { type: "sheet", title: "On it", designSystem: sys }, two));
+  assert.equal(sheet.designSystem, sys, "and a sheet");
+  assert.deepEqual(good(await a.call("GET", `/api/artifacts/${sheet.id}/system`, null, w.newHost())).sheet.follow, {});
+  const dash = good(await a.call("POST", "/api/artifacts", { type: "data", title: "On it", designSystem: sys }, two));
+  assert.equal(dash.designSystem, sys, "and a dashboard");
+  assert.equal(good(await a.call("GET", `/api/artifacts/${dash.id}`, null, w.newHost())).uses.id, sys);
 });
 
 test("a default design system: for new designs and decks, seen at once on every instance, and taken away", async (t) => {
