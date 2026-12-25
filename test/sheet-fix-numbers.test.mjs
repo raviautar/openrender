@@ -178,3 +178,13 @@ table("interest parts at a high rate over many periods keep their digits", [[nul
   ["=IPMT(12%,5000,5000,100000)", -100000 * 0.12 * 0.12 / 1.12, 1e-12],
   ["=IPMT(5%/12,1,360,200000)", -200000 * 0.05 / 12, 0],
 ]);
+
+test("a long list of amounts adds up to its cents, also up to each row, by a condition and as a mean", () => {
+  const values = [], cents = (r) => ((r * 7919) % 100000) + 1; let all = 0, even = 0;
+  for (let r = 1; r <= 40000; r++) { values.push([cents(r) / 100, r % 2 ? "odd" : "even"]); all += cents(r); if (!(r % 2)) even += cents(r); }
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values }, { op: "cells.set", at: "D1", values: [["=SUM(A:A)"], ["=SUM(A1:A39999)"], ["=SUMIF(B:B,\"even\",A:A)"], ["=SUMIFS(A:A,B:B,\"even\")"], ["=AVERAGE(A:A)"], ["=SUBTOTAL(9,A1:A40000)"], ["=SUM(1E+308,1E+308)"]] }]);
+  const e = createEngine(m), got = [0, 1, 2, 3, 4, 5].map((r) => e.value("s1", r, 3));
+  assert.deepEqual(got, [all / 100, (all - cents(40000)) / 100, even / 100, even / 100, all / 100 / 40000, all / 100]);
+  assert.ok(e.value("s1", 6, 3)?.error, "too large is an error, not NaN");
+});

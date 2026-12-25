@@ -105,6 +105,14 @@ export function* each(args, X, gap = 0) {
     else yield { v: a === null ? gap : a, ref: false };
   }
 }
+// Adds up so that the last digits stay right however many there are: 40,000 amounts of two decimals came to 13397381.5899999.
+// What each addition rounds away is kept apart and added at the end (Neumaier's way).
+export class Sum {
+  constructor() { this.s = 0; this.c = 0; }
+  add(v) { const s = this.s, t = s + v; this.c += Math.abs(s) >= Math.abs(v) ? s - t + v : v - t + s; this.s = t; }
+  get v() { const t = this.s + this.c; return Number.isFinite(t) ? t : this.s; }
+}
+
 // Numbers for SUM and the like: in references only numbers count; typed arguments are coerced.
 export function nums(args, X) { const out = []; return eachNum(args, X, (n) => { out.push(n); }) || out; }
 // fn(number) for each of them, in order; gives the first error there is.

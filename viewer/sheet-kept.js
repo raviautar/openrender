@@ -7,7 +7,7 @@
 // pattern with * or ?, a range of a few cells, a table read along its rows. test/sheet-kept.test.mjs holds the two ways
 // against each other on random sheets.
 
-import { E, isRef, isErr, toArr, scalar, nums, digits15, folded, numberOf, criterion, size, firstErr, lookupIn, halve } from "./sheet-values.js";
+import { E, Sum, isRef, isErr, toArr, scalar, nums, digits15, folded, numberOf, criterion, size, firstErr, lookupIn, halve } from "./sheet-values.js";
 
 // The cells of a range many formulas read, {cells: {rows}, n}: the first n of the rows are its own. null: a small one.
 function keptOf(ref, X) {
@@ -183,7 +183,7 @@ export const cellsOf = (range, X) => keptOf(range, X)?.cells.rows ?? toArr(range
 // ---------- totals so far, and the numbers in order
 
 const SO_FAR = {
-  sum: [0, (s, v) => (typeof v === "number" ? s + v : s)],
+  sum: [null, (s, v) => { s ||= new Sum(); if (typeof v === "number") s.add(v); return s; }, (s) => s?.v ?? 0],
   count: [0, (k, v) => (typeof v === "number" ? k + 1 : k)],
   filled: [0, (k, v) => (v != null ? k + 1 : k)],
   least: [null, (m, v) => (typeof v === "number" && (m === null || v < m) ? v : m)],
@@ -194,11 +194,11 @@ const SO_FAR = {
 export function soFar(args, kind, X) {
   const k = args.length === 1 ? keptOf(args[0], X) : null;
   if (!k) return undefined;
-  const all = (k.cells.soFar ||= {}), { rows } = k.cells, [from, add] = SO_FAR[kind], t = (all[kind] ||= { at: [], v: from, err: null, bad: Infinity });
+  const all = (k.cells.soFar ||= {}), { rows } = k.cells, [from, add, say] = SO_FAR[kind], t = (all[kind] ||= { at: [], v: from, err: null, bad: Infinity });
   X.step(2 + rows.length - t.at.length);
   while (t.at.length < rows.length) {
     for (const v of rows[t.at.length]) { t.v = add(t.v, v); if (!t.err && isErr(v)) { t.err = v; t.bad = t.at.length; } }
-    t.at.push(t.v);
+    t.at.push(say ? say(t.v) : t.v);
   }
   return { v: t.at[k.n - 1], err: t.bad < k.n ? t.err : null };
 }

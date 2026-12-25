@@ -1,7 +1,7 @@
 // OpenRender sheets: functions for math, trigonometry and engineering. See sheet-values.js for what a function gets.
 
 import { roundTo } from "./sheet-format.js";
-import { def, isErr, E, isRef, isArr, toArr, scalar, toNum, toStr, toBool, each, nums, least, most, lift, spread, firstErr, finite, asRead } from "./sheet-values.js";
+import { def, Sum, isErr, E, isRef, isArr, toArr, scalar, toNum, toStr, toBool, each, nums, least, most, lift, spread, firstErr, finite, asRead } from "./sheet-values.js";
 
 const EPS = Number.EPSILON, MOST_CELLS = 1e6;
 
@@ -317,7 +317,7 @@ def("MUNIT", "size", "A square matrix with ones on its diagonal.", (a, X) => {
 
 // ---------- SUBTOTAL and AGGREGATE
 
-const sumOf = (n) => n.reduce((s, x) => s + x, 0);
+const sumOf = (n) => { const s = new Sum(); for (const x of n) s.add(x); return s.v; };
 const variance = (n, less) => { if (n.length <= less) return E.DIV0; const mean = sumOf(n) / n.length; return n.reduce((s, x) => s + (x - mean) ** 2, 0) / (n.length - less); };
 const root = (v) => (isErr(v) ? v : Math.sqrt(v));
 // The value at a place (0 is the first) of a sorted list, in between two of them where it isn't whole.

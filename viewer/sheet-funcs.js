@@ -4,7 +4,7 @@
 // FUNCS[name] = {args, desc, fn(args, X)}; see sheet-values.js for what a function gets.
 
 import { formatValue, toSerial, fromSerial, dayParts, roundTo, calendarOrder, isDateFormat, textDay, englishCode } from "./sheet-format.js";
-import { F, def, isErr, E, Ref, isRef, toArr, scalar, toNum, toStr, toBool, each, nums, eachNum, resized, least, most, many, lift, spread, firstErr, num1, asRead, finite, power, compareValues, wild, criterion, day, dateArgs, addMonths, lookupIn, longest } from "./sheet-values.js";
+import { F, def, Sum, isErr, E, Ref, isRef, toArr, scalar, toNum, toStr, toBool, each, nums, eachNum, resized, least, most, many, lift, spread, firstErr, num1, asRead, finite, power, compareValues, wild, criterion, day, dateArgs, addMonths, lookupIn, longest } from "./sheet-values.js";
 import { soFar, inOrder, lookUp, rowOf, countOf, eachMatch, cellsOf } from "./sheet-kept.js";
 
 export * from "./sheet-values.js";
@@ -23,16 +23,16 @@ export { noFunction } from "./sheet-fn-google.js";
 def("SUM", "value1, [value2, …]", "Adds numbers and the numbers in ranges.", (a, X) => {
   const had = soFar(a, "sum", X);
   if (had) return had.err || had.v;
-  let s = 0;
-  return eachNum(a, X, (n) => { s += n; }) || s;
+  const s = new Sum();
+  return eachNum(a, X, (n) => { s.add(n); }) || s.v;
 });
 // An argument left empty between commas is a 0 to these, as in Excel: =MAX(A1,) is the short way to write "not below zero".
 const GAP = { gap: 0 };
 def("AVERAGE", "value1, [value2, …]", "The mean of the numbers.", (a, X) => {
   const had = soFar(a, "sum", X), of = had && soFar(a, "count", X).v;
   if (had) return had.err || (of ? had.v / of : E.DIV0);
-  let s = 0, k = 0;
-  return eachNum(a, X, (n) => { s += n; k++; }) || (k ? s / k : E.DIV0);
+  const s = new Sum(); let k = 0;
+  return eachNum(a, X, (n) => { s.add(n); k++; }) || (k ? s.v / k : E.DIV0);
 }, GAP);
 const extreme = (kind, better) => (a, X) => {
   const had = soFar(a, kind, X);
@@ -89,12 +89,12 @@ def("PI", "", "The number π.", () => Math.PI);
 const added = (cells, args, X, from, fn) => { const s = cellsOf(cells, X); return eachMatch(args, X, from, (r, c) => { const v = s[r]?.[c]; if (isErr(v)) return v; if (typeof v === "number") fn(v); }); };
 const KEEPS = { keeps: true };
 def("SUMIF", "range, criterion, [sum_range]", "Adds the cells that meet a condition.", spread((i) => i === 1, (a, X) => {
-  let t = 0;
-  return firstErr(a[0], a[2]) || added(a[2] != null ? resized(a[2], a[0]) : a[0], a.slice(0, 2), X, 0, (v) => { t += v; }) || t;
+  const t = new Sum();
+  return firstErr(a[0], a[2]) || added(a[2] != null ? resized(a[2], a[0]) : a[0], a.slice(0, 2), X, 0, (v) => { t.add(v); }) || t.v;
 }), KEEPS);
 def("SUMIFS", "sum_range, range1, criterion1, [range2, criterion2, …]", "Adds the cells that meet every condition.", spread((i) => i > 0 && i % 2 === 0, (a, X) => {
-  let t = 0;
-  return added(a[0], a, X, 1, (v) => { t += v; }) || t;
+  const t = new Sum();
+  return added(a[0], a, X, 1, (v) => { t.add(v); }) || t.v;
 }), KEEPS);
 def("COUNTIF", "range, criterion", "Counts the cells that meet a condition.", spread((i) => i === 1, (a, X) => {
   if (isErr(a[0])) return a[0];
@@ -109,8 +109,8 @@ def("COUNTIFS", "range1, criterion1, [range2, criterion2, …]", "Counts the cel
   return eachMatch(a, X, 0, () => { k++; }, ownPart) || k;
 }), KEEPS);
 def("AVERAGEIF", "range, criterion, [average_range]", "The mean of the cells that meet a condition.", spread((i) => i === 1, (a, X) => {
-  let t = 0, k = 0;
-  return firstErr(a[0], a[2]) || added(a[2] != null ? resized(a[2], a[0]) : a[0], a.slice(0, 2), X, 0, (v) => { t += v; k++; }) || (k ? t / k : E.DIV0);
+  const t = new Sum(); let k = 0;
+  return firstErr(a[0], a[2]) || added(a[2] != null ? resized(a[2], a[0]) : a[0], a.slice(0, 2), X, 0, (v) => { t.add(v); k++; }) || (k ? t.v / k : E.DIV0);
 }), KEEPS);
 
 // Logic
