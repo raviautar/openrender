@@ -1,7 +1,7 @@
 // OpenRender motion: what a person does on the page, as ops (motion-ops.js). Pure: no page, no clock, so it is tested in
 // Node. m: the animation, as it is now.
 
-import { isNum, timeOf, spanOf, keyed, stateOf, placed, KEYABLE, DEFAULT_SIZE } from "./motion-time.js";
+import { isNum, timeOf, spanOf, keyed, stateOf, placed, layoutOf, KEYABLE, DEFAULT_SIZE } from "./motion-time.js";
 import { findEl, placeOf, lists, MAX_SECONDS } from "./motion-ops.js";
 
 const r3 = (v) => Math.round(v * 1000) / 1000;
@@ -263,26 +263,61 @@ export function mediaType(b) {
 // thing on it, and stays.
 export const clearOf = (m) => ({ ...m, clear: true, background: "transparent", scenes: m.scenes.map((s) => (s.background == null ? s : { ...s, background: "transparent" })) });
 
-// What was recorded, as the edits that put it in: a voice is a sound from where it started; a camera stands round in the
-// corner over every scene; a screen is a scene of its own after the one shown, or that one while it is empty.
-//   -> {ops, sel, over: seconds it is longer than the animation, under: other sounds that play meanwhile}
-export function recordedOps(m, { kind, src, w, h, at, seconds, scene }) {
+// Something recorded, as edits.  r: {kind: "voice" | "camera" | "screen", src, w, h, at, seconds, scene: the one shown, corner,
+// place: where a screen goes (screenPlaces), lasts(src): seconds of a sound, or null}
+//   -> {ops, sel, over: seconds it is longer than there was room for, under: music that plays meanwhile, first: the
+//      voices recorded earlier that play there too, where: a screen's place in words}
+export const CORNERS = [["bottom right", "Bottom right"], ["bottom left", "Bottom left"], ["top right", "Top right"], ["top left", "Top left"]];
+// Where a camera stands: held in its corner by its anchor, so it stays there when it is sized.
+export function cameraSpot([W, H], corner = CORNERS[0][0]) {
+  const d = Math.round(Math.min(W, H) * 0.3), gap = Math.round(Math.min(W, H) * 0.05), anchor = CORNERS.some(([c]) => c === corner) ? corner : CORNERS[0][0];
+  return { d, anchor, x: /right/.test(anchor) ? W - gap : gap, y: /bottom/.test(anchor) ? H - gap : gap };
+}
+const OWN = /^Your voice/;
+// The voices recorded here that are heard between two times: a sound without an end lasts as long as its file.
+export function voicesThere(m, from, to, lasts = () => null) {
+  const L = layoutOf(m);
+  return m.sounds.filter((s) => { if (!OWN.test(s.name || "")) return false; const at = placed(s, L, "at"); return at != null && at < to - 0.05 && at + (s.length ?? lasts(s.src) ?? L.total - at) > from + 0.05; });
+}
+// Where a screen can go as a scene of its own, the best place first: after the scene shown, or at the end when somebody
+// talks on past that scene, as a scene put in there would pull the pictures away from under the words.
+export function screenPlaces(m, scene, lasts = () => null) {
+  const L = layoutOf(m), i = Math.max(0, L.scenes.findIndex((s) => s.scene.id === scene)), s = L.scenes[i], called = (x) => `“${(x.scene.name || `Scene ${x.i + 1}`).slice(0, 30)}”`;
+  if (!s.scene.elements.length) return [{ value: `in:${s.scene.id}`, label: `in ${called(s)}, which is empty` }];
+  const after = { value: `after:${s.scene.id}`, label: `after ${called(s)}` }, end = { value: "end", label: "at the end" }, cut = s.start + s.length;
+  if (i === L.scenes.length - 1) return [after];
+  const talks = voicesThere(m, cut, cut + 0.11, lasts).some((v) => placed(v, L, "at") < cut - 0.05) || (m.over || []).some((e) => e.type === "video" && isNum(e.to) && e.to > cut + 0.05 && (isNum(e.from) ? e.from : 0) < cut - 0.05);
+  return talks ? [end, { ...after, label: `${after.label}, though your voice plays on there` }] : [after, end];
+}
+export function recordedOps(m, { kind, src, w, h, at, seconds, scene, corner, place: to, lasts = () => null }) {
   const [W, H] = m.size, total = placeOf(m, null).length, len = Math.max(0.1, snapFrame(seconds, m.fps)), over = Math.max(0, at + len - total);
   if (kind === "voice") {
-    const id = freshId(m, "voice"), nth = m.sounds.filter((s) => /^Your voice/.test(s.name || "")).length;
-    const under = m.sounds.filter((s) => !/^Your voice/.test(s.name || "") && !s.duck && (s.at || 0) < at + len && (s.loop || s.length == null || (s.at || 0) + s.length > at)).map((s) => s.id);
-    return { ops: [{ op: "sound.add", sound: { id, name: `Your voice${nth ? ` ${nth + 1}` : ""}`, src, at } }], sel: { kind: "sound", id }, over, under };
+    const id = freshId(m, "voice"), nth = m.sounds.filter((s) => OWN.test(s.name || "")).length;
+    const under = m.sounds.filter((s) => !OWN.test(s.name || "") && !s.duck && (s.at || 0) < at + len && (s.loop || s.length == null || (s.at || 0) + s.length > at)).map((s) => s.id);
+    return { ops: [{ op: "sound.add", sound: { id, name: `Your voice${nth ? ` ${nth + 1}` : ""}`, src, at } }], sel: { kind: "sound", id }, over, under, first: voicesThere(m, at, at + len, lasts).map((s) => s.id) };
   }
   if (kind === "camera") {
-    const id = freshId(m, "you"), d = Math.round(Math.min(W, H) * 0.3), gap = Math.round(Math.min(W, H) * 0.05);
-    const el = { id, type: "video", name: "Your camera", src, x: W - gap - d / 2, y: H - gap - d / 2, w: d, h: d, fit: "cover", radius: Math.round(d / 2), ...(at > 0.05 ? { from: at } : {}), ...(at + len < total - 0.05 ? { to: at + len } : {}) };
-    return { ops: [{ op: "el.add", scene: "over", el }], sel: { kind: "el", id }, over, under: [] };
+    const id = freshId(m, "you"), { d, ...spot } = cameraSpot(m.size, corner);
+    const el = { id, type: "video", name: "Your camera", src, ...spot, w: d, h: d, fit: "cover", radius: Math.round(d / 2), ...(at > 0.05 ? { from: at } : {}), ...(at + len < total - 0.05 ? { to: at + len } : {}) };
+    return { ops: [{ op: "el.add", scene: "over", el }], sel: { kind: "el", id }, over, under: [], first: [] };
   }
-  const i = m.scenes.findIndex((s) => s.id === scene), cur = m.scenes[i], empty = cur && !cur.elements.length, room = MAX_SECONDS - total + (empty ? cur.length : 0), length = Math.min(len, room);
-  if (length < 0.5) return { ops: [], sel: null, over: len, under: [] };
+  const places = screenPlaces(m, /^(in|after):/.test(to || "") ? to.slice(to.indexOf(":") + 1) : scene, lasts), where = places.find((p) => p.value === to) || places[0], goes = where.value === "end" ? m.scenes.at(-1).id : where.value.slice(where.value.indexOf(":") + 1);
+  const i = m.scenes.findIndex((s) => s.id === goes), cur = m.scenes[i], empty = where.value.startsWith("in:"), room = MAX_SECONDS - total + (empty ? cur.length : 0), length = Math.min(len, room);
+  if (length < 0.5) return { ops: [], sel: null, over: len, under: [], first: [] };
   const k = Math.min(W / (w || W), H / (h || H)), id = freshId(m, "recording"), place = empty ? cur.id : freshId(m, "screen", [id]);
   const el = { id, type: "video", name: "Your screen", src, x: W / 2, y: H / 2, w: Math.round((w || W) * k), h: Math.round((h || H) * k) };
-  return { ops: empty ? [{ op: "scene.set", scene: place, set: { length } }, { op: "el.add", scene: place, el }] : [{ op: "scene.add", at: i + 1, scene: { id: place, name: "Your screen", length, elements: [el] } }], sel: { kind: "scene", id: place }, over: len - length, under: [] };
+  const L = layoutOf(m), cut = L.scenes[i].start + L.scenes[i].length, by = empty ? snapFrame(length - cur.length, m.fps) : length;
+  return { ops: [...(empty ? [{ op: "scene.set", scene: place, set: { length } }, { op: "el.add", scene: place, el }] : [{ op: "scene.add", at: i + 1, scene: { id: place, name: "Your screen", length, elements: [el] } }]), ...(cut < L.total - 0.01 ? alongOps(m, cut, by) : [])],
+    sel: { kind: "scene", id: place }, over: len - length, under: [], first: [], where: where.value === "end" ? "at the end" : where.label.split(",")[0] };
+}
+// What starts at a time or later on the clock of the whole, moved with the scenes it belongs to.
+function alongOps(m, cut, by) {
+  const later = (v) => isNum(v) && v >= cut - 0.02, at = (v) => Math.max(0, r3(v + by));
+  return [
+    ...m.sounds.filter((s) => s.scene == null && later(s.at)).map((s) => ({ op: "sound.set", sound: s.id, set: { at: at(s.at) } })),
+    ...m.captions.filter((c) => c.scene == null && later(c.from)).map((c) => ({ op: "caption.set", caption: c.id, set: { from: at(c.from), to: at(c.to) } })),
+    ...["under", "over"].flatMap((k) => (m[k] || []).filter((e) => later(e.from)).map((e) => ({ op: "el.shift", el: e.id, by }))),
+  ];
 }
 
 // What a browser says when it can't record, as a sentence with what to do.

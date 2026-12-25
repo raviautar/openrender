@@ -2,7 +2,7 @@
 // animation takes (viewer/motion-edit.js recordedOps), what is said when a browser refuses, and the file it asks for.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { recordedOps, typeFor, whyNot } from "../viewer/motion-edit.js";
+import { recordedOps, screenPlaces, typeFor, whyNot } from "../viewer/motion-edit.js";
 import { applyOps, normalize } from "../viewer/motion-ops.js";
 import { layoutOf, soundsOf } from "../viewer/motion-time.js";
 
@@ -30,7 +30,10 @@ test("a camera stands round in the corner over every scene, from where it starte
   const { m, sel } = put(base(), { kind: "camera", src: "assets/c.mp4", w: 1280, h: 720, at: 2, seconds: 5 }), el = m.over[0];
   assert.equal(el.id, sel.id);
   assert.deepEqual([el.w, el.h, el.radius, el.fit, el.from, el.to], [324, 324, 162, "cover", 2, 7]);
-  assert.ok(el.x + el.w / 2 < 1920 && el.y + el.h / 2 < 1080);
+  // held in its corner by its anchor: sized by hand it stays there
+  assert.deepEqual([el.anchor, el.x, el.y], ["bottom right", 1866, 1026]);
+  const left = put(base(), { kind: "camera", src: "assets/c.mp4", at: 0, seconds: 5, corner: "top left" }).m.over[0];
+  assert.deepEqual([left.anchor, left.x, left.y], ["top left", 54, 54]);
   assert.equal(layoutOf(m).total, layoutOf(base()).total);
   assert.equal(soundsOf(m).find((s) => s.id === el.id)?.at, 2);     // and is heard there
 });
@@ -39,6 +42,30 @@ test("a screen is a scene of its own after the one shown, all of it in the frame
   assert.deepEqual(m.scenes.map((s) => s.id), ["a", sel.id, "b"]);
   assert.ok(Math.abs(m.scenes[1].length - 12.04) < 0.05);
   assert.deepEqual([m.scenes[1].elements[0].w, m.scenes[1].elements[0].h], [1728, 1080]);
+});
+test("a screen between two scenes takes along what starts after it; talked over both, it goes to the end first", () => {
+  const two = { scenes: [{ id: "a", name: "Welcome", length: 4, elements: [{ id: "t", type: "text", text: "Beans" }] }, { id: "b", name: "When", length: 6, elements: [{ id: "u", type: "text", text: "Friday" }] }] };
+  const r = { kind: "screen", src: "assets/s.mp4", w: 1920, h: 1080, at: 0, seconds: 5, scene: "a", lasts: (src) => (src === "assets/v.wav" ? 3 : null) };
+  const m = base({ ...two, sounds: [{ id: "voice", name: "Your voice", src: "assets/v.wav", at: 0.5 }, { id: "ding", src: "assets/d.mp3", at: 4 }, { id: "tune", src: "assets/t.mp3", at: 0 }], captions: [{ id: "c1", from: 1, to: 2, text: "one" }, { id: "c2", from: 5, to: 6, text: "two" }], over: [{ id: "logo", type: "shape", shape: "rect", from: 6 }, { id: "frame", type: "shape", shape: "rect" }] });
+  assert.deepEqual(screenPlaces(m, "a", r.lasts).map((p) => p.label), ["after “Welcome”", "at the end"]);
+  const mid = put(m, r);
+  assert.deepEqual([mid.m.scenes.map((s) => s.id), mid.where], [["a", mid.sel.id, "b"], "after “Welcome”"]);
+  assert.deepEqual(mid.m.sounds.map((s) => [s.id, s.at || 0]), [["voice", 0.5], ["ding", 9], ["tune", 0]]);
+  assert.deepEqual(mid.m.captions.map((c) => [c.from, c.to]), [[1, 2], [10, 11]]);
+  assert.deepEqual(mid.m.over.map((e) => e.from), [11, undefined]);
+  // a voice that talks on past the first scene: put in there, "When" would go from under its words
+  const on = { ...r, lasts: () => 7 };
+  assert.deepEqual(screenPlaces(m, "a", on.lasts).map((p) => p.value), ["end", "after:a"]);
+  const end = put(m, on);
+  assert.deepEqual([end.m.scenes.map((s) => s.id), end.where], [["a", "b", end.sel.id], "at the end"]);
+  assert.deepEqual(end.m.sounds.map((s) => s.at || 0), [0.5, 4, 0]);
+  assert.deepEqual(put(m, { ...on, place: "after:a" }).m.scenes.map((s) => s.id)[2], "b");       // asked for, it goes there
+  assert.deepEqual(put(m, { ...r, place: "after:gone" }).m.scenes.length, 3);                     // the scene went meanwhile
+});
+test("a voice over one recorded before names it, so it can go; one after it has ended doesn't", () => {
+  const m = base({ sounds: [{ id: "voice", name: "Your voice", src: "assets/v.wav", at: 0 }] }), r = { kind: "voice", src: "assets/w.wav", seconds: 2, lasts: () => 3 };
+  assert.deepEqual(put(m, { ...r, at: 1 }).first, ["voice"]);
+  assert.deepEqual(put(m, { ...r, at: 3 }).first, []);
 });
 test("a screen goes into the scene shown while that is empty, and never past five minutes", () => {
   const into = put(base(), { kind: "screen", src: "assets/s.mp4", w: 1920, h: 1080, at: 0, seconds: 9, scene: "b" });
