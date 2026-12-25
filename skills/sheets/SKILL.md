@@ -63,7 +63,7 @@ Errors: `#DIV/0!`, `#REF!` (a reference to a deleted row, column or tab), `#NAME
 | Op | Fields |
 | --- | --- |
 | `rows.insert`, `rows.delete` | `at` (row number), `count?`. Every formula in the workbook follows. |
-| `cols.insert`, `cols.delete` | `at` ("C" or a number), `count?` |
+| `cols.insert`, `cols.delete` | `at` ("C" or a number), `count?`; insert takes `widen: true`: put in right before each row's total, the totals, charts and colours over the columns before it count it |
 | `rows.move`, `cols.move` | `at`, `count?`, `to` (the row or column they go in front of). Formulas, merges, charts, tables, rules, sizes and the frozen line go along. A move that would split a merged cell, or take a table's rows from its header, is refused. |
 | `rows.group`, `cols.group`, `rows.ungroup`, `cols.ungroup` | `at`, `count?`: a group to fold; one over another is a level deeper, ungroup takes a level off |
 | `rows.fold`, `cols.fold` | `closed`, and `at` (the innermost group there) or `group` (its id or range); with neither, every group |
