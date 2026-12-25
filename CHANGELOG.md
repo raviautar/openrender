@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Slides, a PowerPoint file that comes back: Take it keeps a link, a bold figure or a mark in the line: each word she changed is changed where it stands (See the plan on Monday, with the plan a link, becomes Read the plan on Tuesday with its link). A change that runs across a link or a mark waits on the line, to do by hand, instead of taking the line as plain words.
 - Designs, decks, docs, whiteboards, dashboards, web pages and animations that are on a design system look after the update exactly as they did, in the page, on their card and in every file. The new look (a font the system only names comes from Google Fonts, a doc's links, table lines and charts are in its colours, a better pick of the ground and the accent) is for what is put on a system from now on. One that was on it before gets it when the system itself changes, or with one press: ···, Use the system's new look. Undo of either brings the old look back.
 - Whiteboards: a colour of the design system in a note or a shape shows again on a system that names a font without a file; the note was white.
 - Dashboards: a style picked in Properties no longer takes the design system's classes out of a dashboard made on it.
