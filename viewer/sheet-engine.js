@@ -1561,3 +1561,5 @@ export function createEngine(model, opts = {}) {
 }
 
 export { isErr, E };
+    // The workbook's language, for whoever reads its cells (a chart, a dashboard): how it writes numbers, days and months.
+    get locale() { return X.locale; },

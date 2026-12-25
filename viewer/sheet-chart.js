@@ -9,7 +9,7 @@ import { textDay, sameName, spellings } from "./sheet-table.js";
 import { isDateFormat, isPercentFormat, dateKind, fromSerial } from "./sheet-format.js";
 import { textWidth } from "./sheet-fit.js";
 import { chartParts, rowSeries, GONE } from "./sheet-chart-range.js";
-import { chartSvg as drawChart, histogramBins, PALETTE } from "./chart-draw.js";
+import { chartSvg as drawChart, histogramBins, monthName, PALETTE } from "./chart-draw.js";
 
 // The drawing itself is shared with docs.
 export { PALETTE, CHART_LABELS, niceScale, withUnit } from "./chart-draw.js";
@@ -142,7 +142,7 @@ export function chartData(engine, sid, range, hidden = null, sheet = null, sheet
   }
   // a scatter's x values: the first numeric column, when there is no label column
   const xNumbers = !labelCol && series.length > 1 ? series[0].values : null;
-  // each series' unit, as its cells show it: a money sign before ($120K) or a percent (a % that is only words behind the
+  // each series' unit, as its cells show it: a money sign before ($120K) or after it (" €": 120 Tsd. €) or a percent (a % that is only words behind the
   // number, 45"%", is none: 45 is no 4,500%); a bare number among them takes
   // theirs. The axis has one only when every series shares it.
   for (const s of series) {
@@ -150,19 +150,19 @@ export function chartData(engine, sid, range, hidden = null, sheet = null, sheet
     s.values.forEach((v, i) => {
       if (v == null) return;
       const sh = engine.show(s.vec.sid, ...rc(s.vec, rowsIn[i])), t = sh.text.trim();
-      const u = isPercentFormat(sh.fmt) ? "%" : (t.match(/^-?\(?([$€£¥])/) || [])[1];
+      const u = isPercentFormat(sh.fmt) ? "%" : (t.match(/^-?\(?([$€£¥])/) || [])[1] || (/\d\)?\s?([$€£¥])\)?$/.exec(t) || []).slice(1).map((x) => ` ${x}`)[0];
       if (u) units.add(u);
     });
     s.unit = units.size === 1 ? [...units][0] : "";
   }
   const ys = xNumbers ? series.slice(1) : series;
   const unit = ys.length && ys.every((s) => s.unit && s.unit === ys[0].unit) ? ys[0].unit : "";
-  const out = { labels, series, head, labelCol, vecs, byRows, corner: head ? txt(first, 0) : "", xNumbers, ...(xDays ? { xDays } : {}), unit };
+  const out = { labels, series, head, labelCol, vecs, byRows, corner: head ? txt(first, 0) : "", xNumbers, ...(xDays ? { xDays } : {}), unit, locale: engine.locale || "en-US" };
   if (!(chart.group && labelCol && !byRows)) return out;
   // a date typed as text among the label's dates counts as that day, read the way the column writes its dates
   const dayFmt = rowsIn.map((i) => isDate(first, i) && engine.show(first.sid, ...rc(first, i)).fmt).find(Boolean) || "";
   const dmy = /^\W*d/i.test(dayFmt) ? true : /^\W*m/i.test(dayFmt) ? false : null;
-  return grouped(out, chart.group, (i) => { const v = val(first, rowsIn[i]); return typeof v === "string" ? textDay(v, "en-US", dmy) ?? v : v; });
+  return grouped(out, chart.group, (i) => { const v = val(first, rowsIn[i]); return typeof v === "string" ? textDay(v, out.locale, dmy) ?? v : v; });
 }
 
 // Thousands of rows as their sums: one bar a label (each region once, in the order they first come), or one point a month
@@ -175,7 +175,7 @@ function grouped(d, by, labelValue) {
     const v = labelValue(i);
     if (typeof v !== "number") return null;
     const t = fromSerial(v);
-    return [t.y * 12 + t.m - 1, `${new Date(Date.UTC(t.y, t.m - 1, 1)).toLocaleString("en-GB", { month: "short", timeZone: "UTC" })} ${t.y}`];
+    return [t.y * 12 + t.m - 1, `${monthName(d.locale, t.m - 1)} ${t.y}`];
   };
   const at = d.labels.map((_, i) => { const k = keyOf(i); if (!k) return -1; if (!keys.has(k[0])) keys.set(k[0], { label: k[1], n: keys.size }); return k[0]; });
   let order = [...keys.keys()];
