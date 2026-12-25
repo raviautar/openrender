@@ -26,6 +26,6 @@ test("a total row adds up each column of amounts, in the column's own way of wri
 test("the first version is compared with nothing; a later one with the version before", () => {
   const l = [{ id: "a", at: "2026-01-01T00:00:00Z" }, { id: "b", at: "2026-01-02T00:00:00Z" }, { id: "c", at: "2026-01-03T00:00:00Z", current: true }];
   const first = (v) => compareSelect(l, v, "", (x) => x.id).match(/<option[^>]*>([^<]*)/)[1];
-  assert.equal(first(l[0]), "Nothing: the first one");
+  assert.equal(first(l[0]), "No version before it");
   assert.equal(first(l[1]), "The version before");
 });

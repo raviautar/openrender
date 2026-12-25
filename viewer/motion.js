@@ -16,7 +16,7 @@ import { createProps } from "./motion-props.js";
 import { createSound } from "./motion-sound.js";
 import { layoutOf, momentAt, timeOf, spanOf, windows, placed, anchorOf, soundsOf } from "./motion-time.js";
 import { findEl, placeOf, nameOf, saysOf, readCaptions, resolve, THEME_DEFAULT, LAYERS } from "./motion-ops.js";
-import { againSpan, splitSpan, setProps, moveOps, toggleKey, newElement, duplicateScene, duplicateElement, copyElements, pasteElements, splitScene, captionOps, saidOps, freshId, snapFrame, clock, readClock, recordedOps, voicesThere, screenPlaces, clearOf } from "./motion-edit.js";
+import { againSpan, splitSpan, setProps, moveOps, toggleKey, newElement, duplicateScene, duplicateElement, copyElements, pasteElements, splitScene, captionOps, saidOps, freshId, snapFrame, clock, readClock, recordedOps, voicesThere, besideVoice, onlyOps, screenPlaces, clearOf } from "./motion-edit.js";
 import { decodeText } from "./dash-page.js";
 import { storeMedia, ACCEPT_PICTURES, ACCEPT_SOUNDS, mimeOf } from "./motion-media.js";
 import { openExport, makeMp4, makeGif, makeFrames, makePng, saveBlob, safeName } from "./motion-out.js";
@@ -62,6 +62,9 @@ export async function startMotion(A, ctx = {}) {
     </div><aside class="mo-props" aria-label="Properties" hidden></aside></div>
     <div class="mo-bar" role="toolbar" aria-label="Playback"></div><section class="mo-time" aria-label="Timeline"></section>`;
   body.insertBefore(root, $("#toolbar"));
+  // The frame around the picture or the timeline is for somebody going by keys: a press puts the focus there too.
+  document.addEventListener("keydown", (e) => { if (e.key === "Tab" || e.key === "F6") root.classList.add("by-keys"); }, true);
+  document.addEventListener("pointerdown", () => root.classList.remove("by-keys"), true);
   const view = $(".mo-view", root), paper = $(".mo-paper", root), over = $(".mo-over", root), bar = $(".mo-bar", root), note = $(".mo-note", root), problem = $(".mo-problem", root), propsEl = $(".mo-props", root);
   propsEl.hidden = small() || !!version || store("oa-motion-props") === "off";
 
@@ -643,6 +646,7 @@ export async function startMotion(A, ctx = {}) {
     if (sel.kind === "el") items.push(...(t.type === "text" ? [{ label: "Edit the words", icon: "edit", hint: "↵", onSelect: () => words(sel) }] : []), it("Duplicate", "copy", "duplicate", { hint: K("⌘D") }), it("To the front", "up", "front", { hint: "]" }), it("To the back", "down", "back", { hint: "[" }), { label: "Comment on it", icon: "comment", onSelect: () => commentOn(sel) });
     if (sel.kind === "scene") items.push({ label: "Rename", icon: "edit", onSelect: () => words(sel) }, it("Duplicate", "copy", "duplicate", { hint: K("⌘D") }), it("Split here", "split", "split", { hint: "S" }));
     if (sel.kind === "caption" || sel.kind === "sound") items.push({ label: sel.kind === "caption" ? "Edit the words" : "Rename", icon: "edit", onSelect: () => words(sel) }, it("Duplicate", "copy", "duplicate", { hint: K("⌘D") }), it("Split here", "split", "split", { hint: "S" }));
+    if (sel.kind === "sound" && besideVoice(m(), sel.id, sound.lasts).length) items.push({ label: "Keep only this voice", icon: "mic", desc: "The other one there goes", onSelect: () => onlyVoice(sel.id) });
     if (ctx.chat) items.push({ label: "Ask agent", icon: "sparkle", onSelect: () => askAgent(sel) });
     openMenu(null, [...items, "-", it("Delete", "trash", "remove", { danger: true, hint: "⌫" })], { x, y });
   }
@@ -709,13 +713,16 @@ export async function startMotion(A, ctx = {}) {
     const what = { voice: "Your voice is in", camera: "Your camera is in", screen: `Your screen is in, as a scene ${where}` }[kind], last = m().scenes.at(-1);
     // A voice said once more, one longer than the picture, captions written before it was said, music over it: what most
     // people do next, one press away.
-    const more = first.length ? { label: "Keep only this one", onClick: () => edit([...first.map((id) => ({ op: "sound.remove", sound: id })), { op: "sound.set", sound: sel.id, set: { name: "Your voice" } }]) }
+    const more = first.length ? { label: "Keep only this one", onClick: () => onlyVoice(sel.id) }
       : kind !== "screen" && longer > 0.3 && L.total + longer <= 300 ? { label: "Make the last scene longer", onClick: () => edit([{ op: "scene.set", scene: last.id, set: { length: snapFrame(last.length + longer, m().fps) } }]) }
       : kind === "voice" && m().captions.length ? { label: "Fit the captions to it", onClick: () => fitCaptions(r.src) }
       : under.length ? { label: "Other sound softer under it", onClick: () => edit(under.map((id) => ({ op: "sound.set", sound: id, set: { duck: { under: sel.id, to: 0.25 } } }))) } : { label: "Undo", onClick: undo };
     const how = longer > 0.3 ? `, ${Math.max(1, Math.round(longer))} s longer than ${kind === "screen" ? "there was room for" : "the animation"}` : kind === "screen" ? "" : `, from ${clock(at)}${first.length ? ", over the one that was there" : ""}`;
-    recordSaid = toast(`${what}${how}`, { ms: 9000, action: more });
+    // Back to where it began, to hear it; which of two voices stays is asked for as long as that takes.
+    if (kind === "voice") seek(at);
+    recordSaid = toast(`${what}${how}`, { ms: first.length ? Math.min(40, seconds + 12) * 1000 : 9000, action: more });
   }
+  function onlyVoice(id) { const others = besideVoice(m(), id, sound.lasts).map((s) => s.id); if (others.length) edit(onlyOps(m(), id, others)); }
   // All captions at once, as a text. A voice is any sound that isn't music made here; where it speaks is worked out once.
   const spoken = new Map();
   async function speechOf(v) {
@@ -727,8 +734,7 @@ export async function startMotion(A, ctx = {}) {
   async function allCaptions() {
     pause();
     await Promise.all(m().sounds.map((s) => s.src).filter((src) => /\.wav$/i.test(src) && recipes.get(src) === undefined).map((src) => fileOf(src).then(async (f) => recipes.set(src, f ? recipeOf(new Uint8Array(await f.slice(0, 1 << 17).arrayBuffer())) : null)).catch(() => {})));
-    const captions = saidNow();
-    openCaptions({ root: view, low: m().captionStyle?.position === "top", captions, voices: voices(), spans: speechOf, from: S.t >= L.total - 0.5 ? 0 : S.t, total: L.total, file: pickCaptions, save: ({ list, keep, voice }) => {
+    openCaptions({ root: view, low: m().captionStyle?.position === "top", now: () => ({ captions: saidNow(), total: L.total }), voices: voices(), spans: speechOf, from: S.t >= L.total - 0.5 ? 0 : S.t, file: pickCaptions, save: ({ list, keep, voice }) => {
       const ops = keep ? saidOps(m(), list, L) : captionOps(m(), list);
       if (!ops.length) return true;
       if (!edit(ops)) return false;
@@ -739,7 +745,7 @@ export async function startMotion(A, ctx = {}) {
   }
   // The captions that are there, put to a voice just recorded.
   async function fitCaptions(src) {
-    const v = voices().find((x) => x.src === src), now = saidNow(), spans = v ? await speechOf(v) : [];
+    const v = voices().find((x) => x.src === src), spans = v ? await speechOf(v) : [], now = saidNow();      // (as they are once it is heard)
     if (!spans.length) return toast("Nobody is heard in it, so the captions stay as they are");
     const list = fitTo(now.map((c) => c.text), spans, { total: L.total }).map((c, i) => ({ ...c, id: now[i].id }));
     if (edit(saidOps(m(), list, L))) toast(`${list.length} caption${list.length === 1 ? "" : "s"}, timed to the voice`);
@@ -951,7 +957,13 @@ export async function startMotion(A, ctx = {}) {
       toast(left.length ? `Saved, without this: ${left[0]}${left.length > 1 ? ` (and ${left.length - 1} more)` : ""}` : `${safeName(A.title)}.${format}`, { ms: left.length ? 8000 : 2600 });
     } catch (e) { toast(`That didn't work: ${e.message}`, { error: true }); }
   }
-  const video = (kind) => { pause(); const was = m(); hold(true); openExport({ kind, m: was, name: A.title, scene: shownScene(), picture, sound, show: (x) => { paper.classList.toggle("clear", !!x.clear); post({ type: "load", motion: x, vars: sync.info.vars || {}, fonts: S.fonts, k: scale(), out: true }); } }).addEventListener("close", () => { paper.classList.remove("clear"); hold(false); }); };
+  const video = (kind) => { pause(); const was = m(); hold(true); openExport({ kind, m: was, name: A.title, scene: shownScene(), picture, sound, show: async (x) => { await stand(); post({ type: "load", motion: x, vars: sync.info.vars || {}, fonts: S.fonts, k: scale(), out: true }); } }).addEventListener("close", () => { hold(false); picture(shownT(), { w: 16, h: 16 }).catch(() => {}).finally(() => paper.querySelector(".mo-still")?.remove()); }); };
+  // The picture as it stands, over the frame while an export draws in it (one without its ground, one scene by itself).
+  async function stand() {
+    if (paper.querySelector(".mo-still")) return;
+    const k = devicePixelRatio || 1, w = Math.round(paper.clientWidth * k), h = Math.round(paper.clientHeight * k), c = Object.assign(document.createElement("canvas"), { className: "mo-still", width: w, height: h });
+    try { c.getContext("2d").drawImage(await picture(shownT(), { w, h }), 0, 0, w, h); paper.append(c); } catch {}
+  }
   // ⌘P, or Export > Print the scenes: a page with a picture of each scene once its things have come in (the frame at
   // the start is often still empty: Chrome printed a black box), its name and when it plays; the print takes only that.
   let printing = false;

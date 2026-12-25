@@ -19,6 +19,7 @@ async function take(request: Request) {
     secret, pass: request.headers.get("x-openrender-pass") || "", length: Number(request.headers.get("content-length") || 0), chunks: chunksOf(request.body),
     put: (key: string, buf: Buffer) => service.storage.from(BUCKET).upload(key, buf, { upsert: false, contentType: "application/octet-stream" }),
     // what that person's folder holds now, the newest first (the cap is counted here, where the file lands)
+    remove: (key: string) => service.storage.from(BUCKET).remove([key]),
     waiting: async (folder: string) => {
       const { data, error } = await service.storage.from(BUCKET).list(folder, { limit: 100, sortBy: { column: "created_at", order: "desc" } });
       return error || !data ? null : data.filter((f) => f.id).map((f) => ({ name: f.name, size: Number(f.metadata?.size ?? 1) }));

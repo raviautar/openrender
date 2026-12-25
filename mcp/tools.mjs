@@ -20,6 +20,7 @@ import { boardIn, pageIn, slideIn, pick, listed } from "./parts.mjs";
 import { makeCopier } from "./copy.mjs";
 import { OPS_TOOLS, makeOpsTools, noteCanvasWords } from "./ops-tools.mjs";
 import { HOW, READS } from "./how.mjs";
+import { SKILL_TOOL, SKILL_OF, readSkill, asCall } from "./skill-tool.mjs";
 import { nextStep } from "./next-step.mjs";
 import { KIND, kindWords, giveLink } from "./kinds.mjs";
 import { nearText, spotsOf, looseSpots } from "../viewer/near-text.js";
@@ -1039,6 +1040,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   // (on the hosted site import_file and write_file also take upload: an address a file was sent to, mcp/upload.mjs)
   const upload = (t) => (platform === "hosted" && (t.name === "import_file" || t.name === "write_file") ? { ...t, inputSchema: { ...t.inputSchema, properties: { ...t.inputSchema.properties, upload: { type: "string" } } } } : t);
   const byName = new Map(TOOLS.map((t) => [t.name, upload(t)])), told = new Set();
+  if (platform === "hosted") { byName.set(SKILL_TOOL.name, SKILL_TOOL); handlers[SKILL_TOOL.name] = async (a) => readSkill(a, ToolError); }
   async function run(name, args = {}) {
     const h = has(name) ? handlers[name] : null;
     if (!h) throw new ToolError(`no tool ${name}`);
@@ -1055,13 +1057,14 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     // How to build this kind, the first time this connection makes or reads one (on the hosted site, where each call
     // stands alone, when it makes one).
     const kind = name === "create_artifact" ? ({ dashboard: "data", animation: "motion" }[given.type] || given.type) : name === "create_code" ? (["svg", "mermaid", "code"].includes(given.kind) ? null : given.kind === "part" ? "part" : "code") : name === "get_code" && /^.*\bkind: part\b|"kind": "part"/m.test(parts[0]?.text?.slice(0, 400) || "") ? "part" : platform === "hosted" || given.report || given.path != null ? null : READS[name];
-    if (HOW[kind] && !told.has(kind)) {
+    const how = platform === "hosted" && SKILL_OF[kind] ? `${HOW[kind] ? `${asCall(HOW[kind])}\n` : ""}Before you build: read_skill openrender and read_skill ${SKILL_OF[kind]}, once.` : HOW[kind];
+    if (how && !told.has(kind)) {
       told.add(kind);
       // What create_artifact and create_code answer is JSON: the how goes in it.
       let made = null;
       if (name === "create_artifact" || name === "create_code") try { made = JSON.parse(parts[0].text); } catch {}
-      if (made && typeof made === "object") parts[0] = { type: "text", text: pretty({ ...made, how: HOW[kind] }) };
-      else parts.push({ type: "text", text: HOW[kind] });
+      if (made && typeof made === "object") parts[0] = { type: "text", text: pretty({ ...made, how }) };
+      else parts.push({ type: "text", text: how });
     }
     // The write went through, and what it replaced may be the user's newest.
     if (c.replaced.length) parts.push({ type: "text", text: platform === "hosted" ? `This wrote over: ${replacedList(c.replaced)}. If you didn't mean to, undo_change brings it back.` : `This replaced something you hadn't read, or that changed between two reads on this connection: ${replacedList(c.replaced)}. If you didn't mean to, undo_change brings it back.` });
@@ -1112,7 +1115,7 @@ const HOSTED = JSON.parse(NOT_HOSTED.reduce((s, x, i) => s.replace(x, FOR_HOSTED
   if (t.name === "export_artifact") delete p.time;
   delete p.confirm;
   return t;
-});
+}).concat(SKILL_TOOL);
 
 // A tool used on another type of artifact: what that one is, in words, and the tool that reads it.
 const otherType = (m) => nextStep(m).replace(/^(\S+) is an? (data|code|motion|slides|design|whiteboard|doc|sheet|design-system); (this [^.]*)$/, (all, aid, t, rest) => `${aid} is ${t === "motion" ? "an" : "a"} ${KIND[t][0]}; ${rest}. ${KIND[t][1]} reads it`);

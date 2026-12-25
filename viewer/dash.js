@@ -570,6 +570,7 @@ export async function startDash(A, ctx = {}) {
         // the page the person sees reports: the dashboard itself, or the draft shown in its place
         if (f === live() && !f.version) {
           S.report = { check: m.check, runs: m.runs, page: m.page };
+          if (bare && ["passed", "failed"].includes(m.check?.state)) window.openRenderDrawn = true;   // its card's picture is taken from here on (lib/thumbs.mjs)
           if (m.calcs) S.calcs = m.calcs;
           refreshPanel("report");
           renderSub();
@@ -2303,7 +2304,9 @@ export async function startDash(A, ctx = {}) {
       { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => Hh.togglePin() },
       ...(A.readOnly ? [] : [{ label: "Rename", icon: "edit", onSelect: () => document.querySelector("#title-btn")?.click() }]), ...(A.iconItem?.() || []),
       { label: "Duplicate", icon: "copy", onSelect: () => Hh.duplicate() },
-      ...(Hh.turnItems?.({ info: Hh.info, before: pencilSaved, params: () => S.setVals }) || []),
+      ...(Hh.turnItems?.({ info: Hh.info, before: pencilSaved, params: () => S.setVals }) || []).map((x) => (x.label !== "Turn into" || A.readOnly ? x
+        // (the same page in another form is where people look for it too; Properties has it under Format)
+        : { ...x, items: [...x.items, "-", { head: "Another page, by your agent" }, ...Object.entries(FORMATS).filter(([k]) => k !== "dashboard").reverse().map(([k, l]) => ({ label: l, iconHtml: FI[k], onSelect: () => pickFormat(k) }))] })),
       { label: toolbarHidden() ? "Show bottom toolbar" : "Hide bottom toolbar", icon: "eyeOff", hint: K("⌥⌘."), onSelect: () => toggleToolbar() },
       ...(Hh.fullItem ? [Hh.fullItem] : []),
       { label: "Refresh", icon: "refresh", items: refreshItems() },

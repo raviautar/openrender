@@ -135,9 +135,10 @@ test("the list is half of what it was, and what folded into another tool is done
 });
 
 // (A design system's holds an example of its tokens.json: with only the MCP server connected nothing else says how one is
-// written. Nor how an animation is: an agent without the skill's files sent 16 wrong edits to learn its fields.)
+// written. Nor how an animation is: an agent without the skill's files sent 16 wrong edits to learn its fields. Nor a
+// dashboard's page: three of three printed the code of dash on the person's page to learn it; test/dash-how runs its example.)
 test("what an agent reads when it makes one of a kind grows no more than in the release of 24 December (800bb081)", async () => {
   const { HOW } = await import("../mcp/how.mjs");
-  const was = { doc: 360, design: 1554, slides: 1155, whiteboard: 2137, data: 1487, code: 1060, "design-system": 1800, motion: 2200 };
+  const was = { doc: 360, design: 1554, slides: 1155, whiteboard: 2137, data: 3400, code: 1060, "design-system": 1800, motion: 2200 };
   for (const [k, n] of Object.entries(was)) assert.ok(HOW[k].length <= n, `${k}: ${HOW[k].length} characters, was ${n}`);
 });

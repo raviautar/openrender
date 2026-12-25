@@ -1235,7 +1235,6 @@ export function initEdit(D) {
     closePop();
   }
 
-  const askBtn = `<button type="button" class="icon-btn" data-b="ask" aria-label="Ask agent about this" data-tip="Ask agent about this">${icon("sparkle", 16)}</button>`;
   // On a read-only canvas the bar only holds the comment button.
   function buildBar(keys) {
     if (E.act) { hideBar(); return; }
@@ -1261,7 +1260,7 @@ export function initEdit(D) {
         `<button type="button" class="icon-btn" data-b="align" aria-haspopup="menu" aria-label="Align" data-tip="Align">${icon("alignObjLeft", 16)}</button>`,
         `<button type="button" class="icon-btn" data-b="${grouped ? "ungroup" : "group"}" aria-label="${grouped ? "Ungroup" : "Group"}" data-tip="${grouped ? `Ungroup  ${K("⇧⌘G")}` : `Group  ${K("⌘G")}`}">${icon(grouped ? "ungroup" : "group", 16)}</button>`,
         `<button type="button" class="icon-btn" data-b="duplicate" aria-label="Duplicate" data-tip="Duplicate  ${K("⌘D")}">${icon("copy", 16)}</button>`,
-        '<span class="sep"></span>', lockBtn, askBtn,
+        '<span class="sep"></span>', lockBtn,
         `<button type="button" class="icon-btn" data-b="delete" aria-label="Delete" data-tip="Delete  ${K("⌫")}">${icon("trash", 16)}</button>`);
     } else {
       const k = keys[0], n = items[0];
@@ -1280,25 +1279,25 @@ export function initEdit(D) {
         );
         if (kind === "sticky") parts.push(`<button type="button" class="icon-btn" data-b="fill" aria-haspopup="menu" aria-label="Colour" data-tip="Colour"><span class="swatch" style="background:${esc(stickyFill(n.fill))}"></span></button>`);
         parts.push('<span class="sep"></span>');
-        if (!worded) parts.push(lockBtn, `<button type="button" class="icon-btn" data-b="comment" aria-label="Comment" data-tip="Comment">${icon("comment", 16)}</button>`, askBtn);
+        if (!worded) parts.push(lockBtn, `<button type="button" class="icon-btn" data-b="comment" aria-label="Comment" data-tip="Comment">${icon("comment", 16)}</button>`);
       }
       if (kind === "sticky" || kind === "title1") { /* all there */ }
       else if (kind === "image") {
         parts.push(`<button type="button" class="text-btn" data-b="picture">${icon("image", 16)}<span>Replace picture</span></button>`,
-          '<span class="sep"></span>', lockBtn, `<button type="button" class="icon-btn" data-b="comment" aria-label="Comment" data-tip="Comment">${icon("comment", 16)}</button>`, askBtn);
+          '<span class="sep"></span>', lockBtn, `<button type="button" class="icon-btn" data-b="comment" aria-label="Comment" data-tip="Comment">${icon("comment", 16)}</button>`);
       } else if (kind === "rect" || kind === "oval") {
         const fill = n.fill ?? n.color;
         parts.push(
           `<button type="button" class="icon-btn" data-b="shapefill" aria-haspopup="menu" aria-label="Fill" data-tip="Fill"><span class="swatch${fill === "transparent" ? " none" : ""}" style="background:${esc(FILL[fill] || fill || "var(--shape-fill)")}"></span></button>`,
           `<button type="button" class="icon-btn" data-b="border" aria-haspopup="menu" aria-label="Border" data-tip="Border">${icon("border", 16)}</button>`,
-          '<span class="sep"></span>', lockBtn, `<button type="button" class="icon-btn" data-b="comment" aria-label="Comment" data-tip="Comment">${icon("comment", 16)}</button>`, askBtn,
+          '<span class="sep"></span>', lockBtn, `<button type="button" class="icon-btn" data-b="comment" aria-label="Comment" data-tip="Comment">${icon("comment", 16)}</button>`,
         );
       } else {
         const color = (n.css || {}).stroke || n.color || "";
         parts.push(
           `<button type="button" class="icon-btn" data-b="stroke" aria-haspopup="menu" aria-label="Colour" data-tip="Colour"><span class="swatch" style="background:${esc(color || (kind === "pen" ? PEN_STROKE : "var(--canvas-arrow)"))}"></span></button>`,
           `<button type="button" class="icon-btn" data-b="weight" aria-haspopup="menu" aria-label="Stroke weight" data-tip="Stroke weight">${icon("weight", 16)}</button>`,
-          '<span class="sep"></span>', lockBtn, `<button type="button" class="icon-btn" data-b="comment" aria-label="Comment" data-tip="Comment">${icon("comment", 16)}</button>`, askBtn,
+          '<span class="sep"></span>', lockBtn, `<button type="button" class="icon-btn" data-b="comment" aria-label="Comment" data-tip="Comment">${icon("comment", 16)}</button>`,
         );
       }
     }

@@ -39,7 +39,8 @@ test("Japanese, Chinese, Korean and Russian files from before UTF-8 are read in 
 
 const WEST = ["Café,Prix\r\nCrème brûlée,€ 12.50\r\n“quoted” – dash,3\r\n", "Größe;Straße\r\nÄrzte;Übergröße\r\nÖl;Müllerstraße\r\n", "Ärzte\r\n", "it’s,don’t\r\nAnna’s,“The one”\r\n", "naam,plaats\r\nZoë,Curaçao\r\nJoëlle,’s-Hertogenbosch\r\nén één,geëerd\r\n",
   "nombre,año\r\nPeñíscola,¿Qué?\r\nMuñoz,¡Sí!\r\n", "nome,città\r\nPerché,più\r\nè,à\r\n", "navn,by\r\nSøren Ærø,Århus\r\nBjørn,Tromsø\r\n", "Prénom,Âge\r\nÉlodie,30\r\nHélène,40\r\nFrançois,50\r\n", "nome,ação\r\nJoão,não\r\nMaçã,lições\r\n",
-  "Price £5 © 2026 ®\r\n½ cup,¼ tsp\r\n5 m² and 3 m³ at 20 °C\r\n", "ÉÈÊ\r\n", "«Où?» «Là»\r\n"];
+  "Price £5 © 2026 ®\r\n½ cup,¼ tsp\r\n5 m² and 3 m³ at 20 °C\r\n", "ÉÈÊ\r\n", "«Où?» «Là»\r\n",
+  "CÓDIGO;DESCRIÇÃO;SITUAÇÃO\r\n1;PRODUÇÃO;ATENÇÃO\r\n", "DESCRIÇÃO;SITUAÇÃO;OBSERVAÇÕES\r\n1;PRODUÇÃO;MAÇÃ\r\n", "SITUAÇÃO DO PEDIDO\r\nPRODUÇÃO\r\n"];
 test("a Western European file stays one, whatever its few letters could be elsewhere", () => {
   for (const t of WEST) {
     const b = write("windows-1252", t);

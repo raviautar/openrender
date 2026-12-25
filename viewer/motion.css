@@ -10,10 +10,10 @@ body.is-motion .subbar .icon-btn:disabled { opacity: 0.4; cursor: default; backg
 
 .mo-main { flex: 1; min-height: 120px; display: flex; }
 .mo-view { position: relative; flex: 1; min-width: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
-.mo-view:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); border-radius: 0; }
+#motion-stage.by-keys .mo-view:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); border-radius: 0; }
 .mo-paper { position: absolute; background: #000; box-shadow: 0 0 0 1px var(--board-edge), 0 6px 24px rgba(21, 32, 56, 0.12); }
-/* what a clear background lets through, as every picture program shows it */
-.mo-paper.clear { background: repeating-conic-gradient(#d9dce3 0 25%, #fff 0 50%) 0 0 / 20px 20px; }
+/* the picture as it stood, while an export draws in the frame under it */
+.mo-still { position: absolute; inset: 0; width: 100%; height: 100%; }
 .mo-paper iframe { display: block; width: 100%; height: 100%; border: 0; pointer-events: none; }
 #motion-stage.drop .mo-paper { box-shadow: 0 0 0 3px var(--accent); }
 body.motion-playing #pins > .pin { display: none; }
@@ -56,7 +56,7 @@ body.motion-playing #pins > .pin { display: none; }
 /* ---------- the timeline */
 .mo-time { flex: none; height: clamp(150px, 32vh, 300px); background: var(--surface); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
 .mt-scroll { height: 100%; overflow: auto; overscroll-behavior: contain; }
-.mt-scroll:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); border-radius: 0; }
+#motion-stage.by-keys .mt-scroll:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); border-radius: 0; }
 .mt-in { position: relative; min-width: 100%; min-height: 100%; padding-bottom: 12px; font-size: 12px; user-select: none; -webkit-user-select: none; }
 .mt-row { display: flex; height: 28px; }
 .mt-name { position: sticky; left: 0; z-index: 4; flex: none; width: 184px; display: flex; align-items: center; gap: 6px; padding: 0 6px 0 10px; overflow: hidden; background: var(--surface); border-right: 1px solid var(--line); color: var(--muted); white-space: nowrap; }

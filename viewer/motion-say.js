@@ -11,6 +11,7 @@
 //   byReading(lines, {from, total}) -> the same without a voice, by how long each takes to read
 //   keepTimes(lines, captions, {total}) -> the same from captions that are there: a line that is still there keeps its times,
 //                                               its id and its line breaks; id: which caption a changed line was
+//   overChanges(lines, was, now) -> {lines, clash}  the text of the card over captions that changed under it meanwhile
 //   pace(list) -> letters a second, of the fastest third
 
 import { soundsOf } from "./motion-time.js";
@@ -195,4 +196,28 @@ export function keepTimes(lines, captions, { total = Infinity } = {}) {
     pi = i; pj = j;
   }
   return out;
+}
+
+// The card's text over captions that changed under it (an agent, another window, a file dropped on the page): lines are the
+// card's, was the captions it opened with, now the ones that are there (both {id, from, to, text}, in order). What only one
+// side changed is as that side has it; a line both changed is the card's own, and told, so it goes in with a second Save only.
+//   -> {lines, clash: [{mine, theirs}]}        mine or theirs null: taken out on that side
+export function overChanges(lines, was, now) {
+  const flat = (t) => String(t).replace(/\s+/g, " ").trim(), old = new Map(was.map((c) => [c.id, flat(c.text)])), there = new Map(now.map((c) => [c.id, flat(c.text)]));
+  const mine = new Map(), fresh = new Map(), clash = [], out = [];
+  let last = null;
+  keepTimes(lines, was, { total: Infinity }).forEach((c, i) => { if (c.id != null && old.has(c.id) && !mine.has(c.id)) mine.set(last = c.id, lines[i]); else fresh.set(last, [...(fresh.get(last) || []), lines[i]]); });
+  const put = (id, line) => { if (line != null) out.push(line); out.push(...(fresh.get(id) || [])); fresh.delete(id); };
+  put(null, null);
+  // the lines the card had, each before the next one that is still there: one taken out here meanwhile has its place too
+  const order = [...now.map((c) => c.id)];
+  was.forEach((c, i) => { if (!there.has(c.id)) order.splice(i ? order.indexOf(was[i - 1].id) + 1 : 0, 0, c.id); });
+  for (const id of order) {
+    const a = old.get(id), b = there.get(id), m = mine.get(id);
+    if (a == null) put(id, b);
+    else if (m === a) put(id, b ?? null);
+    else if (b === a || b === m) put(id, m ?? null);
+    else { if (m != null || b != null) clash.push({ mine: m ?? null, theirs: b ?? null }); put(id, m ?? b); }
+  }
+  return { lines: out, clash };
 }

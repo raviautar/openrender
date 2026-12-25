@@ -37,6 +37,8 @@ test("a doc's Word file come back from a colleague, handed to the agent: an addr
   assert.match(give.text, /curl -sS -T '\/Users\/someone\/Downloads\/Second spot \(Mila\)\.docx' -H 'x-openrender-pass: [^']+' 'https:\/\/site\.example\/api\/files'/);
   assert.doesNotMatch(give.text, /api\/files\/[^']/, "the pass isn't in the address");
   assert.match(give.text, /once, within 10 minutes \(at most 4 MB\)/);
+  // An agent whose network lets nothing out left the site and drew the poster by hand.
+  assert.match(give.text, /If your network doesn't let it out, stay here[^\n]* ask the user to drop [^\n]+ on the open page\.$/);
   // Taken before it was sent: says so.
   assert.match((await agent("import_file", { upload: address })).text, /Nothing was sent with that pass yet: run the curl command first/);
   const sent = await curl(address, inWord(out));
@@ -123,4 +125,23 @@ test("passes asked for first and sent later: the eleventh send waits, counted wh
   assert.equal(eleventh.status, 429, eleventh.text);
   assert.match(eleventh.text, /10 files sent wait to come in/);
   assert.equal((await curl(passes[10], Buffer.from("# x\n"), { waiting: async () => null })).status, 503, "fails closed");
+});
+
+test("eleven sent side by side, each slowly: all counted before any landed, and still only ten stay", async (t) => {
+  const { curl, agent, w, ann } = setup(t);
+  const service = w.db.client(null).storage.from("render-assets");
+  const waiting = async (folder) => { const { data, error } = await service.list(folder, { limit: 100 }); return error ? null : data.filter((f) => f.id).map((f) => ({ name: f.name, size: Number(f.metadata?.size ?? 1) })); };
+  const remove = (key) => service.remove([key]);
+  const passes = [];
+  for (let k = 0; k < 11; k++) passes.push(addressIn((await agent("import_file", { name: `s${k}.md` })).text));
+  let go; const gate = new Promise((r) => { go = r; });
+  async function* slow() { await gate; yield Buffer.from("# x\n"); }
+  const sends = passes.map((p) => curl(p, Buffer.from("# x\n"), { waiting, remove, chunks: slow() }));
+  await new Promise((r) => setTimeout(r, 50));   // every one has counted, none has landed
+  go();
+  const got = await Promise.all(sends);
+  assert.equal(got.filter((x) => x.status === 200).length, 10, got.map((x) => x.status).join(","));
+  assert.equal(got.filter((x) => x.status === 429).length, 1);
+  const kept = (await waiting(`${ann.ctx.user.id}/.incoming`)).filter((f) => f.size > 0);
+  assert.equal(kept.length, 10, "the one past ten was taken back out");
 });

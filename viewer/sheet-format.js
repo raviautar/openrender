@@ -2,7 +2,7 @@
 // the server.
 //
 //   toSerial(y, m, d) / fromSerial(n) -> {y, m, d, H, M, S, wd}   days since 1899-12-30, as spreadsheets count them
-//   formatValue(value, fmt, locale) -> {text, color?}             Excel-style patterns: 0.00, #,##0, 0%, $#,##0.00,
+//   formatValue(value, fmt, locale, names?) -> {text, color?}     (names: "en", whose days and months) Excel-style patterns: 0.00, #,##0, 0%, $#,##0.00,
 //                                                                 yyyy-mm-dd, mmm d, h:mm AM/PM, "text";[Red]-0 ...
 //   parseInput(text, locale) -> {v, fmt?} | {f}                   a number, percent, currency, date, time, boolean
 //                                                                 or text, as a person typed it; "=" starts a formula
@@ -167,12 +167,13 @@ const quoteWords = (sec) => (NUMBER.test(bare(sec)) ? sec.replace(/"[^"]*"|\\.|[
 
 // A format's code as Excel in Dutch, German or French has it (dd-mm-jjjj uu:mm, TT.MM.JJJJ, jj/mm/aaaa, #.##0,00), as the
 // English one, which is what is kept: for TEXT and the Custom format box. English codes go on working in every workbook,
-// since files and agents write those. Where marks can mean two things, #,##0 and #.##0 are thousands and 0.00 and 0,00 decimals.
+// since files and agents write those. Where marks can mean two things, #,##0 and #.##0 are thousands and 0.00 and 0,00
+// decimals; point: a code with one point and no comma has the English one (#.### is up to three decimals).
 const COLOR_WORDS = dict({ rood: "red", rot: "red", rouge: "red", blauw: "blue", blau: "blue", bleu: "blue", groen: "green", "gr\u00fcn": "green", vert: "green", zwart: "black", schwarz: "black", noir: "black", wit: "white", "wei\u00df": "white", blanc: "white", geel: "yellow", gelb: "yellow", jaune: "yellow", cyaan: "cyan", zyan: "cyan" });
 const LITERAL = String.raw`"[^"]*"?|\\.|[_*].`, codes = new Map();
-export function englishCode(fmt, locale) {
+export function englishCode(fmt, locale, { point = false } = {}) {
   if (fmt.length > 255 || fmt === "@" || fmt === "General") return fmt;
-  const key = `${locale} ${fmt}`, had = codes.get(key);
+  const key = `${locale}${point ? "." : ""} ${fmt}`, had = codes.get(key);
   if (had != null) return had;
   const lang = langOf(locale), general = lang === "nl" ? /^standaard$/i : lang === "en" ? null : /^standard$/i;
   const code = splitSections(fmt).map((sec) => {
@@ -182,7 +183,7 @@ export function englishCode(fmt, locale) {
       if (/^u+$/.test(word)) return `[${word.replace(/u/g, "h")}]`;
       return `[${COLOR_WORDS[word] || inside.replace(/^(?:kleur|farbe|couleur)(?= *\d)/i, "color").replace(/^([<>=]+-?\d*),(?=\d)/, "$1.")}]`;
     });
-    return NUMBER.test(bare(sec)) ? englishMarks(sec, lang) : englishLetters(sec, lang);
+    return NUMBER.test(bare(sec)) ? englishMarks(sec, lang, point) : englishLetters(sec, lang);
   }).join(";");
   if (codes.size >= 500) codes.clear();
   codes.set(key, code);
@@ -200,7 +201,7 @@ function englishLetters(sec, lang) {
   if (has("aa") && !has("y") && (lang === "fr" || to.j === "d")) to.a = "y";
   return sec.replace(all, (m) => (m === "," ? "." : word.test(m) && !/^a$/i.test(m) ? m.replace(/[tuja]/gi, (x) => to[x.toLowerCase()] || x) : m));
 }
-function englishMarks(sec, lang) {
+function englishMarks(sec, lang, point) {
   if (fractionAt(sec)) return sec;
   const at = /[0#?](?:[0#?., \u00a0\u202f]*[0#?])?[.,]*/.exec(sec.replace(new RegExp(`${LITERAL}|\\[[^\\]]*\\]|E[+-][0#]+`, "gi"), (t) => "\0".repeat(t.length)));
   if (!at) return sec;
@@ -209,7 +210,7 @@ function englishMarks(sec, lang) {
   if (lang === "fr" && spaces.test(core)) return put(p.replace(/,/g, ".").replace(spaces, ","));
   const commas = core.split(",").length - 1, points = core.split(".").length - 1;
   const own = /\..*,/.test(core)                                         // #.##0,00: English has no such code
-    || lang !== "en" && (commas ? commas === 1 && !points && !/[#?],[#?]{2}[0#?]$/.test(core) : points > 1 || /[#?]\.[#?]{2}[0#?]$/.test(core));
+    || lang !== "en" && (commas ? commas === 1 && !points && !/[#?],[#?]{2}[0#?]$/.test(core) : points > 1 || !point && /[#?]\.[#?]{2}[0#?]$/.test(core));
   return own ? put(p.replace(/[.,]/g, (x) => (x === "." ? "," : "."))) : sec;
 }
 
@@ -390,7 +391,7 @@ function textSection(v, s) {
 const COLORS = { red: "#d0302f", blue: "#2a5bd7", green: "#1e8a4c", black: null, white: "#fff", yellow: "#a17c00", magenta: "#c03a83", cyan: "#0e6d80" };
 
 // value: number, string, boolean, null or {error}. -> {text, color?}
-export function formatValue(v, fmt, locale = "en-US") {
+export function formatValue(v, fmt, locale = "en-US", names = null) {
   if (v == null || v === "") return { text: "" };
   if (typeof v === "object" && v.error) return { text: v.error, error: true };
   if (typeof v === "boolean") return { text: v ? "TRUE" : "FALSE" };
@@ -421,7 +422,7 @@ export function formatValue(v, fmt, locale = "en-US") {
     // a length of time may be negative, a date or a clock time not
     const back = n < 0 && /\[[hms]+\]/i.test(sec.raw);
     if ((n < 0 && !back) || n >= MAX_SERIAL) return { text: "#NUM!", error: true };
-    const lang = sec.lang || langOf(locale);
+    const lang = sec.lang || names || langOf(locale);
     text = back ? "-" + datePart(-n, sec.raw, lang) : datePart(n, sec.raw, lang);
   } else {
     const part = numberPart(n, sec.raw, locale);

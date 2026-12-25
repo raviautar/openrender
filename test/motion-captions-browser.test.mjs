@@ -38,6 +38,49 @@ test("captions are pasted as a text, timed to the voice, and changed all in one 
   });
 });
 
+test("what an agent changes while the card is open stays, a line both changed is said, and the × asks before typed words go", { skip, timeout: 180000 }, async () => {
+  await journey(async (J) => {
+    const a = await J.call("/api/artifacts", { type: "motion", title: "Bakery" }), at = `/api/artifacts/${a.id}/motion`, SAY = `document.querySelector(".mo-says .mc-say").textContent`, TEXT = `document.querySelector(".mo-says textarea").value`;
+    const start = ["Forty loavs a day", "Baked at five", "Sold by noon"].map((text, i) => ({ id: `c${i + 1}`, from: i * 3, to: i * 3 + 3, text }));
+    await J.call(at, { motion: { size: [1280, 720], fps: 30, scenes: [{ id: "a", name: "All", length: 15, elements: [] }], captions: start } }, "PUT");
+    const captions = async () => (await J.call(at)).motion.captions, agent = async (...ops) => { const r = await J.call(`${at}/ops`, { ops, as: "agent", name: "Claude", base: (await J.call(at)).hash }); assert.equal(r.error, undefined); }, shown = (re, what) => J.until(`${re}.test(document.querySelector(".mo-time").textContent)`, what);
+    const gone = () => J.until(`!document.querySelector(".mo-says")`, "the card closes"), save = () => J.click(`document.querySelector('.mo-says [data-c="save"]:not(:disabled)')`, "Save"), all = (v) => J.run(`(() => { const t = document.querySelector(".mo-says textarea"); t.value = ${JSON.stringify(v)}; t.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+    await J.open(a.url); await J.until(`document.querySelectorAll(".mo-time .mt-row").length > 0`, "the timeline is shown");
+    const card = async () => { await J.click(`document.querySelector(".mo-add")`, "Add"); await J.click(`[...document.querySelectorAll(".menu [role^=menuitem]")].find((b) => /^All captions/.test(b.textContent))`, "All captions"); await J.until(`!!document.querySelector(".mo-says textarea")`, "the card is there"); };
+
+    // he mends a word in the first; meanwhile an agent corrects the second and adds a fourth
+    await card(); await all("Forty loaves a day\nBaked at five\nSold by noon");
+    await agent({ op: "caption.set", caption: "c2", set: { text: "Baked at six" } }, { op: "caption.add", caption: { id: "c4", from: 10, to: 12, text: "Closed on Monday" } });
+    await shown(/Closed on Monday/, "the agent's is on the page"); await save(); await gone();
+    const now = await J.server(captions, (c) => /loaves/.test(c[0].text), "his word is in");
+    assert.deepEqual(now, [{ ...start[0], text: "Forty loaves a day" }, { ...start[1], text: "Baked at six" }, start[2], { id: "c4", from: 10, to: 12, text: "Closed on Monday" }]);
+    await J.key("meta+z"); assert.deepEqual((await J.server(captions, (c) => /loavs/.test(c[0].text), "one ⌘Z")).slice(1), now.slice(1), "takes back his word only");
+
+    // the same line changed by both: said, not written over; a second Save puts his in
+    await card(); await all("Forty loavs a day\nBaked at seven\nSold by noon\nClosed on Monday");
+    await agent({ op: "caption.set", caption: "c2", set: { text: "Baked at half past six" } });
+    await shown(/half past six/, "the agent's is on the page"); await save();
+    await J.until(`/became “Baked at half past six” meanwhile\\. Save once more to put “Baked at seven” in its place/.test(${SAY})`, "it says so");
+    assert.equal((await captions())[1].text, "Baked at half past six"); assert.match(await J.run(TEXT), /Baked at seven/);
+    await save(); await gone(); assert.equal((await J.server(captions, (c) => c[1].text === "Baked at seven", "now his")).length, 4);
+
+    // the × and a file in their place ask once, as Escape does; the menu again leaves the card as it is
+    await card(); await J.type(" Really.");
+    await J.click(`document.querySelector('.mo-says [data-c="file"]')`, "From a file"); assert.match(await J.run(SAY), /Press From a file… again/); assert.match(await J.run(TEXT), /Really/);
+    await card(); assert.match(await J.run(TEXT), /Really/);
+    await J.click(`document.querySelector('.mo-says [data-c="close"]')`, "the ×"); assert.match(await J.run(SAY), /Press × again/); assert.match(await J.run(TEXT), /Really/);
+    await J.click(`document.querySelector('.mo-says [data-c="close"]')`, "the × again"); await gone();
+    await card(); await J.click(`document.querySelector('.mo-says [data-c="close"]')`, "the × of an untouched card"); await gone();
+    assert.doesNotMatch(JSON.stringify(await captions()), /Really/);
+
+    // there were none, and an agent's come in while the first are written: said before all of them get new times
+    await agent(...(await captions()).map((c) => ({ op: "caption.remove", caption: c.id }))); await J.until(`!/Sold by noon/.test(document.querySelector(".mo-time").textContent)`, "none are left");
+    await card(); await all("Good morning"); await agent({ op: "caption.add", caption: { id: "z", from: 10, to: 12, text: "Closed on Monday" } }); await shown(/Closed on Monday/, "the agent's is on the page");
+    await save(); await J.until(`/^A caption came in meanwhile/.test(${SAY})`, "it says so"); assert.deepEqual((await captions()).map((c) => [c.from, c.text]), [[10, "Closed on Monday"]]);
+    await save(); await gone(); assert.deepEqual((await J.server(captions, (c) => c.length === 2, "both are in")).map((c) => c.text), ["Good morning", "Closed on Monday"]);
+  });
+});
+
 test("captions written first are put to the voice recorded after them, one press away", { skip, timeout: 120000 }, async () => {
   await journey(async (J) => {
     const a = await J.call("/api/artifacts", { type: "motion", title: "Script" }), text = ["Forty loaves.", "All gone by nine."];
