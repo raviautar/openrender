@@ -1283,21 +1283,21 @@ function parseLines(lines, from, to, base, top) {
     if ((m = /^<details(?:\s+open)?(?:\s+data-indent="(\d+)")?(?:\s+open)?\s*>(.*)$/i.exec(t))) {
       const open = /\sopen\b/i.test(t.slice(0, t.indexOf(">") + 1));
       // What is inside: the rest of this line, then the lines after it.
-      const inner = [m[2]];
-      for (let k = i + 1; k < to; k++) inner.push(get(k));
-      const at = (k) => inner[k];
+      // (Read as they are needed: all of them copied for each toggle, a file of 20,000 took 18 s.)
+      const inner = new Map([[0, m[2]]]), many = to - i, at = (k) => (inner.has(k) ? inner.get(k) : get(i + k));
       let first = 0, summary = "";
-      while (first < inner.length && isBlank(inner[first])) first++;
-      if (/^\s*<summary\s*>/i.test(inner[first] || "")) {
-        let z = first, said = inner[first].replace(/^\s*<summary\s*>/i, ""), e;
-        while ((e = tagEnd(said, 0, "summary")) < 0 && z + 1 < inner.length && !isBlank(inner[z + 1])) said += "\n" + inner[++z];
-        if (e >= 0) { summary = said.slice(0, e); first = z; inner[z] = said.slice(said.indexOf(">", e) + 1).replace(/^[ \t]+/, ""); }
+      while (first < many && isBlank(at(first))) first++;
+      if (first < many && /^\s*<summary\s*>/i.test(at(first) || "")) {
+        let z = first, said = at(first).replace(/^\s*<summary\s*>/i, ""), e;
+        while ((e = tagEnd(said, 0, "summary")) < 0 && z + 1 < many && !isBlank(at(z + 1))) said += "\n" + at(++z);
+        if (e >= 0) { summary = said.slice(0, e); first = z; inner.set(z, said.slice(said.indexOf(">", e) + 1).replace(/^[ \t]+/, "")); }
       }
-      const end = detailsEnd(at, first, inner.length);
-      const z = end ? end.line : inner.length - 1;
-      const after = end ? inner[z].slice(end.to) : "";
-      const kidLines = inner.slice(first, z + 1);
-      if (end) kidLines[kidLines.length - 1] = inner[z].slice(0, end.from);
+      const end = detailsEnd(at, first, many);
+      const z = end ? end.line : many - 1;
+      const after = end ? at(z).slice(end.to) : "";
+      const kidLines = [];
+      for (let k = first; k <= z; k++) kidLines.push(at(k));
+      if (end) kidLines[kidLines.length - 1] = at(z).slice(0, end.from);
       if (isBlank(kidLines[0])) kidLines.shift();
       const toggle = { type: "toggle", indent: base + depth + (Number(m[1]) || 0), inl: parseInline(summary.replace(/^[ \t\n]+|[ \t\n]+$/g, "")), open, attrs: {} };
       // Words after </details> on its line are a paragraph of their own.
