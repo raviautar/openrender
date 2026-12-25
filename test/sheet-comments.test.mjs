@@ -1,10 +1,11 @@
 // Comments on cells go along when rows and columns are put in, taken out, moved or sorted, and come back with an undo
-// (followAnchor in viewer/sheet-ops.js, lib/comments.mjs, viewer/sheet-side.js).
+// (followAnchor in viewer/sheet-anchor.js, lib/comments.mjs, viewer/sheet-side.js).
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { openSheet, sleep, until, $ } from "./sheet-page.mjs";
 import { hooks } from "../viewer/sheet.js";
-import { applySheetOps, followAnchor, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
+import { followAnchor } from "../viewer/sheet-anchor.js";
+import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
 import { addr, colName } from "../viewer/sheet-formula.js";
 
 after(() => setTimeout(() => process.exit(), 50));

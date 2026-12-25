@@ -53,7 +53,7 @@ export function createActs(X) {
   // ⌥⌘= and ⌥⌘-: as many as are selected go in before them, or they go: columns where whole columns are selected, else rows
   function insertLines() {
     const cols = wholeCols();
-    apply(lines(cols).map(([at, count]) => (cols ? { op: "cols.insert", at: colName(at), count } : { op: "rows.insert", at: at + 1, count, widen: true })));
+    apply(lines(cols).map(([at, count]) => (cols ? { op: "cols.insert", at: colName(at), count, widen: true } : { op: "rows.insert", at: at + 1, count, widen: true })));
   }
   async function deleteLines() {
     const cols = wholeCols(), list = lines(cols), still = X.still();

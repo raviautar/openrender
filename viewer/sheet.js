@@ -436,7 +436,7 @@ export async function startSheet(A, ctx) {
     out.batch = send(sortedOps(ops, out.results), entry);
     if (record) growStep(out.results);
     // rows put in right over a total: what took them in with it is said, and the toast's Undo takes back all of it
-    const put = record ? out.results.filter((r, i) => ops[i]?.op === "rows.insert" && r?.grew?.length) : [];
+    const put = record ? out.results.filter((r, i) => /^(rows|cols)\.insert$/.test(ops[i]?.op) && r?.grew?.length) : [];
     if (put.length) { if (tell) undoToast(grewText(put)); else out.grewSaid = grewText(put); }
     return out;
   }
@@ -454,9 +454,9 @@ export async function startSheet(A, ctx) {
   // row has something in what it reads
   function grewText(list) {
     const rows = [...new Set(list.flatMap((r) => r.rows || []))].sort((a, b) => a - b), here = G.model.book.sheets.find((x) => x.id === G.sid)?.name;
-    const filled = list.flatMap((r) => r.filled || []);
+    const filled = list.flatMap((r) => r.filled || []), cols = list.flatMap((r) => r.cols || []).map(colName);
     const both = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}` : xs[0]);
-    const took = filled.length ? `${filled.length > 4 ? `${filled.slice(0, 3).join(", ")} and ${filled.length - 3} more cells take` : `${both(filled)} ${filled.length > 1 ? "take" : "takes"}`} the formula of ${filled.length > 1 ? "their column" : "its column"}.` : "";
+    const took = filled.length ? `${filled.length > 4 ? `${filled.slice(0, 3).join(", ")} and ${filled.length - 3} more cells take` : `${both(filled)} ${filled.length > 1 ? "take" : "takes"}`} the formula of ${filled.length > 1 ? "their" : "its"} ${cols.length ? "row" : "column"}.` : "";
     const cells = [], what = [];
     for (const g of list.flatMap((r) => r.grew || [])) {
       if (g.empty) continue;
@@ -464,7 +464,7 @@ export async function startSheet(A, ctx) {
       else what.push(g.kind === "pivot" ? "the pivot table" : g.kind === "chart" ? "the chart" : g.kind === "table" ? "the table" : g.kind === "colours" ? "the colours" : `the name ${g.name}`);
     }
     const parts = [...(cells.length ? [cells.length > 3 ? `${cells.slice(0, 2).join(", ")} and ${cells.length - 2} more formulas` : cells.join(", ")] : []), ...new Set(what)];
-    const counts = parts.length && rows.length ? `${rows.length > 1 ? `Rows ${rows[0] + 1} to ${rows.at(-1) + 1} count` : `Row ${rows[0] + 1} counts`} in ${both(parts)} now.` : "";
+    const counts = parts.length && cols.length ? `Column${cols.length > 1 ? `s ${cols[0]} to ${cols.at(-1)} count` : ` ${cols[0]} counts`} in ${both(parts)} now.` : parts.length && rows.length ? `${rows.length > 1 ? `Rows ${rows[0] + 1} to ${rows.at(-1) + 1} count` : `Row ${rows[0] + 1} counts`} in ${both(parts)} now.` : "";
     return [took, counts].filter(Boolean).join(" ");
   }
   // more ops that belong to the undo step just made (a table made from what was just typed, say); one of their own when
@@ -1598,7 +1598,7 @@ export async function startSheet(A, ctx) {
     if (under) { const tg = parseRange(under.range); applyMore([{ op: "table.update", table: under.id, grow: true, range: rangeText({ ...tg, r2: r }) }]); return; }
     // A header typed just right of a table's header row: a new column of that table, as in Excel.
     const beside = !g && (S.tables || []).find((x) => { const tg = parseRange(x.range); return tg && x.header !== false && tg.r1 === r && tg.c2 === c - 1; });
-    if (beside && !tableAt(S, r, c)) { const tg = parseRange(beside.range); applyMore([{ op: "table.update", table: beside.id, grow: true, range: rangeText({ ...tg, c2: c }) }]); return; }
+    if (beside && !tableAt(S, r, c)) { const tg = parseRange(beside.range); const out = applyMore([{ op: "table.update", table: beside.id, grow: true, range: rangeText({ ...tg, c2: c }) }]), said = out?.results[0]?.cols && grewText(out.results); if (said) undoToast(said); return; }
     const region = g || regionAround(S, r, c);
     if ((S.tables || []).some((x) => { const tg = parseRange(x.range); return tg && tg.r2 >= region.r1 && tg.r1 <= region.r2 && tg.c2 >= region.c1 && tg.c1 <= region.c2; })) return;
     const block = headedBlock(S, region, (rr, cc) => G.engine.value(G.sid, rr, cc));

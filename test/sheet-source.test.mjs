@@ -4,7 +4,8 @@ import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { startServer } from "./helpers.mjs";
-import { emptyBook, emptySheet, applySheetOps, normalizeSheet, sheetText, fillOver, changedSince } from "../viewer/sheet-ops.js";
+import { emptyBook, emptySheet, applySheetOps, normalizeSheet, fillOver, changedSince } from "../viewer/sheet-ops.js";
+import { sheetText } from "../lib/sheet-text.mjs";
 
 const T = "2026-12-19T10:00:00.000Z";
 const book = () => ({ book: { ...emptyBook(), sheets: [{ id: "s1", name: "Sheet1" }] }, sheets: { s1: emptySheet() } });

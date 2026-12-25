@@ -12,7 +12,8 @@ import { chartData, chartSvg, autoTitle, rangeNow, titleOf, wholeOf, CHART_LABEL
 import { chartParts, partsText } from "./sheet-chart-range.js";
 import { spilled } from "./sheet-spills.js";
 import { avatarColor, face, shown, shortTime, statusOf } from "./threads.js";
-import { CHART_TYPES, followAnchor, replacements, shiftRangeText, quietTable } from "./sheet-ops.js";
+import { followAnchor } from "./sheet-anchor.js";
+import { CHART_TYPES, replacements, shiftRangeText, quietTable } from "./sheet-ops.js";
 import { sameName } from "./sheet-table.js";
 import { serverInfo } from "./server-info.js";
 import { createEngine } from "./sheet-engine.js";

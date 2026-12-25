@@ -4,7 +4,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { hosted } from "./fake-supabase.mjs";
-import { sheetText, normalizeSheet } from "../viewer/sheet-ops.js";
+import { normalizeSheet } from "../viewer/sheet-ops.js";
+import { sheetText } from "../lib/sheet-text.mjs";
 import { parseAddr } from "../viewer/sheet-formula.js";
 
 test("an edit of a long sheet on the hosted site doesn't read it again for its picture, which is right, and stores it once", async (t) => {

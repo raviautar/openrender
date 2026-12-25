@@ -1,7 +1,8 @@
 // Sheet ops: a list applies all or none, the undo list puts things back, and the ops a person and an agent use most.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applySheetOps, normalizeSheet, emptyBook, emptySheet, SheetOpError, sheetText, filteredRows, regionAround } from "../viewer/sheet-ops.js";
+import { applySheetOps, normalizeSheet, emptyBook, emptySheet, SheetOpError, filteredRows, regionAround } from "../viewer/sheet-ops.js";
+import { sheetText } from "../lib/sheet-text.mjs";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { chartData, chartSvg, withUnit } from "../viewer/sheet-chart.js";
 
