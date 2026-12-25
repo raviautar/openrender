@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { moveFormula, shiftFormula, shiftFormulaRun, parseAddr, ownForm } from "../viewer/sheet-formula.js";
-import { fileFormula } from "../lib/xlsx-formulas.mjs";
+import { fileFormula, openFormula } from "../lib/xlsx-formulas.mjs";
 import { readXlsx } from "../lib/xlsx.mjs";
 import { zip } from "../lib/zip.mjs";
 import { sheet, calc, table } from "./sheet-fn.mjs";
@@ -212,4 +212,27 @@ test("typed or written by an agent in a Dutch sheet: the right figure, kept in t
   assert.deepEqual(["A2", "B2", "C2", "D2", "E2"].map((a) => shown(m, a)), [15, 12, 1.25, 3.33, 2]);
   applySheetOps(m, [{ op: "name.set", name: "Btw", ref: "=ROUND(A1*0,21;2)" }, { op: "cf.add", range: "A1:B2", rule: { kind: "formula", value: "=AND(A1>1,5;A1<11)", fill: "#ffcccc" } }]);
   assert.equal(m.book.names.Btw, "=ROUND(Sheet1!A1*0.21,2)"); assert.equal(m.sheets.s1.cf[0].rule.value, "=AND(A1>1.5,A1<11)");
+});
+
+// ---------- Excel's A1:.A100, and a table's columns by their name
+
+table("A1:.A100 is the range up to its last filled cell, as in Excel", GRID, [
+  ["=SUM(C2:.C100)", 300], ["=ROWS(A2:.A100)", 4], ["=ROWS(A:.A)", 5], ["=COUNTA(A.:.A)", 5], ["=COLUMNS(A1:.Z1)", 4], ["=A2:.A100", [["Ann"], ["Bob"], ["Cas"], ["Dee"]]], ["=ROWS(A1:A100)", 100], ["=ROWS(Sheet1!A2:.A)", 4], ["=SUM(C1:C2)*.5", 50],
+]);
+
+test("A1:.A100 moves, shifts and goes to Excel and back as a range does", () => {
+  assert.equal(moveFormula("=SUM(A1:.A$100)", 1, 1), "=SUM(B2:.B$100)");
+  assert.equal(shiftFormula("=SUM(A2:.A100)+ROWS(B.:.B)", { sheet: "Sheet1", here: "Sheet1", axis: "rows", at: 0, count: 2 }), "=SUM(A4:.A102)+ROWS(B.:.B)");
+  for (const [f, want] of [["=SUM(A1:.A100)", "SUM(_xlfn._TRO_TRAILING(A1:A100))"], ["=ROWS(Sheet1!A.:A)", "ROWS(_xlfn._TRO_LEADING(Sheet1!A:A))"], ["=ROWS(A1.:.C9)", "ROWS(_xlfn._TRO_ALL(A1:C9))"]]) { assert.equal(fileFormula(f), want); assert.equal(openFormula(want), f); }
+  assert.equal(shown(file({ A1: 1, A2: 2, B1: ["SUM(_xlfn._TRO_TRAILING(A1:A100))", 3] }), "B1"), 3);
+});
+
+test("=SUM(Costs[Amount]) and =[@Price]*[@Qty] typed are the table's cells", () => {
+  const m = book([["What", "Price", "Qty", "Sum"], ["Tea", 2, 3, null], ["Jam", 4, 5, null], ["Total", null, 8, null]], [{ op: "table.add", range: "A1:D4", name: "Costs", id: "t1" }, { op: "sheet.add", id: "s2", name: "Next one" }]);
+  applySheetOps(m, [{ op: "cells.set", sheet: "s1", at: "D2", values: [["=[@Price]*[@Qty]"], ["=Costs[@Price]*Costs[[#This Row],[Qty]]"]] }, { op: "cells.set", sheet: "s1", at: "F1", values: [["=SUM(costs[Price])"], ["=SUMIFS(Costs[Qty],Costs[What],\"Jam\")"], ["=COUNTA(Costs[#Headers])"], ["=SUM(Costs[[Price]:[Qty]])"], ["=SUM(Costs[Colour])"]] }, { op: "cells.set", sheet: "s2", at: "A1", values: [["=SUM(Costs[Qty])"]] }]);
+  const c = m.sheets.s1.cells;
+  assert.deepEqual([c.D2.f, c.D3.f], ["=$B2*$C2", "=$B3*$C3"], "so it copies down"); assert.equal(c.F1.f, "=SUM($B$2:$B$3)", "without the row of totals");
+  assert.deepEqual(["D2", "D3", "F1", "F2", "F3", "F4"].map((a) => shown(m, a)), [6, 20, 6, 5, 4, 14]);
+  assert.equal(c.F5.f, "=SUM(Costs[Colour])", "no such column: as typed"); assert.equal(m.sheets.s2.cells.A1.f, "=SUM(Sheet1!$C$2:$C$3)");
+  assert.equal(moveFormula("=LAMBDA(a,[b],a)(1)", 1, 1), "=LAMBDA(a,[b],a)(1)");
 });

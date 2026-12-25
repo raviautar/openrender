@@ -109,7 +109,7 @@
 // changed and nothing else (sheet-undo.js); opts.undo === false leaves it out. opts.engine (sheet-engine.js, on the same
 // model) gives the values a sort or a pivot's headers go by; without it they are the cells' own.
 
-import { ownForm, parseAddr, parseRange, inRange, shiftIndex, moveSpan, addr, colName, colIndex, rangeText, parse, moveFormula, shiftFormula, shiftFormulaRun, runIndex, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
+import { ownForm, tableRefs, parseAddr, parseRange, inRange, shiftIndex, moveSpan, addr, colName, colIndex, rangeText, parse, moveFormula, shiftFormula, shiftFormulaRun, runIndex, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { parseInput, isDateFormat, dateKind, finer, editText, loc } from "./sheet-format.js";
 import { readColumns } from "./sheet-read.js";
 import { compareValues, FUNCS } from "./sheet-funcs.js";
@@ -561,6 +561,16 @@ export function formatAbove(S, r, c) {
   const fmt = up[0]?.fmt;
   if (!fmt || fmt === "General" || fmt === "@" || isDateFormat(fmt)) return null;
   return up.every((x) => x && x.fmt === fmt && (typeof x.v === "number" || !!x.f)) ? fmt : null;
+}
+
+// Table1[Amount] and [@Amount] in a formula typed at (r, c) of the sheet s, as the cells they are now.
+function tableNames(model, s, r, c, f) {
+  const all = [];
+  for (const { id, name } of model.book.sheets) for (const t of model.sheets[id]?.tables || []) {
+    const S = model.sheets[id], g = parseRange(t.range), header = t.header === false ? 0 : 1;
+    all.push({ id, sheet: name, name: String(t.name || "").toLowerCase(), g, header, totals: g.r2 > g.r1 + header && totalsRow(S, g.r2, g.c1, g.c2) ? 1 : 0, cols: Array.from({ length: Math.min(g.c2 - g.c1 + 1, 1000) }, (_, i) => String(S.cells[addr(g.r1, g.c1 + i)]?.v ?? "").trim()) });
+  }
+  return tableRefs(f, (name) => all.find((t) => t.name === name), { sheet: s.name, r }, all.find((t) => t.id === s.id && inRange(t.g, r, c)));
 }
 
 // ---------- a row written right under the data
@@ -1687,6 +1697,7 @@ const OPS = {
       const a = addr(r, c);
       if (val === undefined) return;
       let nc = cellFromValue(S.cells[a], val, { raw: !!op.raw, locale: model.book.locale });
+      if (nc?.f?.includes("[") && nc.f !== S.cells[a]?.f) nc = { ...nc, f: tableNames(model, s, r, c, nc.f) };
       if (!op.raw && !S.cells[a] && nc && (nc.v != null || nc.f)) nc = withLook(nc, colLook(S, c));
       if (!op.raw && !S.cells[a] && typeof nc?.v === "number" && !nc.fmt && !nc.f) { const fmt = formatAbove(S, r, c); if (fmt) nc = { ...nc, fmt }; }
       if (nc !== S.cells[a]) setCell(model, s.id, a, nc, R);

@@ -81,6 +81,42 @@ export function sheetRef(name) {
   return /^[A-Za-z_][A-Za-z0-9_.]*$/.test(name) && !parseAddr(name) && !/^(TRUE|FALSE)$/i.test(name) ? name : `'${String(name).replace(/'/g, "''")}'`;
 }
 
+// A table's cells by their name: Table1[Amount], Table1[[#This Row],[Amount]] ... t: {sheet, g, header, totals, cols}, the
+// table; at: {sheet, r}, where the formula is. null when it has no such column. A cell of the formula's own row is one of
+// the row it is copied to, too.
+function tableCells(t, inner, at) {
+  const lower = (s) => String(s).toLowerCase();
+  let here = false;
+  const un = (s) => s.replace(/'(.)/g, "$1").trim();
+  const items = inner.includes("[") ? [...inner.matchAll(/([,:]?)\s*\[((?:[^\[\]']|'.)*)\]/g)].map((m) => [m[1], un(m[2])]) : inner.trim() ? [["", un(inner)]] : [];
+  const head = t.g.r1, r1 = t.g.r1 + t.header, r2 = t.g.r2 - t.totals;
+  let lo = null, hi = null, c1 = null, c2 = null;
+  const rows = (a, b) => { lo = lo == null ? a : Math.min(lo, a); hi = hi == null ? b : Math.max(hi, b); };
+  for (let [sep, x] of items) {
+    if (x.startsWith("@")) { rows(at.r, at.r); here = true; x = un(x.slice(1).replace(/^\s*\[(.*)\]\s*$/, "$1")); if (!x) continue; }
+    const k = lower(x);
+    if (k === "#all") rows(t.g.r1, t.g.r2); else if (k === "#data") rows(r1, r2); else if (k === "#headers") rows(head, head); else if (k === "#totals") rows(t.g.r2, t.g.r2); else if (k === "#this row") { rows(at.r, at.r); here = true; }
+    else {
+      const i = t.cols.findIndex((n) => lower(n) === k);
+      if (i < 0) return null;
+      if (c1 == null) c1 = c2 = t.g.c1 + i; else if (sep === ":") c2 = t.g.c1 + i; else { c1 = Math.min(c1, t.g.c1 + i); c2 = Math.max(c2, t.g.c1 + i); }
+    }
+  }
+  const g = { r1: lo ?? r1, r2: hi ?? r2, c1: c1 ?? t.g.c1, c2: c2 ?? t.g.c2 };
+  const cell = (r, c) => `$${colName(c)}${here && g.r1 === g.r2 ? "" : "$"}${r + 1}`;
+  return `${lower(t.sheet) === lower(at.sheet) ? "" : sheetRef(t.sheet) + "!"}${cell(g.r1, g.c1)}${g.r1 === g.r2 && g.c1 === g.c2 ? "" : ":" + cell(g.r2, g.c2)}`;
+}
+const TABLE_RE = /"(?:[^"]|"")*"|'(?:[^']|'')*'!|([\p{L}_\\][\p{L}\p{N}_.\\?]*)?\[((?:[^\[\]']|'.|\[(?:[^\[\]']|'.)*\])*)\]/gu;
+// The formula with every Table1[Amount] in it as cells. find(name, in small letters): the table; [@Amount] is one of own, the
+// table the formula stands in. What names no table or no column of it stays.
+export function tableRefs(s, find, at, own = null) {
+  return s.replace(TABLE_RE, (m, name, inner) => {
+    if (inner == null || (name == null && !/^\s*@/.test(inner))) return m;
+    const t = name == null ? own : find(name.toLowerCase());
+    return (t && tableCells(t, inner, at)) ?? m;
+  });
+}
+
 // ---------- tokens
 
 export const ERRORS = ["#DIV/0!", "#REF!", "#NAME?", "#VALUE!", "#N/A", "#NUM!", "#NULL!", "#SPILL!", "#CALC!", "#CYCLE!", "#ERROR!"];
@@ -95,6 +131,10 @@ const REF_RE = new RegExp(`(?:${SHEETS})?(?:(${CELL}(?::${CELL})?)|(${COLS})|(${
 // from a cell to the end of its column or row, as Google Sheets writes it: A2:A, A2:C, C2:2
 const OPEN_RE = new RegExp(`(?:${SHEETS})?(${CELL}:\\$?(?:[A-Za-z]{1,3}|[0-9]{1,7}))(?![A-Za-z0-9_(.!\\\\$:])`, "y");
 const SHEET_REF_ERR = new RegExp(`${SHEET}#REF!`, "iy");
+// a range without the empty cells at its start (A1.:A9), its end (A1:.A9) or both (A1.:.A9)
+const END = `(?:${CELL}|\\$?[A-Za-z]{1,3}|\\$?[0-9]{1,7})`;
+const TRIM_RE = new RegExp(`(?:${SHEETS})?(${END})(\\.:\\.?|:\\.)(${END})(?![A-Za-z0-9_(.!\\\\$:])`, "y");
+const TRIMS = [":", ".:", ":.", ".:."];
 const NUM_RE = /(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?/y;
 const IDENT_RE = /[\p{L}_\\][\p{L}\p{N}_.\\]*/uy;
 const AFTER_REF = /[A-Za-z0-9_(.!\\]/;
@@ -119,7 +159,7 @@ function ownWords(s) {
 
 export function tokenize(text) {
   const s = String(text ?? "");
-  const words = s.includes(":") ? ownWords(s) : null;
+  const words = s.includes(":") ? ownWords(s) : null, trims = s.includes(":.") || s.includes(".:");
   const out = [];
   let i = s.startsWith("=") ? 1 : 0;
   const push = (type, start, end, extra) => { const t = { type, text: s.slice(start, end), start, end }; if (extra) Object.assign(t, extra); out.push(t); };
@@ -143,6 +183,15 @@ export function tokenize(text) {
       if (m) { push("err", i, i + m[0].length, { value: m[0].toUpperCase() }); i += m[0].length; continue; }
     }
     // A reference, unless what follows makes it a name or a function (LOG10( is a function, not column LOG row 10).
+    const tm = trims && at(TRIM_RE, s, i);
+    if (tm) {
+      const parts = refParts(`${tm[4]}:${tm[6]}`), [a, b] = parts, sheet = tm[1] != null ? tm[1].replace(/''/g, "'") : tm[2] ?? null;
+      const kind = a.c != null && a.r != null ? (b.c != null && b.r != null ? "range" : "open") : a.c != null && b.r == null ? "cols" : a.r != null && b.c == null ? "rows" : null;
+      if (kind && parts.every((p) => (p.c == null || (p.c >= 0 && p.c < MAX_COLS)) && (p.r == null || (p.r >= 0 && p.r < MAX_ROWS)))) {
+        push("ref", i, i + tm[0].length, { sheet, ...(tm[3] != null ? { sheetTo: tm[3] } : {}), kind, parts, trim: TRIMS.indexOf(tm[5]), quoted: tm[1] != null });
+        i += tm[0].length; continue;
+      }
+    }
     let rm = words && at(OPEN_RE, s, i);
     const open = !!rm && !words.has(rm[4].slice(rm[4].indexOf(":") + 1).toLowerCase());
     if (!open) rm = at(REF_RE, s, i);
@@ -343,7 +392,8 @@ export function parse(text) {
       const g = refRange(t);
       const to = t.sheetTo != null ? { sheetTo: t.sheetTo } : {};
       if (t.kind === "cell") return { t: "ref", sheet: t.sheet, ...to, r: g.r1, c: g.c1 };
-      return { t: "range", sheet: t.sheet, ...to, ...g };
+      const range = { t: "range", sheet: t.sheet, ...to, ...g }, how = { t: "num", v: t.trim };
+      return t.trim ? { t: "fn", name: "TRIMRANGE", args: [range, how, how] } : range;
     }
     if (t.type === "name") return { t: "name", name: t.name };
     if (t.type === "fn") {
@@ -396,7 +446,7 @@ function partText(p) {
 export function refTokenText(tok) {
   const both = tok.sheetTo != null && `${tok.sheet}:${tok.sheetTo}`;
   const sheet = both ? (sheetRef(tok.sheet) === tok.sheet && sheetRef(tok.sheetTo) === tok.sheetTo ? both : `'${both.replace(/'/g, "''")}'`) + "!" : tok.sheet != null ? sheetRef(tok.sheet) + "!" : "";
-  return sheet + tok.parts.map(partText).join(":");
+  return sheet + tok.parts.map(partText).join(TRIMS[tok.trim || 0]);
 }
 
 // fn(tok) -> new text for the reference, or undefined to keep it.
