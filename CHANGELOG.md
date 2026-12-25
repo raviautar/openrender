@@ -16,10 +16,14 @@
 
 - Words you typed without a connection are there once when it is back, also when the doc was open in two windows. They could stand there twice, and an agent's words beside them too.
 - A tab you delete right after picking another one stays when your agent wrote in it in that moment, and so do words of yours in it that weren't saved yet. They went with it.
-- Two people, or you and your agent, in one line at the same moment: both changes go in where it is certain what each meant. One rewrites a word and the other splits the line there, takes out the words beside it, or takes out the same word: before, the whole line stood there twice. Where both wrote in the same place, both versions stay, with the note that says so.
+- Two people, or you and your agent, in one line at the same moment: both changes go in where it is certain what each meant. One rewrites a word and the other splits the line there, takes out the words beside it, or takes out the same word: before, the whole line stood there twice. Where both wrote in the same place, both versions stay, with the note that says so. The same holds for words on a slide or an artboard and for slide notes.
 - A line one of you splits while the other writes in it or moves something beside it keeps its two halves in order, and leaves no empty line or stray space behind.
 - Put this back, as in sheets: in an older version, one part of it (a table, a list, a paragraph, a picture) back where it stood, the rest as it is now, one Undo. Your agent does the same with one call (restore_version with part).
 - A doc's Word file dropped on Your renders goes back onto that doc, its changes waiting as suggestions, as a sheet's Excel and a deck's PowerPoint do; the line says which doc, and Open as a new one instead makes a doc of its own and takes those suggestions off the old one. A doc in the Trash gets a new one.
+
+### Dashboards
+
+- You and somebody else add a word at the same place in the same moment, and theirs starts with the letters of yours (car, carpet): you are asked which stays. Yours went without a word.
 
 ### Designs
 

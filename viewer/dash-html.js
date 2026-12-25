@@ -277,10 +277,12 @@ export function mergeWords(old, mine, theirs) {
   return open.length ? null : out;
 }
 
-// (words with the space on the same side of them; one that goes on from the other is the longer one)
+// (words with the space on the same side of them; one that goes on from the other is the longer one. Theirs that goes on
+// inside my last word, "carpet" where I wrote "car", is another word: null)
 const bothPut = (theirs, mine) => {
   if (/[<>]/.test(theirs + mine)) return null;
-  if (theirs.startsWith(mine) || mine.startsWith(theirs)) return theirs.length > mine.length ? theirs : mine;
+  if (mine.startsWith(theirs)) return mine;
+  if (theirs.startsWith(mine)) return /[\p{L}\p{N}]$/u.test(mine) && /^[\p{L}\p{N}]/u.test(theirs.slice(mine.length)) ? null : theirs;
   return (/^\s+\S/.test(theirs) && /^\s+\S/.test(mine)) || (/\S\s+$/.test(theirs) && /\S\s+$/.test(mine)) ? theirs + mine : null;
 };
 
