@@ -14,7 +14,7 @@ export function uploadName(address) {
 export async function uploadAddress(client, link, file, then) {
   const name = String(file).split(/[\\/]/).pop();
   const a = await client.call("POST", "/api/uploads", { name });
-  return [`Send ${name} to the site once, within ${a.minutes} minutes (at most ${a.max >> 20} MB), with this command where the file is:`, `curl -sS -T ${q(file)} -H ${q(`x-openrender-pass: ${a.pass}`)} ${q(link("/api/files"))}`, `Then call ${then} upload: "${a.pass}".`, `If your network doesn't let it out, stay here and go on without it: a file under 20 KB goes in the call itself (content, with base64 for a picture); for a bigger one make everything else, mark its place, and ask the user to drop ${name} on the open page.`].join("\n");
+  return [`Send ${name} to the site once, within ${a.minutes} minutes (at most ${a.max >> 20} MB), with this command where the file is:`, `curl -sS -T ${q(file)} -H ${q(`x-openrender-pass: ${a.pass}`)} ${q(link("/api/files"))}`, `Then call ${then} upload: "${a.pass}".`, `If you can't run commands, ask the user to drop ${name} ${/^import_file/.test(then) ? `on ${link("/renders")}, or pick it there with New, Import files…; it becomes a render` : "on the open page"}.`, `If your network doesn't let it out, stay here and go on without it: a file under 20 KB goes in the call itself (content, with base64 for a picture); for a bigger one make everything else, mark its place, and ask the user to drop ${name} on the open page.`].join("\n");
 }
 
 // -> {buf, file, used()}: what was sent with the pass; used() marks it taken, once it came in.

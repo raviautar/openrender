@@ -7,6 +7,8 @@ description: Make and change short animations in OpenRender (type motion): scene
 
 An animation is one file, `project/motion.json`, and the pictures, videos, sounds and fonts it names in `assets/`. It has scenes, scenes have elements, and elements have keys. The same file and the same time always give the same picture, so what you see in a frame is what the video shows. The user plays it, drags things and times on its page, and edits words beside you.
 
+Read the openrender skill as well, before the first write: the loop all types share, what makes a render theirs, and your answer at the end (under 90 words; after a change they asked for, 40 at most).
+
 Follow the loop in the openrender skill. Here you read with `get_motion` before every change and look with `look_at {id, times}`.
 
 ## Work in this order

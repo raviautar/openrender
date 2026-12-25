@@ -265,16 +265,24 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   // The lines over the slide come with MORE, which looks for what they say then.
   const none = () => {};
   let fromDoc = { onOther: none }, fromPptx = { check: none, paint: none, onChange: none }, behind = { check: none, onOther: none }, imported = { update: none, el: null };
+  // Each has its own place at the top, one under the other, and the slide and a selected text's bar keep off them.
+  const linesUp = () => [...stage.querySelectorAll(":scope > .deck-imported, :scope > .deck-from-doc")].filter((el) => !el.hidden);
+  function stackLines() {
+    let y = 10;
+    for (const el of linesUp()) { el.style.top = `${y}px`; y += el.offsetHeight + 6; }
+    return y > 10 ? y - 12 : 0;      // how much of the stage's top they take
+  }
+  function linesShown() { stackLines(); if (S.view === "one") requestAnimationFrame(() => (S.fit ? fit() : fire("view"))); }
   function startLines(m) {
     // A deck made from a doc says when the doc changed since, with one click to take it in (deck-follow.js).
-    fromDoc = m.docLine({ stage, id: A.id, docId: A.basedOn?.id || A.origin?.duplicatedFrom || null, readOnly, run: (ops, label) => run(ops, label), shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); } });
+    fromDoc = m.docLine({ stage, id: A.id, docId: A.basedOn?.id || A.origin?.duplicatedFrom || null, readOnly, run: (ops, label) => run(ops, label), shown: linesShown });
     // A PowerPoint of this deck come back from someone: what they changed in the slide in view's words, to take or leave.
-    fromPptx = m.backLine({ stage, id: A.id, readOnly, slide: () => (S.view === "grid" || !current() ? null : current()), slides: () => slides(), commit: (file, fn, label) => inside.commitEdits(file, fn, label), go: (i) => go(i), undo: () => undo(), shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); } });
+    fromPptx = m.backLine({ stage, id: A.id, readOnly, slide: () => (S.view === "grid" || !current() ? null : current()), slides: () => slides(), commit: (file, fn, label) => inside.commitEdits(file, fn, label), go: (i) => go(i), undo: () => undo(), shown: linesShown });
     // A chart or a number from a sheet says when the sheet no longer has it, with one click to take it in; slides other than
     // the shown one too: once for the whole deck, one click takes them all (chart-line.js).
-    behind = m.chartLine({ stage, id: A.id, readOnly, slide: () => (S.view === "grid" || !current() ? null : { ...current(), hash: S.hashes?.[current().file] ?? null }), slides: () => slides().map((x) => { const hash = S.hashes?.[x.file] ?? null; return { ...x, hash, plain: hash != null && S.plain?.get(x.file) === hash }; }), run: (ops, label) => run(ops, label), look: () => chartLook(), slideW: () => S.w, shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); } });
+    behind = m.chartLine({ stage, id: A.id, readOnly, slide: () => (S.view === "grid" || !current() ? null : { ...current(), hash: S.hashes?.[current().file] ?? null }), slides: () => slides().map((x) => { const hash = S.hashes?.[x.file] ?? null; return { ...x, hash, plain: hash != null && S.plain?.get(x.file) === hash }; }), run: (ops, label) => run(ops, label), look: () => chartLook(), slideW: () => S.w, shown: linesShown });
     // what differs from the PowerPoint file it came from, in one line, until its ×
-    imported = m.importedLine({ stage, id: A.id, deck: () => S.deck, shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); }, go: (sid) => { const i = indexOf(sid); if (i < 0) return; if (S.view === "grid") setView_("one"); go(i); } });
+    imported = m.importedLine({ stage, id: A.id, deck: () => S.deck, shown: linesShown, go: (sid) => { const i = indexOf(sid); if (i < 0) return; if (S.view === "grid") setView_("one"); go(i); } });
     fromPptx.check();
     render();
   }
@@ -354,7 +362,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     editChart: () => editChart(),
     // where a selected text's bar may go besides over or under it: above the slide, and under it (inspect.js)
     barSpots: (h) => [S.ty - h - 6, S.ty + S.h * S.z + 6],
-    barAvoid: () => [imported?.el, layoutBar, toolbar].filter((el) => el && !el.hidden),
+    barAvoid: () => [...linesUp(), layoutBar, toolbar].filter((el) => el && !el.hidden),
     showBoard(file) { const i = indexOf(file); if (i >= 0 && i !== S.cur) go(i); },
     boardsFor: () => (curFile() ? [{ file: curFile(), b: D.canvas.boards[curFile()] }] : []),
     record(entry, label) { push({ label, undo: entry.undo, redo: entry.redo, file: entry.data?.board }); },
@@ -542,8 +550,8 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const W = stage.clientWidth, H = stage.clientHeight;
     // Little height (a phone held sideways): the slide takes nearly all of it, with the toolbar just under it.
     const pad = H < 320 ? 8 : PAD, bar = S.toolbarPad || 56;
-    // the line about the PowerPoint file it came from takes its room above the slide
-    const top = imported.el && !imported.el.hidden ? imported.el.offsetHeight + 4 : 0;
+    // the lines about the file it came from, or one that came back, take their room above the slide
+    const top = stackLines();
     const z = Math.max(0.05, Math.min((W - 2 * pad) / S.w, (H - 2 * pad - bar - top) / S.h));
     S.fit = true;
     setView(z, (W - S.w * z) / 2, top + Math.max(pad, (H - top - bar - S.h * z) / 2));

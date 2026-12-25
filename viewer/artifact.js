@@ -4,7 +4,7 @@
 
 import { setSystemUsed } from "./system-use.js";
 import { guardLinkDrops } from "./link-drop.js";
-import { api, onEvents, icon, inkOf, typeMark, esc, decoded, openMenu, toast, use, whenUsed, TYPES, oneOf, openNewMenu, alsoNew, leaveOut, relTime, noteChanged, SHOWN_VERSION, touchOnly } from "./ui.js";
+import { api, onEvents, icon, inkOf, typeMark, esc, decoded, openMenu, menuButton, toast, use, whenUsed, TYPES, oneOf, openNewMenu, alsoNew, leaveOut, relTime, noteChanged, SHOWN_VERSION, touchOnly } from "./ui.js";
 import { createThreads, statusOf } from "./threads.js";
 import { openShortcuts, asksShortcuts, pressed, K, IS_MAC } from "./keys.js";
 import { bindPalette, openPalette } from "./palette-key.js";
@@ -445,7 +445,7 @@ function startTalk(host) {
     if (clicked || keyed) comments.setMode(true);
     return comments;
   });
-  held(parts.comments, { button: $("#comments-more") }).then(({ clicked }) => { if (clicked) $("#comments-more").click(); });      // its menu is comments.js's
+  menuButton($("#comments-more"), () => comments?.menu() || [{ label: "Show all comments", icon: "list", onSelect: () => talked().then((c) => c.togglePanel(true)) }], { align: "right" });
   if (/^#comment-/.test(location.hash)) parts.comments().catch(() => {});
 }
 

@@ -88,7 +88,7 @@ for (const [type, K] of Object.entries(KINDS)) test(`${type}: used in its first 
 });
 
 // A button that comes late, or one whose words change, moves the others away from under a press.
-for (const [type, K] of Object.entries(KINDS)) test(`${type}: its buttons stay where they are when the rest of the page comes in, and the arrow by Comment opens then if it was pressed before`, { skip, timeout: 60000 }, async () => {
+for (const [type, K] of Object.entries(KINDS)) test(`${type}: its buttons stay where they are when the rest of the page comes in, and the arrow by Comment has its menu at once`, { skip, timeout: 60000 }, async () => {
   await journey(async (J) => {
     const a = await J.call("/api/artifacts", { type, title: "Bread week" });
     await K.make?.(J, a);
@@ -106,9 +106,11 @@ for (const [type, K] of Object.entries(KINDS)) test(`${type}: its buttons stay w
       await J.wait(400);
       const was = await bars(), arrow = await J.run(`["#comments-more", "#dx-comments-more", "#ds-comments-more"].find((x) => document.querySelector(x)?.offsetWidth) || ""`);
       assert.ok(held.length, "something is held back");
-      if (arrow) { await J.click(`document.querySelector(${JSON.stringify(arrow)})`, "the arrow by Comment"); await J.wait(200); }
+      const row = `[...document.querySelectorAll(".menu [role^=menuitem]")].find((x) => /all comments/.test(x.textContent))`, press = async () => { await J.click(`document.querySelector(${JSON.stringify(arrow)})`, "the arrow by Comment"); await J.until(`!!(${row})`, "its menu", 1500); };
+      const later = ["design", "slides", "whiteboard"].includes(type);      // their list of comments is one of the later files
+      if (arrow) { await press(); if (later) await J.click(row, "Show all comments"); else await J.key("Escape"); }
       on = true; held.splice(0).forEach(pass);
-      if (arrow) { await J.until(`[...document.querySelectorAll(".menu [role^=menuitem]")].some((x) => /all comments/.test(x.textContent))`, "its menu opens once it can", 8000); await J.key("Escape"); }
+      if (later) { await J.until(`!!document.querySelector("#comments-panel")`, "the list opens once it can", 8000); await press(); await J.click(row, "and it closes"); }
       await J.until(`performance.getEntriesByType("resource").some((x) => x.name.includes("/agent-live.js") && x.responseEnd)`, "the last part is in", 9000);
       await J.wait(600);
       assert.deepEqual(await bars(), was);

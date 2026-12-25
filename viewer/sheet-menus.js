@@ -370,7 +370,7 @@ export function createMenus(X) {
       const seen = new Map();
       for (let r = g.r1; r <= Math.min(g.r2, g.r1 + 500); r++) for (let c = g.c1; c <= g.c2; c++) { const t = G.engine.show(G.sid, r, c).text; if (t && !seen.has(t) && seen.size < 12) seen.set(t, { label: t, color: Object.values(CHIP)[seen.size % 8] }); }
       const opts = curCell()?.options || (seen.size ? [...seen.values()] : presetFor(headerOver(g.r1, g.c1)));
-      editOptions(opts, (o) => fmtRanges({ type: "dropdown", options: o }));
+      editOptions(opts, (o) => fmtRanges({ type: "dropdown", options: o }), true);
       return;
     }
     if (type === "checkbox") {
@@ -393,8 +393,8 @@ export function createMenus(X) {
   }
   X.setType = setType;
 
-  // The options of a dropdown, with their colours.
-  function editOptions(start, done) {
+  // The options of a dropdown, with their colours. chosen: it is for the chosen cells, whose options may stand in cells.
+  function editOptions(start, done, chosen = false) {
     const d = document.createElement("dialog");
     d.className = "oa-dialog sx-options";
     const still = X.still();
@@ -403,7 +403,7 @@ export function createMenus(X) {
     const render = () => {
       d.innerHTML = `<h2>Dropdown options</h2><div class="sx-presets">${Object.keys(PRESETS).map((k) => `<button type="button" class="chipbtn" data-p="${esc(k)}">${esc(k)}</button>`).join("")}</div>
         <div class="sx-opts">${opts.map((o, i) => `<div class="sx-opt" data-i="${i}"><button type="button" class="sx-dot" style="background:${esc(o.color || CHIP.gray)}" aria-label="Colour"></button><input value="${esc(o.label)}" aria-label="Option"><button type="button" class="icon-btn" data-del="${i}" aria-label="Remove">${icon("x", 14)}</button></div>`).join("")}</div>
-        <button type="button" class="text-btn sx-addopt">${icon("plus", 14)}Add an option</button>
+        <button type="button" class="text-btn sx-addopt">${icon("plus", 14)}Add an option</button>${chosen ? `<button type="button" class="text-btn sx-fromcells">${si("table")}Take them from cells</button>` : ""}
         <div class="actions"><button type="button" class="btn" value="no">Cancel</button><button type="button" class="btn primary" value="yes">Done</button></div>`;
     };
     render();
@@ -413,6 +413,7 @@ export function createMenus(X) {
       const p = e.target.closest("[data-p]"); if (p) { opts = PRESETS[p.dataset.p].map((o) => ({ ...o })); render(); return; }
       const del = e.target.closest("[data-del]"); if (del) { read(); opts.splice(Number(del.dataset.del), 1); render(); return; }
       if (e.target.closest(".sx-addopt")) { read(); opts.push({ label: `Option ${opts.length + 1}`, color: Object.values(CHIP)[opts.length % 8] }); render(); d.querySelector(".sx-opt:last-child input")?.select(); return; }
+      if (e.target.closest(".sx-fromcells")) { d.close(); if (still()) X.checks.open("list"); return; }
       const dot = e.target.closest(".sx-dot");
       if (dot) { read(); const i = Number(dot.closest(".sx-opt").dataset.i); const list = Object.values(CHIP); opts[i].color = list[(list.indexOf(opts[i].color) + 1) % list.length]; render(); return; }
       const b = e.target.closest(".actions button");
@@ -438,14 +439,20 @@ export function createMenus(X) {
     const b = grid.cellBox(r, c);
     const rect = grid.canvas.getBoundingClientRect();
     const at = { x: rect.left + b.x, y: rect.top + b.y + b.h };
-    const set = (v) => { X.guard([{ r1: r, c1: c, r2: r, c2: c }]).then((y) => y && apply([{ op: "cells.set", at: addr(r, c), values: [[v == null ? null : { v }]] }])); };
+    const put = (val) => { X.guard([{ r1: r, c1: c, r2: r, c2: c }]).then((y) => y && apply([{ op: "cells.set", at: addr(r, c), values: [[val]] }])); };
+    const set = (v) => put(v == null ? null : { v });
     if (cell?.type === "person") {
       openMenu(null, [{ head: "People" }, ...people().map((p) => ({ label: p.name + (p.kind === "agent" ? " (agent)" : ""), iconHtml: `<span class="avatar sm" style="background:${avatarColor(p)}">${face(p)}</span>`, onSelect: () => set(p.name) })), "-", { label: "Clear", onSelect: () => set(null) }], { x: at.x, y: at.y, keys });
       return;
     }
-    const opts = cell?.options || [];
-    openMenu(null, [...opts.map((o) => ({ label: o.label, iconHtml: `<span class="sx-chip" style="--c:${esc(o.color || CHIP.gray)}"></span>`, checked: G.engine.show(G.sid, r, c).text === o.label, onSelect: () => set(o.label) })), "-",
-      { label: "Clear", onSelect: () => set(null) }, { label: "Edit options", icon: "edit", onSelect: () => editOptions(opts, (o) => apply([{ op: "cells.format", range: addr(r, c), type: "dropdown", options: o }])) }], { x: at.x, y: at.y, keys });
+    // from a list over it: as its cells are now, each as the value it is there; the cell becomes one of the others
+    const over = X.checks.listAt(r, c), opts = X.checks.options(r, c) || [], from = X.checks.place(r, c);
+    const pick = (o) => put(o.v !== undefined ? { v: o.v, ...(cell?.type === "dropdown" ? {} : { type: "dropdown" }) } : o.label.startsWith("=") ? { v: o.label } : o.label);
+    const edit = from ? { label: "Go to the list", icon: "arrow", onSelect: () => { X.switchSheet(from.sid); X.setSel(from.g.r1, from.g.c1, { range: from.g }); } }
+      : over ? { label: "Data validation", icon: "edit", onSelect: () => X.checks.open("list") }
+      : { label: "Edit options", icon: "edit", onSelect: () => editOptions(opts, (o) => apply([{ op: "cells.format", range: addr(r, c), type: "dropdown", options: o }]), true) };
+    openMenu(null, [...(opts.length ? opts.map((o) => ({ label: o.label, iconHtml: `<span class="sx-chip" style="--c:${esc(o.color || CHIP.gray)}"></span>`, checked: G.engine.show(G.sid, r, c).text === o.label, onSelect: () => pick(o) })) : [{ head: "The list is empty" }]), "-",
+      { label: "Clear", onSelect: () => set(null) }, edit], { x: at.x, y: at.y, keys });
     if (keys) document.querySelector('.menu [aria-checked="true"]')?.focus();
   }
 
@@ -904,6 +911,7 @@ export function createMenus(X) {
     if (!G.readOnly) add(row({ label: "Save as a view", icon: "plus" }), () => { closePop(); X.mine.saveAs(); });
     if (G.readOnly) { P.place(); input.addEventListener("input", () => X.mine.set(t, { query: input.value.trim() || null })); return; }
     add(row({ label: t.header !== false ? "First row is not a header" : "First row is a header" }), () => { closePop(); apply([{ op: "table.update", table: t.id, header: t.header === false }]); });
+    if (t.look) add(row({ label: "Take off its Excel colours", iconHtml: si("fill") }), () => { closePop(); apply([{ op: "table.update", table: t.id, look: null }]); });
     add(row({ label: "Remove table", icon: "trash", danger: true }), () => { closePop(); apply([{ op: "table.remove", table: t.id }]); });
     // one word is looked for in every column as it is typed; "paid, over 100" is said back, and Enter shows those rows
     let qt = null;

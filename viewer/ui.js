@@ -2,7 +2,7 @@
 // Every icon here is drawn for OpenRender: simple strokes on a 24 grid.
 
 import { KINDS, KIND_ORDER } from "./code-names.js";
-import { press, whenGone } from "./later.js";
+import { later, press, whenGone } from "./later.js";
 import { serverInfo } from "./server-info.js";
 import { once } from "./asked-once.js";
 import { composedKeys, longPress, menuTakesPress } from "./touch-press.js";
@@ -841,6 +841,7 @@ export function plainError(text) {
   if (s === "this render isn't here any more") s += ". It may be in the Trash.";
   return /^[a-z][a-z']* /.test(s) ? s[0].toUpperCase() + s.slice(1) : s;
 }
+const PLACE = later("./toast-place.js", { plain: true });      // off what is typed
 export function toast(text, { error = false, ms = 2600, action = null, also = null } = {}) {
   if (error) text = plainError(text);
   // Signed out on the hosted site (the server says "signed out"): offer to sign in, in a new tab, back to this page.
@@ -873,11 +874,13 @@ export function toast(text, { error = false, ms = 2600, action = null, also = nu
     ms = Math.max(ms, touchOnly() ? 8000 : 5000);
   }
   box.append(t);
+  const place = PLACE.now();
+  if (place) place.keepClear(box); else PLACE().then((m) => m.keepClear(box), () => {});      // (without it, it stays at the bottom)
   let timer = setTimeout(() => t.remove(), ms), started = Date.now(), held = false;
   // One that can be acted on stays while the pointer or a finger is on its button, and a moment after.
   for (const act of t.querySelectorAll(".toast-action")) {
-    act.addEventListener("pointerenter", () => { if (held) return; held = true; clearTimeout(timer); ms -= Date.now() - started; });
-    act.addEventListener("pointerleave", () => { if (!held) return; held = false; started = Date.now(); ms = Math.max(ms, 2500); timer = setTimeout(() => t.remove(), ms); });
+    act.addEventListener("pointerenter", () => { if (held) return; held = true; t.classList.add("held"); clearTimeout(timer); ms -= Date.now() - started; });
+    act.addEventListener("pointerleave", () => { if (!held) return; held = false; t.classList.remove("held"); started = Date.now(); ms = Math.max(ms, 2500); timer = setTimeout(() => t.remove(), ms); });
   }
   return t;
 }

@@ -54,17 +54,20 @@ test("a timed ask is held to the source's own minutes from the sheet, whatever t
   assert.equal(hits, 1);
 });
 
-test("timed readings run two at a time in a process, the next waiting for one to end", async (t) => {
-  const w = hosted(t), ann = w.person("ann"), sheets = [];
-  for (let i = 0; i < 4; i++) sheets.push(await sheetWith(ann));
+test("timed readings run two at a time in a process, one of a person's, the next waiting for one to end", async (t) => {
+  const w = hosted(t), ann = w.person("ann"), ben = w.person("ben"), sheets = [];
+  for (let i = 0; i < 4; i++) sheets.push([ann, await sheetWith(ann)]);
   let free; hold = new Promise((ok) => { free = ok; });
   most = 0;
-  const all = Promise.all(sheets.map((s) => tick(ann, s)));
-  await sleep(500);
+  const all = sheets.map(([who, s]) => tick(who, s));
+  await sleep(400);
+  assert.equal(most, 1, "a person's own go one after the other");
+  // so there is a turn for somebody else, whose address is read while Ann's slow ones wait
+  const other = await sheetWith(ben), his = tick(ben, other);
+  await sleep(400);
   assert.equal(most, 2);
   free(); hold = null;
-  const r = await all;
-  assert.deepEqual(r.map((x) => x.status), [200, 200, 200, 200]);
+  assert.deepEqual((await Promise.all([...all, his])).map((x) => x.status), [200, 200, 200, 200, 200]);
   assert.equal(most, 2);
 });
 
@@ -161,8 +164,8 @@ test("a wait for a turn ends by itself: a person and an agent are told in a sent
     const r = await Promise.all([cy.call("POST", `${c.at}/pull`, { url: `${URL}?cy` }), cy.call("POST", `${c.at}/sources/${c.src}/refresh`, { author: "Claude" })]);
     assert.deepEqual(r.map((x) => [x.status, x.body.error]), [[429, late], [429, late]]);
     assert.equal(slow.length, 4, "it was never read");
-    // timed ones have turns of their own, two: the third isn't read, isn't said to be, and is read the next time
-    const more = await sheetWith(ann), first = [tick(ann, a), tick(ann, more)];
+    // timed ones have turns of their own, two, one a person: the third isn't read, isn't said to be, and is read the next time
+    const first = [tick(ann, a), tick(bob, b)];
     for (let i = 0; i < 100 && slow.length < 6; i++) await sleep(20);
     const third = await tick(cy, c);
     assert.deepEqual([third.status, third.body.skip, third.body.checked], [200, true, undefined], JSON.stringify(third.body));

@@ -30,7 +30,7 @@ const MOST = { design: 238, whiteboard: 200, doc: 314, slides: 213, sheet: 385, 
 const weight = (f) => zlib.gzipSync(fs.readFileSync(path.join(V, f), "utf8").replace(/^[ \t]*\/\/.*\n/gm, "").replace(/^[ \t]+/gm, ""), { level: 6 }).length / 1024;
 // file -> what it serves; no kind needs it at once
 const LATER = {
-  "icon-pick.js": "choosing an icon", "code-diff.js": "what an agent changed in code", "same-part.js": "the same piece on other artboards", "zip-long.js": "sending more than a megabyte",
+  "icon-pick.js": "choosing an icon", "toast-place.js": "a message shown", "code-diff.js": "what an agent changed in code", "same-part.js": "the same piece on other artboards", "zip-long.js": "sending more than a megabyte",
   "sheet-compare.js": "two versions compared", "sheet-back.js": "an Excel file that came back", "sheet-match.js": "an Excel file that came back", "sheet-said.js": "a formula, a rule or a chart in words", "sheet-why.js": "an error's card",
   "deck-take.js": "a PowerPoint file that came back", "sheet-figures.js": "a slide's numbers from a sheet", "slide-replace.js": "Find and replace in a deck",
   "artifact-more.js": "the ··· menu", "details.js": "the ··· menu", "share.js": "sharing and export", "design-files.js": "files brought in", "import-many.js": "files brought in", "agent-live.js": "what an agent did",

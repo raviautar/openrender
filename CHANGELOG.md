@@ -5,9 +5,11 @@
 ### In every render
 
 - What an agent makes shows its title and a line on what it will show from the first second, dashboards, design systems and web pages too, in place of "No data yet" or an empty page.
-- Your agent's closing message is short: the link, and what you have to check first.
+- Your agent's closing message is short: the link, and what you have to check first. After a small change it is two lines on what is different, without the same questions again.
+- A page your agent makes says each thing once; the date, the price and the promise came back in a strip of facts and at the end. People are shown by their things or as one simple figure.
 - Ask your agent where a render is on your computer and it tells you the folder; it didn't know, and made a copy nobody asked for. ··· > Details > Storage copies the folder's path, and `openrender show` prints it. Only on the computer OpenRender runs on.
 - What your agent makes takes its colours and the way it is drawn from the subject. Much of it came out deep green, with a flat drawing under the heading.
+- A message at the bottom (“Deleted 3 things. Undo”) no longer lies on what you press or type: it stands above a sheet’s tools, an animation’s bar and a deck’s notes, and goes to the top while you write where it would be. The line over a slide about a PowerPoint that came back keeps off the tool bar of the words you picked.
 
 ### Whiteboards
 
@@ -18,12 +20,17 @@
 
 - A name in a logo your agent makes is drawn in its real typeface, from Google Fonts or the kit's own .ttf or .woff, so it looks the same in a picture, in print and on a sign. Only the typeface's name is asked of Google Fonts, never your words.
 - The contrast shown by a colour counts only the grounds it is said to carry words on, not those it says never to use.
+- ⌘Z pressed right after a file, a component or a set is deleted or added takes that back. Until it was saved, it took back the change before.
 
 ### The hosted site
 
+- Connect your agent says when your agent has come in, what to ask it first, and what to do when a line doesn't work; Cursor is named. An empty Your renders starts with connecting your agent, and takes a file you drop on it.
+- A chat on a render says when no agent is connected to your account yet, with the way to connect one. It said it was waiting for one.
+- An agent that can't run commands tells you where to drop a file from your computer.
 - A render opens about a second sooner on a slow phone, sheets and slides most of all. Menus, side panels and the like come right after: one you press before it is there opens as soon as it is, and when the connection drops the page says so and offers to try again.
 - On the hosted site, search finds a render by the colours it shows ("blue", "plum"), as it does on your computer. A render gets its colours the next time it is saved.
 - A render opened in the minutes the site gets a new version opens by itself. Its page could stay empty until it was reloaded, and so could a dashboard's picture in Your renders.
+- What you copied in a render (a slide, boards, an element, its look) goes from the browser when you sign out, or when someone else signs in on it, so the next person can't paste it. The sign-in method you used last stays.
 
 ### Docs
 
@@ -67,6 +74,11 @@
 - A PDF of a sheet keeps the line breaks in a cell, draws the lines you gave cells, leaves out rows folded away in a group, and makes a number too long for its cell smaller instead of cutting it off.
 - A colour rule or a filter "over 8:00" no longer takes in a shift of exactly eight hours worked out over midnight.
 - Excel files written by a program (Python's openpyxl) are no longer said to be protected when they aren't.
+- A dropdown can take its options from cells, on another tab too: Dropdown, then Take them from cells (or Data validation, One of a list). It offers what stands there now. One from Excel keeps following its cells, with its message and what it refuses, and goes back so; it came in with that day's options as fixed words.
+- An option that is a number or a percentage goes in as one, so a column of them adds up. It went in as text.
+- A colour rule or a check that reads another tab follows it when rows go in there or the tab gets another name.
+- An Excel table keeps its colours, here, in a PDF and back in Excel, and a filter by a condition goes to Excel as one.
+- An Excel file goes back with its own typefaces, its page breaks set by hand (a new page in the PDF too) and its names, also one that belonged to one tab. The button of a group stands at its total, as in the file.
 
 ### Dashboards
 
