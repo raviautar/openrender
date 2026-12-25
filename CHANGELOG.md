@@ -23,6 +23,8 @@
 - Animations: an agent makes the MP4, the GIF and the MOV with a clear background too, and gives captions as plain lines, timed to a voice in the animation.
 - Animations: an agent without the skill's files is told how one is written when it makes its first; it used to find out from refusals.
 - Animations: ⌘C, ⌘V, ⌘D and S (split) work on a sound and on a caption; they did nothing. An effect used more than once has one row on the timeline.
+- On the site, an agent's refresh of a web address that answers slowly no longer holds up your own edits of that sheet, and the address is read once.
+- On the site, a render deleted for good takes the small pictures of its boards with it; they stayed. An address that doesn't exist answers 404 at once.
 - On the site, a long CSV, Markdown or text file (up to 40 MB) comes in, and a paste of up to 500,000 cells is saved; past 4 MB both were refused, a CSV on an open sheet with "Unexpected token 'R'".
 - On the site, a page left open while a new version goes up goes on whole: the parts it loads later (a slide by its layout, a menu) are its own version's. They came from the new one, and four of nineteen didn't fit.
 - On the site, a page opened in the minute a new version goes up, whose scripts don't come, loads itself again and says so if that doesn't help; it stayed empty. A page whose parts are gone offers the reload at once, also after a step back to an older version.
