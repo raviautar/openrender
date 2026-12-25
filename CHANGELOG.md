@@ -32,6 +32,7 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 - Sheets on a phone: what looks off after a file comes in is said over the width of the screen, and leaves half of the sheet in sight.
 - A range filled from a file no longer offers to refresh every 15 minutes where nothing can read that file again. An agent that asks for it hears why.
 - Make chart on a list of orders draws the amount by month, or by a column of few names; it drew a line through every order number.
+- Times with a time zone in a file you bring in (2026-01-31T23:30:00Z, as web tools write them) are dates; they stayed text. A dashboard of days with a time behind them goes by month, as one of days does; it drew every row. The line after the import says which zone.
 - ⌥= under a list that isn't filled in yet adds up all its rows, so the total is right once they are; it took only the rows that had a number.
 - Sort takes the whole of an export that ends with its total. An empty row in it and a total under it made it sort the rows before that empty row only, without a word.
 
@@ -84,14 +85,14 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 - Export, Web page (.html): the deck as one file that plays in any browser, offline too, without your notes and skipped slides.
 - Charts by hand, from a small table you type or paste in. Charts and numbers can come from a sheet, follow their cells, and say when the sheet changed, with one press for all of them.
 - One more layout, Big numbers. A slide with words can change its layout, and Look gives the whole deck its font, colours and background, with one Undo.
-- Several slides picked in the strip move, copy and delete together. Find has Replace, in the words and in the notes. ⌘G groups, Tab moves a bullet in, ⌘K links.
+- Several slides picked in the strip move, copy and delete together. Find has Replace, in the words and in the notes. ⌘G groups, Tab moves a bullet in, ⌘K links. Replace in every slide reads the slides all at once, so on the site a deck of 120 no longer takes half a minute.
 - Presenting: your phone shows the notes, the time, and Back and Next (on the hosted site, or when your phone can reach your OpenRender). B makes the screen black and W white until you go on. Rehearse times each slide against the talk's length. A reload goes on at the same slide, and Copy link to present from here opens the show there. A film on a slide plays and pauses with a click, or by itself when its slide shows if it is set to, and stops when the slide goes.
 - Presenting: D or the pen in the bar draws on the slide; E wipes its lines and Esc stops drawing. When the connection goes in the middle of a talk, the show goes on with the slides it has (up to twelve are kept loaded), and a slide it doesn't have says so while the show stays where it is.
 - A deck made from a doc says when the doc changed since, and takes in its new words slide by slide. It never writes over a slide you worked on.
 - A comment pinned on a slide's words follows them.
 - An older version names the slides that are new, gone, moved or changed, and on a slide which words and boxes.
 - On a phone: typing brings the words up close, and the whole slide comes back when you are done.
-- Slides from PowerPoint: a doughnut chart comes in as a doughnut (it was a pie) and a radar chart as a radar (it was a marked place with its numbers); an area chart's areas are filled as PowerPoint draws them; a link has the theme's link colour, not its first accent.
+- Slides from PowerPoint: a doughnut chart comes in as a doughnut (it was a pie) and a radar chart as a radar (it was a marked place with its numbers); an area chart's areas are filled as PowerPoint draws them; a link has the theme's link colour, not its first accent. Both go out to PowerPoint again as a doughnut and a radar you can edit (they went out as pictures).
 - Replace keeps a sign written as a code (€, —, é in a slide's file) as it was, and leaves the words drawn in a chart alone, as Find does. A slide number from PowerPoint says the number the slide has now: after a move, in a copy.
 - Words you typed on a slide somebody else changed meanwhile are kept beside it, also when the connection goes right then; they could be dropped without a word.
 
@@ -149,7 +150,7 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 
 ### In every render
 
-- See your agent at work: who is reading or writing, and where. When it is done a card says what it changed, with Undo, which keeps everything done since. The card doesn't stay over your work: it folds into the top bar, and in a sheet, a dashboard or a doc on a phone it waits there from the start.
+- See your agent at work: who is reading or writing, and where. When it is done a card says what it changed, with Undo, which keeps everything done since. The card doesn't stay over your work: it folds into the top bar, and in a sheet, a dashboard or a doc on a phone it waits there from the start. On a phone the tools of a dashboard step aside while you read down, as a doc's do.
 - Ask agent on what you picked: words, cells, an element, a slide, a sticky, part of a chart or an animation. Your agent also reads what is picked, so "this" typed in a terminal lands there.
 - Notify me when my agent is done, under Details. Off until you turn it on.
 - An older version can be compared with the one before, with now or with any other, in docs, sheets and slides. A version of any kind can have a name ("Sent to Anna") and then stays when old ones are thinned.

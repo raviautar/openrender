@@ -26,6 +26,8 @@ body.dx-bare #dash-stage, body.dx-embed #dash-stage { top: 0; right: 0; }
 .dx-toolbar .icon-btn[disabled] { opacity: 0.4; cursor: default; }
 body.is-dash.dx-panel-open .dx-toolbar, body.is-dash.chat-open .dx-toolbar { left: calc(50% - 180px); }
 body.dx-viewing .dx-toolbar { display: none; }
+.dx-toolbar { transition: transform 0.2s ease, opacity 0.2s ease; }
+.dx-toolbar.tucked { transform: translate(-50%, calc(100% + 30px)); opacity: 0; pointer-events: none; }
 
 .dx-version { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 5; display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 14px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-menu); font-size: 13.5px; white-space: nowrap; max-width: calc(100% - 32px); }
 .dx-version[hidden] { display: none; }

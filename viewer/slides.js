@@ -2120,6 +2120,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
 
   // ---------- presenting
 
+  let room = null;                 // the show, while there is one: told which slides were written meanwhile
   function present({ mode = "full", from = S.cur, rejoin = false, rehearse = false } = {}) {
     if (!slides().length) { toast("Add a slide first"); return; }
     // The words just typed on a slide are written first; the show opens at once (full screen needs the click).
@@ -2127,11 +2128,11 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     saveNotes();
     inside.exit();
     S.presenting = true;
-    openPlayer({
+    room = openPlayer({
       saved,
       id: A.id, deck: S.deck, w: S.w, h: S.h, start: slides()[from]?.id, mode,
       notes: pref("oa-present-notes", "off") === "on", rejoin, rehearse, talk: talkLink(A.id, { present: true }),
-      onExit: (lastId) => { S.presenting = false; const i = indexOf(lastId); if (i >= 0) go(i); stage.focus({ preventScroll: true }); sayBlank(); },
+      onExit: (lastId) => { S.presenting = false; room = null; const i = indexOf(lastId); if (i >= 0) go(i); stage.focus({ preventScroll: true }); sayBlank(); },
     });
   }
   // A show of slides nobody wrote on yet is blank: said once it is over.
@@ -2212,9 +2213,10 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const files = normalizeDeck(d.deck).slides.map((s) => s.file).filter((f) => known.has(f) && (all || was[f] !== d.hashes?.[f]));
     seenAt = at ?? null;
     if (!files.length && !all && d.rev === S.deckRev) { if (S.dirty.size) loadThumbs(); return; }
-    if (all) forget();
+    if (all) { forget(); room?.changed(); }
     for (const file of files) {
       forget(file);
+      room?.changed(file);
       markDirty(file);
       const f = S.frames.get(file);
       if (f) loadFrame(f);
@@ -2230,9 +2232,10 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const files = [...new Set([p, ...(evt?.files || [])])].map((x) => String(x || "").replace(/^project\//, ""));
     let deckChanged = files.includes("deck.json");
     for (const file of files) {
-      if (file === "theme.css") { for (const f of S.frames.values()) loadFrame(f); forget(); for (const s of slides()) markDirty(s.file); continue; }
+      if (file === "theme.css") { room?.changed(); for (const f of S.frames.values()) loadFrame(f); forget(); for (const s of slides()) markDirty(s.file); continue; }
       if (!/\.html$/.test(file)) continue;
       forget(file);
+      room?.changed(file);
       markDirty(file);
       heard.add(file);
       const f = S.frames.get(file);
@@ -2467,14 +2470,16 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       const needle = q.toLowerCase(), many = (t) => { let n = 0; for (let i = String(t).toLowerCase().indexOf(needle); i >= 0; i = String(t).toLowerCase().indexOf(needle, i + needle.length)) n++; return n; };
       let n = 0;
       const j = await run(async () => {
-        const ops = [];
-        for (const s of all ? slides() : slides().filter((x) => x.id === hit?.slide)) {
+        const ops = [], these = all ? slides() : slides().filter((x) => x.id === hit?.slide);
+        // every slide's words as they are now, asked for together: one by one a deck of 120 took half a minute on the site
+        const now = new Map(await Promise.all(these.filter(() => all || !hit.notes).map(async (s) => [s.file, await textNow(s.file)])));
+        for (const s of these) {
           if (!all && hit.notes) {
             const r = replaceText(s.notes || "", q, w, { only: hit.k });
             if (r.n) { ops.push({ op: "slide.update", slide: s.id, notes: r.text }); n += r.n; }
             continue;
           }
-          const t = await textNow(s.file);
+          const t = now.get(s.file);
           let only = null;
           if (!all) {
             const parts = slideParts(t).filter((p) => p.words);

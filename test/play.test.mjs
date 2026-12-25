@@ -385,6 +385,19 @@ test("the connection gone in the middle of a talk: the slides there go on; one t
   } finally { globalThis.fetch = was; }
 });
 
+test("a slide somebody corrects during the talk is shown as corrected: the frame loaded beforehand loads again, the one on the screen stays", async () => {
+  const w = show(), room = play(), frame = (x) => [...w.doc.querySelectorAll(".pl-frame")].find((f) => f._src?.includes(`slide-${x}`));
+  await until(() => w.count() === "1 / 5" && frame("e"));
+  const [a, b, d] = [frame("a"), frame("b"), frame("d")];
+  room.changed("slide-d.html"); room.changed("slide-a.html");
+  await until(() => frame("d") && frame("d") !== d);
+  assert.equal(frame("b"), b, "the others stay as they are"); assert.equal(frame("a"), a, "the slide on the screen isn't taken away");
+  w.key("ArrowRight"); await until(() => w.count() === "2 / 5");
+  await until(() => frame("a") && frame("a") !== a);
+  room.changed(); await until(() => frame("c") && frame("d") && frame("e")); assert.equal(frame("b"), b);
+  room.close();
+});
+
 test("D or the pen draws on the slide: a click there draws and doesn't go on; D again, or Esc, stops drawing", async () => {
   const w = show();
   const room = play();
@@ -648,9 +661,12 @@ test("the same person's phone is the talk's remote: the talk says where it is, g
 test("on the site the talk's words go over Realtime, and a page doesn't hear its own: a tablet presenting the deck gets no 'presented on another screen' bar from its own talk", async () => {
   // Realtime, as far as a page sees it: a broadcast reaches every other socket on the topic, never the one that sent it.
   const sockets = [];
+  let stir = 0;                                                                   // sockets, words and questions so far
+  const quiet = async () => { for (let still = 0, was = -1; still < 5; still = stir === was ? still + 1 : 0) { was = stir; await new Promise((r) => setTimeout(r, 5)); } };
   class FakeSocket {
-    constructor() { this.readyState = 0; sockets.push(this); setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); }
+    constructor() { this.readyState = 0; stir++; sockets.push(this); setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); }
     send(raw) {
+      stir++;
       const m = JSON.parse(raw);
       if (m.event === "phx_join") setTimeout(() => this.onmessage?.({ data: JSON.stringify({ topic: m.topic, event: "phx_reply", payload: { status: "ok" } }) }), 0);
       else if (m.event === "broadcast") for (const s of sockets) if (s !== this && s.readyState === 1) s.onmessage?.({ data: JSON.stringify({ topic: m.topic, event: "broadcast", payload: m.payload }) });
@@ -662,7 +678,7 @@ test("on the site the talk's words go over Realtime, and a page doesn't hear its
   // The server, as the pages see it: the lobby; a talk's ticket and name to the presenter; the name for its ticket.
   const ticket = `${Date.now().toString(36)}.${"a".repeat(12)}`, asked = [];
   globalThis.fetch = async (u) => {
-    asked.push(String(u));
+    asked.push(String(u)); stir++;
     const q = new URL(u, "http://x").searchParams;
     const talk = q.get("start") === "1" || q.get("ticket") === ticket ? { talk: { ticket, topic: "U".repeat(32) } } : {};
     return { ok: true, json: async () => ({ via: "realtime", url: "https://made-up.supabase.co", key: "k", topic: "T".repeat(32), ttl: 3600000, ...talk }) };
@@ -673,18 +689,18 @@ test("on the site the talk's words go over Realtime, and a page doesn't hear its
     links.push(presenter, remote);
     const heard = [];
     remote.on((w) => heard.push(w));
-    await new Promise((r) => setTimeout(r, 20));
+    await quiet();
     presenter.send({ type: "at", slide: "a", i: 0, total: 3 });
-    await new Promise((r) => setTimeout(r, 20));
+    await quiet();
     assert.deepEqual(heard, [], "the same page's own talk");
     // Another page (the phone): new module, new name.
     const other = await import(`../viewer/talk.js?other`);
     const phone = await other.talkLink("x"), phoneHeard = [];
     links.push(phone);
     phone.on((w) => phoneHeard.push(w));
-    await new Promise((r) => setTimeout(r, 20));
+    await quiet();
     presenter.send({ type: "at", slide: "b", i: 1, total: 3 });
-    await new Promise((r) => setTimeout(r, 20));
+    await quiet();
     assert.deepEqual(phoneHeard, [{ type: "at", slide: "b", i: 1, total: 3 }], "another page hears it, without the page's name");
     assert.ok(asked.some((u) => u.endsWith(`/talk?ticket=${ticket}`)), "the phone got the talk's name for the ticket said in the lobby");
     assert.equal(asked.filter((u) => u.includes("ticket=")).length, 1, "the tablet's own remote never heard the ticket");

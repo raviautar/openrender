@@ -12,7 +12,7 @@
 //       nothing else on the slide changed.
 import assert from "node:assert/strict";
 import { rng, makeCase, herFile } from "./deck-fuzz.mjs";
-import { edited } from "../../viewer/deck-back.js";
+import { edited } from "../../viewer/deck-take.js";
 import * as B from "../../viewer/board-source.js";
 import { wordsOf } from "../../viewer/slide-units.js";
 
