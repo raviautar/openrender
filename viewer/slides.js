@@ -81,16 +81,17 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
 
   const notice = saveNotice(toast, () => Q);
   const away = new Set();          // called when the server can't be reached
-  let said = 0;                    // the status of its last answer
+  let said = 0, saidNotes = null;  // the status of its last answer, and the notes the server has, when it refused ours
   const Q = createSaveQueue({
     url: `/api/artifacts/${enc(A.id)}/deck/ops`, client: CLIENT, storeKey: `oa-unsaved:${A.id}`,
     fetch: async (url, init) => {
       const res = await fetch(url, init);
       said = res.status;
+      saidNotes = said === 409 ? (await res.clone().json().catch(() => null))?.notes ?? null : null;
       return res;
     },
     onRefused: (message, [b]) => {
-      b.meta.refused = { message: plain(message), status: said };
+      b.meta.refused = { message: plain(message), status: said, notes: saidNotes };
       if (b.meta.late || b.meta.recovered) lose(b.ops, b.meta.from);
       if (b.meta.recovered) { saysLost(b.ops, message); reload(); }          // (the deck shown had them in)
     },
@@ -904,8 +905,9 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
 
   const NOTES_MS = 500;
   // base: the notes as the server had them when the typing began, so notes someone else wrote meanwhile are merged in,
-  // not written over (deck-notes.js).
-  const typedNotes = new Map();    // slide id -> {value, base, timer, batch}
+  // not written over (deck-notes.js). sent: what this page sent since and has no answer for: the next ones go on top of
+  // that, or the page would be refused for its own.
+  const typedNotes = new Map();    // slide id -> {value, base, sent, timer, batch}
   const myNotes = new Map();       // slide id -> the notes this page saved last
   function typeNotes(id, value) {
     const n = typedNotes.get(id) || {};
@@ -920,7 +922,8 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       clearTimeout(n.timer);
       n.timer = null;
       myNotes.set(id, n.value);
-      const sent = n.value, b = n.batch = send([notesOp(id, n.base, sent)]);
+      const sent = n.value, b = n.batch = send([notesOp(id, n.sent ?? n.base, sent)]);
+      n.sent = sent;
       b.done.then(async (j) => {
         const now = typedNotes.get(id);
         if (j) {
@@ -930,9 +933,11 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
         }
         // (Typed on since, before the answer: the newer ones hold these too, and say what comes of them.)
         if (now && now.batch !== b) return;
-        // Someone wrote this slide's notes meanwhile: both, on top of theirs.
+        if (now) now.sent = null;
+        // Someone wrote this slide's notes meanwhile: both, on top of theirs. They come with the answer, so ours are
+        // never in the page alone, to go with it when it is closed.
         if (b.meta.refused.status === 409 && now?.batch === b) {
-          const theirs = await fetch(`/api/artifacts/${encodeURIComponent(A.id)}/deck`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((d) => d?.deck.slides.find((x) => x.id === id)?.notes ?? null, () => null);
+          const theirs = b.meta.refused.notes ?? await fetch(`/api/artifacts/${encodeURIComponent(A.id)}/deck`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((d) => d?.deck.slides.find((x) => x.id === id)?.notes ?? null, () => null);
           if (theirs != null && typedNotes.get(id) === now) {
             const m = notesAgain(now.base, now.timer == null ? sent : now.value, theirs);
             if (m.clash) toast(`Someone changed these notes while you typed; yours are kept in place of “${m.clash.length > 60 ? m.clash.slice(0, 59) + "…" : m.clash}”`, { ms: 12000 });

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Slides: speaker notes typed on after a short pause are saved when you close the page right then; the last words weren't, and the next visit said the notes had changed since. Closed just as someone else's notes came between, yours are kept with theirs.
 - Docs: lines typed while OpenRender couldn't be reached, taken in by a second window and typed on there, are in the doc once; when both windows had saved, a line was there twice, as it was and as it became.
 - Docs: a tab you delete right after picking another one stays when somebody wrote in it a moment ago, and the line says which tab it is; it went with their words.
 - On the site, an artboard an agent writes in while the design is still opening shows the new words within seconds; it kept the old ones until you reloaded the page.

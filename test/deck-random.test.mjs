@@ -72,16 +72,17 @@ export const DECK = {
     const S = { deck: normalizeDeck({}), hashes: {}, cur: 0, frames: new Map(), texts: new Map(), known: new Map(), reads: 0, answers: 0, undo: [], redo: [], loaded: false };
     const Rw = w.R, slides = () => S.deck.slides, current = () => slides()[S.cur] || null, indexOf = (ref) => slides().findIndex((s) => s.id === ref || s.file === ref);
     const plain = (m) => String(m || "OpenRender didn't accept it").replace(/^op \d+ \([^)]*\): /, "");
-    let n = 0, said = 0, stopped = false, busy = 0;
+    let n = 0, said = 0, saidNotes = null, stopped = false, busy = 0;
     const newId = () => `${p.name}-${++n}`, away = new Set(), todo = [];        // todo: what the page would do by a timer
     const Q = createSaveQueue({
       url: `/api/artifacts/${w.id}/deck/ops`, client: p.client, storeKey: `oa-unsaved:${w.id}`, ...p.queue,
       fetch: async (url, init) => {
         const res = await p.fetch(url, init);
         said = res.status;
+        saidNotes = said === 409 ? (await res.clone().json().catch(() => null))?.notes ?? null : null;
         return res;
       },
-      onRefused: (message, [b]) => { b.meta.refused = { message: plain(message), status: said }; if (b.meta.late || b.meta.recovered) lose(b.ops, b.meta.from); if (b.meta.recovered) { saysLost(b.ops); reload(); } },
+      onRefused: (message, [b]) => { b.meta.refused = { message: plain(message), status: said, notes: saidNotes }; if (b.meta.late || b.meta.recovered) lose(b.ops, b.meta.from); if (b.meta.recovered) { saysLost(b.ops); reload(); } },
       onState: (st) => { if (st.state === "waiting") { for (const fn of [...away]) fn(); away.clear(); } },
     });
     p.noted(Q);
@@ -171,7 +172,8 @@ export const DECK = {
         if ((only != null && id !== only) || t.timer == null) continue;
         t.timer = null;
         myNotes.set(id, t.value);
-        const sent = t.value, e = t.edit, b = t.batch = send([notesOp(id, t.base, sent)], {}, { ...e, label: `writes the notes “${sent}” of ${id} (began on “${t.base}”)` });
+        const sent = t.value, e = t.edit, b = t.batch = send([notesOp(id, t.sent ?? t.base, sent)], {}, { ...e, label: `writes the notes “${sent}” of ${id} (began on “${t.base}”)` });
+        t.sent = sent;
         for (const o of w.owed) if (o.p === p && sent.includes(o.x)) o.sent = true;
         const mine = p.last;
         b.done.then(async (j) => {
@@ -179,8 +181,9 @@ export const DECK = {
           const now = typedNotes.get(id);
           if (j) { if (now) { now.base = sent; now.edit = { adds: [], removes: now.edit.removes.slice(e.removes.length) }; } if (now?.batch === b && now.timer == null) typedNotes.delete(id); newHashes(j); took(j); render(); return; }
           if (now && now.batch !== b) { mine.told = true; return; }
+          if (now) now.sent = null;
           if (b.meta.refused.status === 409 && now?.batch === b) {
-            const theirs = await p.get("deck").then((d) => d?.deck.slides.find((x) => x.id === id)?.notes ?? null, () => null);
+            const theirs = b.meta.refused.notes ?? await p.get("deck").then((d) => d?.deck.slides.find((x) => x.id === id)?.notes ?? null, () => null);
             if (theirs != null && typedNotes.get(id) === now) {
               const m = notesAgain(now.base, now.timer == null ? sent : now.value, theirs);
               if (m.clash) p.toast(`Someone changed these notes while you typed; yours are kept in place of “${m.clash}”`);
