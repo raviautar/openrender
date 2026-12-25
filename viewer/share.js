@@ -37,7 +37,8 @@ export async function exportPng(id, what, fallback = "export.png") {
 }
 
 // A deck's export from the server (lib/slides-export.mjs): pdf, png (one slide), zip (every slide as PNG), pptx.
-export async function exportDeck(id, query, fallback = "slides") {
+export async function exportDeck(id, query, fallback = "slides") { return exportOne(id, query, fallback); }
+async function exportOne(id, query, fallback = "slides") {
   const i = await serverInfo();
   if (!i.export && query.format !== "html") { toast("Export needs Chrome or Chromium where OpenRender runs", { error: true, ms: 5000 }); return; }
   // (That its own fonts need a computer that has them, the menu says before it starts.)
@@ -57,6 +58,8 @@ async function download(id, query, fallback, done) {
 
 // A deck's export items: PDF, PNG (this slide, or every slide in a .zip), PowerPoint in three kinds, and one web page.
 function deckItems(ctx, i) {
+  // figures older than their sheet are said first, with one press to take them (viewer/chart-line.js beforeOut)
+  const exportDeck = async (...a) => { if (ctx.beforeOut && a[1]?.format !== "html" && !(await ctx.beforeOut())) return; return exportOne(...a); };
   const web = { label: "Web page (.html)", icon: "globe", desc: "One file that plays in any browser, offline too, without your notes", onSelect: () => exportDeck(ctx.id, { format: "html" }, "slides.html") };
   if (!i.export) return [web, { label: "PDF, PowerPoint and PNG need Chrome or Chromium where OpenRender runs", icon: "download", disabled: true }];
   const s = ctx.slide();

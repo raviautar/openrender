@@ -37,7 +37,7 @@ export const exportBoard = ({ A }, file) => exportPng(A.id, { board: file }, `${
 function exportCtx({ A, design }) {
   if (A.type === "doc") return { type: "doc", docItems: (info) => design.exportItems(info) };
   if (A.type === "sheet" || A.type === "data" || A.type === "design-system" || A.type === "code" || A.type === "motion") return { type: "doc", docItems: () => design.exportItems() };
-  if (A.type === "slides") return { type: "slides", id: A.id, slide: () => design.current?.() || null };
+  if (A.type === "slides") return { type: "slides", id: A.id, slide: () => design.current?.() || null, beforeOut: () => design.beforeOut?.() ?? true };
   const D = A.type === "design" ? design.editorApi : null;
   // With no artboard selected, the page's only one is meant.
   const lone = (sel) => (!sel.length && D.S.boardsOnPage.length === 1 && D.S.boardsOnPage[0]?.file) || null;

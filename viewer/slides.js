@@ -2127,8 +2127,10 @@ export async function startSlides(A, { readOnly = !!A.readOnly, renamed = null }
   // ---------- presenting
 
   let room = null;                 // the show, while there is one: told which slides were written meanwhile
-  function present({ mode = "full", from = S.cur, rejoin = false, rehearse = false } = {}) {
+  async function present({ mode = "full", from = S.cur, rejoin = false, rehearse = false, ask = true } = {}) {
     if (!slides().length) { toast("Add a slide first"); return; }
+    // figures older than their sheet: said first, with one press to take them (not when joining a show again)
+    if (ask && !rejoin && behind?.beforeOut && !(await behind.beforeOut())) return;
     return use(MORE, (m) => show(m, { mode, from, rejoin, rehearse }));
   }
   function show({ openPlayer, talkLink }, { mode, from, rejoin, rehearse }) {
@@ -2284,12 +2286,12 @@ export async function startSlides(A, { readOnly = !!A.readOnly, renamed = null }
     if (back.saved) toast("Saved what was left from your last visit");
     // This tab was presenting when it reloaded: back to the slides, not the editor (full screen needs a press: the pill has it).
     const was = presentingAfterReload(A.id);
-    if (was && indexOf(was.slide) >= 0) setTimeout(() => Promise.resolve(present({ mode: was.mode === "presenter" ? "presenter" : "window", from: indexOf(was.slide), rejoin: was.mode === "presenter" })).finally(() => cover?.remove()), 0);
+    if (was && indexOf(was.slide) >= 0) setTimeout(() => Promise.resolve(present({ mode: was.mode === "presenter" ? "presenter" : "window", from: indexOf(was.slide), rejoin: was.mode === "presenter", ask: false })).finally(() => cover?.remove()), 0);
     // A link that presents (?present, from Copy link to present from here): the show opens at its slide, in the window
     // (full screen needs a press: the pill has it); the link stays the slide's
     else if (new URLSearchParams(location.search).has("present")) {
       history.replaceState(null, "", location.pathname + location.hash);
-      setTimeout(() => Promise.resolve(present({ mode: "window", from: S.cur })).finally(() => cover?.remove()), 0);
+      setTimeout(() => Promise.resolve(present({ mode: "window", from: S.cur, ask: false })).finally(() => cover?.remove()), 0);
     } else cover?.remove();
     // A phone (or a tablet) in a deck that is being presented on another screen: it can be the talk's notes and clicker.
     if (typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches) MORE.when(({ talkLink, phoneRemote }) => talkLink(A.id).then((l) => { if (l) phoneRemote({ deck: () => S.deck, link: l, title: async (s) => { const [{ slideTitle }, t] = await Promise.all([import("./deck-compare.js"), textOf(s.file)]); return slideTitle(t) || null; } }); }));
@@ -2399,6 +2401,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly, renamed = null }
     history: { get canUndo() { return S.undo.length > 0; }, get canRedo() { return S.redo.length > 0; }, undo, redo },
     viewItems, chartsOff, recolour,
     present,
+    beforeOut: () => behind?.beforeOut?.() ?? true,
     current: () => current(),
     saving: () => Q.size > 0,
     // What was just typed is saved: turn-menu.js waits for it.

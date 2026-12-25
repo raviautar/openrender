@@ -12,7 +12,7 @@
 // A slide's file is asked for once per hash, and not at all where plain says that nothing in it is from a sheet: a check
 // comes with every change of the deck, and one call per slide each time held the next save up for seconds on the site.
 
-import { icon, esc, toast } from "./ui.js";
+import { icon, esc, toast, confirmDialog } from "./ui.js";
 import { staleCharts, redraw, chartTags, chartFrom } from "./chart-from.js";
 
 // What reads the numbers a slide has from a sheet: loaded with the first slide that has any, or a chart from one.
@@ -148,8 +148,7 @@ export function chartLine({ stage, id, readOnly = false, slide, slides = null, r
   }
 
   // Every slide's numbers and charts as their sheets say now, in one run: one Undo takes it all back.
-  async function takeAll() {
-    const deck = got?.deck;
+  async function takeAll(deck = got?.deck) {
     if (!deck || busy) return;
     busy = true;
     paint();
@@ -225,8 +224,24 @@ export function chartLine({ stage, id, readOnly = false, slide, slides = null, r
   const back = () => { if (!document.hidden) check(true); };
   addEventListener("focus", back);
   document.addEventListener("visibilitychange", back);
+  // Before the deck goes out (PDF, PowerPoint, a picture, a show): figures older than their sheets are said, with one
+  // press to take them first; nothing is changed unless asked. -> false when he would rather not go on.
+  async function beforeOut() {
+    if (readOnly || busy || !slides) return true;
+    let found = [];
+    try { found = await behindIn(slides() || [], true); } catch { return true; }
+    const deck = found.map((d) => ({ ...d, list: d.list.filter((c) => c.now), numbers: d.numbers.filter((f) => f.now != null) })).filter((d) => d.list.length || d.numbers.length);
+    if (!deck.length) return true;
+    for (const sid of sheets) if (!titles.has(sid)) titles.set(sid, (await getJson(`/api/artifacts/${enc(sid)}`).catch(() => null))?.title || "the sheet");
+    const said = sayDeck(deck, (sid) => titles.get(sid) || "the sheet");
+    const a = await confirmDialog({ title: `${said.lead} ${said.sheet ? quote(said.sheet.title) : ""}`.trim(), body: `${said.it} Take the sheet's numbers first?`, confirm: "Take them, then go on", other: "Go on as it is" });
+    if (a === false) return false;
+    if (a === true) await takeAll(deck);
+    return true;
+  }
   return {
     check,
+    beforeOut,
     // A sheet a shown chart is from changed (this server's events): asked again a moment later, once.
     onOther(evt) {
       if (!sheets.has(evt.id) || !/^(changed|renamed)$/.test(evt.type)) return;
