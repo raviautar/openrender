@@ -1013,7 +1013,7 @@ async function main(argv) {
       for (const x of r.skipped || []) lines.push(`  ${x.path}: ${x.reason}`);
       lines.push(r.drops?.length ? `${r.drops.length} value${r.drops.length === 1 ? "" : "s"} skipped:` : "nothing skipped");
       for (const d of r.drops || []) lines.push(`  ${d.family}${d.name ? " " + d.name : ""}${d.theme ? ` (${d.theme})` : ""}: ${d.reason}`);
-      if (r.noFont?.length) lines.push(`no font file here for ${r.noFont.join(" and ")}; openrender ds-upload <id> <file> fonts/<name> puts one in`);
+      if (r.noFont?.length) lines.push(`no font file here for ${r.noFont.join(" and ")}: from Google Fonts where it has it; openrender ds-upload <id> <file> fonts/<name> puts one in`);
       if (Object.keys(r.hashes || {}).length) lines.push(`bases for the next ds-write: ${JSON.stringify(r.hashes)}`);
       return show(r, lines.join("\n"));
     }

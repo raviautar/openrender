@@ -9,7 +9,8 @@
 // are now, as the sheet's formulas follow theirs (lib/sheet-track.mjs); when they are gone it says so and keeps its numbers.
 // The first row names the series, the first column labels the points, as in the chart editor's table.
 
-import { chartSvg, seriesColours } from "./chart-draw.js";
+import { chartSvg, seriesColours, PALETTE } from "./chart-draw.js";
+import { inSystem } from "./chart-system.js";
 import { keptKind } from "./chart-kinds.js";
 import { chartSpec } from "./slide-chart.js";
 import { valueCell } from "./doc-art.js";
@@ -78,6 +79,7 @@ export function specWith(spec, rows, to = null) {
 
 // The drawn <svg>, as big as the tag asked (width, height; else 1600 x 700), its other attributes kept.
 export function drawTag(attrs, spec, look = {}) {
+  spec = inSystem(spec, look, PALETTE);
   const num = (k) => Number(new RegExp(`(?:^|\\s)${k}\\s*=\\s*["']?(\\d+(?:\\.\\d+)?)`).exec(attrs)?.[1]) || Number(new RegExp(`${k}\\s*:\\s*(\\d+(?:\\.\\d+)?)px`).exec(/style\s*=\s*"([^"]*)"/.exec(attrs)?.[1] || "")?.[1]) || 0;
   const w = Math.round(Math.max(160, num("width") || 1600)), h = Math.round(Math.max(100, num("height") || 700));
   const k = Math.max(1, (look.slideW || 1920) / 720);
@@ -109,7 +111,7 @@ export async function drawCharts(html, { get, look } = {}) {
     // (drawn now: it follows the deck's colours, unless it names its own. A new one's kind as an agent says it: column
     // and bar stand up, bar across lies across; it is kept by the old names, viewer/chart-kinds.js)
     const spec = t.spec && specWith({ ...t.spec, ...(typeof t.spec.type === "string" ? { type: keptKind(t.spec.type) } : {}), ...(t.spec.colours ? {} : { deck: true }) }, rows, to);
-    if (!spec) { problems.push(from ? `nothing in ${from.range} is a number (the first row names the lines, the first column labels the points)` : "a chart needs labels and series with numbers, or from: {sheet, range}"); continue; }
+    if (!spec) { problems.push(from ? `nothing in ${from.range} is a number (the first row names the lines, the first column labels the points)` : t.spec ? "a chart needs labels and series with numbers, or from: {sheet, range}" : 'data-oa-chart can\'t be read: it is JSON, e.g. {"type": "column", "labels": ["Jan"], "series": [{"name": "Bikes", "values": [352]}]}'); continue; }
     out += html.slice(last, t.at) + drawTag(t.attrs, spec, look);
     last = t.end;
     drawn++;

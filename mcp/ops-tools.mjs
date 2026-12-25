@@ -39,8 +39,8 @@ const DESIGN = {
   "board.update": ["{file, set: {x, y, w, h, title, page, interactive, radius, group, locked}}", ["file", "set"]],
   "board.html": ["{file, html, base?}", ["file", "html"], ["base"]],
   "board.remove": ["{file, base?}", ["file"], ["base"]],
-  "note.add": ["{note: {kind, x, y, and the fields of add_note}}", ["note"], ["id"]],
-  "note.update": ["{id, set: the fields of add_note, group, locked}", ["id", "set"]],
+  "note.add": ["{note: {kind: sticky, title, arrow, line, rect, oval, pen or image; x, y; and by kind text, w, h, fill, color, size, maxW (where a title wraps), x2, y2, from, to (\"b:<board>\" or \"n:<note id>\"), d, src (assets/<name>), bold, italic}}", ["note"], ["id"]],
+  "note.update": ["{id, set: {x, y, text, w, h, fill, color, size... as in note.add, group, locked}}", ["id", "set"]],
   "note.remove": ["{id}", ["id"]],
   "page.add": ["{page: {name, id?}, at?}", ["page"], ["at"]],
   "page.update": ["{id, set: {name}}", ["id", "set"]],
@@ -181,7 +181,7 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
         case "board.update": {
           const file = board(op.file), set = {};
           for (const [k, v] of Object.entries(op.set)) {
-            if (!["x", "y", "w", "h", "title", "page", "interactive", "radius", "group", "locked"].includes(k)) fail(`a board has no ${k}`);
+            if (!["x", "y", "w", "h", "title", "page", "interactive", "radius", "group", "locked"].includes(k)) fail(k === "html" ? "html goes in an op of its own, board.html {file, html}; edit_file changes part of a board" : `a board has no ${k}`);
             if (v === null && ["x", "y", "w", "h", "page"].includes(k)) fail(`${k} can't be taken off a board`);
             set[k === "interactive" ? "is_interactive" : k] = k === "page" ? pageIn(c.pages, v, (m) => fail(m, false)) : k === "locked" && v === false ? null : v;
           }

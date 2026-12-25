@@ -16,6 +16,7 @@ import { uploadAddress, takeUpload } from "./upload.mjs";
 import { normalize } from "../viewer/canvas-ops.js";
 import { boardIn, pageIn, pick } from "./parts.mjs";
 import { timeArg } from "./motion-tools.mjs";
+import { kindWords } from "./kinds.mjs";
 
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
@@ -95,7 +96,7 @@ export function exportUrl(a, opt = {}) {
   if (!has) throw new Error(`a ${{ data: "dashboard", code: "code render" }[a.type] || a.type} can't be exported to a file; look_at shows it as a picture${a.type === "data" ? ", and turn_into makes a doc or slides of it" : a.type === "code" ? ", and get_code gives its text" : ""}`);
   const format = String(opt.format || (boards ? "png" : has[0])).toLowerCase();
   if (a.type === "motion" && /^(mp4|gif|webm|mov|video)$/.test(format)) throw new Error(`an animation's ${format === "video" ? "video" : format === "gif" ? "GIF" : "MP4"} is made in the user's own browser: they open its page and choose it under Export. From here it goes out as html (plays by itself), json, srt, vtt or png (one frame)`);
-  if (!has.includes(format)) throw new Error(`a ${{ data: "dashboard", code: "code render" }[a.type] || a.type} exports as ${has.join(", ")}, not ${format}`);
+  if (!has.includes(format)) throw new Error(`${kindWords(a.type)} exports as ${has.join(", ")}, not ${format}`);
   const q = new URLSearchParams();
   if (format !== "png" || ["slides", "data", "code"].includes(a.type)) q.set("format", format);
   if (a.type === "design" && (format === "source" ? board || page : format === "pdf" && page)) throw new Error(format === "pdf" ? "pdf is the whole design, or one board as a page its own size (board); html, pptx and png take a page" : "source is always the whole design; html, pptx and png take a board or a page");
@@ -113,6 +114,7 @@ export function exportUrl(a, opt = {}) {
   return { url: `/api/artifacts/${enc(a.id)}/${sub}export?${q}`, format, aside };
 }
 
+const NO_BROWSER = new Set(["source", "md", "txt", "docx", "xlsx", "csv", "tsv", "css"]);
 // The export itself: {body, name, left, pages?}. call: the API, as client.call.
 export async function getExport(call, a, x, o = {}) {
   if (!x.still) return call("GET", x.url, null, { file: true, ...o });
@@ -150,7 +152,7 @@ export function saveAs(buf, name, to = null) {
   const ext = path.extname(file), base = file.slice(0, file.length - ext.length);
   for (let n = 1; ; n++) {
     const at = path.join(dir, n === 1 ? file : `${base} (${n})${ext}`);
-    try { fs.writeFileSync(at, buf, { flag: "wx" }); return at; } catch (e) { if (e.code !== "EEXIST" || n > 500) throw new Error(`cannot write ${at}: ${e.code || e.message}`); }
+    try { fs.writeFileSync(at, buf, { flag: "wx" }); return at; } catch (e) { if (e.code !== "EEXIST" || n > 500) throw new Error(e.code === "ENOENT" ? `there is no folder ${dir}: give path as "${dir}/" and it is made, or name one that is there` : `cannot write ${at}: ${e.code || e.message}`); }
   }
 }
 
@@ -164,7 +166,7 @@ export function makeFileTools({ client, link, agent, platform, ToolError, sheetM
     if (no) throw new ToolError(no);
     if (sent && !{ import_design: /\.zip$/i, import_deck: /\.(pptx|ppsx|potx|pptm|ppsm|potm)$/i, import_doc: /\.(md|markdown|docx)$/i }[tool].test(sent.file)) throw new ToolError(`${tool} takes ${what.replace(/^the /, "a ")}, not ${sent.file}`);
     let buf = sent?.buf;
-    if (!sent) try { buf = fs.readFileSync(path.resolve(String(from).replace(/^~(?=$|\/)/, os.homedir()))); } catch (e) { throw new ToolError(`cannot read ${from}: ${e.code || e.message}`); }
+    if (!sent) try { buf = fs.readFileSync(path.resolve(String(from).replace(/^~(?=$|\/)/, os.homedir()))); } catch (e) { throw new ToolError(e.code === "ENOENT" ? `there is no file ${from}` : `cannot read ${from}: ${e.code || e.message}`); }
     const r = await client.call("POST", importUrl(title, sent ? sent.file : from, agent() || "Agent"), buf, { type: "application/zip" });
     return imported(r, link(r.url));
   }
@@ -200,7 +202,7 @@ export function makeFileTools({ client, link, agent, platform, ToolError, sheetM
         if (!id) throw new ToolError("id is needed, or url: a page on this computer");
         if (times?.length) {
           const { type } = await client.call("GET", `/api/artifacts/${enc(id)}`);
-          if (type !== "motion") throw new ToolError(`times go with an animation; ${id} is a ${type}`);
+          if (type !== "motion") throw new ToolError(`times go with an animation; ${id} is ${kindWords(type)}`);
           if (times.length > 12) throw new ToolError("at most 12 times in one picture");
           times = times.map((t) => timeArg(t, ToolError)).join(",");
         } else times = null;
@@ -215,12 +217,19 @@ export function makeFileTools({ client, link, agent, platform, ToolError, sheetM
         try { exportUrl(a, opt); } catch (e) { throw new ToolError(e.message); }
         const more = await named(a, opt);
         try { x = exportUrl(a, opt); } catch (e) { throw new ToolError(e.message); }
-        if (hosted) return `Give the user this link; it downloads "${a.title}" as ${x.format} (they must be signed in):\n${link(x.url)}${more.map((m) => `\n${m}`).join("")}`;
+        const first = a.type === "slides" && x.format === "png" && !opt.slide ? ["Only the first slide: slide takes another, format zip takes them all."] : [];
+        const lost = (left) => (left.length ? ["What did not come along as it is:", ...leftLines(left).map((l) => `- ${l}`)] : []);
+        // On the hosted site the user downloads it. One that needs no browser is made here once all the same: what can't be
+        // exported is said to the agent then, not to the user behind the link, and so is what doesn't come along.
+        if (hosted) {
+          const left = NO_BROWSER.has(x.format) ? (await getExport(client.call, a, x)).left : [];
+          return [`Give the user this link; it downloads "${a.title}" as ${x.format} (they must be signed in):`, link(x.url), ...first, ...x.aside, ...more, ...lost(left)].join("\n");
+        }
         const r = await getExport(client.call, a, x, { ms: 600000 });
         let at;
         try { at = saveAs(r.body, r.name, to); } catch (e) { throw new ToolError(e.message); }
         const asName = to && !/[\/\\]$/.test(to) && !path.extname(String(to)) && path.dirname(at) !== path.resolve(String(to).replace(/^~(?=$|\/)/, os.homedir()));
-        return [`Saved "${a.title}" as ${at} (${Math.max(1, Math.round(r.body.length / 1024))} KB${r.pages ? `, ${r.pages} page${r.pages === 1 ? "" : "s"}` : ""})`, ...(asName ? [`"${path.basename(String(to))}" was taken as the file's name; a path ending in / is made as a folder.`] : []), ...(a.type === "slides" && x.format === "png" && !opt.slide ? ["Only the first slide: slide takes another, format zip takes them all."] : []), ...x.aside, ...more, ...(r.left.length ? ["What did not come along as it is:", ...leftLines(r.left).map((l) => `- ${l}`)] : [])].join("\n");
+        return [`Saved "${a.title}" as ${at} (${Math.max(1, Math.round(r.body.length / 1024))} KB${r.pages ? `, ${r.pages} page${r.pages === 1 ? "" : "s"}` : ""})`, ...(asName ? [`"${path.basename(String(to))}" was taken as the file's name; a path ending in / is made as a folder.`] : []), ...first, ...x.aside, ...more, ...lost(r.left)].join("\n");
       },
       async import_file({ path: from, title, name, content, base64, upload, ...more }) {
         // The hosted site: a file too big to type into the call is sent to an address it gives (mcp/upload.mjs).
@@ -244,7 +253,7 @@ export function makeFileTools({ client, link, agent, platform, ToolError, sheetM
         const tool = importerOf(of);
         if (!tool) throw new ToolError(otherTool(of, "") || `import_file takes .pptx, .md, .docx, .xlsx, .csv, .tsv and .zip, not ${path.basename(of)}; a picture, font, sound or video goes into an artifact with write_file${hosted ? " (content, base64)" : " {from}"}`);
         const odd = tool === "import_sheet" ? null : Object.keys(more).find((k) => more[k] != null);
-        if (odd) throw new ToolError(`${odd} goes with an Excel, CSV or TSV file`);
+        if (odd) throw new ToolError(`${odd} goes with an Excel, CSV or TSV file: a ${path.extname(of)} always makes a new ${{ import_deck: "deck", import_doc: "doc", import_design: "design" }[tool]}, so leave ${odd} out`);
         return this[tool]({ ...file, title, ...more });
       },
       import_design: (args) => bring(args, "the .zip file", "import_design"),

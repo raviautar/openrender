@@ -168,7 +168,7 @@ const FULL = workbook({
   Data: {
     xml: `${rows(["Item", "Qty"], ["Tea", 3], ["Jam", "=[2]Other!A1"])}<sheetProtection sheet="1" objects="1"/><autoFilter ref="A1:B3"/>
       <conditionalFormatting sqref="B2:B3"><cfRule type="dataBar" priority="1"><dataBar><cfvo type="min"/><cfvo type="max"/><color rgb="FF638EC6"/></dataBar></cfRule></conditionalFormatting>
-      <conditionalFormatting sqref="A2:A3"><cfRule type="iconSet" priority="2"><iconSet><cfvo type="percent" val="0"/></iconSet></cfRule><cfRule type="top10" priority="3" rank="10"/></conditionalFormatting>
+      <conditionalFormatting sqref="A2:A3"><cfRule type="iconSet" priority="2"><iconSet><cfvo type="percent" val="0"/></iconSet></cfRule><cfRule type="aboveAverage" priority="3" stdDev="1"/></conditionalFormatting>
       <conditionalFormatting sqref="B2"><cfRule type="cellIs" operator="greaterThan" priority="4"><formula>2</formula></cfRule></conditionalFormatting>
       <dataValidations count="2"><dataValidation type="whole" sqref="B2:B3"><formula1>1</formula1></dataValidation><dataValidation type="list" sqref="C2"><formula1>"a,b"</formula1></dataValidation></dataValidations>
       <hyperlinks><hyperlink ref="A2" r:id="x"/></hyperlinks>`,
@@ -184,10 +184,11 @@ const FULL = workbook({
 test("what an Excel file held that didn't come in is all said, with where it was", async () => {
   const said = await ok("import_sheet", { path: put("full.xlsx", FULL) });
   for (const re of [/The formula on “Data” \(B3\): only the last value came in/, /The pivot table on “Data” \(F1:G4\)/, /The protection on “Data”/,
-    /The data bars on “Data” \(B2:B3\)/, /The icons by value on “Data” \(A2:A3\)/, /Some conditional formats on “Data” \(A2:A3\)/, /The check on what a cell may hold on “Data” \(B2:B3\)/, /The link on “Data” \(A2\)/,
-    /The comment on “Data” \(A2\)/, /The picture on “Data”/, /The shape on “Data”/, /Words in their own style/, /The macros/]) assert.match(said, re);
+    /The icons by value on “Data” \(A2:A3\)/, /Some conditional formats on “Data” \(A2:A3\)/, /The check on what a cell may hold on “Data” \(B2:B3\)/, /The link on “Data” \(A2\)/,
+    /The picture on “Data”/, /The shape on “Data”/, /Words in their own style/, /The macros/]) assert.match(said, re);
   const { left, sheets } = readXlsx(FULL);
-  assert.equal(left.length, 13, JSON.stringify(left, null, 1));      // and nothing that did come in: the colour rule, the dropdown, the table with its filter
+  assert.equal(left.length, 11, JSON.stringify(left, null, 1));      // and nothing that did come in: the colour rule, the bars, the dropdown, the comment, the table with its filter
+  assert.deepEqual([sheets.s1.cf.map((f) => f.rule.show || f.rule.kind), sheets.s1.cells.A2.note], [["gt", "bars"], "hi"]);
   assert.deepEqual(sheets.s1.tables, [{ id: "t1", range: "A1:B3", header: true, name: "Stock" }]);
   assert.equal(sheets.s1.cells.C2.type, "dropdown");
   assert.deepEqual(readXlsx(workbook(PLAIN)).left, []);
@@ -207,7 +208,7 @@ test("a table that can't be one here is said, and so is what a filter was set to
 test("the route tells the page too, and a person's import is the person's", async () => {
   const { id } = JSON.parse(await ok("create_artifact", { type: "sheet", title: "P" }));
   const r = await client.call("POST", `/api/artifacts/${id}/sheet/import?format=xlsx&name=full.xlsx&sheet=s1`, FULL, { type: "application/octet-stream" });
-  assert.equal(r.left.length, 13);
+  assert.equal(r.left.length, 11);
   const c = await client.call("POST", `/api/artifacts/${id}/sheet/import?format=csv&name=run.csv&sheet=${r.sheets[0].id}`, Buffer.from("a\n1\n"), { type: "text/csv" });
   assert.equal((await info(id)).sheets.at(-1).name, "run");
   assert.equal(c.sheet, c.sheets[0].id);
@@ -232,7 +233,7 @@ test("refused before anything is made: other files, hidden ones, arguments that 
   await refused("import_sheet", { path: csv, sheet: "Sheet1" }, /id names/);
   await refused("import_sheet", { path: x, text: true }, /brings its own tabs/);
   const { id } = JSON.parse(await ok("create_artifact", { type: "doc", title: "D" }));
-  await refused("import_sheet", { path: csv, id }, /is a doc/);
+  await refused("import_sheet", { path: csv, id }, /is not a sheet: id names the sheet the file.s tabs go into/);
   // a file that turns out not to be one: the new sheet goes again
   await refused("import_sheet", { path: put("fake.xlsx", "hello") }, /not an Excel file/);
   assert.equal(await artifacts(), n + 1);
@@ -256,4 +257,19 @@ test("from the shell: import with --into, --sheet and --text, and export of one 
   assert.equal(fs.readFileSync(path.join(dir, "p.tsv"), "utf8").trim(), "P\n6");
   await refused("export_artifact", { id, format: "csv", sheet: "Nope" }, /Nope/);
   await refused("export_artifact", { id, format: "xlsx", sheet: "Plan" }, /every tab/);
+});
+
+test("notes, links, a tab's colour and how it prints come along, and an agent reads the notes and links", async () => {
+  const f = workbook({ Data: {
+    xml: `${rows(["Rent", 950])}<hyperlinks><hyperlink ref="A1" r:id="l1"/></hyperlinks><pageSetup orientation="landscape"/>`.replace(/^/, ""),
+    rels: { comments: ["../comments1.xml", `<comments ${NS}><commentList><comment ref="B1" authorId="0"><text><t>Up from May.\nAsk Mia</t></text></comment></commentList></comments>`] },
+  } });
+  const id = idIn(await ok("import_sheet", { path: put("notes.xlsx", f) }));
+  await ok("edit_sheet", { id, ops: [{ op: "cells.format", range: "A1", link: "example.com" }, { op: "sheet.color", color: "#2f9e5b" }] });
+  const { book } = await client.call("GET", `/api/artifacts/${id}/sheet`);
+  assert.deepEqual([book.sheets[0].print, book.sheets[0].color], [{ side: "landscape" }, "#2f9e5b"]);
+  const said = await ok("get_sheet", { id });
+  assert.match(said, /Notes: B1 “Up from May\. ⏎ Ask Mia”/);
+  assert.match(said, /Links: A1 https:\/\/example\.com/);
+  assert.doesNotMatch(await ok("get_sheet", { id, range: "C1:D4" }), /Notes:|Links:/);
 });

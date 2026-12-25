@@ -2589,6 +2589,7 @@ export function createEditor(root, opts = {}) {
     get readOnly() { return E.readOnly; },
     get lastSel() { return E.lastSel; }, get lastTable() { return E.lastTable || null; },
     get canUndo() { return E.hist.canUndo; }, get canRedo() { return E.hist.canRedo; },
+    get depth() { return E.hist.depth; },      // how many steps it can undo (the design system page's one list, ds-undo.js)
     // For a toast's Undo, made right after the change it is about: it takes back that step only, and is false (doing
     // nothing) once another step came after it (words typed since would be taken back instead).
     // (Its Undo goes through api.undo, held while suggesting as ⌘Z is.)

@@ -125,8 +125,10 @@ dialog.al-dialog .al-v p { margin: 0; color: var(--ink-2); overflow-wrap: anywhe
 
 @media (max-width: 640px) {
   /* a phone: the sign is the dot and the name; the card takes the width, above the tool bar */
-  .al-sign { max-width: 110px; padding: 0 6px; }
+  .al-sign { max-width: 110px; padding: 0 6px; flex-shrink: 0; }     /* the render's name gives way; the agent's isn't cut under what's beside it */
   .al-sign .al-where { display: none; }
+  /* at work now: the line about its last change waits till it's done (both don't fit beside the buttons) */
+  .al-sign:not([hidden]) + .al-chip { display: none; }
   .al-card, body.is-sheet .al-card, body.slides-mode .al-card { left: 10px; right: 10px; width: auto; bottom: 76px; }
 }
 @media (max-width: 640px) and (hover: none) and (pointer: coarse) {

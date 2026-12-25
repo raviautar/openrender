@@ -9,6 +9,9 @@
 // OPENRENDER_AT_WORK=off turns it off.
 // The hook's input holds the prompt: this reads only as far as the session's id, keeps nothing else, writes nothing, says
 // nothing, and goes; the message itself goes from a process of its own.
+// where (waited for, at most 0.8 s): what the server says of where the person is on the decks this session worked on
+// lately (the slide in view, their last step there), printed for the agent to read with the message, so "this one" is
+// known before it reads anything. Asked of the same server only, by the same hash; nothing when there is nothing.
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { askerOf, atWorkOff, marked, localServer } from "../lib/asker.mjs";
@@ -24,9 +27,18 @@ if (mode === "--send") {
       .catch(() => {}).finally(() => process.exit(0));
   } else process.exit(0);
 } else {
-  const state = mode === "done" ? "done" : "asked";
+  const state = mode === "done" ? "done" : mode === "where" ? "where" : "asked";
   if (atWorkOff()) process.exit(0);
   setTimeout(() => process.exit(0), 2000).unref();
+  const where = async (asker, base) => {
+    const token = (process.env.OPENRENDER_ACCESS_TOKEN || "").trim();
+    try {
+      const r = await fetch(`${base}/api/agent/where`, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ asker }), signal: AbortSignal.timeout(800) });
+      const say = r.ok ? (await r.json())?.say : null;
+      if (Array.isArray(say) && say.length) process.stdout.write(`OpenRender: ${say.filter((x) => typeof x === "string").map((x) => x.slice(0, 600)).slice(0, 3).join("\n")}\n`);
+    } catch {}
+    process.exit(0);
+  };
   // The key "session_id" outside any string: inside one, its quotes would be escaped. Only a short tail is kept between
   // chunks, so a long prompt read on the way is never held whole.
   const ID = /(?<!\\)"session_id"\s*:\s*"([^"\\]{1,200})"/;
@@ -35,6 +47,7 @@ if (mode === "--send") {
     process.stdin.destroy();
     const asker = askerOf(id);
     const base = asker && marked(asker);
+    if (base && state === "where") return where(asker, localServer(base));
     if (base) {
       try { spawn(process.execPath, [fileURLToPath(import.meta.url), "--send", state, asker, base], { detached: true, stdio: "ignore", windowsHide: true }).unref(); } catch {}
     }

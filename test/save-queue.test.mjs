@@ -136,7 +136,7 @@ test("an edit the server says no to goes; the ones sent with it are saved", asyn
     const bad = q.add([{ op: "chart.remove", chart: "gone" }]);
     q.add([{ op: "cells.set", at: "A2", values: [[2]] }]);
     await until(() => !q.size);
-    assert.deepEqual(refused, [["no chart \"gone\"", "chart.remove"]]);
+    assert.deepEqual(refused, [["no chart \"gone\" on “Sheet1”; there is none", "chart.remove"]]);
     assert.equal(await bad.done, null);
     assert.deepEqual(await filled(at), ["A1", "A2"]);
   } finally { await s.stop(); }
