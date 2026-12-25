@@ -19,7 +19,7 @@ export function isText(buf: Buffer): boolean;
 export type HostUser = { id: string; email?: string | null; name?: string | null; avatar?: string | null };
 export type HostRequest = { method: string; url: string; headers?: Record<string, string>; body?: Buffer | null };
 export type HostResponse = { status: number; headers: Record<string, string | number>; body: Buffer };
-export type HostCard = { v?: number; preview: Record<string, unknown> | null; thumbnail: { board?: string; w: number; h: number; src: string } | null };
+export type HostCard = { v?: number; preview: Record<string, unknown> | null; thumbnail: { board?: string; w: number; h: number; src: string; url?: string } | null };   // url: the cover's picture, once kept
 export type HostArtifact = { id: string; type: string; title: string; summary: string; pinned: boolean; createdAt: string; updatedAt: string; openedAt: string | null; url: string; card: HostCard | null };
 
 // marks: [start, end] of each match in text (titleMarks: in the title). unread: how many more renders may hold the words

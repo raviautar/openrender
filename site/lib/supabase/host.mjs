@@ -68,7 +68,7 @@ function agentOf(headers = {}) {
   n = n.replace(/[\u0000-\u001f\u007f<>]/g, "").trim().slice(0, 60);
   return n || null;
 }
-const CARD_V = 4;                     // cards' shape: 2 draws pen strokes, 3 the lines of words on stickies and boxes, 4 what an agent asks him
+const CARD_V = 5;                     // cards' shape: 2 draws pen strokes, 3 the lines of words on stickies and boxes, 4 what an agent asks him, 5 the cover's picture
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const SIGN_STATES = new Set(["reading", "did", "asked", "done"]);
 const HERE_RE = /^\/api\/artifacts\/[A-Za-z0-9_-]{1,64}\/(selected|viewing)(\?|$)/;
@@ -465,10 +465,15 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       const app = createApp({ root: repoRoot, dataDir, secret, uploads: UPLOADS, codeRenders: false, remembers: false, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: browser?.path || null, keep: keepOf(user.id), user: { name: (knows(user) && user.name) || user.email || "You", avatar: (knows(user) && user.avatar) || null } });
       secrets.set(app, secret);
       if (browser) await new Promise((resolve, reject) => { app.server.once("error", reject); app.server.listen(0, "127.0.0.1", resolve); });
-      const made = { id: user.id, app, dataDir, loaded: new Map(), loading: new Set(), memos: new Map(), thumbsSeen: null, thumbsSent: new Set(), picturesDue: new Map(), signs: [] };
+      const made = { id: user.id, app, dataDir, loaded: new Map(), loading: new Set(), memos: new Map(), thumbsSeen: null, thumbsSent: new Set(), picturesDue: new Map(), signs: [], taken: new Set(), cardsSeen: new Set() };
       // What the app says to its own pages of an agent at work (lib/http.mjs readSign): kept for the route to send (signs)
+      // A picture taken here (lib/thumbs.mjs): the render it is of, so its card can name it once it is in the bucket (settle).
       const tell = app.hub.emit;
-      app.hub.emit = (evt) => { if (evt?.type === "agent" && SIGN_STATES.has(evt.state) && typeof evt.id === "string" && made.signs.length < 20) made.signs.push({ ...evt, at: Date.now() }); return tell(evt); };
+      app.hub.emit = (evt) => {
+        if (evt?.type === "agent" && SIGN_STATES.has(evt.state) && typeof evt.id === "string" && made.signs.length < 20) made.signs.push({ ...evt, at: Date.now() });
+        if (evt?.type === "thumb" && typeof evt.id === "string" && ID_RE.test(evt.id) && made.taken.size < 200) made.taken.add(evt.id);
+        return tell(evt);
+      };
       people.set(user.id, made);
       return made;
     })().finally(() => starting.delete(user.id)));
@@ -559,6 +564,11 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       if (p.app.thumbs.pending > 0) await new Promise((r) => setTimeout(r, 500));
     } while (p.app.thumbs.pending > 0 && Date.now() < until);
     await send();
+    // The renders whose pictures were taken: a card shows its cover's picture from now on, not the live board.
+    for (const id of [...p.taken]) {
+      p.taken.delete(id);
+      await pictureOnCard(supabase, user, p, id).catch((e) => console.error(`renders: picture on the card of ${id}`, e.message));
+    }
   }
 
   // Requests that start the browser: they wait for it to be ready (a serverless Chromium unpacks on first use).
@@ -1258,6 +1268,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
           let c = INDEX_OF[r.kind] ? await cardFromIndex(supabase, user, r) : undefined;
           if (c === undefined) {
             p ||= await personOf(user);
+            await seedThumbs(supabase, user, p);
             c = await serial(`${user.id}/${r.id}`, async () => ((await ensureLoaded(supabase, user, p, r.id, { full: false })) ? cardOf(p, r.id) : null));
           }
           return c;
@@ -1326,7 +1337,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         if (!of.has(r.id)) continue;
         const asks = await asksOf(of.get(r.id));
         const { asks: _, ...rest } = r.card;
-        const card = { ...rest, v: CARD_V, ...(asks ? { asks } : {}) };
+        const card = { ...rest, v: 4, ...(asks ? { asks } : {}) };   // what 4 brings, and only that: a later shape still works out the rest
         const { error: e } = await supabase.from("renders").update({ card }).eq("id", r.id);
         if (e) { console.error("renders: asks", e.message); cardFailed.set(`asks/${r.id}`, Date.now() + CARD_AGAIN_MS); continue; }
         r.card = card;
@@ -1422,18 +1433,26 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // A card to work out again: none yet, or a design's or whiteboard's from before cards took their present shape (CARD_V:
   // pen strokes, the lines of words), so a drawing or a brainstorm made earlier stops looking blank. Each is redone once,
   // a few a visit.
+  // A cover from before cards named its picture (5) is worked out once again too, so it shows the picture already taken.
   function staleCard(r) {
     if (r.card == null) return true;
-    return (r.kind === "whiteboard" || r.kind === "design") && !r.card.thumbnail && r.card.v !== CARD_V;
+    if (r.card.thumbnail && !r.card.thumbnail.url && !(r.card.v >= 5)) return true;
+    return (r.kind === "whiteboard" || r.kind === "design") && !r.card.thumbnail && !(r.card.v >= 4);
   }
 
+  // The cover's picture goes in the card once it is in the person's bucket folder, so any instance can send it to them;
+  // its name is a hash of what it shows, so a board changed since has another name, and its card none until it is taken.
   async function cardOf(p, id) {
     const r = await runApp(p.app, "GET", "/api/artifacts", { host: "localhost" }, null);
     let a = null;
     try { a = JSON.parse(r.body.toString()).find((x) => x.id === id); } catch {}
     if (!a) return null;
     const card = { v: CARD_V, preview: a.preview ?? null, thumbnail: null };
-    if (a.thumbnail && typeof a.thumbnail === "object") { const { url, ...t } = a.thumbnail; card.thumbnail = t; }
+    if (a.thumbnail && typeof a.thumbnail === "object") {
+      const { url, urlDark, ...t } = a.thumbnail;
+      const name = typeof url === "string" && url.startsWith("/thumbs/") ? url.slice("/thumbs/".length) : "";
+      card.thumbnail = THUMB_NAME.test(name) && p.thumbsSent.has(name) ? { ...t, url } : t;
+    }
     // The job it came from (an agent's session), and the agent whose request this save is: Your renders says "Claude"
     // on it, and can pick one job's renders together. Every save writes the card again, so a person's edit after the
     // agent's takes the name off. In the card, so no column is needed for it.
@@ -1451,12 +1470,28 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   async function saveCard(supabase, p, id) {
     if (cardsOff) return;
     try {
+      await seedThumbs(supabase, { id: p.id }, p);   // the pictures the bucket holds: a cover not changed keeps its picture
       const card = await cardOf(p, id);
       if (!card) return;
       const { error } = await supabase.from("renders").update({ card }).eq("id", id);
       if (error && noCards(error)) cardsOff = true;
       else if (error) console.error("renders: card", error.message);
     } catch (e) { console.error("renders: card", e.message); }
+  }
+
+  // A picture just kept in the bucket, on the card of the render it is of, when it is of the render as its row has it now
+  // (a save elsewhere since has a card of its own) and is the cover's. Only the card's picture changes.
+  async function pictureOnCard(supabase, user, p, id) {
+    const have = p.loaded.get(id);
+    if (cardsOff || !have) return;
+    const { data, error } = await supabase.from("renders").select("rev, card").eq("id", id).eq("owner_id", user.id).is("deleted_at", null).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!data?.card || data.rev !== have.rev) return;
+    const t = (await cardOf(p, id))?.thumbnail;
+    if (!t?.url || data.card.thumbnail?.url === t.url) return;
+    const card = { ...data.card, thumbnail: t };
+    const { error: no } = await supabase.from("renders").update({ card }).eq("id", id).eq("owner_id", user.id).eq("rev", have.rev);
+    if (no) throw new Error(no.message);
   }
 
   // Another of the person's renders, loaded (not saved back) because this request reads it: a design system that a
@@ -2023,6 +2058,9 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
           let due = 0;
           try { due = r.status === 200 ? JSON.parse(r.body.toString()).pending : 0; } catch {}
           if (due > 0) person.picturesDue.set(`${id}${u.search}`, { id, path: p, url: pathAndQuery, headers: h });
+          // A card made before it could name its cover's picture, or by another instance before the picture was kept:
+          // looked at once here, after the answer (settle).
+          if (!person.cardsSeen.has(id) && person.cardsSeen.size < 1000) { person.cardsSeen.add(id); person.taken.add(id); }
           return r;
         }
         // (without a browser here a page's pictures are only looked up: the pictures on its boards aren't needed)
