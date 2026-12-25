@@ -20,9 +20,9 @@ Follow the loop in the openrender skill. Read with `get_canvas` and `read_file`;
 
 Asked for the journeys, a flow, all the screens of an app:
 
-1. **The plan first, on the canvas**, as soon as you know it and before you choose how it looks: one `design_ops` with a title for each row and a `board.add {name, title, w, h}` without html for each screen, in the order people go through them. Each stands there with its name and "Not drawn yet": in seconds they see what is coming, and can say what is missing.
+1. **The plan first, on the canvas**, as soon as you know it and before you choose how it looks: one `design_ops`, written straight in the call, with a title for each row and a `board.add {name, title, w, h}` without html for each screen, in the order people go through them. Names only: the notes come with the screens, and a name can still change. Each stands there with "Not drawn yet" under it, so they see at once what is coming, and can say what is missing.
 2. **What the screens share in one file.** Colours, type, buttons, rows, bars go into `assets/app.css`, which every board loads in its `<helmet>`: `<link rel="stylesheet" href="../assets/app.css">`. Asked for "the button in all of them", you change it once. With a design system, that is its `components/bundle.css`.
-3. **Then the screens**, first the one that carries the idea, then a row at a time: `board.html`, several in one call. Drafted as files on this computer, they go in together: `write_file {id, path: "project/", from: "<their folder>"}`.
+3. **Then the screens**: the one that carries the idea by itself, as soon as it is drawn, then a row at a time, never all of them at the end. `board.html` takes several in one call; drafted as files on this computer they go in by folder: `write_file {id, path: "project/", from: "<their folder>"}`.
 4. One example runs through all of them: the same person, date, number and price, so a row reads as a story.
 5. A screen that goes (two made one, dropped, moved to another page) leaves no hole: in the same call the rest of its row moves up with its notes, the numbers in the titles follow, and links to it go to what took its place. On a page of what is agreed, a question that is still open stands beside its screen.
 
