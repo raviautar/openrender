@@ -41,10 +41,11 @@ export function amountIn(text, locale) {
 }
 // 400,- and 50.- are whole amounts: the dash (or the longer one) stands for the cents, it is no minus.
 const NOCENTS = new RegExp(`(?<=\\d[.,])[-\u2010-\u2015\u2212]{1,2}(?=\\s?(?:[€£]|${CODE})?\\)?$)`);
+const DASHED = /\d[.,][-\u2010-\u2015\u2212]/;
 // The figures of a cell without what stands around them: $, %, brackets, a sign and a currency's code. Without what stands
 // between thousands too when that is a space or, as the Swiss write it, an apostrophe (1'234.50).
 const AROUND = new RegExp(`^([-\u2212+(]?)\\s*${CODE}\\s?(?=[-\u2212]?\\d)|(?<=\\d)\\s?${CODE}(?=\\)?$)`, "g");
-export const bare = (t) => /^\d+(?:[.,]\d+)?$/.test(t) ? t : t.replace(NOCENTS, "00").replace(AROUND, "$1").replace(/(?<=\d)\s?[-\u2212]$/, "").replace(/^[($€£¥\s+\u2212-]+|[)%$€£¥\s]+$/g, "").replace(/(\d)[\s'\u2019](?=\d{3}(\D|$))/g, "$1");
+export const bare = (t) => /^\d+(?:[.,]\d+)?$/.test(t) ? t : (DASHED.test(t) ? t.replace(NOCENTS, "00") : t).replace(AROUND, "$1").replace(/(?<=\d)\s?[-\u2212]$/, "").replace(/^[($€£¥\s+\u2212-]+|[)%$€£¥\s]+$/g, "").replace(/(\d)[\s'\u2019](?=\d{3}(\D|$))/g, "$1");
 export const NUMBER = /^(?:\d+[.,]?\d*|\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d{1,3}(?:,\d{3})+(?:\.\d+)?)$/;       // in one way of writing or the other: no 10.0.0.1
 // what a cell's figures prove about the mark before the decimals: "," or ".", "" when either could be, null when neither
 export function proof(b) {
@@ -65,7 +66,8 @@ const APART = /^[-+\u2212($€£¥\sA-Za-z\u0142]*[1-9]\d{0,2}(?:\s\d{3})+(?![\d
 const TICK = /\d['\u2019]\d{3}(?!\d)/;
 export function asWritten(t, l, spaced = false) {
   const g = `$1${loc(l).group}`, x = TICK.test(t) ? t.replace(/(\d)['\u2019](?=\d{3}(?!\d))/g, g) : t;
-  return (spaced ? x.replace(/(\d)\s(?=\d{3}(?:\D|$))/g, g) : x).replace(NOCENTS, "00");
+  const y = spaced ? x.replace(/(\d)\s(?=\d{3}(?:\D|$))/g, g) : x;
+  return DASHED.test(y) ? y.replace(NOCENTS, "00") : y;
 }
 // An amount with its side of the books behind it, 1.234,50 S (Soll) and 99,00 H (Haben), 12.50 DR and CR, D and C: which of the
 // two is the minus depends on whose books they are, so it stays text and is said. 38 D and 3 H by themselves are no amounts.
@@ -117,6 +119,8 @@ function keepPlaces(rows, out, top, width, locale) {
 
 export function readColumns(rows, locale = "en-US", { order: asked = null, places = false } = {}) {
   const L = loc(locale), said = [], unsure = [], out = rows.map((r) => r.slice());
+  // a cell's figures, null when it is no number: asked for more than once, worked out once (the text of r, c trimmed)
+  const known = rows.map(() => []), figuresOf = (r, c, t) => { const was = known[r][c]; if (was !== undefined) return was; const b = bare(t); return (known[r][c] = NUMBER.test(b) ? b : null); };
   const width = rows.reduce((n, r) => Math.max(n, r.length), 0);
   // the title lines and the row of names over the data, read as sort and Make table read them: a cell that reads as a
   // number or a date counts as one
@@ -124,7 +128,7 @@ export function readColumns(rows, locale = "en-US", { order: asked = null, place
     const v = rows[r]?.[c];
     if (typeof v !== "string") return v;
     const t = v.trim();
-    return !t ? null : DAY.test(t) || NUMBER.test(bare(t)) ? 0 : t;
+    return !t ? null : DAY.test(t) || figuresOf(r, c, t) != null ? 0 : t;
   }, true);
   const head = lines.head, top = head != null ? head + 1 : Math.min(lines.from, 1);      // no names: the first row may still be them
   // A column that proves nothing about its decimal mark (1.234 and 12 only) is read the way the file's other columns
@@ -133,8 +137,8 @@ export function readColumns(rows, locale = "en-US", { order: asked = null, place
   for (let c = 0; c < width; c++) for (let r = top; r < rows.length; r++) {
     const v = rows[r][c];
     if (typeof v !== "string" || DAY.test(v.trim())) continue;
-    const b = bare(v.trim());
-    if (NUMBER.test(b)) { const p = proof(b), k = p || p !== "" ? p : cash(v, b); if (k) (p ? marks : money3).add(k); }
+    const b = figuresOf(r, c, v.trim());
+    if (b != null) { const p = proof(b), k = p || p !== "" ? p : cash(v, b); if (k) (p ? marks : money3).add(k); }
   }
   const fileMark = marks.size === 1 ? [...marks][0] : !marks.size && money3.size === 1 ? [...money3][0] : null;
   let lang;
@@ -173,8 +177,8 @@ export function readColumns(rows, locale = "en-US", { order: asked = null, place
         continue;
       }
       if (/^\d+$/.test(t)) { digits++; long.set(t.length, (long.get(t.length) || 0) + 1); if (/^0\d/.test(t)) { zeros ??= t; zeroed++; } }
-      const b = bare(t);
-      if (!NUMBER.test(b)) continue;
+      const b = t.length === v.trim().length ? figuresOf(r, c, t) : t;      // ('0123 is its digits)
+      if (b == null) continue;
       if (TICK.test(t) || NOCENTS.test(t)) ticks = true;
       if (LATE.test(asWritten(t, "en-US"))) minus ??= t;
       figures++;
@@ -243,8 +247,8 @@ export function readColumns(rows, locale = "en-US", { order: asked = null, place
         continue;
       }
       if (SMALL.test(t)) { if (plain > 1 && mostly(figures) && !/^\(0\d/.test(t)) out[r][c] = { v: -Number(t.slice(1, -1)) || 0 }; continue; }
-      const b = bare(t);
-      if (!NUMBER.test(b)) continue;
+      const b = figuresOf(r, c, t);
+      if (b == null) continue;
       const p = proof(b), by = mark === "both" ? (p === "" ? "text" : writes(p)) : p === "" ? other || stray : other;
       if (by === "text") { out[r][c] = { v }; continue; }
       const l = by || locale, one = asWritten(t, l, (by || spaces) && APART.test(t)), money = mostly(figures) ? amountIn(one, l) : null;
