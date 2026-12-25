@@ -2482,8 +2482,10 @@ export function createEditor(root, opts = {}) {
     }
   }
   // The words right before the caret, gone from its line to one near it (a paragraph made into a list, cut in two): the
-  // caret goes after them there. Matched without case, as an edit may put a capital on them.
-  function movedWords(from, off, b, gone = false) {
+  // caret goes after them there. Matched without case, as an edit may put a capital on them. While its line is still
+  // there (by its id), only to a line made by this change: a line that was there already and ends the same way ("Milk
+  // from the market" under "Bread from the market") is someone else's line, and what he types stays in his.
+  function movedWords(from, off, b, gone = false, had = null) {
     const low = (t) => String(t || "").toLowerCase(), to = low(plainOf(b));
     for (const n of [24, 12]) {
       const ctx = low(from.slice(Math.max(0, off - n), off));
@@ -2492,6 +2494,8 @@ export function createEditor(root, opts = {}) {
       for (let k = Math.max(0, i - 8); k < Math.min(E.blocks.length, i + 9); k++) {
         const x = E.blocks[k];
         if ((k === i && !gone) || !(isText(x) || x.type === "code")) continue;
+        // (his line cut in two: the new half is beside it, new blocks only between, and its words came out of his line)
+        if (!gone && had && (had.has(x.id) || !E.blocks.slice(Math.min(i, k) + 1, Math.max(i, k)).every((y) => !had.has(y.id)) || !low(from).includes(low(plainOf(x)).trim().slice(0, 20)))) continue;
         const at = low(plainOf(x)).indexOf(ctx);
         if (at >= 0) return { bid: x.id, off: at + ctx.length };
       }
@@ -2501,7 +2505,7 @@ export function createEditor(root, opts = {}) {
   function replaceKeeping(blocks, { own = false } = {}) {
     const hadFocus = root.contains(document.activeElement) || document.activeElement === root, shown = hadFocus && getSel();
     const sel = shown || E.lastSel;          // (out of the doc, the place to go back to)
-    const was = snapshot(), order = E.blocks.map((b) => b.id);
+    const was = snapshot(), order = E.blocks.map((b) => b.id), had = new Set(order);
     if (own) { clearTimeout(histTimer); E.hist.settle(was); E.hist.begin(snapshot, sel); }
     const cellText = (b, c) => { const runs = b?.rows?.[c[0]]?.[c[1]]; return runs ? plainRuns(runs) : null; };
     const text = (b, p) => (p.cell ? cellText(b, p.cell) : plainOf(b));
@@ -2543,7 +2547,7 @@ export function createEditor(root, opts = {}) {
       const from = before.get(p.bid), to = plainOf(b);
       // (ins, insOff: its place among words only suggested, which nobody else writes in.)
       if (from === to) return p;
-      return movedWords(from, p.off, b) || { ...p, bid: b.id, off: mapOffset(from, to, p.off) };
+      return movedWords(from, p.off, b, false, had) || { ...p, bid: b.id, off: mapOffset(from, to, p.off) };
     };
     const a = move(sel.a), f = move(sel.f);
     if (!a || !f) { if (!shown) E.lastSel = null; } else if (shown) setSel(a, f); else E.lastSel = { a, f };

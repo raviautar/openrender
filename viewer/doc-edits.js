@@ -140,10 +140,33 @@ export const concatRuns = (a, b) => normRuns([...(a || []), ...(b || [])].map((r
 
 // Where an offset in one text is in another, after edits around it: just after the last character before it that
 // both still share.
+// A place in a line's words, in the same line after its words changed. By words: inside a word kept, the same place in
+// it; inside or right after words that were replaced, after the words that took their place ("Bread from the market|"
+// with market made bakery is "Bread from the bakery|", not "bake|ry"); right before them, before.
 export function mapOffset(from, to, off) {
-  let at = 0;
-  for (const [i, j] of lcs(from.split(""), to.split(""))) { if (i >= off) break; at = j + 1; }
-  return Math.min(at, to.length);
+  from = String(from ?? ""); to = String(to ?? "");
+  if (from === to) return Math.min(off, to.length);
+  const words = (t) => t.match(/\s+|[^\s]+/g) || [];
+  const A = words(from), B = words(to);
+  if (A.length * B.length > 250000) {
+    let at = 0;
+    for (const [i, j] of lcs(from.split(""), to.split(""))) { if (i >= off) break; at = j + 1; }
+    return Math.min(at, to.length);
+  }
+  const startA = [], startB = [];
+  let n = 0; for (const w of A) { startA.push(n); n += w.length; }
+  n = 0; for (const w of B) { startB.push(n); n += w.length; }
+  let i0 = 0, j0 = 0;
+  for (const [i, j] of [...lcs(A, B), [A.length, B.length]]) {
+    // The words from i0 to i (old) became those from j0 to j (new); then word i stayed as word j.
+    const oS = i0 < A.length ? startA[i0] : from.length, oE = i < A.length ? startA[i] : from.length;
+    const nS = j0 < B.length ? startB[j0] : to.length, nE = j < B.length ? startB[j] : to.length;
+    if (oE > oS && off > oS && off <= oE) return nE;
+    if (off <= oS) return nS;
+    if (i < A.length && off > oE && off < oE + A[i].length) return nE + (off - oE);
+    i0 = i + 1; j0 = j + 1;
+  }
+  return to.length;
 }
 
 // What changed from one block list to another: [{op: "same" | "add" | "del", block}] in reading order.

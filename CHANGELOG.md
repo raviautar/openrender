@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Docs: while an agent writes, your caret stays in your own line, known by the line itself, not by its words: an agent rewriting the words before it next to a line that ends the same way (Milk from the market, Bread from the market) no longer sends what you type, or Backspace over your selection, to the other line; inside your line it goes after the agent's new words where it was after the old ones. A line the agent rewrote beside one it took out or put in keeps its place as yours.
 - Docs: a Word file of a doc that comes back drops nothing without a word: words changed there without tracking (1.250 to 12.50, -500 to 500, a line split or joined, a table's cell) come back as suggestions marked "changed in Word without tracking", told apart from what you changed here since; where their place isn't certain they say so and Accept all leaves them; a reply under your own comment, a comment marked resolved there, and a change only in the header or footer are said too. A line split or joined there is one suggestion. Exporting a big doc as Word is quick again.
 - Docs: in an older version, each paragraph, list, table or picture that isn't in today's doc has Put back: it goes where it was (over the line it became since, else after the line before it then), the rest of today's doc as it is, and one ⌘Z or the Undo on its line takes it out again.
 - Docs: when you undo an agent's change, its answer in the comment on those words says "You undid this change", and an agent reading the comments is told the same, instead of it still reading as done.
