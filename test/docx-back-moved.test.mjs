@@ -183,11 +183,11 @@ test("she takes a line out and rewords the one beside it into much what it said,
     [["Monday open nine to five.", "Tuesday open nine to five.", "Wednesday closed all day."], ["Monday open nine to five.", "Wednesday open nine to five."], ["Tuesday open nine to six.", "Wednesday closed this week."]],
     [["Ask Noor about the permit.", "Femke orders the paint in May.", "Joris drives the van."], ["Ask Noor about the permit.", "Joris orders the paint in May."], ["Femke orders the paint in June.", "Joris drives the new van."]],
     // (a word that is in both lines, and the line over it)
-    [["Paint and drills.", "Ask Joris about the permit. It takes 9 weeks.", "The shop in Gouda costs 1.250 euro a month."], ["Paint and drills.", "The Joris about the permit. It takes 9 weeks."], ["Ask Joris about the permit. It takes 4 weeks.", "The shop in Gouda costs 900 euro a month."]],
+    [["Paint and drills.", "Ask Joris about the permit. It takes 9 weeks.", "The shop in Gouda costs 1.250 euro a month."], ["Paint and drills.", "The Joris about the permit. It takes 9 weeks."], ["Ask Joris about the permit. It takes 4 weeks."]],
   ];
   for (const [[a, one, two], [, reworded], [one2, two2]] of CASES) for (const tracked of [false, true]) {
     const lines = ["Intro.", a, one, two, "End."], hers = ["Intro.", a, reworded, "End."];
-    for (const his of [lines.with(2, one2), lines.with(3, two2)]) {
+    for (const his of [lines.with(2, one2), ...(two2 ? [lines.with(3, two2)] : [])]) {
       const { now, waits } = await session(lines, hers, { tracked, his });
       assert.deepEqual(now, his, `${reworded} (tracked ${tracked})`);
       assert.ok(waits >= 1);
@@ -200,6 +200,9 @@ test("she takes a line out and rewords the one beside it into much what it said,
   const { now, waits } = await session(lines, [lines[0], "The saw costs 45 euro.", lines[3]], { his: lines.with(1, "The drill costs 50 euro.") });
   assert.ok(now.includes("The drill costs 50 euro.") && !now.some((v) => /saw costs 50/.test(v)), JSON.stringify(now));
   assert.ok(waits >= 1);
+  // two lines that only begin with the same short word: hers goes in
+  const shop = ["Intro.", "The shop opens at nine.", "A bakery sells bread.", "End."], r = await session(shop, ["Intro.", "The bakery sells bread.", "End."], { his: shop.with(1, "The shop opens at ten.") });
+  assert.deepEqual([r.now, r.waits], [["Intro.", "The shop opens at ten.", "The bakery sells bread.", "End."], 1]);
 });
 
 test("a figure she changed in a line he changed too: it waits, and never goes into another line that begins the same", async () => {
