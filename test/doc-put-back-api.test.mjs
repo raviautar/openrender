@@ -40,7 +40,8 @@ test("a table deleted saves ago comes back where it stood, by one call, the line
   const now = (await j("GET", tab)).body.markdown;
   assert.equal(now, md.replace("Rye is 3.50 a loaf.\n\n", "Rye is 3.50 a loaf.\n\n| Loaf | Price |\n| --- | --- |\n| Rye | 3.50 |\n| Spelt | 4.20 |\n\n"));
   // a second time: it is there already
-  await assert.rejects(T.call("restore_version", { id: a.id, version: first, part: "table" }), /in today's doc already/);
+  await assert.rejects(T.call("restore_version", { id: a.id, version: first, part: "table" }), /table “Loaf \| Price .*” is in today's doc already/);
+  await assert.rejects(T.call("restore_version", { id: a.id, version: first, part: "We bake on" }), /paragraph “We bake on:” is in today's doc already/);
 });
 
 test("a part by its words: a paragraph over the line it became, a list whole; words in two parts, or none, say which parts there are", async () => {

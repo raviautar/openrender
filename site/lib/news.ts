@@ -7,7 +7,7 @@ export const news: News[] = [
     date: "25 December 2026",
     items: [
       "In a sheet, Return after a tab's new name emptied the cell you had picked. It no longer does. If one of yours went that way, look in the version history: in an older version, select the cell, then Put these cells back.",
-      "Totals in a sheet count what you add: a row right under the names, a column for a new month, a line in a total written as =B2+B3+B4. Some left it out without a word.",
+      "Totals in a sheet count what you add. A SUM takes in a row right under the names and a column for a new month; a total written as =B2+B3+B4 takes in a line put between its lines or right before it. Some left it out without a word.",
       "Words you type while an agent or somebody else changes the same text, or while the connection is gone, are kept in designs, slides and dashboards. They could get lost.",
       "On a phone, a double tap on a design's words brings the keyboard, as one tap does on a new slide's title, and Return in a sheet goes on to the next cell. The keyboard didn't come, or it closed after every cell.",
       "New: a dashboard starts from a file or a sheet without an agent, and next month's file, pasted under a list or dropped on it, goes in under the right names after one question.",
