@@ -168,7 +168,8 @@ export function createSync({
   }
   const about = (s) => ({ baseHash: s.baseHash, sent: s.sent, ids: idsOf(shared(s)) });
   // The tab as the server has it: r, its answer when there was one already (asked: what it was asked about), or fetched.
-  // -> {r, got: the newest of these texts (sent) that was saved, known: which of these drafts (ids) are in it}.
+  // -> {r, got: the newest of these texts (sent) that was saved, its: which of these drafts (ids) were in that, known: which
+  // are in what the server has}.
   // The server says of a list of texts which was saved last, so it is asked until nothing is left to ask about.
   async function heard(tab, { baseHash: base, sent = [], ids = [] }, r = null, asked = [], known = new Set()) {
     let got = null;
@@ -188,8 +189,10 @@ export function createSync({
       asked = list;
       r = await get(tab, list.length ? { base, sent: list } : {});
     }
+    const notes = drafts.notes(tab), its = new Set(got == null ? [] : ids.filter((id) => notes[id]?.out.includes(hashText(got))));
+    for (const id of its) known.add(id);
     if (known.size) drafts.note(tab, [...known], { saved: true });
-    return { r, got, known };
+    return { r, got, its, known };
   }
   // Null once it is saved, else what went wrong.
   async function saveOne(s) {
@@ -229,7 +232,7 @@ export function createSync({
   // Their text onto ours: blocks only we changed stay ours, blocks only they changed become theirs, a block both
   // changed gets both sides' words. own: the person made it themselves, elsewhere on the page. The rest is what heard
   // says of it.
-  function bring(s, { r: { markdown: md, hash }, got, known }, { own = false } = {}) {
+  function bring(s, { r: { markdown: md, hash }, got, its, known }, { own = false } = {}) {
     const mine = textOf(s) !== s.baseMd;
     s.sent = [];
     // A save whose answer never came: theirs starts from there, and may be just that.
@@ -237,13 +240,13 @@ export function createSync({
       s.baseMd = asSaved(got);
       const x = shared(s).find((p) => p.md === got), ids = x ? [x.id, ...x.has] : [];
       if (x) drafts.note(s.tab, ids, { saved: true });
-      for (const id of ids) known.add(id);
+      for (const id of ids) { its.add(id); known.add(id); }
       for (const p of s.parts) if (p.sent?.includes(got)) p.from = got;
     }
     const here = s === cur ? E.blocks : s.blocks;
     // Words another window of this browser has too, and has saved: they are in theirs, wherever they stand there now. What
     // was typed on since, here and there, starts from those, not from the text before them.
-    const saved = shared(s).filter((p) => known.has(p.id)), from = mine ? based(s.baseMd, saved) : null;
+    const saved = shared(s).filter((p) => known.has(p.id)), from = mine ? based(s.baseMd, saved.filter((p) => !its.has(p.id))) : null;
     s.parts = mine ? s.parts.filter((p) => !saved.includes(p)) : [];
     if (saved.includes(s.own)) s.own = null;
     if (got != null && s.baseMd === asSaved(md)) { s.baseHash = hash; return; }
@@ -331,14 +334,14 @@ export function createSync({
   };
   const ask = (d) => ({ sent: [...(d.sent || []), d.md], baseHash: d.baseHash, ids: [...idsOf(d.parts || []), d.id] });
   // A draft's change, onto the tab just opened. What did get saved (got, known: heard) isn't put in again.
-  function take(f, { got, known }) {
+  function take(f, { got, its, known }) {
     const { d } = f, before = d.parts || [], whole = { id: d.id, from: based(d.baseMd, before), md: d.md, has: idsOf(before), sent: d.sent || [] };
     // What of it is here already: saved, or come in with another draft.
-    const parts = [...before, whole], x = parts.find((p) => p.md === got), its = (p) => p === x || !!x?.has.includes(p.id);
-    if (x) drafts.note(cur.tab, [x.id, ...x.has], { saved: true });
-    const here = parts.filter((p) => its(p) || known.has(p.id) || cur.parts.some((q) => q.id === p.id));
+    const parts = [...before, whole], x = parts.find((p) => p.md === got);
+    if (x) { drafts.note(cur.tab, [x.id, ...x.has], { saved: true }); for (const id of [x.id, ...x.has]) its.add(id); }
+    const here = parts.filter((p) => its.has(p.id) || known.has(p.id) || cur.parts.some((q) => q.id === p.id));
     if (!here.includes(whole)) {
-      const { blocks, conflicts, back } = merge3(parseDoc(based(got ?? d.baseMd, here.filter((p) => !its(p)))), E.blocks, parseDoc(d.md));
+      const { blocks, conflicts, back } = merge3(parseDoc(based(got ?? d.baseMd, here.filter((p) => !its.has(p.id)))), E.blocks, parseDoc(d.md));
       E.replaceKeepingCaret(blocks, { own: true });
       // (Here the draft, the other side of this merge, is what this person wrote.)
       if (conflicts.length || back.length) merged(conflicts, back.map((x) => ({ ...x, mine: !x.mine })));
