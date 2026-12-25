@@ -1,5 +1,5 @@
 // OpenRender sheets: Paste special, worked out as plain ops (cells.set, cells.put, cols.resize) every server knows. The page
-// makes them (sheet.js pasteSpecial); no DOM here.
+// makes them (sheet.js pasteSpecial, pasteAs below with what the page gives it); no DOM here.
 //
 //   PASTES                  the kinds, as the cell menu lists them: [how, name]
 //   specialOps(how, src, to) -> {ops} or {no: why nothing is pasted, in words}
@@ -13,8 +13,8 @@
 // Add, Subtract, Multiply and Divide count with each copied number: a number there becomes the result, a formula
 // =(what it was)*n, an empty cell counts as 0; text, dates, and cells over against an empty one or a text stay.
 
-import { addr, colName, moveFormula, turnFormula } from "./sheet-formula.js";
-import { isDateFormat } from "./sheet-format.js";
+import { addr, colName, parseRange, moveFormula, turnFormula } from "./sheet-formula.js";
+import { isDateFormat, parseInput } from "./sheet-format.js";
 
 export const COUNTS = { add: "+", subtract: "-", multiply: "*", divide: "/" };
 export const PASTES = [["values", "Values only"], ["formulas", "Formulas only"], ["formats", "Formats only"], ["transposed", "Transposed"], ["widths", "Column widths only"],
@@ -86,4 +86,39 @@ export function specialOps(how, src, to) {
     return { ops: [{ op: "cells.put", cells }] };
   }
   return { no: "" };
+}
+
+// The page's side of it: what was copied, here (clip), in another window or elsewhere (text, html), onto the cells selected.
+export async function pasteAs({ G, clip, toast, tableOf, widthOf, placeFor, guard, applyFit, rowsIn, setSel, blockRuns, paste, TOO_MANY }, how, text, html) {
+  const here = clip && G.model.sheets[clip.sid], own = clip && text.replace(/\r/g, "") === clip.tsv && (here || clip.cells);
+  if (own && clip.cut) { toast("Cells you cut go somewhere as they are. Copy them for Paste special", { error: true }); return; }
+  let src, words = null;
+  if (own) src = { rows: clip.taken, c1: clip.g.c1, vals: clip.vals, fmts: clip.fmts, widths: clip.widths, cells: clip.cells || clip.taken.map((r) => clip.vals[0].map((_, j) => here.cells[addr(r, clip.g.c1 + j)] || null)) };
+  else {
+    const { rows, kept } = tableOf(text, html);
+    if (!rows?.length) return;
+    // words from elsewhere have no formulas or formats of their own: they go in as they do with a plain paste
+    if (!kept && how === "formulas") { await paste(text, html); return; }
+    const w = widthOf(rows), read = (x) => (x && typeof x === "object" ? x : parseInput(x ?? "", G.model.book.locale));
+    words = rows.map((r) => Array.from({ length: w }, (_, j) => (r[j] == null || r[j] === "" ? null : r[j])));
+    const got = words.map((r) => r.map(read)), whole = kept && kept.cells.length === rows.length && kept.cells.every((r) => r.length === w);
+    src = { rows: whole ? kept.rows : [], c1: whole ? kept.c1 : 0, vals: got.map((r) => r.map((x) => x.v ?? null)), fmts: got.map((r) => r.map((x) => x.fmt || null)), widths: whole ? kept.widths : null, cells: whole ? kept.cells : null };
+  }
+  if (!src.vals.length) return;
+  const turned = how === "transposed", h = src.vals.length, w = src.vals[0].length, to = placeFor(turned ? w : h, turned ? h : w, true);
+  if (to.rows.length * to.w > 500000) { toast(TOO_MANY, { error: true }); return; }
+  if (turned && own && clip.sid === G.sid && to.c <= clip.g.c2 && to.c + to.w - 1 >= clip.g.c1 && to.rows.some((r) => clip.taken.includes(r))) { toast("Transposed, this would land on the cells you copied. Pick a cell beside them", { error: true }); return; }
+  if (how !== "widths" && !(await guard(to.gs))) return;
+  const S = G.sheet();
+  let ops;
+  if (turned && !src.cells) ops = [{ op: "cells.set", at: addr(to.r, to.c), values: to.rows.map((_, i) => Array.from({ length: to.w }, (_, j) => words[j % h][i % w])), ...(to.plain ? {} : { rows: to.rows.map((r) => r + 1) }) }];
+  else {
+    // the cells a merged one covers, and the ones a formula beside them fills, are nobody's to write in
+    const covered = (S.merges || []).map(parseRange).filter(Boolean);
+    const skip = (r, c) => (S.merges?.length && covered.some((m) => r >= m.r1 && r <= m.r2 && c >= m.c1 && c <= m.c2 && (r !== m.r1 || c !== m.c1))) || (!!COUNTS[how] && !S.cells[addr(r, c)] && !!G.engine.spillAt(G.sid, r, c));
+    const made = specialOps(how, src, { ...to, skip, cell: (r, c) => S.cells[addr(r, c)] || null, value: (r, c) => G.engine.value(G.sid, r, c), fmt: (r, c) => G.engine.fmtOf(G.sid, r, c) });
+    if (made.no != null) { toast(made.no, { error: true }); return; }
+    ops = made.ops;
+  }
+  if (applyFit(ops, how === "widths" ? { cols: [[to.c, to.c + to.w - 1]] } : rowsIn(to.gs))) setSel(to.r, to.c, { ranges: how === "widths" ? blockRuns() : to.gs });
 }
