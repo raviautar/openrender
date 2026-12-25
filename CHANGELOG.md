@@ -32,6 +32,7 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 - Sheets on a phone: what looks off after a file comes in is said over the width of the screen, and leaves half of the sheet in sight.
 - A range filled from a file no longer offers to refresh every 15 minutes where nothing can read that file again. An agent that asks for it hears why.
 - Make chart on a list of orders draws the amount by month, or by a column of few names; it drew a line through every order number.
+- Times with a time zone in a file you bring in (2026-01-31T23:30:00Z, as web tools write them) are dates; they stayed text. A dashboard of days with a time behind them goes by month, as one of days does; it drew every row. The line after the import says which zone.
 - ⌥= under a list that isn't filled in yet adds up all its rows, so the total is right once they are; it took only the rows that had a number.
 - Sort takes the whole of an export that ends with its total. An empty row in it and a total under it made it sort the rows before that empty row only, without a word.
 
@@ -69,6 +70,7 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 - Docs, keys as in Google Docs and Word: Cmd+Shift+Up and Down select to the doc's start and end (they moved the line; the line now moves with Ctrl+Shift+Up and Down). On a Mac, Ctrl+K, Ctrl+E, Ctrl+B and Ctrl+Y are the Mac's own text keys again, not link, code, bold and redo. Up and Down through a table keep the column they started at, also into and out of it. Cmd+Fn+Delete at a line's end joins the next line in the doc, not only on screen.
 - A picture taken from a doc side by side (Take this) is copied into this doc: it showed nothing, its address pointed at this doc's own files.
 - Docs on a phone or a tablet: a picture tapped opens its menu (describe it, its size, replace it, delete it); a tap picked it and offered nothing.
+- Words dragged with the mouse move where you let go, with their look and one space either side as in Word; with Option held they are copied; whole lines move as lines; one Cmd+Z puts them back. A drag did nothing.
 - Docs out to Word: a picture centred and kept with its caption, highlights as Word's own highlight (Word's No Color takes them off), figure and table numbers in captions as Word's numbering fields, a short bold line kept with the lines under it, and comments in Word's comment style.
 - Docs on paper (PDF): margins as a printed document has them (20 mm top, 18 mm bottom), the fonts the doc shows on screen instead of the server's, a Contents title and a Notes title over the footnotes, note numbers in the text's colour, the subtitle and captions in their own look, square pictures, and a size within half a point of the paragraph's (a slip in a Word file) no longer makes words jump mid-sentence. The length told to an agent counts the new margins.
 - Out to Word, a word replaced in a Word file by two people (one took it out, another put the new one in) keeps each one's name on their half, not both under one.
@@ -146,7 +148,7 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 
 ### In every render
 
-- See your agent at work: who is reading or writing, and where. When it is done a card says what it changed, with Undo, which keeps everything done since. The card doesn't stay over your work: it folds into the top bar, and in a sheet, a dashboard or a doc on a phone it waits there from the start.
+- See your agent at work: who is reading or writing, and where. When it is done a card says what it changed, with Undo, which keeps everything done since. The card doesn't stay over your work: it folds into the top bar, and in a sheet, a dashboard or a doc on a phone it waits there from the start. On a phone the tools of a dashboard step aside while you read down, as a doc's do.
 - Ask agent on what you picked: words, cells, an element, a slide, a sticky, part of a chart or an animation. Your agent also reads what is picked, so "this" typed in a terminal lands there.
 - Notify me when my agent is done, under Details. Off until you turn it on.
 - An older version can be compared with the one before, with now or with any other, in docs, sheets and slides. A version of any kind can have a name ("Sent to Anna") and then stays when old ones are thinned.
