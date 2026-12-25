@@ -10,14 +10,15 @@
 // the grid, comments on cells, version history, import and export.
 
 import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, say, relTime, touchOnly, keyboardUp, keyboardBar, shownTop } from "./ui.js";
-import { K } from "./keys.js";
+import { K, pressed } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, parse, refRange, shiftFormula, moveFormula, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
-import { editText, displayGeneral, formatValue, isDateFormat, parseInput, todayIn, LOCALES } from "./sheet-format.js";
+import { editText, displayGeneral, formatValue, isDateFormat, parseInput, todayIn, nowIn, LOCALES } from "./sheet-format.js";
 import { FUNCS, FUNC_NAMES } from "./sheet-funcs.js";
 import { createEngine } from "./sheet-engine.js";
-import { applySheetOps, totalsRow, shiftSteps, moveBack, shiftRangeText, shiftIndex, shiftView, filteredRows, viewOrder, tableAt, mergeAt, regionAround, looksLikeTable, widthOf, foldedLines, DEFAULT_W, DEFAULT_H } from "./sheet-ops.js";
+import { applySheetOps, totalsRow, shiftSteps, moveBack, shiftRangeText, shiftIndex, shiftView, filteredRows, viewOrder, tableAt, mergeAt, regionAround, looksLikeTable, quietTable, widthOf, foldedLines, DEFAULT_W, DEFAULT_H } from "./sheet-ops.js";
 import { copiedCell, pastedCell } from "./sheet-io.js";
 import { specialOps, COUNTS } from "./sheet-paste.js";
+import { sumFor, sumsFor } from "./sheet-autosum.js";
 import { fillCrosses, headedBlock } from "./sheet-lines.js";
 import { othersSince, rebase, stillToSend, never, sortSteps, rowAfter, Lost } from "./sheet-follow.js";
 import { createGrid, REF_COLORS, openingZoom } from "./sheet-grid.js";
@@ -840,11 +841,11 @@ export async function startSheet(A, ctx) {
   }
   // For a screen reader, once the selection rests: the cell and what it shows, or how big the range is.
   let telling = null;
-  function tellSel() {
+  function tellSel(cell = false) {
     clearTimeout(telling);
     telling = setTimeout(() => {
       if (G.editing || document.activeElement !== sink) return;
-      const g = selRange(), n = (g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1), one = n === 1 || mergeAt(G.sheet(), g.r1, g.c1)?.r2 === g.r2 && mergeAt(G.sheet(), g.r1, g.c1)?.c2 === g.c2;
+      const g = cell ? { r1: G.sel.r, r2: G.sel.r, c1: G.sel.c, c2: G.sel.c } : selRange(), n = (g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1), one = n === 1 || mergeAt(G.sheet(), g.r1, g.c1)?.r2 === g.r2 && mergeAt(G.sheet(), g.r1, g.c1)?.c2 === g.c2;
       if (!one) { say(g.r2 >= FULL_R || g.c2 >= FULL_C ? rangeName(g) : `${rangeName(g)}, ${n} cells`); return; }
       const text = String(G.engine.show(G.sid, g.r1, g.c1).text ?? "").slice(0, 300), f = G.sheet().cells[addr(g.r1, g.c1)]?.f;
       say(`${addr(g.r1, g.c1)}, ${text || "empty"}${f ? ", formula" : ""}`);
@@ -889,6 +890,45 @@ export async function startSheet(A, ctx) {
     if (extend) setSel(r, c, { extend: true, end: { r, c } });
     else setSel(r, c);
     grid.reveal(r, c);
+  }
+  // Several cells selected (not one merged one)?
+  function several() {
+    const g = G.sel.ranges[0], m = G.sel.ranges.length === 1 && mergeAt(G.sheet(), g.r1, g.c1);
+    return G.sel.ranges.length > 1 || ((g.r1 !== g.r2 || g.c1 !== g.c2) && !(m && sameRange(m, g)));
+  }
+  // Enter and Tab with several cells selected go round inside them, as in Excel and Sheets: down each column or along each
+  // row, on to the next block selected, and from the last cell to the first. Rows a filter hides, hidden columns and what
+  // lies under a merged cell are passed over. False when there is one cell.
+  function moveInside(dr, dc) {
+    if (!several()) return false;
+    // the blocks as they stand on the screen (rows sorted for oneself: places, not rows of the sheet)
+    const areas = [];
+    for (const g of G.sel.ranges) for (const [p1, p2] of G.order.places(g.r1, g.r2).sort((a, b) => a[0] - b[0])) {
+      const l = areas.find((x) => G.order.on && x.c1 === g.c1 && x.c2 === g.c2 && (x.p2 === p1 - 1 || x.p1 === p2 + 1));
+      if (l) { l.p1 = Math.min(l.p1, p1); l.p2 = Math.max(l.p2, p2); } else areas.push({ p1, p2, c1: g.c1, c2: g.c2 });
+    }
+    const S = G.sheet(), step = dr || dc;
+    let hops = 0;
+    let p = G.order.place(G.sel.r), c = G.sel.c, i = areas.findIndex((a) => p >= a.p1 && p <= a.p2 && c >= a.c1 && c <= a.c2);
+    if (i < 0) return false;
+    const next = () => {
+      const a = areas[i];
+      if (dr) { p += step; if (p >= a.p1 && p <= a.p2) return; c += step; p = step > 0 ? a.p1 : a.p2; if (c >= a.c1 && c <= a.c2) return; }
+      else { c += step; if (c >= a.c1 && c <= a.c2 && !out(p)) return; p += step; c = step > 0 ? a.c1 : a.c2; if (p >= a.p1 && p <= a.p2) return; }
+      i = (i + step + areas.length) % areas.length; hops++;
+      p = step > 0 ? areas[i].p1 : areas[i].p2; c = step > 0 ? areas[i].c1 : areas[i].c2;
+    };
+    const out = (q) => grid.rowH(G.order.row(q)) === 0;
+    const passed = () => { if (out(p) || grid.colW(c) === 0) return true; const r = G.order.row(p), m = S.merges?.length ? mergeAt(S, r, c) : null; return !!m && (m.r1 !== r || m.c1 !== c); };
+    do next(); while (passed() && hops <= areas.length);
+    if (passed()) return true;       // nothing of it shows
+    G.sel = { ...G.sel, r: G.order.row(p), c };
+    G.run = null;
+    updateBars();
+    grid.reveal(G.sel.r, c);
+    grid.schedule();
+    tellSel(true);
+    return true;
   }
   // ⌘ arrow: to the edge of the data run
   function jump(dr, dc, { extend = false } = {}) {
@@ -1217,8 +1257,8 @@ export async function startSheet(A, ctx) {
     // ⌘Enter with a range picked: what was typed goes into each of its cells in one step, a formula moved for each as a
     // copy is (as in Sheets and Excel; Ctrl+Enter elsewhere stays a new line)
     if (e.key === "Enter" && e.metaKey && MAC && E.sid === G.sid && (G.sel.ranges.length > 1 || G.sel.ranges.some((g) => g.r1 !== g.r2 || g.c1 !== g.c2))) { e.preventDefault(); fillTyped(); return; }
-    if (e.key === "Enter") { e.preventDefault(); const run = G.run; if (commitEdit()) { if (run && !e.shiftKey) { setSel(G.sel.r, run.c); move(1, 0); } else move(e.shiftKey ? -1 : 1, 0); } return; }
-    if (e.key === "Tab") { e.preventDefault(); const run = G.run || { c: G.sel.c }; if (commitEdit()) { move(0, e.shiftKey ? -1 : 1); if (!e.shiftKey) G.run = run; } return; }
+    if (e.key === "Enter") { e.preventDefault(); const run = G.run; if (commitEdit() && !moveInside(e.shiftKey ? -1 : 1, 0)) { if (run && !e.shiftKey) { setSel(G.sel.r, run.c); move(1, 0); } else move(e.shiftKey ? -1 : 1, 0); } return; }
+    if (e.key === "Tab") { e.preventDefault(); const run = G.run || { c: G.sel.c }; if (commitEdit() && !moveInside(0, e.shiftKey ? -1 : 1)) { move(0, e.shiftKey ? -1 : 1); if (!e.shiftKey) G.run = run; } return; }
     // F4 in a formula: the reference at the caret goes A1, $A$1, A$1, $A1 and back.
     if ((e.metaKey || e.ctrlKey) && e.key === ";" && !e.shiftKey && !e.altKey) {
       e.preventDefault();
@@ -1302,6 +1342,9 @@ export async function startSheet(A, ctx) {
     const locale = G.model.book.locale || "en-US";
     return formatValue(todayIn(G.model.book.timeZone), (LOCALES[locale] || LOCALES["en-US"]).date, locale).text;
   }
+  // How the sheet's language writes a time, and the time there now.
+  const timeFmt = () => ((G.model.book.locale || "en-US") === "en-US" ? "h:mm AM/PM" : "hh:mm");
+  function timeNow() { const t = nowIn(G.model.book.timeZone); return formatValue((t.H * 60 + t.M) / 1440, timeFmt(), G.model.book.locale || "en-US").text; }
   // What is being typed, put in every cell of the picked ranges (⌘Enter); the rows a filter hides are left as they are.
   async function fillTyped() {
     const E = G.editing, text = closeBrackets(edText.value);
@@ -1922,6 +1965,7 @@ export async function startSheet(A, ctx) {
   // panel, the chat or a comment, nor with words selected there. Letters and copy or paste follow the focus by
   // themselves.
   let lastDown = null;
+  const HANDED = new Set(["choose", "tabNext", "tabPrev", "menu", "strike", "today", "now", "sum", "insert", "remove", "toCell", "pasteFormats", "formulas", "asNumber", "asTime", "asDate", "asMoney", "asPercent", "asScience"]);
   addEventListener("pointerdown", (e) => { lastDown = e.target; }, true);
   addEventListener("keydown", (e) => {
     if (document.activeElement !== document.body || G.editing || e.isComposing || e.key === "Tab" || e.key === "Process" || e.key === "Dead") return;
@@ -1930,28 +1974,95 @@ export async function startSheet(A, ctx) {
     if (document.querySelector(".menu:not([hidden]), dialog[open]") || !getSelection()?.isCollapsed) return;
     focusSink();
     if (document.activeElement !== sink) return;
-    const mod = e.metaKey || e.ctrlKey;
-    if (e.key.length === 1 && !(e.key === " " && (e.shiftKey || e.ctrlKey)) && (!mod || /^[cvx]$/i.test(e.key))) return;
+    const mod = e.metaKey || e.ctrlKey, own = [...pressed("sheet", e)].some((id) => HANDED.has(id));
+    if (!own && e.key.length === 1 && !(e.key === " " && (e.shiftKey || e.ctrlKey)) && (!mod || /^[cvx]$/i.test(e.key))) return;
     // Only the grid's own keys are handed on; the rest (Cmd+F, Cmd+L, F5, Cmd+P...) stay the browser's.
-    const gridKey = /^(Arrow(Up|Down|Left|Right)|Enter|Escape|Delete|Backspace|F2|Home|End|PageUp|PageDown| )$/.test(e.key)
+    const gridKey = own || e.key === "ContextMenu" || /^(Arrow(Up|Down|Left|Right)|Enter|Escape|Delete|Backspace|F2|Home|End|PageUp|PageDown| )$/.test(e.key)
       || (mod && !e.altKey && /^[zyabiudr]$/i.test(e.key)) || (mod && e.altKey && e.code === "KeyM");
     if (!gridKey) return;
     e.stopImmediatePropagation();
     e.preventDefault();
     sink.dispatchEvent(new KeyboardEvent("keydown", { key: e.key, code: e.code, metaKey: e.metaKey, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey, bubbles: true, cancelable: true }));
   }, true);
+  // The menu key (not on a Mac) sends a right-click of its own after it.
+  let menuKey = false;
+  document.addEventListener("contextmenu", (e) => { if (menuKey) { menuKey = false; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  document.addEventListener("pointerdown", () => { menuKey = false; }, true);
+  // What opens at the selected cell, once that is in view: scrolling closes what is open.
+  function atCell(open) {
+    const was = [sc.scrollLeft, sc.scrollTop];
+    grid.reveal(G.sel.r, G.sel.c);
+    if (sc.scrollLeft === was[0] && sc.scrollTop === was[1]) open(); else setTimeout(open, 60);
+  }
+  // ⌥↓: the cell's dropdown, its people or its month; on the names of a table with filters, that column's filter. False
+  // when the cell has nothing to open.
+  function choose() {
+    const { r, c } = G.sel, type = G.readOnly ? null : X.cell(r, c)?.type;
+    if (type === "dropdown" || type === "person") { atCell(() => menus.pickOption(r, c, true)); return true; }
+    if (type === "date") { atCell(() => menus.datePicker(r, c, true)); return true; }
+    const S = G.sheet(), t = tableAt(S, r, c), g = t && parseRange(t.range);
+    if (!t || t.header === false || r !== g.r1 || quietTable(t, S)) return false;
+    menus.filterColumn(t, c - g.c1);
+    return true;
+  }
+  // The tab next to this one, without the hidden ones; the first and the last are the ends.
+  function stepTab(by) {
+    const list = G.model.book.sheets.filter((s) => !s.hidden), to = list[list.findIndex((s) => s.id === G.sid) + by];
+    if (!to) return;
+    switchSheet(to.id);
+    foot.querySelector(".sx-tab.on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    say(to.name);
+  }
+  // ⌘A: the block the cell stands in first, then (or with nothing around it) the whole sheet.
+  function selectAll() {
+    const g = regionAround(G.sheet(), G.sel.r, G.sel.c), n = G.sel.ranges.length === 1 && G.sel.ranges[0];
+    if ((g.r1 === g.r2 && g.c1 === g.c2) || (n && n.r1 <= g.r1 && n.c1 <= g.c1 && n.r2 >= g.r2 && n.c2 >= g.c2)) setSel(0, 0, { range: { r1: 0, c1: 0, r2: FULL_R, c2: FULL_C } });
+    else setSel(G.sel.r, G.sel.c, { range: growMerges(g) });
+  }
+  // ⌥=: the sum of the numbers above the cell, or left of it, ready in its editor (Enter keeps it, pointing at others
+  // changes it); with several cells selected their sums at once, under each column or in the empty cells selected.
+  async function autoSum() {
+    const see = { S: G.sheet(), value: (r, c) => G.engine.value(G.sid, r, c), date: (r, c) => isDateFormat(G.engine.fmtOf(G.sid, r, c) || "") };
+    if (!several() || G.readOnly) {
+      const { r, c } = G.sel, refs = sumFor({ r, c }, see), go = () => { startEdit({ text: `=SUM(${refs || ""})`, origin: "type" }); if (G.editing && !refs) edText.setSelectionRange(5, 5); };
+      if (G.readOnly || !isProtected(r, c)) go(); else if (await guard([{ r1: r, c1: c, r2: r, c2: c }])) go();
+      return;
+    }
+    const { puts, taken } = sumsFor(X.clip(selRange()), see);
+    if (!puts.length) { toast(taken.length ? `${taken[0]} holds something already, so nothing was added up there` : "Select numbers to add them up", { error: true }); return; }
+    if (!(await guard(puts.map(({ r, c }) => ({ r1: r, c1: c, r2: r, c2: c }))))) return;
+    if (!apply(puts.map(({ r, c, f }) => ({ op: "cells.set", at: addr(r, c), values: [[f]] })))) return;
+    for (const { r, c } of puts) widen(G.sheet(), r, c);
+    if (taken.length) toast(`${taken.slice(0, 3).join(", ")}${taken.length > 3 ? ` and ${taken.length - 3} more` : ""} ${taken.length > 1 ? "hold" : "holds"} something already and stayed`);
+  }
+  const locale = () => LOCALES[G.model.book.locale] || LOCALES["en-US"], shows = (fmt) => () => menus.setFormat(fmt());
+  // the keys of the list that work only here, not while typing in a cell (the rest are below)
+  const KEYS = {
+    choose: () => choose() || stepTab(1), tabNext: () => stepTab(1), tabPrev: () => stepTab(-1), menu: () => atCell(() => { const b = grid.cellBox(G.sel.r, G.sel.c), at = grid.canvas.getBoundingClientRect(); menus.cellMenu(at.left + b.x + Math.min(b.w, 40), at.top + b.y + b.h, false, true); }),
+    toCell: () => { grid.reveal(G.sel.r, G.sel.c); grid.schedule(); },
+    today: () => startEdit({ text: today(), origin: "type" }), now: () => startEdit({ text: timeNow(), origin: "type" }),
+    sum: autoSum, strike: () => menus.toggleStyle("st"), insert: () => menus.insertLines(), remove: () => menus.deleteLines(),
+    pasteFormats: () => pasteFromClipboard("formats"), formulas: () => menus.toggleFormulas(),
+    asNumber: shows(() => "#,##0.00"), asTime: shows(timeFmt), asDate: shows(() => locale().date), asMoney: shows(() => `${locale().cur}#,##0.00`), asPercent: shows(() => "0%"), asScience: shows(() => "0.00E+00"),
+  };
   sink.addEventListener("keydown", (e) => {
     const mod = e.metaKey || e.ctrlKey, k = e.key;
     if (G.editing || e.isComposing || e.keyCode === 229) return;
+    // the ones the list of shortcuts says, by the key itself where Option types another sign (viewer/keys.js)
+    // (AltGr on a Windows keyboard says Ctrl+Alt, and types)
+    const is = e.getModifierState?.("AltGraph") ? new Set() : pressed("sheet", e), act = is.has("choose") ? KEYS.choose : [...is].map((id) => KEYS[id]).find(Boolean);
+    if (act || k === "ContextMenu") { e.preventDefault(); menuKey = k === "ContextMenu"; (act || KEYS.menu)(); return; }
     if (k === "ArrowUp" || k === "ArrowDown" || k === "ArrowLeft" || k === "ArrowRight") {
       e.preventDefault();
       const dr = k === "ArrowUp" ? -1 : k === "ArrowDown" ? 1 : 0, dc = k === "ArrowLeft" ? -1 : k === "ArrowRight" ? 1 : 0;
       if (mod) jump(dr, dc, { extend: e.shiftKey }); else move(dr, dc, { extend: e.shiftKey });
       return;
     }
+    if (k === "Tab" && !mod && moveInside(0, e.shiftKey ? -1 : 1)) { e.preventDefault(); return; }
     if (k === "Tab") { e.preventDefault(); const run = G.run || { c: G.sel.c }; move(0, e.shiftKey ? -1 : 1); if (!e.shiftKey) G.run = run; return; }
     if (k === "Enter" && !mod) {
       e.preventDefault();
+      if (moveInside(e.shiftKey ? -1 : 1, 0)) return;
       if (e.shiftKey) { move(-1, 0); return; }
       // in a row typed with Tab, Enter on a cell left as it is (the last ones empty) goes on to the next row, under
       // where the row began, as it does after typing; elsewhere it opens the cell
@@ -1961,6 +2072,14 @@ export async function startSheet(A, ctx) {
     }
     if (k === "F2") { e.preventDefault(); startEdit(); return; }
     if (k === "Escape") { if (G.copied) { G.copied = null; grid.schedule(); } side.escape(); return; }
+    // with Shift the selection reaches to there from the cell it began at
+    if (e.shiftKey && (k === "Home" || k === "End")) {
+      e.preventDefault();
+      const b = G.engine.bounds(G.sid), end = { r: !mod ? G.sel.end.r : G.order.row(k === "Home" ? 0 : Math.max(0, b.rows - 1)), c: k === "Home" ? 0 : Math.max(0, b.cols - 1) };
+      setSel(end.r, end.c, { extend: true, end });
+      grid.reveal(end.r, end.c);
+      return;
+    }
     if (k === "Home") { e.preventDefault(); if (mod) setSel(0, 0); else setSel(G.sel.r, 0); grid.reveal(G.sel.r, G.sel.c); return; }
     if (k === "End") { e.preventDefault(); const b = G.engine.bounds(G.sid); if (mod) setSel(G.order.row(Math.max(0, b.rows - 1)), Math.max(0, b.cols - 1)); else setSel(G.sel.r, Math.max(0, b.cols - 1)); grid.reveal(G.sel.r, G.sel.c); return; }
     if (k === "PageDown" || k === "PageUp") { e.preventDefault(); const n = grid.visibleRows().count; move(k === "PageDown" ? n : -n, 0, { extend: e.shiftKey }); return; }
@@ -1969,9 +2088,7 @@ export async function startSheet(A, ctx) {
       const key = k.toLowerCase();
       if (key === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
       if (key === "y") { e.preventDefault(); redo(); return; }
-      // ⌘; today's date, typed into the cell as in Sheets and Excel (Enter keeps it)
-      if (key === ";" && !e.shiftKey && !G.readOnly) { e.preventDefault(); startEdit({ text: today(), origin: "type" }); return; }
-      if (key === "a") { e.preventDefault(); setSel(0, 0, { range: { r1: 0, c1: 0, r2: FULL_R, c2: FULL_C } }); return; }
+      if (key === "a") { e.preventDefault(); selectAll(); return; }
       if (key === "b" || key === "i" || key === "u") { e.preventDefault(); menus.toggleStyle({ b: "b", i: "i", u: "u" }[key]); return; }
       if (key === "v" && e.shiftKey) { pasteHow = "values"; return; }   // the paste event follows
       // Fill down and right: the first row (column) of the selection over the rest; one cell takes the one above
