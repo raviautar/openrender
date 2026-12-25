@@ -152,3 +152,12 @@ test("code, saved data, comments, undo: as their skills walk them", async () => 
   await call("undo_change", { id: c.id, writes: 1 });
   assert.ok((await call("list_changes", {})).length);
 });
+
+// An agent that opened only the docs or the sheets guide never saw how to answer: 150 to 240 words after a small change.
+test("each type's guide sends the agent to the openrender one before it writes, and says how long its answer is", () => {
+  for (const s of ["design", "whiteboard", "docs", "slides", "sheets", "data", "design-system", "code", "motion"]) {
+    const top = fs.readFileSync(path.join(ROOT, `skills/${s}/SKILL.md`), "utf8").replace(/^---\n[\s\S]*?\n---\n/, "").slice(0, 1200);
+    assert.match(top, /Read the openrender skill as well, before the first write/, s);
+    assert.match(top, /under 90 words; after a change they asked for, 40 at most/, s);
+  }
+});

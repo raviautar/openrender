@@ -7,6 +7,8 @@ description: Build and change spreadsheets in OpenRender. Use for a sheet, budge
 
 A sheet is a workbook of tabs, each a grid of cells with formulas the server works out. Every write is a small change applied to the latest files, so the user can type elsewhere in the sheet while you work.
 
+Read the openrender skill as well, before the first write: the loop all types share, what makes a render theirs, and your answer at the end (under 90 words; after a change they asked for, 40 at most).
+
 ## The loop
 
 Follow the openrender skill's loop; read with `get_sheet`, write with `set_cells` and `edit_sheet`. `get_sheet {id}` shows the used range as the user sees it, values worked out; add `formulas: true` for formulas and `formats: true` for formats and cell types. Pass the `base` it prints on to your next write: when someone moved or sorted rows in between, the write is refused and nothing lands in the wrong row; read again and write to where the cells are now.

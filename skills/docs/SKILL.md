@@ -5,7 +5,9 @@ description: Write and edit OpenRender docs while the user writes in the same do
 
 # Docs in OpenRender
 
-A doc is text in tabs, written in Markdown. The user types in it while you work: every write goes to the latest text on the server, and their page merges it block by block, so their words stay. The openrender skill has the shared loop.
+A doc is text in tabs, written in Markdown. The user types in it while you work: every write goes to the latest text on the server, and their page merges it block by block, so their words stay.
+
+Read the openrender skill as well, before the first write: the loop all types share, what makes a render theirs, and your answer at the end (under 90 words; after a change they asked for, 40 at most).
 
 ## Which tool
 

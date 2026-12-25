@@ -7,6 +7,8 @@ description: Build and change data dashboards in OpenRender, where every number 
 
 A dashboard is a page of numbers, charts and tables drawn from datasets. Each dataset names its source, the page's scripts draw the rows, and every figure is marked with its source and field, so the person can click it and see where it came from.
 
+Read the openrender skill as well, before the first write: the loop all types share, what makes a render theirs, and your answer at the end (under 90 words; after a change they asked for, 40 at most).
+
 ## The loop
 
 Follow the openrender skill's loop; read with `get_dashboard`, write with `edit_dashboard`. On top of it:
