@@ -134,8 +134,10 @@ export function isText(buf) {
 }
 
 // Old versions, what agents changed and kept files: in the bucket, fetched only for a request that needs them.
-const HISTORY = /(^|\/)\.(versions|([a-z]+-)?history)\/(?!index\.json$)/;
-const ASIDE = /^\.kept\/|(^|\/)\.(versions|([a-z]+-)?history)\/(?!index\.json$)/;
+// So are a sheet's copies as it was sent out and the files come back to it (SENT): READS_SENT are what reads those.
+const HISTORY = /^\.sheet-(sent|back)\/|(^|\/)\.(versions|([a-z]+-)?history)\/(?!index\.json$)/;
+const ASIDE = /^\.kept\/|^\.sheet-(sent|back)\/|(^|\/)\.(versions|([a-z]+-)?history)\/(?!index\.json$)/;
+const SENT = /^\.sheet-(sent|back)\//, READS_SENT = /^\/api\/artifacts\/[^/?]+\/sheet\/(back(\/|\?|$)|export\?(.*&)?format=xlsx(&|$))/;
 const SHEET_PULL = /^\/api\/artifacts\/[^/?]+\/sheet\/pull(\?|$)/;
 const READS_ASIDE = /\/(versions|v|history|changes)(\/|$|\?)|[?&](kept|restore|version|from)=/;
 // What a render is made of, big or small: without one of these the app would take it for empty and save that.
@@ -690,6 +692,14 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       }
     };
     await Promise.all(Array.from({ length: Math.min(BLOB_PARALLEL, todo.length) }, worker));
+  }
+
+  // Some of what a read leaves in the bucket (ASIDE), for a request that reads those.
+  async function fetchAside(supabase, user, p, id, which) {
+    const have = p.loaded.get(id), rels = [...(have?.skipped?.keys() || [])].filter((rel) => which.test(rel));
+    if (!rels.length) return;
+    p.loaded.set(id, { ...have, later: new Set([...(have.later || []), ...rels]) });
+    await fetchSome(supabase, user, p, id, rels);
   }
 
   async function hydrate(supabase, user, p, row, { full = true, light = false } = {}) {
@@ -1691,6 +1701,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         if (!row) throw new HostError(404, `no artifact ${id}`, { gone: true });
         if (light && fileOf(url)) await fetchLater(supabase, user, p, id, fileOf(url), early);
         if (light && pictures?.length) await fetchSome(supabase, user, p, id, pictures);
+        if (READS_SENT.test(url)) await fetchAside(supabase, user, p, id, SENT);
         if (goBack && alsoFor(p, id, url, body).some((x) => !seen.has(x) || (seen.get(x) && !p.loaded.has(x)))) return null;
         const r = rowTime(later(await runApp(p.app, method, url, headers, body)), method, url, row);
         let ok;
@@ -1699,7 +1710,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         await adoptNew(supabase, user, p, r);
         if (ok) return r;
         p.loaded.delete(id);   // stale: read the row again
-        if (method === "GET" || method === "HEAD") return r;
+        // (a sheet sent as Excel keeps a copy of itself as it went out: once more, so that is saved too)
+        if ((method === "GET" || method === "HEAD") && (attempt >= 1 || !READS_SENT.test(url))) return r;
         if (attempt >= 1) return jsonOut(409, { error: "This render changed somewhere else meanwhile. Reload to see it.", again: true });
       }
     });
