@@ -30,6 +30,8 @@ const CLIENT = "tab-" + randomId(8);
 const EXPORTING = new URLSearchParams(location.search).has("export");
 // ?export=<w>x<h>: the size of the picture. Chrome opens the page in a lower window than it was asked for and makes it that
 // size only for the picture, when the page has been fitted already.
+// ?items=<id>,<id>: only these are in it (the things picked).
+const ONLY = EXPORTING && new URLSearchParams(location.search).get("items") ? new Set(new URLSearchParams(location.search).get("items").split(",")) : null;
 const [EXPORT_W, EXPORT_H] = (new URLSearchParams(location.search).get("export") || "").split("x").map(Number);
 const GRID = 24;
 
@@ -251,7 +253,7 @@ function showPage(page) {
 
 // Items on the current page, bottom to top.
 function idsOnPage(b = S.shown) {
-  return ordered(b).filter((id) => pageOfItem(b, b.items[id]) === S.pageId);
+  return ordered(b).filter((id) => pageOfItem(b, b.items[id]) === S.pageId && (!ONLY || ONLY.has(id)));
 }
 
 const measuredOf = (id) => S.measured.get(id);
@@ -714,7 +716,7 @@ function startPerf() {
 // ---------- what the editor works with
 
 const api = {
-  S, stage, world, CLIENT, hooks,
+  S, stage, world, CLIENT, hooks, settled: () => settled(),
   get readOnly() { return S.readOnly; },
   get user() { return S.user; },
   toWorld(cx, cy) {

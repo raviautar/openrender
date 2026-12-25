@@ -498,7 +498,7 @@
       }
       if ((gd._fullData || []).length && gd._fullData.every(function (t) { return t.visible === false || t._length === 0; })) return out.push("A Plotly chart " + tagOf(gd) + " draws no data: its traces have no values (a field its rows don't have?).");
       var geo = gd.querySelector(".geo");
-      if (geo && !geo.querySelector(".layer.land path[d], .layer.countries path[d], .layer.coastlines path[d], .choroplethlocation")) out.push("A Plotly map " + tagOf(gd) + " has no countries under it: their outlines come from cdn.plot.ly, which a render can't reach. In a React render that imports Plotly, maps have them.");
+      if (geo && !geo.querySelector(".layer.land path[d], .layer.countries path[d], .layer.coastlines path[d], .layer.subunits path[d], .choroplethlocation")) out.push("A Plotly map " + tagOf(gd) + " has no countries under it: their outlines come from cdn.plot.ly, which a render can't reach. In a React render that imports Plotly, maps have them.");
     });
     // A drawing of its own (D3, plain SVG): nothing in it with a size
     document.querySelectorAll("svg").forEach(function (e) {

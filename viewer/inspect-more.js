@@ -302,6 +302,10 @@ export function initInspectMore(X) {
         "-",
       );
     }
+    // (Asked about here, where it is: a design's elements have their tools in the panel, not in a bar by them.)
+    if (D.hooks.commentElement) out.push({ label: "Comment", icon: "comment", onSelect: () => X.comment() });
+    if (D.hooks.ask && !X.readOnly) out.push({ label: "Ask agent", icon: "sparkle", onSelect: () => X.askAgent() });
+    if (out.length && out.at(-1) !== "-") out.push("-");
     out.push(
       { label: "Cut", icon: "copy", hint: K("⌘X"), disabled: dis(!ok), onSelect: () => copy(true) },
       { label: "Copy", icon: "copy", hint: K("⌘C"), onSelect: () => copy(false) },
@@ -756,7 +760,7 @@ export function initInspectMore(X) {
     const nodes = srcs.map((s) => m?.bySrc.get(key(s))).filter(Boolean);
     const rects = nodes.length ? await X.ask(file, "rects", { paths: nodes.map((x) => x.run) }) : null;
     if (!rects || !I.active || I.file !== file) return;
-    I.also = nodes.map((x, i) => ({ run: x.run, src: x.src, rect: rects[i] })).filter((o) => o.rect);
+    I.also = nodes.map((x, i) => ({ run: x.run, src: x.src, rect: rects[i], name: X.nodeName(x) })).filter((o) => o.rect);
     X.draw();
     X.emit();
   }

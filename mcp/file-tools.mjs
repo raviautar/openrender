@@ -23,15 +23,15 @@ const str = (description) => ({ type: "string", description });
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 
 const FORMATS = {
-  design: ["html", "source", "pptx", "pdf", "png"], slides: ["pdf", "pptx", "png", "zip"], whiteboard: ["png"],
-  doc: ["docx", "pdf", "html", "md", "txt"], sheet: ["xlsx", "csv", "tsv"], "design-system": ["zip", "css"],
-  data: ["html", "pdf", "csv"], code: ["file", "svg", "png", "stl", "3mf", "step"],
+  design: ["html", "source", "pptx", "pdf", "png"], slides: ["pdf", "pptx", "png", "zip", "html"], whiteboard: ["png", "svg", "pdf"],
+  doc: ["docx", "pdf", "html", "md", "txt"], sheet: ["xlsx", "csv", "tsv", "pdf"], "design-system": ["zip", "css"],
+  data: ["html", "pdf", "csv", "png"], code: ["file", "svg", "png", "docx", "pdf", "html", "stl", "3mf", "step"],
   motion: ["html", "json", "srt", "vtt", "png"],
 };
 // Which options a type's export has, and for which formats (null: all). Another one is refused, not dropped.
 const OPTIONS = {
   design: { board: ["html", "pptx", "png", "pdf"], page: ["html", "pptx", "png"], boards: ["png"], fonts: ["pptx"] },
-  slides: { slide: ["png"], fonts: ["pptx"] }, whiteboard: { page: null }, doc: { tab: null }, data: { source: ["csv"] }, sheet: { sheet: ["csv", "tsv"], view: ["csv", "tsv"] }, motion: { time: ["png"] },
+  slides: { slide: ["png"], fonts: ["pptx"] }, whiteboard: { page: ["png", "svg"] }, doc: { tab: null }, data: { source: ["csv"] }, sheet: { sheet: ["csv", "tsv", "pdf"], view: ["csv", "tsv", "pdf"] }, motion: { time: ["png"] },
 };
 const ASKED = ["board", "boards", "page", "slide", "tab", "fonts", "source", "sheet", "view", "time"];
 // These were always taken, and left aside where they do nothing: that is said with the file, not refused.
@@ -55,7 +55,7 @@ export const FILE_TOOLS = [
   },
   {
     name: "export_artifact",
-    description: "Save as a file, get its path; tell the user what didn't come along. Formats (first: the default): design html|source|pptx|pdf|png, slides pdf|pptx|png|zip, whiteboard png, doc docx|pdf|html|md|txt, sheet xlsx|csv|tsv, design system zip|css, dashboard html|pdf|csv, code file|svg|png|stl|3mf|step, animation html|json|srt|vtt|png.",
+    description: "Save as a file, get its path; say what didn't come along. Formats (default first): design html|source|pptx|pdf|png, slides pdf|pptx|png|zip|html, whiteboard png|svg|pdf, doc docx|pdf|html|md|txt, sheet xlsx|csv|tsv|pdf, design system zip|css, dashboard html|pdf|csv|png, code file|svg|png|stl|3mf|step, animation html|json|srt|vtt|png.",
     inputSchema: obj({
       id: { type: "string" },
       format: { type: "string" },
@@ -103,14 +103,14 @@ export function exportUrl(a, opt = {}) {
   for (const k of ASKED.filter((x) => opt[x] != null && opt[x] !== "")) {
     const takes = OPTIONS[a.type] || {}, name = { data: "dashboard", code: "code render" }[a.type] || a.type;
     const why = !Object.hasOwn(takes, k) ? `${k} does nothing for a ${name}${Object.keys(takes).length ? `, which takes ${Object.keys(takes).join(", ")}` : ""}`
-      : k === "sheet" && format === "xlsx" ? "xlsx always has every tab; csv and tsv take one, with sheet"
+      : k === "sheet" && format === "xlsx" ? "xlsx always has every tab; csv, tsv and pdf take one, with sheet"
       : takes[k] && !takes[k].includes(format) ? `${k} goes with ${takes[k].join(", ")}, not ${format}` : null;
     if (!why) { if (k !== "boards") q.set(k, opt[k]); } else if (LENIENT.has(k)) aside.push(`${why}: it was left aside.`); else throw new Error(why);
   }
   if (boards && (board || page)) throw new Error("boards goes without board and page");
   if (a.type === "motion" && format === "png") return { url: `/api/artifacts/${enc(a.id)}/look?${new URLSearchParams({ format, width: 1600, ...(opt.time == null || opt.time === "" ? {} : { times: timeArg(opt.time, Error) }) })}`, format, aside, still: true };
   for (const b of boards || []) q.append("boards", b);
-  const sub = { doc: "doc/", sheet: "sheet/", "design-system": "ds/", motion: "motion/" }[a.type] || "";
+  const sub = a.type === "code" && /^(docx|pdf|html)$/.test(format) ? "doc/" : { doc: "doc/", sheet: "sheet/", "design-system": "ds/", motion: "motion/" }[a.type] || "";
   return { url: `/api/artifacts/${enc(a.id)}/${sub}export?${q}`, format, aside };
 }
 
@@ -175,7 +175,7 @@ export function makeFileTools({ client, link, agent, platform, ToolError, sheetM
     const fail = (m) => { throw new ToolError(m); }, at = `/api/artifacts/${enc(a.id)}`, more = [];
     if (a.type === "doc" && opt.tab) opt.tab = pick(opt.tab, (await client.call("GET", `${at}/doc`)).tabs, "tab", fail, (t) => [t.id, t.title]).id;
     if (a.type !== "design" && a.type !== "whiteboard") return more;
-    const picture = a.type === "whiteboard" || String(opt.format).toLowerCase() === "png";
+    const picture = a.type === "whiteboard" ? String(opt.format).toLowerCase() !== "pdf" : String(opt.format).toLowerCase() === "png";
     if (!opt.board && !opt.boards && !opt.page && !picture) return more;
     const c = a.type === "design" ? normalize(JSON.parse((await client.call("GET", `${at}/files/${(a.index || "project/canvas.json").split("/").map(enc).join("/")}`, null, { raw: true })).toString("utf8"))) : (await client.call("GET", `${at}/board`)).board;
     if (a.type === "design" && opt.board) opt.board = boardIn(c, opt.board, fail);
@@ -207,7 +207,7 @@ export function makeFileTools({ client, link, agent, platform, ToolError, sheetM
           times = times.map((t) => timeArg(t, ToolError)).join(",");
         } else times = null;
         const q = new URLSearchParams(Object.entries({ board, slide, page, sheet, part, width, times, theme: dark ? "dark" : null, tweaks: tweaks ? JSON.stringify(tweaks) : null, params: params ? JSON.stringify(params) : null, draft, steps: steps == null ? null : typeof steps === "string" ? steps : JSON.stringify(steps) }).filter(([, v]) => v != null && v !== "").map(([k, v]) => [k, String(v)]));
-        const r = await client.call("GET", `/api/artifacts/${enc(id)}/look?${q}`), on = (await userOn(client, id)) || (await selectedNow(client, id)).selected;
+        const r = await client.call("GET", `/api/artifacts/${enc(id)}/look?${q}`), on = [await userOn(client, id), (await selectedNow(client, id)).selected].filter(Boolean).join("\n");
         return picture(on ? { ...r, aside: [r.aside, on].filter(Boolean).join("\n") } : r);
       },
       async export_artifact({ id, path: to, ...opt }) {

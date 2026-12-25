@@ -284,8 +284,13 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       { label: "Embed a video link", icon: "link", onSelect: embedLink },
     ]);
     else if (a?.dataset.act === "shapes") openMenu(a, SHAPES.map(([k, label, ic, key]) => ({ label, icon: ic, hint: key, checked: S.tool === k, onSelect: () => setTool(k) })));
-    else if (a?.dataset.act === "ask") hooks.ask?.(current() ? `About slide ${S.cur + 1}: ` : "");
+    else if (a?.dataset.act === "ask") askAgent();
   });
+  // About what is picked on the slide, else about the slide (i: another one than the one in view).
+  function askAgent(i = null) {
+    if (i == null && inside.active && inside.askAgent()) return;
+    hooks.ask?.(current() ? `About slide ${(i ?? S.cur) + 1}: ` : "");
+  }
   function setTool(t) {
     S.tool = t;
     stage.dataset.tool = t || "";
@@ -368,6 +373,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     textStylePop(pop, { info, commit, closePop, ownStyles }) { stylePop(pop, info, commit, closePop, ownStyles); },
     // What a comment on an element tells the agent (inspect.js, and describeAt below).
     describeEl: (info) => describeSlideEl(info),
+    whereOf: (file) => `on slide ${indexOf(file) + 1}`,
   };
   const inside = initInspect(D, { readOnly });
   // An older version in the version history: marked against the one before, now, or another (deck-versions.js).
@@ -829,6 +835,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const s = slides()[i];
     const ro = readOnly;
     return [
+      ...(ro || !hooks.ask ? [] : [{ label: "Ask agent", icon: "sparkle", onSelect: () => askAgent(i) }, "-"]),
       { label: "Duplicate slide", icon: "copy", hint: K("⌘D"), disabled: ro, onSelect: () => duplicateSlide(i) },
       { label: "Copy slide", icon: "copy", hint: K("⌘C"), onSelect: () => copySlide(i) },
       { label: "Paste slide", icon: "copy", hint: K("⌘V"), disabled: ro || !readClip(), onSelect: () => pasteSlide(i) },
@@ -1862,7 +1869,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     if (is.has("redo")) return take(redo);
     if (is.has("addSlide")) return take(() => { if (!readOnly) addSlide("title-body", { after: current()?.id }); });
     if (is.has("copyLink")) return take(() => { if (current()) copyLink(S.cur); });
-    if (is.has("ask")) return take(() => hooks.ask?.(current() ? `About slide ${S.cur + 1}: ` : ""));
+    if (is.has("ask")) return take(() => askAgent());
     if (is.has("strip")) return take(() => { S.strip = !S.strip; setPref("oa-slides-strip", S.strip ? "on" : "off"); render(); });
     // A text element selected: a key typed goes into its words (the first one replaces them), before any shortcut.
     if (inside.typable && !mod && !e.altKey && k.length === 1 && !readOnly) return take(() => inside.editText(k, performance.timeOrigin + e.timeStamp));
@@ -2273,6 +2280,8 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     get deck() { return S.deck; },
     // The side panel: the slide's elements, and with nothing selected the deck's size, the slide's transition and
     // the background.
+    // What is picked on the slide in view, for his agent (artifact.js): {inside, n, id}, or null
+    pickedOn: () => (inside.active && !readOnly && S.view === "one" && current() ? { inside, n: S.cur + 1, id: current().id } : null),
     panelHost: () => ({
       kind: "slides", D, file: () => curFile(),
       textStyle(info) {

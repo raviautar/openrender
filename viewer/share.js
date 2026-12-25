@@ -12,7 +12,7 @@ export async function serverInfo() {
   return info;
 }
 
-function save(blob, name) {
+export function save(blob, name) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -23,13 +23,17 @@ function save(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
-const fileName = (res, fallback) => {
+export const fileName = (res, fallback) => {
   const cd = res.headers.get("content-disposition") || "";
   const m = /filename\*=UTF-8''([^;]+)/i.exec(cd);
   try { return m ? decodeURIComponent(m[1]) : fallback; } catch { return fallback; }
 };
 
-// A file from the server: {board} or {page} as a PNG, {pdf: true} the whole design as a PDF, {boards: [file]} a .zip of PNGs.
+// A whiteboard's page, or the things picked on it, as an .svg: made without a browser on the server.
+const boardSvg = async (ctx, what) => { await ctx.saved?.(); return download(ctx.id, { format: "svg", ...what }, "board.svg", (res) => { if (!tellLeft(res, "What isn't in the file", "Everything else is in the file. These parts are missing or different:")) toast("Exported"); }); };
+
+// A file from the server: {board} or {page} as a PNG, {pdf: true} the whole design as a PDF, {boards: [file]} a .zip of PNGs,
+// {items: [id]} the things picked on a whiteboard.
 export async function exportPng(id, what, fallback = "export.png") {
   const i = await serverInfo();
   if (!i.export) { toast("Export needs Chrome or Chromium where OpenRender runs", { error: true, ms: 5000 }); return; }
@@ -48,7 +52,7 @@ export async function exportPng(id, what, fallback = "export.png") {
 // A deck's export from the server (lib/slides-export.mjs): pdf, png (one slide), zip (every slide as PNG), pptx.
 export async function exportDeck(id, query, fallback = "slides") {
   const i = await serverInfo();
-  if (!i.export) { toast("Export needs Chrome or Chromium where OpenRender runs", { error: true, ms: 5000 }); return; }
+  if (!i.export && query.format !== "html") { toast("Export needs Chrome or Chromium where OpenRender runs", { error: true, ms: 5000 }); return; }
   // (That its own fonts need a computer that has them, the menu says before it starts.)
   await download(id, query, fallback, (res) => { if (!tellLeft(res, "What isn't in the file", "Everything else is in the file. These parts are missing or different:", (l) => l.boards?.length)) toast("Exported"); });
 }
@@ -63,9 +67,10 @@ async function download(id, query, fallback, done) {
   } catch (e) { busy.remove(); toast(`Couldn't export it: ${e.message}`, { error: true }); }
 }
 
-// A deck's export items: PDF, PNG (this slide, or every slide in a .zip), and PowerPoint in three kinds.
+// A deck's export items: PDF, PNG (this slide, or every slide in a .zip), PowerPoint in three kinds, and one web page.
 function deckItems(ctx, i) {
-  if (!i.export) return [{ label: "Export needs Chrome or Chromium where OpenRender runs", icon: "download", disabled: true }];
+  const web = { label: "Web page (.html)", icon: "globe", desc: "One file that plays in any browser, offline too, without your notes", onSelect: () => exportDeck(ctx.id, { format: "html" }, "slides.html") };
+  if (!i.export) return [web, { label: "PDF, PowerPoint and PNG need Chrome or Chromium where OpenRender runs", icon: "download", disabled: true }];
   const s = ctx.slide();
   return [
     { label: "PDF", icon: "download", onSelect: () => exportDeck(ctx.id, { format: "pdf" }, "slides.pdf") },
@@ -78,6 +83,7 @@ function deckItems(ctx, i) {
       { label: "This slide", disabled: !s, onSelect: () => exportDeck(ctx.id, { format: "png", slide: s.id }, "slide.png") },
       { label: "All slides (.zip)", onSelect: () => exportDeck(ctx.id, { format: "zip" }, "slides.zip") },
     ] },
+    web,
   ];
 }
 
@@ -100,7 +106,18 @@ export async function exportItems(ctx) {
       items.push({ label: "Whole design as PDF", icon: "download", desc: "Every page, one PDF page each", onSelect: () => ctx.png({ pdf: true }, "design.pdf") });
     }
     items.push(...designFileItems(ctx, i, download));
-  } else if (i.export) items.push({ label: "This page as PNG", icon: "image", onSelect: () => ctx.png({ page: ctx.page() }, "page.png") });
+  } else {
+    // (An edit just made is saved first, or the file wouldn't have it.)
+    const ids = ctx.picked?.() || [], png = async (what, name) => { await ctx.saved?.(); return ctx.png(what, name); }, svg = "Shapes and words you can change in Figma or a drawing program";
+    if (ids.length) {
+      const it = ids.length === 1 ? "Selected item" : `${ids.length} selected items`;
+      if (i.export) items.push({ label: `${it} as PNG`, icon: "image", onSelect: () => png({ items: ids }, "board.png") });
+      items.push({ label: `${it} as SVG`, icon: "shape", onSelect: () => boardSvg(ctx, { items: ids.join() }) });
+    }
+    if (i.export) items.push({ label: "This page as PNG", icon: "image", onSelect: () => png({ page: ctx.page() }, "page.png") });
+    items.push({ label: "This page as SVG", icon: "shape", desc: svg, onSelect: () => boardSvg(ctx, { page: ctx.page() }) });
+    if (i.export) items.push({ label: "Whole board as PDF", icon: "download", desc: "Every page, one PDF page each", onSelect: () => png({ pdf: true }, "board.pdf") });
+  }
   return items;
 }
 

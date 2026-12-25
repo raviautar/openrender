@@ -9,7 +9,7 @@ import { markText, hitHtml, createAsker } from "./hits.js";
 import { importItems } from "./design-files.js";
 import { systemItem } from "./ds-choose.js";
 
-const { api, icon, typeMark, esc, relTime, toast, TYPES, MENU_ORDER } = ui;
+const { api, icon, markOf, esc, relTime, toast, TYPES, MENU_ORDER } = ui;
 const fold = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const touch = () => matchMedia("(hover: none) and (pointer: coarse)").matches;
 
@@ -132,7 +132,7 @@ export function open(ctx = {}) {
     const attrs = `class="pal-row ${r.kind}" role="option" id="pal-${i}" data-i="${i}" aria-selected="${i === S.at}"`;
     if (r.kind === "render") {
       const a = r.a;
-      return `<a ${attrs} href="${esc(a.url)}" tabindex="-1">${typeMark(a.type, 22, 14)}<span class="pal-title">${markText(a.title, a.titleMarks)}</span><span class="pal-note">${a.archivedAt ? "Archived" : esc(relTime(a.openedAt > a.updatedAt ? a.openedAt : a.updatedAt))}</span></a>`;
+      return `<a ${attrs} href="${esc(a.url)}" tabindex="-1">${markOf(a, 22, 14)}<span class="pal-title">${markText(a.title, a.titleMarks)}</span><span class="pal-note">${a.archivedAt ? "Archived" : esc(relTime(a.openedAt > a.updatedAt ? a.openedAt : a.updatedAt))}</span></a>`;
     }
     if (r.kind === "hit") return `<a ${attrs} href="${esc(r.url)}" tabindex="-1">${hitHtml(r.h)}</a>`;
     if (r.kind === "go") return `<a ${attrs} href="${esc(r.url)}" tabindex="-1"><span class="ic">${icon(r.icon, 16)}</span><span class="pal-title">${esc(r.label)}</span>${r.note ? `<span class="pal-note">${esc(r.note)}</span>` : ""}</a>`;

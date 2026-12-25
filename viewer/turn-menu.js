@@ -11,10 +11,10 @@ import { targetsOf, askWords, kindWord } from "./turn-into.js";
 import { needsDrawing } from "./needs-drawing.js";
 
 const LABEL = { doc: "Doc", slides: "Slides", design: "Design", data: "Dashboard" };
-const FROM = { slides: "the slides", doc: "the doc", whiteboard: "the whiteboard", sheet: "the sheet", data: "the dashboard" };
+const FROM = { slides: "the slides", doc: "the doc", whiteboard: "the whiteboard", sheet: "the sheet", data: "the dashboard", code: "the file" };
 
 export function turnItems(A, { chat = () => null, info = {}, before = async () => {}, params = () => null, sends = null } = {}) {
-  const all = targetsOf(A.type);
+  const all = targetsOf(A.type, A);
   if (!all.length) return [];
   // A dashboard is read off its page by the server's browser: without one, as on the hosted site, only the agent can do it.
   const can = A.type === "data" && needsDrawing(info) ? [] : all;
