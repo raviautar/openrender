@@ -85,7 +85,7 @@ const SLIDES = [
     ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."]]],
 ];
 const SHEET = [
-  ["Move around", [["move", "One cell along", "Arrows"], ["extend", "Select more cells", "⇧Arrows"], ["jump", "To the edge of the cells filled in", "⌘Arrows"], ["jumpExtend", "Select to that edge", "⇧⌘Arrows"],
+  ["Move around", [["area", "Next area: top bar, sheet, panel, tools", "F6", "⌘F6"], AREAS[1], ["move", "One cell along", "Arrows"], ["extend", "Select more cells", "⇧Arrows"], ["jump", "To the edge of the cells filled in", "⌘Arrows"], ["jumpExtend", "Select to that edge", "⇧⌘Arrows"],
     ["cellNext", "Cell to the right", "⇥"], ["cellPrev", "Cell to the left", "⇧⇥"], ["cellUp", "Cell above", "⇧↵"], ["inside", "Round inside the cells selected", "↵", "⇥", "⇧↵", "⇧⇥"], ["rowStart", "Start of the row", "Home"], ["rowEnd", "End of the row", "End"], ["rowExtend", "Select to the start or end of the row", "⇧Home", "⇧End"],
     ["sheetStart", "First cell", "⌘Home"], ["sheetEnd", "Last cell filled in", "⌘End"], ["sheetExtend", "Select to the first or last cell", "⇧⌘Home", "⇧⌘End"],
     ["pageDown", "A screen down", "Page Down"], ["pageUp", "A screen up", "Page Up"], ["row", "Select the row", "⇧Space"], ["column", "Select the column", "⌃Space"],

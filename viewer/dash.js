@@ -809,6 +809,7 @@ export async function startDash(A, ctx = {}) {
     S.tool = t;
     for (const b of document.querySelectorAll(".dx-toolbar [data-tool]")) b.setAttribute("aria-pressed", String(b.dataset.tool === t));
     const add = $(".dx-add");
+    if (add && t !== "pencil" && add === document.activeElement) $('.dx-toolbar [data-tool="pencil"]').focus();
     if (add) add.hidden = t !== "pencil";      // adding is editing: it comes with the pencil
     document.body.classList.toggle("dx-pencil", t === "pencil");
     post(S.frame, { t: "mode", mode: frameMode() });
