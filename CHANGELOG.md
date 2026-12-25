@@ -8,6 +8,8 @@
 - What an agent makes shows its title and a line on what it will show from the first second, dashboards, design systems and web pages too, in place of "No data yet" or an empty page.
 - Your agent's closing message is short: the link, and what you have to check first. After a small change it is two lines on what is different, without the same questions again.
 - The heading of what your agent makes is the answer: "Under twelve? Take the short course" in place of "Which course is for you?", with the chart under it showing the number the heading names. Fewer pages come out on a pale grey ground, and it offers a file for others once, not after every change.
+- A price page your agent makes shows everything there is to choose at once, on a phone too, each with its price; the small and the medium dog were behind a tap.
+- Ask your agent for a logo and the idea sits in the name itself: one letter that is what you do (the i of a driving school as a learner in a belt), made from the typeface's own outline, in place of a bold word with a coloured full stop.
 - Forms your agent makes for a pen have boxes to tick of 5 mm and room to sign in; the boxes were 3 mm. On its slides the words that explain the picture can be read from the last row.
 - A page your agent makes says each thing once; the date, the price and the promise came back in a strip of facts and at the end. People are shown by their things or as one simple figure.
 - Ask your agent where a render is on your computer and it tells you the folder; it didn't know, and made a copy nobody asked for. ··· > Details > Storage copies the folder's path, and `openrender show` prints it. Only on the computer OpenRender runs on.
@@ -43,7 +45,7 @@
 - Share starts with Export, its choices open, since a link opens a render only for you; the link is below it.
 - A new sheet takes the name of the file you bring into it, and a new deck its first heading, as on your computer.
 - An empty Your renders lets you choose a file. It only said to drop one, which a phone can't.
-- An artboard cut off in the wrong place (a tag or a style that is never closed) no longer holds the server when the list of changes is asked for: 6 seconds at 120 KB, minutes at a megabyte, for everybody on it.
+- An artboard cut off in the wrong place (a tag or a style that is never closed) no longer holds the server when the list of changes is asked for: 6 seconds at 120 KB, minutes at a megabyte, for everybody on it. The same for searching and exporting such a page, and for a page that shows one picture thousands of times: up to half a minute, now about a second.
 - A dashboard you only open stays where it is in Your renders, with its date and the agent's name. It said it was edited just now and went to the top, each time.
 - Connect your agent says when your agent has come in, with something to ask it first right there, and what to do when a line doesn't work; Cursor is named, and where each agent keeps its file. An empty Your renders starts with connecting your agent, and takes a file you drop on it.
 - A chat on a render says when no agent is connected to your account yet, with the way to connect one. It said it was waiting for one.
@@ -52,6 +54,8 @@
 - On the hosted site, search finds a render by the colours it shows ("blue", "plum"), as it does on your computer. A render gets its colours the next time it is saved.
 - A render opened in the minutes the site gets a new version opens by itself. Its page could stay empty until it was reloaded, and so could a dashboard's picture in Your renders.
 - What you copied in a render (a slide, boards, an element, its look) goes from the browser when you sign out, or when someone else signs in on it, so the next person can't paste it. The sign-in method you used last stays.
+- An agent whose connection breaks in the middle of a call can send the same call again: what it did is there once, and the answer says it was done already.
+- A page whose connection died without a word (another network, a hotel's router) hears again within seconds of what somebody else changed; it could take minutes.
 
 ### Docs
 
@@ -96,6 +100,11 @@
 
 ### Sheets
 
+- The PDF and the printout of a tab have its charts, where they stand on the grid, and no page ends in the middle of one. They were left out, and only "See what" said so.
+- The PDF and the CSV of a tab with a pivot table, or a list a formula fills, have all of it. They stopped at the last cell somebody had typed beside it, so the last rows and the figures could be missing.
+- A new row in a list with tick boxes or dropdowns has them too, put in between two others or typed under the last one, and it takes the look the rows above and under it share. Rows with nothing but empty tick boxes no longer count as rows of the list on a dashboard.
+- Find on a phone has a place of its own over the grid; it lay on the first rows, so in a small list the cell it found was under it. On a wide screen it steps aside from the cell. It finds what a pivot table shows as well.
+- A chart made from one cell of a pivot table is of the whole table, without its total. It drew that one cell.
 - On a phone, Return goes on to the next cell with the keyboard up, so a whole column can be typed; it closed after every cell. The number pad has a ↓ for it. A deleted row or column says so, with an Undo.
 - Next month's file for a list you have: paste it under the list, over it, or drop the file on the sheet, and it asks once before it adds. Each column goes under its own name, also when one is new, renamed or stands elsewhere; rows that are in the list already aren't added again; a row that now says something else, a customer written a little differently, and an order in your list that the new export no longer has are shown to you. Totals, pivots, charts, colour rules and dashboards take the new rows in, the message says which rows they are and how many your filter hides, and one Undo takes all of it back. The rows went in as they came, with their names once more in the middle and the values a column off, or into a sheet of their own, and the totals stayed last month's without a word. Your agent does the same with a CSV.
 - Rows pasted under a list without their names, a column off (words under Total, a figure past the last column), are asked about first. They went in without a word.
@@ -129,6 +138,7 @@
 ### Dashboards
 
 - A dashboard your agent makes is shorter and says each figure once: the sentence, the charts with the amounts on their bars, a table only of what you look up or act on, and at the end what is to be settled. It wears the business's own colours, on the page too, and is there to open before the sums are done.
+- Your agent is told when names in a chart run into each other on a phone ("AugSep"), so it leaves some out; before, only when they stood over each other.
 - A dashboard on exactly a whole list (Sheet1!A1:H61) counts the rows added under it later. It stayed at the rows it was made with. One that reads only a part of a list says so under Sources, with a press to count the rest.
 - A new dashboard starts from a file or a sheet without an agent: choose one and the page is there, with its totals and charts; a file becomes a sheet, and the page follows it. It said "No data yet", also after a file was added.
 - The bar over a dashboard says how old its data is: “Updated yesterday” is when the sheet or the file behind it last changed, and pointing at it (··· > Refresh on a phone) gives that time and the last date in the data. It said “Updated now” each time it was opened, also over last month's figures. Print says it too.

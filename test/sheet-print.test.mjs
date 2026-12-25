@@ -106,3 +106,57 @@ test("a CSV of a tab whose whole columns have a format ends with the list, witho
   const csv = await (await fetch(`${S.url}/api/artifacts/${id}/sheet/export?format=csv`)).text();
   assert.deepEqual(csv.replace(/^\uFEFF/, "").trim().split(/\r?\n/), ["Name,Cost", "Ana,$90.00", "Ben,$45.00"]);
 });
+
+const CHARTED = [
+  { op: "cells.set", at: "A1", values: [["Day", "Hours"], ...Array.from({ length: 60 }, (_, i) => [`Day ${i + 1}`, (i % 7) + 1])] },
+  { op: "chart.add", type: "bar", range: "A1:B8", at: "D1", dx: 0, dy: 0, w: 400, h: 240, title: "Beside the names" },
+  { op: "chart.add", type: "line", range: "A1:B31", at: "D30", dx: 10, dy: 6, w: 400, h: 240, title: "Further down" },
+  { op: "chart.add", type: "pie", range: "A1:B5", at: "B63", dx: 0, dy: 0, w: 400, h: 240, title: "Under the list" },
+];
+test("a tab's charts are on its page where they lie on the grid, and no page ends in the middle of one", () => {
+  const { m, e } = book(CHARTED), p = printPage(m, e, "s1");
+  assert.deepEqual(p.left, [], "nothing is left out");
+  const at = [...p.html.matchAll(/<tr[^>]*>(?:(?!<\/tr>)[\s\S])*?<div class="chart" style="left:(\d+)px;top:(-?\d+)px;width:400px;height:240px">[\s\S]*?<\/svg>/g)];
+  assert.equal(at.length, 3);
+  assert.deepEqual(at.map((x) => [+x[1], +x[2]]), [[276, 0], [286, 6], [92, 0]]);
+  for (const [i, t] of ["Beside the names", "Further down", "Under the list"].entries()) assert.ok(at[i][0].includes(t), t);
+  // the line each hangs on: the names, row 30, and the second of the empty lines under the list
+  const lines = p.html.split("<tr").slice(1), on = lines.flatMap((l, i) => (l.includes('class="chart"') ? [i + 1] : []));
+  assert.deepEqual(on, [1, 30, 63]);
+  assert.equal(lines.length, 73, "the page goes on as far as the last chart");
+  assert.ok(lines.slice(61).every((l) => l.startsWith(' class="no"')), "without lines of cells there");
+  // from each chart's first line to the one before its last, the next line is on the same page
+  assert.deepEqual(lines.map((l, i) => (/^[^>]*break-after:avoid/.test(l) ? i + 1 : 0)).filter(Boolean), [1, 30, 63].flatMap((n) => Array.from({ length: 10 }, (_, i) => n + i)));
+  // as large as fits with them: 686 wide with the second chart, on its side or upright
+  assert.ok(Math.abs(p.zoom - Math.max(1047 / 1700, 718 / 1700)) < 0.01, String(p.zoom));
+});
+
+test("of a tab of which only some cells print, the charts that begin among them; a heading on every page has none in it", () => {
+  const some = book([...CHARTED, { op: "sheet.print", area: "A1:E40" }]), p = printPage(some.m, some.e, "s1");
+  assert.deepEqual([p.html.includes("Beside the names"), p.html.includes("Further down"), p.html.includes("Under the list")], [true, true, false]);
+  const long = book([{ op: "cells.set", at: "A1", values: Array.from({ length: 300 }, (_, i) => [`Row ${i}`, i]) }, ...CHARTED.slice(1)]);
+  long.m.book.sheets[0].print = { fit: "width", rows: "1:1" };       // (as it comes with an Excel file)
+  const q = printPage(long.m, long.e, "s1");
+  const [head, rest] = q.html.split("</thead>");
+  assert.ok(rest, "it has a heading");
+  assert.ok(!head.includes('class="chart"'));
+  assert.match(rest, /<div class="chart" style="left:276px;top:-23px;/);
+});
+
+test("a pivot table and a list a formula fills are on the page and in the CSV whole, not as far as the cells beside them go", async () => {
+  const post = (p, b) => fetch(S.url + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }).then((r) => r.json());
+  const ops = [
+    { op: "cells.set", at: "A1", values: [["Product", "Total"], ["Mug", 24], ["Vase", 80], ["Bowl", 135], ["Board", 42], ["Jar", 7]] },
+    { op: "sheet.add", name: "Overview" }, { op: "cells.set", sheet: "Overview", at: "A1", values: [["Total", "=SUM(Sheet1!B2:B6)"]] },
+    { op: "pivot.add", from: "Sheet1!A1:B6", rows: ["Product"], values: [{ field: "Total", by: "sum" }], at: "Overview!D1" },
+    { op: "cells.set", sheet: "Overview", at: "G2", values: [["=SORT(Sheet1!A2:B6)"]] },
+  ];
+  const { id } = await post("/api/artifacts", { type: "sheet", title: "Shop" });
+  const r = await post(`/api/artifacts/${id}/sheet/ops`, { ops });
+  assert.ok(r.seq, JSON.stringify(r).slice(0, 200));
+  const csv = (await (await fetch(`${S.url}/api/artifacts/${id}/sheet/export?format=csv&sheet=Overview`)).text()).replace(/^\uFEFF/, "").trim().split(/\r?\n/);
+  assert.deepEqual(csv, ["Total,288,,Product,Sum of Total,,,", ",,,Board,42,,Board,42", ",,,Bowl,135,,Bowl,135", ",,,Jar,7,,Jar,7", ",,,Mug,24,,Mug,24", ",,,Vase,80,,Vase,80", ",,,Total,288,,,"]);
+  const page = await (await fetch(`${S.url}/api/artifacts/${id}/sheet/export?format=print&sheet=Overview`)).text();
+  assert.equal(page.match(/>Vase</g)?.length, 2);
+  assert.equal([...page.matchAll(/<tr/g)].length, 7);
+});

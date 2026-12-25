@@ -30,3 +30,14 @@ export function withoutTags(html, by = " ") {
   }
   return out + html.slice(at);
 }
+
+// What is in the first element of that name (a pattern: "h[1-3]"), null without one that is closed: the first match of
+// /<h[1-3]\b[^>]*>([\s\S]*?)<\/h[1-3]>/i. Where the first isn't closed, none after it is.
+export function firstPart(html, name) {
+  const open = new RegExp(`<(?:${name})\\b`, "i").exec(html), at = open ? html.indexOf(">", open.index) + 1 : 0;
+  if (!at) return null;
+  const end = new RegExp(`</(?:${name})\\s*>`, "gi");
+  end.lastIndex = at;
+  const e = end.exec(html);
+  return e ? html.slice(at, e.index) : null;
+}

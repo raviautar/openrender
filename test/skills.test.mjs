@@ -166,6 +166,7 @@ test("each type's guide sends the agent to the openrender one before it writes, 
 test("the guide every agent reads says that a logo's name is set in its typeface by the tools, and that a brand kit is a design system", () => {
   const guide = fs.readFileSync(path.join(ROOT, "skills/openrender/SKILL.md"), "utf8");
   assert.match(guide, /A logo's name is set in a typeface, not drawn letter by letter.*<text font-family=.*in `assets\/`, in any kind/);
+  for (const g of [guide, fs.readFileSync(path.join(ROOT, "skills/design-system/SKILL.md"), "utf8")]) assert.match(g, /the one thing only they could have.* a letter that is their work .* outline, so it keeps its height, weight and place and still reads as the letter at once/i);
   assert.match(guide, /A brand kit.* is a `design-system`/);
   assert.match(fs.readFileSync(path.join(ROOT, "skills/design-system/SKILL.md"), "utf8"), /^1\. `create_artifact \{type: "design-system", title, about\}` before you gather, decide or look for anything, and give the link/m);
   for (const f of ["mcp/server.mjs", "site/lib/supabase/agent.mjs"]) assert.match(fs.readFileSync(path.join(ROOT, f), "utf8"), /design systems \(a brand kit is one\)/, f);
@@ -184,6 +185,7 @@ test("the general guide: the heading is the answer and the chart shows its numbe
   const guide = fs.readFileSync(path.join(ROOT, "skills/openrender/SKILL.md"), "utf8");
   assert.match(guide, /\*\*The heading is the answer\*\*, true and whole when somebody reads only that/);
   assert.match(guide, /the chart shows the very number the heading names/);
+  assert.match(guide, /all they choose between stands in the first view, on a phone too, each as itself with its price on it/);
   assert.match(guide, /a pale grey, grey-green or grey-blue ground .* One colour on it is full and bright/);
   assert.match(guide, /not again after every change, unless they ask/);
 });
@@ -200,6 +202,7 @@ test("the dashboard guide: the page is there before the sums, nothing says a cha
   const guide = fs.readFileSync(path.join(ROOT, "skills/data/SKILL.md"), "utf8");
   assert.match(guide, /^1\. `create_artifact \{type: "data", title, about\}` before you work anything out, a script over their file included, and give the link/m);
   assert.match(guide, /Beside them only what neither the sentence nor a chart says.* never the charts' numbers over again\. It ends with what is to be settled or done/);
+  assert.match(guide, /The page's heading is one sentence from the rows, large/);
   assert.match(guide, /The amounts stand on its bars or points/);
   assert.match(guide, /the next chart goes into that one .* the average hides it/);
   assert.match(guide, /not a brick or orange red with grey bars on white.*`pageColor` a light tint as #hex, `font` the one that suits them/);

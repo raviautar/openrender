@@ -11,6 +11,7 @@ import { createClient } from "@supabase/supabase-js";
 import { inTurns } from "./limits.mjs";
 import { HostError } from "./host.mjs";
 import { NO_ANSWER } from "./no-answer.mjs";
+import { openOnce } from "./once.mjs";
 
 export { NO_ANSWER };
 
@@ -116,12 +117,14 @@ export function notHere(name) {
 export const MAX_BATCH = 20;
 const AT_ONCE = 3;
 
-export function createMcp({ host, repoRoot, siteUrl }) {
+export function createMcp({ host, repoRoot, siteUrl, now = Date.now }) {
   let toolsMod = null;
+  const once = openOnce({ now });
   const loadTools = async () => (toolsMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "mcp", "tools.mjs")).href));
 
   async function toolsFor(ctx, agentName) {
     const { makeTools, ToolError, downloaded } = await loadTools();
+    const did = { wrote: false };      // whether a call changed anything (once.mjs): an address to send a file to is nothing yet
     const client = {
       async call(method, p, body, { raw = false, type, file = false } = {}) {
         const name = agentName || ctx.agent?.name;
@@ -133,12 +136,13 @@ export function createMcp({ host, repoRoot, siteUrl }) {
           try { data = JSON.parse(r.body.toString("utf8")); if (data.error) msg = data.error; } catch {}
           throw Object.assign(new ToolError(msg), { status: r.status, data });
         }
+        if (method !== "GET" && !p.startsWith("/api/uploads")) did.wrote = true;
         if (file) return { body: r.body, ...downloaded(new Headers(Object.entries(r.headers || {}).map(([k, v]) => [k, String(v)]))) };
         return raw ? r.body : JSON.parse(r.body.toString("utf8") || "null");
       },
     };
     const tools = makeTools({ client, link: (p) => siteUrl + p, agent: () => agentName || ctx.agent?.name || "Agent", platform: "hosted", opener: () => {}, person: () => ctx.user?.id || "nobody" });
-    return { tools, ToolError };
+    return { tools, ToolError, did };
   }
 
   const result = (id, r) => ({ jsonrpc: "2.0", id, result: r });
@@ -165,14 +169,15 @@ export function createMcp({ host, repoRoot, siteUrl }) {
         return result(id, { tools: tools.list.filter((t) => !NOT_HERE.has(t.name)) });
       }
       case "tools/call": {
-        const { tools, ToolError } = await toolsFor(ctx, params?._meta?.agent);
+        const { tools, ToolError, did } = await toolsFor(ctx, params?._meta?.agent);
         const name = params?.name;
         if (NOT_HERE.has(name)) return result(id, { content: [{ type: "text", text: notHere(name) }], isError: true });
         if (!tools.has(name)) return error(id, -32602, `unknown tool: ${name}`);
         const args = params.arguments ?? {};
         if (args && typeof args === "object" && "archived" in args) return result(id, { content: [{ type: "text", text: NO_FOLDERS }], isError: true });
         try {
-          const content = await tools.run(name, args);
+          const who = `${ctx.user?.id} ${ctx.agent?.session || ""} ${params?._meta?.agent || ""}`;
+          const content = await once.run({ who, chat: ctx.mcpSession || null, name, args }, async (a) => ({ content: await tools.run(name, a), wrote: did.wrote }));
           return result(id, { content, isError: false });
         } catch (e) {
           if (!(e instanceof ToolError)) console.error(e);
