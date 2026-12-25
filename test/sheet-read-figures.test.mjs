@@ -8,6 +8,7 @@ import { parseDelimited, importCell } from "../viewer/sheet-io.js";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
 import { toSerial } from "../viewer/sheet-format.js";
+import { findIssues } from "../viewer/sheet-tidy.js";
 
 // into: the language of a sheet that has cells already; none: a new one, which takes the file's
 export function brought(csv, into = null) {
@@ -80,4 +81,25 @@ test("a file that writes a decimal comma writes the day first: 03-02-2026 is 3 F
   // what is asked for still goes before it, and a file that proves no comma still asks
   assert.equal(readColumns([["Datum", "Bedrag"], ["03-02-2026", "12,50"]], "en-US", { order: "mdy" }).rows[1][0].v, toSerial(2026, 3, 2));
   assert.equal(brought("Date,Amount\n03/02/2026,12.50\n").unsure.length, 1);
+});
+
+test("Swiss amounts, 1'234.50 with either apostrophe, are numbers; feet and inches are not", () => {
+  for (const q of ["'", "\u2019"]) for (const into of [null, "nl-NL"]) {
+    const x = brought(`Datum;Betrag;Total;Saldo\n03.02.2026;1${q}234.50;CHF 1${q}250.00;(1${q}000.25)\n04.02.2026;950.00;CHF 12.50;12.00\n05.02.2026;1${q}250${q}000.75;CHF 100.00;-2${q}500.00\n`, into);
+    assert.deepEqual([x.sum("=SUM(B2:B4)"), x.sum("=SUM(C2:C4)"), x.sum("=SUM(D2:D4)")], [1252185.25, 1362.5, -3488.25], `${q} ${into}`);
+    assert.equal(x.shown(1, 1), into ? "1.234,50" : "1,234.50");
+  }
+  assert.equal(brought("Datum;Betrag\n03.02.2026;1'234,50\n04.02.2026;950,00\n").sum("=SUM(B2:B3)"), 2184.5, "with a decimal comma");
+  assert.deepEqual(brought("Posten;Stück\nA;1'234\nB;980\nC;2'500-\n").col(1), [1234, 980, -2500]);
+  assert.deepEqual(brought("Name;Height\nA;5'11\nB;6'2\n").col(1), ["5'11", "6'2"]);
+});
+test("400,- and 50.- are whole amounts, on import and in the tidy line, never minus 400", () => {
+  const nl = brought("Post;Prijs;Kaal\nA;€ 1.250,-;400,-\nB;€ 400,-;75,--\nC;€ 12,50;12,50\n");
+  assert.deepEqual([nl.sum("=SUM(B2:B4)"), nl.sum("=SUM(C2:C4)"), nl.locale], [1662.5, 487.5, "nl-NL"]);
+  assert.deepEqual(brought("Post;Preis\nA;50.-\nB;1'250.\u2013\nC;12.50\n").col(1), [50, 1250, 12.5]);
+  assert.deepEqual(brought("Post;Prijs\nA;980-\nB;1.250,50-\nC;12,50\n").col(1), [-980, -1250.5, 12.5], "a minus behind the figures is still one");
+  const m = { book: { ...emptyBook(), locale: "nl-NL" }, sheets: { s1: emptySheet() } };
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["Post", "Prijs"], ["A", { v: "€ 1.250,-" }], ["B", { v: "400,-" }], ["C", 12.5], ["D", 3], ["E", { v: "75,50-" }]] }]);
+  const it = findIssues(m, "s1", (r, c) => m.sheets.s1.cells[`${"AB"[c]}${r + 1}`]?.v ?? null).find((x) => x.kind === "text");
+  assert.deepEqual(it.ops.filter((o) => o.op === "cells.set").map((o) => o.values[0][0]), [1250, 400, -75.5]);
 });

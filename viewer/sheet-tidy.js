@@ -19,7 +19,7 @@
 //   splitPlan(model, sid, g, value, sep)   Split into columns: the column of g cut at sep (or the one most cells have)
 // The page asks before a fix that would change a formula's value (sheet-sort.js valueChanges says which).
 import { parseInput, isDateFormat, formatValue, textDay, readsAsDay, LOCALES, loc } from "./sheet-format.js";
-import { proof, bare, NUMBER, amountIn } from "./sheet-read.js";
+import { proof, bare, NUMBER, amountIn, asWritten } from "./sheet-read.js";
 import { addr, rangeText, colName } from "./sheet-formula.js";
 import { linesOf } from "./sheet-lines.js";
 
@@ -170,7 +170,7 @@ export function* issueSteps(model, sid, value, { locale = model.book?.locale } =
       if (!(++k % PIECE)) yield;
       if (x.shaped && x.p === "" && !mark) { unsure.push(x); continue; }
       const by = !x.shaped ? locale : x.p === "" ? byMark(mark) : x.p ? byMark(x.p) : locale;
-      const p = amountIn(x.t, by) || parseInput(x.t, by);
+      const t = asWritten(x.t, by), p = amountIn(t, by) || parseInput(t, by);
       // (a date only the other way round than the sheet's language, 28-03-2026 in English, is read below as its column writes days)
       if (isDateFormat(p.fmt) && !readsAsDay(x.t, by)) continue;
       if (typeof p.v === "number" && !p.text && (!isDateFormat(p.fmt) || dates * 2 > numbers)) words.push({ ...x, p });

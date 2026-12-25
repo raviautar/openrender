@@ -3,6 +3,7 @@
 //
 //   readColumns(rows, locale, {order}) -> {rows, said, unsure, lang?}
 //   proof(figures), bare(text), NUMBER: what a cell's figures prove about its decimal mark (for viewer/sheet-tidy.js too)
+//   asWritten(text, locale): 1'234.50 and 400,- as that language writes them
 //
 // rows     lists of texts in (numbers, TRUE and null go through as they are); each text a cell can be read for comes back
 //          as {v, fmt?}, every other one as it was, for the cell to read by itself.
@@ -26,7 +27,7 @@ import { linesOf } from "./sheet-lines.js";
 // An amount written with its currency's code, EUR 306.00 or 306,00 EUR, and one with its minus at the end, 1.234,50- as SAP
 // writes them. A cell by itself keeps such words; in a column of numbers they are amounts like the others.
 const CODE = "(?:EUR|USD|GBP|CHF|SEK|NOK|DKK|PLN|CZK|HUF|RON|TRY|JPY|CNY|INR|CAD|AUD|NZD|SGD|HKD|ZAR|BRL|MXN|AED|kr|z\u0142)";
-const BEFORE = new RegExp(`^([-\u2212+(]?)\\s*(${CODE})\\s?([-\u2212]?[\\d.,\\s]+)(\\)?)$`), AFTER = new RegExp(`^([-\u2212+(]?[\\d.,\\s]+?)(\\s?)(${CODE})(\\)?)$`), LATE = /^(\D{0,2}\d[\d.,]*)\s?[-\u2212]$/;
+const BEFORE = new RegExp(`^([-\u2212+(]?)\\s*(${CODE})\\s?([-\u2212]?[\\d.,\\s]+)(\\)?)$`), AFTER = new RegExp(`^([-\u2212+(]?[\\d.,\\s]+?)(\\s?)(${CODE})(\\)?)$`), LATE = /^(\D{0,2}\d(?:[\d.,]*\d)?)\s?[-\u2212]$/;
 export function amountIn(text, locale) {
   const t = String(text).trim();
   let m;
@@ -38,9 +39,12 @@ export function amountIn(text, locale) {
   const digits = /\.0+$/.exec(p.fmt || "")?.[0] || (Number.isInteger(p.v) && !/[.,]\d{1,2}\)?$/.test(body) ? "" : ".00");
   return { v: p.v, fmt: front ? `"${code}" #,##0${digits}` : `#,##0${digits} "${code}"` };
 }
-// The figures of a cell without what stands around them: $, %, brackets, a sign and a currency's code.
+// 400,- and 50.- are whole amounts: the dash (or the longer one) stands for the cents, it is no minus.
+const NOCENTS = new RegExp(`(?<=\\d[.,])[-\u2010-\u2015\u2212]{1,2}(?=\\s?(?:[€£]|${CODE})?\\)?$)`);
+// The figures of a cell without what stands around them: $, %, brackets, a sign and a currency's code. Without what stands
+// between thousands too when that is a space or, as the Swiss write it, an apostrophe (1'234.50).
 const AROUND = new RegExp(`^([-\u2212+(]?)\\s*${CODE}\\s?(?=[-\u2212]?\\d)|(?<=\\d)\\s?${CODE}(?=\\)?$)`, "g");
-export const bare = (t) => /^\d+(?:[.,]\d+)?$/.test(t) ? t : t.replace(AROUND, "$1").replace(/(?<=\d)\s?[-\u2212]$/, "").replace(/^[($€£¥\s+\u2212-]+|[)%$€£¥\s]+$/g, "").replace(/(\d)\s(?=\d{3}(\D|$))/g, "$1");
+export const bare = (t) => /^\d+(?:[.,]\d+)?$/.test(t) ? t : t.replace(NOCENTS, "00").replace(AROUND, "$1").replace(/(?<=\d)\s?[-\u2212]$/, "").replace(/^[($€£¥\s+\u2212-]+|[)%$€£¥\s]+$/g, "").replace(/(\d)[\s'\u2019](?=\d{3}(\D|$))/g, "$1");
 export const NUMBER = /^(?:\d+[.,]?\d*|\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d{1,3}(?:,\d{3})+(?:\.\d+)?)$/;       // in one way of writing or the other: no 10.0.0.1
 // what a cell's figures prove about the mark before the decimals: "," or ".", "" when either could be, null when neither
 export function proof(b) {
@@ -55,10 +59,14 @@ const SIGNED = new RegExp(`[$€£¥]|${CODE}`), POINTED = /[$£]|USD|GBP|CAD|AU
 const cash = (t, b) => (SIGNED.test(t) ? (!b.includes(".") ? "." : POINTED.test(t) ? null : ",") : null);
 // What a cell of an amounts column says when there is no amount: it counts neither for nor against numbers.
 const NOTHING = /^(?:[-\u2010-\u2015\u2212.?/]+|n\/[abvdr]|n\.\s?[abdr]\.?|n\.?v\.?t\.?|k\.\s?a\.?|s\.\s?o\.?|n[ab]|none|null|nil|nan|nihil|geen|keine?|aucune?|unknown|onbekend|unbekannt|tb[ac]|n\.?t\.?b\.?|#n\/?[abv]|#nv)$/i;
-// 1 234 and 12 500,75: thousands apart with a space (a plain one, or one of the two no line breaks at), written as the
-// language l writes them, for it to read.
+// An amount as the language l writes it, for it to read: 1'234.50 and 400,- by themselves, and spaced: 1 234 and 12 500,75
+// too, thousands apart with a space (a plain one, or one of the two no line breaks at).
 const APART = /^[-+\u2212($€£¥\sA-Za-z\u0142]*[1-9]\d{0,2}(?:\s\d{3})+(?![\d\s])/;
-const together = (t, l) => { const g = loc(l).group; return t.replace(/(\d)\s(?=\d{3}(?:\D|$))/g, `$1${g}`); };
+const TICK = /\d['\u2019]\d{3}(?!\d)/;
+export function asWritten(t, l, spaced = false) {
+  const g = `$1${loc(l).group}`, x = TICK.test(t) ? t.replace(/(\d)['\u2019](?=\d{3}(?!\d))/g, g) : t;
+  return (spaced ? x.replace(/(\d)\s(?=\d{3}(?:\D|$))/g, g) : x).replace(NOCENTS, "00");
+}
 const DAY = /^(\d{1,2})([/-])(\d{1,2})\2(\d{4}|\d{2})(?=$|[T\s])/;
 // (1) and (20) are notes and (020) an area code, unless the column is one of numbers
 const SMALL = /^\(\d{1,2}\)$/;
@@ -75,7 +83,7 @@ function ownFormat(t, dmy) {
 }
 
 // A column whose every number is written with as many decimals (3.20, 131.20, 12.50) shows them so, not as 3.2 and 131.2.
-const TAIL = /[.,](\d{1,6})$/, WRITTEN = /^[-+]?(?:\d+|\d{1,3}(?:[.,\s\u00a0\u202f']\d{3})+)[.,]\d{1,6}$/;
+const TAIL = /[.,](\d{1,6})$/, WRITTEN = /^[-+]?(?:\d+|\d{1,3}(?:[.,\s\u00a0\u202f'\u2019]\d{3})+)[.,]\d{1,6}$/;
 function keepPlaces(rows, out, top, width, locale) {
   for (let c = 0; c < width; c++) {
     let n = 0, d = 0, nil = false;
@@ -135,7 +143,7 @@ export function readColumns(rows, locale = "en-US", { order: asked = null, place
     const name = named ? `“${rows[head][c].trim()}”` : `Column ${colName(c)}`, dec = { ",": 0, ".": 0, "": null }, day = { dmy: 0, mdy: 0, "": null };
     const coins = new Map();      // what its € 1.250 say -> the first of them
     const lengths = new Set();      // how many digits its numbers have, where one is apart with spaces
-    let apart = 0, tel = false;
+    let apart = 0, tel = false, ticks = false;      // (ticks: one that has to be written otherwise first, asWritten)
     let texts = 0, figures = 0, dates = 0, plain = 0, digits = 0, minus = null, zeros = null, zeroed = 0, whole = 0, long = new Map();
     for (let r = 0; r < rows.length; r++) {
       const v = rows[r][c];
@@ -156,7 +164,8 @@ export function readColumns(rows, locale = "en-US", { order: asked = null, place
       if (/^\d+$/.test(t)) { digits++; long.set(t.length, (long.get(t.length) || 0) + 1); if (/^0\d/.test(t)) { zeros ??= t; zeroed++; } }
       const b = bare(t);
       if (!NUMBER.test(b)) continue;
-      if (LATE.test(t)) minus ??= t;
+      if (TICK.test(t) || NOCENTS.test(t)) ticks = true;
+      if (LATE.test(asWritten(t, "en-US"))) minus ??= t;
       figures++;
       if (APART.test(t)) apart++;
       lengths.add(/[.,]/.test(b) ? 0 : b.length);
@@ -202,7 +211,7 @@ export function readColumns(rows, locale = "en-US", { order: asked = null, place
     }
     const dated = order === true || order === false ? order : day[""] ? L.dmy : null;
 
-    if (!other && !stray && !spaces && mark !== "both" && dated == null && !plain) continue;
+    if (!other && !stray && !spaces && !ticks && mark !== "both" && dated == null && !plain) continue;
     for (let r = top; r < rows.length; r++) {
       const v = rows[r][c];
       if (typeof v !== "string" || !v.trim()) continue;
@@ -217,7 +226,7 @@ export function readColumns(rows, locale = "en-US", { order: asked = null, place
       if (!NUMBER.test(b)) continue;
       const p = proof(b), by = mark === "both" ? (p === "" ? "text" : writes(p)) : p === "" ? other || stray : other;
       if (by === "text") { out[r][c] = { v }; continue; }
-      const l = by || locale, one = (by || spaces) && APART.test(t) ? together(t, l) : t, money = mostly(figures) ? amountIn(one, l) : null;
+      const l = by || locale, one = asWritten(t, l, (by || spaces) && APART.test(t)), money = mostly(figures) ? amountIn(one, l) : null;
       if (money) { out[r][c] = money; continue; }
       if (!by && one === t) continue;
       const x = parseInput(one, l);
