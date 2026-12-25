@@ -7,7 +7,7 @@ description: Build and change slide decks in OpenRender while the user edits and
 
 A deck is a row of slides. Each slide is one HTML file, 1920 × 1080 (16:9), 1440 × 1080 (4:3) or, in an imported deck, the file's own shape with 1080 on its short side (`size` in `get_deck`), that loads the deck's `theme.css`. The user types on slides, adds and reorders them, writes notes and presents while you work.
 
-Follow the loop in the openrender skill. Here you read with `get_deck` (each slide's number, id, layout, words in reading order and notes) before every change, and write with the tools below. After each slide, `look_at {id, slide}`: it shows the slide and names words that are cut off, lie on others, or leave it half empty.
+Follow the loop in the openrender skill. Here you read with `get_deck` (each slide's number, id, layout, words in reading order and notes) before every change, and write with the tools below. `look_at {id, slide}` shows a slide and names words that are cut off, lie on others, or leave it half empty: look at the first one before the others follow its look, then at all of them with `slide: "all"`, and again only at those you changed.
 
 ## Layouts
 

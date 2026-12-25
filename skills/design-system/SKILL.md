@@ -12,7 +12,7 @@ A design system is a folder of files the page shows as one long column: the Over
 Follow the openrender skill's loop; read with `get_design_system` (with `path`, one file), write with `write_design_system`. On top of it:
 
 1. Gather the brand's real sources first (see below). Never invent a palette when one exists.
-2. `write_design_system {id, files, note}`: the whole first cut in one call, all or none. Fonts and logos go in one at a time with `upload_design_system_asset {id, path, from}`, `from` the file's path on this computer. A font or logo that is there already isn't replaced unless you read it or give its `base`: give yours another path, or ask the user which one to keep.
+2. `write_design_system {id, files, note}`: `tokens.json` first, as soon as the colours and the type are decided, so the user has something to look at; then the brand book, the cover, the components and the drawings in a call or two, each all or none. Fonts and logos go in one at a time with `upload_design_system_asset {id, path, from}`, `from` the file's path on this computer. A font or logo that is there already isn't replaced unless you read it or give its `base`: give yours another path, or ask the user which one to keep.
 3. The answer lists every value in tokens.json that was skipped, with why. Fix them and write again until nothing is skipped.
 4. `look_at {id}` to see the page (parts with `part`), and `get_design_system {id}` to read it as the next agent will.
 
