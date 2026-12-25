@@ -8,6 +8,7 @@
 import { icon, esc, toast, openMenu, store } from "./ui.js";
 import * as B from "./board-source.js";
 import * as T from "./board-edits.js";
+import * as SP from "./same-part.js";
 import { serverInfo } from "./share.js";
 import { typedHref } from "./links.js";
 import { K, pressed, guidesOn } from "./keys.js";
@@ -322,6 +323,7 @@ export function initInspectMore(X) {
       ] },
       { label: "Copy properties", icon: "sliders", hint: K("⌥⌘C"), disabled: dis(!I.src), onSelect: copyProps },
       { label: "Paste properties", icon: "sliders", hint: K("⌥⌘V"), disabled: dis(!ok || store(PROPS) == null), onSelect: pasteProps },
+      { label: `Same on the other ${D.kind === "slides" ? "slides" : "artboards"}…`, icon: "copy", disabled: dis(!ok || Object.keys(D.canvas.boards).length < 2 || !D.boardText), onSelect: sameOnOthers },
       "-",
       { label: "Group", icon: "group", hint: K("⌘G"), disabled: dis(!ok), onSelect: () => run("group", "Group") },
       { label: "Ungroup", icon: "ungroup", hint: K("⇧⌘G"), disabled: dis(!ok || !I.info?.kids || I.info?.tag !== "div"), onSelect: () => run("ungroup", "Ungroup") },
@@ -352,6 +354,56 @@ export function initInspectMore(X) {
       ] });
     } else out.push({ label: "Delete", icon: "trash", hint: K("⌫"), danger: true, disabled: !ok, onSelect: () => run("delete", "Delete") });
     return out;
+  }
+
+  // ---------- the same piece on the other artboards (same-part.js): which have it, found by what it is, not by its words;
+  // they all become like this one, each keeping its own words where they differ, in one undo step. No components: each
+  // artboard keeps its own copy, changed once from here.
+  async function sameOnOthers() {
+    if (!guard()) return;
+    const file = I.file, src = I.src, run0 = I.run, boards = D.canvas.boards, word = D.kind === "slides" ? "slide" : "artboard";
+    let text;
+    try { text = await D.boardText(file); } catch (e) { toast(e.message, { error: true }); return; }
+    if (!I.active || I.file !== file || key(I.run) !== key(run0)) return;
+    const sig = SP.describe(text, src), html = B.outerOf(text, src), place = SP.placeOf(text, src), label = SP.labelOf(text, src);
+    const order = [...new Set([...(D.canvas.order || []), ...Object.keys(boards)])].filter((f) => boards[f] && f !== file);
+    const rows = await Promise.all(order.map(async (f) => {
+      if (boards[f].locked) return { f, why: "locked" };
+      try { const t = await D.boardText(f), found = SP.findSame(t, sig); return found.path ? { f, t, path: found.path, name: found.name } : { f, t, why: found.why, none: found.why === "none like it" }; }
+      catch { return { f, why: "couldn't be read" }; }
+    }));
+    for (const r of rows) if (r.none && !SP.placeIn(r.t, place).why) r.canPut = true;
+    const title = (f) => boards[f].title || f.replace(/\.dc\.html$/, "");
+    const was = rows.filter((r) => r.path).map((r) => B.outerOf(r.t, r.path));
+    X.pop(I.bar || document.body, (el) => {
+      el.classList.add("form", "list", "same-pop");
+      el.setAttribute("role", "dialog");
+      el.setAttribute("aria-label", `Same on the other ${word}s`);
+      const have = rows.filter((r) => r.path), put = rows.filter((r) => r.canPut), rest = rows.filter((r) => !r.path && !r.canPut);
+      const row = (r, on, note) => `<label class="same-row${r.path || r.canPut ? "" : " off"}"><input type="checkbox" data-f="${esc(r.f)}"${on ? " checked" : ""}${r.path || r.canPut ? "" : " disabled"}><span class="same-name">${esc(title(r.f))}</span>${note ? `<span class="same-why">${esc(note)}</span>` : ""}</label>`;
+      el.innerHTML = `<p class="pop-note">${esc(label)}: on ${have.length} of ${rows.length} other ${word}${rows.length === 1 ? "" : "s"}.</p>
+        <div class="same-list">${have.map((r) => row(r, true)).join("")}${put.length ? `<p class="pop-note same-head">Without one: put it in</p>${put.map((r) => row(r, false)).join("")}` : ""}${rest.length ? `<p class="pop-note same-head">Left alone</p>${rest.map((r) => row(r, false, r.why)).join("")}` : ""}</div>
+        <label class="same-row same-keep"><input type="checkbox" data-keep checked><span>Each keeps its own words</span></label>
+        <div class="same-go"><button type="button" class="btn primary" data-go></button></div>`;
+      const go = el.querySelector("[data-go]"), boxes = () => [...el.querySelectorAll("input[data-f]")].filter((b) => b.checked);
+      const count = () => { const n = boxes().length; go.textContent = n ? `Make ${n} ${word}${n === 1 ? "" : "s"} like this one` : `Pick a ${word}`; go.disabled = !n; };
+      el.addEventListener("change", count);
+      el.addEventListener("keydown", (ev) => { ev.stopPropagation(); if (ev.key === "Escape") X.closePop(); });
+      count();
+      go.addEventListener("click", async () => {
+        const keep = el.querySelector("[data-keep]").checked, chosen = boxes().map((b) => rows.find((r) => r.f === b.dataset.f)).filter(Boolean);
+        X.closePop();
+        // each artboard's edits made again on its file as it is when written, so a change meanwhile isn't written over
+        const build = (r) => (t) => {
+          const found = SP.findSame(t, sig);
+          if (found.path) return SP.sameEdits(t, found.path, { html, keep, was });
+          const at = r.canPut ? SP.placeIn(t, place) : { why: "gone" };
+          return at.why ? [] : [{ op: "insert", parent: at.parent, index: at.index, html }];
+        };
+        const n = await X.commitEditsMany(chosen.map((r) => [r.f, build(r)]), `Same on other ${word}s`);
+        toast(n ? `Changed on ${n} ${word}${n === 1 ? "" : "s"}` : "Nothing to change: they are like this one already");
+      });
+    });
   }
 
   function guard() {

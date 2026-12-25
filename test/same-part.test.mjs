@@ -72,3 +72,14 @@ test("two alike are named, not guessed; put in where it stands on a board withou
   assert.equal(nodeAt(parse(put), at.parent.concat(at.index)).tag, "header");
   assert.match(put, /<div class="screen">\s*<header class="bar">X<\/header><main>/);
 });
+
+test("changed by hand already: words most boards share take the new ones, a board's own stay", () => {
+  const p = pick(home, { find: "header" }).path;
+  const edited = `<header class="bar"><span class="logo">Tide</span><h1 class="bar-title">Home</h1></header>`;
+  const others = [swim, board("Lanes", 2)].map((t) => outerOf(t, findSame(t, describe(home, p)).path));
+  const out = applyEdits(swim, sameEdits(swim, findSame(swim, describe(home, p)).path, { html: edited, was: others })).text;
+  assert.match(out, /<span class="logo">Tide<\/span><h1 class="bar-title">Swim times<\/h1>/);
+  // with only one other board nothing tells shared from own: its words stay
+  const one = applyEdits(swim, sameEdits(swim, findSame(swim, describe(home, p)).path, { html: edited, was: others.slice(0, 1) })).text;
+  assert.match(one, /logo">Tidepool<.*Swim times/s);
+});

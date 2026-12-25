@@ -6,7 +6,7 @@
 //   pick(text, {find?, text?, path?}) -> {path} | {why}       the element on the board it was picked on
 //   describe(text, path) -> sig                                what it is
 //   findSame(text, sig) -> {path, name} | {why, names?}        the one like it on another board, or why there is none
-//   sameEdits(text, path, how, ctx) -> edits for applyEdits    how: {html, keep} | {set} ; ctx: {was: the picked one's old html}
+//   sameEdits(text, path, how) -> edits for applyEdits         how: {html, keep, was} or {set}
 //   placeOf(text, path) -> where it stands, to put it on a board without one: placeIn(text, place) -> {parent, index} | {why}
 //   labelOf(text, path) -> "header.top-bar “Pool”"
 
@@ -141,17 +141,24 @@ const CARRY = ["href", "aria-current", "aria-selected"];
 function openTag(n, attrs) { return `<${n.tag}${attrs.map(([k, v]) => (v == null ? ` ${k}` : ` ${k}="${esc(v)}"`)).join("")}>`; }
 // The new element as it goes onto one board: where a piece of text on that board was not the same as on the board it
 // was picked on (a screen's own title), that board's words stay, with its link and which tab is its current one.
-export function keepOwn(newHtml, mineHtml, pickedHtml) {
+// was: the picked element's html before; or, when that is gone (changed by hand already), the list of the element on
+// all the boards it goes to: words most of them have are shared, and take the new ones.
+export function keepOwn(newHtml, mineHtml, was) {
   const nw = parse(newHtml), top = kids(nw);
   if (top.length !== 1) return newHtml;
-  const mine = kids(parse(mineHtml))[0], was = pickedHtml != null ? kids(parse(pickedHtml))[0] : null;
+  const mine = kids(parse(mineHtml))[0];
   if (!mine) return newHtml;
-  const nl = leaves(top[0], newHtml), toMine = pair(nl, leaves(mine, mineHtml)), toWas = was ? pair(nl, leaves(was, pickedHtml)) : new Map();
+  const nl = leaves(top[0], newHtml), toMine = pair(nl, leaves(mine, mineHtml));
+  const olds = (Array.isArray(was) ? was : was != null ? [was] : []).map((h) => ({ h, el: kids(parse(h))[0] })).filter((o) => o.el).map((o) => ({ h: o.h, to: pair(nl, leaves(o.el, o.h)) }));
+  const isShared = (n, words) => {
+    const agree = olds.filter((o) => { const w = o.to.get(n); return w && textOf(w, o.h) === words; }).length;
+    return Array.isArray(was) ? olds.length >= 2 && agree * 2 > olds.length : agree > 0;
+  };
   const cuts = [];
   for (const n of nl) {
     const m = toMine.get(n);
     if (!m) continue;
-    const w = toWas.get(n), shared = w && textOf(w, pickedHtml) === textOf(m, mineHtml);
+    const shared = isShared(n, textOf(m, mineHtml));
     if (!shared) cuts.push([n.openEnd, n.innerEnd ?? n.end, mineHtml.slice(m.openEnd, m.innerEnd ?? m.end)]);
     // which one is current, and where it leads, are this board's own
     const attrs = n.attrs.map((a) => [a.name, a.value]);
