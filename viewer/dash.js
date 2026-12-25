@@ -970,7 +970,7 @@ export async function startDash(A, ctx = {}) {
     if (!info) { if (cardFor?.new) closeCard(); return; }
     if (S.tool === "pencil") return;
     if (S.panel?.editing && boxWords()) { toast("Save or cancel your change to the source first"); return; }
-    if (innerWidth > 640) showSource(info, byKey);       // on a phone it would cover the page: the small bar has Source
+    if (innerWidth > 640 || byKey) showSource(info, byKey);       // on a phone it would cover the page: the small bar has Source, which asks for it (byKey)
   }
   function showSource(info, into = false) { if (info.source && !bare) openSources({ view: info.source, pick: info, into }); }
   // The page was drawn again and what is picked says something else now, or is gone: the open panel follows, a closed
