@@ -36,6 +36,10 @@ test("on Your renders: a doc's Word file goes back onto that doc, or a new one i
     instead();
     await until(async () => await count() === n + 1 && !(await waiting()));
 
+    // the same file for the old doc after all: its change is offered again, it was never rejected
+    await bring(3);
+    assert.deepEqual([await waiting(), await count()], [1, n + 1], page.toasts().join("\n"));
+
     // in the Trash: a new one, as any file
     await send("DELETE", `/api/artifacts/${id}`);
     const m = await count();

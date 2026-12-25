@@ -109,7 +109,7 @@ export const NOTE_KINDS = ["title1", "arrow", "line", "rect", "oval", "pen", "im
 export const BOX_KINDS = ["sticky", "title1", "rect", "oval"];
 const OWN = {
   sticky: ["text", "w", "size", "fill", "color", "bold", "italic"], title1: ["text", "size", "maxW", "color", "bold", "italic"],
-  rect: ["w", "h", "fill", "css", "radius", "text", "size", "ink", "bold", "italic"], oval: ["w", "h", "fill", "css", "text", "size", "ink", "bold", "italic"],
+  rect: ["w", "h", "fill", "css", "radius", "text", "size", "ink", "bold", "italic", "behind"], oval: ["w", "h", "fill", "css", "text", "size", "ink", "bold", "italic", "behind"],
 };
 const EVERY = ["kind", "x", "y", "page", "group", "locked"];
 // The set of a note.update that turns n into kind to ("sticky", "title"/"title1", "rect", "oval"), or null when it can't.

@@ -30,6 +30,9 @@ test("what a note keeps when it turns into another kind", () => {
   assert.deepEqual(retype({ kind: "title1", x: 0, y: 0, text: "Bike rides", size: 75 }, "sticky"), { kind: null, w: 444 });
   assert.equal(retype({ kind: "arrow", x: 0, y: 0, x2: 9, y2: 9 }, "rect"), null);
   assert.deepEqual(retype(rect, "rect"), {});
+  // one that lies behind the artboards stays there as an oval; a sticky or a text never lies there
+  assert.deepEqual(retype({ ...rect, behind: true }, "oval"), { kind: "oval", w: 320 });
+  assert.equal(retype({ ...rect, behind: true }, "sticky").behind, null);
 });
 
 test("an agent turns a sticky into a shape and back in place: its comment and its arrow stay on it", async () => {
