@@ -1547,7 +1547,7 @@ export async function startSheet(A, ctx) {
   function updateBars({ keepField = false } = {}) {
     const g = selRange();
     const one = G.sel.ranges.length === 1 && g.r1 === g.r2 && g.c1 === g.c2 || (mergeAt(G.sheet(), G.sel.r, G.sel.c) && G.sel.ranges.length === 1 && JSON.stringify(mergeAt(G.sheet(), G.sel.r, G.sel.c)) === JSON.stringify(g));
-    if (document.activeElement !== nameEl) nameEl.value = one ? addr(G.sel.r, G.sel.c) : rangeName(g);
+    if (document.activeElement !== nameEl) nameEl.value = one || (G.sel.n || 1) > 1 ? addr(G.sel.r, G.sel.c) : rangeName(g);      // (rows that lie apart in the sheet, in an order of one's own, have no range: the cell)
     if (!G.editing && !(keepField && document.activeElement === inputEl)) {
       const cell = X.cell(G.sel.r, G.sel.c);
       const sp = !cell && G.engine.spillAt(G.sid, G.sel.r, G.sel.c);

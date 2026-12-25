@@ -310,6 +310,13 @@ export function createSide(X) {
   // again and again (a region), by month when the labels are days over more than two months.
   function chartPick(g, d, { lead = true } = {}) {
     let range = rangeText(g), group;
+    // many rows with a code of their own in the first column (an order number): by month, or by a column of few names
+    const by = lead && d.labelCol && d.labels.length > 40 && new Set(d.labels.map(sameName)).size === d.labels.length && d.labels.filter((t) => /\d/.test(t)).length > 0.9 * d.labels.length ? labelInstead(g, d) : null;
+    if (by) {
+      const scores = d.series.map((s) => leadScore({ name: s.name, unit: s.unit })), best = Math.max(...scores);
+      const r2 = [by.c, ...d.series.filter((_, i) => scores[i] === best).map((s) => s.col)].map((c) => rangeText({ r1: g.r1, r2: g.r2, c1: c, c2: c })).join(","), d2 = chartData(G.engine, G.sid, { range: r2, group: by.group }, null, G.sheet());
+      if (d2.series.length && d2.labels.length > 1) return { range: r2, group: by.group, d: d2 };
+    }
     if (lead && d.labelCol && d.series.length > 1) {
       const scores = d.series.map((s) => leadScore({ name: s.name, unit: s.unit }));
       const best = Math.max(...scores), keep = d.series.filter((_, i) => scores[i] === best);
@@ -329,6 +336,20 @@ export function createSide(X) {
     }
     const d2 = range !== rangeText(g) || group ? chartData(G.engine, G.sid, { range, ...(group ? { group } : {}) }, null, G.sheet()) : d;
     return { range, group, d: d2.series.length ? d2 : d };
+  }
+  // the column to put a list in order by when its first one is a code: days over more than two months, else the first of
+  // words with 2 to 20 names that come back
+  function labelInstead(g, d) {
+    let words = null;
+    const first = d.vecs[0].k, numbers = new Set(d.series.map((s) => s.col));
+    for (let c = g.c1; c <= g.c2; c++) {
+      if (c === first) continue;
+      const days = [], names = new Set(); let n = 0;
+      for (let r = g.r1 + 1; r <= g.r2; r++) { const sh = G.engine.show(G.sid, r, c); if (sh.value == null || sh.value === "") continue; n++; if (typeof sh.value === "number") { if (dateKind(sh.fmt) === "date") days.push(sh.value); } else if (typeof sh.value === "string") names.add(sameName(sh.value)); }
+      if (days.length > 0.8 * d.labels.length) { let lo = Infinity, hi = -Infinity; for (const x of days) { if (x < lo) lo = x; if (x > hi) hi = x; } if (hi - lo > 62) return { c, group: "month" }; }
+      if (!words && !numbers.has(c) && n > 0.8 * d.labels.length && names.size >= 2 && names.size <= 20 && names.size * 3 <= n) words = { c, group: "label" };
+    }
+    return words;
   }
   // A chart as its columns, to be changed in words (viewer/sheet-said.js was): null for one across rows or of another tab.
   function saidOf(ch) {
