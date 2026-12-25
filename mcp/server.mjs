@@ -3,7 +3,8 @@
 // stdout carries only protocol messages; everything else goes to stderr.
 //
 // On start it makes sure OpenRender is served on this machine: when something already answers
-// GET /api/artifacts at OPENRENDER_URL it uses that server (asking patiently: a busy server can answer late). Without
+// GET /api/artifacts at OPENRENDER_URL it uses that server (asking patiently: a busy server can answer late); when none
+// does and OPENRENDER_DATA isn't set, it says so and starts none (another folder than the one meant). Without
 // OPENRENDER_URL it looks at http://127.0.0.1:4321, and uses what answers there only when it keeps this agent's data
 // folder (server.mjs defaultDataDir: its lock file, <data>/.server.json, names that server), or when that folder holds
 // no renders at all; another OpenRender there is never written to while the agent's own folder has renders, and the agent
@@ -44,8 +45,10 @@ const INSTRUCTIONS = "OpenRender keeps designs, whiteboards, docs, slides, sheet
 
 // ---------- the server we talk to
 
-const wanted = new URL(process.env.OPENRENDER_URL || `http://127.0.0.1:${Number(process.env.PORT) > 0 ? Number(process.env.PORT) : DEFAULT_PORT}`);
-// OPENRENDER_URL set: the person named the server, which is used whatever folder it keeps. Not set: the one found on
+const USUAL_PORT = Number(process.env.PORT) > 0 ? Number(process.env.PORT) : DEFAULT_PORT;
+const wanted = new URL(process.env.OPENRENDER_URL || `http://127.0.0.1:${USUAL_PORT}`);
+// OPENRENDER_URL set: the person named the server, which is used whatever folder it keeps; when it doesn't answer the agent
+// is told, and works nowhere else (OPENRENDER_DATA set too: one is started on that folder). Not set: the one found on
 // 4321 is used only when it keeps this agent's data folder (it holds the folder's lock); another one is never written to.
 const named = !!(process.env.OPENRENDER_URL || "").trim();
 // What the user should know about where renders are, said once with the next tool answer (and in the log).
@@ -137,6 +140,9 @@ async function ensureServer() {
     }
   }
   if (!local) throw new ToolError(`OpenRender does not answer at ${wanted.origin}: ask the user to start it there, or to change OPENRENDER_URL where this MCP server is set up`);
+  // A server that was named and doesn't answer: its renders are in a folder this one doesn't know, so nothing is started
+  // or written in another place, unless the folder was named too, or the address is the usual one.
+  if (named && !(process.env.OPENRENDER_DATA || "").trim() && portOf(wanted) !== USUAL_PORT) throw new ToolError(`OpenRender does not answer at ${wanted.origin}, the address this MCP server was given (OPENRENDER_URL): ask the user to start it there. Nothing was written, there or anywhere else.`);
   if (!named && !other) tell(othersLine(dataFolders().others));
   // A server for our data folder may run elsewhere (another port): use it rather than start a second one.
   const owner = await lockOwner(dataDir);

@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
+import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { tempDirs, ROOT } from "./helpers.mjs";
@@ -160,6 +161,37 @@ test("the MCP server waits for a slow server rather than start a second one", as
     assert.doesNotMatch(err, /OpenRender on /);
     assert.equal(fs.existsSync(lockPath(dirs.dataDir)), false);
   } finally { slow.closeAllConnections?.(); slow.close(); dirs.cleanup(); }
+});
+
+// An agent told which server to use (OPENRENDER_URL) and not which folder went on to whatever OpenRender kept this
+// computer's usual folder, or started one there, when its own was down: its work landed in another place, unsaid (25 Dec 2026).
+test("the named server is down: said so, nothing goes to another OpenRender, and it goes on once that one is up", async () => {
+  const mine = tempDirs(), home = fs.mkdtempSync(path.join(os.tmpdir(), "openrender-home-")), usual = path.join(home, ".openrender", "data");
+  fs.mkdirSync(usual, { recursive: true });
+  const port = await freePort(), other = await start({ port: 0, dataDir: usual, canvasesDir: path.join(home, "canvases"), ...quiet });
+  const env = { ...process.env, HOME: home, OPENRENDER_URL: `http://127.0.0.1:${port}`, OPENRENDER_PUBLIC_URL: "", OPENRENDER_BROWSER: "none" };
+  delete env.OPENRENDER_DATA; delete env.OPENRENDER_CANVASES; delete env.PORT;
+  const p = spawn(process.execPath, [path.join(ROOT, "mcp", "server.mjs")], { env, stdio: ["pipe", "pipe", "pipe"] });
+  let out = "", err = "", id = 0, s = null;
+  p.stdout.on("data", (d) => (out += d)); p.stderr.on("data", (d) => (err += d));
+  const call = async (name, args) => {
+    const n = ++id;
+    p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: n, method: "tools/call", params: { name, arguments: args } }) + "\n");
+    for (const end = Date.now() + 25000; Date.now() < end; await new Promise((r) => setTimeout(r, 50))) { const m = out.split("\n").slice(0, -1).map((l) => JSON.parse(l)).find((x) => x.id === n); if (m) return m.result; }
+    throw new Error(`no answer\n${err}`);
+  };
+  try {
+    for (let i = 0; i < 2; i++) {
+      const no = await call("create_artifact", { type: "doc", title: "Whose is this" });
+      assert.equal(no.isError, true, no.content[0].text);
+      assert.match(no.content[0].text, new RegExp(`does not answer at http://127\\.0\\.0\\.1:${port}.*OPENRENDER_URL.*Nothing was written`));
+      if (!i) { await other.close(); assert.equal(fs.existsSync(path.join(usual, "artifacts")) && fs.readdirSync(path.join(usual, "artifacts")).length > 0, false); }
+    }
+    s = await start({ port, dataDir: mine.dataDir, canvasesDir: mine.canvasesDir, ...quiet });
+    const yes = await call("create_artifact", { type: "doc", title: "Mine" });
+    assert.equal(yes.isError, false, yes.content[0].text);
+    assert.deepEqual(s.store.list().map((a) => a.title).filter((t) => t !== "Demo canvas"), ["Mine"]);
+  } finally { p.stdin.end(); await new Promise((r) => p.on("exit", r)); await s?.close(); await other.close().catch(() => {}); mine.cleanup(); fs.rmSync(home, { recursive: true, force: true }); }
 });
 
 // busy: the agent has not seen yet that the server went when it is asked to write, as on a Mac with too much to do.
