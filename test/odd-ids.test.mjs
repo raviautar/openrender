@@ -191,6 +191,7 @@ test("a type nobody has is refused by its name, and the word is searched for lik
   const id = await make("design");
   ok(await api("PATCH", `artifacts/${id}`, { title: "The constructor pattern" }));
   assert.ok(ok(await api("GET", "search?q=constructor")).results.some((r) => r.id === id));
+  for (const q of ["toString", "constructor weeks ago", "valueOf last week"]) ok(await api("GET", `search?q=${encodeURIComponent(q)}`));
   assert.equal((await api("GET", "search?q=pattern&type=constructor")).status, (await api("GET", "search?q=pattern&type=nothing")).status);
 });
 
