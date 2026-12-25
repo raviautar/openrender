@@ -62,9 +62,9 @@ test("numbers that each go by the ones above them in their own column: 40,000 ar
 });
 
 test("past its time, an engine leaves the formulas it hasn't reached as #ERROR! and says which, the ones it worked out keep their value", () => {
-  const m = model(), n = 3000;
+  const m = model(), n = 9000;      // seconds of work, against 0.7 s: some are reached on a busy machine too, and never all
   applySheetOps(m, [{ op: "cells.set", sheet: "s1", at: "A1", values: Array.from({ length: n }, (_, i) => [i + 1, i ? `=SUMPRODUCT(--(B$1:B${i}>0))+1` : "=A1"]) }]);
-  const e = createEngine(m, { budget: 150 }), late = e.late();
+  const e = createEngine(m, { budget: 700 }), late = e.late();
   assert.ok(late && late.count > 0 && late.count < n, JSON.stringify(late));
   assert.equal(late.first.c, 1);
   assert.equal(e.show("s1", 0, 1).text, "1");
@@ -75,6 +75,17 @@ test("past its time, an engine leaves the formulas it hasn't reached as #ERROR! 
   applySheetOps(m, [{ op: "cells.clear", sheet: "s1", range: `B2:B${n}` }]);
   e.touch("s1", Array.from({ length: n - 1 }, (_, i) => `B${i + 2}`));
   assert.equal(e.late(), null);
+});
+
+test("a formula never reached in time is worked out once what was heavy is gone, though nothing it reads changed", () => {
+  const m = model(), n = 3000, opts = { budget: 1 };
+  applySheetOps(m, [{ op: "cells.set", sheet: "s1", at: "A1", values: Array.from({ length: n }, (_, i) => [i + 1, i ? `=SUMPRODUCT(--(B$1:B${i}>0))+1` : "=A1"]) }]);
+  const e = createEngine(m, opts);
+  assert.equal(e.show("s1", 0, 1).text, "#ERROR!");
+  opts.budget = 20000;
+  e.follow(applySheetOps(m, [{ op: "cells.clear", sheet: "s1", range: `B2:B${n}` }]).changed);
+  assert.equal(e.late(), null);
+  assert.equal(e.show("s1", 0, 1).text, "1");
 });
 
 test("a write that leaves a sheet too heavy for the server's time is said in a sentence, to the agent too", async () => {

@@ -1016,13 +1016,20 @@ export function createEngine(model, opts = {}) {
   // dirty: formula cells to work out; positions: [sid, r, c] whose values changed.
   const recalc = (dirty, positions) => keeping(() => {
     if (!opts.budget) return settle(dirty, positions);
-    until = Date.now() + opts.budget; pend = null; doneNow = new Set();
-    try { settle(dirty, positions); } catch (e) { if (!(e instanceof Stop)) throw e; giveUp(); } finally { until = opts.until || 0; gathering = false; }
+    if (!within(opts.budget, dirty, positions)) return;
+    // the sheet may be lighter now: a few that were never reached get another try (they kept #ERROR! for as long as nothing they read changed)
+    missed = missed.filter((rec) => rec.late === true && sheets.get(rec.sid)?.cells.get(rec.key) === rec);
+    if (missed.length && missed.length <= 100) within(opts.budget / 4, new Set(missed), []);
   });
+  // -> whether it was done within that many ms
+  function within(ms, dirty, positions) {
+    until = Date.now() + ms; pend = null; doneNow = new Set();
+    try { settle(dirty, positions); return true; } catch (e) { if (!(e instanceof Stop)) throw e; giveUp(); return false; } finally { until = opts.until || 0; gathering = false; }
+  }
   // out of time: what wasn't worked out yet shows #ERROR!, and stays so (late) until something it reads changes
-  let pend = null, doneNow = new Set();
+  let pend = null, doneNow = new Set(), missed = [];
   function giveUp() {
-    for (const rec of pend || []) if (!doneNow.has(rec)) { rec.late = "now"; evaluate(rec, null); rec.late = true; }
+    for (const rec of pend || []) if (!doneNow.has(rec)) { rec.late = "now"; evaluate(rec, null); rec.late = true; missed.push(rec); }
   }
   let settled = 0;      // how many times values were worked out: what leftOut() found holds until the next
   function settle(dirty, positions) {
