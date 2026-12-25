@@ -25,7 +25,7 @@ export const OPS_TOOLS = [
   },
   {
     name: "deck_ops",
-    description: "Deck ops in one batch, all or none: slide.html {slide, html}, slide.update {slide, notes?, skip?, transition?, section?}, slide.layout {slide, layout}, slide.move {slide, after|to}, slide.remove {slide} (if asked, or yours), section.add {name, slides?}, section.update|remove {id}, deck.update {size?: 16:9|4:3, background?, theme_css?}. A slide by id or number.",
+    description: "Deck ops in one batch, all or none: slide.html {slide, html}, slide.update {slide, notes?, skip?, transition?, section?}, slide.layout {slide, layout}, slide.move {slide, after|to}, slide.remove {slide} (if asked, or yours), section.add {name, slides?}, section.update|remove {id}, deck.update {size?: 4:3, background?, theme_css?}. slide: id or number.",
     inputSchema,
   },
 ];
