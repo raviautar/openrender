@@ -26,7 +26,7 @@ import { later } from "./later.js";
 import { save as saveBlob } from "./save-file.js";
 import { decodeText, freeId, withFonts, pageErrors, sourceNote, cutRows, docsToSend, frameScript } from "./dash-page.js";
 import { initAreas, keepFocus, alongChoices, frameKeys } from "./dash-keys.js";
-import { keepTrying, isLater, checkFile, jsonFrom } from "./save-wait.js";
+import { keepTrying, isLater, down, checkFile, jsonFrom } from "./save-wait.js";
 import { draftStore, keepTyping, leftOver } from "./comment-drafts.js";
 import { hideToolbar, toolbarHidden } from "./page-first.js";
 import { keepFresh, minutesOf, everyText, INTERVALS } from "./dash-refresh.js";
@@ -876,7 +876,7 @@ export async function startDash(A, ctx = {}) {
       // signed out, or no answer: they wait and go again by themselves
       out = await keepTrying(async () => {
         try { return await sendPencil({ post: postDash, ask: confirmDialog, copy: copyWords, page: f.text, edits: list }); } catch (e) {
-          if (!e.words && isLater(e.status, e.message, broken++, e.data?.again)) return { later: e.status ? e.message : null };
+          if (!e.words && isLater(e.status, e.message, broken++, down(e.status, e.data))) return { later: e.status ? e.message : null };
           throw e;
         }
       });

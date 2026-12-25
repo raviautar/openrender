@@ -66,15 +66,21 @@ export function mergeJson(b, m, t, both = null) {
   return m;
 }
 
+// Is a tokens.json that was sent in the one there now: that very text, or all it changed, under what somebody wrote since?
+function isIn({ base, text }, now) {
+  if (text === now) return true;
+  try { const v = JSON.parse(now); return same(mergeJson(base?.trim() ? JSON.parse(base) : {}, JSON.parse(text), v), v); } catch { return false; }
+}
+
 // read() -> the system as GET ds answers it; write(files, {bases, leaving}) -> POST ds/files; fresh(data): a newer
-// copy was read; failed(e): something isn't saved; dropped(e): an edit that can't be made any more; merged(path):
+// copy was read; failed(e): something isn't saved; over(): all of it is, after that; dropped(e): an edit that can't be made any more; merged(path):
 // both changed the same words, and both are there now. keep: {get(), set(v)}, where a copy of what isn't saved yet is
 // kept (this browser's storage), so a closed tab, a crash or a server that is gone loses nothing: recover() on the next
 // visit saves it, made on what is there by then.
-export function createSaves({ read, write, fresh = () => {}, failed = () => {}, dropped = () => {}, merged = () => {}, keep = null, delay = { edits: 350, words: 700 }, retries = [2000, 4000, 8000, 15000, 30000, 60000] }) {
+export function createSaves({ read, write, fresh = () => {}, failed = () => {}, over = () => {}, dropped = () => {}, merged = () => {}, keep = null, delay = { edits: 350, words: 700 }, retries = [2000, 4000, 8000, 15000, 30000, 60000] }) {
   let data = null, copy = new Map();          // the newest reading, and its texts (null: a file without one)
   let edits = [], tokens = {}, broken = null; // tokens: the copy's tokens.json with the edits made on it
-  let lost = null;                            // a tokens.json sent with no answer: {text, edits}
+  let lost = [];                              // each tokens.json sent with no answer: {base, text, edits}, base: what it was made on
   const words = new Map();                    // path -> {base: the text these words started from, get, note, clear, sent}
                                               // sent: the last text saved and those nobody answered for, [{text, mine: the
                                               // words in it}]; one list for what is typed on while a save is under way
@@ -110,8 +116,9 @@ export function createSaves({ read, write, fresh = () => {}, failed = () => {}, 
   function take(d) {
     data = d;
     copy = new Map(d.files.map((f) => [f.path, f.text ?? null]));
-    if (lost && copy.get(TOKENS) === lost.text) edits = edits.filter((e) => !lost.edits.includes(e));
-    lost = null;
+    const there = lost.findLast((l) => isIn(l, copy.get(TOKENS)));      // (one of them may have arrived, not only the last)
+    if (there) edits = edits.filter((e) => !there.edits.includes(e));
+    lost = [];
     remake();
   }
   function remake() {
@@ -135,7 +142,7 @@ export function createSaves({ read, write, fresh = () => {}, failed = () => {}, 
         return r;
       } catch (e) {
         if (e.status === 409 && k < 5) continue;
-        if (!e.status && lostAs) lost = lostAs;          // no answer: it may have been saved all the same
+        if (!e.status && lostAs) lost.push(lostAs);      // no answer: it may have been saved all the same
         throw e;
       }
     }
@@ -169,7 +176,7 @@ export function createSaves({ read, write, fresh = () => {}, failed = () => {}, 
       if (bad.message !== error || (!byItself && Date.now() - said > 15000)) { said = Date.now(); failed(bad); }
       error = bad.message || "error";
       later("retry", retries[Math.min(tries++, retries.length - 1)]);
-    } else { error = ""; tries = 0; }
+    } else { const was = error; error = ""; tries = 0; if (was) over(); }
     return !bad;
   }
   async function saveEdits() {
@@ -178,7 +185,7 @@ export function createSaves({ read, write, fresh = () => {}, failed = () => {}, 
       if (broken) throw broken;
       sent = [...edits];
       const text = jsonText(tokens);
-      return !sent.length || text === copy.get(TOKENS) ? {} : { files: { [TOKENS]: text }, on: [TOKENS], lostAs: { text, edits: sent } };
+      return !sent.length || text === copy.get(TOKENS) ? {} : { files: { [TOKENS]: text }, on: [TOKENS], lostAs: { base: copy.get(TOKENS), text, edits: sent } };
     });
     edits = edits.filter((e) => !sent.includes(e));
     return r;

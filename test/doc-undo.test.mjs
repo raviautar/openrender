@@ -602,7 +602,7 @@ test("page: a save that fails is tried again by itself, said once, and the page 
   S.net = null;
   await until(() => puts() > n, "another try with nothing typed");
   await until(() => /mine/.test(S.text.get("t1")));
-  assert.equal(document.querySelectorAll(".toast").filter((t) => /Not saved/.test(t.textContent)).length, 1);
+  assert.deepEqual(document.querySelectorAll(".toast").map((t) => t.textContent).filter((t) => /Not saved/.test(t)), ["Not saved: OpenRender can't be reached. Your words stay here and are saved as soon as it works again."]);
   assert.equal(d.unload(), false);
 });
 

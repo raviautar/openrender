@@ -39,12 +39,14 @@ export function createSaveQueue({
   onSaved = () => {}, onRefused = () => {}, onState = () => {},
   fetch: send = (...a) => globalThis.fetch(...a), storage = null, online = () => globalThis.navigator?.onLine !== false,
   openNow = openPages,       // what the pages open now keep: theirs, not left by anyone
+  aside = 8000,              // how long a try that follows a failed one is left alone (beside)
   again = [],                // more statuses that mean "later", not "no" (409: the file is being written)
   timeout = (bytes, tries) => (20000 + bytes / 20) * (1 + Math.min(tries, 5)), wait = (tries) => Math.min(15000, 1000 * 2 ** (tries - 1)),
 }) {
   const queue = [];          // batches not yet saved, oldest first. b.unit: the request it went out with, or goes next
   let busy = null;           // the try under way: {since, ctl}
   let tries = 0, fails = 0, refused = 0, timer = null, kept = false, unkept = false, stopped = false, typing = null, at = 0, keepTimer = null;
+  let lost = false;          // the try before was given up for this one: it gets all the time it needs
   let state = { state: "idle" };
   const store = () => { try { return storage || globalThis.localStorage || null; } catch { return null; } };
   const slot = storeKey && `${storeKey}:${client}`;
@@ -120,7 +122,17 @@ export function createSaveQueue({
     return ask(text, timeout(text.length, tries), ctl);
   }
   // Does the server save anything now? It writes as it would for an edit, and changes nothing.
-  const check = async () => !!(await ask(JSON.stringify({ batches: [], client }), timeout(0, 0))).answer;
+  const check = async (ms = timeout(0, 0)) => !!(await ask(JSON.stringify({ batches: [], client }), ms)).answer;
+  // A try after a failed one may go out on a line that is dead still, and would hold the queue for minutes once it is
+  // back. So the server is asked that small question beside it: when it answers and the try doesn't, the try is lost
+  // and goes again at once.
+  async function beside(me) {
+    const pause = () => new Promise((r) => { const t = setTimeout(r, aside); t?.unref?.(); });
+    for (await pause(); busy === me && !stopped;) {
+      const [there] = await Promise.all([check(aside).then((is) => { if (is && busy === me) { lost = me.soon = true; me.ctl.abort(); } return is; }), pause()]);
+      if (there) return;
+    }
+  }
 
   async function flush() {
     if (busy || stopped) return;
@@ -133,8 +145,10 @@ export function createSaveQueue({
     try {
       if (!u.sent && (kept || keepTimer)) write();      // the copy knows it by the id it goes by
       u.sent = true;
+      if (tries && !lost) beside(me);
+      lost = false;
       r = await attempt(unitOf(u), { ctl: me.ctl });
-      if (r.failed != null && !r.later && tries >= 2 && online()) {
+      if (r.failed != null && !r.later && !me.soon && tries >= 2 && online()) {
         fails = await check() ? fails + 1 : 0;
         if (fails >= (r.said ? FAILS_SAID : FAILS_UNSAID)) r = { refused: r.said ? r.failed : `OpenRender can't take it in (${r.failed})`, gaveUp: true };
       }

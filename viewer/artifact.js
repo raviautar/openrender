@@ -22,6 +22,7 @@ import { initFullScreen, canFill } from "./full-screen.js";
 import { hereNow, signFrom, askedHere } from "./said.js";
 import { knowing, newsOf } from "./known.js";
 import { firstAnswers } from "./first-answers.js";
+import { patient } from "./patience.js";
 
 const $ = (s) => document.querySelector(s);
 const id = decoded(location.pathname.split("/")[2] || "");
@@ -54,7 +55,7 @@ if (windows) windows.onmessage = () => events?.now(5000);
 // The answers the hosted site sent with the page, until something is written.
 const first = firstAnswers();
 known.read(first.rev);
-{ const plain = window.fetch; window.fetch = async function (...a) { const kept = first.take(...a); if (kept) return kept; const r = await plain.apply(this, a); const did = known.answered(r.headers?.get?.("x-openrender-rev"), a[0]); if (did) windows?.postMessage(id); if (did === "to read") events?.now(0); return r; }; }
+{ const plain = patient(window.fetch); window.fetch = async function (...a) { const kept = first.take(...a); if (kept) return kept; const r = await plain(...a); const did = known.answered(r.headers?.get?.("x-openrender-rev"), a[0]); if (did) windows?.postMessage(id); if (did === "to read") events?.now(0); return r; }; }
 let FIRST_READ = false;  // nobody had opened this render before this page (agent-live.js: no card for how it came)
 let OPENED_AS = null;    // whose account the page was opened with, {id, email}, when /api/info says (the hosted site)
 serverInfo().then((i) => {

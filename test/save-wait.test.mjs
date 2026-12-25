@@ -12,7 +12,7 @@ import { makeWindow } from "./fake-dom.mjs";
 const SIGNIN = "<!doctype html><html><head><title>Sign in</title></head><body><main><h1>Hey there</h1><p>Sign in or make a free account.</p></main></body></html>";
 const FILE = "Home.dc.html", PAGE = "<!doctype html><html><head></head><body><h1>Title</h1><p>old words</p></body></html>";
 const real = globalThis.fetch;
-let srv, initInspect, wait, net = null;
+let srv, initInspect, wait, net = null, quick = false;
 const listeners = new Map();
 const fire = (t, e = {}) => { for (const fn of listeners.get(t) || []) fn(e); };
 
@@ -27,7 +27,7 @@ before(async () => {
   globalThis.window = globalThis;
   globalThis.addEventListener = (t, fn) => { if (!listeners.has(t)) listeners.set(t, []); listeners.get(t).push(fn); };
   const timer = globalThis.setTimeout;
-  globalThis.setTimeout = (fn, ms, ...a) => { const t = timer(fn, ms, ...a); if (ms > 60000) t.unref(); return t; };   // a message that stays doesn't hold the test
+  globalThis.setTimeout = (fn, ms, ...a) => { const t = timer(fn, quick && ms >= 8000 && ms <= 60000 ? 30 : ms, ...a); if (ms > 60000) t.unref(); return t; };   // a message that stays doesn't hold the test
   globalThis.innerWidth = 1200;
   globalThis.innerHeight = 800;
   // net(url, options, go): what stands between the page and the server now.
@@ -82,6 +82,8 @@ async function open() {
     agent: (html) => post(`/api/artifacts/${id}/canvas/ops`, { ops: [{ op: "board.html", file: FILE, html }] }),
   };
 }
+// Taken, and never answered: it ends only when the page itself gives it up.
+const silent = (_, o) => new Promise((_, no) => o.signal?.addEventListener("abort", () => no(Object.assign(new Error("aborted"), { name: "AbortError" }))));
 const toasts = () => document.querySelectorAll(".toast").map((t) => t.textContent);
 async function until(what, why) { for (let i = 0; i < 300; i++) { if (await what()) return; await new Promise((r) => setTimeout(r, 10)); } assert.fail(why); }
 const asks = () => { let asked = false; fire("beforeunload", { preventDefault() { asked = true; } }); return asked; };
@@ -208,6 +210,23 @@ test("which answers mean later and which mean no", () => {
   assert.ok(wait.isLater(507, "the disk is full", 99, true));
   assert.ok(wait.isLater(502, "", 4, false) && !wait.isLater(502, "", 5, false), "a refusal of what is in it ends");
   assert.ok(wait.isLater(502, "", 99));
+  // a server that is down says nothing of its own: asked for as long as it takes; its own words about an edit end it
+  assert.ok(wait.isLater(500, "", 99, wait.down(500, null)));
+  assert.ok(!wait.isLater(500, "it broke", 5, wait.down(500, { error: "it broke" })));
+});
+
+for (const [what, only] of [["the read before it", /\/files\//], ["the save", /canvas\/ops/]]) test(`words typed in a board are said to wait, and saved, when ${what} is never answered`, async () => {
+  const p = await open();
+  quick = true;
+  try {
+    net = (url, o, go) => (only.test(url) ? silent(url, o) : go());
+    p.type([1], "kept words");
+    await isWaiting();
+    net = null;
+    fire("online");
+    await until(() => p.steps.length === 1, "saved once the line is back");
+    assert.match(await p.saved(), /kept words/);
+  } finally { quick = false; }
 });
 
 test("a request: an answer that comes down slowly is read whole, one that goes silent ends without a status", async (t) => {
@@ -225,4 +244,13 @@ test("a request: an answer that comes down slowly is read whole, one that goes s
   assert.deepEqual(await get("/slow"), { a: "xé".repeat(8) });
   for (const p of ["/never", "/stops"]) await assert.rejects(get(p), (e) => e.status === 0 && /didn't answer/.test(e.message));
   await assert.rejects(get("/no"), (e) => e.status === 409 && e.message === "no");
+});
+
+test("an edit given up after a few tries isn't said to be saved", async () => {
+  let n = 0;
+  await assert.rejects(wait.keepTrying(async () => { if (++n < 3) { setTimeout(() => fire("online"), 5); return { later: "it broke" }; } throw new Error("no"); }), /no/);
+  assert.deepEqual([...document.querySelectorAll(".toast")].map((t) => t.textContent).filter((t) => /Saved/.test(t)), []);
+  n = 0;
+  assert.equal((await wait.keepTrying(async () => { if (++n < 2) { setTimeout(() => fire("online"), 5); return { later: "it broke" }; } return { r: "in" }; })).r, "in");
+  assert.ok([...document.querySelectorAll(".toast")].some((t) => /Saved\. Your changes are all in/.test(t.textContent)));
 });
