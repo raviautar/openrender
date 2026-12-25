@@ -81,6 +81,8 @@ function when(iso: string, now: number, local = true) {
 }
 
 const url = (r: { id: string }) => `/a/${encodeURIComponent(r.id)}`;
+// What scrolls the list: the signed-in pages' sheet (app.css .app-sheet), not the window, which never moves there.
+const scroller = () => (typeof document === "undefined" ? null : (document.querySelector(".app-sheet") as HTMLElement | null) || document.scrollingElement);
 
 const KINDS: [string, string][] = [["design", "Design"], ["doc", "Doc"], ["slides", "Slides"], ["sheet", "Sheet"], ["whiteboard", "Whiteboard"], ["data", "Dashboard"], ["design-system", "Design system"]];
 // New: one button, its kinds in a small menu (and a file brought in), in place of the banner's buttons.
@@ -247,11 +249,11 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     const net = () => setOffline(!navigator.onLine);
     net();
     addEventListener("focus", look);
-    addEventListener("scroll", scrolled, { passive: true });
+    document.addEventListener("scroll", scrolled, { passive: true, capture: true });   // the sheet's scroll too (it doesn't bubble)
     addEventListener("online", net);
     addEventListener("offline", net);
     document.addEventListener("visibilitychange", shown);
-    return () => { stop = true; clearTimeout(every); windows?.close(); removeEventListener("focus", look); removeEventListener("scroll", scrolled); removeEventListener("online", net); removeEventListener("offline", net); document.removeEventListener("visibilitychange", shown); };
+    return () => { stop = true; clearTimeout(every); windows?.close(); removeEventListener("focus", look); document.removeEventListener("scroll", scrolled, { capture: true }); removeEventListener("online", net); removeEventListener("offline", net); document.removeEventListener("visibilitychange", shown); };
   }, []);
 
   const kinds = useMemo(() => kindsOf(items), [items]);
@@ -263,8 +265,8 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   const menuFor = menu && shown.find((r) => r.id === menu.id);
   const view: View = choice.view || (wide ? "grid" : "list");
   const picks = usePicks(useMemo(() => shown.map((r) => r.id), [shown]));
-  still.current = () => picks.size > 0 || !!menu || !!renamingNow.current || opts || scrollY > STILL_BELOW;
-  const showNew = () => { const p = pendingNow.current; setPending(null); if (p) { setItems((list) => freshList(list, keepPlaces(p, held.current), gone.current)); setAsOf(Date.now()); } scrollTo({ top: 0, behavior: "smooth" }); };
+  still.current = () => picks.size > 0 || !!menu || !!renamingNow.current || opts || (scroller()?.scrollTop ?? 0) > STILL_BELOW;
+  const showNew = () => { const p = pendingNow.current; setPending(null); if (p) { setItems((list) => freshList(list, keepPlaces(p, held.current), gone.current)); setAsOf(Date.now()); } scroller()?.scrollTo({ top: 0, behavior: "smooth" }); };
   const news = useMemo(() => (pending ? newsOf(items, pending, gone.current) : null), [pending, items]);
   // (UTC's days until the page runs here, as the server drew it, then this browser's: "4h ago" isn't under Yesterday)
   const heads = useMemo(() => headingsOf(shown, choice.sort, clock, term.length > 1, !local), [shown, choice.sort, clock, term, local]);
