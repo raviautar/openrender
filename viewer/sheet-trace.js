@@ -163,7 +163,7 @@ export function createTrace(X) {
     if (!b || !shown) return;
     if (b.dataset.do === "close") return close();
     if (b.dataset.do === "back") { const to = back.pop(); if (to) { mine = true; X.goTo(`${sheetRef(X.sheetName(to.sid))}!${addr(to.r, to.c)}`); look(to); mine = false; } return; }
-    if (b.dataset.do === "ask") { X.ctx.chat?.()?.open(`In the sheet “${X.sheetName(at.sid)}”, cell ${addr(at.r, at.c)}${shown.name ? ` (${shown.name})` : ""}: say in plain words how it is worked out`); return; }
+    if (b.dataset.do === "ask") { const words = `In the sheet “${X.sheetName(at.sid)}”, cell ${addr(at.r, at.c)}${shown.name ? ` (${shown.name})` : ""}: say in plain words how it is worked out`; if (innerWidth <= 640) close(); X.ctx.chat?.()?.open(words); return; }
     if (b.dataset.do === "from") return step(at.sid, { r1: shown.from.r, c1: shown.from.c, r2: shown.from.r, c2: shown.from.c });
     if (b.dataset.chart) { const ch = shown.charts[+b.dataset.chart]; mine = true; if (ch.sid !== G.sid) X.switchSheet(ch.sid); X.side.showChart(ch.id); selKey = keyOf(G.sel); mine = false; return; }
     if (b.dataset.cell) { const [i, k] = b.dataset.cell.split(" ").map(Number), p = shown.reads[i], x = p.cells[k]; return step(p.sid, { r1: x.r, c1: x.c, r2: x.r, c2: x.c }); }

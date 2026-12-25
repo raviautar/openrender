@@ -2061,7 +2061,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         }
         // (without a browser here a page's pictures are only looked up: the pictures on its boards aren't needed)
         if (browser || !/^\/thumbs\/?$/.test(m[2] || "")) await loadCopied(supabase, user, id, p, m[2]);
-        if (browser && NEEDS_BROWSER.test(p)) {
+        // (a whiteboard as SVG is made without one)
+        if (browser && NEEDS_BROWSER.test(p) && !(m[2] === "/export" && u.searchParams.get("format") === "svg")) {
           try { await browser.ready(); } catch (e) { console.error("renders: browser", e.message); }
           if (/\/thumbs$/.test(p)) await seedThumbs(supabase, user, await personOf(user));
         }

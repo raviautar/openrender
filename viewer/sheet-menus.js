@@ -781,7 +781,7 @@ export function createMenus(X) {
       { label: "Make chart", iconHtml: si("chart"), onSelect: () => quickChart() },
       { label: "Pivot table", iconHtml: si("pivot"), disabled: G.readOnly, onSelect: () => X.pivot.make() },
       ...X.sources.items(G.sel.r, G.sel.c),
-      ...X.trace.items(G.sel.r, G.sel.c),
+      ...(G.viewing?.trying ? [] : X.trace.items(G.sel.r, G.sel.c)),
       ...X.tryout.items(G.sel.r, G.sel.c),
       t ? { label: "Table settings", iconHtml: si("table"), onSelect: () => tableMenuAt(t) } : { label: "Make table", iconHtml: si("table"), onSelect: () => makeTable() },
       "-",

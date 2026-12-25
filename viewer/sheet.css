@@ -212,7 +212,7 @@ body.sx-viewing .sx-dock, body.sx-viewing .sx-strip { display: none; }
   position: fixed; top: calc(var(--bars-h) + 10px); right: 14px; bottom: 64px; z-index: 30; width: 276px; display: flex; flex-direction: column;
   border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-menu); font-size: 13px; max-height: max-content;
 }
-body.chat-open .sx-pivot { right: 374px; }
+body.chat-open .sx-pivot, body.sx-panel-open .sx-pivot { right: 374px; }
 .sx-pivot .dp-head { height: 42px; flex: none; }
 .sx-pivot .pv-body { overflow: auto; padding: 0 14px 14px; min-height: 0; }
 .sx-pivot .pv-data { display: flex; align-items: center; gap: 4px; padding: 10px 0; color: var(--muted); font-size: 12px; border-bottom: 1px solid var(--line); }
@@ -277,7 +277,7 @@ body.chat-open .sx-pivot { right: 374px; }
 .sx-try .ty-foot { display: flex; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); position: sticky; bottom: -14px; background: var(--surface); padding-bottom: 14px; margin-bottom: -14px; }
 @media (max-width: 640px) { .sx-pivot.sx-trace { max-height: 46vh; } body:has(.sx-trace) .sx-dock { display: none; } .sx-try input[type="range"] { height: 32px; margin: 2px 0; } .sx-try .ty-line input[type="text"] { height: 36px; font-size: 16px; } .sx-trace .tr-row { min-height: 44px; } .sx-trace .linkish { min-height: 36px; } }
 
-@media (max-width: 640px) { .sx-pivot { left: 12px; right: 12px; width: auto; top: auto; max-height: 60vh; } body.chat-open .sx-pivot { right: 12px; } }
+@media (max-width: 640px) { .sx-pivot { left: 12px; right: 12px; width: auto; top: auto; max-height: 60vh; } body.chat-open .sx-pivot, body.sx-panel-open .sx-pivot { right: 12px; } }
 
 /* ---------- a comment's card beside its cell */
 
