@@ -990,6 +990,7 @@ export function componentCard(c, { namespace, dts = "", source = null, bundle = 
   const L = [`# ${c.name}`, "", c.summary || "(no usage notes yet)", ""];
   if (c.group) L.push(`Group: ${c.group}`, "");
   if (source) L.push("## Use", "", `This system has no bundle to load. Its source is \`project/${source}\`: in the codebase it came from, import it; elsewhere, build from it with the tokens.`, "");
+  else if (!bundle && bundleCss) L.push("## Use", "", `Its classes come from \`components/bundle.css\`, which a design, deck or web page on this system has already.${c.preview ? ` Its markup is in \`project/${c.preview}\`.` : ""}`, "");
   else if (!bundle) L.push("## Use", "", `This system has no bundle to load.${c.preview ? ` Its markup is in \`project/${c.preview}\`: copy it, on a page that has the tokens.` : " Build it with the tokens."}`, "");
   else L.push("## Use", "", "```html", `<script src="project/components/bundle.js"></script>`, `<script>const { ${c.name} } = window.${ns};</script>`, "```", "");
   if (!source && bundle) L.push("```jsx", `<x-import component="${c.name}" from="${ns}" />`, `React.createElement(window.${ns}.${c.name}, { /* props */ })`, "```", "");
@@ -1063,8 +1064,15 @@ const ROLES = {
 const USED_FOR = {
   ground: /^(the |for the )?(whole |main )?(page|screen|app|site|window)('s)?( background| ground| colou?r)?\b(?! (text|words?|copy|title|heading|head|border|line|link|button|accent|bar))/i,
   card: /^(the )?(cards?|panels?|raised surfaces?)( background| ground)?\b(?! (text|words?|copy|title|heading|border|line|link|button|shadow))/i,
-  border: /^(the )?(borders?|hairlines?|dividers?|rules|lines)\b/i,
+  border: /^(the |every |all )?(borders?|hairlines?|dividers?|rules|lines)\b/i,
+  bad: /\b(errors?|failed|failures?|cancelled|canceled|destructive|danger|must fix)\b/i,
 };
+// A usage that says outright it is the page's ground goes before any name ("sand": "Page ground", beside a "paper" for cards).
+const IS_GROUND = /^(the )?(whole |main )?(page|screen|app|site|window|canvas|slide)s?('s)?( (back)?ground| colou?r)?(?=\s*([.,;:(]|$|behind\b|and (the )?cards?\b))/i;
+// Which colour is the brand's own, for charts, links and a deck's accent: one named so, one whose usage says so, the
+// others; then the ones for headings, and a state of another (its hover) last.
+const accentRank = (c) => (c.w.some((w) => /^(hover|active|pressed|focus|visited|disabled)$/.test(w)) ? -2 : /(brand|primary|accent)/i.test(c.name) ? 3
+  : /\b(primary|main|brand) (colou?r|action|button)s?\b/i.test(c.usage) ? 2 : /^(the |our |one )?(accent|brand)\b/i.test(c.usage) ? 1 : /^(the )?(headings?|titles?|headlines?|body|text|copy|words)\b/i.test(c.usage) ? -1 : 0);
 const NOISE = new Set(["color", "colors", "colour", "colours", "clr", "md", "sys", "ref", "palette", "theme", "token", "tokens", "default", "main", "bs"]);
 const GREYS = new Set(["gray", "grey", "slate", "zinc", "neutral", "stone", "mauve", "sage", "olive", "sand"]);
 const set = (s) => new Set(s.split(" "));
@@ -1132,7 +1140,8 @@ export function lookFromSystem(model, { name = "Design system", id = null, fontB
       if (role === "text" && /\d$/.test(cands[0]?.key || "")) cands.sort((a, b) => least(b.rgb) - least(a.rgb));
       // a ground and a border are what they are called; a card has to go with its ground, and words have to read
       const strict = role === "card" || role === "text" || role === "muted";
-      const pick = (role === "ground" || role === "border" ? null : cands.find(fits[role])) || (strict ? null : cands[0])
+      const pick = (role === "ground" ? free.find((c) => IS_GROUND.test(c.usage) && fits.ground(c)) : null)
+        || (role === "ground" || role === "border" ? null : cands.find(fits[role])) || (strict ? null : cands[0])
         || grey.flatMap((g) => free.filter((c) => c.grey === g)).find(fits[role])
         || (USED_FOR[role] && free.find((c) => USED_FOR[role].test(c.usage) && fits[role](c)));
       if (pick) { got[role] = pick; used.add(pick.name); }
@@ -1149,7 +1158,7 @@ export function lookFromSystem(model, { name = "Design system", id = null, fontB
     const neutral = ({ rgb }) => { const { s, v } = rgbToHsv(rgb); return s < 0.18 || v < 0.12; };
     const roleWord = (w) => Object.entries(WORDS).some(([k, ws]) => k !== "brand" && ws.has(w));
     const accents = all.filter((c) => !used.has(c.name) && !GREYS.has(c.w[0]) && !c.w.some(roleWord) && !neutral(c));
-    accents.sort((a, b) => (/(brand|primary|accent)/i.test(b.name) ? 1 : 0) - (/(brand|primary|accent)/i.test(a.name) ? 1 : 0));
+    accents.sort((a, b) => accentRank(b) - accentRank(a));
     out.charts = [...new Set(accents.map((c) => c.css))].slice(0, 8);
     return out;
   };

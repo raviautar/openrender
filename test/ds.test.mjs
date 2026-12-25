@@ -704,10 +704,10 @@ test("a design or a deck uses a system: its tokens.css first in every board; a d
   await call("POST", `/api/artifacts/${sys}/ds/files`, { files: { "tokens.json": JSON.stringify(TOKENS) } });
   const design = (await call("POST", "/api/artifacts", { type: "design" })).id;
   const deck = (await call("POST", "/api/artifacts", { type: "slides" })).id;
-  const sheet = (await call("POST", "/api/artifacts", { type: "sheet" })).id;
+  const dash = (await call("POST", "/api/artifacts", { type: "data" })).id;
   assert.equal((await call("PATCH", `/api/artifacts/${design}`, { designSystem: sys })).designSystem, sys);
   await call("PATCH", `/api/artifacts/${deck}`, { designSystem: sys });
-  assert.equal((await call("PATCH", `/api/artifacts/${sheet}`, { designSystem: sys })).status, 400);
+  assert.equal((await call("PATCH", `/api/artifacts/${dash}`, { designSystem: sys })).status, 400, "a dashboard's look names it");
   assert.equal((await call("PATCH", `/api/artifacts/${design}`, { designSystem: design })).status, 400, "only a design system");
   const shim = (await call("GET", `/a/${design}/files/project/support.js`, null, { raw: true })).buf.toString();
   assert.match(shim, new RegExp(`/api/artifacts/${sys}/ds/tokens\\.css`));

@@ -108,3 +108,18 @@ test("a look's font is not the code font when the system has another", () => {
   const m = parseTokens({ type: { families: { mono: "\"JetBrains Mono\", monospace", sans: "Inter, sans-serif" } } });
   assert.equal(lookFromSystem(m).fonts.sans, "Inter, sans-serif");
 });
+
+test("what a colour's usage says outright goes before its name: the page's ground, the brand's colour first, a hover last", () => {
+  const T = (rows) => parseTokens({ color: { themes: [{ id: "light" }], tokens: rows.map(([name, value, usage]) => ({ name, value, usage })) } });
+  const l = lookFromSystem(T([
+    ["sand", "#f6f1e7", "Page ground. Also the ground inside form fields."], ["paper", "#ffffff", "Raised surface: cards, the top bar, the search panel."],
+    ["rope", "#d9cfbd", "Every hairline: card and field borders."], ["ink", "#16262b", "Body copy."], ["ink-soft", "#52656b", "Second-rank copy."],
+    ["deep", "#0b3c49", "Headings, the wordmark, prices."], ["tide", "#0f7173", "The primary colour: filled buttons, links, the current nav item."],
+    ["tide-hover", "#0a5557", "A primary fill under the pointer."], ["buoy", "#e4572e", "The accent, one per screen: the eyebrow."], ["stop", "#b3261e", "Cancelled, or a field the reader must fix."],
+  ])).light;
+  assert.deepEqual([l.ground, l.card, l.border, l.text, l.bad], ["#f6f1e7", "#ffffff", "#d9cfbd", "#16262b", "#b3261e"]);
+  assert.deepEqual(l.charts, ["#0f7173", "#e4572e", "#0b3c49", "#0a5557"]);
+  // words about something on the page say nothing of its ground
+  const other = lookFromSystem(T([["background", "#ffffff", ""], ["cloud", "#eeeeee", "Page sections that stand out"], ["ink", "#111111", "Page titles"]])).light;
+  assert.equal(other.ground, "#ffffff");
+});

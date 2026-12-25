@@ -3,7 +3,7 @@
 // Live from /api/events.
 
 import { importItems } from "./design-files.js";
-import { systemItem, defaultItem, readDefaults } from "./ds-choose.js";
+import { systemItem, systemRow, defaultItem, readDefaults } from "./ds-choose.js";
 import { setSystemUsed } from "./system-use.js";
 import { initBroken } from "./broken.js";
 import { guardLinkDrops } from "./link-drop.js";
@@ -239,6 +239,7 @@ async function start() {
     $("#chat-btn").hidden = false;
     chat = initChat(threads, { onPanel });
     design = await mod.startSheet(A, { threads, onPanel, chat: () => chat, renamed: (a) => { Object.assign(A, a); renderBar(); } });
+    if (A.designSystem) systemSoon(0);
     tellSelected(A, () => design.selectedWords?.() || []);
     find = initFind({
       search: async (q, o) => design.findIn(q, o), replace: A.readOnly ? null : design.replaceIn, after: design.findAfter, opened: () => design.findOpened?.(), closed: () => design.refocus?.(), placeholder: "Find in the sheet",
@@ -649,7 +650,7 @@ async function moreMenu(anchor) {
       refresh: () => design.refresh().then(() => toast("Refreshed")),
       fullItem: full?.item(),
       agentChanges: live?.has ? () => live.openChanges() : null,
-      turnItems: (more) => turnItems(A, { chat: () => chat, ...more }),
+      turnItems: (more) => [...turnItems(A, { chat: () => chat, ...more }), ...systemRow(A, anchor, () => systemSoon(0))],
     });
   }
   // As on Claude: when, (our) Version history, Export and hand-off, Edit and View, then Pin, Rename,
@@ -679,7 +680,7 @@ async function moreMenu(anchor) {
   items.push({ label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: togglePin });
   if (!A.readOnly) items.push({ label: "Rename", icon: "edit", onSelect: startRename });
   items.push({ label: A.readOnly ? "Duplicate to edit" : "Duplicate", icon: "copy", onSelect: duplicate });
-  if (design) items.push(...turnItems(A, { chat: () => chat, before: async () => design.settled?.() }));
+  if (design) items.push(...turnItems(A, { chat: () => chat, before: async () => design.settled?.() }), ...systemRow(A, anchor, () => systemSoon(0)));
   if (design && A.type !== "slides" && !touchOnly()) items.push({ label: "Refresh", icon: "refresh", onSelect: () => design?.refresh().then(() => toast("Refreshed")) });
   if (design) items.push({ label: "Details", icon: "layers", items: detailsItems(A, { pins: { hidden: pinsHidden, set: hidePins }, toolbar: true,
     // Copy link and Open chat under Details, as in every other kind's ···
@@ -871,9 +872,10 @@ let metaTimer = null;
 // pictures of boards are taken again.
 
 let systemId = null, systemTimer = null;
+const ON_SYSTEM = ["design", "slides", "motion", "code", "whiteboard", "doc", "sheet"];      // (a dashboard's look names its own)
 const readSystem = async () => (await fetch(`/api/artifacts/${encodeURIComponent(id)}/system`)).json();
 function systemSoon(ms = 120) {
-  if (!["design", "slides", "motion", "code", "whiteboard", "doc"].includes(A.type)) return;
+  if (!ON_SYSTEM.includes(A.type)) return;
   clearTimeout(systemTimer);
   systemTimer = setTimeout(pushSystem, ms);
 }
@@ -885,6 +887,7 @@ async function pushSystem() {
   A.uses = systemId && sy.title ? { id: systemId, title: sy.title, url: `/a/${encodeURIComponent(systemId)}` } : undefined;
   renderSystem();
   if (A.type === "doc") return docSystem(sy);
+  if (A.type === "sheet") return design?.systemChanged(sy.sheet || null);
   setSystemUsed(sy);
   // A web page's frame is sealed off from this server: it gets the tokens themselves.
   let css = null;
@@ -949,7 +952,7 @@ function onEvent(evt) {
     // an earlier version restored, here or in another tab: the agent's card goes (agent-live.js)
     if (evt.restored) live?.restored?.();
     if (evt.path === "artifact.json") {
-      if (["design", "slides", "motion", "code", "whiteboard", "doc"].includes(A.type)) api.get(id).then((a) => { if ((a.designSystem || null) !== systemId) systemSoon(0); }).catch(() => {});
+      if (ON_SYSTEM.includes(A.type)) api.get(id).then((a) => { if ((a.designSystem || null) !== systemId) systemSoon(0); }).catch(() => {});
       clearTimeout(metaTimer);
       metaTimer = setTimeout(() => { if ($("#title-input").hidden) reloadMeta(); }, 100);
       return;

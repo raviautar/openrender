@@ -41,7 +41,7 @@ export const DS_TOOLS = [
   },
   {
     name: "use_design_system",
-    description: "Put a design, deck, doc, whiteboard, animation or web page on a design system, so var(--name) and its classes work. Without id: the one new designs and decks start on; change only if asked.",
+    description: "Put a design, deck, doc, sheet, whiteboard, animation or web page on a design system, so var(--name) and its classes work. Without id: the one new designs and decks start on; change only if asked.",
     inputSchema: obj({ id, system: { type: ["string", "null"], description: "Its id; null for none." } }),
   },
   {
@@ -63,6 +63,14 @@ export const DS_TOOLS = [
 // design-system.json as a new system starts with it: nobody's work is in it, so a first cut may replace it unread.
 function untouchedIndex(text) {
   try { const j = JSON.parse(text); return !j.libraries?.length && !j.groups?.length && !Object.keys(j.assetGroups || {}).length && Object.keys(j).every((k) => ["v", "layout", "title", "namespace", "libraries", "groups", "assetGroups", "lastChange"].includes(k)); } catch { return false; }
+}
+
+// What an agent needs of the system a sheet is on: its colours as the sheet takes them. "" when it is on none.
+export async function sheetSystemLine(client, aid) {
+  let s = null;
+  try { s = await client.call("GET", `/api/artifacts/${encodeURIComponent(aid)}/system`); } catch {}
+  if (!s?.designSystem || !s.sheet) return "";
+  return `It uses the design system “${s.title}” (${s.designSystem}): the cells are in its font and the charts in its colours by themselves. Give a fill or a text colour as the system's #hex; it follows when the system changes: ${s.sheet.colors.slice(0, 40).map((c) => `${c.name} ${c.value}`).join(", ")}.`;
 }
 
 export const noFontLine = (list) => `no font file here for ${list.join(" and ")}: ${list.length === 1 ? "it comes" : "they come"} from Google Fonts where it has ${list.length === 1 ? "it" : "them"} (no @import needed), else the next font of the family shows. upload_design_system_asset puts a file in (fonts/<file>)`;
@@ -177,6 +185,7 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       const a = await client.call("PATCH", `/api/artifacts/${enc(aid)}`, { designSystem: system ?? null, ...as() });
       const back = was === (system ?? null) ? "" : ` It had ${was ? `${was} before` : "none before"}; undo_change doesn't take this back, use_design_system with system: ${was ? `"${was}"` : "null"} does.`;
       if (system && a.type === "doc") return `${a.title} uses the design system ${system} now: its headings and words are in the system's fonts and its links in its accent, and a change to the system reaches the open doc. Its Markdown stays as it is.${back}`;
+      if (system && a.type === "sheet") return `${a.title}: ${await sheetSystemLine(client, aid)}${back}`;
       if (system && a.type === "whiteboard") return `${a.title} uses the design system ${system} now: a fill or color can be var(--name) of its colours, and a change to the system reaches the board; its words are in the system's font. Put var(--name) in place of colours you copied from it.${back}`;
       if (system && a.type === "code") return `${a.title} uses the design system ${system} now: its tokens come first in the page, so var(--name) and its type classes work, and a change to the system reaches the open page. Use them in place of colours of its own. Its font files don't load in a page; a font it only names comes from Google Fonts there too.${back}`;
       if (system && a.type === "motion") return `${a.title} uses the design system ${system} now: var(--name) and its fonts work in it. A name in the animation's own theme still wins, so take those out with edit_motion: doc.set {set: {theme: null}}.${back}`;
