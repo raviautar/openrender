@@ -81,6 +81,17 @@ test("indents, double lines, turned words, no gridlines and how a tab prints com
   assert.deepEqual(normalizeBook(JSON.parse(JSON.stringify(m.book))).sheets, m.book.sheets, "a save and a load keep them");
 });
 
+test("a print area that is worked out (OFFSET, INDEX) is not the one cell it starts at: the whole tab prints; a tab's name may have brackets", () => {
+  const cells = `<sheetData>${[1, 2, 3].map((r) => `<row r="${r}"><c r="A${r}"><v>${r}</v></c><c r="B${r}"><v>${r * 10}</v></c></row>`).join("")}</sheetData>`;
+  const area = (t) => readXlsx(file({ sheet: cells, wb: `<definedNames><definedName name="_xlnm.Print_Area" localSheetId="0">${t}</definedName></definedNames>` }));
+  for (const t of ["OFFSET(Sheet1!$A$1,0,0,Lines,2)", "OFFSET(Sheet1!$A$1,0,0,3,2)", "Sheet1!$A$1:INDEX(Sheet1!$B:$B,3)"]) {
+    const m = area(t);
+    assert.equal(m.book.sheets[0].print, undefined, t);
+    assert.equal((printPage(m, createEngine(m), "s1").html.match(/<td/g) || []).length, 6, t);
+  }
+  assert.equal(area("'Sheet (1)'!$A$1:$B$2").book.sheets[0].print.area, "A1:B2");
+});
+
 test("the print area moves with its rows, Undo brings it back, and the PDF has only those cells, without lines where the tab has none", () => {
   const m = readXlsx(LOOK), was = JSON.stringify(m.book.sheets[0].print);
   const r = applySheetOps(m, [{ op: "rows.insert", at: 2, count: 2 }]);
