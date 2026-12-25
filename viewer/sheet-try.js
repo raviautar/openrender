@@ -12,7 +12,7 @@
 
 import { addr, parseAddr, sheetRef } from "./sheet-formula.js";
 import { formatValue, isDateFormat, isPercentFormat, parseInput } from "./sheet-format.js";
-import { percentTyped } from "./sheet-ops.js";
+import { percentTyped, shiftView } from "./sheet-ops.js";
 import { isErr } from "./sheet-values.js";
 import { createNames } from "./sheet-trace.js";
 import { confirmDialog, esc, icon, toast } from "./ui.js";
@@ -90,6 +90,17 @@ export function createTryout(X) {
   // What was tried last and not kept: {ins, outs, rest}, each cell pinned: rows are put in and sorted after it as well.
   let last = null;
   const forget = () => { for (const x of last ? [...last.ins, ...last.outs, ...last.rest] : []) X.unpin(x); last = null; };
+  // A filter, an order or a closed group just for this person, set while trying, is theirs in the sheet too.
+  let began = null;                                                 // S.mine of each sheet as the panel opened
+  function keepMine() {
+    const live = model().sheets;
+    for (const [sid, S] of Object.entries(G.model.sheets)) {
+      if (!live[sid] || S.mine === began?.get(sid)) continue;
+      const mine = S.mine && (G.viewing?.moves || []).reduce((v, m) => (m.axis && m.sheet === sid ? shiftView(v, m) : v), S.mine);
+      if (mine) live[sid].mine = mine; else delete live[sid].mine;
+    }
+    began = null;
+  }
   const on = () => !!el;
   const model = () => G.viewing?.liveModel || G.model;
   const nameOf = (x) => names.of(x.sid, x.r, x.c) || refOf(x);
@@ -116,6 +127,7 @@ export function createTryout(X) {
     names = createNames(G.engine);
     const M = G.model, sheets = { ...M.sheets };
     for (const sid of Object.keys(sheets)) sheets[sid] = { ...sheets[sid], cells: { ...sheets[sid].cells } };
+    began = new Map(Object.entries(sheets).map(([sid, S]) => [sid, S.mine]));
     X.swapIn({ book: M.book, sheets }, { trying: true });
     // the cells that show a tried number, or what comes of one, in the colour of a change
     const live = G.viewing.liveEngine, differs = (sid) => (a) => {
@@ -165,7 +177,9 @@ export function createTryout(X) {
     const held = (x) => ({ ...X.placeNow(x), own: true });
     const had = { ins: ins.map((x) => ({ ...held(x), v: x.v, tried: x.v !== x.was })), outs: outs.map(held), rest: rest.map(held), others: { ...others, left: new Set() } };
     el.remove(); el = null; ins = []; outs = []; rest = [];
+    keepMine();
     X.swapBack();
+    X.mine.save();
     X.focusSink?.();
     if (kept === true) forget(); else if (had.ins.some((x) => x.tried)) { forget(); last = had; for (const x of [...had.ins, ...had.outs, ...had.rest]) X.pin(x); }
     if (kept !== true && had.ins.some((x) => x.tried)) toast("The sheet is as it was", { ms: 7000, action: { label: "Try them again", onClick: () => again(had) } });

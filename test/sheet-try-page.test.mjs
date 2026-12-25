@@ -99,3 +99,21 @@ test("what the panels don't list they count and say; a range up to a name and a 
     assert.deepEqual(from("E2"), [["B2:B, 60 cells"], []]);
   } finally { await p.stop(); }
 });
+
+test("a filter just for you, set while trying, is still there when the panel is closed, on its own column", async () => {
+  const p = await openSheet([{ op: "cells.set", at: "A1", values: ROWS }, { op: "table.add", id: "t1", range: "A1:D4" }]);
+  try {
+    const { X } = hooks, { G } = X, filters = () => G.sheet().mine?.tables?.t1?.filters;
+    start("B4"); tried(9);
+    X.mine.set(G.sheet().tables[0], { col: "B", filter: { op: "gt", value: 4 } }, "me");
+    assert.deepEqual([...G.hiddenRows], [1]);
+    await others(p, [{ op: "cols.insert", at: "A", count: 1 }], (c) => c.B1?.v === "Item");
+    press("close");
+    assert.deepEqual(filters(), { C: { op: "gt", value: 4 } });
+    assert.deepEqual([...G.hiddenRows], [1]);
+    assert.match(localStorage.getItem(`oa-sheet-mine-${X.A.id}`), /"C":\{"op":"gt"/);
+    // taken off while trying: off in the sheet too
+    start("C4"); X.mine.set(G.sheet().tables[0], { clear: true }, "me"); press("close");
+    assert.deepEqual([filters(), [...G.hiddenRows]], [undefined, []]);
+  } finally { await p.stop(); }
+});
