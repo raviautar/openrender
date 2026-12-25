@@ -129,6 +129,18 @@ test("a page opened in a tab that isn't shown asks for nothing until it is, then
   assert.ok(made[0].closed, "hidden again, it lets go after a while, as before");
 });
 
+test("the hosted site: a visit that goes into a dead connection (another network, no error said) is made anew soon after it was due; one that isn't due yet is waited for", (t) => {
+  const got = page(t);
+  for (const next of [5000, 30000]) {
+    const n = made.length, s = made.at(-1);
+    s.say("hello", JSON.stringify({ rev: 4, others: {}, next })); s.fail(0);      // the browser asks again by itself after next, and hears nothing
+    pass(next / 1000 + 10); assert.equal(made.length, n);
+    pass(15); assert.equal(made.length, n + 1); assert.ok(s.closed);
+    made.at(-1).say("hello", JSON.stringify({ rev: 5, others: {}, next }));
+  }
+  assert.ok(got.read >= 2, "and what was missed is read");
+});
+
 // The hosted site has no stream: each hello closes, and says what there is to read and how soon to come again.
 test("the hosted site's visits: the page says which render it shows, hands on what the hello says, and an agent's sign or the window's focus asks at once, once a second at most", (t) => {
   mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: 1e12 });
