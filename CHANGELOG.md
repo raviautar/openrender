@@ -79,30 +79,38 @@
 ### Designs
 
 - On a phone or a tablet, an artboard's own buttons (···, open full window) can be pressed again. The artboard's name lay over them.
+- On a phone, a double tap on an artboard's words brings the keyboard, one tap when they are picked already, and a tap in them moves the caret; the text tool brings it too. The words looked open for typing and no keyboard came. Deleting something says so, with an Undo.
+- A button, a card and whatever else has a fill shows it in its bar, to change with one press; the bar had only the colour of the words. On a phone the colours to choose from no longer run off the screen.
+- The artboard tool pressed on an artboard puts the new one beside it, as large, and brings it into view. It lay over the one there, which on a phone is all there is to press.
 - An artboard's background is in its properties (··· > Size and background…), and Text size has − and + beside the sizes. With the text or a drawing tool in hand, no bar lies over the place you press.
 - Ask for the journeys of an app and its screens stand on the canvas by name before they are drawn, so you can say what is missing. A screen that is merged or moved to another page leaves no hole in its row.
 - A comment on a screen that went to another page is listed there, not on the page it was made on.
 - On an artboard that still shows its picture, the first double-click on its words opens them for typing, as on any other.
 - An agent can name an artboard as you would a screen ("Wrong code"): the name stays its title, and links to it work. A space in a name refused every screen sent with it.
 - On a slow line, words typed right after a double-click on an artboard that is still loading go into it. They went nowhere.
+- Words typed in an artboard while its new version was still on its way (an agent had just changed it, on a slow line) stay; they went with the old one, and nothing could be typed there afterwards. An artboard that finds no connection says so and comes by itself once there is one; it stayed empty.
 
 ### Slides
 
-- On a phone, one tap on a new slide's title brings the keyboard; it looked ready to type and nothing came. Text size, colour and alignment have "All 4 lines" for a list, so its points change together.
+- On a phone, one tap on a new slide's title brings the keyboard, and so do a text box and a table you add; they looked ready to type and nothing came. Text size, colour and alignment have "All 4 lines" for a list, so its points change together. A slide's menu says Move left and Move right there, as the slides stand.
 - Changes to a deck that couldn't be saved on your last visit and go in a little after you open it again are on the page as they were saved. Notes or the order of slides could stay as they were until the next change.
 - Find and Replace in a deck read every slide's words in one request: on the site, where each request waits for the one before, a deck of 120 took seven seconds when the server was busy.
 - A PowerPoint you bring in keeps its own masters, layouts and theme: it goes out on them again, a new slide can be made on any of its layouts by name (Section Header, Comparison), and such a slide gets that layout's background, footer and bullets.
 - A chart's legend can stand at the right, top or left, as in PowerPoint and Excel, and comes in and goes out where it was. Bars across go out in PowerPoint's own order, so they read the same way round there.
 - In the presenter window a pen draws on the room's screen too, and E wipes both. The phone remote says the next slide's title.
 - A chart with a few bars draws them narrower, and a target an agent marks as a line stays a line over the bars. Looking at a slide says when a few bars have no numbers on them, or a target is one more bar.
+- A slide opened without a connection says so and comes by itself once there is one; the browser's own error page stayed in its place.
 
 ### Sheets
 
+- A tab for each month: a copy of January's tab adds up its own cells. Its pivot table and its named ranges went on reading January, without a word. A list you empty and fill with more rows than it had is counted to its last row, and a line says which totals, with an Undo; the rows past the old end were left out.
+- A file dropped on a sheet, or next month's rows, goes to the list on the tab you have open first, also when you emptied it: each column under its own name, told by the same list on another tab. It was offered to the first tab's list.
 - The PDF and the printout of a tab have its charts, where they stand on the grid, and no page ends in the middle of one. They were left out, and only "See what" said so.
 - The PDF and the CSV of a tab with a pivot table, or a list a formula fills, have all of it. They stopped at the last cell somebody had typed beside it, so the last rows and the figures could be missing.
 - A new row in a list with tick boxes or dropdowns has them too, put in between two others or typed under the last one, and it takes the look the rows above and under it share. Rows with nothing but empty tick boxes no longer count as rows of the list on a dashboard.
 - Find on a phone has a place of its own over the grid; it lay on the first rows, so in a small list the cell it found was under it. On a wide screen it steps aside from the cell. It finds what a pivot table shows as well.
 - A chart made from one cell of a pivot table is of the whole table, without its total. It drew that one cell.
+- Give your agent next month's Excel file and it adds the new rows to the list a tab holds, as it did with a CSV: each column under its own name, without the rows that are there already. It could only bring the file in as new tabs.
 - On a phone, Return goes on to the next cell with the keyboard up, so a whole column can be typed; it closed after every cell. The number pad has a ↓ for it. A deleted row or column says so, with an Undo.
 - Next month's file for a list you have: paste it under the list, over it, or drop the file on the sheet, and it asks once before it adds. Each column goes under its own name, also when one is new, renamed or stands elsewhere; rows that are in the list already aren't added again; a row that now says something else, a customer written a little differently, and an order in your list that the new export no longer has are shown to you. Totals, pivots, charts, colour rules and dashboards take the new rows in, the message says which rows they are and how many your filter hides, and one Undo takes all of it back. The rows went in as they came, with their names once more in the middle and the values a column off, or into a sheet of their own, and the totals stayed last month's without a word. Your agent does the same with a CSV.
 - Rows pasted under a list without their names, a column off (words under Total, a figure past the last column), are asked about first. They went in without a word.
@@ -135,6 +143,8 @@
 
 ### Dashboards
 
+- A dashboard made of a list with one month of dates goes over to months by itself once the list has two: a column for each month, the last one with the day it runs to, and the best month in the first sentence. It went on with a point for every day. For dashboards made from now on.
+- Spending kept as amounts below zero: the first sentence of a dashboard made from a sheet names the lowest ("The lowest is Rent, with -900"), where it named the smallest amount as the highest. The number under a column below zero no longer lies on the month's name.
 - A dashboard your agent makes is shorter and says each figure once: the sentence, the charts with the amounts on their bars, a table only of what you look up or act on, and at the end what is to be settled. It wears the business's own colours, on the page too, and is there to open before the sums are done.
 - Your agent is told when names in a chart run into each other on a phone ("AugSep"), so it leaves some out; before, only when they stood over each other.
 - A dashboard on exactly a whole list (Sheet1!A1:H61) counts the rows added under it later. It stayed at the rows it was made with. One that reads only a part of a list says so under Sources, with a press to count the rest.

@@ -315,6 +315,9 @@ export const touchKeyboard = {
     catcher.style.left = Math.max(0, Math.round(x)) + "px";
     catcher.style.top = Math.max(0, Math.round(y)) + "px";
     catcher.oaForward = null;
+    // (nothing came to type in, the slide was left meanwhile: the keyboard goes again)
+    clearTimeout(catcher.oaWaits);
+    catcher.oaWaits = setTimeout(() => { if (!catcher.oaForward) touchKeyboard.drop(doc); }, 5000);
     catcher.focus({ preventScroll: true });
     reset();
     keepTouchFocus(catcher);
@@ -329,19 +332,22 @@ export const touchKeyboard = {
   forward(keys, done) {
     if (!catcher) return;
     catcher.oaForward = { keys, done };
+    // (typed while the words were still on their way to being open: they go in now)
+    if (catcher.value !== catcher.oaSent) setTimeout(() => catcher.dispatchEvent(new Event("input")));
     if (catcher.oaWired) return;
     catcher.oaWired = true;
     // What changed in the catcher goes on as Backspaces for what went and the letters that came: so a word the
     // keyboard is still composing (Android), an autocorrection or a dictation arrives as it shows in the catcher.
     catcher.addEventListener("input", () => {
       const f = catcher.oaForward, cur = catcher.value, was = catcher.oaSent ?? PAD;
+      if (!f) return;
       let p = 0;
       while (p < cur.length && p < was.length && cur[p] === was[p]) p++;
       const keys = [];
       for (let i = p; i < was.length; i++) keys.push("Backspace");
       for (const ch of cur.slice(p)) keys.push(ch === "\n" ? "Enter" : ch);
       catcher.oaSent = cur;
-      if (f && keys.length) f.keys(keys);
+      if (keys.length) f.keys(keys);
       // Kept short, and never empty (a Backspace needs something to delete), between words.
       if (!catcher.oaComposing && (cur.length < PAD.length || (cur.length > 40 && cur.endsWith(" ")) || cur.length > 200 || cur.includes("\n"))) reset();
     });

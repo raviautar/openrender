@@ -120,7 +120,7 @@ body.side-open #comments-panel { right: 306px; }
 .in-box { box-shadow: 0 0 0 1.5px var(--accent); border-radius: 1px; }
 .in-box.made { box-shadow: 0 0 0 1.5px var(--accent); outline: 1px dashed var(--surface); outline-offset: -1px; }
 .in-handle { width: 8px; height: 8px; margin: -4px 0 0 -4px; border: 1.5px solid var(--accent); border-radius: 2px; background: #fff; }
-.board.inspect-editing iframe { pointer-events: auto; }
+.board.inspect-editing:not(.inspect-softkeys) iframe { pointer-events: auto; }
 /* narrower than its buttons (a phone, max-width from inspect.js): a second row, not a cut end */
 #el-bar {
   position: absolute; left: 0; top: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-height: 36px; padding: 4px; z-index: 2;
@@ -130,6 +130,7 @@ body.side-open #comments-panel { right: 306px; }
 #el-bar .icon-btn.wide { width: auto; padding: 0 3px; gap: 0; display: inline-flex; align-items: center; }
 #el-bar .icon-btn.caret { width: 14px; margin-left: -3px; }
 #el-bar .split { display: inline-flex; align-items: center; }
+#el-bar .swatch { font: 700 11px/16px system-ui, sans-serif; text-align: center; }
 #el-bar .icon-btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
 #el-bar .sep { width: 1px; height: 18px; margin: 0 3px; background: var(--line); }
 #el-bar .size-btn { gap: 5px; padding: 0 6px 0 8px; font-size: 13px; color: var(--ink); }
@@ -159,7 +160,7 @@ body.side-open #comments-panel { right: 306px; }
 .pop.colors { width: 208px; padding: 8px; }
 .pop .sw-grid { display: grid; grid-template-columns: repeat(7, 22px); gap: 6px; }
 .pop .sw-grid .sw { width: 22px; height: 22px; border-radius: 6px; }
-@media (pointer: coarse) { .pop .sw-grid { grid-template-columns: repeat(7, 36px); gap: 8px; } .pop .sw-grid .sw { width: 36px; height: 36px; border-radius: 8px; } }
+@media (pointer: coarse) { .pop.colors { width: min(316px, 100vw - 16px); } .pop .sw-grid { grid-template-columns: repeat(auto-fill, 36px); gap: 8px; } .pop .sw-grid .sw { width: 36px; height: 36px; border-radius: 8px; } }
 .pop .sw-system { padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
 .pop .sw-system .pop-note { max-width: 190px; margin-bottom: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pop .sw-system .sw-grid { max-height: 164px; margin: -4px; padding: 4px; overflow-y: auto; }

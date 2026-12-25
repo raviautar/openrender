@@ -1,6 +1,7 @@
-// OpenRender: two rows of the menus for words, in a design and on a slide (inspect.js), loaded after the page's first look.
+// OpenRender: two rows of the menus for words, in a design and on a slide, and a design's Link (inspect.js), loaded after
+// the page's first look.
 
-import { icon } from "./ui.js";
+import { esc, icon, toast } from "./ui.js";
 
 // The sizes the text bar's − and + go through: up to a poster's, where Heading 1 is small print.
 const SIZES = [8, 10, 12, 13, 14, 16, 18, 20, 24, 28, 32, 36, 40, 48, 56, 64, 72, 80, 96, 112, 128, 144, 160, 192, 224, 256, 320, 400, 480, 600];
@@ -45,4 +46,36 @@ export async function allLines({ I, model, more, popItem, placePop, again }, wha
   row.classList.add("all-lines");
   el.prepend(row);
   placePop();
+}
+
+// Where a design's link goes: another artboard (Play goes there when it is clicked, as a prototype's link in Figma) or an
+// address. Words that are no link yet become one as a whole (E.linkWords); a box or a picture goes inside one, so all of
+// it takes the click (E.linkWhole).
+export function linkPop({ I, D, E, textual, commit, commitEdits, closePop, pop, popItem, linkTyped }, anchor) {
+  if (!I.src) { toast("A script made this element: ask your agent to change it"); return; }
+  const file = I.file, src = I.src, isA = I.info.tag === "a", words = !isA && textual() && !!I.node?.words;
+  const go = (to, label = "Link") => {
+    closePop();
+    if (isA) return commit({ attrs: { href: to } }, label);
+    const plain = { plain: /^#play-/.test(to || "") };      // a link to an artboard keeps the look (a prototype's)
+    return commitEdits(file, (text) => (words ? E.linkWords(text, src, to || "", plain) : E.linkWhole(text, src, to || "", plain)), to ? label : "Remove link");
+  };
+  pop(anchor, (el) => {
+    el.classList.add("form", "list");
+    const now = I.info.attrs?.href || "", boards = Object.entries(D.canvas.boards).filter(([f, b]) => f !== file && b.page === D.canvas.boards[file]?.page);
+    if (boards.length) {
+      const note = document.createElement("p");
+      note.className = "pop-note";
+      note.textContent = "Goes to, when played";
+      el.append(note);
+      for (const [f, b] of boards) el.append(popItem(`${icon("frame", 15)} ${esc(b.title || f.replace(/\.dc\.html$/, ""))}`, now === `#play-${f}`, () => go(`#play-${f}`, "Link to artboard")));
+    }
+    el.insertAdjacentHTML("beforeend", `<label class="pop-field"><span>${boards.length ? "Or an address" : "Destination"}</span><input type="url" placeholder="https://…" value="${esc(/^#play-/.test(now) ? "" : now)}"></label>`);
+    const input = el.querySelector("input");
+    input.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") { const to = linkTyped(input.value); if (to === false) return; go(to); }
+      if (e.key === "Escape") closePop();
+    });
+  });
 }
