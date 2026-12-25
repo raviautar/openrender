@@ -39,7 +39,7 @@ export function createHost(opts: { repoRoot: string; tmpRoot?: string; browser?:
   // Your renders that hold every word typed, best first, with the words around each match (GET /api/search).
   search(supabase: SupabaseClient, q: string, opts?: { types?: string[] | null; limit?: number; user?: HostUser | null; offset?: number | null; signal?: AbortSignal | null }): Promise<HostSearch>;
   trashed(supabase: SupabaseClient, user?: HostUser): Promise<{ id: string; type: string; title: string; editedAt?: string; deletedAt: string; goesAt: string }[]>;
-  create(supabase: SupabaseClient, user: HostUser, opts: { kind?: string; title?: string; designSystem?: string | null }): Promise<{ id: string; type: string; title: string; url: string }>;
+  create(supabase: SupabaseClient, user: HostUser, opts: { kind?: string; title?: string; designSystem?: string | null; timeZone?: string }): Promise<{ id: string; type: string; title: string; url: string }>;
   remove(supabase: SupabaseClient, user: HostUser, id: string): Promise<void>;   // to the trash
   restore(supabase: SupabaseClient, user: HostUser, id: string): Promise<void>;
   purge(supabase: SupabaseClient, user: HostUser, id: string, opts?: { trashedOnly?: boolean; before?: string | null }): Promise<void>;   // for good
