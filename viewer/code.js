@@ -912,7 +912,6 @@ export async function startCode(A, ctx = {}) {
   function markPage() {
     const art = pv.querySelector(".cv-md"), html = [];
     let layer = art.querySelector(":scope > .cv-marks");
-    if (!layer) { layer = document.createElement("div"); layer.className = "cv-marks"; layer.setAttribute("aria-hidden", "true"); art.append(layer); }
     S.spots = new Map();
     const text = S.c.text || "", lines = linesNow();
     for (const m of S.marks || []) {
@@ -921,7 +920,8 @@ export async function startCode(A, ctx = {}) {
       if (end) S.spots.set(`${m.item}\n${m.words}`, { x: end.x + end.w, y: end.y + end.h });
       for (const r of rs) html.push(`<i class="${m.open ? "on" : ""}" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px"></i>`);
     }
-    layer.innerHTML = html.join("");
+    if (!layer && html.length) { layer = document.createElement("div"); layer.className = "cv-marks"; layer.setAttribute("aria-hidden", "true"); art.append(layer); }
+    if (layer) layer.innerHTML = html.join("");
   }
   function drawMarks() {
     if (onPage()) return markPage();
