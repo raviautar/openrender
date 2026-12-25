@@ -44,7 +44,7 @@ const PEEK_FNS = new Set(["INDEX", "ROWS", "COLUMNS", "TYPE", "TAKE", "DROP", "C
 const DATE_FNS = new Set(["TODAY", "DATE", "EDATE", "EOMONTH"]);      // a date they start from lends its format
 const TIMES_FNS = new Set(["SUMPRODUCT", "PRODUCT"]);
 const ROWS_OF_FNS = new Set(["SORT", "FILTER", "UNIQUE", "INT"]);
-const KEEP_FMT_FNS = new Set(["SUM", "AVERAGE", "MIN", "MAX", "ROUND", "ROUNDUP", "ROUNDDOWN", "ABS", "MEDIAN", "LARGE", "SMALL", "SUMIF", "SUMIFS", "AVERAGEIF", "AVERAGEIFS", "MAXIFS", "MINIFS", "MODE", "MODE.SNGL", "MODE.MULT", "PERCENTILE", "PERCENTILE.INC", "PERCENTILE.EXC", "QUARTILE", "QUARTILE.INC", "QUARTILE.EXC", "STDEV", "STDEV.S", "STDEV.P", "STDEVP", "TRIMMEAN", "INDEX", "VLOOKUP", "HLOOKUP", "XLOOKUP", "IF", "IFERROR", "IFS", "IFNA", "CHOOSE"]);
+const KEEP_FMT_FNS = new Set(["SUM", "AVERAGE", "MIN", "MAX", "ROUND", "ROUNDUP", "ROUNDDOWN", "ABS", "MEDIAN", "LARGE", "SMALL", "SUMIF", "SUMIFS", "AVERAGEIF", "AVERAGEIFS", "MAXIFS", "MINIFS", "MODE", "MODE.SNGL", "MODE.MULT", "PERCENTILE", "PERCENTILE.INC", "PERCENTILE.EXC", "QUARTILE", "QUARTILE.INC", "QUARTILE.EXC", "STDEV", "STDEV.S", "STDEV.P", "STDEVP", "TRIMMEAN", "INDEX", "VLOOKUP", "HLOOKUP", "XLOOKUP", "IF", "IFERROR", "IFS", "IFNA", "CHOOSE", "SWITCH", "LOOKUP", "SUBTOTAL", "AGGREGATE"]);
 const WHOLE_MONEY = /^([$€£¥]#,##0|#,##0 [€£])$/;      // an amount without cents
 // the arguments a result's format comes from, where not all count
 const pickArgs = (...at) => (a) => at.map((i) => a[i]);
@@ -70,7 +70,9 @@ function times(list) {
 // Divided: money by money (or a percent by a percent) is a plain number, money by a number is money.
 const divided = (a, b) => (b && (isMoney(b) || isPercentFormat(b)) && !(isMoney(a) && isPercentFormat(b)) ? null : times([a, b]));
 const summed = (a) => [a[2] && a[2].t !== "blank" ? a[2] : a[0]];
-const FMT_ARGS = { SUMIF: summed, AVERAGEIF: summed, SUMIFS: pickArgs(0), AVERAGEIFS: pickArgs(0), MAXIFS: pickArgs(0), MINIFS: pickArgs(0), PERCENTILE: pickArgs(0), "PERCENTILE.INC": pickArgs(0), "PERCENTILE.EXC": pickArgs(0), QUARTILE: pickArgs(0), "QUARTILE.INC": pickArgs(0), "QUARTILE.EXC": pickArgs(0), TRIMMEAN: pickArgs(0), IF: pickArgs(1, 2), IFERROR: pickArgs(0, 1), IFNA: pickArgs(0, 1), IFS: (a) => a.filter((_, i) => i % 2), CHOOSE: (a) => a.slice(1),
+// SUBTOTAL and AGGREGATE say by a number what they do: 2 and 3 count
+const byNumber = (from) => (a) => (a[0]?.t === "num" && [2, 3].includes(a[0].v % 100) ? [] : a.slice(from));
+const FMT_ARGS = { SWITCH: (a) => a.filter((_, i) => i > 1 && (i % 2 === 0 || i === a.length - 1)), LOOKUP: pickArgs(2), SUBTOTAL: byNumber(1), AGGREGATE: byNumber(2), SUMIF: summed, AVERAGEIF: summed, SUMIFS: pickArgs(0), AVERAGEIFS: pickArgs(0), MAXIFS: pickArgs(0), MINIFS: pickArgs(0), PERCENTILE: pickArgs(0), "PERCENTILE.INC": pickArgs(0), "PERCENTILE.EXC": pickArgs(0), QUARTILE: pickArgs(0), "QUARTILE.INC": pickArgs(0), "QUARTILE.EXC": pickArgs(0), TRIMMEAN: pickArgs(0), IF: pickArgs(1, 2), IFERROR: pickArgs(0, 1), IFNA: pickArgs(0, 1), IFS: (a) => a.filter((_, i) => i % 2), CHOOSE: (a) => a.slice(1),
   XLOOKUP: pickArgs(2, 3), INDEX: pickArgs(0), VLOOKUP: () => [], HLOOKUP: () => [], LARGE: pickArgs(0), SMALL: pickArgs(0), ROUND: pickArgs(0), ROUNDUP: pickArgs(0), ROUNDDOWN: pickArgs(0),
   PMT: pickArgs(2, 3), IPMT: pickArgs(3, 4), PPMT: pickArgs(3, 4), PV: pickArgs(2, 3), FV: pickArgs(2, 3), NPV: (a) => a.slice(1) };
 
@@ -478,7 +480,7 @@ export function createEngine(model, opts = {}) {
     get locale() { return model.book?.locale || "en-US"; },
     // the cell whose formula is worked out: text in it reads in this workbook's locale
     get here() { return standing; },
-    set here(v) { standing = v; readAs(X.locale); },
+    set here(v) { standing = v; readAs(X.locale, X.now); },
     // the rows of a pivot table's source (its fields, on one sheet, names in their first row) that add up the others: a
     // "Q1 subtotal", a TOTAL, a SUM of the rows above (sheet-ops.js totalsRow, as charts and dashboards read them).
     // -> Set of indexes into the data under the names, or null
@@ -1038,10 +1040,18 @@ export function createEngine(model, opts = {}) {
   // Also through TAKE, DROP, SORTBY, VSTACK (as its first), HSTACK (each beside the other) and CHOOSECOLS (by number):
   // =SORT(HSTACK(Year!A9:A23,Year!O9:O23),2,-1) shows the amounts as Year!O does.
   const SAME_COLS = new Set(["SORT", "FILTER", "UNIQUE", "SORTBY", "TAKE", "DROP", "VSTACK"]);
+  const PART_FNS = new Set(["TAKE", "DROP", "CHOOSECOLS", "SORTBY"]);
+  const written = (n) => (!n || n.t === "blank" ? 0 : n.t === "num" ? n.v : n.t === "neg" && n.a.t === "num" ? -n.a.v : NaN);
+  const widthOf = (n, o) => { while (n?.t === "fn" && SAME_COLS.has(n.name) && n.name !== "TAKE" && n.name !== "DROP") n = n.args[0]; const g = n && areaOf(n, o); return g ? g.c2 - g.c1 + 1 : NaN; };
   function colFrom(n, j, o, deep = 0) {
     if (!n || deep > 8 || j < 0) return undefined;
     if (["range", "ref", "name"].includes(n.t)) { const g = areaOf(n, o), at = g ? g.c1 + j : 0; return g && at <= g.c2 ? fmtAtDep({ ...g, c1: at, c2: at }) || null : undefined; }
     if (n.t !== "fn") return undefined;
+    if (n.name === "TAKE" || n.name === "DROP") {      // TAKE(x,,-1) starts at the last column, DROP(x,,1) at the second
+      const k = written(n.args[2]);
+      if (n.name === "TAKE" ? !(k >= 0) : k > 0) j += n.name === "TAKE" ? Math.max(0, widthOf(n.args[0], o) + k) : k;
+      return Number.isInteger(j) ? colFrom(n.args[0], j, o, deep + 1) : undefined;
+    }
     if (SAME_COLS.has(n.name)) return colFrom(n.args[0], j, o, deep + 1);
     if (n.name === "HSTACK") {
       for (const a of n.args) { const g = ["range", "ref", "name"].includes(a.t) ? areaOf(a, o) : null; if (!g) return undefined; const w = g.c2 - g.c1 + 1; if (j < w) return colFrom(a, j, o, deep + 1); j -= w; }
@@ -1084,9 +1094,17 @@ export function createEngine(model, opts = {}) {
   function nodeFmt(n, rec, depth) {
     const of = (x) => (x ? nodeFmt(x, rec, depth) : undefined);
     const undated = (f) => (dateKind(f) ? null : f);
+    const named = n.t === "name" && rec.lets?.get(n.name.toLowerCase());
+    if (named) return nodeFmt(named.node, named.rec, depth);
     if (n.t === "ref" || n.t === "range" || n.t === "name") { const g = areaOf(n, rec); return g ? fmtAtDep(g, depth) : null; }
     if (n.t === "bin" && (n.op === "+" || n.op === "-")) return sumFmt(n.op, of(n.a), of(n.b));
     if (n.t === "fn") {
+      if (n.name === "LET") {      // each name looks as what it stands for, worked out with the names before it
+        let inner = rec;
+        for (let i = 0; i + 2 < n.args.length; i += 2) if (n.args[i].t === "name") inner = Object.create(rec, { lets: { value: new Map(inner.lets).set(n.args[i].name.toLowerCase(), { node: n.args[i + 1], rec: inner }) } });
+        return nodeFmt(n.args.at(-1), inner, depth);
+      }
+      if (PART_FNS.has(n.name)) return colFrom(n, 0, rec);
       const shows = FUNCS[n.name]?.shows;
       if (shows === "currency") {
         // as the money among its arguments, never as its rate; with no format to go by, an amount is written as one
@@ -1101,9 +1119,11 @@ export function createEngine(model, opts = {}) {
       if (KEEP_FMT_FNS.has(n.name)) {
         const g = lookedUp(n, rec);
         if (g) return fmtAtDep(g, depth);
-        const f = blend((FMT_ARGS[n.name] || ((a) => a))(n.args).map(of));
+        const list = (FMT_ARGS[n.name] || ((a) => a))(n.args).map(of), f = blend(list);
+        // one case a date and the other an amount: neither, since which one it is isn't known here
+        if (n.name === "SWITCH" && new Set(list.filter((x) => x !== undefined).map(dateKind)).size > 1) return null;
         // times that are added up run past 24 hours
-        return /^SUM/.test(n.name) && dateKind(f) === "time" ? elapsedFormat(f) : f;
+        return (/^SUM/.test(n.name) || (/^(SUBTOTAL|AGGREGATE)$/.test(n.name) && n.args[0]?.v % 100 === 9)) && dateKind(f) === "time" ? elapsedFormat(f) : f;
       }
       if (ROWS_OF_FNS.has(n.name)) return n.name === "INT" ? undated(of(n.args[0])) : of(n.args[0]);
       return TIMES_FNS.has(n.name) ? times(n.args.map((x) => undated(of(x)))) : null;      // a count, a year, a text: no format of its cells
@@ -1329,6 +1349,7 @@ export function createEngine(model, opts = {}) {
     spillArea(sid, r, c) { const rec = sheets.get(sid)?.cells.get(KEY(r, c)); const g = rec?.area || rec?.want; return g ? { r1: r, c1: c, r2: g.r2, c2: g.c2 } : null; },
     // a pivot table's whole result, as values (rows of the array the formula spills)
     arrayAt(sid, r, c) { const rec = sheets.get(sid)?.cells.get(KEY(r, c)); return rec?.arr || null; },
+    stamp: () => settled,       // another number once any value was worked out again
     sheetId: (name) => byName.get(String(name).toLowerCase()) || null,
     // the formulas that show #ERROR! as there was no time to work them out (opts.budget): {count, first: {sid, r, c}} or null
     late() {
