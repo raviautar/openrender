@@ -26,6 +26,7 @@ test("the signed-in person's versions and comments read as the user's", async ()
   await fetch(`${S.url}/api/artifacts/${a.id}/comments`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "way too long", anchor: { tab: "t1", quote: "His own words" }, page: "t1" }) });
   const versions = JSON.parse(await T.call("list_versions", { id: a.id }));
   assert.equal(versions.at(-1).by, "Tom Aarts (the user)");
+  assert.match(await T.call("get_doc", { id: a.id }), /\nWritten by the user\. Words the user wrote are changed with suggest: true, unless they asked you to change them outright\.\n/);
   const comments = await T.call("list_comments", { id: a.id });
   assert.match(comments, /"from": "Tom Aarts \(the user\)"/);
 });

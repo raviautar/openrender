@@ -73,7 +73,7 @@ test("she takes out a line and rewords the next; he typed in the next since: two
 });
 
 test("he and she changed the same figure: hers waits apart, and taken by hand it stands whole in place of his (never 121%)", async () => {
-  for (const [was, his, hers, from, to] of [["VAT 9% on all of it.", "VAT 19% on all of it.", "VAT 21% on all of it.", "9", "21"], ["Rent 300 a month here.", "Rent 1.300 a month here.", "Rent 350 a month here.", "300", "350"], ["Ask Jan first, then go.", "Ask Janneke first, then go.", "Ask Femke first, then go.", "Jan", "Femke"]]) {
+  for (const [was, his, hers, from, to] of [["VAT 9% on all of it.", "VAT 19% on all of it.", "VAT 21% on all of it.", "9", "21"], ["Rent 300 a month here.", "Rent 1.300 a month here.", "Rent 350 a month here.", "300", "350"], ["Ask Jan first, then go.", "Ask Janneke first, then go.", "Ask Femke first, then go.", "Jan", "Femke"], ["Rent 12 a month here.", "Rent 112 a month here.", "Rent 12.50 a month here.", "12", "12.50"], ["Rent 1.250 a month here.", "Rent 1.350 a month here.", "Rent 1.250,50 a month here.", "1.250", "1.250,50"]]) {
     const id = await doc(`First line here.\n\n${was}\n\nLast line here.\n`);
     const f = edit(await out(id), (x) => tracked(x, was, from, to));
     await put(id, `First line here.\n\n${his}\n\nLast line here.\n`);
@@ -81,17 +81,32 @@ test("he and she changed the same figure: hers waits apart, and taken by hand it
     assert.equal(r.unsure, 1, `${was}: ${JSON.stringify(r)}`);
     const items = await acceptAll(id);
     assert.equal(await md(id), `First line here.\n\n${his}\n\nLast line here.\n`, `${was}: Accept all leaves it`);
-    await j("POST", `/api/artifacts/${id}/doc/suggestions/${items[0].id}/accept`, {});
+    assert.equal((await j("POST", `/api/artifacts/${id}/doc/suggestions/${items[0].id}/accept`, {})).status, 409, `${was}: not over his unasked`);
+    assert.equal((await j("POST", `/api/artifacts/${id}/doc/suggestions/${items[0].id}/accept`, { over: true })).status, 200);
     assert.equal(await md(id), `First line here.\n\n${hers}\n\nLast line here.\n`, `${was}: taken by hand`);
   }
 });
 
-test("an agent's suggestion on a figure he changed since: taken, its figure stands whole in place of his", async () => {
+test("an agent's suggestion on a figure he changed since: refused unasked; taken over his, its figure stands whole in place of his", async () => {
   const id = await doc("The budget is 1.250 euro for the year.\n");
   const r = await fetch(`${S.url}/api/artifacts/${id}/doc/tabs/t1/edits`, { method: "POST", headers: { "content-type": "application/json", "x-openrender-agent": "Claude", "x-openrender-session": "s-figure" }, body: JSON.stringify({ edits: [{ find: "1.250", replace: "1.500" }], suggest: true, as: "agent", name: "Claude" }) });
   assert.equal(r.status, 200);
   await put(id, "The budget is 11.250 euro for the year.\n");
   const items = (await j("GET", `/api/artifacts/${id}/doc/suggestions`)).body.items;
-  await j("POST", `/api/artifacts/${id}/doc/suggestions/${items[0].id}/accept`, {});
+  const no = await j("POST", `/api/artifacts/${id}/doc/suggestions/${items[0].id}/accept`, {});
+  assert.equal(no.status, 409);
+  assert.match(no.body.error, /no longer there: it says “11\.250” there now/);
+  await j("POST", `/api/artifacts/${id}/doc/suggestions/${items[0].id}/accept`, { over: true });
   assert.equal(await md(id), "The budget is 1.500 euro for the year.\n");
+});
+
+test("she changes a line he took out since: it waits apart, saying the line is gone, and never goes onto the line that begins the same", async () => {
+  const id = await doc("Drills, saws and paint in Gouda.\n\nThe shop costs 500 a month.\n\nDrills, saws and paint in Leiden.\n\nEnd of plan.\n");
+  const f = edit(await out(id), (x) => tracked(x, "Drills, saws and paint in Leiden.", "paint", "glue"));
+  await put(id, "Drills, saws and paint in Gouda.\n\nThe shop costs 500 a month.\n\nEnd of plan.\n");
+  const r = await back(f);
+  assert.ok(r.suggestions === 1 && r.unsure === 1, JSON.stringify(r));
+  const items = await acceptAll(id);
+  assert.match(items[0].why, /isn't in the doc any more: “Drills, saws and paint in Leiden\.”/);
+  assert.equal(await md(id), "Drills, saws and paint in Gouda.\n\nThe shop costs 500 a month.\n\nEnd of plan.\n", "nothing taken");
 });
