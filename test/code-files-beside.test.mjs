@@ -89,6 +89,16 @@ test("the download is one page with its files inside, where they would have run"
   assert.ok(!t.includes("red"));
 });
 
+test("a script with $' and $& in it is in the download as it was written", async () => {
+  const text = "const money = (n) => '$' + n.toFixed(2);\nconst esc = (t) => t.replace(/[.*+?]/g, \"\\\\$&\");\n";
+  const js = await make("code", "money.js", text, "javascript");
+  const bill = await make("html", "Bill", '<!doctype html>\n<html><head><script src="money.js" defer></script></head>\n<body><p>1</p></body></html>');
+  await call("POST", "/api/folders", { name: "Bills", renders: [bill, js] });
+  const out = await (await fetch(`${S.url}/api/artifacts/${bill}/code/download`)).text();
+  assert.ok(out.includes(text.trim()), out);
+  assert.equal(out.match(/<\/html>/g).length, 1);
+});
+
 test("a file's download keeps its title as its name, once: style.css, not style.css.css", async () => {
   const name = async (id) => /filename\*?=(?:UTF-8'')?"?([^";]+)/i.exec((await fetch(`${S.url}/api/artifacts/${id}/code/download`)).headers.get("content-disposition"))?.[1];
   assert.equal(decodeURIComponent(await name(css)), "style.css");

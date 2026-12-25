@@ -161,6 +161,13 @@ test("hosted search: a day in the words (yesterday, a day's name, last week) on 
   assert.deepEqual(ids(blue), [c]);
   const none = await ann.find("sign yesterday", `&tz=${tz}`);
   assert.deepEqual(ids(none), [c]);
+  // a render called what was typed comes before that day's, in the answer and in the page's own order
+  Object.assign(row(c), { title: "Rye yesterday and today" });
+  Object.assign(row(c), { updated_at: old, created_at: old });
+  const called = await ann.find("rye yesterday", `&tz=${tz}`);
+  assert.deepEqual([ids(called)[0], called.named, new Set(ids(called).slice(1))], [c, 1, new Set([a, b])]);
+  assert.equal(F.dayFirst([a, b, c].map((id) => ({ id })), new Map(called.results.map((x) => [x.id, x])))[0].id, c);
+  Object.assign(row(c), { title: "Shop sign ideas" });
   // a day's word that's only a word: nothing from that day has the rest, so the words as typed, anywhere, no day said
   Object.assign(row(c), { created_at: old });
   const anywhere = await ann.find("blue yesterday", `&tz=${tz}`);
@@ -180,7 +187,7 @@ test("hosted search: a name with a day's word in it is still found when somethin
   Object.assign(row(plan), { created_at: old, updated_at: old, opened_at: null, activity: null });
   Object.assign(row(van), { created_at: old, updated_at: new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 12)).toISOString(), opened_at: null, activity: null });
   const r = await ann.find(`${name} delivery`, "&tz=0");
-  assert.deepEqual([ids(r), r.day.split(",")[0], r.total], [[van, plan], name, 2], "that day's first, then the name as typed");
+  assert.deepEqual([ids(r), r.day.split(",")[0], r.total], [[plan, van], name, 2], "the one called that, then that day's");
 });
 
 test("hosted search: weeks back and months on the person's clock; a day with words reads the list of renders once", async (t) => {

@@ -112,7 +112,7 @@ const VIEW_ICON: Record<View, React.ReactNode> = {
   list: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h11" /></svg>,
 };
 const CHOICE_KEY = "or-renders-choice";
-const NOTHING_FOUND = { q: "", hits: new Map<string, HostFound>(), total: 0, unread: 0, stuck: false, failed: false, day: "", inDay: false, near: false };
+const NOTHING_FOUND = { q: "", hits: new Map<string, HostFound>(), total: 0, unread: 0, stuck: false, failed: false, day: "", inDay: false, named: 0, near: false };
 
 // The list: pinned renders first, find by name or by what's inside, filter and sort, and a ··· menu on each card.
 // Deleting is done at once, with Undo (it goes to the trash first).
@@ -194,7 +194,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
       .then((r) => (r.ok ? (r.json() as Promise<HostSearch>) : Promise.reject(new Error(String(r.status)))));
     const t = setTimeout(() => {
       // Past the newest renders: asked again while it gets further (search-on.mjs).
-      searchOn(get, (j) => setAnswer({ q: term, hits: new Map(j.results.map((r) => [r.id, r])), total: j.total, unread: j.unread || 0, stuck: !!j.stuck, failed: false, day: j.day || "", inDay: !!j.results[0]?.day, near: !!j.results[0]?.near }), () => ctl.signal.aborted)
+      searchOn(get, (j) => setAnswer({ q: term, hits: new Map(j.results.map((r) => [r.id, r])), total: j.total, unread: j.unread || 0, stuck: !!j.stuck, failed: false, day: j.day || "", inDay: j.results.some((r) => r.day), named: j.named || 0, near: !!j.results[0]?.near }), () => ctl.signal.aborted)
         .catch((e) => { if (e?.name !== "AbortError" && !ctl.signal.aborted) setAnswer({ ...NOTHING_FOUND, q: term, failed: true }); });
     }, INSIDE_AFTER);
     return () => { clearTimeout(t); ctl.abort(); };
@@ -569,7 +569,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
       {answered && found.day && shown.length > 0 && (() => {
         // "on Tuesday, Dec 22", "in November", and the rest as said ("last week", "3 weeks ago", "last month")
         const on = /^(today|yesterday|(last|this) (week|month)|\d+ weeks ago)$/.test(found.day) ? found.day : /^[A-Z][a-z]+( \d{4})?$/.test(found.day) ? `in ${found.day}` : `on ${found.day}`;
-        return <p className="app-trash-foot app-found-day">{found.inDay ? `Made, changed or opened ${on}:` : `With those words, in what was made, changed or opened ${on}:`}</p>;
+        return <p className="app-trash-foot app-found-day">{`${found.named ? `Named “${term}” first, then ${found.inDay ? "" : "those words in what was "}made` : found.inDay ? "Made" : "With those words, in what was made"}, changed or opened ${on}:`}</p>;
       })()}
       {/* Nothing had the words as typed: what came are names close to them, and that is said above them. */}
       {answered && !found.day && found.near && shown.length > 0 && <p className="app-trash-foot app-found-day">Nothing has “{term}”. Names close to it:</p>}

@@ -103,7 +103,7 @@ export function agoOf(ms) {
   return `${d} days ago`;
 }
 
-export function makeDocTools({ client, artifactLink, agent, ToolError, seen = makeSeen() }) {
+export function makeDocTools({ when = (t) => t, client, artifactLink, agent, ToolError, seen = makeSeen() }) {
   const as = () => ({ as: "agent", name: agent() || "Agent" });
   const pretty = say;
   const base = (aid) => `/api/artifacts/${enc(aid)}/doc`;
@@ -199,7 +199,7 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
     const v = await client.call("GET", `${base(a.id)}/versions/${enc(version)}`), tid = (await tabId(a.id, t, v)) || v.tabs[0].id;
     const md = v.md[tid] ?? "", was = v.previous?.md?.[tid], { said, more } = was == null || was === md ? { said: [], more: 0 } : changesSaid(was, md);
     return [
-      `Doc “${a.title}” (${a.id}) as it was in version ${v.id}, ${v.at}, by ${(v.authors?.length ? v.authors : [v.author]).filter(Boolean).map((x) => x.name + (x.kind === "agent" ? " (agent)" : "")).join(", ")}${v.current ? "; that is how it is now" : ""}`,
+      `Doc “${a.title}” (${a.id}) as it was in version ${v.id}, ${when(v.at)}, by ${(v.authors?.length ? v.authors : [v.author]).filter(Boolean).map((x) => x.name + (x.kind === "agent" ? " (agent)" : "")).join(", ")}${v.current ? "; that is how it is now" : ""}`,
       `Tab ${tid} “${v.tabs.find((x) => x.id === tid).title}”; tabs then: ${v.tabs.map((x) => `${x.id} “${x.title}”`).join(", ")}`,
       ...(said.length ? [`What it changed in this tab:\n${said.map((l) => `- ${l}`).join("\n")}${more ? `\n- and ${more} more place${more === 1 ? "" : "s"}` : ""}`] : []),
       ...(v.current ? [] : ["Only to read: to put a part of it back, edit_doc on the doc as it is now."]),
@@ -338,7 +338,7 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
       const { base: b } = await versionsBase(aid);
       const list = await client.call("GET", `${b}/versions?read=0`);
       const now = Date.now();
-      return pretty(list.map((v) => ({ version: v.id, ...(v.name ? { name: v.name } : {}), at: v.at, ago: agoOf(now - Date.parse(v.at)), by: (v.authors?.length ? v.authors : [v.author]).filter(Boolean).map((x) => x.name + (x.kind === "agent" ? " (agent)" : "")).join(", "), kind: [...new Set((v.authors?.length ? v.authors : [v.author]).filter(Boolean).map((x) => x.kind))].join(", ") || v.author?.kind, ...(v.changes ? { changes: v.changes } : {}), ...(v.current ? { current: true } : {}), ...(v.restoredFrom ? { restoredFrom: v.restoredFrom } : {}), ...(v.undoOf ? { undid: v.undid ? `${v.undid}'s change` : `the undo of ${v.putBack}'s change` } : {}) })));
+      return pretty(list.map((v) => ({ version: v.id, ...(v.name ? { name: v.name } : {}), at: when(v.at), ago: agoOf(now - Date.parse(v.at)), by: (v.authors?.length ? v.authors : [v.author]).filter(Boolean).map((x) => x.name + (x.kind === "agent" ? " (agent)" : "")).join(", "), kind: [...new Set((v.authors?.length ? v.authors : [v.author]).filter(Boolean).map((x) => x.kind))].join(", ") || v.author?.kind, ...(v.changes ? { changes: v.changes } : {}), ...(v.current ? { current: true } : {}), ...(v.restoredFrom ? { restoredFrom: v.restoredFrom } : {}), ...(v.undoOf ? { undid: v.undid ? `${v.undid}'s change` : `the undo of ${v.putBack}'s change` } : {}) })));
     },
 
     async restore_version({ id: aid, version, base: hash }) {
