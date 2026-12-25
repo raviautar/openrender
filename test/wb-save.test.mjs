@@ -177,6 +177,32 @@ test("a read that has an edit in it before the edit's answer is here: a column a
   assert.deepEqual(q.S.data.items.t1.rows, [["", "", "a", "b"], ["", "", "c", "d"]]);
 });
 
+test("Undo of something an agent changed in the same moment, before the page has seen it: what stays is said once; an Undo that works says nothing", async () => {
+  net.mode = "pass";
+  const id = await whiteboard({ op: "item.add", id: "t1", item: { kind: "table", page: "p1", x: 0, y: 0, w: 360, h: 72, rows: [["a", "b"], ["c", "d"]] } });
+  const p = await open(id), column = [{ op: "col.add", id: "t1", at: 0, was: { rows: [["a", "b"], ["c", "d"]] } }];
+  p.sync.commit(column, {});
+  await agrees(p, id);
+  await agent(id, { op: "row.add", id: "t1", at: 2, cells: ["", "rye"] });
+  p.sync.undo();
+  await agrees(p, id);
+  assert.deepEqual(p.S.data.items.t1.rows, [["", "a", "b"], ["", "c", "d"], ["", "rye", ""]]);
+  assert.deepEqual(p.toasts, ["What was changed since stays as it is"]);
+
+  p.sync.commit(add("s1", "mine"), {});
+  await agrees(p, id);
+  await agent(id, ...set("t1", { x: 40 }));
+  p.sync.undo();
+  assert.equal((await agrees(p, id)).items.s1, undefined);
+  p.sync.redo();
+  assert.equal((await agrees(p, id)).items.s1.text, "mine");
+  // gone already: nothing was left to take back
+  await agent(id, { op: "item.remove", id: "s1" });
+  p.sync.undo();
+  await agrees(p, id);
+  assert.equal(p.toasts.length, 1);
+});
+
 test("a read that fails is tried again until it works", async () => {
   net.mode = "pass";
   const id = await whiteboard();

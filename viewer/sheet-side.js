@@ -885,7 +885,7 @@ export function createSide(X) {
     input.type = "file";
     const csv = ".csv,.tsv,.txt,text/csv", xlsx = ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     input.accept = kind === "csv" ? csv : kind === "xlsx" ? xlsx : `${xlsx},${csv}`;
-    input.addEventListener("change", () => { if (input.files[0]) importHere(input.files[0]); });
+    input.addEventListener("change", async () => { const f = input.files[0]; if (f && (emptyBook() || G.readOnly || !(await nextRows(f)))) importHere(f); });
     input.click();
   }
   // A file into this sheet: a CSV fills it when it is empty, else comes in as a new tab; an Excel file adds its tabs.
@@ -970,8 +970,22 @@ export function createSide(X) {
         why = (res.ok && r.why) || "";
       } catch {}
     }
+    if (!why && (await nextRows(f))) return;
     const a = await confirmDialog({ title: `Import ${f.name}`, body: `${why ? `${why}.` : "This sheet has something in it already."} Put the file in a new tab here, or in a sheet of its own?`, confirm: "New tab here", other: "Sheet of its own" });
     if (a === true) importHere(f); else if (a === "other") keepAside(f);
+  }
+  // Next month's export of a list that is here: asked, and its new rows go in under it (sheet-add-box.js). False when it is
+  // none, or a tab of its own is asked for.
+  async function nextRows(f) {
+    let r = null;
+    try {
+      const format = /\.xlsx$/i.test(f.name) ? "xlsx" : /\.tsv$/i.test(f.name) ? "tsv" : "csv", { body, headers } = await (await import("./zip-long.js")).zipLong(await f.arrayBuffer()), res = await fetch(`${X.base}/import?format=${format}&look=1`, { method: "POST", headers, body });
+      r = res.ok ? await res.json() : null;
+    } catch {}
+    if (!r?.tabs?.length) return false;
+    const m = await X.adding().catch(() => null), said = await m?.offerFile(X, r.tabs, { name: f.name, more: [["own", "Sheet of its own"], ["tab", "New tab here"]] });
+    if (said === "own") keepAside(f); else if (said === "tab") importHere(f);
+    return !!said;
   }
   function downloadSeen() {
     const seen = X.seenNow(), cols = G.engine.bounds(G.sid).cols;

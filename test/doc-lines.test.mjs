@@ -50,6 +50,13 @@ test("a line that can't be told waits, says which it was, and is found again whe
   assert.equal(serializeDoc(back), "Costs\n\nHeating 90 a month\n\nRent 400 a month\n");
 });
 
+test("the line above rewritten to begin with this one's words, and this one reworded, in one save: it waits", () => {
+  const was = doc(["Ask Femke about Gouda.", "Rent 300 a month", "Ask Femke about Delft."]), s = text(["", "Rent 300 a month"], 1, "300", "975");
+  knowLines([s], was);
+  carryLines([s], was, doc(["Rent 300 a month without heating", "Rent 300 per month", "Ask Femke about Delft."]));
+  assert.equal(lostLine(s), "Rent 300 a month");
+});
+
 test("a line taken out, words written elsewhere since, then Undo back to it: found in its old place, not the same words elsewhere; a version restored brings it back", () => {
   const L = ["Costs", "Rent 300 a month", "Heating 90 a month", "Staff"], out = ["Costs", "Heating 90 a month", "Staff"], on = [...out, "On Monday"];
   const lose = () => { const s = text(L, 1, "300", "400"); knowLines([s], doc(L)); carryLines([s], doc(L), doc(out)); carryLines([s], doc(out), doc(on)); assert.equal(lostLine(s), "Rent 300 a month"); return s; };

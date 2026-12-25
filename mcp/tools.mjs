@@ -389,6 +389,9 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   async function writeFolder(aid, path, { at, names, others }) {
     const into = String(path).trim().replace(/^\.?\/+/, "").replace(/\/*$/, "/");
     if (/\.[a-z0-9]{2,5}\/$/i.test(into)) throw new ToolError(`${at} is a folder: give path as a folder too ("assets/"), or from as one file`);
+    // A design's boards, drafted as files: into project/ they go in by folder too, and one that is on no canvas yet is said.
+    const boards = others.filter((n) => /\.dc\.html$/.test(n));
+    if (boards.length && /^project\/$/.test(into) && (await getArtifact(aid)).type === "design") { names = [...names, ...boards]; others = others.filter((n) => !boards.includes(n)); }
     if (!names.length) throw new ToolError(`${at} holds no picture, font, sound or video${others.length ? ` (it holds ${listed(others.slice(0, 5))}); name a file of another kind by itself` : ""}`);
     if (names.length > MANY) throw new ToolError(`${at} holds ${names.length} pictures, fonts, sounds and videos, more than ${MANY}: name the ones you mean, one by one, or put them in a folder of their own`);
     const wrote = [], not = [];
@@ -399,8 +402,9 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       }
     }
     if (!wrote.length) throw new ToolError(not[0].replace(/^[^:]*: /, ""));
+    const off = boards.length ? await loadCanvas(aid, { write: false }).then(({ c }) => wrote.filter((n) => boards.includes(n) && !c.boards[n]), () => []) : [];
     const kind = into === "assets/" ? (await getArtifact(aid).catch(() => null))?.type : null;
-    return pretty({ written: wrote.length, in: into, files: wrote, ...(not.length ? { not_written: not } : {}), ...(others.length ? { left_out: `${listed(others.slice(0, 8))}: only pictures, fonts, sounds and videos go in by folder` } : {}), ...(kind === "design" ? { in_a_board: '<img src="../assets/<file>">' } : kind === "slides" ? { in_a_slide: '<img src="../assets/<file>">' } : kind === "motion" ? { in_the_animation: '"src": "assets/<file>"' } : {}), url: artifactLink(aid) });
+    return pretty({ written: wrote.length, in: into, files: wrote, ...(not.length ? { not_written: not } : {}), ...(others.length ? { left_out: `${listed(others.slice(0, 8))}: only pictures, fonts, sounds and videos go in by folder` } : {}), ...(off.length ? { not_on_the_canvas: `${listed(off)}: design_ops board.add {name, w, h} without html puts ${off.length === 1 ? "it" : "each"} there` } : {}), ...(kind === "design" ? { in_a_board: '<img src="../assets/<file>">' } : kind === "slides" ? { in_a_slide: '<img src="../assets/<file>">' } : kind === "motion" ? { in_the_animation: '"src": "assets/<file>"' } : {}), url: artifactLink(aid) });
   }
   // A page written as a loose file is in the design's folder and nowhere the user sees it.
   async function unshown(aid, path) {

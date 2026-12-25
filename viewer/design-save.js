@@ -12,12 +12,15 @@ import { randomId } from "./canvas-ops.js";
 import { textHash, bothChanges, typedOnTop } from "./board-source.js";
 
 const SLOW = 4000;               // a write the server has not answered by then goes on by itself: the page doesn't wait
+const READ_MS = 8000;            // nothing of an artboard's text for that long: it can't be read now
+const READ_AGAIN_MS = 2500;      // the same, when this page knows the text from before
 const KEPT = "What was changed since stays as it is";
 const plain = (message) => String(message || "something went wrong").replace(/^op \d+ \([^)]*\): /, "");
 
-// read(file): an artboard's text on the server, null when it isn't there. reload(): the canvas read again. commit(ops,
-// opts): an edit of this page. dropped(meta): its step leaves the undo list. saved(files): the files are there now.
-// wrote(boards): the artboards it wrote whole, each {path, was, hash} (the server's answer).
+// read(file, ms): an artboard's text on the server, null when it isn't there; throws when nothing comes for ms.
+// reload(): the canvas read again. commit(ops, opts): an edit of this page. dropped(meta): its step leaves the undo
+// list. saved(files): the files are there now. wrote(boards): the artboards it wrote whole, each {path, was, hash} (the
+// server's answer).
 export function createDesignSave({ S, id, client, toast, read, reload, commit, dropped = () => {}, saved = () => {}, wrote = () => {}, onState = () => {}, queue = {} }) {
   const away = new Set();        // called when the server can't be reached
   const Q = createSaveQueue({
@@ -109,7 +112,7 @@ export function createDesignSave({ S, id, client, toast, read, reload, commit, d
     if (b) return b.meta.html;
     if (Q.state.state === "waiting" && known.has(file)) return known.get(file);
     let t;
-    try { t = await read(file); } catch (e) { if (!known.has(file)) throw e; return known.get(file); }
+    try { t = await read(file, known.has(file) ? READ_AGAIN_MS : READ_MS); } catch (e) { if (!known.has(file)) throw e; return known.get(file); }
     if (t == null) throw new Error("Couldn't read the artboard: it isn't there any more");
     known.set(file, t);
     return t;

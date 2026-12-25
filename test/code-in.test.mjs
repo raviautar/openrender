@@ -25,6 +25,13 @@ test("which files, a page's own name, and what lies beside it", () => {
   assert.deepEqual(besideIt(`<a href="other.html"></a><img src="{{logo.png}}"><img src="//x.example/a.png">`), []);
 });
 
+test("a page that stops in the middle of a script, with thousands of tags in its words, is read at once", () => {
+  const cut = '<title>App</title><img src="a.png"><script>' + 'a("<script>", "<svg>");\n'.repeat(60000), t = performance.now();
+  assert.equal(pageTitle(cut), "App");
+  assert.deepEqual(besideIt(cut), ["a.png"]);
+  assert.ok(performance.now() - t < 1000, `${Math.round(performance.now() - t)} ms`);      // (it took 20 s)
+});
+
 test("a page, a component and a diagram come in as they are, and one Undo's worth of render each", async (t) => {
   const s = await startServer(); t.after(() => s.stop());
   const bring = async (name, text, q = "") => { const r = await fetch(`${s.url}/api/artifacts/import?file=${encodeURIComponent(name)}${q}`, { method: "POST", headers: { origin: s.url, "content-type": "application/zip" }, body: text }); return { status: r.status, ...(await r.json()) }; };

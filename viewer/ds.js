@@ -27,7 +27,7 @@ import { avatarColor, initial, face, shown, shortTime, statusOf } from "./thread
 import { K, pressed } from "./keys.js";
 import { typedHref } from "./links.js";
 import { draftStore, keepTyping, leftOver } from "./comment-drafts.js";
-import { jsonFrom } from "./save-wait.js";
+import { jsonFrom, holdBack, waitOver } from "./save-wait.js";
 
 const NO_NAME = "A name needs a letter from a to z, or a digit, in it";
 
@@ -133,7 +133,8 @@ export async function startDs(A, ctx = {}) {
     read: () => req("GET", base),
     write: (files, { bases, leaving }) => req("POST", `${base}/files`, { files, bases, client: CLIENT }, undefined, { leaving }),
     fresh: (d) => apply(d),
-    failed: (e) => toast(`Not saved: ${said(e)}. Your changes stay here and are saved as soon as it works again.`, { error: true, ms: 6000 }),
+    failed: (e) => holdBack(S, e.status ? e.message : null, () => saves.retry()),
+    over: () => waitOver(S),
     dropped: (e) => toast(`${said(e)}, so your change to it wasn't saved`, { error: true, ms: 6000 }),
     merged: () => toast("You and somebody else changed the same words. Both versions are kept, one under the other.", { ms: 6000 }),
     keep: A.readOnly ? null : {

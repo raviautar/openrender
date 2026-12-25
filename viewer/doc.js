@@ -33,6 +33,8 @@ const enc = encodeURIComponent;
 const BESIDE = later("./doc-beside.js");
 const DEFAULT_TITLE = "Untitled document";
 
+// Why a save didn't get through, in plain words: the server's own, or that nobody was there to say any.
+const saidBy = (e) => (e.data?.error || (!e.status || e.status >= 500 ? "OpenRender can't be reached" : e.message)).replace(/\.$/, "");
 let leaving = false;     // the page is going (pagehide comes before it's hidden)
 async function req(method, url, body, { wait = 0 } = {}) {
   const text = body ? JSON.stringify(body) : undefined;
@@ -395,7 +397,7 @@ export async function startDoc(A, ctx) {
     // exact: this tab by its id, never another that has it for a title.
     put: (tab, markdown, hash, sent = []) => req("PUT", `${base}/tabs/${enc(tab)}`, { markdown, base: hash, client: CLIENT, exact: true, ...(sent.length ? { sent } : {}) }, { wait: 30000 }),
     status: (t) => setSaved(t),
-    failed: (e) => toast(`Not saved: ${e.message}. Your words stay here and are saved as soon as it works again.`, { error: true, ms: 6000 }),
+    failed: (e) => toast(`Not saved: ${saidBy(e)}. Your words stay here and are saved as soon as it works again.`, { error: true, ms: 6000 }),
     gone: () => { reloadInfo(); },
     merged: (conflicts, back = []) => {
       const marked = [...conflicts, ...back.map((x) => x.b)];

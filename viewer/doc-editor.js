@@ -19,6 +19,7 @@ import { cloneBlock } from "./doc-merge.js";
 import { createHistory } from "./doc-history.js";
 import { withoutPending } from "./doc-pending.js";
 import { icon, glide, say } from "./ui.js";
+import { later, whenIn } from "./later.js";
 import { safeHref, runsScript } from "./links.js";
 import { isMedia, wordsBeside } from "./doc-pictures.js";
 import { isArt, freshArt } from "./doc-art.js";
@@ -27,7 +28,7 @@ import { columnShares } from "./doc-columns.js";
 
 // Equations are drawn by doc-math.js, loaded the first time a doc shows one.
 let MATH = null, mathLoad = null;
-const loadMath = () => (mathLoad ||= import("./doc-math.js").then((m) => (MATH = m)));
+const MATHS = later("./doc-math.js", { rare: true }), loadMath = () => (mathLoad ||= whenIn(MATHS).then((m) => (MATH = m)));
 
 let seq = 1;
 export const newId = () => "b" + (seq++).toString(36);

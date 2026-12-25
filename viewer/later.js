@@ -10,6 +10,7 @@
 //                  typing: what it opens has a box, and words typed meanwhile are for that (⌘F, then a word at once)
 //   soon()         the page's own scripts are nearly in: the first of them are on their way right behind
 //   quiet()        the page can be used: load the rest
+//   whenIn(menus)  -> its module, asked for until it comes
 //   whenGone(fn)   fn() each time one of the rest doesn't come: the line dropped, or the app has other files now
 //
 // later(file, { first: true })  what is pressed first (the ··· menu, a sheet's menus): right behind the page's own scripts
@@ -50,6 +51,13 @@ export function later(file, { rare = false, first = false, next = false, last = 
   if (isQuiet) fill();
   return get;
 }
+
+// Its module however long the line is down: for what is drawn on the page as soon as it can be (an equation, a diagram).
+export async function whenIn(part) {
+  for (;;) try { return await part(); } catch { await lineBack(); }
+}
+// The browser says it is back online, or it is time to look whether it is.
+export const lineBack = () => new Promise((r) => { globalThis.addEventListener?.("online", r, { once: true }); setTimeout(r, 15000)?.unref?.(); });
 
 let turn = 0;
 export function press(part, does, { say = null, typing = false } = {}) {

@@ -48,6 +48,21 @@ test("a doc's page and a sheet's cells: the agent's own aren't said, somebody el
   assert.match((await codex("set_cells", { id: sheet, at: "B2", values: [[1]] })).over, /B2/);
 });
 
+test("a doc's section replaced by its heading: the lines somebody else put in it since are said, the agent's own and those still there aren't", async (t) => {
+  const { a, claude, codex } = people(t), id = await a.make("doc", "Shop"), tab = `/api/artifacts/${id}/doc/tabs/t1`;
+  const section = (who, markdown) => who("edit_doc", { id, edits: [{ replace_section: "Bread", markdown }] });
+  await claude("write_doc", { id, markdown: "# Shop\n\n## Bread\n\nRye and wheat.\n\n- Rye 4.00\n- Wheat 3.50\n" });
+  assert.equal((await section(claude, "Rye and spelt.\n\n- Rye 4.00\n- Spelt 5.00")).over, null);
+  const now = good(await a.call("GET", tab), "read");
+  good(await a.call("PUT", tab, { base: now.hash, markdown: now.markdown.replace("- Spelt 5.00", "- Spelt 5.20\n- Seeds 6.00") }), "the person");
+  const { over } = await section(claude, "Rye and spelt, all day.\n\n- Rye 4.00\n- Spelt 5.00");
+  assert.match(over, /under “Bread” \(“- Spelt 5\.20”\).*Seeds 6\.00/);
+  assert.doesNotMatch(over, /Rye/);
+  assert.equal((await section(claude, "Closed.")).over, null);
+  assert.match((await section(codex, "Open.")).over, /Closed/);
+  assert.equal((await codex("edit_doc", { id, edits: [{ find: "Open.", replace: "Open daily." }] })).over, null, "words it named itself");
+});
+
 test("a dashboard's documents and a deck's notes: the same", async (t) => {
   const { a, claude, codex } = people(t), dash = await a.make("data", "Week");
   const meta = (who, title) => who("edit_dashboard", { id: dash, writes: [{ op: "update", path: "dash/meta", data: { note: title } }] });

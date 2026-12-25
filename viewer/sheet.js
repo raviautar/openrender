@@ -35,14 +35,13 @@ import { createGroups } from "./sheet-groups.js";
 import { orderOf, shiftSegments, keepSegments } from "./sheet-order.js";
 import { createSaveQueue, bindSaveQueue, saveNotice } from "./save-queue.js";
 import { shown } from "./threads.js";
-import { askName, nameButton, verLabel as called } from "./version-name.js";
 
 // Two versions compared, and an Excel file that came back taken in: read when one is looked at.
 let compareBooks, compareValues, tabChanged, marksFor, cellText, takeOps, writtenIn, apartLine, comparing = null;
-let compareSelect, startWith, changesButton, setChanges, wireChanges, legend;
-const loadCompare = () => (comparing ||= whenUsed(Promise.all([import("./sheet-compare.js"), import("./sheet-back.js"), import("./versions.js")])).then(([c, b, v]) => {
+let compareSelect, startWith, changesButton, setChanges, wireChanges, legend, askName, nameButton, called;
+const loadCompare = () => (comparing ||= whenUsed(Promise.all([import("./sheet-compare.js"), import("./sheet-back.js"), import("./versions.js"), import("./version-name.js")])).then(([c, b, v, n]) => {
   ({ compareBooks, compareValues, tabChanged, marksFor, cellText } = c); ({ takeOps, writtenIn, apartLine } = b);
-  ({ compareSelect, startWith, changesButton, setChanges, wireChanges, legend } = v);
+  ({ compareSelect, startWith, changesButton, setChanges, wireChanges, legend } = v); ({ askName, nameButton, verLabel: called } = n);
 }, (e) => { comparing = null; throw e; }));
 
 const enc = encodeURIComponent;
@@ -89,7 +88,7 @@ export const hooks = {};
 // table's hold lines of the other parts, so those two wait for all of it.
 const MENUS = later("./sheet-menus.js", { first: true, plain: true });
 const LATE = hooks.parts = later("./sheet-parts.js", { next: true, plain: true });
-const SUM = later("./sheet-autosum.js", { next: true, plain: true }), PASTE = later("./sheet-paste.js", { next: true, plain: true });
+const SUM = later("./sheet-autosum.js", { next: true, plain: true }), PASTE = later("./sheet-paste.js", { next: true, plain: true }), ADD = later("./sheet-add-box.js", { next: true, plain: true });
 function standIn(X) {
   const here = () => JSON.stringify([X.G.sid, X.G.sel]);
   const pressed = (part, what, from = LATE) => { const f = (...a) => { const at = here(); use(from, () => { if (here() === at && X[part][what] !== f) X[part][what](...a); }); }; return f; };
@@ -1608,6 +1607,7 @@ export async function startSheet(A, ctx) {
     if (looksLikeTable(S, block)) applyMore([{ op: "table.add", range: rangeText(block), auto: true }]);
   }
   X.afterTyped = afterTyped;
+  X.adding = () => ADD();
 
   // Text typed with a line break (Alt+Enter) wraps, in a row high enough for its lines when nobody sized that, as in Excel.
   // A row it made higher goes back down when its lines go, as in Sheets; one somebody sized stays.
@@ -2499,6 +2499,16 @@ export async function startSheet(A, ctx) {
     }
     const { rows, kept } = tableOf(text, html);
     if (!rows?.length) return;
+    // next month's rows for the list here: asked first, so no column goes under another's name and no row counts twice
+    if (!values && rows.length > 1 && widthOf(rows) > 1) {
+      const p = placeFor(1, 1), up = (n) => p.r >= n && G.sheet().cells[addr(p.r - n, p.c)];
+      if (up(1) || up(2) || up(0)) {
+        const mine = JSON.stringify([G.sid, G.sel]), m = await ADD().catch(() => null);
+        if (JSON.stringify([G.sid, G.sel]) !== mine) return;
+        const said = await m?.offerAdd(X, rows, { at: { r: p.r, c: p.c }, more: [["as", "Paste as it is"]] });
+        if (said && said !== "as") return;
+      }
+    }
     const w = widthOf(rows), whole = !!kept && kept.cells.length === rows.length && kept.cells.every((r) => r.length === w);
     const to = where(rows.length, w, whole);
     if (to.more && to.rows.length * to.w > 500000) { toast(TOO_MANY, { error: true }); return; }

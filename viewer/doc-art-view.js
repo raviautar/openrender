@@ -4,6 +4,7 @@
 
 import { readArt, artAlt, artTable, artProblem, chartPicture, chartNumbers, svgUrl, THEMED } from "./doc-art.js";
 import { icon } from "./ui.js";
+import { later, whenIn, lineBack } from "./later.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const sys = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : null;
@@ -11,15 +12,15 @@ export const isDark = () => { const t = document.documentElement.dataset.theme; 
 
 const WARN = '<svg class="i" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16v.2"/></svg>';
 
+const DRAWS = later("./doc-diagram.js", { rare: true });
 let D = null;                         // doc-diagram.js, once a doc has a diagram
-let loading = null;
 const codes = new Map();              // a number an element carries -> the code it shows
 const numbers = new Map();
 const last = new Map();               // block id -> its last good picture, shown while the next one is drawn or the code is wrong
 const watchers = new Set();
 export const onDiagram = (fn) => { watchers.add(fn); return () => watchers.delete(fn); };
 export const diagramOf = (code) => D?.drawn(code, isDark()) || null;
-export async function drawLight(code) { loading ||= import("./doc-diagram.js").then((m) => (D = m)); await loading; return D.drawDiagram(code, false); }
+export async function drawLight(code) { D ||= await DRAWS(); return D.drawDiagram(code, false); }
 
 function numberOf(code) {
   if (!numbers.has(code)) { const n = String(numbers.size + 1); numbers.set(code, n); codes.set(n, code); }
@@ -42,11 +43,14 @@ function fill(box) {
   fig?.classList.toggle("wrong", !!diagramOf(code)?.error);
 }
 async function want(code) {
-  loading ||= import("./doc-diagram.js").then((m) => (D = m), (e) => { loading = null; throw e; });
-  try { await loading; await D.drawDiagram(code, isDark()); } catch { return; }
-  const n = numbers.get(code);
-  for (const box of document.querySelectorAll(`.art-pic[data-dg="${n}"]`)) fill(box);
+  D ||= await whenIn(DRAWS);
+  let r = null;
+  try { r = await D.drawDiagram(code, isDark()); } catch { return; }
+  const n = numbers.get(code), boxes = () => document.querySelectorAll(`.art-pic[data-dg="${n}"]`);
+  for (const box of boxes()) fill(box);
   for (const fn of watchers) fn(code);
+  // (what draws it didn't come: the line is down)
+  if (r?.again) { await lineBack(); if (boxes().length) want(code); }
 }
 // Another theme: every diagram on the page in its colours. (A chart's colours are the page's: nothing to do.)
 function again() { for (const box of document.querySelectorAll(".art-pic[data-dg]")) { const code = codes.get(box.dataset.dg); if (code != null) { fill(box); want(code); } } }

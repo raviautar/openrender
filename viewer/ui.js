@@ -829,15 +829,17 @@ globalThis.addEventListener?.("unhandledrejection", (e) => { if (/dynamically im
 // that takes long says so, and one that can't be loaded offers to try again, or a reload where that can't help.
 export const use = (part, does, { typing = false } = {}) => press(part, does, { typing, say: (what, again) => {
   if (what === "wait") return toast("One moment, this is still loading");
-  newerApp(0, true).then((said) => said || toast("This part of the page couldn't be loaded", { error: true, ms: 12000, action: { label: "Try again", onClick: again } }));
+  newerApp(0, true).then((said) => said || toast(notIn(), { error: true, ms: 12000, action: { label: "Try again", onClick: again } }));
 } });
 
 // The page's letters are in (viewer/artifact.html goes on without them when they are slow): what measures words does it again.
 export const fontsIn = () => Promise.resolve(globalThis.oaFonts).then(() => document.fonts.ready);
 
-// A part of the page loaded when it is used: whenUsed(import("./x.js")). Offline, or with the site updated since the page
-// opened, it says what to do instead of the browser's own words.
-export const whenUsed = (part) => part.catch((e) => { console.error(e); throw new Error("This part of the page couldn't be loaded. Reload the page and try again"); });
+// Why a part of the page isn't in, and what is of use then: never a reload while the line is down, the page would be gone.
+export const notIn = (then = "") => (navigator.onLine === false ? "You're offline. This part of the page opens once you're back" : `This part of the page couldn't be loaded${then}`);
+// A part of the page awaited where it is used: whenUsed(PART()), PART a later part (later.js). Without it, it
+// says so instead of the browser's own words; with the site updated since the page opened, that is said too.
+export const whenUsed = (part) => part.catch((e) => { console.error(e); newerApp(0); throw new Error(notIn(". Try again in a moment")); });
 
 // What went wrong, as a person reads it: the browser's and the API's own words for the two commonest failures, and a
 // reason that stands alone starts with a capital.

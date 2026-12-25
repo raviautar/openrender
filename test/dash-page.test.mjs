@@ -100,6 +100,28 @@ test("on an interval the sources load again by themselves, but not over what is 
   assert.equal(await p.st_fresh(), false);
 });
 
+test("while nobody answers the numbers stay as they were, the page says so, and they load by themselves once the line is back", async () => {
+  const d = await board([...(await sales()), html(REGION)]);
+  const p = await openPage(d);
+  await until(() => p.text("#k") === "100", "the first number");
+  const stamp = () => p.q(".dx-updated").textContent, said = () => p.all(".toast").map((t) => t.textContent).join(" ");
+  net.fault = (m, u) => { if (/source\/sales/.test(u)) throw new TypeError("Failed to fetch"); return null; };
+  p.q(".dx-updated").click();
+  await until(() => /^Not refreshed since \d/.test(stamp()), "the stamp says it isn't from now");
+  assert.match(said(), /OpenRender can't be reached\. The numbers stay as they were/);
+  assert.equal(p.text("#k"), "100", "the number is still there");
+  // the same on its interval
+  await d.write([{ op: "update", path: "dash/settings", data: { refresh: { minutes: 5 } } }]);
+  p.st.refreshedAt -= 6 * 60000;
+  await until(() => p.st_fresh(), "a load by itself");
+  await until(() => p.text("#k") === "100", "still there");
+  assert.match(stamp(), /^Not refreshed since/);
+  net.fault = (m, u) => (/source\/sales/.test(u) ? { status: 200, body: { status: "ok", columns: ["amount"], rows: [{ amount: 101 }] } } : null);
+  p.fire("online", {});
+  await until(() => p.text("#k") === "101", "the new number, nothing pressed");
+  await until(() => /^Refreshed \d/.test(stamp()), "and the stamp again");
+});
+
 test("an older answer never replaces a newer one for the same filters", async () => {
   const d = await board([...ROWS, html(REGION)]);
   const p = await openPage(d);

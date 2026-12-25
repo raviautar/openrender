@@ -24,7 +24,7 @@ import { cutTo } from "./comment-area.js";
 import { composing, canFullScreen, canPresenterView, presentingAfterReload } from "./present-parts.js";
 import { pinchGesture, noPageZoom, touchKeyboard } from "./pinch.js";
 import { createSaveQueue, bindSaveQueue, saveNotice } from "./save-queue.js";
-import { checkFile } from "./save-wait.js";
+import { textFrom } from "./save-wait.js";
 import { mostFor, fitsHere } from "./import-kinds.js";
 import { notesChanged, takeNewWords, keepNotes } from "./slide-said.js";
 import { notesOp, notesAgain, unseenChange } from "./deck-notes.js";
@@ -42,7 +42,7 @@ const CLIP = "oa-slide-clip";
 const STRIP_LIVE = 10;           // live mini frames in the strip at most, when there is no picture yet
 const GRID_LIVE = 12;            // live frames in the grid at most
 const SLOW = 4000;               // a write the server has not answered by then goes on by itself: the page doesn't wait
-const READ_MS = 8000;            // a slide's text is read in that time, or not now
+const READ_MS = 8000;            // nothing of a slide's text for that long: it can't be read now
 const READ_AGAIN_MS = 2500;      // the same, when this page knows the text from before
 
 export const hooks = { parts: MORE };
@@ -85,6 +85,8 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       saidNotes = said === 409 ? (await res.clone().json().catch(() => null))?.notes ?? null : null;
       return res;
     },
+    // Left from an earlier visit, and in now: the deck shown was read before that, and may not have it as the server does.
+    onSaved: (j, [b]) => { if (b.meta.recovered) reload(); },
     onRefused: (message, [b]) => {
       b.meta.refused = { message: plain(message), status: said, notes: saidNotes };
       if (b.meta.late || b.meta.recovered) lose(b.ops, b.meta.from);
@@ -1048,12 +1050,8 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     if (!fresh && S.texts.has(file)) return S.texts.get(file);
     if (!there && Q.state.state === "waiting" && S.known.has(file)) return S.known.get(file);
     const n = S.reads;
-    let res = null, t, status = 0;
-    try {
-      res = await fetch(fileUrl(file), { cache: "no-store", signal: AbortSignal.timeout?.(ms) });
-      await checkFile(res, file);
-      t = await res.text();
-    } catch (e) { status = e.status || 0; /* t stays undefined */ }
+    let t, status = 0;
+    try { t = await textFrom(fileUrl(file), file, { limit: ms, silent: ms }); } catch (e) { status = e.status || 0; /* t stays undefined */ }
     if (t === undefined) throw Object.assign(new Error("the slide can't be read right now. Try again in a moment."), { status });
     if (n === S.reads) { S.texts.set(file, t); S.known.set(file, t); }
     return t;

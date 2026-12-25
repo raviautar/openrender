@@ -18,7 +18,7 @@ async function open(t, content, files) {
   const asked = [], was = globalThis.document;
   globalThis.document = { querySelector: (q) => (/oa-later/.test(q) ? { content } : null), querySelectorAll: () => [], createElement: () => ({}), head: { append: (l) => asked.push(l.href.split("/").pop()) } };
   t.after(() => { globalThis.document = was; });
-  return { ...(await import(pathToFileURL(path.join(dir, "later.js")).href)), asked, let: (f) => gates[f].go() };
+  return { ...(await import(pathToFileURL(path.join(dir, "later.js")).href)), asked, let: (f) => gates[f].go(), write: (f, text) => fs.writeFileSync(path.join(dir, f), text) };
 }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -46,4 +46,16 @@ test("the first ones by soon(), the rest two parts at a time, the last ones last
   assert.deepEqual(P.asked.splice(0), ["shown.js"]);
   P.let("shown.js"); await wait(100);
   assert.ok(find.now() && shown.now());
+});
+
+test("whenIn: a part whose file doesn't come is asked for again when the line is back, by all who wait for it", async (t) => {
+  const P = await open(t, "", []), was = globalThis.addEventListener, on = [];
+  globalThis.addEventListener = (k, fn) => { if (k === "online") on.push(fn); };
+  t.after(() => { globalThis.addEventListener = was; });
+  const part = P.later("./math.js", { rare: true }), all = Promise.all([P.whenIn(part), P.whenIn(part)]);
+  for (let i = 0; i < 100 && on.length < 2; i++) await wait(50);
+  assert.equal(on.length, 2, "it waits for the line");
+  P.write("math.js", 'export const name = "math";');
+  for (const fn of on.splice(0)) fn();
+  assert.deepEqual((await all).map((m) => m.name), ["math", "math"]);
 });

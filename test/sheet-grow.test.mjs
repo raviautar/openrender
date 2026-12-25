@@ -93,3 +93,12 @@ test("the growing step sent after someone put rows in above goes to where the ro
   // a sort keeps every row where it is: the row under the data is still row 6, and growUnder checks it again where it lands
   assert.deepEqual(followOps([op], sort, m.book).ops, [op]);
 });
+
+test("2,000 rows pasted under 4,000: counted in a moment (it went through all of them for each: 20 s for 600)", () => {
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } }, row = (i) => [`O-${i}`, `Shop ${i % 50}`, i % 90];
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["Order", "Shop", "Total"], ...Array.from({ length: 4000 }, (_, i) => row(i))], file: true }, { op: "cells.set", at: "E1", values: [["=SUM(C2:C4001)"]] }]);
+  const t = performance.now(), out = applySheetOps(m, [{ op: "cells.set", at: "A4002", values: Array.from({ length: 2000 }, (_, i) => row(4000 + i)) }]);
+  assert.ok(performance.now() - t < 3000, `${Math.round(performance.now() - t)} ms`);
+  assert.equal(m.sheets.s1.cells.E1.f, "=SUM(C2:C6001)");
+  assert.equal(out.results[0].rows.length, 2000);
+});
