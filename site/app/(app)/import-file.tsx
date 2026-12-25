@@ -16,7 +16,7 @@ const load = () => (loading ||= (import(/* webpackIgnore: true */ /* turbopackIg
 // The list looks again once they're in (renders-list.tsx looks on focus).
 const done = () => dispatchEvent(new Event("focus"));
 
-const ACCEPT = ".pptx,.ppsx,.potx,.pptm,.ppsm,.potm,.zip,.md,.markdown,.txt,.xlsx,.csv,.tsv,.docx,.png,.jpg,.jpeg,.gif,.webp,.svg";
+const ACCEPT = ".pptx,.ppsx,.potx,.pptm,.ppsm,.potm,.zip,.md,.markdown,.txt,.xlsx,.csv,.tsv,.docx,.json,.tokens,.png,.jpg,.jpeg,.gif,.webp,.svg";
 
 export function ImportFile({ className }: { className: string }) {
   const pick = useRef<HTMLInputElement>(null);

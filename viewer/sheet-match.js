@@ -3,12 +3,14 @@
 // on another row than the one it was meant for is the one thing that must not happen: a pair that isn't certain says so.
 // (The version history's compare, viewer/sheet-compare.js, only draws, so it may guess.)
 //
-//   matchBooks(a, b) -> {tabs: Map sid -> match, same(sid, ra, ca, x, rb, cb, y)}      a, b: {book, sheets}, tabs by id
+//   matchBooks(a, b, {inPlace?}) -> {tabs: Map sid -> match, same(sid, ra, ca, x, rb, cb, y)}      a, b: {book, sheets}, tabs by id
 //     match: {rows, cols, A, B, cells: [{ro, co, rn, cn, was, now}]}      cells: those of paired lines that differ
 //     rows and cols, an axis: {a2b, b2a: Int32Array (-1: no pair), nA, nB, onlyA, onlyB: [i], blankA, blankB: Set (empty lines),
 //       moved, sorted, groupA, groupB: Map i -> group, groups: [{a: [i], b: [i]}]}
 //       A line in a group isn't certain: any of the group's lines of a may be any of its lines of b (two rows with the
 //       same words, one of them changed). A line in no group is certain: paired, taken out (onlyA) or put in (onlyB).
+//     inPlace: a row that reads as one taken out elsewhere, and stands where another much like it was, is that other one,
+//     typed over (so with nothing else changed what they did gives their file, row for row); else it is the one it reads as.
 //   comparer(a, b, tabs, ids?) -> same: two cells hold the same: a value by what it is, a formula by the cells it reads,
 //     wherever those are now, and a note and a link.
 //   formulaOf(text) -> {skel, refs}: its words with every reference left out, and the references; read once.
@@ -137,7 +139,7 @@ function matchCols(A, B) {
 
 const mix = (k, id) => { let h = Math.imul(id + 1, 0x9e3779b1) ^ Math.imul(k + 7, 0x85ebca6b); h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d); h = Math.imul(h ^ (h >>> 12), 0x297a2d39); return h ^ (h >>> 15); };
 
-function matchRows(A, B, cols) {
+function matchRows(A, B, cols, inPlace) {
   const X = axisOf(A.nr, B.nr), shared = [];
   cols.a2b.forEach((j, i) => { if (j >= 0) shared.push([i, j]); });
   // each cell as a number per column: 0 empty, the same number the same words
@@ -148,8 +150,8 @@ function matchRows(A, B, cols) {
   });
   const keyOf = (side, r) => { let s = ""; for (const k of K) s += `${k[side][r]},`; return s; };
   const none = "0,".repeat(K.length);
-  const groups = new Map();
-  const lines = (n, side, at, empty) => { for (let r = 0; r < n; r++) { const key = keyOf(side, r); if (key === none) { empty.push(r); continue; } (groups.get(key) || groups.set(key, [[], []]).get(key))[at].push(r); } };
+  const groups = new Map(), keys = [[], []];
+  const lines = (n, side, at, empty) => { for (let r = 0; r < n; r++) { const key = keyOf(side, r); keys[at].push(key); if (key === none) { empty.push(r); continue; } (groups.get(key) || groups.set(key, [[], []]).get(key))[at].push(r); } };
   const ea = [], eb = [];
   lines(A.nr, "a", 0, ea); lines(B.nr, "b", 1, eb);
   // the same row, once on each side
@@ -161,10 +163,14 @@ function matchRows(A, B, cols) {
   X.sorted = off >= 2 && off >= 0.25 * single.length;
   const anchors = X.sorted ? [] : single.filter((_, k) => keep.has(k)), gapA = gapIn(anchors, 0), gapB = gapIn(anchors, 1);
   const G = gatherer(A.nr, B.nr);
-  // rows that are the same as one another: paired in order, and which is which isn't certain
+  // rows that are the same as one another: paired in order, and which is which isn't certain. (In rows still in their
+  // order that is done with their neighbours, below; la and lb: those with no equal, or not as many of them there.)
   let la = [], lb = [];
+  const twins = [];
   for (const [xs, ys] of groups.values()) {
     if (xs.length <= 1 && ys.length <= 1) { if (!xs.length || !ys.length) { la.push(...xs); lb.push(...ys); } continue; }
+    if (xs.length && ys.length) twins.push([xs, ys]);
+    if (!X.sorted) { if (xs.length !== ys.length) { la.push(...xs); lb.push(...ys); } if (xs.length) G.join(xs, ys); continue; }
     const inB = byGap(ys, gapB), left = [];
     for (const [g, list] of byGap(xs, gapA)) { const there = inB.get(g) || []; for (const i of list) { const j = there.shift(); if (j != null) pair(X, i, j); else left.push(i); } }
     const free = ys.filter((j) => X.b2a[j] < 0);
@@ -173,10 +179,11 @@ function matchRows(A, B, cols) {
     if (xs.length) G.join(xs, ys);
   }
   la.sort((p, q) => p - q); lb.sort((p, q) => p - q);
+  // a column that names its rows: words (or whole numbers in the first column), nearly every one there once
+  const nA = A.nr - ea.length, nB = B.nr - eb.length;
+  const names = !la.length || !lb.length ? [] : K.map((k, at) => ["a", "b"].every((side, s) => { let n = 0, one = 0, ok = 0; for (const x of k.info) if (x?.n[s]) { n += x.n[s]; if (x.n[s] === 1) one++; if (x.text || (at === 0 && x.whole)) ok += x.n[s]; } return n >= 3 && n >= 0.8 * (s ? nB : nA) && ok >= 0.9 * n && one >= 0.9 * n; }));
+  let rest = null;
   if (la.length && lb.length) {
-    // a column that names its rows: words (or whole numbers in the first column), nearly every one there once
-    const nA = A.nr - ea.length, nB = B.nr - eb.length;
-    const names = K.map((k, at) => ["a", "b"].every((side, s) => { let n = 0, one = 0, ok = 0; for (const x of k.info) if (x?.n[s]) { n += x.n[s]; if (x.n[s] === 1) one++; if (x.text || (at === 0 && x.whole)) ok += x.n[s]; } return n >= 3 && n >= 0.8 * (s ? nB : nA) && ok >= 0.9 * n && one >= 0.9 * n; }));
     const tells = (k, id) => { const x = K[k].info[id]; return !x || x.f ? 0 : (names[k] ? 3 : x.text ? 1 : 0.6) / Math.max(1, x.n[0], x.n[1]); };
     // how alike two rows are: the cells they share, the rarer the more it says
     const score = (i, j) => { let s = 0; for (let k = 0; k < K.length; k++) { const id = K[k].a[i]; if (id && id === K[k].b[j]) s += tells(k, id); } return s; };
@@ -205,12 +212,16 @@ function matchRows(A, B, cols) {
     for (const [i, m] of links) for (const [j, s] of m) { see(bestA, i, j, s); see(bestB, j, i, s); }
     // certain: each the other's best by far, and they share a name, or two cells nobody else has, or all but one cell, or most of the row
     const inGroup = new Set([...groups.values()].filter(([xs, ys]) => xs.length > 1 || (ys.length > 1 && xs.length)).flatMap(([xs, ys]) => [...xs.map((i) => `a${i}`), ...ys.map((j) => `b${j}`)]));
+    // (as many rows of either side without a pair between the same two: nobody put one in there beside it)
+    const size = (list, gap) => { const m = new Map(); for (const r of list) m.set(gap(r), (m.get(gap(r)) || 0) + 1); return m; }, sizeA = size(la, gapA), sizeB = size(lb, gapB);
     for (const [i, t] of bestA) {
       const j = t.at, u = bestB.get(j);
       if (j < 0 || u.at !== i || t.s < 0.5 || t.s < 2 * t.next || u.s < 2 * u.next || inGroup.has(`a${i}`) || inGroup.has(`b${j}`)) continue;
       const name = byName(i, j), here = !X.sorted && gapA(i) === gapB(j);
-      let eq = 0, ne = 0, only = 0;          // only: cells they share that no other row has
-      for (let k = 0; k < K.length; k++) { const p = K[k].a[i], q = K[k].b[j]; if (!p && !q) continue; if (p === q) { eq++; const n = K[k].info[p]; if (!n.f && n.n[0] === 1 && n.n[1] === 1) only++; } else ne++; }
+      let eq = 0, ne = 0, only = 0, more = 0;          // only: cells they share that no other row has; more: those beside the name
+      for (let k = 0; k < K.length; k++) { const p = K[k].a[i], q = K[k].b[j]; if (!p && !q) continue; if (p === q) { eq++; const n = K[k].info[p]; if (!n.f && n.n[0] === 1 && n.n[1] === 1) only++; if (!n.f && !names[k]) more++; } else ne++; }
+      // (nothing but the name, and it stands elsewhere or beside others: that one may have been taken out, and this one put in)
+      if (name > 0 && !more && ne && !(here && sizeA.get(gapA(i)) === sizeB.get(gapB(j)))) continue;
       if (name > 0 || only >= 2 || (name === 0 || here) && (one.has(`${i},${j}`) || (eq >= ne && t.s >= 0.6))) pair(X, i, j);
     }
     la = la.filter((i) => X.a2b[i] < 0); lb = lb.filter((j) => X.b2a[j] < 0);
@@ -222,13 +233,116 @@ function matchRows(A, B, cols) {
     for (const [g, xs] of inA) if (inB.has(g)) G.join(xs, inB.get(g));
     for (const i of la) for (const [j, s] of links.get(i) || []) if (still.has(j) && s >= 0.1) G.join([i], [j]);
     for (const x of butOne.values()) { const xs = x.a.filter((i) => X.a2b[i] < 0), ys = x.b.filter((j) => still.has(j)); if (xs.length && ys.length) G.join(xs, ys); }
-    // the likeliest of them paired all the same: right whichever it is when nobody else touched them
-    const likely = la.flatMap((i) => [...(links.get(i) || [])].filter(([j]) => still.has(j)).map(([j, s]) => [near.has(`${i},${j}`) ? s + 1 : s, i, j])).sort((p, q) => q[0] - p[0] || p[1] - q[1] || p[2] - q[2]);
-    for (const [s, i, j] of likely) if (s >= 0.25 && X.a2b[i] < 0 && X.b2a[j] < 0) pair(X, i, j);
-    for (const [g, all] of inA) { const xs = all.filter((i) => X.a2b[i] < 0), ys = (inB.get(g) || []).filter((j) => X.b2a[j] < 0); if (xs.length === ys.length) xs.forEach((i, k) => { if (K.length === 1 || (all.length === 1 && inB.get(g).length === 1) || K.some((c) => c.a[i] && c.a[i] === c.b[ys[k]])) pair(X, i, ys[k]); }); }
-    la = la.filter((i) => X.a2b[i] < 0); lb = lb.filter((j) => X.b2a[j] < 0);
+    rest = () => {
+      // the likeliest of them paired all the same: right whichever it is when nobody else touched them
+      // (in rows still in their order, one that stands elsewhere only when it is much the same)
+      const likely = la.flatMap((i) => [...(links.get(i) || [])].filter(([j]) => still.has(j)).map(([j, s]) => [near.has(`${i},${j}`) ? s + 1 : s, i, j])).sort((p, q) => q[0] - p[0] || p[1] - q[1] || p[2] - q[2]);
+      for (const [s, i, j] of likely) if (s >= (X.sorted ? 0.25 : 0.75) && X.a2b[i] < 0 && X.b2a[j] < 0) pair(X, i, j);
+      if (X.sorted) return;
+      // as many left between the same two rows on both sides: typed over
+      const now = steady(), ga = byGap(la.filter((i) => X.a2b[i] < 0), gapIn(now, 0)), gb = byGap(lb.filter((j) => X.b2a[j] < 0), gapIn(now, 1));
+      for (const [g, xs] of ga) { const ys = gb.get(g) || []; if (xs.length === ys.length) xs.forEach((i, k) => { if (K.length === 1 || xs.length === 1 || K.some((c) => c.a[i] && c.a[i] === c.b[ys[k]])) { pair(X, i, ys[k]); G.join([i], [ys[k]]); } }); }
+    };
   }
-  X.onlyA = la; X.onlyB = lb;
+  // how much of two rows is the same, 0 when it is less than a third or so
+  const share = (i, j) => {
+    let eq = 0, all = 0;
+    for (let k = 0; k < K.length; k++) { const p = K[k].a[i], q = K[k].b[j]; if (!p && !q) continue; const w = K[k].info[p || q].f || K[k].info[q || p].f ? 0.05 : names[k] ? 2 : 1; all += w; if (p === q) eq += w; }
+    return eq >= 0.3 * all && eq > 0.3 ? (0.9 * eq) / all : 0;
+  };
+  // rows with something in them and no pair yet
+  const alone = (keys, to) => keys.flatMap((k, r) => (k !== none && to[r] < 0 ? [r] : []));
+  // the pairs so far that are in the same order on both sides
+  function steady() { const all = []; X.a2b.forEach((j, i) => { if (j >= 0) all.push([i, j]); }); const keep = keptOrder(all); return all.filter((_, k) => keep.has(k)); }
+  // Rows still in their order: those left between two that are certain go together as they follow each other, the most
+  // alike in all, so that with nothing else changed what comes out reads as the other side does, row for row.
+  if (!X.sorted) {
+    const together = (i, j) => { pair(X, i, j); if (keys[0][i] !== keys[1][j]) G.join([i], [j]); };
+    let weighs = 2000000;
+    const align = (xs, ys) => {
+      let a = 0, b = 0;
+      while (a < xs.length && a < ys.length && keys[0][xs[a]] === keys[1][ys[a]]) { together(xs[a], ys[a]); a++; }
+      while (b < xs.length - a && b < ys.length - a && keys[0][xs[xs.length - 1 - b]] === keys[1][ys[ys.length - 1 - b]]) { together(xs[xs.length - 1 - b], ys[ys.length - 1 - b]); b++; }
+      xs = xs.slice(a, xs.length - b); ys = ys.slice(a, ys.length - b);
+      const n = xs.length, m = ys.length;
+      if (!n || !m) return;
+      if (n * m > weighs) {       // too many to weigh each against each: those that are the same, in their order
+        const at = new Map(), same = [];
+        for (const j of ys) (at.get(keys[1][j]) || at.set(keys[1][j], []).get(keys[1][j])).push(j);
+        for (const i of xs) { const j = at.get(keys[0][i])?.shift(); if (j != null) same.push([i, j]); }
+        const keep = keptOrder(same);
+        same.forEach(([i, j], k) => { if (keep.has(k)) together(i, j); });
+        return;
+      }
+      weighs -= n * m;
+      const W = new Float64Array(n * m), D = new Float64Array((n + 1) * (m + 1)), at = (p, q) => p * (m + 1) + q;
+      for (let p = n - 1; p >= 0; p--) for (let q = m - 1; q >= 0; q--) {
+        const w = W[p * m + q] = keys[0][xs[p]] === keys[1][ys[q]] ? 1 : share(xs[p], ys[q]);
+        D[at(p, q)] = Math.max(D[at(p + 1, q)], D[at(p, q + 1)], w ? w + D[at(p + 1, q + 1)] : 0);
+      }
+      for (let p = 0, q = 0; p < n && q < m;) {
+        const w = W[p * m + q], d = D[at(p, q)];
+        if (w && d === w + D[at(p + 1, q + 1)]) together(xs[p++], ys[q++]);
+        else if (d === D[at(p + 1, q)]) p++; else q++;
+      }
+    };
+    // A pair out of its order, and a row gone that stood where it stands now and is much like it: that one typed
+    // over, as long as it goes with the rows around them; the pair only when it doesn't.
+    const aside = [];
+    let fixed = steady();
+    if (inPlace) {
+      const on = new Set(fixed.map(([i]) => i)), inA = gapIn(fixed, 0), inB = gapIn(fixed, 1), out = [], crossed = new Set();
+      X.a2b.forEach((j, i) => { if (j < 0 || on.has(i)) return; out.push([i, j]); const p = inA(i), q = inB(j); if (Math.abs(p - q) === 1) crossed.add(Math.min(p, q)); });
+      if (out.length) {
+        const firm = fixed.filter((_, k) => !crossed.has(k)), gA = gapIn(firm, 0), gB = gapIn(firm, 1), free = byGap(alone(keys[0], X.a2b), gA);
+        for (const [i, j] of [...out, ...[...crossed].map((k) => fixed[k])]) {
+          const like = (free.get(gB(j)) || []).slice(0, 200).filter((x) => { const [xs, ys] = groups.get(keys[0][x]); return xs.length > ys.length && share(x, j) > (keys[0][i] === keys[1][j] ? 0.4 : 0); });
+          if (!like.length) continue;
+          X.a2b[i] = X.b2a[j] = -1; aside.push([i, j]); G.join([i, ...like], [j]);
+        }
+        if (aside.length) fixed = steady();
+      }
+    }
+    const xs = byGap(alone(keys[0], X.a2b), gapIn(fixed, 0)), ys = byGap(alone(keys[1], X.b2a), gapIn(fixed, 1));
+    for (const [g, list] of xs) if (ys.has(g)) align(list, ys.get(g));
+    for (const [i, j] of aside) if (X.a2b[i] < 0 && X.b2a[j] < 0) pair(X, i, j);
+    // one of several alike that stands elsewhere
+    for (const [xs, ys] of twins) { const left = ys.filter((j) => X.b2a[j] < 0); for (const i of xs) if (X.a2b[i] < 0 && left.length) pair(X, i, left.shift()); }
+  }
+  rest?.();
+  // Two that changed places, one of them typed over: as likely both were typed over where they stood.
+  if (inPlace && !X.sorted) {
+    const kept = steady(), on = new Set(kept.map(([i]) => i)), inA = gapIn(kept, 0), inB = gapIn(kept, 1), done = new Set();
+    X.a2b.forEach((j, i) => {
+      if (j < 0 || on.has(i)) return;
+      const p = inA(i), q = inB(j), at = p < q ? q - 1 : q, [x, y] = p === q ? [] : kept[at];
+      if (x == null || done.has(at) || (keys[0][i] === keys[1][j] && keys[0][x] === keys[1][y]) || !share(i, y) || !share(x, j)) return;
+      done.add(at); pair(X, i, y); pair(X, x, j); G.join([i, x], [j, y]);
+    });
+  }
+  // of rows that are the same, the first here is the first there
+  for (const [xs, ys] of twins) { const of = new Set(ys), on = xs.filter((i) => of.has(X.a2b[i])); on.map((i) => X.a2b[i]).sort((p, q) => p - q).forEach((j, k) => pair(X, on[k], j)); }
+  // A row that stands elsewhere word for word, while one much like it is missing where it stands now, or new where it
+  // stood: that one may have been typed over to read the same, and this one taken out or changed. Not certain, then. Nor
+  // is one that stands elsewhere and reads otherwise too, without a name of its own: it may be a new one.
+  if (!X.sorted) {
+    const kept = steady(), on = new Set(kept.map(([i]) => i)), far = [];
+    X.a2b.forEach((j, i) => { if (j >= 0 && !on.has(i)) far.push([i, j]); });
+    if (far.length) {
+      const inA = gapIn(kept, 0), inB = gapIn(kept, 1), odd = (keys, to, other) => keys.flatMap((k, r) => (k !== none && (to[r] < 0 || other[to[r]] !== k) ? [r] : []));
+      const oddA = byGap(odd(keys[0], X.a2b, keys[1]), inA), oddB = byGap(odd(keys[1], X.b2a, keys[0]), inB);
+      const other = ([i, j]) => { if (keys[0][i] !== keys[1][j] && !K.some((c, k) => names[k] && c.a[i] && c.a[i] === c.b[j])) G.join([i], [j]); };
+      for (const [i, j] of far) {
+        other([i, j]);
+        // (past one other row only: it may as well be that one that moved)
+        const p = inA(i), q = inB(j);
+        if (Math.abs(p - q) === 1) other(kept[Math.min(p, q)]);
+        for (const x of (oddA.get(inB(j)) || []).slice(0, 200)) if (x !== i && share(x, j)) G.join([i, x], [j]);
+        for (const y of (oddB.get(inA(i)) || []).slice(0, 200)) if (y !== j && share(i, y)) G.join([i], [j, y]);
+      }
+    }
+  }
+  X.onlyA = la = alone(keys[0], X.a2b); X.onlyB = lb = alone(keys[1], X.b2a);
   G.done(X);
   const all = [];
   X.a2b.forEach((j, i) => { if (j >= 0) all.push([i, j]); });
@@ -317,12 +431,12 @@ export function comparer(a, b, tabs, ids = new Map()) {
 // The names of these books that a range may end in (A1:End), for what reads the formulas of all of them.
 export const namesOf = (...books) => ({ names: Object.assign({}, ...books.map((m) => shortNames(m?.book).names)) });
 
-export function matchBooks(a, b) { return inBook(namesOf(a, b), () => match(a, b)); }
-function match(a, b) {
+export function matchBooks(a, b, opts = {}) { return inBook(namesOf(a, b), () => match(a, b, opts)); }
+function match(a, b, { inPlace = false }) {
   const tabs = new Map();
   for (const s of b.book.sheets) {
     if (!a.sheets[s.id] || !b.sheets[s.id]) continue;
-    const A = gridOf(a.sheets[s.id]), B = gridOf(b.sheets[s.id]), cols = matchCols(A, B), rows = matchRows(A, B, cols);
+    const A = gridOf(a.sheets[s.id]), B = gridOf(b.sheets[s.id]), cols = matchCols(A, B), rows = matchRows(A, B, cols, inPlace);
     for (const X of [rows, cols]) X.straight = X.nA === X.nB && X.b2a.every((i, j) => i === j || (i < 0 && X.a2b[j] < 0));
     tabs.set(s.id, { A, B, rows, cols, cells: [] });
   }

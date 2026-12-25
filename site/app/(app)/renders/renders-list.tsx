@@ -219,7 +219,15 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
 
   const [renaming, setRenamingState] = useState<string | null>(null);
   const renamingNow = useRef<string | null>(null);   // Enter and the blur that follows it save once
-  const setRenaming = (id: string | null) => { renamingNow.current = id; setRenamingState(id); };
+  // A name half typed stays in this tab: Back to here after leaving the page puts it in its field again, as the laptop does.
+  const DRAFT = "or-renaming";
+  const draft = useRef<{ id: string; v: string } | null>(null);
+  const setRenaming = (id: string | null) => { renamingNow.current = id; setRenamingState(id); if (!id) { draft.current = null; try { sessionStorage.removeItem(DRAFT); } catch {} } };
+  useEffect(() => {
+    let d: { id?: unknown; v?: unknown } | null = null;
+    try { d = JSON.parse(sessionStorage.getItem(DRAFT) || "null"); } catch {}
+    if (d && typeof d.id === "string" && typeof d.v === "string" && initial.some((x) => x.id === d.id)) { draft.current = { id: d.id, v: d.v.slice(0, 200) }; setRenaming(d.id); }
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const [menu, setMenu] = useState<{ id: string; anchor: HTMLElement } | null>(null);
   const [toast, setToast] = useState<{ r: Render; at: number; error?: string; note?: string; busy?: boolean } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -658,7 +666,8 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
                 <span className="app-kind">{r.pinned && <svg className="app-pin" viewBox="0 0 16 16" role="img" aria-label="Pinned"><title>Pinned</title><path d={PIN} /></svg>}{kindLabel(r.type)}</span>
                 <span className="app-name">
                   {renaming === r.id
-                    ? <input className="app-title app-rename" defaultValue={r.title} aria-label="Name" maxLength={200} autoFocus
+                    ? <input className="app-title app-rename" defaultValue={draft.current?.id === r.id ? draft.current.v : r.title} aria-label="Name" maxLength={200} autoFocus
+                        onChange={(e) => { try { sessionStorage.setItem(DRAFT, JSON.stringify({ id: r.id, v: e.currentTarget.value })); } catch {} }}
                         onFocus={(e) => { e.currentTarget.select(); keepInSight(e.currentTarget); }}
                         onClick={(e) => e.preventDefault()}
                         onKeyDown={(e) => {

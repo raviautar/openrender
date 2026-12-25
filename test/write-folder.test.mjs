@@ -60,3 +60,40 @@ test("the second file from one folder: said once that the rest go in together", 
   assert.match((await one("b.svg")).tip, /the 3 pictures and fonts of that folder go in with one call: path "assets\/", from: ".*three/);
   assert.equal((await one("c.svg")).tip, undefined);
 });
+
+const TOKENS = JSON.stringify({ color: { themes: [{ id: "light", name: "Day" }], tokens: [{ name: "sea", value: "#1B4FB5", usage: "The sea" }] }, type: { families: { sans: "Futura, sans-serif" }, groups: [] } });
+test("a design system's own tokens.json comes from a file; one that holds something else doesn't", async () => {
+  const t = connect(), { id } = JSON.parse(await t.call("create_artifact", { type: "design-system", title: "Sails" })), at = put("sails", { "tokens.json": TOKENS });
+  assert.match(await t.call("write_design_system", { id, files: { "tokens.json": { from: path.join(at, "tokens.json") } } }), /^Wrote 1 file[\s\S]*Nothing skipped/);
+  assert.match(await file(id, "project/tokens.json"), /#1B4FB5/);
+  for (const [n, text, why] of [["login", '{"access_token": "abc", "refresh_token": "def"}', /\{"color": \{"tokens"/], ["list", '["abc"]', /\{"color": /], ["torn", "abc,", /it isn't JSON/]]) {
+    const other = put(n, { "tokens.json": text });
+    await assert.rejects(t.call("write_design_system", { id, files: { "tokens.json": { from: path.join(other, "tokens.json") } } }), (e) => why.test(e.message) && /^Nothing was written: tokens\.json: that file isn't a design system's tokens\.json .* can hold keys/.test(e.message) && !/abc/.test(e.message));
+  }
+  const keys = put("keys", { "secrets.json": TOKENS });
+  await assert.rejects(t.call("write_design_system", { id, files: { "tokens.json": { from: path.join(keys, "secrets.json") } } }), /looks like it holds keys/);
+  assert.match(await file(id, "project/tokens.json"), /#1B4FB5/);
+});
+
+test("a design system made as a folder goes in as one: its folders too, with what isn't taken named", async () => {
+  const t = connect(), { id } = JSON.parse(await t.call("create_artifact", { type: "design-system", title: "Whole" })), at = put("kit", { "tokens.json": TOKENS, "README.md": "# Sails\n\nThe sea is one big field.\n", "build.py": "print(1)", ".env": "A=1" });
+  put("kit/components/Button", { "preview.html": '<!-- @dsCard group="Actions" height=88 -->\n<button class="btn">Book</button>' }); put("kit/assets/Flags", { "a.svg": svg("#111"), "b.svg": svg("#222"), "README.md": "The signal flags." }); put("kit/.git", { "x.svg": svg("#999") });
+  fs.symlinkSync(put("elsewhere", { "own.svg": svg("#777") }) + "/own.svg", path.join(at, "assets/Flags/c.svg"));
+  const said = await t.call("write_design_system", { id, files: { "./": { from: at } } });
+  assert.match(said, /^Wrote 6 files/); assert.match(said, /not taken from the folder: build\.py/); assert.doesNotMatch(said, /\.env|\.git/);
+  for (const p of ["tokens.json", "components/Button/preview.html", "assets/Flags/b.svg", "assets/Flags/README.md"]) assert.ok(await file(id, `project/${p}`), p);
+  for (const p of ["build.py", ".env", "assets/Flags/c.svg"]) assert.equal(await file(id, `project/${p}`), null, p);
+});
+
+test("one folder of a design system: with write_design_system, and as an asset", async () => {
+  const t = connect(), { id } = JSON.parse(await t.call("create_artifact", { type: "design-system", title: "Flags" })), at = put("flags", { "a.svg": svg("#111"), "b.svg": svg("#222") });
+  assert.match(await t.call("write_design_system", { id, files: { "assets/Flags/": { from: at }, "README.md": "# Flags" } }), /^Wrote 3 files/);
+  assert.match(await t.call("upload_design_system_asset", { id, path: "assets/Signals/", from: at }), /^Wrote 2 files/);
+  assert.ok(await file(id, "project/assets/Signals/a.svg"));
+  // one there that wasn't read stays, and nothing of the folder is written
+  const next = put("flags-2", { "a.svg": svg("#999"), "z.svg": svg("#888") });
+  await assert.rejects(connect().call("write_design_system", { id, files: { "assets/Flags/": { from: next } } }), /None of the files were written/);
+  assert.match(await file(id, "project/assets/Flags/a.svg"), /#111/); assert.equal(await file(id, "project/assets/Flags/z.svg"), null);
+  await assert.rejects(t.call("write_design_system", { id, files: { "assets/Flags/": { from: put("empty", {}) } } }), /empty holds nothing/);
+  await assert.rejects(connect("hosted").call("write_design_system", { id, files: { "assets/Flags/": { from: at } } }), /can't be read from here/);
+});

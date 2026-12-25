@@ -73,7 +73,7 @@ test("she takes out a line and rewords the next; he typed in the next since: two
 });
 
 test("he and she changed the same figure: hers waits apart, and taken by hand it stands whole in place of his (never 121%)", async () => {
-  for (const [was, his, hers, from, to] of [["VAT 9% on all of it.", "VAT 19% on all of it.", "VAT 21% on all of it.", "9", "21"], ["Rent 300 a month here.", "Rent 1.300 a month here.", "Rent 350 a month here.", "300", "350"], ["Ask Jan first, then go.", "Ask Janneke first, then go.", "Ask Femke first, then go.", "Jan", "Femke"]]) {
+  for (const [was, his, hers, from, to] of [["VAT 9% on all of it.", "VAT 19% on all of it.", "VAT 21% on all of it.", "9", "21"], ["Rent 300 a month here.", "Rent 1.300 a month here.", "Rent 350 a month here.", "300", "350"], ["Ask Jan first, then go.", "Ask Janneke first, then go.", "Ask Femke first, then go.", "Jan", "Femke"], ["Rent 12 a month here.", "Rent 112 a month here.", "Rent 12.50 a month here.", "12", "12.50"], ["Rent 1.250 a month here.", "Rent 1.350 a month here.", "Rent 1.250,50 a month here.", "1.250", "1.250,50"]]) {
     const id = await doc(`First line here.\n\n${was}\n\nLast line here.\n`);
     const f = edit(await out(id), (x) => tracked(x, was, from, to));
     await put(id, `First line here.\n\n${his}\n\nLast line here.\n`);
@@ -94,4 +94,15 @@ test("an agent's suggestion on a figure he changed since: taken, its figure stan
   const items = (await j("GET", `/api/artifacts/${id}/doc/suggestions`)).body.items;
   await j("POST", `/api/artifacts/${id}/doc/suggestions/${items[0].id}/accept`, {});
   assert.equal(await md(id), "The budget is 1.500 euro for the year.\n");
+});
+
+test("she changes a line he took out since: it waits apart, saying the line is gone, and never goes onto the line that begins the same", async () => {
+  const id = await doc("Drills, saws and paint in Gouda.\n\nThe shop costs 500 a month.\n\nDrills, saws and paint in Leiden.\n\nEnd of plan.\n");
+  const f = edit(await out(id), (x) => tracked(x, "Drills, saws and paint in Leiden.", "paint", "glue"));
+  await put(id, "Drills, saws and paint in Gouda.\n\nThe shop costs 500 a month.\n\nEnd of plan.\n");
+  const r = await back(f);
+  assert.ok(r.suggestions === 1 && r.unsure === 1, JSON.stringify(r));
+  const items = await acceptAll(id);
+  assert.match(items[0].why, /isn't in the doc any more: “Drills, saws and paint in Leiden\.”/);
+  assert.equal(await md(id), "Drills, saws and paint in Gouda.\n\nThe shop costs 500 a month.\n\nEnd of plan.\n", "nothing taken");
 });

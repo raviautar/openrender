@@ -547,7 +547,7 @@ export async function startDs(A, ctx = {}) {
     const sw = `<button type="button" class="ds-btn ds-themesw" data-act="themes" aria-haspopup="menu">${esc(th.name)}${icon("down", 12)}</button>`;
     const note = S.data.static ? `<p class="ds-static">${DI.warn}<span>${esc(S.data.static)}</span></p>` : "";
     const rowsOf = (cs) => cs.map((c) => `<tr data-row="${esc(c.name)}" data-find="${esc(`${c.name} ${c.summary} ${c.group || ""}`)}"><td class="ds-name"><span class="ds-cname">${esc(c.name)}</span>${c.marker?.subtitle && c.marker.subtitle !== true ? `<small>${esc(c.marker.subtitle)}</small>` : ""}</td>
-      <td class="ds-prev">${c.preview ? `<iframe class="ds-frame" data-frame="comp" data-path="${esc(c.preview)}" data-h="${c.marker.height}" style="height:${c.marker.height}px" title="${esc(c.name)} preview" sandbox="${S.data.static ? "" : "allow-scripts"}" scrolling="no"></iframe>` : `<span class="ds-empty small">No preview yet</span>`}</td>
+      <td class="ds-prev">${c.preview ? `<div class="ds-fit"><iframe class="ds-frame" data-frame="comp" data-path="${esc(c.preview)}" data-h="${c.marker.height}" style="height:${c.marker.height}px" title="${esc(c.name)} preview" sandbox="${S.data.static ? "" : "allow-scripts"}" scrolling="no"></iframe></div>` : `<span class="ds-empty small">No preview yet</span>`}</td>
       <td class="ds-end">${noteBtn(`comp:${c.name}`, !!c.readme)}${rowTail("components", c.name)}</td></tr>`).join("");
     const body = list.length ? [...groups.entries()].map(([g, cs]) => `<div class="ds-group" data-group="${esc(g)}">${g ? `<div class="ds-ghead"><span>${esc(g)}</span></div>` : ""}<div class="ds-tw"><table class="ds-table ds-comps"><tr><th>Name</th><th>Preview</th><th></th></tr>${rowsOf(cs)}</table></div></div>`).join("")
       : `<p class="ds-lede">Ask your agent to build the components from your code. Each one gets a live preview and its usage notes.</p><p class="ds-empty">No components yet.</p>`;
@@ -576,14 +576,32 @@ export async function startDs(A, ctx = {}) {
     f.style.width = "960px"; f.style.height = `${h}px`; f.style.transform = `scale(${s})`;
     box.style.height = `${h * s}px`;
   }
-  new ResizeObserver(() => fitCover()).observe(col);
+  // A component's preview has the width of its place; one that is wider than that (a sign drawn 960 wide, any of them on a
+  // phone) is shown whole and smaller, as the cover is, not cut at the edge.
+  const WIDEST = 1200;
+  function fitComp(f) {
+    const box = f.parentElement, room = box.clientWidth;
+    // another width of the page: what fits is asked again (a frame out of sight doesn't say it by itself)
+    if (f.dataset.w && Math.abs(room - Number(f.dataset.room)) > 24) { f.dataset.w = ""; try { f.contentWindow?.postMessage({ oa: "ds", t: "size" }, "*"); } catch {} }
+    const w = Math.min(WIDEST, Number(f.dataset.w) || 0), h = Math.max(Number(f.dataset.h) || 120, Math.min(4000, Number(f.dataset.tall) || 0)), s = w > room ? room / w : 1;
+    f.dataset.room = room;
+    box.classList.toggle("small", s < 1);
+    f.style.width = s < 1 ? `${w}px` : ""; f.style.transform = s < 1 ? `scale(${s})` : ""; f.style.height = `${h}px`;
+    box.style.height = s < 1 ? `${Math.ceil(h * s)}px` : "";
+  }
+  const fitComps = () => { for (const f of S.frames) if (f.dataset.frame === "comp" && f.isConnected && f.dataset.room && f.parentElement.clientWidth !== Number(f.dataset.room)) fitComp(f); };
+  new ResizeObserver(() => { fitCover(); requestAnimationFrame(fitComps); }).observe(col);
   addEventListener("message", (e) => {
     const m = e.data;
     if (!m || m.oa !== "ds-frame") return;
     const f = [...S.frames].find((x) => x.contentWindow === e.source);
     if (!f) return;
     if (m.error) { f.closest("td")?.classList.add("ds-err"); f.title = `The preview stopped: ${m.error}`; }
-    if (m.h && f.dataset.frame === "comp") f.style.height = `${Math.max(Number(f.dataset.h) || 120, Math.min(4000, m.h))}px`;
+    if (m.h && f.dataset.frame === "comp") {
+      f.dataset.tall = m.h;
+      if (m.w > Number(f.dataset.w || 0)) f.dataset.w = m.w;
+      fitComp(f);
+    }
   });
   // A token edit reaches every preview at once.
   function pushTokens() {
