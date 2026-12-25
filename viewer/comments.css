@@ -134,6 +134,11 @@ body.pin-near #stage, body.pin-near #stage * { cursor: pointer !important; }
 .c-who .acts .icon-btn { width: 26px; height: 26px; }
 .c-who .acts .icon-btn.small { width: 22px; height: 22px; visibility: hidden; }
 .c-msg:hover .acts .icon-btn.small, .c-msg .acts .icon-btn.small[aria-expanded="true"] { visibility: visible; }
+/* a thumb: Resolve, ··· and Close stood 26 px apart */
+@media (pointer: coarse) {
+  .c-who .acts { margin: -7px -8px -7px auto; }
+  .c-who .acts .icon-btn, .c-who .acts .icon-btn.small { width: 40px; height: 40px; }
+}
 .c-resolve[aria-pressed="true"] { color: var(--accent); }
 .c-text { padding: 2px 0 0 29px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
 .c-see { margin: 4px 0 0 29px; font-size: 12.5px; }
