@@ -193,3 +193,26 @@ test("a sum below zero is shown as the sheet shows its negative cells", async ()
   assert.equal(await say([["12.5%"], ["10.0%"]], [[0.125], [0.1]]), "22.5%");
   assert.equal(await say([["(300)"], ["400"]], [[-300], [400]]), "100");
 });
+
+test("a sum of a sheet in Dutch, German or French is written as that sheet writes its numbers", async () => {
+  const { formatValue } = await import("../viewer/sheet-format.js"), { valuesGot } = await import("../viewer/sheet-figures.js");
+  const say = async (locale, fmt, held) => (await fillFigures(`<b data-oa-from='{"sheet":"S","sum":"B2:B9"}'></b>`, { get: async () => valuesGot({ locale, rows: held.map((v) => [formatValue(v, fmt, locale).text]), values: held.map((v) => [v]) }) })).html.replace(/<[^>]+>/g, "");
+  for (const [locale, fmt, held, want] of [
+    ["nl-NL", "€ #,##0.00", [12.5, 13.25], "€ 25,75"], ["nl-NL", "€ #,##0.00", [1234.5, 12.5], "€ 1.247,00"], ["nl-NL", "#,##0", [1234, 2500], "3.734"], ["nl-NL", null, [12.5, 13.25], "25,75"],
+    ["nl-NL", "0.0%", [0.125, 0.25], "37,5%"], ["nl-NL", "€ #,##0.00;(€ #,##0.00)", [100, -1300.5], "(€ 1.200,50)"], ["de-DE", "#,##0.00 €", [1234.5, 99.95], "1.334,45 €"], ["fr-FR", "#,##0.00 €", [1234.5, 99.95], "1 334,45 €"],
+    ["en-US", "€#,##0.00", [1234.5, 12.5], "€1,247.00"], ["en-GB", "£#,##0", [1250, 400], "£1,650"],
+  ]) assert.equal(await say(locale, fmt, held), want, `${locale} ${fmt}`);
+  // through the sheet itself: the language comes along
+  const s = await post("/api/artifacts", { type: "sheet", title: "Made-up kosten" });
+  await post(`/api/artifacts/${s.id}/sheet/ops`, { ops: [{ op: "book.update", locale: "nl-NL" }, { op: "cells.set", at: "A1", values: [["Post", "Bedrag"], ["Verf", "€ 12,50"], ["Lijm", "€ 13,25"], ["Hout", "=NA()"]] }] });
+  const { id } = await ok("create_artifact", { type: "slides", title: "Made-up praatje" });
+  const slide = (range) => `<p class="t-body">Samen <span data-oa-from='{"sheet": "${s.id}", "sum": "${range}"}'></span>.</p>`;
+  const r = await ok("add_slide", { id, html: slide("B2:B3") });
+  const file = (await ok("get_deck", { id })).slides.find((x) => x.id === r.added).file;
+  assert.match(await slideText(id, file), /Samen <span[^>]*>€ 25,75<\/span>\./);
+  // a cell with an error in it: no sum, said when it is written, and when it comes later
+  await assert.rejects(T.call("add_slide", { id, html: slide("B2:B4") }), /Nothing was written: .*a cell of B2:B4 shows #N\/A, so there is no sum/);
+  await post(`/api/artifacts/${s.id}/sheet/ops`, { ops: [{ op: "cells.set", at: "B3", values: [["=NA()"]] }] });
+  const [said] = (await ok("get_deck", { id })).slides.find((x) => x.id === r.added).numbers_behind_their_sheet;
+  assert.match(said, /^€ 25,75 \(the sum of B2:B3\): a cell of B2:B3 shows #N\/A, so there is no sum in the sheet now; the slide keeps € 25,75 \(sheet /);
+});
