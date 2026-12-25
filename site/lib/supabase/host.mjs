@@ -138,13 +138,15 @@ export function isText(buf) {
 }
 
 // Old versions, what agents changed and kept files: in the bucket, fetched only for a request that needs them.
-const HISTORY = /(^|\/)\.(versions|([a-z]+-)?history)\/(?!index\.json$)/;
-const ASIDE = /^\.kept\/|(^|\/)\.(versions|([a-z]+-)?history)\/(?!index\.json$)/;
+// Not their lists, nor a sheet's moves.json (lib/sheets.mjs): it counts the sheet's writes, and every read of the sheet says
+// the count. Without it a page was told of write 0, took it for an old answer and asked again, at once and without end.
+const HISTORY = /(^|\/)\.(versions|([a-z]+-)?history)\/(?!(index|moves)\.json$)/;
+const ASIDE = /^\.kept\/|(^|\/)\.(versions|([a-z]+-)?history)\/(?!(index|moves)\.json$)/;
 const SHEET_PULL = /^\/api\/artifacts\/[^/?]+\/sheet\/pull(\?|$)/;
 const READS_ASIDE = /\/(versions|v|history|changes)(\/|$|\?)|[?&](kept|restore|version|from)=/;
 // What a render is made of, big or small: without one of these the app would take it for empty and save that.
 const WRITTEN = /\.(json|md|html|css|js)$/;
-const isLive = (rel) => WRITTEN.test(rel) && (!rel.split("/").some((x) => x.startsWith(".")) || (/\/index\.json$/.test(rel) && !rel.startsWith(".kept/")));
+const isLive = (rel) => WRITTEN.test(rel) && (!rel.split("/").some((x) => x.startsWith(".")) || (/\/(index|moves)\.json$/.test(rel) && !rel.startsWith(".kept/")));
 // Reads that need none of a render's pictures but the one they name: what a design's page asks for as it opens, its
 // boards and their files (storage counts the ones still in the bucket). A big design's pictures (hundreds, 73 MB) came down before its first answer; now each when it is asked for.
 // Pictures of its boards (thumbs without peek), exports and the rest still get them all first.
