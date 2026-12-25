@@ -288,3 +288,24 @@ test("notes, links, a tab's colour and how it prints come along, and an agent re
   assert.match(said, /Links: A1 https:\/\/example\.com/);
   assert.doesNotMatch(await ok("get_sheet", { id, range: "C1:D4" }), /Notes:|Links:/);
 });
+
+test("next month's CSV into the list a tab holds: an agent hears it could, does it with sheet, and is told what to ask", async () => {
+  const jan = "Order,Customer,Total\nO-1,Ada Brook,24\nO-2,Ben Castell,80\nO-3,Ada Brook,135\n", feb = "Order,Customer name,Channel,Total\nO-3,Ada Brook,Web,130\nO-4,Ada Brooke,Web,12\nO-5,Ben Castell,Shop,45\nO-2,Ben Castell,Shop,80\n";
+  const id = idIn(await ok("import_sheet", { path: put("orders.csv", jan) }));
+  await person(id, { op: "cells.set", at: "F1", values: [["=SUM(C2:C4)"]] });
+  const s1 = (await info(id)).sheets[0];
+  const first = await ok("import_sheet", { path: put("february.csv", feb), id });
+  assert.match(first, new RegExp(`Its columns are those of the list on “${s1.name}” \\(A1:C4\\)[^]*sheet "${s1.id}"`));
+  await ok("undo_change", { id });
+  const said = await ok("import_sheet", { path: put("february.csv", feb), id, sheet: s1.id });
+  assert.match(said, /Added 2 rows of february\.csv to the list on “[^”]+” of [^\n]+, rows 5 to 6/);
+  assert.match(said, /1 row of it was in the list already/);
+  assert.match(said, /row 4 \(O-3\): Total is 135, 130 in the file/);
+  assert.match(said, /“Customer name” went in “Customer”/); assert.match(said, /“Channel” is a new column/); assert.match(said, /“Ada Brooke” \(1 row\)[^\n]*ask the user/); assert.match(said, /take the new rows in: [^\n]*!F1/);
+  const m = await client.call("GET", `/api/artifacts/${id}/sheet`), c = m.sheets[s1.id].cells;
+  assert.deepEqual([c.F1?.f ?? c.G1?.f, c.A5.v, c.B6.v, c.C6.v, c.C4.v, m.book.sheets.length], ["=SUM(C2:C6)", "O-4", "Ben Castell", 45, 135, 1]);
+  // read, and nothing brought in: what the page asks with
+  const seen = await client.call("POST", `/api/artifacts/${id}/sheet/import?format=csv&look=1`, Buffer.from(feb), { type: "text/csv" });
+  assert.deepEqual(seen.tabs[0].rows[1], ["O-3", "Ada Brook", "Web", "130"]);
+  assert.equal((await info(id)).sheets.length, 1);
+});

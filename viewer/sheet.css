@@ -390,6 +390,16 @@ dialog.oa-dialog .actions .grow { flex: 1; }
 .sx-check .sx-tick input { flex: none; height: 15px; width: 15px; margin: 1px 0 0; padding: 0; accent-color: var(--accent); }
 .sx-check .bad { margin: 0 0 12px; font-size: 13px; color: var(--danger); }
 .sx-check [hidden] { display: none; }
+.sx-add ul { margin: 0 0 14px; padding: 0 0 0 18px; font-size: 14px; line-height: 1.5; }
+.sx-add li { margin-bottom: 6px; }
+.sx-add .sx-add-odd { margin: 4px 0; font-size: 13px; color: var(--ink-2); }
+.sx-add .sx-tick { display: flex; align-items: flex-start; gap: 8px; margin: 2px 0; }
+.sx-add .sx-tick input { flex: none; height: 16px; width: 16px; margin: 3px 0 0; padding: 0; accent-color: var(--accent); }
+.sx-add-cols { margin-bottom: 16px; }
+.sx-add-cols label { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; font-size: 14px; }
+.sx-add-cols span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.sx-add-cols select { flex: 1.4; min-width: 0; height: 34px; padding: 0 8px; border: 1px solid var(--line-2, var(--line)); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; }
+.sx-add [hidden] { display: none; }
 .sx-nt.no .tx { color: var(--danger); }
 .sx-cf .cc-grid { margin-bottom: 16px; grid-template-columns: repeat(8, 28px); }
 
