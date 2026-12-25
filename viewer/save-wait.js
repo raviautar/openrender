@@ -132,13 +132,14 @@ export function waitOver(line, saved = true) {
   if (saved) toast("Saved. Your changes are all in.");
 }
 
-// once() again and again, until it answers something else than {later: why}: what was saved, or null for nothing.
+// once() again and again, until it answers something else than {later: why}: what was saved, or null for nothing. It gets
+// a function for when the server has answered and only the person's own word is waited for: the line goes then.
 export async function keepTrying(once) {
   const line = {};
   let saved = false;
   try {
     for (let tries = 1; ; tries++) {
-      const out = await once();
+      const out = await once(() => waitOver(line, false));
       if (!out || !("later" in out)) { saved = !!out; return out; }
       await waitABit(line, tries, out.later);
     }

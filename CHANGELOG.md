@@ -70,6 +70,7 @@
 
 ### Docs
 
+- On a phone or a tablet a table, a picture, a divider and the like go under the line you tapped. They cut that line in two where the tap had put the caret.
 - An equation with one } too many inside a matrix, cases or aligned lines no longer stops the page, and the server when that doc is exported or checked: it shows as typed, in red, with what isn't understood.
 - An equation with a full stop or dots in it (x = 1. or 1, 2, ..., n) is drawn, and its doc exports to Word and HTML again; it failed on the first dot that isn't part of a number.
 - On a phone, the bar at the bottom makes a line a heading (with the lists). Deleting a line, a table or a picture says so, with an Undo beside it.
@@ -117,11 +118,15 @@
 - In the presenter window a pen draws on the room's screen too, and E wipes both. The phone remote says the next slide's title.
 - A chart with a few bars draws them narrower, and a target an agent marks as a line stays a line over the bars. Looking at a slide says when a few bars have no numbers on them, or a target is one more bar.
 - A slide opened without a connection says so and comes by itself once there is one; the browser's own error page stayed in its place.
+- You can type on while words you wrote without a connection are being saved. Before, that could close the text under your hands, and the next letter replaced all of it.
 
 ### Sheets
 
+- Return after a tab's new name no longer empties the cell you had picked: the line it types went into that cell and took the place of what was there. The same after a filter or a chart asked for in words.
+- Pick an empty cell and ask for a chart: it is of the one list on the tab, and stands where you picked. It only said to select the numbers first.
 - A row you put in right under the names of a list is counted by every total that reads those rows. On an invoice the total took it in and the VAT by rate gave a wrong amount or an error.
 - A row typed under a list whose columns are named by a month, a year or a week number (Jan 26, 2026, 1) counts in the totals, the colours and the other tabs. Only the chart took it in; the totals left it out without a word.
+- Sorting a budget whose columns are months or years keeps the names on top. They were sorted in among the rows.
 - A row you type right under the names gets its own amount, as one in the middle does; it stayed empty, and the total was too low. The same beside a month with nothing in it yet.
 - A sheet with a number under a format that is for words alone ("Nr. "@, from an Excel file) is drawn again: the number shows as it is, as in Excel.
 - Something you typed without a line, in a row that somebody deleted before you were back: the page now says it isn't saved, and where you had typed it, also when it opens while the server is away for a moment. Then it said nothing.
@@ -191,6 +196,7 @@
 - Make a dashboard: a last row whose one number happens to be the sum of the others is a row when it has fewer of something else than a row above it, with a click for the other reading.
 - While OpenRender can't be reached a dashboard keeps its numbers, says since when they are, and loads them again by itself when it's back. Loading again without a line put "error" in their place and said that nothing changed.
 - Words typed on a dashboard without a line are saved at your next visit when the page was closed meanwhile. They were lost, though the page said they were kept.
+- When two people add words at the same place of a text at the same time, both stay; before, the second one was asked whose to keep.
 
 ### Code
 

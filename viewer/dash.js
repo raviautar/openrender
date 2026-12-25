@@ -886,8 +886,8 @@ export async function startDash(A, ctx = {}) {
   const sendWords = (page, edits) => {
     let broken = 0;
     // signed out, or no answer: they wait and go again by themselves
-    return keepTrying(async () => {
-      try { return await sendPencil({ post: postDash, ask: confirmDialog, copy: copyWords, page, edits }); } catch (e) {
+    return keepTrying(async (there) => {
+      try { return await sendPencil({ post: postDash, ask: (o) => { there(); return confirmDialog(o); }, copy: copyWords, page, edits }); } catch (e) {
         if (!e.words && isLater(e.status, e.message, broken++, down(e.status, e.data))) { if (typed.size) keepTyped(); return { later: e.status ? e.message : null }; }
         throw e;
       }

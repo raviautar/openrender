@@ -241,8 +241,8 @@ function locate(text, old, near = 0, around = null) {
   }
   return { at: best, like };
 }
-// Both sides' changes to the same words, as HTML: a word, a tag or a space at a time. null when they touch the same
-// ones, or the tags wouldn't close.
+// Both sides' changes to the same words, as HTML: a word, a tag or a space at a time. Words both only added in the same
+// place both stay, theirs first. null when they touch the same ones, or the tags wouldn't close.
 const tokens = (s) => String(s).match(/<[^>]*>|\s+|[^\s<]+|</g) || [];
 export function mergeWords(old, mine, theirs) {
   const base = tokens(old);
@@ -259,6 +259,8 @@ export function mergeWords(old, mine, theirs) {
   const all = [...a];
   for (const h of b) {
     if (a.some((x) => x.from === h.from && x.to === h.to && x.put === h.put)) continue;
+    const x = h.to === h.from && a.find((y) => y.from === h.from && y.to === h.from), both = x && bothPut(h.put, x.put);
+    if (both) { all[all.indexOf(x)] = { ...x, put: both }; continue; }
     if (a.some((x) => (x.from < h.to && h.from < x.to) || (x.from === h.from && (x.to === x.from || h.to === h.from)))) return null;
     all.push(h);
   }
@@ -274,6 +276,13 @@ export function mergeWords(old, mine, theirs) {
   }
   return open.length ? null : out;
 }
+
+// (words with the space on the same side of them; one that goes on from the other is the longer one)
+const bothPut = (theirs, mine) => {
+  if (/[<>]/.test(theirs + mine)) return null;
+  if (theirs.startsWith(mine) || mine.startsWith(theirs)) return theirs.length > mine.length ? theirs : mine;
+  return (/^\s+\S/.test(theirs) && /^\s+\S/.test(mine)) || (/\S\s+$/.test(theirs) && /\S\s+$/.test(mine)) ? theirs + mine : null;
+};
 
 export const plain = (html) => String(html).replace(/<br\s*\/?>/gi, " ").replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 const wordsOf = (html) => plain(html).split(" ").filter(Boolean);

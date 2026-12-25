@@ -134,7 +134,6 @@ export function tableRefs(s, find, at, own = null) {
 
 // ---------- tokens
 
-export const ERRORS = ["#DIV/0!", "#REF!", "#NAME?", "#VALUE!", "#N/A", "#NUM!", "#NULL!", "#SPILL!", "#CALC!", "#CYCLE!", "#ERROR!"];
 const ERR_RE = /(#DIV\/0!|#REF!|#NAME\?|#VALUE!|#N\/A|#NUM!|#NULL!|#SPILL!|#CALC!|#CYCLE!|#ERROR!)/iy;
 const CELL = "\\$?[A-Za-z]{1,3}\\$?[0-9]{1,7}";
 const COLS = "\\$?[A-Za-z]{1,3}:\\$?[A-Za-z]{1,3}";

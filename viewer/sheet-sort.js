@@ -91,8 +91,8 @@ function planOf(model, sid, g, c, desc, { value, include = false, over = false, 
   let head = null, headSure = true;
   const titles = [];
   if (g.c2 > g.c1) while (top <= g.r2 && filled(top) === 1 && words(top)) titles.push(top++);
-  if (top <= g.r2 && words(top) && top < g.r2) {
-    const h = headed({ ...g, r1: top }, value);
+  if (top < g.r2) {
+    const h = headed({ ...g, r1: top }, value, S);
     if (h === "yes") head = top;
     else if (h === "maybe") {
       // names set apart in bold are names; otherwise it's a guess, and asked
