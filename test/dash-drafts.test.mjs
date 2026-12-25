@@ -490,6 +490,8 @@ test("the pencil: what is told apart, which of two alike elements, and words tha
   assert.equal(mergeWords("Bread sold", "Bread sold in May", "Bread sold today"), "Bread sold today in May", "both only added words there: both stay");
   assert.equal(mergeWords("Bread sold", "All Bread sold", "Rye Bread sold"), "Rye All Bread sold");
   assert.equal(mergeWords("Bread sold", "Bread sold in May", "Bread sold in"), "Bread sold in May");
+  assert.equal(mergeWords("Bread sold", "Bread sold in", "Bread sold in May"), "Bread sold in May");
+  assert.equal(mergeWords("Sold by", "Sold by car", "Sold by carpet makers"), null, "theirs goes on inside my last word, so it is another word: he is asked, his isn't dropped");
   assert.equal(mergeWords("Bread sold", "Bread sold <b>x</b>", "Bread sold y"), null, "marks: he is asked");
   assert.equal(mergeWords("", "12", "15"), null, "two numbers for an empty place: he is asked");
   assert.equal(mergeWords("a b c", "a <b>b c</b>", "<i>a b</i> c"), null, "tags that would cross");
