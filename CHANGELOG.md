@@ -32,6 +32,7 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 - Sheets on a phone: what looks off after a file comes in is said over the width of the screen, and leaves half of the sheet in sight.
 - A range filled from a file no longer offers to refresh every 15 minutes where nothing can read that file again. An agent that asks for it hears why.
 - Make chart on a list of orders draws the amount by month, or by a column of few names; it drew a line through every order number.
+- Times with a time zone in a file you bring in (2026-01-31T23:30:00Z, as web tools write them) are dates; they stayed text. A dashboard of days with a time behind them goes by month, as one of days does; it drew every row. The line after the import says which zone.
 - ⌥= under a list that isn't filled in yet adds up all its rows, so the total is right once they are; it took only the rows that had a number.
 - Sort takes the whole of an export that ends with its total. An empty row in it and a total under it made it sort the rows before that empty row only, without a word.
 
@@ -69,6 +70,7 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 - Docs, keys as in Google Docs and Word: Cmd+Shift+Up and Down select to the doc's start and end (they moved the line; the line now moves with Ctrl+Shift+Up and Down). On a Mac, Ctrl+K, Ctrl+E, Ctrl+B and Ctrl+Y are the Mac's own text keys again, not link, code, bold and redo. Up and Down through a table keep the column they started at, also into and out of it. Cmd+Fn+Delete at a line's end joins the next line in the doc, not only on screen.
 - A picture taken from a doc side by side (Take this) is copied into this doc: it showed nothing, its address pointed at this doc's own files.
 - Docs on a phone or a tablet: a picture tapped opens its menu (describe it, its size, replace it, delete it); a tap picked it and offered nothing.
+- Words dragged with the mouse move where you let go, with their look and one space either side as in Word; with Option held they are copied; whole lines move as lines; one Cmd+Z puts them back. A drag did nothing.
 - Docs out to Word: a picture centred and kept with its caption, highlights as Word's own highlight (Word's No Color takes them off), figure and table numbers in captions as Word's numbering fields, a short bold line kept with the lines under it, and comments in Word's comment style.
 - Docs on paper (PDF): margins as a printed document has them (20 mm top, 18 mm bottom), the fonts the doc shows on screen instead of the server's, a Contents title and a Notes title over the footnotes, note numbers in the text's colour, the subtitle and captions in their own look, square pictures, and a size within half a point of the paragraph's (a slip in a Word file) no longer makes words jump mid-sentence. The length told to an agent counts the new margins.
 - Out to Word, a word replaced in a Word file by two people (one took it out, another put the new one in) keeps each one's name on their half, not both under one.
@@ -90,6 +92,7 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 - On a phone: typing brings the words up close, and the whole slide comes back when you are done.
 - Slides from PowerPoint: a doughnut chart comes in as a doughnut (it was a pie) and a radar chart as a radar (it was a marked place with its numbers); an area chart's areas are filled as PowerPoint draws them; a link has the theme's link colour, not its first accent.
 - Replace keeps a sign written as a code (€, —, é in a slide's file) as it was, and leaves the words drawn in a chart alone, as Find does. A slide number from PowerPoint says the number the slide has now: after a move, in a copy.
+- Words you typed on a slide somebody else changed meanwhile are kept beside it, also when the connection goes right then; they could be dropped without a word.
 
 ### Designs
 
@@ -98,6 +101,7 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 - Same on the other artboards: a header, a button or a tab bar changed on one artboard is changed on every artboard that has it, each keeping its own words, with one Undo. The ones it leaves alone say why.
 - Arrows and lines hold on to what they point at and follow it. Rectangles and ellipses take a label. Size and position are fields you can type in, with the common screens a pick away.
 - On a page of many artboards a small map stands in the corner, and every artboard still shows the start of its name.
+- With nothing selected, the arrow keys move around the page. Pictures of the artboards come about three times sooner in the app on your computer.
 - ⌘Z takes back only your own change. Words typed just before you close the page are saved.
 - Artboards, slides and whiteboards can be used by keyboard, and tell a screen reader what is selected (not tried with one yet).
 - A comment on words that stand on an artboard more than once (Book now on three cards) stays where you put it when those words change.
@@ -107,6 +111,7 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 - Export has SVG and PDF beside PNG, with words you can select in both. What you selected can go out alone or be copied as a picture.
 - Votes are counted: a total on each item with two stickers or more, and a list of everything voted on.
 - Cells from a sheet or Excel paste as a table.
+- On a phone a whiteboard opens with all of it in view, or on its first section when all of it would be too small to read.
 
 ### Design systems
 
@@ -171,6 +176,7 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 - `import_file` brings in PowerPoint, Word, Markdown, Excel, CSV, a design's .zip and Figma tokens, `export_artifact` saves one in any of its formats, `turn_into`, `search_artifacts`, `add_comment` and `restore_artifact` do what you do on the page.
 - The descriptions of the tools take less of your agent's context, and every skill was rewritten.
 - The plugin's hooks tell the OpenRender on your computer when you send your agent a message and when it stops, so its pages show it at work at once, and hand the agent the slide you have in view. Nothing you type is sent. `OPENRENDER_AT_WORK=off` turns them off.
+- On a design, an agent is told the page and the artboard you have in view, so "this one" means the one you are looking at.
 
 ### For developers
 
