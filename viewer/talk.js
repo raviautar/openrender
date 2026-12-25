@@ -132,7 +132,7 @@ export function realtimeLink({ url, key, topic, track = false }) {
 
 // A phone in a deck that is being presented elsewhere: a bar that says so, and the remote it opens. The remote shows the
 // notes of the slide the talk is on, and goes on or back at a tap (at once here; the talk says where it is after).
-export function phoneRemote({ deck, link, slides = () => deck().slides.filter((s) => !s.skip) }) {
+export function phoneRemote({ deck, link, slides = () => deck().slides.filter((s) => !s.skip), title = null }) {
   let at = null, since = null, bar = null, view = null;
   const list = () => slides();
   link.on((w) => {
@@ -180,7 +180,10 @@ export function phoneRemote({ deck, link, slides = () => deck().slides.filter((s
     view.querySelector(".tr-count").textContent = s ? `Slide ${i + 1} of ${l.length}` : "The talk has stopped";
     view.querySelector(".tr-notes").innerHTML = s ? (s.notes ? esc(s.notes).replace(/\n/g, "<br>") : `<span class="tr-none">No notes for this slide.</span>`) : "";
     const next = l[i + 1];
-    view.querySelector(".tr-next").textContent = next ? `Next: slide ${i + 2}` : s ? "This is the last slide" : "";
+    const nextEl = view.querySelector(".tr-next");
+    nextEl.textContent = next ? `Next: slide ${i + 2}` : s ? "This is the last slide" : "";
+    // and by its title, once its words are read (title(slide), from the deck's page)
+    if (next && title) Promise.resolve(title(next)).then((t) => { if (t && view && l[i + 1] === next && list()[i + 1]?.id === next.id) nextEl.textContent = `Next: ${t.length > 70 ? t.slice(0, 69) + "…" : t}`; }, () => {});
     view.querySelector(".tr-back").disabled = !s || i === 0;
     view.querySelector(".tr-fwd").disabled = !s || i >= l.length - 1;
   }

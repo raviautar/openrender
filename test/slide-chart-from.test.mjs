@@ -216,3 +216,13 @@ test("a sum of a sheet in Dutch, German or French is written as that sheet write
   const [said] = (await ok("get_deck", { id })).slides.find((x) => x.id === r.added).numbers_behind_their_sheet;
   assert.match(said, /^€ 25,75 \(the sum of B2:B3\): a cell of B2:B3 shows #N\/A, so there is no sum in the sheet now; the slide keeps € 25,75 \(sheet /);
 });
+
+test("a target the agent marks as a line stays one, and the legend stands where it said", async () => {
+  const tag = (c) => `<svg data-oa-chart="${JSON.stringify(c).replace(/"/g, "&quot;")}" width="1200" height="600"></svg>`;
+  const r = await drawCharts(tag({ type: "column", legend: "right", labels: ["Q1", "Q2"], series: [{ name: "Sold", values: [3, 4] }, { name: "Target", values: [5, 5], line: true }] }), { get: async () => [] });
+  assert.deepEqual(r.problems, []);
+  const spec = chartTags(r.html)[0].spec;
+  assert.equal(spec.legend, "right");
+  assert.deepEqual(spec.series.map((s) => !!s.line), [false, true]);
+  assert.match(r.html, /<polyline|<path[^>]*fill="none"/);
+});

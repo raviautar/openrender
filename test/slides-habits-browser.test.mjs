@@ -294,12 +294,14 @@ test("several slides picked and dragged move together; Move to…; find and repl
 
     // 3. find and replace: every "quarterly", any case, in the words and the notes; the class and the style stay
     await run(`document.activeElement?.blur?.()`);
+    // (Find reads every slide's words in one request with the deck, and Replace takes them, none read again before it saves: on the site each request takes its turn, and 120 slides read one by one took 7 s)
+    await run(`(() => { window.__reads = 0; const f = window.fetch; window.fetch = function (u, o) { if (/deck\\/ops/.test(String(u))) window.__sent = true; else if (!window.__sent && /slide-[^/?]*\\.html/.test(String(u))) window.__reads++; return f.apply(this, arguments); }; })()`);
     await key("f", CMD);
     await until(() => run(`!!document.querySelector("#find-bar input")`), "the find bar");
     await run(`(() => { const i = document.querySelector("#find-bar input"); i.value = "quarterly"; i.dispatchEvent(new Event("input", { bubbles: true })); })()`);
     await until(() => run(`/of ${N * 2 + 1}\\b/.test(document.querySelector("#find-bar .count").textContent)`), "a match for each one, the notes too");
-    // (Replace takes the words Find read, none read again before it saves: on the site 120 slides read again took 6 s)
-    await run(`(() => { window.__reads = 0; const f = window.fetch; window.fetch = function (u, o) { if (/deck\\/ops/.test(String(u))) window.__sent = true; else if (!window.__sent && /slide-[^/?]*\\.html/.test(String(u))) window.__reads++; return f.apply(this, arguments); }; })()`);
+    { const n = await run(`window.__reads`); assert.ok(n < 3, `Find read the slides one by one: ${n}`); }
+    await run(`window.__reads = 0`);
     await run(`(() => { document.querySelector('#find-bar [data-f="more"]').click(); const r = document.querySelector("#find-bar .rrow input"); r.value = "Yearly"; document.querySelector('#find-bar [data-f="all"]').click(); })()`);
     await until(() => run(`/Replaced ${N * 2 + 1}/.test(document.querySelector("#find-bar .count").textContent)`), "replaced, and said how many");
     { const n = await run(`window.__reads`); assert.ok(n < 3, `the slides weren't all read again: ${n}`); }

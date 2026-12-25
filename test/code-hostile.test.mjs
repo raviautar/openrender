@@ -1,8 +1,8 @@
 // Hostile renders: test/fixtures/hostile.html tries every way out of its frame that we know of (cookies, storage, the
 // page around it, fetch in all its forms, sockets, workers, pop-ups, fresh frames, forms, styles, prefetch...), and
 // others try to take their own frame somewhere else. They run where a render really runs: OpenRender's own page and
-// sandboxed frame, as for its card's picture. That needs the Chrome that takes the pictures, so this is off unless
-// OPENRENDER_TEST_BROWSER=1; test/code.test.mjs checks the headers it rests on every time.
+// sandboxed frame, as for its card's picture. That needs the Chrome that takes the pictures (skipped without it, or with
+// OPENRENDER_TEST_BROWSER=0); test/code.test.mjs checks the headers it rests on without one.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -14,7 +14,7 @@ import { findBrowser } from "../lib/thumbs.mjs";
 
 // The pictures taken over the DevTools protocol keep the page's clock in step, so late reports arrive too.
 process.env.OPENRENDER_BROWSER_CDP = "1";
-const skip = process.env.OPENRENDER_TEST_BROWSER !== "1" ? "set OPENRENDER_TEST_BROWSER=1 to run" : !findBrowser() ? "no Chrome here" : false;
+const skip = process.env.OPENRENDER_TEST_BROWSER === "0" ? "OPENRENDER_TEST_BROWSER=0" : !findBrowser() ? "no Chrome here" : false;
 
 // WebRTC never asks over the loopback: its packets come to this computer's own address on the network.
 const lan = Object.values(os.networkInterfaces()).flat().find((x) => x.family === "IPv4" && !x.internal)?.address || "127.0.0.1";

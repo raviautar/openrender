@@ -1057,6 +1057,19 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     }
   }
   function forget(file) { S.reads++; if (file) S.texts.delete(file); else S.texts.clear(); }
+  // Every slide's words in one request, for Find and Replace: on the site each request takes its turn after the one
+  // before, so 120 slides read one by one took 7 s on a busy server. One whose words came while it was read, or that
+  // aren't the deck's own, is left out and read as before.
+  async function readAll() {
+    if (slides().filter((s) => !S.texts.has(s.file) && !onTheWay.has(s.file)).length < 4) return;
+    const n = S.reads;
+    try {
+      const res = await fetch(artifactReadUrl(A.id, "deck") + "?texts=1", { cache: "no-store", signal: AbortSignal.timeout?.(READ_MS * 2) });
+      const j = res.ok ? await res.json() : null;
+      if (!j?.texts || n !== S.reads) return;
+      for (const [f, t] of Object.entries(j.texts)) if (typeof t === "string" && !S.texts.has(f) && j.hashes?.[f] === B.textHash(t)) { S.texts.set(f, t); S.known.set(f, t); }
+    } catch { /* read one by one */ }
+  }
   async function renderLayoutBar() {
     const s = current();
     if (!s || readOnly || S.view === "grid" || !s.layout) { layoutBar.hidden = true; if (s?.id !== S.padFor) S.padFor = null; if (S.toolbarPad !== 56 && !S.padFor) { S.toolbarPad = 56; if (S.fit) fit(); } return; }
@@ -1719,7 +1732,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const box = { x: num("left") || 0, y: num("top") || 0, w: num("width") || (r ? r.w / z : 960), h: num("height") || (r ? r.h / z : 540) };
     const look = await chartLook();
     const was = attrs["data-oa-chart"];
-    openChartEditor({ type: now.type, title: now.title, values: now.values, rows: now.rows, look, sheets: chartSheets, from: now.kept.from || null, keep: { ...(now.kept.colours ? { colours: now.kept.colours } : {}), ...(now.kept.deck ? { deck: true } : {}) }, done: (spec) => addToSlide(file, chartHtml({ ...spec, ...(now.kept.colours ? { colours: now.kept.colours } : {}), ...(now.kept.deck ? { deck: true } : {}) }, box, look), "Edit chart", { replace: { path: at, is: (n) => B.attrOf(n, "data-oa-chart") === was } }).then(() => behind.check(true)) });
+    openChartEditor({ type: now.type, title: now.title, values: now.values, rows: now.rows, look, sheets: chartSheets, from: now.kept.from || null, keep: { ...(now.kept.colours ? { colours: now.kept.colours } : {}), ...(now.kept.deck ? { deck: true } : {}), ...(now.kept.legend != null ? { legend: now.kept.legend } : {}) }, done: (spec) => addToSlide(file, chartHtml({ ...spec, ...(now.kept.colours ? { colours: now.kept.colours } : {}), ...(now.kept.deck ? { deck: true } : {}), ...(now.kept.legend != null ? { legend: now.kept.legend } : {}) }, box, look), "Edit chart", { replace: { path: at, is: (n) => B.attrOf(n, "data-oa-chart") === was } }).then(() => behind.check(true)) });
   }
   // As the slide's last element: on top of the others. replace: {path, is(node)}, in the place of that element while it
   // is still the one there (the picture took a while to arrive, and the slide may have changed).
@@ -2284,7 +2297,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       setTimeout(() => { present({ mode: "window", from: S.cur }); cover?.remove(); }, 0);
     } else cover?.remove();
     // A phone (or a tablet) in a deck that is being presented on another screen: it can be the talk's notes and clicker.
-    if (typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches) talkLink(A.id).then((l) => { if (l) phoneRemote({ deck: () => S.deck, link: l }); });
+    if (typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches) talkLink(A.id).then((l) => { if (l) phoneRemote({ deck: () => S.deck, link: l, title: async (s) => { const [{ slideTitle }, t] = await Promise.all([import("./deck-compare.js"), textOf(s.file)]); return slideTitle(t) || null; } }); });
     lose(refusedOps);
     saysLost(refusedOps, back.refused.at(-1));
   }
@@ -2446,6 +2459,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     async findIn(q) {
       const needle = q.toLowerCase();
       const out = [];
+      await readAll();
       await Promise.allSettled(slides().map((s) => textOf(s.file)));
       const { slideParts } = await import("./slide-layouts.js");
       slides().forEach((s, i) => {
@@ -2476,6 +2490,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
         // every slide's words as they are now: what this page read (for Find) when it is what the server last said the slide
         // holds, else asked for, all together. Read anew, 120 slides took 6 s on the site; one changed meanwhile and not
         // heard of yet is refused by its base, and the next try reads it.
+        if (all) await readAll();
         const held = (f) => { const t = S.texts.get(f); return t != null && S.hashes?.[f] != null && B.textHash(t) === S.hashes[f] ? t : null; };
         const now = new Map(await Promise.all(these.filter(() => all || !hit.notes).map(async (s) => [s.file, held(s.file) ?? await textNow(s.file)])));
         for (const s of these) {
