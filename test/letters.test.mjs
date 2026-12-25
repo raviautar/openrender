@@ -78,9 +78,16 @@ test("without a font, or with what isn't read here, the words stay as they were 
 });
 
 test("a font file of the kit comes first, as .ttf or .woff; what a .woff2 or an .otf can't is said", async () => {
-  const load = async () => { throw new Error("not asked"); }, s = svg(`<text y="100" font-family="House" font-size="100">AV</text>`);
+  const load = async () => { throw new Error("not there"); }, s = svg(`<text y="100" font-family="House" font-size="100">AV</text>`);
   for (const buf of [tinyFont(), woffOf(tinyFont())]) assert.deepEqual((await drawWords(s, { load, own: async (f, w) => { assert.deepEqual([f, w], ["House", 400]); return { buf, weight: 400 }; } })).drawn[0].box, [0, 30, 100, 100]);
   for (const [sign, said] of [["wOF2", /\.woff2 can't be drawn from/], ["OTTO", /\.otf with PostScript outlines/], ["ttcf", /a collection of fonts/], ["GIF8", /isn't a font file/]]) assert.match((await drawWords(s, { load, own: async () => ({ buf: Buffer.concat([Buffer.from(sign), Buffer.alloc(40)]) }) })).left[0].why, said);
+});
+
+test("a kit's font file that isn't read here gives way to the same family on Google Fonts, when it is there", async () => {
+  const buf = Buffer.concat([Buffer.from("wOF2"), Buffer.alloc(60)]), one = (family, load) => drawWords(svg(`<text y="100" font-family="${family}" font-size="100">AV</text>`), { load, own: async () => ({ buf, weight: 700 }) });
+  const r = await one("Brand", google());
+  assert.deepEqual([r.drawn[0]?.words, r.drawn[0]?.weight, r.left.length], ["AV", 400, 0]);
+  assert.match((await one("House Own", google())).left[0].why, /\.woff2 can't be drawn from/);
 });
 
 test("a broken font file ends in a sentence, wherever it is broken, and holds nothing up", async () => {
