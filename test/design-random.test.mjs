@@ -74,7 +74,7 @@ export const DESIGN = {
     // models: an artboard's file as the inspector holds it; unwritten: what was typed in one and isn't written yet.
     const models = new Map(), unwritten = new Map();
     const frames = new Map(), asked = new Map(), hist = `oa-undo:${w.id}`;
-    let n = 0, typing = null, seenAt = null, hashes = null, notRead = false, behind = false, busy = 0, stopped = false;
+    let n = 0, typing = null, seenAt = null, hashes = null, ownSeq = 0, notRead = false, behind = false, busy = 0, stopped = false;
     const newId = () => `${p.name}-${++n}`;
     const fetchCanvas = () => p.get("canvas");
     const readFile = async (f) => { const r = await p.fetch(`/a/${w.id}/files/project/${f}`); if (r.status === 404) return null; if (!r.ok) throw Object.assign(new Error(String(r.status)), { status: r.status }); return r.text(); };
@@ -99,6 +99,7 @@ export const DESIGN = {
       dropped(b) { S.undo = S.undo.filter((x) => x !== b.entry); S.redo = S.redo.filter((x) => x !== b.entry); },
       reload: async () => { if (S.data) await reloadData(); },
       saved(files) { for (const f of files) boardChanged(f); },
+      wrote(list) { ownSeq++; for (const b of list) if (hashes?.get(b.path) === b.was) hashes.set(b.path, b.hash); },
     });
     Object.defineProperty(S, "pending", { get: () => save.Q.pending });
     p.noted(save.Q);
@@ -326,10 +327,10 @@ export const DESIGN = {
       async start() {
         const back = await save.start();
         await w.K.opened?.(save, back);
+        if (w.hosted) written();          // (before any artboard is asked for)
         try { take(await fetchCanvas()); } catch (e) { save.say(back); throw e; }
         try { const h = JSON.parse(p.session.getItem(hist) || "null"); if (h?.rev === S.rev) { S.undo = h.undo; S.redo = h.redo; } } catch {}
         save.say(back);
-        if (w.hosted) written();          // (artifact.js, as a design opens there)
       },
       S, commit: (ops, opts) => make({ ops, label: "an edit" }, opts), redone: () => step("redo", "undo", "does again"),      // (for test/design-together.test.mjs)
       shown: () => ({ canvas: S.data, files: Object.fromEntries(frames) }),
@@ -376,11 +377,14 @@ export const DESIGN = {
       stop() { stopped = true; save.Q.stop(); },
     };
     async function written() {
-      let list;
-      try { list = await p.get("files?times=1"); } catch { notRead ||= !hashes; return false; }
+      let list = null;
+      const seq = ownSeq;
+      try { list = await p.get("files?times=1"); } catch {}
+      if (!list || seq !== ownSeq || S.pending.length) { notRead ||= !hashes; return false; }
       const was = hashes;
       hashes = new Map(list.filter((f) => f?.hash).map((f) => [f.path, f.hash]));
-      for (const [k, h] of hashes) if ((was ? was.has(k) && was.get(k) !== h : notRead) && /\.dc\.html$/.test(k)) boardChanged(k.slice(8));
+      for (const [k, h] of hashes) if ((was ? was.has(k) && was.get(k) !== h : notRead || asks.has(k.slice(8))) && /\.dc\.html$/.test(k)) boardChanged(k.slice(8));
+      notRead = false;
     }
   },
   // As edit.js del, page-list.js and edit.js typedOps make them.
