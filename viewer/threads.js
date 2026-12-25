@@ -55,6 +55,7 @@ export function createThreads(artifactId) {
   async function load() {
     if (loading) { again = true; return loading; }
     loading = (async () => {
+      let ok = false;
       do {
         again = false;
         try {
@@ -67,10 +68,12 @@ export function createThreads(artifactId) {
           T.loaded = true;
           wentOn();
           if (waiting().length) setTimeout(flush, 0);      // it answered: what waits can go
-        } catch {}
+          ok = true;
+        } catch { ok = false; }
       } while (again);
       loading = null;
       notify();
+      return ok;
     })();
     return loading;
   }
