@@ -28,6 +28,7 @@ document.body.innerHTML = '<main id="stage"></main><div id="toolbar"></div><butt
 const stage = document.querySelector("#stage");
 const toDesign = [];
 for (const type of ["pointerdown", "pointermove", "pointerup"]) stage.addEventListener(type, (e) => { if (e.handed) toDesign.push(type); });
+stage.addEventListener("contextmenu", () => toDesign.push("contextmenu"));
 
 const { initComments } = await import("../viewer/comments.js");
 
@@ -139,6 +140,36 @@ test("a finger moves a pin only after holding still on it; one that moves at onc
   await settle();
   assert.equal(T.anchor.board, "Home.dc.html", "a held finger moved it onto the board");
   assert.ok(!pin().classList.contains("lifted"));
+});
+
+test("a finger that held long enough moves the pin on a page too busy to notice in time; so does the phone's own long press", async () => {
+  // Every event at once, no timer of the page in between: only the events' own times tell.
+  const go = async ([x, y], [x2, y2], ms, { menu = false, late = false } = {}) => {
+    const o = { pointerType: "touch" };
+    sent.length = toDesign.length = 0;
+    fire(pin(), "pointerdown", { ...o, clientX: x, clientY: y, timeStamp: 5000 });
+    if (menu) fire(pin(), "contextmenu", { ...o, clientX: x, clientY: y });
+    for (const k of [0.5, 1]) {
+      fire(document.body, "pointermove", { ...o, clientX: x + (x2 - x) * k, clientY: y + (y2 - y) * k, timeStamp: 5000 + ms + k * 40 });
+      if (late) fire(pin(), "contextmenu", { ...o, clientX: x, clientY: y });
+    }
+    fire(document.body, "pointerup", { ...o, clientX: x2, clientY: y2, buttons: 0, timeStamp: 5100 + ms });
+    await settle();
+  };
+  const [x, y] = at().map((n) => n * 2), was = { ...T.anchor };
+  await go([x, y], [x + 40, y + 20], 150);
+  assert.equal(sent.length, 0, "a short hold pans");
+  assert.equal(toDesign[0], "pointerdown");
+  await go([x, y], [x + 40, y + 20], 500);
+  assert.deepEqual(toDesign, [], "the design hears nothing of it");
+  assert.equal(sent.length, 1, "a long one moves it");
+  await go([x + 40, y + 20], [x, y], 200, { menu: true });
+  assert.deepEqual(toDesign, [], "no menu of the design");
+  assert.equal(sent.length, 1);
+  assert.deepEqual([T.anchor.x, T.anchor.y], [was.x, was.y], "and back");
+  await go([x, y], [x + 40, y + 20], 500, { late: true });
+  assert.deepEqual(toDesign, [], "nor when the long press comes once the pin is on its way");
+  assert.equal(sent.length, 1);
 });
 
 test("Escape in the middle of a drag puts the pin back", async () => {

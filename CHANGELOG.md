@@ -33,6 +33,7 @@
 - Hold what you drag at the edge of the window and the view moves on with it: artboards, shapes, a selection box, a comment, and the things on a whiteboard. A scroll on the way keeps it under the pointer.
 - Zoomed out on a big design or whiteboard, comments that would lie on each other are one mark with their number; press it to zoom in on them. Hide comments, in the menu beside Comment or with ⇧⌥⌘M, puts them out of the way, on slides too.
 - An artboard or a note you drag snaps to the edges and centres of the ones near it, and an artboard to the same gap as its neighbours have, with red lines that show it. Hold ⌘ (Ctrl) to place it freely.
+- On a phone, a comment, an artboard's name or a sticky you hold and then drag moves every time. On a big design that was still drawing, the canvas could move instead, or a menu opened.
 
 ## 0.18.0, 25 December 2026
 

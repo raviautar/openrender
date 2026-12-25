@@ -22,7 +22,7 @@ import { searchStickers, stickerSvg, stickerLabel } from "./stickers.js";
 import { initBoardMore } from "./wb-more.js";
 import { fillRich, readRich, atMenu, pagesForAt, hasRefs, composing } from "./wb-refs.js";
 import { actMoves, panGesture, pressesIt, rightPress } from "./pan.js";
-import { keepTouchFocus } from "./pinch.js";
+import { heldMs, keepTouchFocus } from "./pinch.js";
 import { keepAboveKeyboard } from "./wb-keyboard.js";
 import { pressed } from "./keys.js";
 import { webHref } from "./links.js";
@@ -368,7 +368,7 @@ export function initBoardEdit(D) {
     const sx = e.clientX, sy = e.clientY, target = e.target;
     let a = null, lifted = false, timer = 0, menuAt = 0, up = [];      // up: the items shown lifted
     // Lifted, the phone's own long-press menu waits until the finger lifts (also once it moves).
-    const hold = (ev) => { ev.preventDefault(); ev.stopImmediatePropagation(); };
+    const hold = (ev) => { lift(); ev.preventDefault(); ev.stopImmediatePropagation(); };
     const unhold = (ev) => {
       if (ev && ev.pointerId !== e.pointerId) return;
       window.removeEventListener("contextmenu", hold, true);
@@ -379,6 +379,7 @@ export function initBoardEdit(D) {
       move(ev) {
         const far = Math.hypot(ev.clientX - sx, ev.clientY - sy);
         if (far < 8) return;
+        if (heldMs(e, ev) >= LIFT_MS) lift();
         if (lifted) { drop(); startMove(e, w, ids, true); E.act.move(ev); return; }
         if (!a) { clearTimeout(timer); a = panner.act(e, false); }
         a.move(ev);
@@ -386,16 +387,13 @@ export function initBoardEdit(D) {
       up(ev) { drop(); if (a) a.up(ev); else tap?.(); },
       cancel() { drop(); a?.cancel(); },
     };
-    begin(e, act);
-    timer = setTimeout(() => {
-      if (E.act !== act || a) return;
+    const lift = () => {
+      if (E.act !== act || a || lifted) return;
       lifted = true;
       if (!ids.every((k) => E.sel.has(k))) setSel(ids);
       up = ids.map((k) => S.els.get(k)?.el).filter(Boolean);
       for (const el of up) el.classList.add("lifting");
       navigator.vibrate?.(8);
-      window.addEventListener("contextmenu", hold, true);
-      for (const t of ["pointerup", "pointercancel"]) window.addEventListener(t, unhold, true);
       menuAt = setTimeout(() => {
         if (E.act !== act) return;
         drop();
@@ -406,7 +404,11 @@ export function initBoardEdit(D) {
         ev.held = true;
         (target.isConnected ? target : stage).dispatchEvent(ev);
       }, LIFT_MENU_MS - LIFT_MS);
-    }, LIFT_MS);
+    };
+    begin(e, act);
+    window.addEventListener("contextmenu", hold, true);
+    for (const t of ["pointerup", "pointercancel"]) window.addEventListener(t, unhold, true);
+    timer = setTimeout(lift, LIFT_MS);
   }
 
   function selectDown(e, w) {
