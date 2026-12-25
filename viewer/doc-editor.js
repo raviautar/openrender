@@ -657,8 +657,9 @@ export function createEditor(root, opts = {}) {
     const cellEl = el.closest(".cell");
     const cell = cellEl ? [Number(cellEl.dataset.r), Number(cellEl.dataset.c)] : null;
     const tx = cellEl || blk.querySelector(":scope > .tx");
-    // (A chart or a diagram has no words to stand in: 1 is after it, so a selection up to its start leaves it alone.)
-    if (!tx) return { bid: b.id, off: isArt(b) && pastStart(blk, node, offset) ? 1 : 0, cell: null };
+    // (A chart, a diagram or a table outside its cells has no words to stand in: 1 is after it, so a selection up to its
+    // start leaves it alone.)
+    if (!tx) return { bid: b.id, off: (isArt(b) || b.type === "table") && pastStart(blk, node, offset) ? 1 : 0, cell: null };
     if (!tx.contains(node) && node !== tx) {
       // In the block's chrome: before the words, or after them when the point is after the words.
       const after = tx.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING;
@@ -1037,8 +1038,9 @@ export function createEditor(root, opts = {}) {
     const ia = indexOf(a.bid);
     const ifi = indexOf(f.bid);
     const A = E.blocks[ia];
-    if (ifi > ia && f.off === 0 && isArt(E.blocks[ifi]) && (isText(A) || A.type === "code")) {
-      // Up to the start of a chart or a diagram: it stays, and the words before the selection end there.
+    if (ifi > ia && f.off === 0 && !f.cell && (isArt(E.blocks[ifi]) || E.blocks[ifi].type === "table") && (isText(A) || A.type === "code")) {
+      // Up to the start of a chart, a diagram or a table (Shift+Right at the end of the line above): it stays, and the
+      // words before the selection end there, as in Google Docs and Word.
       E.blocks.splice(ia + 1, ifi - ia - 1);
       if (isText(A)) A.inl = sliceRuns(A.inl, 0, a.off); else A.text = (A.text || "").slice(0, a.off);
       dirty(A); reconcile(); caret(A.id, a.off);
