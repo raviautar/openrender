@@ -14,7 +14,7 @@ import { later } from "./later.js";
 import { randomId, BLANK_BOARD, relinkNames, retype, BOX_KINDS } from "./canvas-ops.js";
 import { textHash } from "./board-source.js";
 import { drawNote, noteBox, kindOf, penPoints, strokeWidth, textStyle, boxStyle, isBox, FILL, FILL_NAMES, stickyFill, PEN_STROKE, PEN_WIDTH, LABEL_PAD } from "./notes.js";
-import { pressed as keysOf, modOf, bracketOf } from "./keys.js";
+import { pressed as keysOf, modOf, bracketOf, guidesOn } from "./keys.js";
 import { inRows } from "./walk.js";
 import { duplicateSpot } from "./board-edits.js";
 import { actMoves, panGesture, pressesIt, rightPress } from "./pan.js";
@@ -26,7 +26,7 @@ import { nameHint, nameMoved } from "./name-hint.js";
 
 
 const $ = (s) => document.querySelector(s);
-const ARRANGE = later("./arrange.js", { next: true });
+const ARRANGE = later("./arrange.js", { next: true }), SNAP = later("./snap.js", { next: true });
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const mod = modOf;
 const K = (s) => (IS_MAC ? s : s.replace(/⇧/g, "Shift+").replace(/⌥/g, "Alt+").replace(/⌘/g, "Ctrl+").replace("⌫", "Del"));
@@ -741,6 +741,9 @@ export function initEdit(D) {
     // From where they were when taken, so another person's move of the same thing meanwhile isn't added to this one.
     const from = S.data;
     let moved = false, warned = false, ops = [], at = { dx: 0, dy: 0 }, by = at;
+    // An artboard snaps to artboards, a note to all but lines (snap.js); ⌘ held: to nothing.
+    const box = keys.some((k) => !isLine(itemOf(k))) && { ...union(keys), board: keys.some((k) => keyType(k) === "board") };
+    const around = () => allKeysOnPage().filter((k) => !keys.includes(k) && (keyType(k) === "board" || !(box.board || isLine(itemOf(k))))).map((k) => ({ ...boundsOf(k), board: keyType(k) === "board" }));
     // Option held when it is let go: a copy lands there and the originals stay (as in other design tools).
     let clipP = null;
     begin(e, {
@@ -751,7 +754,10 @@ export function initEdit(D) {
         if (!moved && Math.hypot(dx, dy) * S.z < 3) return;
         if (!keys.length) { if (!warned) toast("Locked: unlock it to move it"); warned = true; return; }
         moved = true;
-        if (ev.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
+        const one = ev.shiftKey;
+        if (one) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
+        if (box && !mod(ev) && guidesOn()) [dx, dy] = SNAP.now()?.snapMove(keys, { box, around, overlay, dx, dy, free: { x: !one || !dy, y: !one || !dx }, view: { z: S.z, tx: S.tx, ty: S.ty, w: stage.clientWidth, h: stage.clientHeight } }) || [dx, dy];
+        else SNAP.now()?.snapOff();
         at = { dx: round(dx), dy: round(dy) };
         by = { dx, dy };
         // The boards' pages are read as soon as Option shows, so the copy is ready on release.
@@ -760,6 +766,7 @@ export function initEdit(D) {
         D.preview(ops);
       },
       up(ev) {
+        SNAP.now()?.snapOff();
         if (moved && ops.length && ev.altKey && !D.readOnly) {
           D.preview(null);
           const off = at;
@@ -780,7 +787,7 @@ export function initEdit(D) {
           if ((kind === "sticky" || kind === "title1") && !isLocked(clickKey)) startEdit({ id, note: n });
         }
       },
-      cancel() { D.preview(null); },
+      cancel() { SNAP.now()?.snapOff(); D.preview(null); },
       get moved() { return moved; },
     });
   }
