@@ -114,6 +114,11 @@ test("compare any two versions: a doc's choice, a sheet's marks and tips, a deck
     const dsaid = await until(`document.querySelector(".vh-bar .vb-said")?.textContent`, 15000);
     assert.match(dsaid, /^Slide \d.* is new, slide \d.* is gone, slide \d has moved, slide \d has changed, from /);
     assert.match(await until(`(() => { const t = document.querySelector(".vh-bar .vb-said")?.textContent || ""; return t.includes("“") ? t : ""; })()`), /^Slide \d “[^”]+” is new, slide \d “[^”]+” is gone/, "called by their titles");
+    // all of it in sight, though it is wider than what is left of its button
+    await run(`document.querySelector(".vb-chg-pop").hidden && document.querySelector(".vb-chg-btn").click()`);
+    const pop = await run(`(() => { const r = document.querySelector(".vb-chg-pop").getBoundingClientRect(); return [r.left, r.right, innerWidth]; })()`);
+    assert.ok(pop[0] >= 11 && pop[1] <= pop[2], `in sight: ${pop}`);
+    await run(`document.querySelector(".vb-chg-btn").click()`);
     const inner = `document.querySelector(".vh-frame").contentDocument`;
     const marks = await until(`(() => { const d = ${inner}; const m = [...d.querySelectorAll(".strip-item")].map((li) => li.className.match(/v-[a-z-]+/g)?.join(" ") || "-"); return m.some((x) => x !== "-") ? m.join(", ") : ""; })()`);
     assert.equal(marks, "v-changed, -, v-new, v-gap-gone, v-moved");
