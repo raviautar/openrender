@@ -2470,14 +2470,16 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       const needle = q.toLowerCase(), many = (t) => { let n = 0; for (let i = String(t).toLowerCase().indexOf(needle); i >= 0; i = String(t).toLowerCase().indexOf(needle, i + needle.length)) n++; return n; };
       let n = 0;
       const j = await run(async () => {
-        const ops = [];
-        for (const s of all ? slides() : slides().filter((x) => x.id === hit?.slide)) {
+        const ops = [], these = all ? slides() : slides().filter((x) => x.id === hit?.slide);
+        // every slide's words as they are now, asked for together: one by one a deck of 120 took half a minute on the site
+        const now = new Map(await Promise.all(these.filter(() => all || !hit.notes).map(async (s) => [s.file, await textNow(s.file)])));
+        for (const s of these) {
           if (!all && hit.notes) {
             const r = replaceText(s.notes || "", q, w, { only: hit.k });
             if (r.n) { ops.push({ op: "slide.update", slide: s.id, notes: r.text }); n += r.n; }
             continue;
           }
-          const t = await textNow(s.file);
+          const t = now.get(s.file);
           let only = null;
           if (!all) {
             const parts = slideParts(t).filter((p) => p.words);

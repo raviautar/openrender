@@ -109,9 +109,13 @@ test("a slide measured in a browser: its list is one box, its charts charts, a l
     const rides = spec("bar", ["Jan", "Feb"], [{ name: "Rides", values: [120, 140] }]);
     const goal = spec("bar", ["Jan", "Feb"], [{ name: "Rides", values: [120, 140] }, { name: "Goal", values: [130, 130], line: true }]);
     const mixed = spec("stacked", ["Jan", "Feb"], [{ name: "North", values: [120, 140] }, { name: "South", values: [60, 70] }, { name: "Goal", values: [0.6, 0.6], line: true }], { stacked: "percent" });
+    // a doughnut and a radar, as they come in from PowerPoint: they go out as those charts again
+    const ring = spec("donut", ["Bikes", "Repairs", "Passes"], [{ name: "Spend", values: [5, 3, 2] }]);
+    const web = spec("radar", ["Speed", "Range", "Comfort"], [{ name: "Model A", values: [4, 2, 5] }]);
     await post(`/api/artifacts/${a.id}/deck/ops`, { ops: [
       { op: "slide.add", id: "list", layout: "bullets", text: { title: "Decisions", points: ["Tyres for all bikes", "A yearly pass", "Two more depots"] } },
       { op: "slide.add", id: "more", html: `<h2 style="text-transform:uppercase">Where we stand</h2>${svg(rides, "Rides")}${svg(goal, "Rides and goal")}${svg(mixed, "Share against goal")}` },
+      { op: "slide.add", id: "round", html: `<h2>Spend and models</h2>${svg(ring, "Spend")}${svg(web, "Models")}` },
     ] });
     const r = await fetch(`${B.url}/api/artifacts/${a.id}/export?format=pptx`);
     assert.equal(r.status, 200);
@@ -124,7 +128,8 @@ test("a slide measured in a browser: its list is one box, its charts charts, a l
     assert.match(more, /cap="all"[^>]*>[\s\S]*?<a:t>Where we stand<\/a:t>/);
     assert.equal((more.match(/<p:graphicFrame>/g) || []).length, 2, "the plain chart and the one with a line are charts");
     assert.match(parts["ppt/charts/chart2.xml"].toString(), /<c:lineChart>[\s\S]*<c:v>Goal<\/c:v>/);
-    assert.ok(!parts["ppt/charts/chart3.xml"]);
+    assert.equal((parts["ppt/slides/slide3.xml"].toString().match(/<p:graphicFrame>/g) || []).length, 2, "the doughnut and the radar are charts");
+    assert.deepEqual(Object.keys(parts).filter((k) => /^ppt\/charts\/chart\d+\.xml$/.test(k)).sort().map((k) => /<c:(\w+Chart)>/.exec(parts[k].toString())?.[1]), ["barChart", "barChart", "doughnutChart", "radarChart"]);
     const left = JSON.parse(decodeURIComponent(r.headers.get("x-openrender-left-out") || "[]"));
     const pic = left.find((l) => /Charts you can edit/.test(l.what));
     assert.ok(pic, JSON.stringify(left));
