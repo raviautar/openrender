@@ -165,6 +165,9 @@ test("a font made to hold the server up is given up on after a set amount of wor
   assert.equal(ok, 102); assert.equal(one.files.size, 1);
   for (const [i, f] of names(17, "b").entries()) await drawWords(f, { own: async (fam) => ({ buf: fat(1 + i * 6 + Number(fam.slice(-1))) }), job: many });
   assert.ok(many.files.size <= 10, `${many.files.size} kept`);
+  const plain = {};
+  for (const [i, f] of names(12, "c").entries()) await drawWords(f, { own: async (fam) => ({ buf: tinyFont({ swap: { name: Buffer.alloc((2 << 20) - 4000, 1 + i * 6 + Number(fam.slice(-1))) } }) }), job: plain });
+  assert.ok(plain.files.size <= 40, `${plain.files.size} .ttf kept`);
   assert.ok(process.memoryUsage().arrayBuffers - before < 400 << 20);
   // a kit's font is held to what one from Google is, and what comes too late isn't read
   const s = svg(`<text font-family="House">A</text>`), big = Buffer.concat([tinyFont(), Buffer.alloc(2 << 20)]);
