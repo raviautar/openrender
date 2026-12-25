@@ -1473,6 +1473,8 @@ function chartRangeOf(model, own, text) {
 function chartFlags(ch, op, parts = null) {
   if (parts && madeByRows(parts)) ch.byRows = true;
   if (op.hidden !== undefined) { if (op.hidden) ch.hidden = true; else delete ch.hidden; }
+  // whole: over all of a pivot table, so it goes with it; false: over a part of one, as picked (viewer/sheet-chart.js wholeOf)
+  if (op.whole !== undefined) { if (op.whole === false || /^[rR]c?$/.test(op.whole)) ch.whole = op.whole; else delete ch.whole; }
   for (const k of ["head", "labels"]) if (op[k] !== undefined) { if (typeof op[k] === "boolean") ch[k] = op[k]; else delete ch[k]; }
   if (op.byRows === null) delete ch.byRows; else if (op.byRows !== undefined) ch.byRows = !!op.byRows;
   // group: thousands of rows drawn as their sums, one per label ("label": a region) or per month ("month")
@@ -2614,7 +2616,7 @@ const OPS = {
     R.meta(s.id);
     if (op.type != null) { if (!CHART_TYPES.includes(op.type)) fail(`type is column, bar across, stacked, line, area, pie, donut, combo, waterfall, histogram, radar or scatter, not ${JSON.stringify(op.type)}`); ch.type = op.type; }
     const parts = op.range != null ? chartRangeOf(model, s, op.range) : null;
-    if (parts) { ch.range = partsText(parts); delete ch.head; delete ch.labels; delete ch.byRows; }
+    if (parts) { ch.range = partsText(parts); delete ch.head; delete ch.labels; delete ch.byRows; delete ch.whole; }
     chartFlags(ch, op, parts);
     if (op.at != null) { const p = addrOf(op.at); ch.at = addr(p.r, p.c); }
     for (const k of ["dx", "dy"]) if (op[k] != null) ch[k] = num(op[k], 0);

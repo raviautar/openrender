@@ -99,8 +99,8 @@ test("a table made of what was pasted over itself is a step of its own", () => o
   X.setSel(0, 0);
   document.activeElement = $(".sx-sink");
   for (const fn of document._listeners.get("paste")) fn({ preventDefault() {}, clipboardData: { getData: (t) => (t === "text/plain" ? ROWS.map((r) => r.join("\t")).join("\n") : "") } });
-  await sleep(0);
-  assert.equal(G.sheet().tables.length, 1);
+  await until(() => G.sheet().tables.length === 1);      // (nothing asked: it is the same list)
+  assert.equal(dialog(), null);
   X.undo();
   assert.deepEqual([G.sheet().tables.length, held("H1")], [0, "mine"]);
   X.undo();

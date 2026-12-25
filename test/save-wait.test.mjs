@@ -50,14 +50,16 @@ const otherAccount = async () => json(404, { error: `no artifact ${made}` });
 const noAnswer = async () => { throw new TypeError("Failed to fetch"); };
 
 let made = null;
-async function open() {
+async function open({ ready = () => true } = {}) {
   const post = async (p, body) => (await real(srv.url + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json();
   const id = made = (await post("/api/artifacts", { type: "design" })).id;
   const page = (await (await real(`${srv.url}/api/artifacts/${id}/canvas`)).json()).canvas.pages[0].id;
   await post(`/api/artifacts/${id}/canvas/ops`, { ops: [{ op: "board.add", file: FILE, entry: { page, x: 0, y: 0, w: 400, h: 400, title: "Home" }, html: PAGE }] });
   const steps = [], undos = [], reloads = [], frames = [];
+  const heard = [];
   const win = {
     postMessage(m) {
+      heard.push(m.type === "type" ? m.keys.join("") : m.type);
       const n = m.type === "info" ? B.nodeAt(B.parse(PAGE), m.path) : null;
       const data = m.type === "hit" ? [1] : m.type === "info" ? n && { path: m.path, tag: n.tag, rect: { x: 0, y: 0, w: 100, h: 30 }, style: "", leaf: true, text: "", cs: {}, parent: null, inherited: [], attrs: {}, kids: 0 } : m.type === "edit" ? true : null;
       setTimeout(() => fire("message", { data: { source: "oa-board", type: "reply", req: m.req, data, board: FILE }, source: win }), 0);
@@ -68,14 +70,14 @@ async function open() {
   stage.focus = () => {};
   const D = {
     id, CLIENT: "page-" + id, canvas: { boards: { [FILE]: { x: 0, y: 0, w: 400, h: 400, page } } }, pageId: page, z: 1, stage, hooks: {},
-    on: (t, fn) => { if (t === "frame") frames.push(fn); }, pinFrame() {}, frameReady: () => true, frameWindow: () => win, boardUrl: (f) => `/a/${id}/files/project/${f}`,
+    on: (t, fn) => { if (t === "frame") frames.push(fn); }, pinFrame() {}, frameReady: ready, frameWindow: () => win, boardUrl: (f) => `/a/${id}/files/project/${f}`,
     item: () => ({ el, frame: { focus() {} } }), toScreen: (x, y) => ({ x, y }), toWorld: (x, y) => ({ x, y }), pageOf: (b) => b.page,
     record: (s, label) => { steps.push(label); undos.push(s); }, reloadFrame: (f) => reloads.push(f),
   };
   const insp = initInspect(D);
   await insp.select(FILE, [1]);
   return {
-    insp, steps, undos, reloads,
+    insp, steps, undos, reloads, heard,
     type: (path, text) => fire("message", { data: { source: "oa-board", type: "edited", board: FILE, path, text, changed: true }, source: win }),
     loaded: () => { for (const fn of frames) fn(FILE); },
     saved: async () => (await real(`${srv.url}/a/${id}/files/project/${FILE}`)).text(),
@@ -253,4 +255,17 @@ test("an edit given up after a few tries isn't said to be saved", async () => {
   n = 0;
   assert.equal((await wait.keepTrying(async () => { if (++n < 2) { setTimeout(() => fire("online"), 5); return { later: "it broke" }; } return { r: "in" }; })).r, "in");
   assert.ok([...document.querySelectorAll(".toast")].some((t) => /Saved\. Your changes are all in/.test(t.textContent)));
+});
+
+test("words typed right after a double-click on an artboard that is still loading go into it once it is in", async () => {
+  let there = true;
+  const p = await open({ ready: () => there });
+  there = false; p.heard.length = 0;
+  const going = p.insp.editAt(FILE, { x: 10, y: 10 }, performance.timeOrigin + performance.now());
+  for (const key of ["H", "i", "Escape"]) assert.ok(p.insp.takeKey({ key, timeStamp: performance.now(), preventDefault() {} }), "the key is for the words");
+  assert.deepEqual(p.heard.filter((m) => m !== "info"), [], "nothing is said to a frame that isn't there");
+  there = true;
+  p.loaded();
+  await going;
+  assert.deepEqual(p.heard.filter((m) => m !== "tree" && m !== "info").slice(0, 4), ["H", "i", "Escape", "hit"]);
 });

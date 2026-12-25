@@ -43,6 +43,8 @@ export async function offerAdd(X, rows, { at = null, more = [], note = "" } = {}
     return (await confirmDialog({ title: "Paste a column off?", body: `${word[0].toUpperCase()}${word.slice(1)} would stand under “${x.name}”, where the list has ${kind[x.has]}${l.length > 1 ? `, and ${l.length - 1} more column${l.length > 2 ? "s are" : " is"} off too` : ""}. Copy the rows with their names on top, and each column goes under its own.`, confirm: "Paste as it is" })) ? "as" : "none";
   }
   if (!plan.rows) return null;
+  // the list pasted over itself: as it is, nothing changes
+  if (headed && at && !plan.add && !plan.differ.length && at.r === list.g.r1 && at.c === list.g.c1) return null;
   const still = X.still(), d = document.createElement("dialog");
   d.className = "oa-dialog sx-cf sx-add";
   d.setAttribute("aria-labelledby", "sx-add-title");
@@ -61,6 +63,7 @@ export async function offerAdd(X, rows, { at = null, more = [], note = "" } = {}
       ${ask.map((x) => line(`“${esc(x.from)}” (${rowsOf(x.n)}) isn't in ${esc(x.name)} yet. ${tick(`${x.c}:${x.from}`, !!same[`${x.c}:${x.from}`], `It is “${esc(x.to)}”: write it that way`)}`)).join("")}
       ${sure.length ? line(`${sure.length > 2 ? `${count(sure.length)} names are` : `${sure.map((x) => `“${esc(x.from.trim())}”`).join(" and ")} ${sure.length > 1 ? "are" : "is"}`} written as the list has ${sure.length > 1 ? "them" : `it: “${esc(sure[0].to)}”`}.`) : ""}
       ${p.totals ? line(`${p.totals > 1 ? `The last ${p.totals} rows add` : "The last row adds"} up the others, so ${p.totals > 1 ? "they stay" : "it stays"} out.`) : ""}
+      ${p.dropped.length ? line(`${rowsOf(p.dropped.length)} of the list ${p.dropped.length > 1 ? "aren't" : "isn't"} in the new rows, though the ones around ${p.dropped.length > 1 ? "them" : "it"} are: ${p.dropped.slice(0, 3).map((x) => `row ${x.r + 1} (${esc(x.key)})`).join(", ")}${p.dropped.length > 3 ? ` and ${count(p.dropped.length - 3)} more` : ""}. ${p.dropped.length > 1 ? "They stay" : "It stays"}.`) : ""}
       ${p.add && p.missing.length ? line(`Nothing came for ${quoted(p.missing.map(esc))}: empty in the new rows.`) : ""}
       ${line("", "sx-add-after")}</ul>
       ${odd.length && p.add ? `<div class="sx-add-cols">${odd.map((x) => `<label><span>${esc(x.name)}</span><select data-k="col ${x.i}" data-i="${x.i}">${x.left.map((o) => `<option value="${o.c}"${x.to === o.c ? " selected" : ""}>goes in ${esc(o.name)}</option>`).join("")}<option value="new"${x.to === "new" ? " selected" : ""}>is a new column</option><option value=""${x.to == null ? " selected" : ""}>is left out</option></select></label>`).join("")}</div>` : ""}
