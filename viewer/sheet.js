@@ -192,12 +192,15 @@ export async function startSheet(A, ctx) {
   // While something is asked or read, others may move rows and columns. pin({r, c}): a cell that goes along (gone: it was
   // deleted), until unpin(it). still() -> ask(): whether none were moved on this tab since; if some were, it says that
   // nothing was done.
+  // own: true on a pin has it go along with what this page itself moves too, for one kept while the sheet is worked in.
+  // placeNow(x) -> pin: where a cell of a model tried in the sheet's place (X.swapIn) is in the sheet itself by now.
   // onMoved: told when they are.
   const pins = new Set();
   let timesMoved = 0;
   X.onMoved = new Set();
   X.pin = (at) => { at.sid ??= G.sid; pins.add(at); return at; };
   X.unpin = (at) => pins.delete(at);
+  X.placeNow = ({ sid, r, c }) => { const p = { sid, r, c }; for (const m of G.viewing?.moves || []) goAlong(p, m); return p; };
   X.still = () => { const n = timesMoved; return () => n === timesMoved || (toast("Someone moved rows or columns meanwhile, so nothing was changed. Try again.", { error: true }), false); };
   // What everyone's filters hide of a tab: charts go by that, as SUBTOTAL does.
   X.hiddenForAll = () => (G.sheet() ? filteredRows(G.sheet(), G.sid, (sid, r, c) => G.engine.show(sid, r, c), null) : new Set());
@@ -386,6 +389,7 @@ export async function startSheet(A, ctx) {
     try { out = applySheetOps(G.model, ops, { engine: G.engine }); } catch (e) { toast(refused + e.message, { error: true }); return null; }
     if (!changes(out)) return out;
     for (const sh of out.changed.shifts) { shiftClip(sh); followOrder(sh); }
+    ownMoved(out.changed.moves);
     side.moved(out.changed.moves);
     afterLocal(out.changed);
     let entry = null;
@@ -432,6 +436,7 @@ export async function startSheet(A, ctx) {
     let out;
     try { out = applySheetOps(G.model, ops, { engine: G.engine }); } catch (e) { toast(e.message, { error: true }); return null; }
     for (const sh of out.changed.shifts) { shiftClip(sh); followOrder(sh); }
+    ownMoved(out.changed.moves);
     side.moved(out.changed.moves);
     afterLocal(out.changed);
     if (lastStep && U.undo.at(-1) === lastStep) lastStep.undo = [...out.undo, ...lastStep.undo];
@@ -683,6 +688,16 @@ export async function startSheet(A, ctx) {
     // What a step says of a tab that is gone is #REF!, as it is in the cells: another tab can have its name by now.
     for (const s of names) if (!d.book.sheets.some((x) => x.id === s.id)) for (const steps of [U.undo, U.redo]) shiftSteps({ book: { sheets: names } }, steps, { sheet: s.id, gone: true });
   }
+  // A cell {sid, r, c} goes along with rows or columns put in, taken out or moved, or with a sort; gone: it was deleted.
+  function goAlong(p, m) {
+    if (p.sid !== m.sheet) return;
+    if (m.order) { if (p.c >= m.c1 && p.c <= m.c2) p.r = rowAfter(m, p.r); return; }
+    if (!m.axis) return;
+    const k = m.axis === "rows" ? "r" : "c", i = p.gone ? null : shiftIndex(p[k], m.at, m.count, m.to);
+    if (i == null) p.gone = true;
+    p[k] = i ?? Math.min(p[k], m.at);
+  }
+  function ownMoved(moves) { for (const p of pins) if (p.own) for (const m of moves) goAlong(p, m); }
   // Others moved cells of this tab: a menu or a drag is about the cells as they were, so it ends.
   function othersMoved(m) {
     if (G.sid === m.sheet) {
@@ -700,13 +715,8 @@ export async function startSheet(A, ctx) {
     othersMoved(sh);
     shiftClip(sh);
     followOrder(sh);
-    const k = sh.axis === "rows" ? "r" : "c";
-    for (const p of new Set([...pins, G.editing])) {
-      if (p?.sid !== sh.sheet) continue;
-      const i = p.gone ? null : shiftIndex(p[k], sh.at, sh.count, sh.to);
-      if (i == null) p.gone = true;
-      p[k] = i ?? Math.min(p[k], sh.at);
-    }
+    for (const p of new Set([...pins, G.editing])) if (p) goAlong(p, sh);
+    G.viewing?.moves?.push(sh);
     if (G.editing) followTyping(sh);
     if (G.sid === sh.sheet) G.sel = movedSel(G.sel, sh);
   }
@@ -724,7 +734,8 @@ export async function startSheet(A, ctx) {
   // Rows someone else sorted: the cell being typed in goes with its row, and so does a copied one.
   function followSorted(m) {
     othersMoved(m);
-    for (const p of pins) if (p !== G.editing && p.sid === m.sheet && p.c >= m.c1 && p.c <= m.c2) p.r = rowAfter(m, p.r);
+    for (const p of pins) if (p !== G.editing) goAlong(p, m);
+    G.viewing?.moves?.push(m);
     const ed = G.editing;
     if (ed?.sid === m.sheet && ed.c >= m.c1 && ed.c <= m.c2 && rowAfter(m, ed.r) !== ed.r) {
       const r = rowAfter(m, ed.r);
@@ -2642,7 +2653,7 @@ export async function startSheet(A, ctx) {
   // (sheet-try.js). closeVersion brings the sheet back.
   X.swapIn = (model, how = {}) => {
     if (G.editing) commitEdit();
-    G.viewing = { liveModel: G.model, liveEngine: G.engine, cache: new Map(), ...how };
+    G.viewing = { liveModel: G.model, liveEngine: G.engine, cache: new Map(), moves: [], ...how };      // moves: what others moved in the sheet since
     G.versionMarks = null;
     G.model = model;
     G.engine = createEngine(model);
