@@ -7,7 +7,7 @@ import { firstLook } from "../site/lib/supabase/first-look.mjs";
 
 const page = async (w, p, url) => { const r = await w.host().handle({ method: "GET", url, headers: {}, body: null }, p.ctx); assert.equal(r.status, 200); return r.body.toString(); };
 const lookOf = (html) => /<div id="first-look"[\s\S]*?<\/div>\n(?=<link rel="stylesheet")/.exec(html)?.[0];
-const styles = (html) => [...html.matchAll(/<link rel="stylesheet" [^>]*>/g)].map((m) => m[0].replace(/\/at\/[^/]+/, "").replace(/( data-near)? data-href=/, " href="));
+const styles = (html) => [...html.matchAll(/<link rel="stylesheet" [^>]*>/g)].map((m) => m[0].replace(/\/of\/[^/]+/, "").replace(/( data-near)? data-href=/, " href="));
 
 test("a sheet's page starts with its title and first rows, and its stylesheets come behind them", async (t) => {
   const w = hosted(t), a = w.person("ann"), id = await a.make("sheet", "Costs <b>&</b> more");
