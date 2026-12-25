@@ -29,3 +29,18 @@ test("a sheet nobody changes says today's figures to an agent, a dashboard and a
   assert.match(String(sheets.exportFile(id, "csv").body), /2026-12-20,11,500/);
   assert.equal(sheets.values(id, { range: "C4" }).rows[0][0], chance, "a random number stays until the sheet changes");
 });
+
+test("a new sheet has the time zone of the person who makes it, or this machine's, and TODAY() is that day for everyone", () => {
+  const tz = process.env.TZ;
+  const zone = (o) => { const id = store.create({ type: "sheet", title: "Days", ...o }).id; sheets.ops(id, [{ op: "cells.set", at: "A1", values: [["=TEXT(TODAY(),\"yyyy-mm-dd\")"]] }]); return [sheets.live(id).model.book.timeZone, sheets.values(id, { range: "A1" }).rows[0][0]]; };
+  try {
+    clock("2026-12-30T03:00:00Z");
+    process.env.TZ = "Asia/Tokyo";
+    assert.deepEqual(zone({ timeZone: "America/Los_Angeles" }), ["America/Los_Angeles", "2026-12-29"]);
+    assert.deepEqual(zone({}), ["Asia/Tokyo", "2026-12-30"], "made by an agent");
+    assert.deepEqual(zone({ timeZone: "Mars/Base" }), ["Asia/Tokyo", "2026-12-30"]);
+    process.env.TZ = "UTC";      // a server that isn't where its people are
+    assert.deepEqual(zone({}), [null, "2026-12-30"]);
+    assert.deepEqual(zone({ timeZone: "UTC" }), ["UTC", "2026-12-30"], "a person who is there");
+  } finally { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz; }
+});

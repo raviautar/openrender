@@ -246,7 +246,7 @@ const enc = encodeURIComponent;
 export const api = {
   list: () => req("GET", "/api/artifacts"),
   get: (id) => req("GET", `/api/artifacts/${enc(id)}`),
-  create: (type, title, kind, more = {}) => { const what = { type, ...(title ? { title } : {}), ...(kind ? { kind } : {}), ...more }; return once(`oa-new:${JSON.stringify(what)}`, (mid) => req("POST", "/api/artifacts", { ...what, mid })); },
+  create: (type, title, kind, more = {}) => { const what = { type, ...(title ? { title } : {}), ...(kind ? { kind } : {}), ...(type === "sheet" ? { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone } : {}), ...more }; return once(`oa-new:${JSON.stringify(what)}`, (mid) => req("POST", "/api/artifacts", { ...what, mid })); },
   patch: (id, patch) => req("PATCH", `/api/artifacts/${enc(id)}`, patch),
   remove: (id) => req("DELETE", `/api/artifacts/${enc(id)}`),
   duplicate: (id) => once(`oa-copy:${id}`, (mid) => req("POST", `/api/artifacts/${enc(id)}/duplicate`, { mid })),
