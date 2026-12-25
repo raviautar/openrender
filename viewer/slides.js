@@ -220,7 +220,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   // A deck made from a doc says when the doc changed since, with one click to take it in (deck-follow.js).
   const fromDoc = docLine({ stage, id: A.id, docId: A.basedOn?.id || A.origin?.duplicatedFrom || null, readOnly, run: (ops, label) => run(ops, label), shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); } });
   // A PowerPoint of this deck come back from someone: what they changed in the slide in view's words, to take or leave.
-  const fromPptx = backLine({ stage, id: A.id, readOnly, slide: () => (S.view === "grid" || !current() ? null : current()), slides: () => slides(), commit: (file, fn, label) => inside.commitEdits(file, fn, label), go: (i) => go(i), shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); } });
+  const fromPptx = backLine({ stage, id: A.id, readOnly, slide: () => (S.view === "grid" || !current() ? null : current()), slides: () => slides(), commit: (file, fn, label) => inside.commitEdits(file, fn, label), go: (i) => go(i), undo: () => undo(), shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); } });
   fromPptx.check();
   // Which slide he has in view, and what he did last, told to the server (/viewing): an agent asked "too much text" or "more
   // like this" then knows where he is. Said when the slide changes, after each of his steps, and once a minute while the page
@@ -2079,17 +2079,20 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   let reloadTimer = null;
   // The hosted site reconnects every few seconds to catch edits made elsewhere: only the slides whose file changed load
   // again, and nothing while something of ours is on its way. Pictures still being taken are asked for.
-  let backAt = A.updatedAt ?? null;
+  // at: the render's updatedAt (artifact.js), when known: the deck isn't read again while that is the one it was read for.
+  let backAt = A.updatedAt ?? null, seenAt = null;
   async function refreshIfChanged(at) {
     // a PowerPoint come back elsewhere (Your renders, an agent): no event says so here, the render's time moving does
     if (at != null && at !== backAt) { backAt = at; fromPptx.check(); }
     if (Q.pending.length) return;
+    if (at != null && at === seenAt) { if (S.dirty.size) loadThumbs(); return; }
     const n = S.answers;
     let d;
     try { d = await readDeck(); } catch { return; }
     if (n !== S.answers || Q.pending.length) return;       // ours went in meanwhile: the next time
     const all = S.theme !== undefined && (d.theme ?? null) !== S.theme, was = S.hashes || {}, known = new Set(slides().map((s) => s.file));
     const files = normalizeDeck(d.deck).slides.map((s) => s.file).filter((f) => known.has(f) && (all || was[f] !== d.hashes?.[f]));
+    seenAt = at ?? null;
     if (!files.length && !all && d.rev === S.deckRev) { if (S.dirty.size) loadThumbs(); return; }
     if (all) forget();
     for (const file of files) {

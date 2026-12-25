@@ -72,7 +72,7 @@ export function normalizeTweaks(list) {
       if (type === "select") t.value = t.options[0].value;
       else if (type === "toggle") t.value = false;
       else if (type === "number" && raw.value == null) t.value = isNum(t.min) ? t.min : 0;
-      else throw new TweakError(`tweak ${id}: value ${JSON.stringify(raw.value)} does not fit a ${type}`);
+      else throw new TweakError(raw.value === undefined ? `tweak ${id}: value is needed: where it starts` : `tweak ${id}: value ${JSON.stringify(raw.value)} does not fit a ${type}`);
     } else t.value = value;
     return t;
   });

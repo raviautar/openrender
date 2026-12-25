@@ -14,7 +14,7 @@ const own = (o, k) => (Object.hasOwn(o, k) ? o[k] : undefined);
 export const kindLabel = (type) => own(KIND_LABEL, type) || (type ? type[0].toUpperCase() + type.slice(1).replaceAll("-", " ") : "Render");
 export const kindsOf = (items) => [...new Set(items.map((r) => r.type))].sort((a, b) => (KIND_ORDER.indexOf(a) + 1 || 99) - (KIND_ORDER.indexOf(b) + 1 || 99));
 
-export const SORTS = { recent: "Last edited", opened: "Last opened", name: "Name", oldest: "Oldest first" };
+export const SORTS = { recent: "Last edited", opened: "Last opened", made: "Newest made", name: "Name", oldest: "Oldest first" };
 export const CHANGED = { any: "Any time", today: "Today", week: "Last 7 days", month: "Last 30 days" };
 export const VIEWS = { grid: "Grid", list: "List" };
 const DAY = 86400000;
@@ -97,6 +97,7 @@ export function sortRenders(items, sort) {
   const by = {
     name: (a, b) => Number(!titled(a)) - Number(!titled(b)) || (titled(a) ? a.title.localeCompare(b.title, "en", { sensitivity: "base", numeric: true }) : made(a) - made(b)),
     oldest: (a, b) => made(a) - made(b),
+    made: (a, b) => made(b) - made(a),
     opened: (a, b) => time(b.openedAt) - time(a.openedAt) || changed(a, b),
     recent: changed,
   };
@@ -127,3 +128,40 @@ export function segments(text, marks) {
 
 // What a found piece is, before its words: a comment says it's one, and whose.
 export const hitLabel = (hit) => [{ comment: "Comment", chat: "Chat" }[hit.kind], hit.where].filter(Boolean).join(" · ");
+
+// The time a list in that order goes by: when it was edited, opened or made (null: never opened). Name: none.
+export function timeOf(r, sort) {
+  if (sort === "name") return null;
+  return sort === "opened" ? r.openedAt || null : sort === "oldest" || sort === "made" ? r.createdAt || r.updatedAt : r.updatedAt;
+}
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+// The heading a time goes under, in this computer's days, as Drive and claude.ai split a list: Today, Yesterday, Earlier
+// this week, Last week, Earlier this month, then the month ("November", with its year when it's another year's). A week
+// starts on Monday.
+export function dayHeading(iso, now = Date.now()) {
+  const d = new Date(iso), n = new Date(now);
+  if (Number.isNaN(+d)) return "Earlier";
+  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((day(n) - day(d)) / DAY);
+  if (days <= 0) return "Today";
+  if (days === 1) return "Yesterday";
+  const monday = day(n) - ((n.getDay() + 6) % 7) * DAY;
+  if (day(d) >= monday) return "Earlier this week";
+  if (day(d) >= monday - 7 * DAY) return "Last week";
+  if (d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth()) return "Earlier this month";
+  return d.getFullYear() === n.getFullYear() ? MONTHS[d.getMonth()] : `${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+}
+
+// The headings of a list as shown: the heading before each render where it changes, else null. Pinned ones are first
+// in every order and go under "Pinned"; none for an order by name, or while words are searched (by how well they match).
+export function headingsOf(items, sort, now = Date.now(), searching = false) {
+  if (sort === "name" || searching) return items.map(() => null);
+  let last = null;
+  return items.map((r) => {
+    const t = timeOf(r, sort), h = r.pinned ? "Pinned" : t ? dayHeading(t, now) : "Never opened";
+    if (h === last) return null;
+    last = h;
+    return h;
+  });
+}

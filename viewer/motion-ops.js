@@ -314,10 +314,11 @@ export function applyOps(motion, ops) {
   if (ops.length > 2000) no("at most 2000 ops at once");
   const m = clone(motion), results = [];
   const sceneOf = (i) => m.scenes.find((s) => s.id === i) || no(`there is no scene ${JSON.stringify(i)}; the scenes are ${m.scenes.map((s) => s.id).join(", ")}`);
-  const elOf = (i) => findEl(m, i) || no(`there is no element ${JSON.stringify(i)}${m.scenes.some((s) => s.id === i) ? " (that is a scene)" : ""}`);
+  const some = (ids) => `${ids.slice(0, 30).join(", ") || "none yet"}${ids.length > 30 ? ", ..." : ""}`;
+  const elOf = (i) => findEl(m, i) || no(`there is no element ${JSON.stringify(i)}${m.scenes.some((s) => s.id === i) ? " (that is a scene: scene.set)" : `; the elements are ${some([...LAYERS.flatMap((l) => m[l] || []), ...m.scenes.flatMap((s) => s.elements || [])].map((e) => e.id))}`}`);
   const listAt = (p) => (LAYERS.includes(p) ? (m[p] ||= []) : sceneOf(p).elements);
   const put = (list, x, at) => { const i = at == null ? list.length : Math.max(0, Math.min(list.length, Math.round(num(0, 1e6)(at, "at")))); list.splice(i, 0, x); };
-  const inList = (what, i) => { const at = m[`${what}s`].findIndex((x) => x.id === i); if (at < 0) no(`there is no ${what} ${JSON.stringify(i)}`); return at; };
+  const inList = (what, i) => { const at = m[`${what}s`].findIndex((x) => x.id === i); if (at < 0) no(`there is no ${what} ${JSON.stringify(i)}; the ${what}s are ${some(m[`${what}s`].map((x) => x.id))}`); return at; };
   const keysAt = (o) => {
     const on = o.el != null ? elOf(o.el) : { el: (sceneOf(o.scene).camera ||= {}), place: o.scene, camera: true };
     if (typeof o.prop !== "string") no("prop is the property the key is on, like x or opacity");

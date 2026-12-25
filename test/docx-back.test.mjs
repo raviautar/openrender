@@ -71,7 +71,7 @@ test("dropped on its own doc's page it comes back the same way; with nothing tra
   const out = await exported(a.id);
   // a page left open from before files came back doesn't say back=1: the words, as it knows them, and nothing beside
   const old = await (await fetch(`${S.url}/api/artifacts/${a.id}/doc/word`, { method: "POST", body: inWord(out) })).json();
-  assert.match(old.markdown, /second spot in June 2027/);
+  assert.match(old.markdown, /second spot in July 2027/);
   assert.equal((await j("GET", `/api/artifacts/${a.id}/doc/suggestions`)).items.length, 0);
   const r = await (await fetch(`${S.url}/api/artifacts/${a.id}/doc/word?back=1`, { method: "POST", body: inWord(out) })).json();
   assert.deepEqual([r.back, r.suggestions, r.comments], [true, 1, 1], "the page is told what came back, not given the words again");

@@ -164,7 +164,7 @@ export function makeRuntimeTools({ when = (t) => t, client, artifactLink, agent 
       if (file != null) return readFile(aid, file, to);
       if (to != null) throw new ToolError("to saves a file: give file, its id");
       if (key != null) {
-        const r = await client.call("GET", `${base(aid)}/storage?scope=${s || "personal"}&key=${enc(key)}`);
+        const r = await client.call("GET", `${base(aid)}/storage?scope=${s || "personal"}&key=${enc(key)}`).catch((e) => { throw e.data?.code === "no_key" ? new ToolError(`nothing ${s || "personal"} is saved under ${key}; render_storage {id: "${aid}"} lists the keys, personal and shared`) : e; });
         note(aid, s || "personal", key, r.hash);
         return r.value;
       }
@@ -193,7 +193,7 @@ export function makeRuntimeTools({ when = (t) => t, client, artifactLink, agent 
       if (entries == null && list == null) throw new ToolError("set (entries) or files is needed");
       const set = token();
       if (entries == null) return changeFiles(aid, list, s, set);
-      if (!entries || typeof entries !== "object" || Array.isArray(entries) || !Object.keys(entries).length) throw new ToolError('entries is {"key": "text"}');
+      if (!entries || typeof entries !== "object" || Array.isArray(entries) || !Object.keys(entries).length) throw new ToolError('set is {"<key>": "<text>"}, with at least one key');
       for (const [k, v] of Object.entries(entries)) if (v !== null && typeof v !== "string") throw new ToolError(`${k} isn't text: pass JSON as a string`);
       const done = [], removed = [];
       for (const [k, v] of Object.entries(entries)) {

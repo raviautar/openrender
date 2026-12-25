@@ -6,6 +6,7 @@ import { makeSeen } from "./seen.mjs";
 import { isStarterPage, replaces } from "../lib/dash-files.mjs";
 import { own } from "../viewer/own.js";
 import { say } from "./say.mjs";
+import { nextStep } from "./next-step.mjs";
 import { localFile } from "./local-file.mjs";
 
 const enc = encodeURIComponent;
@@ -121,7 +122,7 @@ export function makeDashTools({ when = (t) => t, platform, client, artifactLink,
     }
     if (r.runs) {
       out.push("runs:");
-      for (const [k, s] of Object.entries(r.runs.sources || {})) out.push(`  ${k}: ${s.status}${s.rows != null ? `, ${s.rows} rows` : ""}${s.message ? ` (${s.message})` : ""}`);
+      for (const [k, s] of Object.entries(r.runs.sources || {})) out.push(`  ${k}: ${s.status}${s.rows != null ? `, ${s.rows} rows` : ""}${s.message ? ` (${nextStep(s.message)})` : ""}`);
       for (const e of r.runs.errors || []) out.push(`  error: ${e.what}${e.where ? ` (where: ${e.where})` : ""}`);
       for (const m of r.runs.marks || []) out.push(`  mark: ${m.where ? `${m.where}: ` : ""}${m.problem}`);
     }
@@ -222,7 +223,7 @@ export function makeDashTools({ when = (t) => t, platform, client, artifactLink,
         else seen.advance(aid, p, r.before?.[p], h);
       }
       const page = writes.some((w) => /^(drafts\/[^/]+\/)?(files|datasets)\//.test(w?.path || ""));
-      return pretty({ written: r.paths, version: r.version, ...(Object.keys(r.bases || {}).length ? { bases: r.bases } : {}), ...(r.over?.length ? { replaced: `${r.over.join(", ")} held a saved row already, maybe the person's; undo_change brings it back` } : {}), url: artifactLink(aid), next: page ? "get_dashboard_report {wait_s: 20} says how the page ran" : "get_dashboard shows the result" });
+      return pretty({ written: r.paths, version: r.version, ...(Object.keys(r.bases || {}).length ? { bases: r.bases } : {}), ...(r.over?.length ? { replaced: `${r.over.join(", ")} held a saved row already, maybe the person's; undo_change brings it back` } : {}), url: artifactLink(aid), next: page ? "get_dashboard with report: true says how the page ran" : "get_dashboard shows the result" });
     },
 
     async upload_dashboard_file({ id: aid, name, text, base64, from }) {
@@ -249,7 +250,7 @@ export function makeDashTools({ when = (t) => t, platform, client, artifactLink,
       }
       // Long cells are cut so that many rows fit; asked for one by one they come whole.
       const cut = (v) => (n > 1 && typeof v === "string" && v.length > LONG ? `${v.slice(0, LONG)}… (${v.length} characters; limit 1 shows it whole)` : v);
-      const out = { status: r.status, ...(r.message ? { message: r.message } : {}), columns: r.columns, rows: r.rows.length, truncated: r.truncated };
+      const out = { status: r.status, ...(r.message ? { message: nextStep(r.message) } : {}), columns: r.columns, rows: r.rows.length, truncated: r.truncated };
       if (r.status === "ok") {
         // Rows of the columns' fields, each a list in their order: a row a line, at half the words of its fields named.
         const cols = Array.isArray(r.columns) ? r.columns : [], flat = cols.length > 0 && r.rows.every((x) => x && typeof x === "object" && !Array.isArray(x) && Object.keys(x).every((k) => cols.includes(k)));

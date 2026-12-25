@@ -124,6 +124,14 @@ import { CELL_TYPES, CHART_TYPES, chartSaved, fitCell, fitOptions, fitSizes, fit
 
 export class SheetOpError extends Error {}
 const fail = (m) => { throw new SheetOpError(m); };
+// The ops nearest to a name there isn't: chart.create -> there are chart.add, chart.update, chart.remove.
+const INNER = /^(undo\.|cells\.put$|ranges\.grow$|cols\.fit$|source\.(add|fill)$)/;      // the page's and the server's own
+export const opNames = () => Object.keys(OPS).filter((k) => !INNER.test(k));
+function opsLike(name) {
+  const all = opNames(), [head, tail = ""] = String(name).toLowerCase().split(/[._]/), one = (x) => x.replace(/s$/, "");
+  const group = all.filter((k) => one(k.split(".")[0]) === one(head)), list = group.length ? group : all.filter((k) => tail && k.endsWith(`.${tail}`));
+  return list.length ? `there ${list.length > 1 ? "are" : "is"} ${list.join(", ")}` : `there are ${[...new Set(all.map((k) => (k.includes(".") ? `${k.split(".")[0]}.*` : k)))].join(", ")}`;
+}
 
 export const DEFAULT_W = 92;
 export const DEFAULT_H = 23;
@@ -288,19 +296,18 @@ export function sheetOf(model, ref) {
 function rangeOf(v, what = "range") {
   if (v && typeof v === "object" && Number.isInteger(v.r1)) return v;
   const g = parseRange(v);
-  if (!g) fail(`${what} ${JSON.stringify(v)} is not a range like A1:C3, B:B or 2:5`);
+  if (!g) fail(v == null || v === "" ? `${what} is needed: a range like A1:C3, B:B or 2:5` : `${what} ${JSON.stringify(v)} is not a range like A1:C3, B:B or 2:5${/!/.test(v) ? "; the tab goes in sheet" : ""}`);
   return g;
 }
 function addrOf(v, what = "at") {
   const p = parseAddr(v);
-  if (!p) fail(`${what} ${JSON.stringify(v)} is not a cell like B4`);
+  if (!p) fail(v == null || v === "" ? `${what} is needed: a cell like B4` : `${what} ${JSON.stringify(v)} is not a cell like B4${/!/.test(v) ? "; the tab goes in sheet" : ""}`);
   return p;
 }
 function colOf(v, what = "at") {
   if (typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= MAX_COLS) return v - 1;
-  if (typeof v === "string" && /^\d+$/.test(v)) return Number(v) - 1;
-  const c = colIndex(String(v || ""));
-  if (c < 0 || c >= MAX_COLS) fail(`${what} ${JSON.stringify(v)} is not a column like C or 3`);
+  const c = typeof v === "string" && /^\d+$/.test(v) ? Number(v) - 1 : colIndex(String(v ?? ""));
+  if (c < 0 || c >= MAX_COLS) fail(v == null || v === "" ? `${what} is needed: a column like C or 3` : `${what} is one column, like C or 3${what === "at" ? " (more: add count)" : ""}, not ${JSON.stringify(v)}`);
   return c;
 }
 // A column of g (a table's or a range's) by its letter or number, else by its header in g's first row, as a person says
@@ -322,7 +329,7 @@ function colIn(model, sid, g, v, what = "col", where = rangeText(g)) {
 }
 function rowOf(v, what = "at") {
   const n = Number(v);
-  if (!Number.isInteger(n) || n < 1 || n > MAX_ROWS) fail(`${what} ${JSON.stringify(v)} is not a row number`);
+  if (!Number.isInteger(n) || n < 1 || n > MAX_ROWS) fail(v == null ? `${what} is needed: a row number like 5` : `${what} is one row number, like 5${what === "at" ? " (more rows: add count)" : ""}, not ${JSON.stringify(v)}`);
   return n - 1;
 }
 // rows named one by one (1-based) -> indexes, or null when none are
@@ -377,8 +384,9 @@ export function applySheetOps(model, ops, opts = {}) {
     ops = [...ops.slice(0, i + 1), ...carry([{ sheet: op.sheet, from: op.entry.name, to }], ops.slice(i + 1, end), namesIn(model)).ops, ...ops.slice(end)];
   };
   const close = () => { if (R && opts.undo !== false) undo.unshift(...undoOf(model, R)); R = null; };
+  let i = 0;
   try {
-    for (let i = 0; i < ops.length; i++) {
+    for (; i < ops.length; i++) {
       const op = ops[i];
       if (!op || typeof op !== "object" || typeof op.op !== "string") fail("each op is an object with op, e.g. {op: \"cells.set\", at: \"A1\", values: [[1]]}");
       const run = runOf(ops, i);
@@ -391,7 +399,7 @@ export function applySheetOps(model, ops, opts = {}) {
         continue;
       }
       const fn = Object.hasOwn(OPS, op.op) ? OPS[op.op] : null;
-      if (!fn) fail(`unknown op ${JSON.stringify(op.op)}; the ops are ${Object.keys(OPS).filter((k) => !k.startsWith("undo.")).join(", ")}`);
+      if (!fn) fail(`unknown op ${JSON.stringify(op.op)}; ${opsLike(op.op)}`);
       const moves = MOVES.test(op.op);
       if (R && (moves || moving)) close();
       if (!R) { R = recorder(model, changed); steps.push(R); }
@@ -405,6 +413,7 @@ export function applySheetOps(model, ops, opts = {}) {
     // all or none: put back what the batch changed so far
     for (const step of steps.reverse()) step.putBack();
     if (ahead) opts.engine.rebuild();
+    if (e instanceof SheetOpError) e.at = i;      // which of the ops it was
     throw e;
   }
   return { results, undo, changed };
@@ -503,6 +512,12 @@ function forUsed(sheet, g, fn) {
   for (const a of Object.keys(sheet.cells)) { const p = parseAddr(a); if (p.r >= g.r1 && p.r <= g.r2 && p.c >= g.c1 && p.c <= g.c2) fn(p.r, p.c, a); }
 }
 
+// A number format is a pattern: a word would be read letter by letter ("currency" for every figure, "date" as 18ate).
+const FMT_WORDS = { currency: "$#,##0.00", money: "$#,##0.00", accounting: "$#,##0.00", usd: "$#,##0.00", eur: "€#,##0.00", euro: "€#,##0.00", gbp: "£#,##0.00", percent: "0%", percentage: "0%", number: "#,##0.00", decimal: "0.00", integer: "0", date: "yyyy-mm-dd", time: "hh:mm", datetime: "yyyy-mm-dd hh:mm", text: "@", string: "@" };
+function fmtWord(v) {
+  const w = typeof v === "string" ? v.trim().toLowerCase() : "";
+  if (Object.hasOwn(FMT_WORDS, w)) fail(`fmt is a pattern, not a word: for ${v} give ${JSON.stringify(FMT_WORDS[w])}`);
+}
 // A value given for a cell -> the cell's new fields.
 function cellFromValue(old, val, { raw, locale }) {
   const c = { ...(old || {}) };
@@ -510,7 +525,8 @@ function cellFromValue(old, val, { raw, locale }) {
   if (val === null || val === "") { delete c.v; delete c.f; return c; }
   if (typeof val === "object" && !Array.isArray(val)) {
     for (const [k, v] of Object.entries(val)) {
-      if (!["v", "f", "fmt", "s", "type", "options", "protected"].includes(k)) fail(`a cell has v, f, fmt, s, type, options or protected, not ${k}`);
+      if (!["v", "f", "fmt", "s", "type", "options", "protected"].includes(k)) fail(`a value is 3.5, "Tea" or "=A1*2"; a cell object is {v or f, fmt, s: {b, i, color, fill}, type, options}, not ${k}`);
+      if (k === "fmt") fmtWord(v);
       if (v === null) delete c[k]; else c[k] = clone(v);
     }
     if (c.f != null) { if (typeof c.f !== "string" || !c.f.startsWith("=")) fail("f is a formula that starts with ="); delete c.v; }
@@ -633,7 +649,7 @@ function fillRows(model, sid, rows, c1, c2, lo, hi, plain, R) {
   }
   return out;
 }
-// Before a write: for each row it writes, the columns that had something then.
+// For each of these rows, the columns that have something: asked before a write of the rows it writes.
 function rowsBefore(S, rows) {
   const out = new Map(rows.map((r) => [r, new Set()]));
   if (!out.size) return out;
@@ -656,10 +672,12 @@ function fillWritten(model, sid, before, R) {
     rows.forEach((r) => done.add(r));
     out.push(...fillRows(model, sid, rows, g.c1, g.c2, lo, g.r2, false, R));
   }
-  // a plain block: a row that was empty, between two rows of it
-  for (const [r, cols] of before) {
-    if (done.has(r) || cols.size || r < 1) continue;
-    const mine = Object.keys(S.cells).map(parseAddr).filter((p) => p.r === r && has(r, p.c)).map((p) => p.c);
+  // a plain block: a row that was empty, between two rows of it. What those rows hold now is read off the sheet once:
+  // each of 5,000 rows written going through all of its cells took 40 s.
+  const empty = [...before].filter(([r, cols]) => !done.has(r) && !cols.size && r >= 1).map(([r]) => r);
+  const held = rowsBefore(S, empty);
+  for (const r of empty) {
+    const mine = [...held.get(r)];
     if (!mine.length || !mine.some((c) => has(r - 1, c) && has(r + 1, c))) continue;
     let a = Math.min(...mine), b = Math.max(...mine);
     while (a > 0 && has(r - 1, a - 1) && has(r + 1, a - 1)) a--;
@@ -1723,9 +1741,16 @@ const OPS = {
     if (op.style != null && (typeof op.style !== "object" || Array.isArray(op.style))) fail("style is an object: {b: true, fill: \"#fde68a\", ...}");
     // in style or beside it, in either spelling
     const style = {};
-    for (const [k, v] of Object.entries(op.style || {})) { const key = STYLE_WORDS[k] || k; if (!STYLE_KEYS.includes(key)) fail(`style has no ${k}; its keys are ${STYLE_KEYS.join(", ")}, or ${Object.keys(STYLE_WORDS).join(", ")}`); style[key] = v; }
+    for (const [k, v] of Object.entries(op.style || {})) { const key = STYLE_WORDS[k] || k; if (!STYLE_KEYS.includes(key)) fail(`cells.format has no style ${k}: bold, italic, underline, strike, color, fill, size, align, valign or wrap`); style[key] = v; }
     for (const k of [...Object.keys(STYLE_WORDS), ...STYLE_KEYS]) if (op[k] !== undefined) style[STYLE_WORDS[k] || k] ??= op[k];
     if (op.fmt !== undefined && op.fmt !== null && typeof op.fmt !== "string") fail("fmt is a number format like 0.00 or yyyy-mm-dd, or null");
+    fmtWord(op.fmt);
+    // meant, though said otherwise; a word that would do nothing is refused
+    if (style.wrap === true) style.wrap = "wrap";
+    if (style.al === "middle") style.al = "center";
+    if (style.va === "center") style.va = "middle";
+    for (const [k, word, all] of [["al", "align", ["left", "center", "right"]], ["va", "valign", ["top", "middle", "bottom"]], ["wrap", "wrap", ["wrap", "overflow", "clip"]]])
+      if (style[k] && !all.includes(style[k])) fail(`${word} is ${all[0]}, ${all[1]} or ${all[2]}, not ${JSON.stringify(style[k])}`);
     const each = (r, c, a) => {
       const old = S.cells[a];
       const nc = { ...(old || {}) };
@@ -2283,7 +2308,7 @@ const OPS = {
     const s = sheetOf(model, op.sheet);
     const S = model.sheets[s.id];
     const type = op.type || "bar";
-    if (!CHART_TYPES.includes(type)) fail(`type is one of ${CHART_TYPES.join(", ")}`);
+    if (!CHART_TYPES.includes(type)) fail(`type is column, bar across, stacked, line, area, pie, donut, combo, waterfall, histogram, radar or scatter, not ${JSON.stringify(op.type)}`);
     const parts = chartRangeOf(model, s, op.range);
     // what it plots on its own sheet, else the cells there are: the chart goes beside them
     const here = parts.filter((p) => p.sheet == null).map((p) => p.g);
@@ -2330,9 +2355,9 @@ const OPS = {
     const s = sheetOf(model, op.sheet);
     const S = model.sheets[s.id];
     const ch = S.charts.find((c) => c.id === op.chart);
-    if (!ch) fail(`no chart ${JSON.stringify(op.chart)}`);
+    if (!ch) fail(notHere(model, s, "chart", "charts", op.chart, chartsOf(S)));
     R.meta(s.id);
-    if (op.type != null) { if (!CHART_TYPES.includes(op.type)) fail(`type is one of ${CHART_TYPES.join(", ")}`); ch.type = op.type; }
+    if (op.type != null) { if (!CHART_TYPES.includes(op.type)) fail(`type is column, bar across, stacked, line, area, pie, donut, combo, waterfall, histogram, radar or scatter, not ${JSON.stringify(op.type)}`); ch.type = op.type; }
     const parts = op.range != null ? chartRangeOf(model, s, op.range) : null;
     if (parts) { ch.range = partsText(parts); delete ch.head; delete ch.labels; delete ch.byRows; }
     chartFlags(ch, op, parts);
@@ -2347,14 +2372,14 @@ const OPS = {
   "chart.remove"(model, op, R) {
     const s = sheetOf(model, op.sheet);
     const S = model.sheets[s.id];
-    if (!S.charts.some((c) => c.id === op.chart)) fail(`no chart ${JSON.stringify(op.chart)}`);
+    if (!S.charts.some((c) => c.id === op.chart)) fail(notHere(model, s, "chart", "charts", op.chart, chartsOf(S)));
     R.meta(s.id);
     S.charts = S.charts.filter((c) => c.id !== op.chart);
   },
 
   "name.set"(model, op, R) {
     const n = String(op.name || "");
-    if (!isName(n) || parseAddr(n) || /^(TRUE|FALSE)$/i.test(n)) fail("a name starts with a letter, has letters, digits, _ and ., and is not a cell like B4");
+    if (!isName(n) || parseAddr(n) || /^(TRUE|FALSE)$/i.test(n)) fail(parseAddr(n) ? `${n} can't be a name, it is a cell: ${n}_total would do` : `${JSON.stringify(n)} can't be a name: letters, digits, _ and . only, and a letter first`);
     const ref = String(op.ref || "").trim();
     const put = (text) => { R.book(); for (const k of Object.keys(model.book.names)) if (k.toLowerCase() === n.toLowerCase()) delete model.book.names[k]; model.book.names[n] = text; };
     if (ref.startsWith("=")) {
@@ -2382,7 +2407,7 @@ const OPS = {
     const g = rangeOf(op.range);
     const rule = op.rule;
     if (!rule || typeof rule !== "object" || !["scale", "gt", "lt", "between", "contains", "eq", "formula"].includes(rule.kind)) fail("rule is {kind: scale | gt | lt | between | contains | eq | formula, value?, value2?, fill?, color?}; value may be a formula written for the range's first cell, as =B3");
-    if (rule.kind !== "scale" && rule.value == null) fail("the rule needs value");
+    if (rule.kind !== "scale" && rule.value == null) fail(`a ${rule.kind} rule needs value: {kind: "${rule.kind}", value: 100, fill: "#fde68a"}`);
     if (rule.kind === "formula" && !isFormula(rule.value)) fail(`formula colours where its value, a formula written for ${addr(g.r1, g.c1)}, is true: =$G${g.r1 + 1}="No" for each row whose G says No`);
     if (rule.kind === "between" && rule.value2 == null) fail("between needs value and value2");
     const id = idOr(op.id, "f");
@@ -2418,7 +2443,7 @@ const OPS = {
   "cf.remove"(model, op, R) {
     const s = sheetOf(model, op.sheet);
     const S = model.sheets[s.id];
-    if (!S.cf.some((f) => f.id === op.id)) fail(`no conditional format ${JSON.stringify(op.id)}`);
+    if (!S.cf.some((f) => f.id === op.id)) fail(notHere(model, s, "conditional format", "cf", op.id, S.cf.map((f) => `${f.id} (${f.range})`)));
     R.meta(s.id);
     S.cf = S.cf.filter((f) => f.id !== op.id);
   },
@@ -2473,7 +2498,7 @@ const OPS = {
     const a = addr(p.r, p.c);
     const cell = model.sheets[s.id].cells[a];
     const old = readPivot(cell?.f);
-    if (!old) fail(`${a} on ${s.name} holds no pivot table; pivot.add makes one`);
+    if (!old) fail(`${a} on “${s.name}” holds no pivot table; get_sheet lists each with its tab and first cell: give those as sheet and at, or make one with pivot.add`);
     const was = pivotSource(model, old, s);
     const before = pivotFields(old, pivotNames(model, opts, was.s.id, was.g), was.g);
     const src = op.from != null || op.range != null ? pivotFromText(model, op.from ?? op.range, was.s.name) : was;
@@ -2692,7 +2717,7 @@ function pivotSpecFromFields(op, names, src, before) {
   const col = colsIn.length ? { c: colFor(colsIn[0], "cols"), ...(desc(colsIn[0].order) ? { order: "desc" } : {}), ...group(colsIn[0]) } : null;
   const values = list(pick("values"), "values").map((x) => {
     const by = String(x.by || x.summarize || "sum").toLowerCase();
-    if (!PIVOT_VALUE_KINDS.includes(by)) fail(`by is one of ${PIVOT_VALUE_KINDS.join(", ")}`);
+    if (!PIVOT_VALUE_KINDS.includes(by)) fail(`by is one of ${PIVOT_VALUE_KINDS.join(", ")}, not ${JSON.stringify(by)}`);
     if (x.sort != null && !["asc", "desc", "none", ""].includes(x.sort)) fail("sort is asc, desc or none");
     return { c: colFor(x, "each value"), by, ...(x.sort === "asc" || x.sort === "desc" ? { sort: x.sort } : {}), ...(x.heading ? { heading: String(x.heading) } : {}) };
   });
@@ -2723,12 +2748,20 @@ function filterFrom(op) {
   }
   return f;
 }
+const chartsOf = (S) => S.charts.map((c) => `${c.id}${c.title ? ` (${c.title})` : ""}`);
+// "no chart "c1" on “Plan”", and where it is when another tab has it: sheet left out means the first one.
+function notHere(model, s, what, key, id, list) {
+  const hit = (y) => id == null || y.id === id || (y.name && String(y.name).toLowerCase() === String(id).toLowerCase());
+  const other = model.book.sheets.find((x) => x !== s && (model.sheets[x.id]?.[key] || []).some(hit));
+  return `no ${what}${id == null ? "" : ` ${JSON.stringify(id)}`} on “${s.name}”; ${other ? `${id == null ? "there is one" : "it is"} on “${other.name}”: add sheet: ${JSON.stringify(other.name)}` : list.length ? `there ${list.length > 1 ? "are" : "is"} ${list.slice(0, 12).join(", ")}` : "there is none"}`;
+}
+
 // ---------- ranges that fill from a web address or a file
 
 function sourceOp(model, op) {
   const s = sheetOf(model, op.sheet), S = model.sheets[s.id], list = S.sources || [];
   const x = list.find((y) => y.id === op.source || y.range === op.source) || (op.source == null && list.length === 1 ? list[0] : null);
-  if (!x) fail(`no source ${JSON.stringify(op.source)}; the ranges that fill from somewhere are ${list.map((y) => `${y.id} (${y.range})`).join(", ") || "none"}`);
+  if (!x) fail(notHere(model, s, "source", "sources", op.source, list.map((y) => `${y.id} (${y.range})`)));
   return { s, S, x };
 }
 function originOf(op, was) {
@@ -2831,8 +2864,8 @@ function fillOp(model, s, op, x, R, was = null) {
   if (op.auto && was) { const changed = changedSince(S, was, values); if (changed.length) fail(changedText(changed)); }
   const g = parseRange(x.range), own = was ? g : { ...g, r2: g.r1 - 1 }, { to, hit } = fillOver(S, values, own);
   if (to.r2 >= MAX_ROWS || to.c2 >= MAX_COLS) fail("that runs off the sheet");
-  if (hit.length && !op.over) fail(`${hit.length === 1 ? `cell ${hit[0]} holds` : `${hit.length} cells (${hit.slice(0, 6).join(", ")}${hit.length > 6 ? "..." : ""}) hold`} something where this would go; add over: true to write over ${hit.length === 1 ? "it" : "them"}`);
-  if (was && !op.over && sourceGrew(was)) fail(`rows or columns were added inside ${was.range} since it was filled, and filling it again would write over them; add over: true to do that`);
+  if (hit.length && !op.over) fail(`${hit.length === 1 ? `cell ${hit[0]} holds` : `${hit.length} cells (${hit.slice(0, 6).join(", ")}${hit.length > 6 ? "..." : ""}) hold`} something where this would go. Give another at, or, when the user agrees, send it again with over: true`);
+  if (was && !op.over && sourceGrew(was)) fail(`rows or columns were added inside ${was.range} since it was filled, and filling it again would write over them. When the user agrees, send it again with over: true`);
   for (const y of S.sources || []) if (y.id !== x.id) { const h = parseRange(y.range); if (h.r1 <= to.r2 && h.r2 >= to.r1 && h.c1 <= to.c2 && h.c2 >= to.c1) fail(`it would run into ${y.range}, which fills from ${y.url || y.name}`); }
   const merge = (S.merges || []).find((m) => { const h = parseRange(m); return h.r1 <= to.r2 && h.r2 >= to.r1 && h.c1 <= to.c2 && h.c2 >= to.c1; });
   if (merge) fail(`the merged cells ${merge} are in the way; unmerge them first`);
@@ -2859,7 +2892,7 @@ const bareCell = (c) => { const { f, ...rest } = c || {}; return rest; };
 function viewOp(model, op) {
   const s = sheetOf(model, op.sheet), S = model.sheets[s.id], list = S.views || [], k = String(op.view ?? "").toLowerCase();
   const v = list.find((x) => x.id === op.view) || list.find((x) => x.name.toLowerCase() === k);
-  if (!v) fail(`no view ${JSON.stringify(op.view)}; the views are ${list.map((x) => `${x.id} (${x.name})`).join(", ") || "none"}`);
+  if (!v) fail(notHere(model, s, "view", "views", op.view, list.map((x) => `${x.id} (${x.name})`)));
   return { s, S, v };
 }
 function viewName(S, name, own) {
@@ -3014,7 +3047,7 @@ function tableOp(model, op, filters = false) {
   let t = S.tables.find((x) => x.id === op.table || (x.name && op.table && x.name.toLowerCase() === String(op.table).toLowerCase()));
   if (!t && op.table == null && op.at) { const p = addrOf(op.at); t = tableAt(S, p.r, p.c); }
   if (!t && op.table == null && S.tables.length === 1) t = S.tables[0];
-  if (!t) fail(`no table ${JSON.stringify(op.table)}; the tables are ${S.tables.map((x) => `${x.id} (${x.range})`).join(", ") || "none"}${filters ? "; a filter works on a table: table.add makes one" : ""}`);
+  if (!t) fail(`${notHere(model, s, "table", "tables", op.table, S.tables.map((x) => `${x.id} (${x.range})`))}${filters && !model.book.sheets.some((x) => model.sheets[x.id]?.tables?.length) ? "; a filter works on a table: table.add makes one" : ""}`);
   return { s, S, t, g: parseRange(t.range) };
 }
 

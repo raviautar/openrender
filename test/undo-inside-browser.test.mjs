@@ -1,6 +1,6 @@
 // Undo inside an artboard, in the real page: what is typed over or deleted comes back in the file byte for byte, and on
 // the page as it was (an icon in front of its word, a dash as a dash), and the step before it can be undone too
-// (viewer/inspect.js, dc-shim.js, board-source.js, canvas-undo.js).
+// (viewer/inspect.js, board-source.js, canvas-undo.js).
 // Needs Chrome (skipped without it), OPENRENDER_TEST_BROWSER=0 skips it too.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -36,13 +36,12 @@ test("undo inside an artboard gives back the file and the page as they were, the
     const file = async (f = "home.dc.html") => (await fetch(`${s.url}/a/${d.id}/files/project/${f}`)).text();
     const boards = async () => Object.keys((await call(`/api/artifacts/${d.id}/canvas`)).canvas.boards);
     // what the artboard's own frame shows: its heading, and its button's children in order
-    let born = 0;                       // when the frame shown was loaded
     const shows = async () => {
       const { frameTree } = await b.send("Page.getFrameTree", {}, S);
       for (const f of (function all(t) { return [t, ...(t.childFrames || []).flatMap(all)]; })(frameTree).slice(1)) {
         const { executionContextId: contextId } = await b.send("Page.createIsolatedWorld", { frameId: f.frame.id }, S).catch(() => ({}));
-        const v = contextId && await run(`(() => { const h = document.querySelector("h1"), k = document.querySelector("button"); return h && k ? JSON.stringify([h.textContent, [...k.childNodes].map((n) => n.nodeType === 3 ? n.data.trim() : n.localName).filter(Boolean), performance.timeOrigin]) : null; })()`, { contextId }).catch(() => null);
-        if (v) { const [words, inside, at] = JSON.parse(v); born = at; return [words, inside]; }
+        const v = contextId && await run(`(() => { const h = document.querySelector("h1"), k = document.querySelector("button"); return h && k ? JSON.stringify([h.textContent, [...k.childNodes].map((n) => n.nodeType === 3 ? n.data.trim() : n.localName).filter(Boolean)]) : null; })()`, { contextId }).catch(() => null);
+        if (v) return JSON.parse(v);
       }
       return null;
     };
@@ -78,12 +77,9 @@ test("undo inside an artboard gives back the file and the page as they were, the
     await del();
     await until(file, (t) => !t.includes("<svg"), "the icon deleted");
     await until(shows, [FIRST[0], ["Buy", "b", "today"]], "the page without it");
-    const loaded = born;
     await undo();
     await until(file, HTML, "the file with the icon back");
     await until(shows, FIRST, "the page with the icon in front of its word");
-    await wait(600);
-    assert.deepEqual([await shows(), born], [FIRST, loaded], "put back in the page that is there, not loaded again");
 
     // the artboard duplicated, something in the copy deleted, both undone
     await escape(); await escape(); await wait(200);

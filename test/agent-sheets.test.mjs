@@ -2,7 +2,7 @@
 // cells that show errors, columns made wide enough, whole texts and formats by range, and what reaches Excel.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { applySheetOps, emptyBook, emptySheet, SheetOpError } from "../viewer/sheet-ops.js";
+import { applySheetOps, emptyBook, emptySheet, SheetOpError, opNames } from "../viewer/sheet-ops.js";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { chartData, chartSvg, chartWords } from "../viewer/sheet-chart.js";
 import { blocksOf } from "../viewer/sheet-formula.js";
@@ -122,7 +122,7 @@ test("edit_sheet names the sheet, shows a small write and lists the cells that s
   await edit(id, { op: "sheet.rename", sheet: "s1", name: "Plan" }, { op: "sheet.add", name: "Sum up" }, { op: "cells.set", sheet: "Plan", at: "A1", values: [["Rent", 100], ["Staff", 200]] }, { op: "cells.set", sheet: "Sum up", at: "A1", values: [["Share", "=Plan!B1/Plan!B2"]] });
   const r = await edit(id, { op: "cells.set", sheet: "Plan", at: "B2", values: [[0]] }, { op: "cells.set", sheet: "Plan", at: "A3", values: [["Loan", "=PMTT(1,2)"], ["Loop", "=B4"]] });
   assert.deepEqual(r.made.slice(0, 2), ["cells.set: “Plan” B2", "cells.set: “Plan” A3:B4"]);
-  assert.deepEqual(r.now_show_an_error.sort(), ["“Plan” B3 #NAME? =PMTT(1,2)", "“Plan” B4 #CYCLE! =B4", "“Sum up” B1 #DIV/0! =Plan!B1/Plan!B2"]);
+  assert.deepEqual(r.now_show_an_error.sort(), ["“Plan” B3 #NAME? (there is no function PMTT; sheet_functions {search} finds one) =PMTT(1,2)", "“Plan” B4 #CYCLE! =B4", "“Sum up” B1 #DIV/0! =Plan!B1/Plan!B2"]);
   assert.deepEqual(Object.keys(r.shows), ["“Plan” A2:B4"]);
   assert.match(r.shows["“Plan” A2:B4"].join("\n"), /3 \| Loan  \| #NAME\?/);
   assert.match(r.changed_sheets[0], /^“Plan” \(s1\)$/);
@@ -365,11 +365,8 @@ test("the sheet tools' words stay short and still say every op", () => {
   assert.ok(words.length < 6000, `${words.length}`);
   const d = SHEET_TOOLS.find((t) => t.name === "edit_sheet").description;
   assert.ok(d.length < 2050, `${d.length}`);
-  let why = "";
-  try { applySheetOps(model(), [{ op: "?" }]); } catch (e) { why = e.message; }
   const said = new Set([...d.matchAll(/((?:[a-z]+\|)*[a-z]+)\.([a-z]+(?:\|[a-z]+)*)/g)].flatMap((m) => m[1].split("|").flatMap((a) => m[2].split("|").map((b) => `${a}.${b}`))));
-  for (const op of why.split("the ops are ")[1].split(", ")) {
-    if (["cells.put", "cols.fit", "source.add", "source.fill", "ranges.grow"].includes(op)) continue;      // source.*: the tool fill_from_source; ranges.grow: a page's own step after its cells
+  for (const op of opNames()) {
     assert.ok(op.includes(".") ? said.has(op) : new RegExp(`\\b${op}\\b`).test(d), op);
   }
   assert.match(d, /in rows/);
@@ -437,7 +434,7 @@ test("cells.format takes format_cells' words for a style and its own, and keeps 
   assert.deepEqual(c.A1.s, { b: true, al: "right", va: "middle", i: true, u: true, st: true });
   assert.deepEqual(c.B1.s, { b: true, al: "right" });
   assert.deepEqual(c.C1.s, { b: true, al: "center" });
-  assert.throws(() => book({ op: "cells.format", range: "A1", style: { weight: 7 } }), /style has no weight; its keys are .*bold/);
+  assert.throws(() => book({ op: "cells.format", range: "A1", style: { weight: 7 } }), /cells\.format has no style weight: bold/);
 });
 
 test("clearing cells says which formulas changed, and when none did", async () => {

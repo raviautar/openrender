@@ -20,10 +20,10 @@ export async function syncFolder({ call, folder, id = null, title = null, edits 
   if (!folder) throw new Error("folder is needed: the code folder with the design system in it");
   const at = path.resolve(String(folder).replace(/^~(?=$|\/)/, os.homedir()));
   let real;
-  try { real = fs.realpathSync(at); } catch (e) { throw new Error(`cannot read ${folder}: ${e.code || e.message}`); }
+  try { real = fs.realpathSync(at); } catch (e) { throw new Error(e.code === "ENOENT" ? `there is no folder ${folder}` : `cannot read ${folder}: ${e.code || e.message}`); }
   const read = readCodeFolder(real, title ? { title } : {});
   const f = read.found, n = (f.colors || 0) + (f.type || 0) + (f.spacing || 0) + (f.radius || 0) + (f.shadow || 0) + (f.fonts || 0) + (f.components || 0) + (f.assets || 0);
-  if (!n) throw new Error(`nothing of a design system was found in ${path.basename(real)}: no colour, size or font variables in CSS, SCSS, a Tailwind config or JSON tokens, and no components${read.notes.length ? `. ${read.notes.slice(0, 3).join(". ")}` : ""}`);
+  if (!n) throw new Error(`nothing of a design system was found in ${path.basename(real)}: no colour, size or font variables in CSS, SCSS, a Tailwind config or JSON tokens, and no components; give the folder that has them, or write the system with write_design_system${read.notes.length ? `. ${read.notes.slice(0, 3).join(". ")}` : ""}`);
   const files = Object.fromEntries(Object.entries(read.files).map(([p, v]) => [p, typeof v === "string" ? v : { base64: v.toString("base64") }]));
   const key = keyOf(real), source = { name: path.basename(real) || "code", key };
 

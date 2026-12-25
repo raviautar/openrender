@@ -719,20 +719,6 @@
     t.innerHTML = html;
     return t.content;
   }
-  // The words an element stood in front of (board-source.js, rest), found again between the elements round its place:
-  // the node to put it before, or null.
-  function beforeRest(p, prev, next, rest) {
-    if (!rest) return null;
-    var want = fragment(rest).textContent, n = next ? next.previousSibling : p.lastChild;
-    for (var acc = ""; n && n !== prev; n = n.previousSibling) {
-      if (n.nodeType !== 3) continue;
-      acc = n.data + acc;
-      if (acc.length < want.length) continue;
-      var at = acc.length - want.length;
-      return acc.slice(at) === want ? (at ? n.splitText(at) : n) : null;
-    }
-    return null;
-  }
   function struct(edits) {
     for (var i = 0; i < edits.length; i++) {
       var e = edits[i], el, k, p;
@@ -742,7 +728,7 @@
         if (!p) return null;
         k = kids(p);
         var idx = e.index == null || e.index > k.length ? k.length : e.index;
-        p.insertBefore(fragment(e.html), beforeRest(p, k[idx - 1], k[idx], e.rest) || k[idx] || null);
+        if (idx < k.length) p.insertBefore(fragment(e.html), k[idx]); else p.appendChild(fragment(e.html));
       } else if (e.op === "remove") {
         el = nodeAt(e.path);
         if (!el) return null;
@@ -753,7 +739,7 @@
         p = el.parentElement;
         el.remove();
         k = kids(p);
-        p.insertBefore(el, beforeRest(p, k[e.index - 1], k[e.index], e.rest) || k[e.index] || null);
+        if (e.index < k.length) p.insertBefore(el, k[e.index]); else p.appendChild(el);
       } else if (e.op === "replace") {
         p = nodeAt(e.path.slice(0, -1)) || document.body;
         k = kids(p);

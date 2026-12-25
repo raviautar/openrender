@@ -87,3 +87,31 @@ test("the agent's tools: design_ops is told to make room in free space and how t
   assert.equal(c.boards["home.dc.html"].x, 0);
   assert.ok(c.boards["Cart.dc.html"].x >= 400, `beside his, not on it: ${c.boards["Cart.dc.html"].x}`);
 });
+
+test("a design: the agent's new or moved board never goes over his open comments on the canvas; beside them goes", async () => {
+  const d = (await call("POST", "/api/artifacts", { type: "design", title: "Pins" })).body;
+  const ops = (list, head = {}) => call("POST", `/api/artifacts/${d.id}/canvas/ops`, head["x-openrender-session"] ? { ops: list, client: "mcp", as: "agent", name: "Claude" } : { ops: list }, head);
+  await ops([{ op: "board.add", file: "home.dc.html", html: page("Home"), entry: { x: 0, y: 0, w: 400, h: 300, title: "Home" } }]);
+  // his: a pin on empty canvas right of Home, one resolved further on, an area under Home
+  const pin = (await call("POST", `/api/artifacts/${d.id}/comments`, { text: "A settings screen here", anchor: { x: 700, y: 120 } })).body;
+  const gone = (await call("POST", `/api/artifacts/${d.id}/comments`, { text: "Old idea", anchor: { x: 1400, y: 120 } })).body;
+  await call("PATCH", `/api/artifacts/${d.id}/comments/${gone.id}`, { resolved: true });
+  await call("POST", `/api/artifacts/${d.id}/comments`, { text: "Room for a footer", anchor: { x: 0, y: 400, w: 400, h: 100 } });
+  const A = agentHead();
+  await call("GET", `/api/artifacts/${d.id}/canvas?read=1`, null, A);
+  const over = await ops([{ op: "board.add", file: "settings.dc.html", html: page("Settings"), entry: { x: 600, y: 0, w: 390, h: 844, title: "Settings" } }], A);
+  assert.equal(over.status, 409, JSON.stringify(over.body));
+  assert.match(over.body.error, /^Nothing was placed: yours would cover the user's comment “A settings screen here” at x 700, y 120\. Put it beside it instead/);
+  assert.equal(over.body.confirm, undefined, "no confirm: never over his comment");
+  assert.equal((await call("GET", `/api/artifacts/${d.id}/canvas`)).body.canvas.boards["settings.dc.html"], undefined);
+  // the spot it names is clear; the resolved one is no obstacle
+  const x = Number(over.body.error.match(/\(x (\d+), y/)[1]);
+  assert.ok(x >= 728);
+  assert.equal((await ops([{ op: "board.add", file: "settings.dc.html", html: page("Settings"), entry: { x, y: 0, w: 390, h: 844, title: "Settings" } }], A)).status, 200);
+  // over the resolved one: goes; its own board moved over his open pin: refused too
+  assert.equal((await ops([{ op: "board.add", file: "old.dc.html", html: page("Old"), entry: { x: 1300, y: 0, w: 300, h: 300, title: "Old" } }], A)).status, 200);
+  assert.equal((await ops([{ op: "board.update", file: "old.dc.html", set: { x: 500, y: 0 } }], A)).status, 409);
+  // over his area comment: refused; he can put his own board anywhere
+  assert.equal((await ops([{ op: "board.add", file: "foot.dc.html", html: page("Footer"), entry: { x: 100, y: 420, w: 200, h: 60, title: "Footer" } }], A)).status, 409);
+  assert.equal((await ops([{ op: "board.add", file: "his.dc.html", html: page("His"), entry: { x: 650, y: 100, w: 100, h: 100, title: "His" } }])).status, 200);
+});
