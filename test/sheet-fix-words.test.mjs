@@ -86,3 +86,14 @@ for (const [locale, rows, cases] of [
   ["en-US", [[DAY, 1234.567]], [["dd-mm-jjjj", "10-12-2026"], ["TT.MM.JJJJ", "10.12.2026"], ["#.##0,00", "1,234.57", 1], ["0,00", "1,235", 1], ["#.##0", "1234.567", 1], ["mmmm d at h:mm", "December 10 at 0:00"]]],
 ]) table(`TEXT reads the codes Excel has in ${locale}`, rows, cases.map(([f, want, col = 0]) => [`=TEXT(${"AB"[col]}1,"${f}")`, want]), { locale });
 table("TEXT with an empty format is empty", [[5, null]], [["=TEXT(A1,\"\")", ""], ["=TEXT(A1,B1)", ""]]);
+
+table("XLOOKUP says #VALUE! for ranges that don't lie beside each other, where it gave another row's figure", [[1, "a", 10], [2, "b", 20], [3, "c", 30]], [
+  ["=XLOOKUP(2,A1:A3,B1:B2)", VALUE], ["=XLOOKUP(2,A1:B3,C1:C3)", VALUE], ["=XLOOKUP(2,A1:A3,C2:C4)", 30], ["=XLOOKUP(2,A1:A3,B1:B3,,3)", VALUE], ["=XLOOKUP(2,A1:A3,B1:B3,,0,0)", VALUE], ["=XLOOKUP(2,A1:A3,A1:C1)", VALUE],
+  ["=XLOOKUP(2,A1:A3,B1:C3)", [["b", 20]]], ["=XLOOKUP(\"b\",A2:C2,A3:C3)", "c"], ["=XLOOKUP(2,A:A,C:C)", 20], ["=XLOOKUP(1,(A:A=3)*(B:B=\"c\"),C:C)", 30], ["=XLOOKUP(9,A1:A3,B1:B3,\"none\")", "none"], ["=XLOOKUP(1,A1,B1:C1)", [["a", 10]]],
+  ["=MATCH(2,A1:C3,0)", "#N/A"], ["=MATCH(2,A1:A3,0)", 2], ["=MATCH(\"b\",A2:C2,0)", 2], ["=MATCH(20,C:C,0)", 2],
+]);
+table("TEXTJOIN goes through several texts to put between; PROPER writes O'Neil and It's; LEFT and RIGHT of an empty cell are empty", [["john o'neil", null, ", "], [";", ","]], [
+  ["=TEXTJOIN({\",\",\";\"},TRUE,1,2,3,4)", "1,2;3,4"], ["=TEXTJOIN(A2:B2,TRUE,\"a\",\"b\",\"\",\"c\")", "a;b,c"], ["=TEXTJOIN(C1,TRUE,\"a\",\"b\")", "a, b"], ["=TEXTJOIN(,TRUE,\"a\",\"b\")", "ab"], ["=TEXTJOIN(NA(),TRUE,\"a\")", "#N/A"],
+  ["=PROPER(A1)", "John O'Neil"], ["=PROPER(\"d'angelo\")", "D'Angelo"], ["=PROPER(\"it's ANNE-marie's\")", "It's Anne-Marie's"], ["=PROPER(\"\u00e9mile o\u2019brien\")", "\u00c9mile O\u2019Brien"],
+  ["=LEFT(A1,B1)", ""], ["=RIGHT(A1,B1)", ""], ["=LEFT(A1)", "j"], ["=RIGHT(A1)", "l"],
+]);
