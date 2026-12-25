@@ -294,7 +294,7 @@ test("a tool server added on the page: said there, listed with its address and n
   fill({ key: "made-up-key" });
   await send();
   document.createElement = create;
-  assert.match(box().innerHTML, new RegExp(`Mine <small>${notes.url}</small></span><button[^>]*data-out="0"`));
+  assert.match(box().innerHTML, new RegExp(`Mine <small>${notes.url.replace("/mcp", "/…")}</small></span><button[^>]*data-out="0"`));
   assert.ok(!box().innerHTML.includes("made-up-key"));
 });
 

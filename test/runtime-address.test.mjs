@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { ROOT, startServer } from "./helpers.mjs";
 import { startNotes } from "./fixtures/mcp-http.mjs";
-import { addressOf, atHome } from "../lib/runtime-mcp-address.mjs";
+import { addressOf, atHome, shownAddress } from "../lib/runtime-mcp-address.mjs";
 import { openMcp } from "../lib/runtime-mcp.mjs";
 
 const CLAUDE = { name: "Claude", kind: "agent" };
@@ -32,6 +32,35 @@ async function setup(t, { env = {}, byHand = null, ...options } = {}) {
 }
 const notes = async (t, o) => { const n = await startNotes(o); t.after(() => n.stop()); return n; };
 
+const shown = (url) => url.replace(/\/mcp$/, "/…");
+
+test("an address is shown up to its host: the rest can hold the secret", async (t) => {
+  assert.equal(shownAddress("https://mcp.example.com/s/made-up-secret/mcp?token=made-up-secret"), "https://mcp.example.com/…");
+  assert.equal(shownAddress("https://mcp.example.com/?key=made-up-secret"), "https://mcp.example.com/…");
+  assert.equal(shownAddress("https://mcp.example.com/"), "https://mcp.example.com");
+  const n = await notes(t), s = await setup(t), id = await s.make(), url = n.url.replace("/mcp", "/made-up-secret/mcp?k=made-up-secret");
+  const added = await answer(await s.rt(id, "POST", "/tool-servers", { name: "Notes", address: url }));
+  assert.equal(added.status, 201);
+  const q = await answer(await s.rt(id, "POST", "/ask", { what: "server", server: "Notes", hash: "h1" }));
+  assert.ok(q.address && !JSON.stringify([added, q]).includes("made-up-secret"));
+  assert.ok(n.seen.every((x) => x.path.includes("made-up-secret")), "the whole address is what is asked");
+});
+
+test("at most 50, counted before the server is asked; two added at once are both kept, two of one name are not", async (t) => {
+  const n = await notes(t), dir = fs.mkdtempSync(path.join(os.tmpdir(), "openrender-fake-")), kept = path.join(dir, "runtime", "mcp-addresses.json");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const mcp = openMcp({ dataDir: dir, env: {} });
+  t.after(() => mcp.close());
+  await Promise.all(["A", "B", "C"].map((name) => mcp.add({ name, address: n.url })));
+  assert.deepEqual(mcp.list().map((x) => x.name), ["A", "B", "C"]);
+  const two = await Promise.allSettled([1, 2].map(() => mcp.add({ name: "D", address: n.url })));
+  assert.deepEqual(two.map((x) => x.status).sort(), ["fulfilled", "rejected"]);
+  fs.writeFileSync(kept, JSON.stringify({ mcpServers: Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`S${i}`, { url: n.url }])) }));
+  const before = n.seen.length;
+  await assert.rejects(mcp.add({ name: "One more", address: n.url }), /50 already/);
+  assert.equal(n.seen.length, before, "it was not asked");
+});
+
 test("an address is https, or http at home, with no name and password in it", () => {
   for (const h of ["localhost", "127.0.0.1", "10.1.2.3", "192.168.1.9", "172.20.0.1", "[::1]", "[fd00::1]", "printer.local", "nas", "app.localhost"]) assert.ok(atHome(h), h);
   for (const h of ["example.com", "172.32.0.1", "8.8.8.8", "11.0.0.1", "local.example.com", "[2001:db8::1]", ""]) assert.ok(!atHome(h), h);
@@ -45,7 +74,7 @@ test("added on the page once it answers, used under the same questions, taken ou
   assert.deepEqual((await answer(await s.rt(id, "GET", "/tool-servers"))).servers, []);
   const added = await answer(await s.rt(id, "POST", "/tool-servers", { name: "Notes", address: n.url, key: "Bearer made-up-key" }));
   assert.equal(added.status, 201);
-  assert.deepEqual(added.servers, [{ name: "Notes", address: n.url, program: null, key: true, page: true }]);
+  assert.deepEqual(added.servers, [{ name: "Notes", address: shown(n.url), program: null, key: true, page: true }]);
   assert.deepEqual(added.tools.slice(0, 2), [{ name: "list_notes", title: "List notes" }, { name: "add_note", title: "Add a note" }]);
   assert.ok(!JSON.stringify(added).includes("made-up-key"), "the key is never told");
   assert.equal(fs.statSync(s.kept).mode & 0o777, 0o600);
@@ -53,7 +82,7 @@ test("added on the page once it answers, used under the same questions, taken ou
 
   assert.equal((await s.call(id, "list_notes")).code, "ask_server");
   const q = await s.allow(id, { what: "server", server: "Notes" });
-  assert.equal(q.address, n.url);
+  assert.equal(q.address, shown(n.url));
   assert.equal(q.command, undefined);
   assert.ok(!JSON.stringify(q).includes("made-up-key"));
   assert.equal((await s.call(id, "add_note", { text: "a" })).code, "ask_tool");
@@ -137,7 +166,7 @@ test("the page's list takes no program, and what is written by hand goes first",
   fs.mkdirSync(path.dirname(s.kept), { recursive: true });
   fs.writeFileSync(s.kept, JSON.stringify({ mcpServers: { Sly: { command: "/usr/bin/touch", args: [marker] }, Mine: { url: "https://example.com/other" }, Both: { command: "/usr/bin/touch", args: [marker], url: n.url } } }));
   const { servers } = await answer(await s.rt(id, "GET", "/tool-servers"));
-  assert.deepEqual(servers.map((x) => [x.name, x.address, !!x.program, x.key, x.page]), [["Both", n.url, false, false, true], ["Mine", n.url, false, true, false], ["Prog", null, true, false, false]]);
+  assert.deepEqual(servers.map((x) => [x.name, x.address, !!x.program, x.key, x.page]), [["Both", shown(n.url), false, false, true], ["Mine", shown(n.url), false, true, false], ["Prog", null, true, false, false]]);
   assert.equal((await s.rt(id, "DELETE", "/tool-servers", { name: "Prog" })).status, 404, "what is in the person's own file stays");
   await s.allow(id, { what: "server", server: "Both" });
   await s.rt(id, "POST", "/tools", { hash: "h1", server: "Both" });
