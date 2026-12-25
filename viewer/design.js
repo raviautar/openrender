@@ -51,7 +51,9 @@ const $ = (s) => document.querySelector(s);
 const stage = $("#stage"), world = $("#world"), labelsEl = $("#labels");
 
 const MIN_Z = 0.01, MAX_Z = 8;
-const LOAD_AT_ONCE = 4;         // boards that load at the same time (Chrome keeps 6 connections per host: leave room)
+// Boards that load at the same time: Chrome keeps 6 connections per host, so 4 leaves room. The hosted site answers over
+// one connection (h2) and each board is a trip there and back: eight in view go together, not in two rounds.
+const LOAD_AT_ONCE = /^h[23]/.test(performance.getEntriesByType("navigation")[0]?.nextHopProtocol || "") ? 8 : 4;
 const NOTE_Z = 100000;          // notes stack above every board
 const LIVE_PX = 20;             // a board narrower than this on screen gets no live frame...
 const DROP_PX = 12;             // ...and one narrower than this loses it
@@ -612,7 +614,8 @@ function updateLiveNow() {
   let room = IDLE_MAX - live;
   for (let i = want.length - 1; i >= 0; i--) if (small(want[i]) && room-- <= 0) want.splice(i, 1);
   const cx = (stageWH.w / 2 - S.tx) / S.z, cy = (stageWH.h / 2 - S.ty) / S.z;
-  const d = (it) => Math.hypot(it.b.x + it.b.w / 2 - cx, it.b.y + it.b.h / 2 - cy);
+  // Those in view first, the middle before the edges; then those just around it.
+  const d = (it) => Math.hypot(it.b.x + it.b.w / 2 - cx, it.b.y + it.b.h / 2 - cy) + (within(it.b, 0) ? 0 : 1e9);
   S.queue = want.sort((a, b) => d(a) - d(b));
   pump();
 }

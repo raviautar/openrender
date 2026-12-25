@@ -1331,7 +1331,7 @@ export function initDocSide(ctx) {
     onSuggestTyped() { decorate(); },
     onSuggestCompose(sel, text) { onSuggestInput({ inputType: "insertText", data: text, preventDefault() {} }, sel); },
     flushSuggestions, keep, get unsent() { return S.sync.size + sending.size + S.gone.size > 0 || S.items.some((s) => s.refused); },
-    retry() { if (S.sync.size || S.gone.size) sendIn(0); }, people, suggestReplace, openPanel, closePanel, openHistory, loadHistory, openExport, exportItems, paperOf,
+    retry() { if (S.sync.size || S.gone.size) sendIn(0); }, people, suggestReplace, openPanel, closePanel, openHistory, loadHistory, openExport, exportItems, download,
     caretMoved, setHideMargin(v) { S.hideMargin = v; refresh(); },
     get panelKind() { return S.panel?.kind || null; },
   };

@@ -238,6 +238,9 @@ test("a text box and a table put on a slide on a phone: the keyboard comes with 
   await tap('.toolbar [data-tool="table"]');
   await typed("Who");
   await saved(/<th[^>]*>Who</, "the words of the table's first cell");
+  // empty rows are as high as filled ones, so it doesn't grow into what stands under it, and a column without a name says
+  // so only here, not when the slide is shown
+  assert.match(await slide(), /<th data-oa-placeholder="Column"><\/th><\/tr><tr style="height: 2\.54em"><td><\/td>/);
 }));
 
 test("a new deck of the hosted site takes its heading as its name in the page it is typed in, with no live events there", { skip, timeout: 120000 }, () => phone(async ({ post, send, open, run, until, tap }) => {

@@ -183,6 +183,12 @@ test("hosted search: a day in the words (yesterday, a day's name, last week) on 
   assert.equal(y.total, 3);
   const yw = await ann.find("yesterday", `&tz=${tz}`);
   assert.deepEqual(ids(yw).slice(3), [d], "then a name with the word itself");
+  // a month nothing is of, but words have it ("april" in a list of months): found by the word, and no month said over it
+  const month = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth() - 6, 15)).toLocaleDateString("en-US", { month: "long", timeZone: "UTC" });
+  const e = await ann.doc("Harvest plan", `# Harvest plan\n\nBeans in ${month}`);
+  Object.assign(row(e), { created_at: at(5, 12), updated_at: at(5, 12), opened_at: null, activity: null });
+  const word = await ann.find(month.toLowerCase(), `&tz=${tz}`);
+  assert.deepEqual([ids(word), word.day], [[e], undefined]);
   // Your renders sorts by when changed; the day's stay first all the same, the name changed since after them
   Object.assign(row(d), { updated_at: new Date().toISOString() });
   const list = F.sortRenders([a, b, c, d].map((id) => ({ id, title: "", updatedAt: row(id).updated_at, createdAt: row(id).created_at, pinned: false })), "recent");

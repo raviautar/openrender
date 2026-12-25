@@ -22,11 +22,12 @@ const val = (m, sid, r, c) => createEngine(m).value(sid, r, c);
 
 test("a column put in before the totals is counted, in the chart, the colours, a name and another tab too", () => {
   const m = budget(), was = structuredClone(m), { undo, results: [r] } = applySheetOps(m, [{ op: "cols.insert", sheet: "s1", at: "D", count: 1, widen: true }]);
-  assert.deepEqual(f(m, "E2", "F5", "E6", "B6", "C6", "D6"), ["=SUM(B2:D2)", "=AVERAGE(B5:D5)", "=SUM(E2:E5)", "=SUM(B2:B5)", "=SUM(C2:C5)", "=SUM(D2:D5)"]);
+  assert.deepEqual(f(m, "E2", "F5", "E6", "B6", "C6", "D6"), ["=SUM(B2:D2)", "=AVERAGE(B5:D5)", "=SUM(E2:E5)", "=SUM(B2:B5)", "=SUM(C2:C5)", undefined]);
   assert.equal(m.sheets.s1.charts[0].range, "A1:D5"); assert.equal(m.sheets.s1.cf[0].range, "B2:D5"); assert.equal(m.book.names.Months, "Budget!$B$2:$D$5");
   assert.deepEqual([m.sheets.s2.cells.A1.f, m.sheets.s2.cells.C1.f], ["=SUM(Budget!B2:D5)", "=SUM(Budget!B2:B5)"]);
-  assert.deepEqual(r.cols, [3]); assert.deepEqual(r.filled, ["D6"]); assert.ok(r.grew.some((x) => x.kind === "chart") && r.grew.some((x) => x.sheet === "Overview"));
+  assert.deepEqual(r.cols, [3]); assert.deepEqual(r.filled, []); assert.ok(r.grew.some((x) => x.kind === "chart") && r.grew.some((x) => x.sheet === "Overview"));
   const typed = applySheetOps(m, [{ op: "cells.set", sheet: "s1", at: "D1", values: [["Mar"], [10], [20], [30], [40]] }]);
+  assert.deepEqual(typed.results[0].filled, ["D6"]); assert.deepEqual(f(m, "D6"), ["=SUM(D2:D5)"]);
   assert.equal(m.sheets.s1.cells.D2.fmt, "#,##0.00"); assert.deepEqual(m.sheets.s1.cells.D1.s, { b: true });
   assert.equal(val(m, "s1", 5, 3), 100); assert.equal(val(m, "s1", 5, 4), 406 + 806 + 100); assert.equal(val(m, "s2", 0, 0), 1312); assert.equal(val(m, "s2", 0, 1), 1312);
   assert.throws(() => applySheetOps(structuredClone(m), undo), /there is something in the added columns now/);
@@ -36,7 +37,7 @@ test("a column put in before the totals is counted, in the chart, the colours, a
 test("a total written with plus signs takes the new month in too", () => {
   const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
   applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["Category", "Jan", "Feb", "Total", "Change"], ["Rent", 900, 910, "=B2+C2", "=C2-B2"], ["Food", 300, 280, "=B3+C3", "=C3-B3"], ["Total", "=B2+B3", "=C2+C3", "=B4+C4", null]] }, { op: "chart.add", type: "column", range: "A1:C3", at: "H1" }]);
-  const was = structuredClone(m), { undo } = applySheetOps(m, [{ op: "cols.insert", at: "D", widen: true }]);
+  const was = structuredClone(m), { undo } = applySheetOps(m, [{ op: "cols.insert", at: "D", widen: true }, { op: "cells.set", at: "D2", values: [[5]] }]);
   assert.deepEqual(f(m, "D4", "E2", "E3", "E4", "F2"), ["=D2+D3", "=B2+C2+D2", "=B3+C3+D3", "=B4+C4+D4", "=C2-B2"]); assert.equal(m.sheets.s1.charts[0].range, "A1:D3");
   applySheetOps(m, undo); assert.deepEqual(m, was);
   // cells that are no run up to there: as they are
@@ -45,10 +46,23 @@ test("a total written with plus signs takes the new month in too", () => {
 
 test("two at once, and again next month", () => {
   const m = budget();
-  applySheetOps(m, [{ op: "cols.insert", sheet: "s1", at: "D", count: 2, widen: true }]);
+  applySheetOps(m, [{ op: "cols.insert", sheet: "s1", at: "D", count: 2, widen: true }, { op: "cells.set", sheet: "s1", at: "D2", values: [[1, 2]] }]);
   assert.deepEqual(f(m, "F2", "D6", "E6"), ["=SUM(B2:E2)", "=SUM(D2:D5)", "=SUM(E2:E5)"]);
-  applySheetOps(m, [{ op: "cols.insert", sheet: "s1", at: "F", count: 1, widen: true }]);
+  applySheetOps(m, [{ op: "cols.insert", sheet: "s1", at: "F", count: 1, widen: true }, { op: "cells.set", sheet: "s1", at: "F3", values: [[3]] }]);
   assert.deepEqual(f(m, "G2", "F6"), ["=SUM(B2:F2)", "=SUM(F2:F5)"]);
+});
+
+test("an empty month changes no figure: its total comes with its first number, and one cleared stays away", () => {
+  const m = budget([{ op: "cells.set", sheet: "s1", at: "E6", values: [["=AVERAGE(B6:C6)"]] }]), avg = () => val(m, "s1", 5, 5), was = val(m, "s1", 5, 4);
+  applySheetOps(m, [{ op: "cols.insert", sheet: "s1", at: "D", widen: true }, { op: "cells.set", sheet: "s1", at: "D1", values: [["Mar"]] }]);
+  assert.equal(m.sheets.s1.cells.F6.f, "=AVERAGE(B6:D6)"); assert.equal(avg(), was, "not a third less, for a month with nothing in it"); assert.equal(m.sheets.s1.cells.D6?.f, undefined);
+  const one = applySheetOps(m, [{ op: "cells.set", sheet: "s1", at: "D3", values: [[9]] }]); assert.deepEqual(one.results[0].filled, ["D6"]);
+  applySheetOps(m, one.undo); assert.equal(m.sheets.s1.cells.D6?.f, undefined); applySheetOps(m, [{ op: "cells.set", sheet: "s1", at: "D3", values: [[9]] }, { op: "cells.clear", sheet: "s1", range: "D6" }]);
+  for (const at of ["D3", "D4"]) { applySheetOps(m, [{ op: "cells.set", sheet: "s1", at, values: [[7]] }]); assert.equal(m.sheets.s1.cells.D6?.f, undefined, at); }
+  // copied there instead of typed
+  const k = budget([{ op: "cols.insert", sheet: "s1", at: "D", widen: true }, { op: "cells.copy", sheet: "s1", from: "C2:C5", to: "D2" }]); assert.deepEqual(f(k, "D6"), ["=SUM(D2:D5)"]);
+  // a number in a column no total to the right counts
+  const n = budget(); applySheetOps(n, [{ op: "cells.set", sheet: "s1", at: "F2", values: [[7]] }]); assert.equal(n.sheets.s1.cells.F6, undefined);
 });
 
 test("no column of the months: one before the first, after the total, in between, or beside a sum of other columns", () => {
@@ -147,4 +161,52 @@ test("a row put in over a total written with plus signs is counted, and one in b
   const n = structuredClone(was); applySheetOps(n, [{ op: "rows.insert", at: 2, count: 2, widen: true }]); assert.deepEqual(f(n, "B7"), ["=B4+B5+B6"]);
   applySheetOps(n, [{ op: "rows.insert", at: 8, count: 1, widen: true }]); assert.deepEqual(f(n, "B7", "B9"), ["=B4+B5+B6", "=B6+B6"]);
   const c = { book: emptyBook(), sheets: { s1: emptySheet() } }; applySheetOps(c, [{ op: "cells.set", at: "B2", values: [[1, 2, "=B2+C2"]] }, { op: "cols.insert", at: "C", count: 2, widen: true }]); assert.equal(c.sheets.s1.cells.F2.f, "=B2+C2+D2+E2");
+});
+
+test("a row put in right under the names of an invoice: every total that reads those rows takes it in alike", () => {
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["Item", "VAT", "Amount"], ["Desk", 0.21, 100], ["Lamp", 0.09, 50], ["Chair", 0.21, 30], ["Total", null, "=SUM(C2:C4)"], ["VAT 21%", null, "=SUMIF(B2:B4,0.21,C2:C4)*0.21"], ["VAT", null, "=SUMPRODUCT(B2:B4,C2:C4)"], ["Goods", null, "=SUM(C2:C3)"]] },
+    { op: "sheet.add", id: "s2", name: "Year" }, { op: "cells.set", sheet: "s2", at: "A1", values: [["=SUM(Sheet1!C2:C4)", "=SUM(Lines)"]] }, { op: "name.set", name: "Lines", ref: "Sheet1!C2:C4" }, { op: "cf.add", sheet: "s1", range: "C2:C4", rule: { kind: "gt", value: 60, fill: "#fde2e2" } }]);
+  const was = structuredClone(m), figures = (...rows) => rows.map((r) => val(m, "s1", r - 1, 2)), old = figures(5, 6, 7, 8);
+  const { undo } = applySheetOps(m, [{ op: "rows.insert", at: 2, widen: true }]);
+  assert.deepEqual(figures(6, 7, 8, 9), old, "an empty row changes no figure");
+  assert.deepEqual(f(m, "C6", "C7", "C8", "C9"), ["=SUM(C2:C5)", "=SUMIF(B2:B5,0.21,C2:C5)*0.21", "=SUMPRODUCT(B2:B5,C2:C5)", "=SUM(C2:C4)"]);
+  assert.equal(m.sheets.s2.cells.A1.f, "=SUM(Sheet1!C2:C5)"); assert.equal(m.sheets.s1.cf[0].range, "C2:C5");
+  const typed = applySheetOps(m, [{ op: "cells.set", at: "A2", values: [["Shelf", 0.21, 200]] }]);
+  assert.deepEqual(figures(6, 7, 8), [380, 330 * 0.21, 330 * 0.21 + 4.5]); assert.deepEqual([val(m, "s2", 0, 0), val(m, "s2", 0, 1)], [380, 380]);
+  applySheetOps(m, typed.undo); applySheetOps(m, undo); assert.deepEqual(m, was);
+});
+
+test("a new month in a budget with subtotals: its first number brings the subtotal of its part and the grand total", () => {
+  for (const total of ["=SUBTOTAL(9,X2:X6)", "=X4+X6"]) {
+    const line = (r, a) => [a, ...["B", "C"].map((x) => total.replaceAll("X", x)), "=SUM(B7:C7)"], m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+    applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["Post", "Jan", "Feb", "Q1"], ["Rent", 100, 110, "=SUM(B2:C2)"], ["Gas", 20, 21, "=SUM(B3:C3)"], ["Home", "=SUBTOTAL(9,B2:B3)", "=SUBTOTAL(9,C2:C3)", "=SUM(B4:C4)"], ["Bus", 5, 6, "=SUM(B5:C5)"], ["Travel", "=SUBTOTAL(9,B5:B5)", "=SUBTOTAL(9,C5:C5)", "=SUM(B6:C6)"], line(7, "Total")] }, { op: "cols.insert", at: "D", widen: true }]);
+    const { results: [r] } = applySheetOps(m, [{ op: "cells.set", at: "D2", values: [[90]] }]);
+    assert.deepEqual(r.filled, ["D4", "D7"], total); assert.equal(val(m, "s1", 6, 3), 90); assert.equal(val(m, "s1", 6, 4), 105 + 20 + 116 + 21 + 90);
+  }
+});
+
+// a row typed cell by cell into a list, at each of its places, with or without an empty month before the row's total
+test("a row put in right under the names, or beside a month still empty, gets its own total", () => {
+  for (const gap of [false, true]) for (const at of [2, 3, 5, 6]) {
+    const m = { book: emptyBook(), sheets: { s1: emptySheet() } }, L = gap ? "D" : "C", E = gap ? "E" : "D", none = gap ? [null] : [], where = `${gap ? "March empty, " : ""}row ${at}`;
+    applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["Post", "Jan", "Feb", ...(gap ? ["Mar"] : []), "Total"], ...[2, 3, 4].map((r) => [`Post ${r}`, r, 2 * r, ...none, `=SUM(B${r}:${L}${r})`]), ...(at === 6 ? [] : [["Total", "=SUM(B2:B4)", "=SUM(C2:C4)", ...none, `=SUM(${E}2:${E}4)`]])] }]);
+    const r = at === 6 ? 5 : at; if (at !== 6) applySheetOps(m, [{ op: "rows.insert", at, widen: true }]);
+    for (const [c, v] of [["A", "Water"], ["B", 7], ["C", 8]]) applySheetOps(m, [{ op: "cells.set", at: `${c}${r}`, values: [[v]] }]);
+    assert.equal(m.sheets.s1.cells[`${E}${r}`]?.f, `=SUM(B${r}:${L}${r})`, where); if (at !== 6) assert.equal(val(m, "s1", 5, gap ? 4 : 3), 27 + 15, where);
+  }
+  // under the names, but the rows below don't agree; and another list past an empty column
+  const n = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(n, [{ op: "cells.set", at: "A1", values: [["Item", "Qty", "Sum", null, "Other", "Twice"], ["Mug", 2, "=B2*5", null, 4, "=E2*2"], ["Bowl", 1, 9, null, 5, "=E3*2"]] }, { op: "rows.insert", at: 2, widen: true }, { op: "cells.set", at: "A2", values: [["Vase"]] }]);
+  assert.equal(n.sheets.s1.cells.C2?.f, undefined); assert.equal(n.sheets.s1.cells.F2?.f, undefined);
+  // a second line of names
+  const u = budget([{ op: "rows.insert", sheet: "s1", at: 2, widen: true }, { op: "cells.set", sheet: "s1", at: "B2", values: [["in €"]] }]); assert.equal(u.sheets.s1.cells.D2?.f, undefined);
+});
+
+test("a list made or typed with Qty and Price gets no total under its prices", () => {
+  const rows = [["Customer", "Qty", "Price", "Amount"], ["Ada", 2, 12, "=B2*C2"], ["Ben", 1, 45, "=B3*C3"], ["Total", "=SUM(B2:B3)", null, "=SUM(D2:D3)"]], make = () => ({ book: emptyBook(), sheets: { s1: emptySheet() } });
+  const m = make(); applySheetOps(m, [{ op: "cells.set", at: "A1", values: rows }]); assert.equal(m.sheets.s1.cells.C4?.f, undefined, "in one go");
+  const n = make(); applySheetOps(n, [{ op: "cells.set", at: "A1", values: rows.map((r, i) => r.map((v, j) => (j === 2 && i ? null : v))) }, { op: "cells.set", at: "C2", values: [[12]] }, { op: "cells.set", at: "C3", values: [[45]] }]); assert.equal(n.sheets.s1.cells.C4?.f, undefined, "the prices after it");
+  // months, all written at once with a total under one of them: as written
+  const k = make(); applySheetOps(k, [{ op: "cells.set", at: "A1", values: [["Post", "Jan", "Feb", "Total"], ["Rent", 1, 2, "=SUM(B2:C2)"], ["Gas", 3, 4, "=SUM(B3:C3)"], ["Total", "=SUM(B2:B3)", null, null]] }]); assert.equal(k.sheets.s1.cells.C4?.f, undefined);
 });

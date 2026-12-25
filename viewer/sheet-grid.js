@@ -27,12 +27,6 @@ export const MIN_ZOOM = 0.5, MAX_ZOOM = 3;
 const MARK = { chg: "rgba(232, 166, 20, 0.26)", new: "rgba(22, 160, 96, 0.18)", gone: "rgba(214, 64, 64, 0.16)" };
 const MARK_LINE = { new: "#16a060", gone: "#d64040" };
 export const HH = 24, HW = 46;          // header height, row-number width
-// How much of a floating thing (a chart) at x, y, anchored at row r and column c, hides under the headers and the frozen
-// rows and columns as the sheet scrolls: {top, left} in pixels to cut off. One anchored in the frozen part stays whole.
-export function paneClip(L, r, c, x, y) {
-  const top = HH + (r >= (L?.fr || 0) ? L?.frH || 0 : 0), left = HW + (c >= (L?.fc || 0) ? L?.fcW || 0 : 0);
-  return { top: Math.max(0, Math.round(top - y)), left: Math.max(0, Math.round(left - x)) };
-}
 // The zoom a phone opens a sheet at: the block at the top left whole when it only just misses the width (to 82%), so
 // its last column isn't cut at the screen's edge (a short number there, right-aligned, would not show at all); a wider
 // sheet stays at 100%, to be scrolled. viewW: the grid's width; need: how far the block's last column reaches.

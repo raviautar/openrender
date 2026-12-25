@@ -102,3 +102,22 @@ test("2,000 rows pasted under 4,000: counted in a moment (it went through all of
   assert.equal(m.sheets.s1.cells.E1.f, "=SUM(C2:C6001)");
   assert.equal(out.results[0].rows.length, 2000);
 });
+
+// months as dates, years or week numbers over the columns, as many an Excel file has them
+test("a row typed under columns named by a date, a year or a number counts like one under words", () => {
+  const HEADS = { words: ["Jan", "Feb"], dates: ["2026-01-01", "2026-02-01"], years: [2025, 2026], weeks: [1, 2], formulas: ["2026-01-01", "=EDATE(B1,1)"] };
+  for (const [kind, h] of Object.entries(HEADS)) for (const two of [false, true]) {
+    const m = { book: emptyBook(), sheets: { s1: emptySheet() } }, k = two ? 1 : 0, R = (t) => t.replace(/(?<=[A-Z])\d/g, (n) => +n + k);
+    if (two && kind === "words") continue;   // two lines of words are names and the first row, as before
+    applySheetOps(m, [...(two ? [{ op: "cells.set", at: "B1", values: [["=B2*1", "=C2*1"]] }] : []), { op: "cells.set", at: R("A1"), values: [["Post", h[0], h[1].toString().startsWith("=") ? R(h[1]) : h[1]], ["Rent", 100, 110], ["Gas", 20, 21], ["Bus", 5, 6]] },
+      ...(kind === "dates" || kind === "formulas" ? [{ op: "cells.format", range: R("B1:C1"), fmt: "mmm yy" }] : []), { op: "cells.set", at: R("F1"), values: [[R("=SUM(B2:B4)"), R("=SUM(C2:C4)"), R("=SUM(B3:B4)")]] }, { op: "sheet.add", id: "s2", name: "Year" }, { op: "cells.set", sheet: "s2", at: "A1", values: [[R("=SUM(Sheet1!B2:C4)")]] },
+      { op: "cf.add", sheet: "s1", range: R("B2:C4"), rule: { kind: "gt", value: 50, fill: "#fde2e2" } }]);
+    for (const [c, v] of [["A", "Water"], ["B", 7], ["C", 8]]) applySheetOps(m, [{ op: "cells.set", sheet: "s1", at: `${c}${5 + k}`, values: [[v]] }]);
+    const S = m.sheets.s1, f = (a) => S.cells[R(a)].f, where = `${kind}${two ? ", two lines" : ""}`;
+    assert.deepEqual([f("F1"), f("G1"), f("H1"), m.sheets.s2.cells.A1.f, S.cf[0].range], ["=SUM(B2:B5)", "=SUM(C2:C5)", "=SUM(B3:B4)", "=SUM(Sheet1!B2:C5)", "B2:C5"].map(R), where);
+    // one put in right under the names is counted as well
+    applySheetOps(m, [{ op: "cells.set", sheet: "s1", at: R("A7"), values: [["Total", R("=SUM(B2:B5)")]] }, { op: "rows.insert", sheet: "s1", at: 2 + k, count: 1, widen: true }]); assert.equal(S.cells[R("B8")].f, R("=SUM(B2:B6)"), where);
+  }
+  // figures without names: a sum that leaves out the first goes on leaving it out
+  const n = { book: emptyBook(), sheets: { s1: emptySheet() } }; applySheetOps(n, [{ op: "cells.set", at: "A1", values: [[50], [100], [200], [300]] }, { op: "cells.set", at: "C1", values: [["=SUM(A2:A4)"]] }, { op: "cells.set", at: "A5", values: [[7]] }]); assert.equal(n.sheets.s1.cells.C1.f, "=SUM(A2:A4)");
+});

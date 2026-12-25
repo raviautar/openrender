@@ -125,7 +125,6 @@ import { fitColumns, quietTable } from "./sheet-fit.js";
 import { rangesWithout, shownCells, headed, emptyBox } from "./sheet-op-parts.js";
 import { hexOf } from "./sheet-ink.js";
 import { totalRow } from "./sheet-totals.js";
-import { linesOf } from "./sheet-lines.js";
 import { readPivot, pivotFormula, PIVOT_VALUE_KINDS, PIVOT_GROUPS } from "./sheet-pivot.js";
 import { diffSheet, diffBook, undoSheet, undoBook, sheetSum } from "./sheet-undo.js";
 import { own } from "./own.js";
@@ -794,7 +793,9 @@ function columnFormula(S, c, r1, r2, lo, hi, plain) {
   if (!best || best.n * 2 <= n) return null;
   if (plain) {
     const next = (k) => k < lo || k > hi || !hasContent(S.cells[addr(k, c)]) || moveFormula(S.cells[addr(k, c)].f || "", r1 - k, 0) === best.f;
-    if (r1 - 1 < lo || !next(r1 - 1) || !next(r2 + 1) || !S.cells[addr(r1 - 1, c)]?.f) return null;
+    // (right under the names: as the two rows below have it)
+    const up = S.cells[addr(r1 - 1, c)], top = nameAt(S, r1 - 1, c) && [1, 2].every((i) => S.cells[addr(r2 + i, c)]?.f && next(r2 + i));
+    if (r1 - 1 < lo || !(top || (up?.f && next(r1 - 1))) || !next(r2 + 1)) return null;
   }
   return best;
 }
@@ -833,6 +834,14 @@ function rowsBefore(S, rows) {
   const out = new Map(rows.map((r) => [r, new Set()]));
   return out.size ? filledIn(S, out) : out;
 }
+// The cell over a range is a name of its column, not one more figure: a word, a day or month (as a formula too, =EDATE(B1,1)),
+// a year, or one of a run of numbers (day 1, 2, 3).
+function nameAt(S, r, c) {
+  const x = S.cells[addr(r, c)], v = x?.v;
+  return (typeof v === "string" && !x.f) || (hasContent(x) && isDateFormat(x.fmt)) || (Number.isInteger(v) && ((v >= 1900 && v <= 2100) || [c - 1, c + 1].some((k) => Math.abs(S.cells[addr(r, k)]?.v - v) === 1)));
+}
+// Column b + 1 has nothing in it yet and row k's total after it counts it (a month put in, still empty): one block.
+const overGap = (S, k, b) => refsIn(S.cells[addr(k, b + 2)]?.f || "").some(({ sheet, range: g }) => sheet == null && g?.r1 === k && g.r2 === k && g.c1 <= b && g.c2 > b);
 // After a write: a row inside a table that had nothing in it, or a row put in the middle of a block, gets the formula
 // of its columns (a row right under the data gets them with the growing: growUnder).
 function fillWritten(model, sid, before, R) {
@@ -856,9 +865,12 @@ function fillWritten(model, sid, before, R) {
   for (const r of empty) {
     const mine = [...held.get(r)];
     if (!mine.length || !mine.some((c) => has(r - 1, c) && has(r + 1, c))) continue;
+    // (words under a name and over numbers: a second line of names, "in €")
+    if (mine.some((c) => [r - 1, r, r + 1].map((k) => typeof S.cells[addr(k, c)]?.v).join() === "string,string,number")) continue;
+    const both = (c) => has(r - 1, c) && has(r + 1, c);
     let a = Math.min(...mine), b = Math.max(...mine);
-    while (a > 0 && has(r - 1, a - 1) && has(r + 1, a - 1)) a--;
-    while (b < a + 200 && has(r - 1, b + 1) && has(r + 1, b + 1)) b++;
+    while (a > 0 && both(a - 1)) a--;
+    while (b < a + 200 && (both(b + 1) || (both(b + 2) && (overGap(S, r - 1, b) || overGap(S, r + 1, b))))) b++;
     out.push(...fillRows(model, sid, [r], a, b, 0, MAX_ROWS - 1, true, R));
   }
   return out;
@@ -917,8 +929,10 @@ function growUnder(model, sid, rows, R, written = new Set(), reach = null, bare 
   for (const [r, before] of [...rows].sort((a, b) => a[0] - b[0])) {
     const had = grew.length;
     const top = (lo, c1, c2) => lo === 0 || !cols(c1, c2).some((c) => has(lo - 1, c));
+    // from the top of its block, or under its names: one line, or two when the lower one isn't words (weeks over days)
+    const begins = (g) => { const t = (k) => top(k, g.c1, g.c2), word = (k) => typeof S.cells[addr(k, g.c1)]?.v === "string"; return t(g.r1) || (nameAt(S, g.r1 - 1, g.c1) && (t(g.r1 - 1) || (!word(g.r1 - 1) && !word(g.r1 - 2) && t(g.r1 - 2)))); };
     // the columns of the block a range is in: the run of filled cells on its last row around it
-    const run = (g) => { const at = Math.min(g.r2, r - 1); let a = g.c1, b = g.c2; while (a > 0 && has(at, a - 1)) a--; while (b < g.c2 + 200 && has(at, b + 1)) b++; return [a, b]; };
+    const run = (g) => { const at = Math.min(g.r2, r - 1); let a = g.c1, b = g.c2; while (a > 0 && has(at, a - 1)) a--; while (b < g.c2 + 200 && (has(at, b + 1) || overGap(S, at, b))) b++; return [a, b]; };
     // the rows written under it with it, down to a row of totals (a file filled again: all it filled)
     const endOf = (a, b) => { if (reach != null) return reach; let end = r; while (written.has(end + 1) && !summary(end + 1, a, b)) end++; return end; };
     // a range that ends on the row above (a file filled again: anywhere in what it filled), from the top of its block or
@@ -926,7 +940,7 @@ function growUnder(model, sid, rows, R, written = new Set(), reach = null, bare 
     const grows = (g) => {
       if (!g || g.r1 >= g.r2 || g.c2 - g.c1 >= 200 || !(g.r2 === r - 1 || (reach != null && g.r2 >= r - 1 && g.r2 < reach))) return false;
       const [a, b] = run(g);
-      if (bare) return g.r2 === r - 1 && (top(g.r1, g.c1, g.c2) || (top(g.r1 - 1, g.c1, g.c2) && typeof S.cells[addr(g.r1 - 1, g.c1)]?.v === "string"));
+      if (bare) return g.r2 === r - 1 && begins(g);
       // in a block with columns of numbers the row counts once one of them has something and, when the block has a
       // column of names or dates, that has something too: a name typed first waits for its number, a number typed alone
       // for its name or date (a hand-typed total under the data is no row), and a names row of a block under it shows
@@ -935,7 +949,7 @@ function growUnder(model, sid, rows, R, written = new Set(), reach = null, bare 
       const whole = (is) => (nums.length ? nums.some(is) && (!names.length || names.some(is)) : cols(a, b).some(is));
       // (not again after: when what it had before was a row already; a date typed first under formulas wasn't one yet)
       return whole((c) => has(r, c)) && !(whole((c) => !!before?.has(c)) && dataRow(r, a, b, before)) && !summary(r, a, b) && dataRow(r, a, b)
-        && (top(g.r1, g.c1, g.c2) || (top(g.r1 - 1, g.c1, g.c2) && typeof S.cells[addr(g.r1 - 1, g.c1)]?.v === "string"));
+        && begins(g);
     };
     const to = (g) => endOf(...run(g));
     // the new rows take the formula of each column: of the table they come in, or of the block above when it runs
@@ -950,7 +964,7 @@ function growUnder(model, sid, rows, R, written = new Set(), reach = null, bare 
       if (c0 != null) {
         let a = c0, b = c0, lo = r - 1;
         while (a > 0 && has(r - 1, a - 1)) a--;
-        while (b < c0 + 200 && has(r - 1, b + 1)) b++;
+        while (b < c0 + 200 && (has(r - 1, b + 1) || overGap(S, r - 1, b))) b++;
         while (lo > 0 && cols(a, b).some((c) => has(lo - 1, c))) lo--;
         const g = { r1: lo, c1: a, r2: r - 1, c2: b };
         const names = cols(a, b).every((c) => !has(lo, c) || (typeof S.cells[addr(lo, c)].v === "string" && !S.cells[addr(lo, c)].f));
@@ -1944,7 +1958,7 @@ const OPS = {
       if (!op.raw && !file && !(words && said.has(`${i - 1} ${j}`)) && !S.cells[a] && typeof nc?.v === "number" && !nc.fmt && !nc.f) { const fmt = formatAbove(S, r, c); if (fmt) nc = { ...nc, fmt }; }
       if (nc !== S.cells[a]) setCell(model, s.id, a, nc, R);
     }));
-    const filled = fillWritten(model, s.id, before, R);
+    const filled = [...fillWritten(model, s.id, before, R), ...fillAcross(model, s.id, before.size && cells || [], before, R)];
     const more = growOrSay(model, s.id, op, under, new Set(op.values.flatMap((row, i) => (row.some(puts) ? [rows ? rows[i] : p.r + i] : []))), R);
     if (filled.length) more.filled = [...filled, ...(more.filled || [])];
     return { sheet: s.id, range: rangeText({ r1: p.r, c1: p.c, r2: p.r + op.values.length - 1, c2: p.c + Math.max(1, widthOf(op.values)) - 1 }), ...more };
@@ -2211,7 +2225,7 @@ const OPS = {
       if (shown) { const own = model.sheets[s.id].cells[addr(tr, tc)]?.fmt; cell = shown[r % H][c % W]; if (cell && own) cell = { ...cell, fmt: own }; }
       setCell(model, s.id, addr(tr, tc), cell, R);
     }
-    const filled = fillWritten(model, s.id, before, R);
+    const filled = [...fillWritten(model, s.id, before, R), ...fillAcross(model, s.id, before.size && cells || [], before, R)];
     const more = growOrSay(model, s.id, op, under, new Set(toList), R);
     if (filled.length) more.filled = [...filled, ...(more.filled || [])];
     if (toRows) return { sheet: s.id, range: rangeText({ r1: Math.min(...toRows), c1: tg.c1, r2: Math.max(...toRows), c2: tg.c1 + TW - 1 }), ...more };
@@ -2866,9 +2880,8 @@ const OPS = {
       const k = axis === "rows" ? "r" : "c";
       for (const [a, cell] of Object.entries(model.sheets[s.id].cells)) {
         if (!holds(cell)) continue;
-        const p = parseAddr(a), i = p[k];
-        // (sums: the totals widenAcross put there, as the ones beside them)
-        if (i >= at && i < at - count && !(op.sums && cell.f && moveFormula(model.sheets[s.id].cells[addr(p.r, p.c - 1)]?.f || "", 0, 1) === cell.f)) fail(`there is something in the added ${axis === "rows" ? "rows" : "columns"} now`);
+        const i = parseAddr(a)[k];
+        if (i >= at && i < at - count) fail(`there is something in the added ${axis === "rows" ? "rows" : "columns"} now`);
       }
     }
     if (op.held) checkHeld(op.held);
@@ -3403,23 +3416,37 @@ function widenPlus(model, s, at, count, k, R) {
   return ends;
 }
 function widenTotals(model, s, at, count, R) {
-  const S = model.sheets[s.id], counts = widenPlus(model, s, at, count, "r", R);
-  const filled = (r, c) => { const x = S.cells[addr(r, c)]; return !!x && (x.f != null || (x.v != null && x.v !== "")); };
-  for (const [a, cell] of Object.entries(S.cells)) {
-    const p = cell.f && parseAddr(a);
-    if (!p || p.r < at + count) continue;
-    const f = rewriteRefs(cell.f, (t) => {
-      if ((t.sheet != null && t.sheet !== s.name) || t.kind !== "range" || t.parts.length !== 2) return;
-      const [x, y] = t.parts;
-      if (x.c == null || y.c == null || x.r == null || y.r == null || Math.min(x.c, y.c) > p.c || Math.max(x.c, y.c) < p.c) return;
-      const lo = x.r <= y.r ? x : y, hi = lo === x ? y : x;
-      if (hi.r - lo.r < 1) return;
-      const widen = (q, r) => refTokenText({ ...t, parts: t.parts.map((z) => (z === q ? { ...z, r } : z)) });
-      if (hi.r === at - 1) { for (let r = at + count; r < p.r; r++) if (filled(r, p.c)) return; counts.push(a); return widen(hi, hi.r + count); }
-      const above = S.cells[addr(at - 1, p.c)];
-      if (lo.r === at + count && at > 0 && typeof above?.v !== "number" && above?.f == null) return widen(lo, at);
+  const S = model.sheets[s.id], counts = widenPlus(model, s, at, count, "r", R), next = at + count, name = s.name.toLowerCase(), tops = new Set();
+  // a range of two rows or more on this tab, its first and last row's ends
+  const span = (t, own) => {
+    if (t.kind !== "range" || t.parts.length !== 2 || String(t.sheet ?? own).toLowerCase() !== name || t.parts.some((z) => z.c == null || z.r == null)) return null;
+    const [lo, hi] = t.parts[0].r <= t.parts[1].r ? t.parts : [t.parts[1], t.parts[0]];
+    return hi.r > lo.r ? { lo, hi } : null;
+  };
+  const put = (t, q, r) => refTokenText({ ...t, parts: t.parts.map((z) => (z === q ? { ...z, r } : z)) });
+  for (const a of [...knownOf(S.cells).formulas]) {
+    const cell = S.cells[a], p = parseAddr(a);
+    if (p.r < next) continue;
+    let from = null;
+    rewriteRefs(cell.f, (t) => {
+      const q = span(t, s.name), above = S.cells[addr(at - 1, p.c)];
+      if (!q || Math.min(q.lo.c, q.hi.c) > p.c || Math.max(q.lo.c, q.hi.c) < p.c) return;
+      if (q.hi.r === at - 1) { for (let r = next; r < p.r; r++) if (hasContent(S.cells[addr(r, p.c)])) return; from = q.lo.r; }
+      else if (q.lo.r === next && at > 0 && ((typeof above?.v !== "number" && above?.f == null) || nameAt(S, at - 1, p.c))) tops.add(q.hi.r);
     });
-    if (f !== cell.f) setCell(model, s.id, a, { ...cell, f }, R);
+    if (from == null) continue;
+    counts.push(a);
+    // (with the ranges beside it that it reads by the same rows: SUMIF(E2:E9,"x",F2:F9))
+    setCell(model, s.id, a, { ...cell, f: rewriteRefs(cell.f, (t) => { const q = span(t, s.name); return q && q.hi.r === at - 1 && q.lo.r === from ? put(t, q.hi, next - 1) : undefined; }) }, R);
+  }
+  // right under the names: what began at the old first row and ends where that total does begins at the new one, everywhere
+  // (not the last of a running sum)
+  if (tops.size) {
+    const first = (f, own, p = null) => rewriteRefs(f, (t) => { const q = span(t, own); return q && q.lo.r === next && tops.has(q.hi.r) && p?.r !== q.hi.r ? put(t, q.lo, at) : undefined; });
+    const text = (x) => { const g = parseRange(x); return g && g.r1 === next && tops.has(g.r2) ? rangeText({ ...g, r1: at }) : x; };
+    for (const x of model.book.sheets) for (const a of [...knownOf(model.sheets[x.id]?.cells || {}).formulas]) { const cell = model.sheets[x.id].cells[a], f = first(cell.f, x.name, x === s ? parseAddr(a) : null); if (f !== cell.f) setCell(model, x.id, a, { ...cell, f }, R); }
+    if (S.cf?.some((f) => text(f.range) !== f.range)) { R.meta(s.id); S.cf = S.cf.map((f) => ({ ...f, range: text(f.range) })); }
+    for (const [n, ref] of Object.entries(model.book.names)) { const now = shiftName(ref, model, s.name, text, (f) => first(f, model.book.sheets[0].name)); if (now && now !== ref) { R.book(); model.book.names[n] = now; } }
   }
   return [...new Set(counts)];
 }
@@ -3431,14 +3458,38 @@ function goesOn(S, r, c, locale) {
 }
 // Columns put in with widen (a person's Insert column) right before each row's total (=SUM(B2:C2) beside them): a month
 // more. The totals take them in, and so does what reads these rows up to the column before them: an average, a chart, the
-// colours, a table, a name, a sum on another tab. The total under the last column goes on under the new ones, and
-// they have the last one's formats, and its style where the one before it has the same. rows: [first, last] of a table a
-// month was typed beside, whatever totals it has.
+// colours, a table, a name, a sum on another tab. The new ones have the last one's formats, and its style where
+// the one before it has the same. rows: [first, last] of a table a month was typed beside, whatever totals it has: the
+// total under the last column goes on under it (under one put in, with its first number: fillAcross).
+const sumsOver = (f, r, c) => { const l = refsIn(f), own = ({ range: g }) => g && g.c1 === c && g.c2 === c && g.r2 < r; return l.some((x) => own(x) && x.range.r2 > x.range.r1) || (l.length > 1 && l.every(own)); };
+// The first numbers written ([[r, c]]; before: rowsBefore) in a column their rows' totals count along with the one before
+// it: the total under that one goes on under it. (Not with a later number: one cleared stays away.) -> the cells that got one
+function fillAcross(model, sid, cells, before, R) {
+  const S = model.sheets[sid], out = [], tried = new Set(), mine = new Set(cells.map(([r, c]) => addr(r, c)));
+  for (const [r, c] of cells) {
+    if (c < 1 || tried.has(c) || typeof S.cells[addr(r, c)]?.v !== "number") continue;
+    tried.add(c);
+    if (before.get(r)?.has(c)) continue;
+    // (=SUM(B2:C2), =B2+C2; not Qty times Price)
+    const both = (f) => { const l = refsIn(f).filter((x) => x.sheet == null && x.range?.r1 === r && x.range.r2 === r).map((x) => x.range), has = (k) => l.some((g) => g.c1 <= k && g.c2 >= k); return l.some((g) => g.c1 < c && g.c2 >= c) || (/^=[\w\s$+]+$/.test(f) && has(c - 1) && has(c)); };
+    if (!Array.from({ length: 40 }, (_, i) => S.cells[addr(r, c + 1 + i)]?.f).some((f) => f && both(f))) continue;
+    // (the subtotal of its part, and the total under the parts)
+    for (let t = r + 1, hit = [r]; t < r + 500; t++) {
+      const x = S.cells[addr(t, c - 1)], a = addr(t, c);
+      if (!x?.f || !sumsOver(x.f, t, c - 1)) continue;
+      const own = refsIn(x.f).map((y) => y.range).filter(Boolean), top = Math.min(...own.map((g) => g.r1));
+      if (!own.some((g) => hit.some((h) => g.r1 <= h && g.r2 >= h))) continue;
+      hit.push(t);
+      // (nor in a row of totals written along with it: as it was written)
+      if (before.has(t) || hasContent(S.cells[a]) || !Array.from({ length: t - top }, (_, i) => addr(top + i, c)).every((y) => mine.has(y) || typeof S.cells[y]?.v !== "number")) continue;
+      setCell(model, sid, a, { ...(x.fmt ? { fmt: x.fmt } : {}), ...S.cells[a], f: moveFormula(x.f, 0, 1) }, R); out.push(a);
+    }
+  }
+  return out;
+}
 function widenAcross(model, s, at, count, R, rows = null) {
   const S = model.sheets[s.id], name = s.name.toLowerCase(), end = at - 1, next = at + count, grew = [], filled = [];
   const here = (sheet, own) => String(sheet ?? own).toLowerCase() === name, ends = (g) => !!g && g.c2 === end && g.c1 < end;
-  // (a sum of the cells over it: one range, or all of them one by one)
-  const sums = (l, r) => { const own = ({ range: g }) => g && g.c1 === end && g.c2 === end && g.r2 < r; return l.some((x) => own(x) && x.range.r2 > x.range.r1) || (l.length > 1 && l.every(own)); };
   const bare = (p) => { for (let c = next; c < p.c; c++) if (hasContent(S.cells[addr(p.r, c)])) return false; return true; };
   const counts = (r) => { lo = Math.min(lo, r); hi = Math.max(hi, r); };
   let [lo, hi] = rows || [Infinity, -1];
@@ -3471,11 +3522,11 @@ function widenAcross(model, s, at, count, R, rows = null) {
   for (let r = Math.max(0, lo - 1); r <= hi + 1; r++) {
     const x = S.cells[addr(r, end)], y = S.cells[addr(r, end - 1)];
     if (!x) continue;
-    const under = x.f && (!y?.f || moveFormula(y.f, 0, 1) === x.f) && sums(refsIn(x.f), r);
+    const under = !!rows && x.f && (!y?.f || moveFormula(y.f, 0, 1) === x.f) && sumsOver(x.f, r, end);
     const look = { ...(x.fmt && (x.f || typeof x.v === "number") ? { fmt: x.fmt } : {}), ...(x.s && JSON.stringify(x.s) === JSON.stringify(y?.s) ? { s: x.s } : {}) };
     for (let c = at; c < next; c++) {
       const z = S.cells[addr(r, c)], sum = under && !hasContent(z);
-      if (sum) { filled.push(addr(r, c)); if (!rows) R.back[0].sums = true; }
+      if (sum) filled.push(addr(r, c));
       if (sum || look.fmt || look.s) setCell(model, s.id, addr(r, c), { ...look, ...z, ...(sum ? { f: moveFormula(x.f, 0, c - end) } : {}) }, R);
     }
   }
@@ -3529,13 +3580,6 @@ function kindOf(S, like, r, c) {
   if (!like?.type || like.f) return null;
   if (like.type === "dropdown" && (S.cf || []).some((f) => { const g = f.rule?.kind === "list" && parseRange(f.range); return g && inRange(g, r, c); })) return null;
   return { type: like.type, ...(like.options ? { options: like.options } : {}), ...(like.type === "checkbox" ? { v: false } : {}) };
-}
-
-// How to sort the rows of g without moving what isn't data: the runs of data rows that sortLines finds (sheet-lines.js).
-//   -> {head: the names row or null, runs: [[r1, r2], ...], ask?: the row that may or may not name the columns}
-export function sortPlan(sheet, g, value, names) {
-  const { head, runs, ask } = linesOf(sheet, g, value, names);
-  return { head, runs, ...(ask != null ? { ask } : {}) };
 }
 
 // The block of data around a cell: grown while a row or column next to it holds something.

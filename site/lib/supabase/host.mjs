@@ -167,6 +167,7 @@ const SENT_WORD = /^doc\/\.sent-history\/[^/]+\.docx$/, SENT_LIST = /^doc\/\.sen
 const SENDS_WORD = /^\/api\/artifacts\/[^/?]+\/doc\/export\?(.*&)?format=docx(&|$)/, BACK_WORD = /^\/api\/artifacts\/(import|[^/?]+\/doc\/word)(\?|$)/;
 const SHEET_PULL = /^\/api\/artifacts\/[^/?]+\/sheet\/pull(\?|$)/;
 const SHEET_FILL = /^\/api\/artifacts\/[^/?]+\/sheet\/sources(\/[^/?]+\/refresh)?(\?|$)/;
+const DASH_SOURCE = /^\/api\/artifacts\/[^/?]+\/dash\/source\/([^/?]+)(\?|$)/;
 const READS_ASIDE = /\/(versions|v|history|changes)(\/|$|\?)|[?&](kept|restore|version|from)=/;
 // What a render is made of, big or small: without one of these the app would take it for empty and save that.
 const WRITTEN = /\.(json|md|html|css|js)$/;
@@ -1177,7 +1178,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       ...touched.map((r) => ({ id: r.id, type: r.kind, title: r.title || "", updatedAt: r.updated_at, openedAt: r.opened_at ?? null, pinned: !!r.pinned, url: `/a/${encodeURIComponent(r.id)}`, titleMarks: [], hits: [], more: 0, ...(namedSo(r.title, q) ? marks.get(r.id) : null), day: day.said, then: true })),
       ...words.results.filter((x) => !had.has(x.id)),
     ];
-    return { q, total: touched.length + words.results.filter((x) => !had.has(x.id)).length, ...(words.unread ? { unread: words.unread } : {}), day: day.said, ...namedFirst(both) };
+    return { q, total: touched.length + words.results.filter((x) => !had.has(x.id)).length, ...(words.unread ? { unread: words.unread } : {}), ...(touched.length || !both.length ? { day: day.said } : {}), ...namedFirst(both) };
   }
 
   // then: {ids, q}: those renders (a day's) need only the words q, and come first, each marked then; within says how
@@ -1659,6 +1660,14 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (no) throw new Error(no.message);
   }
 
+  function asksAddress(p, id, method, url, body) {
+    let b = {};
+    try { if (method === "POST" && body?.length) b = JSON.parse(body.toString()); } catch {}
+    let key = DASH_SOURCE.exec(url)[1];
+    try { key = decodeURIComponent(key); } catch {}
+    return p.app.dash.asksAddress(id, key, { source: b?.source, from: typeof b?.from === "string" ? b.from : null });
+  }
+
   // Another of the person's renders, loaded (not saved back) because this request reads it: a design system that a
   // design or deck uses, or one it's being linked to.
   async function loadAlso(supabase, user, p, id) {
@@ -1858,6 +1867,20 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       const row = await serial(`${user.id}/${id}`, () => ensureLoaded(supabase, user, p, id, { full: true, light: false }));
       if (!row) throw new HostError(404, `no artifact ${id}`, { gone: true });
       return later(await runApp(p.app, method, url, headers, body, "turn"));
+    }
+    // What a dashboard reads from an address (dash/source/<dataset>), all of its page's at once: the render's turn is held
+    // while the app reads what the dashboard says, and let go of once only the address is waited for. (One loaded here whose
+    // source is a sheet or a file goes on below, without another look at the row.)
+    if (DASH_SOURCE.test(url) && (!p.loaded.has(id) || asksAddress(p, id, method, url, body))) {
+      const reading = await serial(`${user.id}/${id}`, async () => {
+        const row = await ensureLoaded(supabase, user, p, id, { full: true, light: false });
+        if (!row) throw new HostError(404, `no artifact ${id}`, { gone: true });
+        if (!asksAddress(p, id, method, url, body)) return null;
+        let begun; const asked = new Promise((go) => { begun = go; }), answer = runApp(p.app, method, url, headers, body, begun);
+        await Promise.race([asked, answer]);
+        return { answer };
+      });
+      if (reading) return later(await reading.answer);
     }
     // An agent's refresh of a range that fills from an address, or a new one: the same, and the write takes its turn with
     // what was read (also when it has to go again because somebody saved in between), which is let go of after it.

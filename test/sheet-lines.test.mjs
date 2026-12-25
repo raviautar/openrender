@@ -2,7 +2,8 @@
 // names the columns when a title line stands over them. Made-up sheets.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applySheetOps, emptyBook, emptySheet, sortPlan, regionAround } from "../viewer/sheet-ops.js";
+import { applySheetOps, emptyBook, emptySheet, regionAround } from "../viewer/sheet-ops.js";
+import { sortPlan } from "./sort-plan.mjs";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { linesOf, headedBlock } from "../viewer/sheet-lines.js";
 import { readColumns } from "../viewer/sheet-read.js";

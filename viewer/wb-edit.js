@@ -964,7 +964,8 @@ export function initBoardEdit(D) {
     return it;
   }
 
-  // From a side dot: an arrow follows the pointer; drop it on an item to join them, or on the board for a ghost.
+  // From a side dot: an arrow follows the pointer; drop it on an item to join them, or on the board for a ghost. A click
+  // or a tap on the dot puts the ghost beside the item, on that side.
   function startConnect(e, src, side) {
     if (e.button !== 0) return;
     e.stopPropagation();
@@ -975,7 +976,7 @@ export function initBoardEdit(D) {
     begin(e, {
       hideMarks: true,
       move(ev) {
-        if (!moved && touch && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 8) return;
+        if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < (touch ? 8 : 3)) return;
         const p = D.toWorld(ev.clientX, ev.clientY);
         moved = true;
         to = endAt(p, skip);
@@ -990,6 +991,7 @@ export function initBoardEdit(D) {
           // A finger's tap on the dot's wide reach was for the item that shows there, if one does.
           const under = touch && hitTest(D.toWorld(e.clientX, e.clientY), skip, (it) => it.kind !== "section");
           if (under) setSel(groupOf(under));
+          else ghostBeside(src, from);
           return;
         }
         if (to.item) {
@@ -1013,15 +1015,30 @@ export function initBoardEdit(D) {
   }
 
   // The ghost: a box of the source's kind where the arrow was dropped. A click on it, or Return, makes it.
-  function showGhost(src, from, to) {
-    const s = item(src);
-    const like = s.kind === "sticky" ? { kind: "sticky", w: s.w, h: s.h, fill: s.fill || personFill() }
-      : s.kind === "shape" ? { kind: "shape", shape: s.shape, w: s.w, h: s.h, fill: s.fill ?? "grey" }
-        : { kind: "shape", shape: "rect", w: 200, h: 100, fill: "grey" };
+  const likeOf = (s) => (s.kind === "sticky" ? { kind: "sticky", w: s.w, h: s.h, fill: s.fill || personFill() }
+    : s.kind === "shape" ? { kind: "shape", shape: s.shape, w: s.w, h: s.h, fill: s.fill ?? "grey" }
+      : { kind: "shape", shape: "rect", w: 200, h: 100, fill: "grey" });
+  // Straight on from that side; where something stands there already, beside that, the nearest free place.
+  function ghostBeside(src, from) {
+    const { w, h } = likeOf(item(src)), b = boxOf(src), gap = 72, across = from.side === "left" || from.side === "right";
+    const x = from.side === "left" ? b.x - gap - w : from.side === "right" ? b.x + b.w + gap : b.x + (b.w - w) / 2;
+    const y = from.side === "top" ? b.y - gap - h : from.side === "bottom" ? b.y + b.h + gap : b.y + (b.h - h) / 2;
+    const others = D.idsOnPage().filter((k) => !["connector", "section"].includes(item(k)?.kind)).map(boxOf).filter(Boolean);
+    const near = (n) => { const d = Math.ceil(n / 2) * (n % 2 ? 1 : -1) * ((across ? h : w) + 24); return across ? { x, y: y + d, w, h } : { x: x + d, y, w, h }; };
+    let at = near(0);
+    for (let n = 0; n < 40 && others.some((o) => at.x < o.x + o.w + 8 && o.x < at.x + w + 8 && at.y < o.y + o.h + 8 && o.y < at.y + h + 8); n++) at = near(n + 1);
+    const side = { left: "right", right: "left", top: "bottom", bottom: "top" }[from.side], to = sidePoint(at, side);
+    D.preview([{ op: "item.add", id: DRAFT, item: connectorItem(from, { x: to.x, y: to.y }) }]);
+    showGhost(src, from, to, { x: at.x, y: at.y, side });
+    follow(at);
+  }
+  function showGhost(src, from, to, at = null) {
+    const like = likeOf(item(src));
     const sp = sidePoint(boxOf(src), from.side);
     const dx = to.x - sp.x, dy = to.y - sp.y;
     let x, y, side;
-    if (Math.abs(dx) >= Math.abs(dy)) { side = dx >= 0 ? "left" : "right"; x = dx >= 0 ? to.x : to.x - like.w; y = to.y - like.h / 2; }
+    if (at) ({ x, y, side } = at);
+    else if (Math.abs(dx) >= Math.abs(dy)) { side = dx >= 0 ? "left" : "right"; x = dx >= 0 ? to.x : to.x - like.w; y = to.y - like.h / 2; }
     else { side = dy >= 0 ? "top" : "bottom"; y = dy >= 0 ? to.y : to.y - like.h; x = to.x - like.w / 2; }
     const g = { ...like, x: round(x), y: round(y) };
     const el = document.createElement("div");
@@ -1030,7 +1047,10 @@ export function initBoardEdit(D) {
     el.innerHTML = `<span>${touchOnly() ? "Tap to add" : "Click or Return"}</span>`;
     world.append(el);
     E.ghost = { el, src, from, g, side };
-    el.addEventListener("pointerdown", (ev) => { ev.stopPropagation(); ev.preventDefault(); makeGhost(); });
+    // Made at the click, as a phone's keyboard comes only then; not at that of the tap on the dot, which began elsewhere.
+    let begun = false;
+    el.addEventListener("pointerdown", (ev) => { ev.stopPropagation(); ev.preventDefault(); begun = true; });
+    el.addEventListener("click", () => { if (begun) makeGhost(); });
   }
   function cancelGhost() {
     if (!E.ghost) return;

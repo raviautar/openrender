@@ -1662,7 +1662,9 @@ export async function startSlides(A, { readOnly = !!A.readOnly, renamed = null }
       edit = true; label = "Add text";
     } else if (tool === "table") {
       const p = pos(Math.min(960, Math.max(320, S.w - at.x - 40)), 240, true);
-      html = `<table class="oa-table" style="${p.css}"><tbody><tr><th>Column</th><th>Column</th><th>Column</th></tr><tr><td></td><td></td><td></td></tr><tr><td></td><td></td><td></td></tr></tbody></table>`;
+      // An empty row as high as one with a line in it (theme.css .oa-table), so the table doesn't grow into what is under it.
+      const row = (cell) => `<tr style="height: 2.54em">${cell.repeat(3)}</tr>`;
+      html = `<table class="oa-table" style="${p.css}"><tbody>${row('<th data-oa-placeholder="Column"></th>')}${row("<td></td>").repeat(2)}</tbody></table>`;
       label = "Add table";
     } else {
       const line = tool === "line" || tool === "arrow";

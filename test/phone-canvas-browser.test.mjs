@@ -69,6 +69,10 @@ test("a phone: a comment tapped on a button outlines and names the button, and k
     const t = (await call(`/api/artifacts/${design.id}/comments`)).threads[0];
     assert.ok(!(await (await fetch(`${s.url}/a/${design.id}/files/project/home.dc.html`)).text()).includes("support.js"), "the file itself is as it was");
     assert.equal(t.anchor.element, 'Button "Go"', `the comment keeps the element (${JSON.stringify(t.anchor)})`);
+    const acts = `[...document.querySelectorAll(".c-thread .c-resolve, .c-thread .c-more:not(.small), .c-thread .c-close")].map((x) => x.getBoundingClientRect()).map((r) => [Math.round(r.width), Math.round(r.height), r.right <= innerWidth].join(" "))`;
+    if (!(await run(acts)).length) await tap(await run(`(() => { const r = document.querySelector(".pin:not(.draft)").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
+    await until(`${acts}.length === 3`, "its card, with Resolve, More and Close");
+    assert.deepEqual(await run(acts), ["40 40 true", "40 40 true", "40 40 true"], "as big as a thumb");
   });
 });
 

@@ -23,9 +23,16 @@ import { toDelimited, csvDay } from "./sheet-io.js";
 import { draftStore, leftOver } from "./comment-drafts.js";
 import { createTidyLine } from "./sheet-tidy-line.js";
 import { leadScore } from "./sheet-lead.js";
-import { paneClip, chartZoom, HW, HH } from "./sheet-grid.js";
+import { chartZoom, HW, HH } from "./sheet-grid.js";
 import { cellDiff, spans } from "./sheet-diff.js";
 import { followOps, othersSince } from "./sheet-follow.js";
+
+// How much of a floating thing (a chart) at x, y, anchored at row r and column c, hides under the headers and the frozen
+// rows and columns as the sheet scrolls: {top, left} in pixels to cut off. One anchored in the frozen part stays whole.
+export function paneClip(L, r, c, x, y) {
+  const top = HH + (r >= (L?.fr || 0) ? L?.frH || 0 : 0), left = HW + (c >= (L?.fc || 0) ? L?.fcW || 0 : 0);
+  return { top: Math.max(0, Math.round(top - y)), left: Math.max(0, Math.round(left - x)) };
+}
 
 const enc = encodeURIComponent;
 const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
