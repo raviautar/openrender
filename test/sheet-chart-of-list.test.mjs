@@ -16,6 +16,8 @@ const make = async (values, ops = []) => {
 test("a list of orders: the amount by month, or by kind where it has no days", async () => {
   const a = await make(list(true), [{ op: "cells.format", range: "B2:B61", fmt: "yyyy-mm-dd" }]);
   assert.deepEqual([a.range, a.group, a.type], ["B1:B62,E1:E62", "month", "line"]);
+  const twice = list(true); twice[9] = twice[8]; twice[30] = twice[29];
+  assert.equal((await make(twice, [{ op: "cells.format", range: "B2:B61", fmt: "yyyy-mm-dd" }])).group, "month", "a few rows there twice");
   const b = await make(list(false));
   assert.deepEqual([b.range, b.group], ["B1:B62,D1:D62", "label"]);
 });

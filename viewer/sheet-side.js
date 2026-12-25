@@ -302,7 +302,9 @@ export function createSide(X) {
     chartSel = out.results[0]?.id || null;
     renderCharts();
     const ch = chartsOf().find((c) => c.id === chartSel);
-    if (ch) { const p = parseAddr(ch.at); X.reveal(p.r, Math.min(p.c + 4, 16383)); }
+    // (on a phone whole into view, as a tap on it does: under a long table only its top edge came up, behind the tools)
+    if (ch && grid.viewSize().w < 640) bringChart(ch.id);
+    else if (ch) { const p = parseAddr(ch.at); X.reveal(p.r, Math.min(p.c + 4, 16383)); }
     X.undoToast("Chart added");
   }
   // A chart as a person would draw it: of a whole table (lead), the money they lead with, not every number column on one
@@ -310,8 +312,8 @@ export function createSide(X) {
   // again and again (a region), by month when the labels are days over more than two months.
   function chartPick(g, d, { lead = true } = {}) {
     let range = rangeText(g), group;
-    // many rows with a code of their own in the first column (an order number): by month, or by a column of few names
-    const by = lead && d.labelCol && d.labels.length > 40 && new Set(d.labels.map(sameName)).size === d.labels.length && d.labels.filter((t) => /\d/.test(t)).length > 0.9 * d.labels.length ? labelInstead(g, d) : null;
+    // many rows with a code of their own in the first column (an order number, a few of them there twice): by month, or by a column of few names
+    const by = lead && d.labelCol && d.labels.length > 40 && new Set(d.labels.map(sameName)).size > 0.9 * d.labels.length && d.labels.filter((t) => /\d/.test(t)).length > 0.9 * d.labels.length ? labelInstead(g, d) : null;
     if (by) {
       const scores = d.series.map((s) => leadScore({ name: s.name, unit: s.unit })), best = Math.max(...scores);
       const r2 = [by.c, ...d.series.filter((_, i) => scores[i] === best).map((s) => s.col)].map((c) => rangeText({ r1: g.r1, r2: g.r2, c1: c, c2: c })).join(","), d2 = chartData(G.engine, G.sid, { range: r2, group: by.group }, null, G.sheet());
