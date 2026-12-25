@@ -241,7 +241,10 @@ export function drawFrame(ctx, m, t, { k = 1, ky = k, res, skip = null, captions
     res.free(a);
   }
 
-  const back = (c) => { const v = res.colour(c); if (v && v !== "none" && v !== "transparent") { g.ctx.fillStyle = paint(g.ctx, v, { x: 0, y: 0, w: W, h: H }); g.ctx.fillRect(0, 0, W, H); } };
+  // clear: only what stands on the background, for a video that is laid over another one. Where a scene covers the one
+  // before it, that one is taken out instead of painted over.
+  const clear = !!m.clear;
+  const back = (c) => { if (clear) return g.ctx.clearRect(0, 0, W, H); const v = res.colour(c); if (v && v !== "none" && v !== "transparent") { g.ctx.fillStyle = paint(g.ctx, v, { x: 0, y: 0, w: W, h: H }); g.ctx.fillRect(0, 0, W, H); } };
 
   // A list of elements at the scene's own time.
   function layer(list, place, scene, lt, cam) {
@@ -310,7 +313,7 @@ export function drawFrame(ctx, m, t, { k = 1, ky = k, res, skip = null, captions
     for (const e of kids.get("") || []) one(e);
   }
   const all = (name) => { const list = m[name]; if (!list?.length) return; layer(list, { scene: null, name, length: L.total, tail: L.total }, null, t, null); };
-  const draw = (s) => { const sc = s.scene; if (sc.background != null) back(sc.background); layer(sc.elements, s, sc, s.lt, cameraAt(sc, s.lt, { scene: s, W, H })); };
+  const draw = (s) => { const sc = s.scene; if (sc.background != null && !clear) back(sc.background); layer(sc.elements, s, sc, s.lt, cameraAt(sc, s.lt, { scene: s, W, H })); };
   const cutTo = (x, y, w, h, fn, by = null) => { g.push(1); g.ctx.beginPath(); g.ctx.rect(x, y, w, h); g.ctx.clip(); if (by) g.add(by); fn(); g.pop(); };
 
   ctx.save();
@@ -322,7 +325,7 @@ export function drawFrame(ctx, m, t, { k = 1, ky = k, res, skip = null, captions
   all("under");
   if (now.at && !now.before) draw(now.at);
   else if (now.at) {
-    const tr = now.at.scene.transition, p = now.p, a = () => { const n = out.length; draw(now.before); out.length = n; }, b = () => draw(now.at), solid = now.at.scene.background != null, [dx, dy] = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }[tr.direction || "left"];
+    const tr = now.at.scene.transition, p = now.p, a = () => { const n = out.length; draw(now.before); out.length = n; }, b = () => draw(now.at), solid = now.at.scene.background != null && !clear, [dx, dy] = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }[tr.direction || "left"];
     const X = (v) => dx * v * W, Y = (v) => dy * v * H;
     // Each scene is cut to its own frame on the way: a picture wider than that doesn't lie over the other one.
     const going = (fn, x, y) => cutTo(0, 0, W, H, () => cutTo(0, 0, W, H, fn), move(x, y));
@@ -334,6 +337,7 @@ export function drawFrame(ctx, m, t, { k = 1, ky = k, res, skip = null, captions
     }
     else if (tr.type === "slide") { a(); cutTo(0, 0, W, H, () => cutTo(0, 0, W, H, () => { if (!solid) back(m.background ?? "var(--ground)"); b(); }), move(X(p - 1), Y(p - 1))); }
     else if (tr.type === "wipe") { const full = (q) => (dx ? [dx < 0 ? W * (1 - q) : 0, 0, W * q, H] : [0, dy < 0 ? H * (1 - q) : 0, W, H * q]); a(); cutTo(...full(p), () => { if (!solid) { back(m.background ?? "var(--ground)"); const n = out.length; all("under"); out.length = n; } b(); }); }
+    else if (tr.type === "dip" && clear) g.sheet(p < 0.5 ? a : b, { o: Math.abs(p * 2 - 1) });
     else if (tr.type === "dip") { (p < 0.5 ? a : b)(); g.push(1 - Math.abs(p * 2 - 1)); back(tr.color ?? "#000"); g.pop(); }
     else if (solid) { a(); g.sheet(b, { o: p }); }
     else { g.sheet(a, { o: 1 - p }); g.sheet(b, { o: p }); }

@@ -12,70 +12,12 @@
 //   here now and what came, until it's done by hand or Done.
 
 import { esc, toast } from "./ui.js";
-import * as B from "./board-source.js";
+import { edited } from "./deck-take.js";
+export { edited };
 
 const enc = encodeURIComponent;
 const clean = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 const quote = (t) => `“${t.length > 60 ? t.slice(0, 59).trimEnd() + "…" : t}”`;
-
-// The slide's text with each paragraph's words as the other copy has them: the element that holds exactly those words
-// (the deepest one) gets the new ones. When the words stand more than once on the slide, the change says which one it
-// is (k of n, in the slide's order): it goes there only when the slide still has n of them, else where isn't sure.
-// -> {edits, gone: changes whose words aren't here any more (changed here since), done: already in, apart: changes whose
-//    place isn't certain ({..., apart, here}: how many times the words stand here)}. Only edits are put in.
-export function edited(text, changes) {
-  const root = B.parse(text), body = B.nodeAt(root, []), all = [];
-  const walk = (n, path) => B.kids(n).forEach((k, i) => { const p = path.concat(i); all.push({ n: k, path: p, words: clean(B.textOf(k, text)) }); walk(k, p); });
-  if (body) walk(body, []);
-  const deepest = (w) => all.filter((x) => x.words === w).filter((x, _, l) => !l.some((y) => y !== x && y.path.length > x.path.length && y.path.slice(0, x.path.length).join() === x.path.join()));
-  const edits = [], gone = [], done = [], apart = [];
-  for (const c of changes) {
-    if (c.apart || !c.was) { apart.push({ ...c, apart: c.apart || "added" }); continue; }
-    const at = deepest(c.was), n = c.n ?? 1;
-    if (!at.length) { (c.now && all.some((x) => x.words === c.now) ? done : gone).push(c); continue; }
-    const k = c.k ?? (n === 1 ? 0 : null), one = at.length === n && Number.isInteger(k) && k >= 0 && k < n ? at[k] : null;
-    if (!one) { apart.push({ ...c, apart: "many", here: at.length }); continue; }
-    const el = one.n, open = text.slice(el.start, el.openEnd);
-    // a table cell emptied stays a cell
-    if (!c.now) { edits.push(/^t[dh]$/.test(el.tag) ? { op: "replace", path: one.path, html: `${open}</${el.tag}>` } : { op: "remove", path: one.path }); continue; }
-    edits.push({ op: "replace", path: one.path, html: keepingLook(text, el, c.was, c.now) ?? `${open}${esc(c.now)}</${el.tag}>` });
-  }
-  // a paragraph taken out moves the ones after it: those go last, the latest first
-  edits.sort((a, b) => (a.op === "remove") - (b.op === "remove") || (a.op === "remove" ? b.path.join(".").localeCompare(a.path.join("."), undefined, { numeric: true }) : 0));
-  return { edits, gone, done, apart };
-}
-
-// A paragraph with words of its own look in it (a coloured word, a bold figure): when what they changed lies in one run of
-// its words, only that run changes, so the look stays ("up 12%" in bold becomes "up 14%" in bold). Else null: the
-// paragraph takes the new words as plain ones.
-function keepingLook(text, n, was, now) {
-  if (!n.children.some((k) => !k.text)) return null;
-  const segs = [];
-  let odd = false;
-  const walk = (x) => { for (const k of x.children) { if (k.text) { if (!k.raw) segs.push({ start: k.start, end: k.end, t: B.decode(text.slice(k.start, k.end)) }); } else if (k.tag === "br" || B.SKIP.has(k.tag) || k.tag === "svg") odd = true; else walk(k); } };
-  walk(n);
-  if (odd || !segs.length) return null;
-  // the words as one line, spaces collapsed, each letter knowing its run and place in it
-  let flat = "";
-  const at = [];
-  segs.forEach((g, si) => { for (let i = 0; i < g.t.length; i++) { const ch = /[ \t\r\n\f]/.test(g.t[i]) ? " " : g.t[i]; if (ch === " " && (!flat.length || flat.endsWith(" "))) continue; flat += ch; at.push([si, i]); } });
-  while (flat.endsWith(" ")) { flat = flat.slice(0, -1); at.pop(); }
-  if (flat !== was) return null;
-  let p = 0;
-  while (p < was.length && p < now.length && was[p] === now[p]) p++;
-  let q = 0;
-  while (q < was.length - p && q < now.length - p && was[was.length - 1 - q] === now[now.length - 1 - q]) q++;
-  const from = p, to = was.length - q, put = now.slice(p, now.length - q);
-  let si, a, b;
-  if (from < to) {
-    [si, a] = at[from]; const [sj, bj] = at[to - 1];
-    if (sj !== si) return null;
-    b = bj + 1;
-  } else if (from > 0) { [si, a] = at[from - 1]; a += 1; b = a; }
-  else { [si, a] = at[0]; b = a; }
-  const g = segs[si], t = g.t.slice(0, a) + put + g.t.slice(b);
-  return text.slice(n.start, g.start) + esc(t) + text.slice(g.end, n.end);
-}
 
 export function backLine({ stage, id, readOnly = false, slide, slides, commit, go, shown = () => {}, undo = null }) {
   const line = document.createElement("div");
@@ -86,16 +28,20 @@ export function backLine({ stage, id, readOnly = false, slide, slides, commit, g
   let waiting = [], busy = false, loaded = false;
   const api = (method, body) => fetch(`/api/artifacts/${enc(id)}/pptx-back`, { method, ...(body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}) })
     .then(async (r) => { const j = await r.json().catch(() => null); if (!r.ok) throw new Error(j?.error || "OpenRender couldn't do that just now. Try again."); return j; });
-  const say = (e) => (e.was && e.now ? `${quote(e.was)} → ${quote(e.now)}` : e.now ? `added ${quote(e.now)}` : `took out ${quote(e.was)}`);
+  // which line it is, when its words stand more than once: the line before it (or after it) on the slide
+  const which = (e) => (e.n > 1 && Array.isArray(e.ctx) ? (e.ctx[0] ? ` (the one after ${quote(e.ctx[0])})` : e.ctx[1] ? ` (the one before ${quote(e.ctx[1])})` : "") : "");
+  const say = (e) => (e.was && e.now ? `${quote(e.was)} → ${quote(e.now)}${which(e)}` : e.now ? `added ${quote(e.now)}` : `took out ${quote(e.was)}${which(e)}`);
   // one whose place isn't sure, with what is here now and what came
   const times = (k) => (k === 1 ? "once" : `${k} times`);
   const stands = (e) => (e.here && e.n ? ` (it stood ${times(e.n)} there, ${times(e.here)} here)` : e.here ? ` (it stands ${times(e.here)} here)` : " (it stands more than once)");
-  const sayApart = (e) => (e.apart === "added" ? `added ${quote(e.now)}${e.after ? ` after ${quote(e.after)}` : ""}`
-    : e.apart === "many" ? (e.now ? `one of the ${quote(e.was)} is ${quote(e.now)} there${stands(e)}` : `one ${quote(e.was)} taken out${stands(e)}`)
+  const sayApart = (e) => (e.apart === "added" ? `added ${quote(e.now)}${e.after ? ` after ${quote(e.after)}` : e.before ? ` before ${quote(e.before)}` : ""}`
+    : e.apart === "many" ? (e.now ? `one of the ${quote(e.was)}${which(e)} is ${quote(e.now)} there${stands(e)}` : `one ${quote(e.was)}${which(e)} taken out${stands(e)}`)
     : e.apart === "moved" ? `${say(e)} (the words moved round there)`
     : e.apart === "guess" ? `${say(e)} (next to words put in or taken out: maybe another paragraph)`
     : e.apart === "copy" ? `${say(e)} (in a copy of this slide there)`
     : e.apart === "since" ? `${say(e)} (here it doesn't say ${quote(e.was)} any more)`
+    : e.apart === "where" ? `${say(e)} (its words are on the slide, but not as a line of their own: change it by hand)`
+    : e.apart === "around" ? `${say(e)} (the lines round it changed here since${e.ctx?.[0] ? `: it stood after ${quote(e.ctx[0])}` : ""})`
     : say(e));
   const sure = (w) => w.edits.filter((e) => !e.apart && e.was);
 
@@ -106,9 +52,9 @@ export function backLine({ stage, id, readOnly = false, slide, slides, commit, g
     else {
       const who = (w) => esc(w.by || "Someone"), file = (w) => (w.file ? ` (${esc(w.file)})` : "");
       const more = others.length ? `<button type="button" class="text-btn" data-go="${esc(others[0].slide)}">${here ? `${others.length} more slide${others.length === 1 ? "" : "s"}` : `${others.length} slide${others.length === 1 ? "" : "s"} changed in ${who(others[0])}'s copy: show`}</button>` : "";
-      const ok = here ? sure(here) : [], odd = here ? here.edits.filter((e) => !ok.includes(e)) : [];
+      const ok = here ? sure(here) : [], odd = here ? here.edits.filter((e) => !ok.includes(e)) : [], mine = here ? waiting.filter((w) => w.slide === here.slide) : [];
       line.innerHTML = here
-        ? `<span class="lead">${who(here)}'s copy${file(here)} changes this slide:</span>`
+        ? `<span class="lead">${who(here)}'s copy${file(here)} changes this slide${mine.length > 1 ? ` (one of ${mine.length} copies that do)` : ""}:</span>`
           + (ok.length ? `<span class="it">${esc(ok.map(say).join("; "))}</span>` : "")
           + (odd.length ? `<span class="it apart">${ok.length ? "And, not sure where, to do by hand: " : "Not sure where, to do by hand: "}${esc(odd.map(sayApart).join("; "))}</span>` : "")
           + (ok.length ? `<button type="button" class="text-btn" data-take ${busy ? "disabled" : ""}>${busy ? "Taking it…" : "Take it"}</button>` : "")

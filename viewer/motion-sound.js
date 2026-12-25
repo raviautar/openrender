@@ -6,6 +6,7 @@
 //   await sound.load(m) -> {src: what is wrong}   sound.play(m, t)   sound.stop()   sound.now() -> where it is, or null
 //   await sound.mix(m, {from, to, rate}) -> an AudioBuffer, or null when nothing sounds
 //   sound.peaks(src, n)                        how loud a file is, in n steps from 0 to 1
+//   sound.samples(src) -> {data, rate} or null  the file itself, its channels in one
 
 import { layoutOf, soundsOf, loudness } from "./motion-time.js";
 
@@ -93,5 +94,12 @@ export function createSound({ bytes, Context = globalThis.AudioContext || global
     return b;
   }
   const peaks = (src, n) => { const b = ready.get(src); if (!b) return null; const d = b.getChannelData(0), step = Math.max(1, Math.floor(d.length / n)), out = []; for (let i = 0; i < n; i++) { let top = 0; for (let j = i * step; j < Math.min(d.length, (i + 1) * step); j += Math.max(1, Math.floor(step / 50))) top = Math.max(top, Math.abs(d[j])); out.push(top); } return out; };
-  return { unlock, load, play, stop, now, mix, peaks, forget: (src) => { files.delete(src); ready.delete(src); }, lasts: (src) => ready.get(src)?.duration ?? null, close: () => { stop(); ctx?.close?.(); ctx = null; } };
+  function samples(src) {
+    const b = ready.get(src);
+    if (!b) return null;
+    const data = Float32Array.from(b.getChannelData(0));
+    for (let c = 1; c < b.numberOfChannels; c++) { const d = b.getChannelData(c); for (let i = 0; i < data.length; i++) data[i] += d[i]; }
+    return { data, rate: b.sampleRate };
+  }
+  return { unlock, load, play, stop, now, mix, peaks, samples, forget: (src) => { files.delete(src); ready.delete(src); }, lasts: (src) => ready.get(src)?.duration ?? null, close: () => { stop(); ctx?.close?.(); ctx = null; } };
 }

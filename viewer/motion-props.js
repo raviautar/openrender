@@ -2,14 +2,16 @@
 // whole. A field with a diamond can move: the diamond puts a key at the time shown, or takes it out.
 //
 //   const props = createProps({root, get, act})
-//     get() -> {m, L, lt, sel, key, vars, readOnly, version}    lt: seconds into the scene of what is selected
-//     act   {edit(ops, {join}), set(id, props, {join}), toggle(id, prop), do(name)}
+//     get() -> {m, L, lt, sel, key, vars, readOnly, version, made}    lt: seconds into the scene of what is selected
+//              made(src): what a sound made by code was made from (motion-synth.js), else null
+//     act   {edit(ops, {join}), set(id, props, {join}), toggle(id, prop), do(name), remake(sound, change)}
 //   props.render()
 
 import { icon, esc, openMenu } from "./ui.js";
 import { EASES, FX, timeOf, spanOf, isNum, DEFAULT_SIZE } from "./motion-time.js";
 import { findEl, placeOf, nameOf, SIZES, FPS, TRANSITIONS, DIRECTIONS, ANCHORS, LAYERS, resolve, THEME_DEFAULT } from "./motion-ops.js";
 import { valueAt, canKey } from "./motion-edit.js";
+import { EFFECTS, MOODS } from "./motion-synth.js";
 
 const FX_NAMES = { fade: "Fade", slide: "Slide", pop: "Pop", blur: "Blur", wipe: "Wipe", reveal: "From behind an edge", draw: "Draw", type: "Type" };
 const TR_NAMES = { cut: "Cut", fade: "Fade", push: "Push", slide: "Slide over", wipe: "Wipe", dip: "Through a colour" };
@@ -48,7 +50,7 @@ export function createProps({ root, get, act }) {
       pick("position", "Where", cs.position ?? "bottom", [["bottom", "Bottom"], ["middle", "Middle"], ["top", "Top"]], style("position")),
       num("cap-size", "Size", cs.size ?? Math.round(Math.min(...m.size) * 0.045), style("size"), { min: 8, max: 400 }),
       colour("cap-color", "Words", cs.color ?? "#ffffff", style("color")),
-      { key: "captions", type: "acts", list: [["importCaptions", "Bring in captions…"], ...(m.captions.length ? [["removeCaptions", "Remove them all"]] : [])] },
+      { key: "captions", type: "acts", list: [["allCaptions", m.captions.length ? "Edit them all…" : "Write them…"], ...(m.captions.length ? [["removeCaptions", "Remove them all"]] : [])] },
     ];
   }
 
@@ -124,11 +126,15 @@ export function createProps({ root, get, act }) {
     if (!x) return whole(m);
     const set = (k, scale = 1) => (v, live) => act.edit([{ op: `${sel.kind}.set`, [sel.kind]: x.id, set: { [k]: v === "" || v === false ? null : typeof v === "number" ? v / scale : v } }], { join: live && `${x.id}-${k}` });
     if (sel.kind === "caption") return ["Caption", { key: "text", label: "Words", type: "area", value: x.text, set: (v, live) => v.trim() && set("text")(v, live) }, num("from", "From", x.from, set("from"), { min: 0, step: 0.1 }), num("to", "Until", x.to, set("to"), { min: 0, step: 0.1 }), { key: "acts", type: "acts", list: [["remove", "Delete"]] }];
-    const others = m.sounds.filter((s) => s.id !== x.id);
+    const others = m.sounds.filter((s) => s.id !== x.id), r = get().made?.(x.src), anew = (k) => (v, live) => !live && act.remake(x.id, { [k]: v });
+    // Made by code: what it was made from can be changed, and it is made anew.
+    const own = !r ? [] : ["How it is made", ...(r.effect ? [pick("mk-effect", "Effect", r.effect, Object.entries(EFFECTS), anew("effect")), num("mk-pitch", "Higher, lower", r.pitch ?? 0, anew("pitch"), { min: -24, max: 24 })]
+      : r.mood ? [pick("mk-mood", "Mood", r.mood, Object.entries(MOODS), anew("mood")), num("mk-length", "How long", r.length, anew("length"), { min: 1, max: 300, unit: "s" }), { key: "mk-acts", type: "acts", list: [["tune", "Another tune"], ["fit", "Until the end"]] }]
+      : [num("mk-bpm", "Beats a minute", r.bpm, anew("bpm"), { min: 30, max: 300 })])];
     return ["Sound", { key: "name", label: "Name", type: "text", value: x.name || "", set: set("name") }, num("at", "Starts at", x.at ?? 0, set("at"), { min: 0, step: 0.1 }), num("start", "From in the file", x.start ?? 0, set("start"), { min: 0, step: 0.1 }),
       num("volume", "Volume", (x.volume ?? 1) * 100, set("volume", 100), { min: 0, max: 200, unit: "%" }), num("fadeIn", "Fades in", x.fadeIn ?? 0, set("fadeIn"), { min: 0, step: 0.1 }), num("fadeOut", "Fades out", x.fadeOut ?? 0, set("fadeOut"), { min: 0, step: 0.1 }), check("loop", "Again and again", x.loop, set("loop")),
       ...(others.length ? [pick("duck", "Quieter under", x.duck?.under ?? "", [["", "Nothing"], ...others.map((o) => [o.id, o.name || o.id])], (v) => set("duck")(v ? { under: v, to: x.duck?.to ?? 0.25 } : null))] : []),
-      { key: "acts", type: "acts", list: [["remove", "Delete"]] }];
+      ...own, { key: "acts", type: "acts", list: [["duplicate", "Duplicate"], ["remove", "Delete"]] }];
   }
 
   // ---------- drawing
@@ -194,6 +200,7 @@ export function createProps({ root, get, act }) {
   root.addEventListener("click", (e) => {
     const k = e.target.closest("[data-k]"), d = e.target.closest("[data-do]"), c = e.target.closest(".mp-col");
     if (k) act.toggle(get().sel.id, k.dataset.k);
+    else if (d && ["tune", "fit"].includes(d.dataset.do)) act.remake(get().sel.id, d.dataset.do);
     else if (d) act.do(d.dataset.do);
     else if (c) colours(c, fields[c.dataset.f]);
   });

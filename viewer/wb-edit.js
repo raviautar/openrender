@@ -13,7 +13,7 @@
 import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle, shownBottom, barLeft, onPanels } from "./ui.js";
 import { randomId, FILLS, INKS, SHAPES, TURNS, ordered, STICKY_SIZE, PAGECARD, pasteOps, pastedWords, TABLE_COL, TABLE_ROW, TABLE_MAX, FIELDS } from "./board-ops.js";
 import { keepAside } from "./design-files.js";
-import { serverInfo } from "./share.js";
+import { boardSvg, exportPng, serverInfo } from "./share.js";
 import { distributeMoves } from "./board-edits.js";
 import { nearestSide, sidePoint, sectionAt, union, contains, defaultSize, titleRoom, clearSpot } from "./board-geom.js";
 import { drawItem, shapeIcon, TEXT_SIZES, PEN, SHAPE_LABELS, fillOf, inkOf, svgEl, fitText } from "./wb-draw.js";
@@ -1854,7 +1854,7 @@ export function initBoardEdit(D) {
     const ids = [...E.sel];
     if (!ids.length) { toast("Select what to copy first"); return; }
     if (format === "png" && !(await serverInfo()).export) { toast("Copy as PNG needs Chrome or Chromium where OpenRender runs", { error: true, ms: 5000 }); return; }
-    if (!navigator.clipboard || !window.isSecureContext) { toast("This address isn't https, so the browser keeps the clipboard shut. Use Export in the ··· menu instead.", { ms: 9000 }); return; }
+    if (!navigator.clipboard || !window.isSecureContext) { toast("This address isn't https, so the browser keeps the clipboard shut. Save it as a file instead: Save as, in this menu.", { ms: 9000 }); return; }
     const busy = toast(format === "png" ? "Taking the picture…" : "Copying…", { ms: 60000 }), type = format === "png" ? "image/png" : "text/plain";
     // (What was just moved is saved first; the clipboard is asked for now, while the click counts.)
     const made = Promise.resolve(D.settled()).then(() => fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/export`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ format, items: ids }) }))
@@ -2125,6 +2125,7 @@ export function initBoardEdit(D) {
       { label: "Copy link to item", icon: "link", hint: K("⌥⌘L"), disabled: ids.length !== 1, onSelect: () => copyLink(id) },
       { label: "Copy", icon: "copy", hint: K("⌘C"), onSelect: copy },
       { label: "Copy as", icon: "image", items: [{ label: "PNG", hint: K("⇧⌘C"), onSelect: () => copyAs("png") }, { label: "SVG", onSelect: () => copyAs("svg") }] },
+      { label: "Save as", icon: "download", items: [{ label: "PNG", onSelect: async () => { await D.settled(); exportPng(S.a.id, { items: ids }, "board.png"); } }, { label: "SVG", onSelect: () => boardSvg({ id: S.a.id, saved: D.settled }, { items: ids.join() }) }] },
     ];
     if (D.readOnly) return items;
     // (Return goes into a section by keyboard: its title is renamed here.)

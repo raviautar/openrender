@@ -99,6 +99,8 @@
     const list = all(box, HEADS).filter((h) => !el.contains(h) && !h.contains(el) && visible(h));
     return list.length === 1 ? words(list[0].textContent) : "";
   }
+  // What the page calls it: its own label, a table's caption, the heading over it.
+  reader.nameOf = (el) => (el ? labelled(el) || (el.tagName === "TABLE" && words(el.querySelector("caption")?.textContent)) || headOf(el) : "");
   // "From Sales": the sources' titles, through what is worked out from them.
   function from(id) {
     const out = new Set(), seen = new Set();

@@ -2,7 +2,7 @@
 // (viewer/md-words.js); and each block of the page says the line of the file it starts on (viewer/doc-md.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { align, inFile, onPage } from "../viewer/md-words.js";
+import { align, inFile, onPage, said } from "../viewer/md-words.js";
 import { parseDoc, docHtml } from "../viewer/doc-md.js";
 
 const TEXT = `---
@@ -73,6 +73,8 @@ test("a list's mark, a table's bars, a quote's and a fence are not words", () =>
   assert.equal(table.slice(...r), "Beans **big");
   assert.equal(all("```sh\nnpm start -- --x\necho hi\n```", "npm start -- --x\necho hi"), "npm start -- --x\necho hi");
   assert.equal(all("Something else", "Other words"), null, "never a guess");
+  // a piece of the file as a person reads it, also when it starts or ends inside a mark
+  assert.deepEqual(["The north bed is **dry** in May.", "- [ ] Buy a hose", "dry** in May", "[The list](x.html), `path`\n- two", "## Beds", "plain"].map(said), ["The north bed is dry in May.", "Buy a hose", "dry in May", "The list, path\ntwo", "Beds", "plain"]);
   // long lines and odd marks end, and soon
   const t = Date.now();
   align("[".repeat(20000) + "x", "x"); align("<".repeat(20000) + "x", "x"); align("> ".repeat(20000) + "x", "x");

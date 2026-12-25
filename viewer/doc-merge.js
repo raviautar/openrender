@@ -192,7 +192,7 @@ function pairUp(a, x, { key, like, kin = () => true, moves = true, least = 9, on
 const kindOf = (b) => (isText(b) ? "text" : b.type);
 // Charts and diagrams may say who they are: the same id is the same block, whatever it shows now.
 const artId = (b) => (isArt(b) && readArt(b).id) || "";
-const blockPairs = (a, x) => pairUp(a, x, {
+export const blockPairs = (a, x) => pairUp(a, x, {
   key: blockKey, kin: (p, q) => kindOf(p) === kindOf(q) && (artId(p) === artId(q) || !artId(p) || !artId(q)),
   like: (p, q) => (p.type === "image" ? (p.src === q.src ? 1 : 0) : artId(p) && artId(p) === artId(q) ? 1 : alike(plainOf(p), plainOf(q))),
 });
