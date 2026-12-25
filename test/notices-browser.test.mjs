@@ -8,7 +8,7 @@ import { journey, skip } from "./journey-kit.mjs";
 test("a notice when the agent is done and nobody looks", { skip, timeout: 120000 }, async () => {
   await journey(async (J) => {
     const asAgent = (p, body, method = "POST") => fetch(J.s.url + p, { method, headers: { "content-type": "application/json", "x-openrender-session": "snotices1", "x-openrender-agent": "Claude" }, body: JSON.stringify(body) }).then((r) => r.json());
-    await J.b.send("Browser.grantPermissions", { permissions: ["notifications"] });
+    await J.b.send("Browser.setPermission", { permission: { name: "notifications" }, setting: "granted", origin: J.s.url });
     await J.b.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.__n = []; { const N = window.Notification; window.Notification = class { constructor(t, o) { __n.push([t, o.body, o.tag]); window.__last = this; } close() {} static get permission() { return N.permission; } static requestPermission() { return N.requestPermission(); } }; } window.__away = false; { const f = Document.prototype.hasFocus; Document.prototype.hasFocus = function () { return !window.__away && f.call(this); }; }` }, J.S);
     const away = (v) => J.run(`window.__away = ${v}, dispatchEvent(new Event(${v} ? "blur" : "focus")), 1`);
     const id = (await J.call("/api/artifacts", { type: "doc", title: "Trip" })).id, other = (await J.call("/api/artifacts", { type: "doc", title: "Packing" })).id;

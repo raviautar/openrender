@@ -500,7 +500,7 @@ function exportCtx() {
     },
     playing: () => !!D?.play?.file,
     saved: () => design?.settled?.(),
-    picked: () => (A.type === "whiteboard" ? window.openRender?.view?.selection || [] : []),
+    picked: () => (A.type === "whiteboard" ? window.openRender?.selection || [] : []),
     boards: () => (D && !D.inside?.active && !D.play?.file ? D.E.selection().filter((k) => k.startsWith("b:")).map((k) => k.slice(2)) : []),
     png: (what, name) => exportPng(A.id, what, name),
   };

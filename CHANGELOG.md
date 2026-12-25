@@ -10,6 +10,11 @@
 - Slides: Export, Web page (.html): the deck as one file that plays in any browser, offline too, with its transitions and links, without your notes and skipped slides. Made without a browser on the server, so the hosted site has it too. Agents: export_artifact with format html.
 - Agents: export_artifact saves a sheet as PDF. Ask agent under a dashboard starts with the part you picked.
 - Agents: a comment can go on an element of an animation, or a spot of it at a time (it failed), and on an element of a web page by its id or its words.
+- Whiteboards: Export has SVG and PDF beside PNG, and what you selected can go out alone, as PNG or SVG, or be copied as a picture (right click, or ⇧⌘C). The SVG has every item: tables, stickers, pasted pictures, page cards. Agents: export_artifact with format svg or pdf, and items for some of them. PDF and PNG need a browser on the server, SVG doesn't.
+- Markdown files: Export makes Word, PDF or a web page of the one that is open, and Turn into makes a doc of it. The file stays as it is.
+- Dashboards: Export, Picture (PNG), and a right click on a chart or figure has Copy as picture and Download picture. The page draws it itself, so the hosted site has it too.
+- Dashboards: a cell you picked stays picked when Sources opens beside it, and the number over the tallest column of a chart made from a sheet is no longer cut off.
+- Code on a phone: the top bar fits (it ran over the edge with comments waiting for your agent), and a map drawn with Plotly is no longer said to be empty.
 - Sheets: thousands of rows pasted, or written by an agent, in one go take half a second (5,000 rows of six columns took 40 s, with the page or the whole server standing still meanwhile).
 - Sheets on the hosted site: an open sheet that nobody changed isn't sent again every five seconds, and one an agent changed brings the changed cells only. A sheet with a long history no longer asks for itself without a pause, and you are told when what you type goes over a cell an agent wrote, whichever of the site's servers has your page.
 - On the site, an agent sees what you have selected on a sheet, a whiteboard or a design, and the slide you have in view, whichever of the site's servers answers it: the open page is asked, over the channel it already has open.

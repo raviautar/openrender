@@ -7,7 +7,7 @@
 import { LINK_DROP_SAID } from "./link-drop.js";
 import { icon, esc, toast, openMenu, confirmDialog, relTime } from "./ui.js";
 import { errorBox, copyErrors, fixText } from "./broken.js";
-import { serverInfo, save as saveFile, fileName } from "./share.js";
+import { serverInfo, save as saveOut, fileName as nameSent } from "./share.js";
 import { handoffItem, detailsItems, sizeText } from "./details.js";
 import { openShortcuts, K, pressed } from "./keys.js";
 import { KINDS, editorLanguage, extOf } from "./code-kinds.js";
@@ -712,7 +712,7 @@ export async function startCode(A, ctx = {}) {
     try {
       const res = await fetch(`/api/artifacts/${enc(A.id)}/doc/export?format=${format}`);
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || "OpenRender couldn't do that just now. Try again.");
-      saveFile(await res.blob(), fileName(res, `document.${format}`));
+      saveOut(await res.blob(), nameSent(res, `document.${format}`));
       busy.remove(); toast("Exported");
     } catch (e) { busy.remove(); toast(`Couldn't export it: ${e.message}`, { error: true }); }
   }

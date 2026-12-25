@@ -71,7 +71,7 @@ test("Ask agent by what is picked starts the chat with it, and the agent's read 
     const doc = await make({ type: "doc", title: "Club plan" });
     await agent.call("write_doc", { id: doc, markdown: "We meet on Tuesday evenings in the shed.\n\nBring gloves." });
     await J.open(`/a/${doc}`, 1200);
-    await J.click(`[...document.querySelectorAll(".doc-editor p, .doc-editor [data-id]")].find((x) => x.textContent.includes("Tuesday"))`, "the first line", { count: 3 });
+    await J.click(`[...document.querySelectorAll(".doc-editor .blk")].find((x) => x.textContent.includes("Tuesday"))`, "the first line", { count: 3 });
     await told(doc, /^the words “We meet on Tuesday evenings in the shed\.”/, "the words picked in a doc");
     assert.match(await agent.call("get_doc", { id: doc }), /^Selected: the words “We meet on Tuesday evenings in the shed\.”: picked in the open page/m);
 

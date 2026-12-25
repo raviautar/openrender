@@ -32,7 +32,7 @@ test("a dashboard as a picture: whole, one chart, and the same for an agent", { 
     await J.clickAt(await onPage(chart), { button: "right" });
     const part = await J.download(() => J.click(row("Download picture"), "Download picture"), "the chart alone", 60000);
     const [w, h] = size(part.bytes);
-    assert.ok(w <= W && h < H * 0.7 && h > 400, `${w} × ${h} of ${W} × ${H}`);
+    assert.ok(w < W * 0.7 && h < H * 0.5 && h > 250, `${w} × ${h} of ${W} × ${H}`);
     assert.ok(await dots(J, part.bytes, blue) > 20000, "its columns, and");
     await J.clickAt(await onPage(chart), { button: "right" });
     await J.click(row("Copy as picture"), "Copy as picture");
