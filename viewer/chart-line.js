@@ -11,7 +11,10 @@
 
 import { icon, esc, toast } from "./ui.js";
 import { staleCharts, redraw, chartTags, chartFrom } from "./chart-from.js";
-import { figureTags, staleFigures, setFigure, sayFigure, valuesGot } from "./sheet-figures.js";
+
+// What reads the numbers a slide has from a sheet: loaded with the first slide that has any, or a chart from one.
+let figureTags, staleFigures, setFigure, sayFigure, valuesGot, reading = null;
+const loadFigures = () => (reading ||= import("./sheet-figures.js").then((m) => { ({ figureTags, staleFigures, setFigure, sayFigure, valuesGot } = m); }, (e) => { reading = null; throw e; }));
 
 const enc = encodeURIComponent;
 const quote = (t) => `“${t.length > 48 ? t.slice(0, 47).trimEnd() + "…" : t}”`;
@@ -19,7 +22,7 @@ const getJson = (url) => fetch(url).then(async (r) => { const j = await r.json()
 
 // A range of the sheet (GET sheet/values), as chart-from.js and sheet-figures.js ask for it: {rows: as shown, values: what the
 // cells hold, at: when, sheet: its tab}; with at (when the slide read it), where its cells are now: followed, gone or lost.
-export const sheetRows = (sheet, tab, range, at = null) => getJson(`/api/artifacts/${enc(sheet)}/sheet/values?${new URLSearchParams({ range, raw: "1", ...(tab ? { sheet: tab } : {}), ...(at ? { since: `${at.run}:${at.seq}` } : {}) })}`).then(valuesGot);
+export const sheetRows = (sheet, tab, range, at = null) => getJson(`/api/artifacts/${enc(sheet)}/sheet/values?${new URLSearchParams({ range, raw: "1", ...(tab ? { sheet: tab } : {}), ...(at ? { since: `${at.run}:${at.seq}` } : {}) })}`).then(async (j) => { await loadFigures(); return valuesGot(j); });
 
 // The line's words: {lead, it}.
 export function sayBehind(c, sheetTitle) {
@@ -98,6 +101,7 @@ export function chartLine({ stage, id, readOnly = false, slide, slides = null, r
       let text = "";
       try { text = await textOf(x.file); } catch { continue; }
       if (!/data-oa-(chart|from)/.test(text)) continue;
+      try { await loadFigures(); } catch { continue; }
       const froms = [...chartTags(text).map((t) => chartFrom(t.spec)), ...figureTags(text).map((t) => t.from)].filter(Boolean);
       for (const f of froms) sheets.add(f.sheet);
       if (!froms.length) continue;

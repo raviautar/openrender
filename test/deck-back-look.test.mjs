@@ -3,7 +3,7 @@
 // paragraph plain words. Made-up words.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { edited } from "../viewer/deck-back.js";
+import { edited } from "../viewer/deck-take.js";
 
 const slide = `<!doctype html><html><body><section><h1 class="t-h1">Grow <span class="accent">faster</span> in 2027</h1><p>Revenue is <b>up 12%</b> this year.</p><p>Two <i>runs</i> changed <b>both</b></p><p>Plain &amp; simple.</p></section></body></html>`;
 
