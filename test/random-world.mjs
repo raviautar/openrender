@@ -302,7 +302,7 @@ export async function randomRun(K, seed, { hosted = false, steps = 70, log = [],
     if (process.env.TRACE) say(`      ${id}: ${JSON.stringify(ops).slice(0, 700)}`);
   }
   // ---------- pages
-  const mine = browserStorage(), hers = browserStorage();
+  const mine = browserStorage(), hers = process.env.ONE ? mine : browserStorage();      // (ONE=1: all the windows are one person's)
   w.slots = () => new Set(w.pages.filter((p) => !p.closed).map((p) => p.slot).filter(Boolean));
   // A hosted page's look for changes, every few seconds: one that fails is made again at the next.
   const look = (p) => { Promise.resolve(p.on.poll(server.updatedAt())).catch(() => {}); };

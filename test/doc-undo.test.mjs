@@ -883,7 +883,8 @@ test("page: words a save never got through for are there when the page is opened
 
 // ---------- the saves alone (viewer/doc-sync.js)
 
-const { createSync } = await import("../viewer/doc-sync.js");
+const { createSync, browserDrafts } = await import("../viewer/doc-sync.js");
+const storageOf = (m) => ({ get length() { return m.size; }, key: (i) => [...m.keys()][i] ?? null, getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, String(v)), removeItem: (k) => void m.delete(k) });
 const { createHistory } = await import("../viewer/doc-history.js");
 // An editor with no page: the words are set from outside.
 function plainEditor() {
@@ -935,11 +936,8 @@ for (const first of ["the first window", "the second one"]) test(`saves: lines t
   for (const [kept, on] of [["One.\n\nMilk\n\nEggs\n", "One.\n\nMilk\n\nEggs and ham\n"], ["One.\n\nMilk\n\nCall the printer Friday\n", "One.\n\nCall the printer before Friday noon\n"]]) {
     const F = files({ t1: "One.\n" }), store = new Map();
     const open = (name) => {
-      const E = plainEditor(), all = () => [...store].map(([key, raw]) => ({ tab: "t1", key, raw, d: JSON.parse(raw) })).filter((f) => f.d.md != null);
-      return { E, sync: createSync({ E, withIds, get: F.get, put: F.put, delay: 1e6, retries: [1e6], drafts: {
-        all, set(tab, d) { if (d) store.set(name, JSON.stringify(d)); else store.delete(name); },
-        drop(f, saved) { if (store.get(f.key) !== f.raw) return; store.delete(f.key); if (saved) store.set(f.key, JSON.stringify({ went: hashText(f.d.md) })); }, went: () => JSON.parse(store.get(name) || "{}").went ?? null,
-      } }) };
+      const E = plainEditor();
+      return { E, sync: createSync({ E, withIds, get: F.get, put: F.put, delay: 1e6, retries: [1e6], drafts: browserDrafts({ storage: () => storageOf(store), doc: "d", client: name }) }) };
     };
     const a = open("a"), b = open("b");
     await a.sync.open("t1");
@@ -953,7 +951,7 @@ for (const first of ["the first window", "the second one"]) test(`saves: lines t
     for (const w of first === "the first window" ? [a, b] : [b, a]) await w.sync.save();
     await a.sync.pull("t1"); await b.sync.pull("t1");
     assert.deepEqual([F.text.get("t1"), a.E.markdown(), b.E.markdown()], [on, on, on]);
-    assert.equal(store.size, 0);
+    assert.deepEqual([...store.keys()].filter((k) => k.startsWith("oa-doc-draft-")), []);
   }
 });
 
