@@ -92,6 +92,6 @@ test("once the zoom rests the frames come back one per frame, the board nearest 
     const first = [1, 2, 3].sort((p, q) => mid(p) - mid(q))[0];
     assert.equal(still().length, 2, "one frame back at once");
     assert.ok(!still().includes(first), "the one nearest the middle");
-    for (let k = 1; still().length; k++) { frames.shift()?.(); assert.equal(still().length, Math.max(0, 2 - k), "one more each frame"); }
+    for (let k = 1; still().length && k < 10; k++) { frames.splice(0).forEach((f) => f()); assert.equal(still().length, Math.max(0, 2 - k), "one more each frame"); }
   } finally { globalThis.requestAnimationFrame = real; }
 });
