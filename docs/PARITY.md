@@ -69,7 +69,7 @@ Ours, not a match for anything Claude documents (no public page says whether Cla
 | Comments pinned to an artboard, a point or an area you drag over, threads, resolve, send to the agent | 🟡 all but the sending: the agent reads them when you ask it to. An area's thread shows its outline, and the agent reads what is inside |
 | Undo and redo | ✅ |
 | Export as one HTML file: an artboard, a page or the whole design, with links between artboards, pictures and fonts inside, working with no network | ✅ the dialog and the file say what couldn't come along |
-| Export the source as a .zip, and import it back as the same design | ✅ from home, New, ⌘K, an agent or the CLI; up to 5,000 files and 300 MB unpacked, 500 and 40 MB on the hosted site |
+| Export the source as a .zip, and import it back as the same design | ✅ from home, New, ⌘K, an agent or the CLI; up to 5,000 files and 300 MB unpacked, 600 and 40 MB on the hosted site |
 | Import a PowerPoint file as a deck you can edit | ✅ from home, New, ⌘K, by dropping it, an agent or the CLI: text, pictures, shapes, tables, charts, notes, hidden slides, links and theme; what can't be read is a marked place on its slide and a line in a report. Animations, video links and drawings made with a pen don't come along. On the hosted site too, up to 4 MB a file, from New, ⌘K and Your renders |
 | Export as PowerPoint, a slide per artboard, with text you can edit and notes | ✅ what PowerPoint can't draw goes in as a picture; no Google Slides |
 | Drop, paste or pick a picture onto a design or into an artboard | ✅ up to 20 MB (4 MB on the hosted site, larger ones are made smaller) |
@@ -183,6 +183,6 @@ Short animations made from code. This section says what OpenRender does, and was
 | MCP connector: artifacts, files, boards, notes and pages as tools | ✅ |
 | Claude Code plugin with skills | ✅ |
 | A command line for scripts (`openrender`) | ✅ |
-| Export and import by an agent | ✅ `export_artifact` and `import_file` (PowerPoint, Markdown, Excel, CSV, TSV, a design's .zip, a Figma tokens .json), or `openrender export` and `import` |
+| Export and import by an agent | ✅ `export_artifact` and `import_file` (PowerPoint, Word, Markdown, Excel, CSV, TSV, a design's .zip, a Figma tokens .json), or `openrender export` and `import` |
 | Comments and chat that reach the agent | 🟡 the agent reads them when you ask (list_comments), then replies, resolves or opens it again, and puts its own question on the spot (`add_comment`); nothing sends them to it yet |
 | Everything a person can do | ✅ by tool, and with `openrender tool` from a shell, as the same change with the same Undo, save a few small things: fit a sheet's row to its text, a sheet's older version or one cell's history, one chart or one element as a picture, tidying a whiteboard, renaming a design system's file. Yours alone, on purpose: what a render may ask Claude or a server for, deleting for good, accepting a suggestion, saving or discarding a draft you see, the values you turned a tweak to |

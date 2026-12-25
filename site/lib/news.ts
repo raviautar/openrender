@@ -4,6 +4,21 @@ export type News = { date: string; items: string[] };
 
 export const news: News[] = [
   {
+    date: "25 December 2026",
+    items: [
+      "Opening: a render shows its title almost at once, with a doc's first lines and, on a phone, a sheet's first rows or a deck's cover. On a slow phone that takes 0.7 seconds; it was a white page for 3.6 to 5 (measured on a copy of this site).",
+      "Big sheets: type, sort, fill and insert in 40,000 rows and the page keeps up. A cell typed there is saved in 1 to 1.4 seconds; it took 5 to 14 (measured on the same copy). A CSV of up to 500,000 cells comes in whole.",
+      "Files that come back: download a sheet as Excel or a deck as PowerPoint, let a colleague change it, and drop their file on Your renders. Their changes wait on your own render, to take or leave. One that can't be placed for sure is shown apart and never taken for you. For files you download from now on.",
+      "Word files come back the same way: what your colleague changed is a suggestion in your doc, their comments are comments, and your words stay as they are until you accept.",
+      "Design systems: one system for designs, whiteboards, docs, decks, sheets and dashboards. Change a colour in the system and everything made with it changes too.",
+      "Search on Your renders looks inside them: words in docs, cells, slides, artboards, comments and chat. “Last week”, a colour, or a name with a slip in it works too.",
+      "Pick several renders at once to open them together, pin them or delete them. Deleted ones stay in the Trash for 30 days.",
+      "Your agent can look at a picture of what it made, and is told which words are cut off or on top of each other. It can't write over what you typed while it was working. When it's done a card says what it changed, with Undo.",
+      "Sheets: ask for a formula, a filter or a chart in plain words (“total of cost where status is paid”). When the words are clear it's made at once, without an agent. Where it comes from, on a right click, takes a result apart down to the numbers somebody typed.",
+      "In the local app: code renders (a web page, React, SVG, Mermaid, a 3D part), animations with your own voice and music, folders and an archive.",
+    ],
+  },
+  {
     date: "24 December 2026",
     items: [
       "Versions: open an older version of a doc, a sheet or a deck and compare it with the one before, with now, or with any other. A sheet marks changed cells (both values on hover) and rows and columns put in or taken out; a deck marks slides new, gone, moved and changed.",
