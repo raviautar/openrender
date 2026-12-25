@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { refRange, tokenize } from "../viewer/sheet-formula.js";
-import { endsOf, inputsOf, reach } from "../viewer/sheet-try.js";
+import { behind, endsOf, inputsOf, reach } from "../viewer/sheet-try.js";
 
 const cells = {}; [["Crop", "Kilos", "Price", "Money"], ["Beans", 12, 3.5, "=B2*C2"], ["Kale", 7, 4, "=B3*C3"], ["Leeks", 20, 2, "=B4*C4"], ["Total", "", "", "=SUM(D2:D4)"], ["VAT", 0.21], ["With VAT", "=D5*(1+B6)"], ["Day", 46000], ["Paid", "=IF(B8>0,B7,0)"]].forEach((row, i) => row.forEach((v, j) => { if (v !== "") cells[String.fromCharCode(65 + j) + (i + 1)] = typeof v === "string" && v.startsWith("=") ? { f: v } : { v }; }));
 cells.B8.fmt = "yyyy-mm-dd";
@@ -21,6 +21,16 @@ test("the typed numbers behind a result, nearest first, six at most; a day is no
   assert.deepEqual(all("B7"), ["B6", "B2", "C2", "B3", "C3", "B4", "C4"]);
   assert.ok(engine.show("s1", 7, 1).text.startsWith("2025-12"), "B8 shows a day");
   assert.ok(!of("B9").includes("B8"), "a day has no slider");
+});
+
+test("a long list behind a result: its first numbers are listed, all are counted, and B2:B goes as far as it is filled", () => {
+  const make = (n, ...f) => { const c = { C1: { v: 5 }, C2: { v: 7 } }; for (let i = 2; i < n + 2; i++) c[`B${i}`] = { v: i }; f.forEach((x, i) => { c[`E${i + 1}`] = { f: x }; }); const m = { book: model.book, sheets: { s1: { cells: c, charts: [], tables: [] } } }; return { model: m, engine: createEngine(m) }; };
+  const of = (G, row, most = 40) => { const x = behind(G, "s1", row, 4, refsIn, most); return [x.list.length, x.all, x.left.size, x.more]; };
+  const sixty = make(60, "=SUM(B2:B61)*C1+C2", "=SUM(B2:B61)", "=SUM(B2:B)", "=SUM(B2:B31)*C1");
+  assert.deepEqual([0, 1, 2, 3].map((r) => of(sixty, r)), [[40, 62, 22, false], [40, 60, 20, false], [40, 60, 20, false], [31, 31, 0, false]]);
+  assert.deepEqual(behind(sixty, "s1", 0, 4, refsIn, 40).list.slice(0, 3).map(name), ["C1", "C2", "B2"], "the few before the long list");
+  assert.deepEqual(of(make(30000, "=SUM(B2:B)"), 0), [40, 20000, 19960, true]);
+  assert.equal(behind(make(30000, "=SUM(B2:B)"), "s1", 0, 4, refsIn, 40, true).list.length, 40, "enough to know there are some");
 });
 
 test("the results a number leads to: what nothing else reads", () => {
