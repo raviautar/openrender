@@ -7,16 +7,18 @@
 //       the list whose names these are: at least two of them, and half of the file's or of its own. sid: that tab only,
 //       open: that one first, and there also a list that was emptied (rows: none); but: not that one; at: {r, c}, where
 //       the rows were pasted: on the list's names or right under it, else null
-//   planAdd(model, engine, list, rows, {to, same, take}) -> what would go in, and the ops for it
+//   planAdd(model, engine, list, rows, {to, same, take, both}) -> what would go in, and the ops for it
 //       to      {file column: list column | "new" | null (left out)}; not said: as found
 //       same    {"list column:the text": true}: a name spelled a little otherwise is written as the list has it
 //       take    true: rows that are there but read otherwise take the file's values; else the list keeps its own
+//       both    true: rows with a day that are on the tab of last month's list too (kin) go in here as well
 //     -> {cols: [{i, name, to, how: "same" | "like" | "new" | "out" | "sum", left: [columns it could go in]}],
 //         add, there, blank, totals: rows new, there already, empty, or adding up the others,
 //         differ: [{r, key, cells: [{c, name, was, now, v}]}], spelled: [{c, name, from, to, n, sure}], missing: [names of
 //         columns that are full in the list and not in the file], dropped: [{r, key}] rows of the list the file ought to
 //         have and hasn't, crossed: [{name, has, gets, v}] columns whose values are of another kind, at: the first new row, ops,
-//         kin: for an emptied list, the tab whose list of the same names says what its columns hold}
+//         kin: for an emptied list, the tab whose list of the same names says what its columns hold, twice: how many rows
+//         are there too}
 //
 // A row is there already when every column that both have says the same, as often as it stands in the list (two coffees of
 // 3.20 on one day are two). One with the same number or code of its own, or the same but for one column on a day the
@@ -106,7 +108,7 @@ const kindOf = (list) => {
 };
 const median = (l) => l.sort((a, b) => a - b)[l.length >> 1];
 
-export function planAdd(model, engine, list, given, { to = {}, same = {}, take = false } = {}) {
+export function planAdd(model, engine, list, given, { to = {}, same = {}, take = false, both = false } = {}) {
   const { sid, g } = list, S = model.sheets[sid], locale = model.book.locale || "en-US", W = g.c2 - g.c1 + 1;
   const names = given[0].map((x) => String(plain(x) ?? "").trim()), width = names.length;
   // ---------- the file's rows, read as a sheet reads them
@@ -180,7 +182,13 @@ export function planAdd(model, engine, list, given, { to = {}, same = {}, take =
     return left.filter((x) => { const k = key(x), hit = k == null ? null : by.get(k)?.shift(); if (hit) { x.hit = hit; hit.hit = x; } return !hit; });
   };
   const open = () => mine.filter((m) => !m.hit), whole = (x) => (x.keys.some(Boolean) ? x.keys.join("\u0001") : null);
-  let fresh = pairs.length >= 2 ? match(theirs, open(), whole) : theirs;
+  let fresh = pairs.length >= 2 ? match(theirs, open(), whole) : theirs, twice = 0;
+  // (a tab for each month, and an export that starts in the last one)
+  if (kin && day.length && pairs.length >= 3) {
+    const left = match(theirs, kin.rows.map((_, k) => ({ keys: pairs.map((p) => keyOf(p.o.cells[k]?.v)) })), whole);
+    twice = theirs.length - left.length;
+    if (!both) fresh = left; else for (const x of theirs) delete x.hit;
+  }
   const spelled = [];
   pairs.forEach((p, n) => {
     if (p.o.kind !== "text" || !p.o.name) return;
@@ -280,5 +288,5 @@ export function planAdd(model, engine, list, given, { to = {}, same = {}, take =
   if (take) for (const x of differ) for (const y of x.cells) ops.push({ op: "cells.set", sheet: sid, at: addr(x.r, y.c), values: [[{ v: y.v }]] });
   // a value in a column worked out here that isn't what the formula gives, in the rows both have, is no matter of the rows
   const missing = own.filter((o) => o.name && !o.sum && !used.has(o.c) && o.full >= 0.8).map((o) => o.name);
-  return { cols, add: n, there: theirs.length - n, blank, totals, differ, spelled: spelled.map(({ at, both, ...x }) => x), missing, dropped, crossed, at: start, rows: theirs.length, ops, kin: kin?.tab };
+  return { cols, add: n, there: kin ? 0 : theirs.length - n, twice, blank, totals, differ, spelled: spelled.map(({ at, both, ...x }) => x), missing, dropped, crossed, at: start, rows: theirs.length, ops, kin: kin?.tab };
 }
