@@ -1064,6 +1064,8 @@ export async function startDash(A, ctx = {}) {
     if (!r) return;
     await showPage(text, [...S.undo, { before: now, base: r.bases?.[PAGE] }], [], `A filter by ${col} is at the top`);
   }
+  // What a part's picture is called: after the block, and never the same as the whole page's.
+  const partName = (info) => { const n = info.block || titleOf(info.source) || ""; return n && n !== A.title ? n : `${A.title || "Dashboard"} (${info.kind === "table" || info.kind === "cell" ? "table" : info.kind === "chart" ? "chart" : "part"})`; };
   function partMenu(info, f) {
     const kinds = kindItems(info, f), text = S.docs.files?.["index.html"] || "", card = cardTag(text, info.elId), places = card ? cardPlaces(text, info.elId) : null;
     const can = !A.readOnly && !bare && f === live() && !S.draftFrame;
@@ -1074,7 +1076,7 @@ export async function startDash(A, ctx = {}) {
       ...(kinds || card ? ["-"] : []),
       ...((filters) => filters?.left.length ? [{ label: "Filter by", icon: "filter", items: filters.left.map((col) => ({ label: col, disabled: !can, onSelect: () => (filters.fresh ? addFirstFilter(col) : addFilter(col)) })) }, "-"] : [])(filterPlan(text) || firstFilter(text)),
       ...(info.source && !bare ? [{ label: "Source", icon: "data", onSelect: () => showSource(info) }] : []),
-      ...(info.part || info.elId ? [{ label: "Copy as picture", icon: "image", onSelect: () => copyPicture(info.part || info.elId) }, { label: "Download picture", icon: "download", onSelect: () => savePicture(info.part || info.elId, titleOf(info.source)) }] : []),
+      ...(info.part || info.elId ? [{ label: "Copy as picture", icon: "image", onSelect: () => copyPicture(info.part || info.elId) }, { label: "Download picture", icon: "download", onSelect: () => savePicture(info.part || info.elId, partName(info)) }] : []),
       { label: "Comment", icon: "comment", onSelect: () => newComment(info) },
       { label: "Ask agent", icon: "sparkle", onSelect: () => ctx.chat?.()?.open(aboutText(info)) },
       ...(can ? ["-", { label: "Add", icon: "plus", items: addItems(info) }] : []),
@@ -2206,7 +2208,7 @@ export async function startDash(A, ctx = {}) {
   }
   async function savePicture(part = null, name = null) {
     const busy = toast("Taking the picture…", { ms: 40000 });
-    try { saveBlob(await pictureOf(part), `${(name || A.title || "dashboard").replace(/[\\/:*?"<>|]+/g, "_").slice(0, 80)}.png`); busy.remove(); toast("Exported"); }
+    try { const file = `${(name || A.title || "dashboard").replace(/[\\/:*?"<>|]+/g, "_").slice(0, 80)}.png`; saveBlob(await pictureOf(part), file); busy.remove(); toast(`Exported ${file}`); }
     catch (e) { busy.remove(); toast(`Couldn't make the picture: ${e.message}`, { error: true }); }
   }
   async function copyPicture(part) {
