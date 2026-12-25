@@ -2468,13 +2468,8 @@ export async function startSheet(A, ctx) {
     const over = (to, list, h, w) => (to.more ? to.rows.map((_, i) => Array.from({ length: to.w }, (_, j) => list[i % h][j % w])) : list);
     // next month's rows for the list here: asked first, so no column goes under another's name and no row counts twice
     const asked = async (rows) => {
-      if (rows.length < 2 || widthOf(rows) < 2) return false;
-      const p = placeFor(1, 1), up = (n) => p.r >= n && G.sheet().cells[addr(p.r - n, p.c)], mine = () => JSON.stringify([G.sid, G.sel]), was = mine();
-      if (!up(1) && !up(2) && !up(0)) return false;
-      const m = await ADD().catch(() => null);
-      if (mine() !== was) return true;
-      const said = await m?.offerAdd(X, rows, { at: { r: p.r, c: p.c }, more: [["as", "Paste as it is"]] });
-      return !!said && said !== "as";
+      const p = placeFor(1, 1), was = G.sel, up = (n) => p.r >= n && G.sheet().cells[addr(p.r - n, p.c)];
+      return rows.length > 1 && widthOf(rows) > 1 && (up(0) || up(1) || up(2)) && (await ADD().catch(() => null))?.asked(X, rows, p, was);
     };
     // from this page: the block itself, formulas moving. The cells as they were copied, when the sheet has others there
     // by now (copied from an older version, the tab changed or lost rows since, or it is another sheet)
@@ -2517,16 +2512,7 @@ export async function startSheet(A, ctx) {
     if (applyFit([{ op: "cells.set", at: addr(at.r, at.c), values: vals, ...(to.plain ? {} : { rows: oneBased(to.rows) }) }], rowsIn(to.gs))) {
       setSel(at.r, at.c, { ranges: to.gs });
       afterTyped(G.sid, at.r, at.c, regionAround(G.sheet(), at.r, at.c));
-      // lines with commas (or semicolons) in them, put in one column: a split offered, as a spreadsheet does
-      const sep = !html && w === 1 && rows.length > 1 ? [",", ";"].find((x) => rows.filter((r) => String(r[0] ?? "").includes(x)).length >= Math.max(2, rows.length * 0.8)) : null;
-      if (sep) {
-        const sid = G.sid, top = U.undo.at(-1);
-        toast(`Pasted in one column. Split it at the ${sep === "," ? "commas" : "semicolons"}?`, { ms: 12000, action: { label: "Split into columns", onClick: () => {
-          if (G.sid !== sid || U.undo.at(-1) !== top) return;
-          setSel(at.r, at.c, { ranges: to.gs });
-          X.menus.splitColumn(sep);
-        } } });
-      }
+      if (!html && w === 1 && rows.length > 1) { const sel = G.sel; ADD().then((m) => m.offerSplit(X, rows, sel), () => {}); }
     }
   }
   // The clipboard as rows of cells: a table's, with what a sheet here put on it (kept), else the text's.

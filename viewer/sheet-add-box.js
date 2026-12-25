@@ -7,8 +7,10 @@
 //     rows   what was pasted or read: lists of texts or {v, fmt}, the names first; pasted without names: at says where
 //     at     {r, c}: where it was pasted, so only the list there counts; left out: the list anywhere in the workbook
 //     more   [[key, words]]: the other buttons; note: a line said first
+//   asked(X, rows, {r, c}, sel)            for a paste there -> true when nothing is left to paste
+//   offerSplit(X, rows, sel)               lines pasted in one column: a split offered
 //   offerFile(X, tabs, {name, more})        the same for a file's tabs [{name, rows}], its names maybe under a title
-import { confirmDialog, esc } from "./ui.js";
+import { confirmDialog, esc, toast } from "./ui.js";
 import { addr, parseAddr } from "./sheet-formula.js";
 import { listFor, namesRow, planAdd } from "./sheet-add-rows.js";
 import { valueChanges } from "./sheet-sort.js";
@@ -118,6 +120,13 @@ export async function offerAdd(X, rows, { at = null, more = [], note = "" } = {}
   });
 }
 
+// Rows being pasted at p (sheet.js): true when they are dealt with, or another cell was picked while this file came.
+export async function asked(X, rows, { r, c }, was) {
+  if (X.G.sel !== was) return true;
+  const said = await offerAdd(X, rows, { at: { r, c }, more: [["as", "Paste as it is"]] });
+  return !!said && said !== "as";
+}
+
 export async function offerFile(X, tabs, { name = "", more = [] } = {}) {
   const { G } = X;
   for (const t of tabs) for (let i = 0; i < Math.min(30, t.rows.length - 1); i++) {
@@ -126,6 +135,17 @@ export async function offerFile(X, tabs, { name = "", more = [] } = {}) {
     return offerAdd(X, rows, { more, note: rest.length ? `From the tab “${t.name}” of ${name}. ${quoted(rest)} ${rest.length > 1 ? "stay" : "stays"} out.` : "" });
   }
   return null;
+}
+
+// Lines with commas (or semicolons) in them, pasted in one column (at sel): a split offered, as a spreadsheet does.
+export function offerSplit(X, rows, sel) {
+  const { G } = X, sep = [",", ";"].find((x) => rows.filter((r) => String(r[0] ?? "").includes(x)).length >= Math.max(2, rows.length * 0.8)), sid = G.sid, top = X.undoTop();
+  if (!sep || G.sel !== sel) return;
+  toast(`Pasted in one column. Split it at the ${sep === "," ? "commas" : "semicolons"}?`, { ms: 12000, action: { label: "Split into columns", onClick: () => {
+    if (G.sid !== sid || X.undoTop() !== top) return;
+    X.setSel(sel.r, sel.c, { ranges: sel.ranges });
+    X.menus.splitColumn(sep);
+  } } });
 }
 
 // The names of the list right over a cell: the first row, going up, of the block there.
