@@ -34,9 +34,10 @@ test("from an older version: the table, then the list, then a paragraph put back
     await J.until(`document.querySelectorAll(".dp-item.ver").length >= 2`, "two versions or more");
     await J.click(`[...document.querySelectorAll(".dp-item.ver")].at(-1)`, "the first version");
     await J.until(`!!document.querySelector(".doc-version .vb-put")`, "Put back on the parts not in today's doc");
-    // Only those: the heading and "We bake on:" are in today's doc.
-    const offered = await J.run(`[...document.querySelectorAll(".doc-version .blk")].filter((b) => b.querySelector(".vb-put")).map((b) => b.querySelector("table") ? "table" : b.textContent.replace("Put back", "").trim()).join(" | ")`);
-    assert.equal(offered, "Rye is 3.50 a loaf. | table | Monday | Thursday");
+    // Only those: the heading and "We bake on:" are in today's doc. (It opens compared with now: a changed line is today's, the
+    // version's words marked in it; read here without the words added since and without what a screen reader is told.)
+    const offered = await J.run(`[...document.querySelectorAll(".doc-version .blk")].filter((b) => b.querySelector(".vb-put")).map((b) => { if (b.querySelector("table")) return "table"; const c = b.cloneNode(true); c.querySelectorAll(".sr-only, .vb-put, ins.v-w").forEach((x) => x.remove()); return c.textContent.replace(/\\s+/g, " ").trim(); }).join(" | ")`);
+    assert.equal(offered, "table | Rye is 3.50 a loaf. | Monday | Thursday");
 
     // The table: after "Rye ...", where it was.
     await J.run(`[...document.querySelectorAll(".doc-version .blk")].find((b) => b.querySelector("table")).querySelector(".vb-put").click()`);
@@ -59,7 +60,7 @@ test("from an older version: the table, then the list, then a paragraph put back
     await J.menu("Version history");
     await J.click(`[...document.querySelectorAll(".dp-item.ver")].at(-1)`, "the first version");
     await J.until(`!!document.querySelector(".doc-version .vb-put")`, "Put back again");
-    await J.run(`[...document.querySelectorAll(".doc-version .blk")].find((b) => /Rye is 3\\.50 a loaf/.test(b.textContent) && b.querySelector(".vb-put")).querySelector(".vb-put").click()`);
+    await J.run(`[...document.querySelectorAll(".doc-version .blk")].find((b) => /Rye is/.test(b.textContent) && b.querySelector(".vb-put[data-was]")).querySelector(".vb-put").click()`);
     await J.toast(/The paragraph is back where it was/, "said");
     await J.server(tab, (v) => v === "## Prices\n\nRye is 3.50 a loaf.\n\nWe bake on:\n\n- Monday\n- Thursday\n\nThe end.\n\nAsk the mill.\n", "over the line it became, not beside it");
   });

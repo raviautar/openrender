@@ -77,6 +77,7 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 - Docs out to Word: a picture centred and kept with its caption, highlights as Word's own highlight (Word's No Color takes them off), figure and table numbers in captions as Word's numbering fields, a short bold line kept with the lines under it, and comments in Word's comment style.
 - Docs on paper (PDF): margins as a printed document has them (20 mm top, 18 mm bottom), the fonts the doc shows on screen instead of the server's, a Contents title and a Notes title over the footnotes, note numbers in the text's colour, the subtitle and captions in their own look, square pictures, and a size within half a point of the paragraph's (a slip in a Word file) no longer makes words jump mid-sentence. The length told to an agent counts the new margins.
 - Out to Word, a word replaced in a Word file by two people (one took it out, another put the new one in) keeps each one's name on their half, not both under one.
+- Put back from an older version also takes a line changed since: the first version opens compared with now, and its words go back over today's line.
 
 ### Slides
 
