@@ -710,3 +710,17 @@ test("a script that throws, and what a source that loaded has to say, are in Sou
   assert.equal(sourceNote({ status: "error", message: "x" }), null);
   assert.equal(sourceNote({ status: "ok", message: null }), null);
 });
+
+test("the bar says how old the data is, not when it was read: the sheet's last change, and its last date up to today", async () => {
+  const sh = await api("POST", "/api/artifacts", { type: "sheet", title: "Fees" });
+  await api("POST", `/api/artifacts/${sh.id}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["Day", "amount", "Due"], ["31-01-2026", 40, "2099-01-01"], ["28-02-2026", 60, "2099-01-01"]] }] });
+  const d = await board([{ op: "set", path: "datasets/sales", data: { title: "Fees", source: { kind: "sheet", artifact: sh.id } } }, html(REGION)]);
+  const p = await openPage(d);
+  await until(() => p.st.results.get("sales")?.status === "ok", "the rows");
+  const r = p.st.results.get("sales"), changed = (await api("GET", `/api/artifacts/${sh.id}`)).updatedAt;
+  assert.deepEqual([r.came, r.place.to], [changed, "2026-02-28"]); assert.ok(r.at > r.came);
+  await until(() => /^Updated/.test(p.q(".dx-updated").textContent), "the bar");
+  assert.match(p.q(".dx-updated").dataset.tip, /^The data last changed today at [\d:]+ [AP]M\. Its last date is Feb 28, 2026\. Load every source again$/);
+  p.q("#dx-refresh-more").click();
+  assert.ok(p.all(".menu .head, .menu [class*=head]").some((x) => /^The data last changed today/.test(x.textContent)), "and its menu, which a phone has in ···");
+});

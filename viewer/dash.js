@@ -29,7 +29,7 @@ import { initAreas, keepFocus, alongChoices, frameKeys } from "./dash-keys.js";
 import { keepTrying, isLater, down, checkFile, jsonFrom } from "./save-wait.js";
 import { draftStore, keepTyping, leftOver } from "./comment-drafts.js";
 import { hideToolbar, toolbarHidden } from "./page-first.js";
-import { keepFresh, minutesOf, everyText, INTERVALS } from "./dash-refresh.js";
+import { dataAge, keepFresh, minutesOf, everyText, INTERVALS } from "./dash-refresh.js";
 
 const $ = (s) => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -532,10 +532,13 @@ export async function startDash(A, ctx = {}) {
       toast(minutes ? `${everyText(minutes)} while the page is open` : "Refreshes only when it opens");
     } catch (e) { toast(e.message, { error: true }); }
   }
+  // "The data last changed today at 15:31. Its last date is Feb 28, 2026", for one that reads a sheet or a file
+  const aged = (age) => (age?.all ? `The data last changed ${day(age.at).replace(/^[TY]/, (c) => c.toLowerCase())}${age.to ? `. Its last date is ${new Date(`${age.to}T00:00`).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" })}` : ""}` : "");
   function refreshItems() {
     const at = every(), list = INTERVALS.some(([m]) => m === at) ? INTERVALS : [...INTERVALS, [at, everyText(at)]].sort((x, y) => x[0] - y[0]);
     return [
       { head: `Last refreshed ${day(S.refreshedAt).replace(/^[TY]/, (c) => c.toLowerCase())}` },
+      ...[aged(dataAge(S.docs.datasets, S.results))].filter(Boolean).map((head) => ({ head })),
       { label: "Refresh now", icon: "refresh", onSelect: () => reloadData() },
       "-",
       ...list.map(([m, label]) => ({ label, checked: m === at, disabled: A.readOnly, onSelect: () => { if (m !== at) setEvery(m); } })),
@@ -784,16 +787,12 @@ export async function startDash(A, ctx = {}) {
   function renderSub() {
     if (bare) return;
     showOld();
-    const times = Object.values(S.docs.datasets || {}).map((d) => d.updated?.at).filter(Boolean);
-    // a file is as old as when it was added, however often it is read
-    for (const [id, r] of S.results) if (r?.at && S.docs.datasets?.[id]?.source?.kind !== "file") times.push(r.at);
-    times.push(A.updatedAt);
-    const last = times.filter(Boolean).sort().at(-1);
+    const age = dataAge(S.docs.datasets, S.results), last = age?.at || A.updatedAt;
     const u = $(".dx-updated");
     if (u) {
       const n = every();
-      u.textContent = n ? `Refreshed ${new Date(S.refreshedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}` : `Updated ${last ? ago(last) === "now" ? "now" : ago(last) : "now"}`;
-      u.dataset.tip = n ? `${everyText(n)}. Load every source again` : "Load every source again";
+      u.textContent = n ? `Refreshed ${new Date(S.refreshedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}` : `Updated ${last ? ago(last) : "now"}`;
+      u.dataset.tip = [n && everyText(n), aged(age), "Load every source again"].filter(Boolean).join(". ");
       u.setAttribute("aria-label", `${u.textContent}. ${u.dataset.tip}`);
     }
     const n = Object.keys(S.docs.datasets || {}).length + S.calcs.length;

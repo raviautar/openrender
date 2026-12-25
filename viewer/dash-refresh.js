@@ -19,6 +19,16 @@ export function everyText(minutes) {
   return minutes % 60 ? `Every ${minutes} minutes` : `Every ${minutes / 60} hours`;
 }
 
+// How old the figures are, whenever they were loaded: a sheet's rows are of its last change, a file's of when it came in,
+// the others of now (r.at). -> {at, to?: the last day among a sheet's dates, "2026-02-28", all: they are all of a sheet
+// or a file} or null while nothing is loaded.
+export function dataAge(datasets, results) {
+  const of = Object.entries(datasets || {}).map(([id, d]) => ({ d, r: results.get(id) })).filter((x) => x.r?.at).map(({ d, r }) => ({ at: r.came || (d?.source?.kind === "file" && d.updated?.at) || r.at, still: !!r.came || d?.source?.kind === "file", to: r.place?.to }));
+  if (!of.length) return null;
+  const to = of.map((x) => x.to).filter(Boolean).sort().at(-1);
+  return { at: of.map((x) => x.at).sort().at(-1), ...(to ? { to } : {}), all: of.every((x) => x.still) };
+}
+
 // every(): the minutes. last(): when the sources were loaded last, in ms. busy(): whether something is being edited (or
 // shown in the dashboard's place). go(): loads them, and is done when the answers are in.
 export function keepFresh({ every, last, busy, go, doc = document, now = Date.now, step = 5000 }) {

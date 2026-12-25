@@ -65,7 +65,7 @@ Start with `<meta name="dash-one-writer">`. The person arranges the page by hand
 
 Scripts get `d3` and `dash`:
 
-- `dash.data(id)` gives `{status, data, columns, message, refreshing, truncated, came}`; status is `ok`, `loading`, `error` or `missing`. Draw each: a skeleton while loading, the message on an error. `came` is when a file source's rows came in (ISO time): say it beside the last day the numbers cover.
+- `dash.data(id)` gives `{status, data, columns, message, refreshing, truncated, came}`; status is `ok`, `loading`, `error` or `missing`. Draw each: a skeleton while loading, the message on an error. `came` is when a file's rows came in or the sheet last changed (ISO time): say it beside the last day the numbers cover.
 - `dash.calc(id, {inputs: [ids], fn(...inputs), title, description})` works out rows or one value once its inputs (datasets, other calcs) are loaded (`fn` gets their `data`), and again when they or the filters `fn` reads change. `dash.data(id).data` is what it gave; Sources lists it with its code. Put every number you work out in a calc, not in a drawing, and name every source it reads in `inputs`.
 - `dash.loader(id, {description, fn(value)})` makes rows of an answer that isn't rows. One that nothing reads fails the check.
 - `dash.draw(name, fn(el) | {mount, update, unmount})` fills each `data-draw="name"` element. It reruns when what it read, the filters or the element's width change. A drawing in a `hidden` part waits until shown.
