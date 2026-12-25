@@ -20,7 +20,7 @@
 // after. also: {batch id: [moves]}, edits of an earlier visit that its page took over, as they are on its sheet: a request
 // for one that was still on its way can come in with the old page's name on it.
 
-import { parseAddr, parseRange, addr, colName, colIndex, rangeText, shiftFormula, moveFormula, renameSheetIn, rewriteRefs, refTokenText, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
+import { inBook, parseAddr, parseRange, addr, colName, colIndex, rangeText, shiftFormula, moveFormula, renameSheetIn, rewriteRefs, refTokenText, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
 import { shiftIndex, shiftRangeText, shiftSteps, carryShift, carrySort, carryHeld, isOrder, widthOf, carryRuns, movedPieces, moveBack, shiftView, takeInRows } from "./sheet-ops.js";
 import { partsOf } from "./save-queue.js";
 
@@ -199,7 +199,9 @@ export function never(refused, batches, book) {
 // ops, made before `moves` (othersSince), as they are after them -> {ops, gone: [the cells whose words have no place any
 // more], moves: the moves as they are after the ops}. book: the workbook as it is now. Throws Lost when an edit can't be told a place.
 export function followOps(ops, moves, book) {
-  if (!moves.length) return { ops, gone: [], moves };
+  return moves.length ? inBook(book, () => followAll(ops, moves, book)) : { ops, gone: [], moves };
+}
+function followAll(ops, moves, book) {
   // what the tabs were called before the moves
   const names = new Map(book.sheets.map((s) => [s.id, s.name]));
   for (const m of moves.slice().reverse()) if (isRename(m)) names.set(m.sheet, m.from);

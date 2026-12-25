@@ -5,6 +5,7 @@
 //   parseRange("A1:C3" | "B:B" | "2:5" | "A1") -> {r1, c1, r2, c2} (0-based, inclusive)
 //   blocksOf(["A1", "B1", "A2", "B2"]) -> ["A1:B2"]: cells as the fewest ranges that go row by row
 //   tokenize(text) -> tokens with start and end; parse(text) -> an AST (see parse below)
+//   inBook(book, fn) -> what fn gives, the formulas it reads being that book's: A1:End ends at its range called End
 //   rewriteRefs(text, fn) -> the formula with each reference fn returned text for replaced, the rest kept as typed
 //   moveFormula(text, dr, dc) -> the formula copied dr rows and dc columns away (relative parts move)
 //   shiftFormula(text, {sheet, axis, at, count, here}) -> the formula after rows or columns were inserted (count > 0)
@@ -168,6 +169,41 @@ function ownWords(s) {
   return out;
 }
 
+// The book whose formulas are being read: in one with a range called End, A1:End goes to where End is and not to the end of
+// column END. What reads or rewrites a book's formulas does it inside inBook(book, fn), and fn is done when it returns (it
+// waits for nothing); a page, which has one book, says so once with bookHere(() => its book). A book without a list of
+// names (one put together from its tabs) says nothing about them: the one it is read in still holds.
+let book = () => null;
+export function bookHere(is) { book = is; }
+export function inBook(is, fn) {
+  if (!is?.names) return fn();
+  const was = book;
+  book = () => is;
+  try { return fn(); } finally { book = was; }
+}
+const SHORT = /^[A-Za-z]{1,3}$/;
+const isShortName = (word) => { for (const n in book()?.names) if (n.length === word.length && n.toLowerCase() === word) return true; return false; };
+// A formula whose range ends in one of the names of the book at hand, once they are gone: A1:(End). It says #NAME? then, and
+// reads as before when there is an End again; as A1:End it would go to the end of column END.
+export function bracketNames(text) {
+  let out = "", last = 0;
+  const toks = tokenize(text);
+  toks.forEach((t, i) => {
+    if (t.type !== "name" || toks[i - 1]?.type !== "colon" || toks[i - 2]?.kind !== "cell" || !isShortName(t.name.toLowerCase())) return;
+    out += `${text.slice(last, t.start)}(${t.text})`;
+    last = t.end;
+  });
+  return out + text.slice(last);
+}
+// Only the names that can be taken for a column: for what reads many formulas of one book.
+export const shortNames = (of) => ({ names: Object.fromEntries(Object.entries(of?.names || {}).filter(([n]) => SHORT.test(n))) });
+// What a formula that was read is kept by: its text, with the names that change how it reads.
+export function readKey(text) {
+  if (!text.includes(":")) return text;
+  const short = Object.keys(book()?.names || {}).filter((n) => SHORT.test(n));
+  return short.length ? `${short.join(" ").toLowerCase()}\n${text}` : text;
+}
+
 export function tokenize(text) {
   const s = String(text ?? "");
   const words = s.includes(":") ? ownWords(s) : null, trims = s.includes(":.") || s.includes(".:");
@@ -204,7 +240,7 @@ export function tokenize(text) {
       }
     }
     let rm = words && at(OPEN_RE, s, i);
-    const open = !!rm && !words.has(rm[4].slice(rm[4].indexOf(":") + 1).toLowerCase());
+    const last = rm && rm[4].slice(rm[4].indexOf(":") + 1).toLowerCase(), open = !!rm && !words.has(last) && !isShortName(last);
     if (!open) rm = at(REF_RE, s, i);
     if (rm) {
       const end = i + rm[0].length;

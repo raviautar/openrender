@@ -9,6 +9,7 @@
 //   e.rebuild()                         after rows, columns, sheets or names changed
 //   e.spillAt(sid, r, c) -> {r, c} | null   the formula a spilled value comes from
 //   e.apart(of) -> [{sid, r, c, v, on}]   the totals that count other rows than someone sees
+//   e.together(fn)                      many e.evalText in a row, as for a colour rule: what they all read, once
 //   e.errors() -> [{sid, r, c, error, f, from?}]   the cells that show an error
 //   e.readers(sid, r, c) -> [{sid, r, c}]          the formulas that read a cell
 //   e.bounds(sid) -> {rows, cols}       the used part, spills included
@@ -26,7 +27,7 @@
 // LAMBDA or deep in names that name each other, and a cell made out of nothing that has to be kept. Calls of a LAMBDA
 // go DEPTH deep, then #NUM!. Counting steps, not time, the page and the server give up at the same formula.
 
-import { parse, parseAddr, parseRange, parseOpen, addr, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
+import { parse, parseAddr, parseRange, parseOpen, addr, inBook, shortNames, readKey, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
 import { FUNCS, PIVOT_VALUE_KINDS, Ref, isRef, isErr, E, err, toNum, toStr, scalar, compareValues, pick, longest, argRange, Lambda, OMITTED, resized, power } from "./sheet-funcs.js";
 import { criterion } from "./sheet-values.js";
 import { forget } from "./sheet-kept.js";
@@ -83,11 +84,12 @@ const FMT_ARGS = { SWITCH: (a) => a.filter((_, i) => i > 1 && (i % 2 === 0 || i 
 // again: 6 ms). A tree is never changed after it is read, so one serves them all; null for text that isn't a formula.
 const PARSED = new Map();
 function parsed(f) {
-  let ast = PARSED.get(f);
+  const key = readKey(f);
+  let ast = PARSED.get(key);
   if (ast !== undefined) return ast;
   try { ast = parse(f); } catch { ast = null; }
   if (PARSED.size > 50000) PARSED.clear();
-  PARSED.set(f, ast);
+  PARSED.set(key, ast);
   return ast;
 }
 
@@ -112,6 +114,8 @@ export function createEngine(model, opts = {}) {
   const sheets = new Map();          // sid -> S
   let byName = new Map();            // lower name -> sid
   let names = new Map();             // lower name -> {sid, r1, c1, r2, c2} | null
+  let short = null;                  // those a range may end in (A1:End), for what reads a formula
+  const ofBook = (fn, text) => inBook(short, () => fn(text));
   let clock = opts.now || (() => Date.now());
 
   // ---------- reading the model
@@ -132,10 +136,11 @@ export function createEngine(model, opts = {}) {
     byName = new Map();
     for (const s of model.book?.sheets || []) byName.set(String(s.name).toLowerCase(), s.id);
     names = new Map();
+    short = shortNames(model.book);
     for (const [n, ref] of Object.entries(model.book?.names || {})) names.set(n.toLowerCase(), String(ref).startsWith("=") ? namedFormula(String(ref)) : resolveRangeText(String(ref)));
   }
   // A name that stands for a formula: {ast}
-  function namedFormula(text) { try { return { ast: parse(text) }; } catch { return null; } }
+  function namedFormula(text) { try { return { ast: ofBook(parse, text) }; } catch { return null; } }
   function resolveRangeText(t) {
     const m = /^(?:'((?:[^']|'')+)'|([^!]+))!(.+)$/.exec(t.trim());
     const sheetName = m ? (m[1] != null ? m[1].replace(/''/g, "'") : m[2]) : null;
@@ -298,7 +303,7 @@ export function createEngine(model, opts = {}) {
     const rec = { sid: S.id, r, c, key: KEY(r, c), raw, f: null, ast: null, deps: [], v: null, arr: null, area: null, want: null, cyc: false, vol: false, dyn: null, costs: 0, lit: null, spans: null };
     if (typeof raw.f === "string" && raw.f.startsWith("=") && raw.f.length > 1) {
       rec.f = raw.f;
-      rec.ast = parsed(raw.f);
+      rec.ast = ofBook(parsed, raw.f);
     } else rec.lit = raw.v === undefined ? null : raw.v;
     // letters that need a higher row: which cells have them is looked up when it is asked for (bigIn)
     rec.big = Number(raw.s?.size) > BIG ? Number(raw.s.size) : 0;
@@ -586,7 +591,7 @@ export function createEngine(model, opts = {}) {
       const t = String(text).trim(), hash = t.endsWith("#"), is = names.get(t.toLowerCase());
       if (is) return is.ast ? null : new Ref(is.sid, is.r1, is.c1, is.r2, is.c2);
       const m = /^(?:'((?:[^']|'')+)'|([^!']+))!(.+)$/.exec(t), own = m ? byName.get((m[1] != null ? m[1].replace(/''/g, "'") : m[2]).toLowerCase()) : sid;
-      const g = own && (parseRange((m ? m[3] : t).replace(/#$/, "")) || parseOpen(m ? m[3] : t));
+      const g = own && (parseRange((m ? m[3] : t).replace(/#$/, "")) || ofBook(parseOpen, m ? m[3] : t));
       return g ? (hash ? spillOf(new Ref(own, g.r1, g.c1)) : new Ref(own, g.r1, g.c1, g.r2, g.c2)) : null;
     },
     // 0 shown, 1 hidden by a filter everyone sees, whatever else hides it too, 2 hidden by hand or in a closed group
@@ -1248,7 +1253,7 @@ export function createEngine(model, opts = {}) {
       if (n.name === "GETPIVOTDATA") {
         // the look of its figures, when it has one kind of them
         const g = n.args[1] && areaOf(n.args[1], rec), p = g && X.filledBy({ sheet: g.sid, r1: g.r1, c1: g.c1 });
-        return p?.v.meta?.colFmt && parsed(p.f).args.filter((x, i) => i % 2 && x.t === "str" && PIVOT_VALUE_KINDS.includes(x.v.toLowerCase())).length === 1 ? p.v.meta.colFmt.at(-1) : null;
+        return p?.v.meta?.colFmt && ofBook(parsed, p.f).args.filter((x, i) => i % 2 && x.t === "str" && PIVOT_VALUE_KINDS.includes(x.v.toLowerCase())).length === 1 ? p.v.meta.colFmt.at(-1) : null;
       }
       if (shows === "currency") {
         // as the money among its arguments, never as its rate; with no format to go by, an amount is written as one
@@ -1462,11 +1467,16 @@ export function createEngine(model, opts = {}) {
   // Work out one formula without keeping it (a conditional format's rule, say); whole: all the rows of an array.
   function evalText(text, sid, r = 0, c = 0, whole = false) {
     let ast;
-    try { ast = parse(text.startsWith("=") ? text : "=" + text); } catch { return E.ERROR; }
+    try { ast = ofBook(parse, text.startsWith("=") ? text : "=" + text); } catch { return E.ERROR; }
     all = Math.max(all, STEPS);
-    if (!reads) { folds = new Map(); hides = new Map(); }
-    const out = keeping(() => workOut(ast, { sid, r, c }));
+    const out = together(() => workOut(ast, { sid, r, c }));
     return whole ? out.arr || out.v : out.v;
+  }
+  // Many of them in a row (a colour rule, cell after cell, as a grid or a page draws them): what they all read, a whole
+  // column's average or how often each value is in it, is worked out once for all of them and not again for each.
+  function together(fn) {
+    if (!reads) { folds = new Map(); hides = new Map(); }
+    return keeping(fn);
   }
 
   rebuild();
@@ -1484,7 +1494,7 @@ export function createEngine(model, opts = {}) {
       }
       return out;
     },
-    rebuild, rebuildSheets, newSheets, follow, touch, show, bounds, leftOut: (sid, r, c) => leftOut(sid, r, c), leftOutKnown: (sid, r, c) => (loSeen === settled ? loMemo.get(sid + " " + r + " " + c) : undefined), apart, evalText, evalAll: (text, sid, r, c) => evalText(text, sid, r, c, true), fmtOf,
+    rebuild, rebuildSheets, newSheets, follow, touch, show, bounds, leftOut: (sid, r, c) => leftOut(sid, r, c), leftOutKnown: (sid, r, c) => (loSeen === settled ? loMemo.get(sid + " " + r + " " + c) : undefined), apart, together, evalText, evalAll: (text, sid, r, c) => evalText(text, sid, r, c, true), fmtOf,
     value: valueAt,
     // the cells with letters larger than a row as it comes holds: Map(row -> [[column, size]]), the same Map until they change
     bigIn(sid) {
