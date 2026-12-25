@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### The hosted site
+
+- On the hosted site, search finds a render by the colours it shows ("blue", "plum"), as it does on your computer. A render gets its colours the next time it is saved.
+
 ## 0.17.0, 25 December 2026
 
 What you made stays where it is and keeps its look. A few results in sheets follow Excel now, see Sheets. To update the plugin from GitHub: `claude plugin marketplace update openrender`, then `claude plugin update openrender@openrender`, then a new session. From a clone: `git pull` and start the server again.
