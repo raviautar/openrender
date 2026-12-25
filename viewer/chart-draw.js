@@ -159,6 +159,7 @@ const SLANT = (35 * Math.PI) / 180;
 // isn't drawn)}], unit, xNumbers?, xDays? (they are days, counted as a sheet counts them)}. chart.quiet: the words about what a
 // pie leaves out stand beside it, not in it. chart.dashes: the lines of a line chart differ in their dashes too.
 // chart.values: the values stand on the chart itself, for a slide, a page on paper, a phone (no tips there).
+// chart.solid: an area chart's areas filled, as PowerPoint draws them (a PowerPoint chart brought in), not tinted.
 // A waterfall's steps from the first series: [{from, to, total?} | null], null where there is no number.
 export function waterfallSteps(d) {
   const s = d.series[0];
@@ -381,7 +382,7 @@ function drawn(chart, d, { w, h, colours = null, ink = "#152038", muted = "#5b68
       const at = ([x, y], k) => `${k ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`;
       for (const seg of segs) {
         const dd = seg.map(at).join(" ");
-        if (type === "area") out.push(`<path d="${dd} ${(piled ? seg.map(([x, , i]) => [x, valPos(under[i])]).reverse() : [[seg.at(-1)[0], zero], [seg[0][0], zero]]).map(([x, y]) => `L${x.toFixed(1)},${y.toFixed(1)}`).join(" ")} Z" fill="${color(si)}" fill-opacity="0.18"/>`);
+        if (type === "area") out.push(`<path d="${dd} ${(piled ? seg.map(([x, , i]) => [x, valPos(under[i])]).reverse() : [[seg.at(-1)[0], zero], [seg[0][0], zero]]).map(([x, y]) => `L${x.toFixed(1)},${y.toFixed(1)}`).join(" ")} Z" fill="${color(si)}" fill-opacity="${chart.solid ? 1 : 0.18}"/>`);
         out.push(`<path d="${dd}" fill="none" stroke="${color(si)}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="${dash ? "butt" : "round"}"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`);
       }
       // A dot on every value, or, of many, on those that stand alone: no line shows them.
