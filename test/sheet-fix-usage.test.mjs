@@ -214,6 +214,21 @@ test("typed or written by an agent in a Dutch sheet: the right figure, kept in t
   assert.equal(m.book.names.Btw, "=ROUND(Sheet1!A1*0.21,2)"); assert.equal(m.sheets.s1.cf[0].rule.value, "=AND(A1>1.5,A1<11)");
 });
 
+test("a decimal comma in a function that adds up or takes one number: =SUM(A1*1,21) in a Dutch sheet is a price with its tax, not the price and 21", () => {
+  const nl = (f) => ownForm(f, ",");
+  for (const [f, want] of [
+    ["=SUM(A1*1,21)", "=SUM(A1*1.21)"], ["=SUM(A1/1,21)", "=SUM(A1/1.21)"], ["=SUM(A1:A3)*1,21-SUM(B1* 0,5)", "=SUM(A1:A3)*1.21-SUM(B1* 0.5)"], ["=SUM(A1*(1+0,21))", "=SUM(A1*(1+0.21))"], ["=SUMPRODUCT(A1:A3*B1:B3*1,21)", "=SUMPRODUCT(A1:A3*B1:B3*1.21)"],
+    ["=ABS(A1*-1,21)", "=ABS(A1*-1.21)"], ["=INT(2,5)", "=INT(2.5)"], ["=sqrt(A1*2,25)", "=sqrt(A1*2.25)"], ["=ABS(SUM(A1*1,21))", "=ABS(SUM(A1*1.21))"],
+    // may be either, or commas between arguments elsewhere in it, or a point in a number: as they are
+    ...["=SUM(1,5)", "=SUM(A1,5)", "=SUM(A1:A3,10)", "=MAX(A1-100,0)", "=MIN(A1*2,50)", "=ROUND(A1/12,2)", "=IF(A1>5,SUM(A1*12,500),0)", "=SUM(A1*12,500)+SUM(B1,B2)", "=SUM(A1*12,500)*1.5", "=SUM(A1*1, 21)", "=SUM(A1*2,10,3)", "=SUM({1,2}*3)"].map((x) => [x, x]),
+  ]) { assert.equal(nl(f), want, f); assert.equal(nl(want), want, `${want} again`); }
+  assert.equal(nl("=SUM(A1*2;5)"), "=SUM(A1*2, 5)"); assert.equal(nl("=SUM(A1*2, 5)"), "=SUM(A1*2, 5)", "two arguments stay two when it is saved again");
+  assert.equal(ownForm("=SUM(A1*1,21)", "."), "=SUM(A1*1,21)", "an English sheet");
+  const m = book([[250]], [{ op: "book.update", locale: "nl-NL" }]);
+  applySheetOps(m, [{ op: "cells.set", at: "B1", values: [["=SUM(A1*1,21)", "=ABS(A1*-1,21)", "=INT(A1*0,21)"]] }]);
+  assert.deepEqual(["B1", "C1", "D1"].map((a) => shown(m, a)), [302.5, 302.5, 52]);
+});
+
 // ---------- Excel's A1:.A100, and a table's columns by their name
 
 table("A1:.A100 is the range up to its last filled cell, as in Excel", GRID, [

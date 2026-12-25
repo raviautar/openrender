@@ -278,31 +278,44 @@ export function refRange(tok) {
 // A formula as a person or an agent wrote it, in the form it is kept in: commas between arguments, points in numbers.
 // dec: the decimal mark of the sheet's language. With a ; between arguments, as where numbers have a decimal comma, a
 // comma between digits is that comma and {1\2;3\4} has \ between columns; without one it is only outside every function
-// (=A1*1,5), as ROUND(1,5) may be either. The marks an Excel file puts before a newer function (_xlfn.XLOOKUP) go. A
-// formula in that form already stays as it is.
+// (=A1*1,5), as ROUND(1,5) may be either, and where a second argument makes no sense: after a sum or a sign in a function
+// that adds up (=SUM(A1*1,21)) or in one that takes one number (=INT(2,5)), if every comma in the formula is such a one.
+// The marks an Excel file puts before a newer function (_xlfn.XLOOKUP) go. A formula in that form already stays as it is
+// (=SUM(A1*2;5) is kept as =SUM(A1*2, 5), so that it does).
+const ADDS_UP = new Set(["SUM", "SUMPRODUCT", "AVERAGE"]), ONE_NUMBER = new Set(["ABS", "INT", "SQRT", "EXP", "LN", "SIGN"]);
 export function ownForm(text, dec = ".") {
   const s = String(text);
   if (!s.startsWith("=") || !(s.includes(";") || (dec === "," && s.includes(",")) || /_xl/i.test(s))) return s;
   // what is in quotes stays; each other piece with the brackets it stands in: "f" a function's, "(" a plain one, "{" an array
   const parts = [];
-  let i = 0, stack = "", semi = false, last = "";
+  const names = [];      // the function each open bracket is of, "" for another bracket
+  let i = 0, stack = "", semi = false, last = "", said = "";
   while (i < s.length) {
     const ch = s[i];
     if (ch === '"' || ch === "'") { let j = i + 1; while (j < s.length && s[j] !== ch) j++; parts.push({ s: s.slice(i, j + 1) }); i = j + 1; last = ch; continue; }
-    if (ch === "(") stack += /[\p{L}\p{N}_.)]/u.test(last) ? "f" : "(";
-    else if (ch === "{") stack += "{";
+    if (ch === "(") { const of = /[\p{L}\p{N}_.)]/u.test(last); stack += of ? "f" : "("; names.push(of ? said.toUpperCase() : ""); }
+    else if (ch === "{") { stack += "{"; names.push(""); }
     const word = /^[\p{L}\p{N}_.$]+/u.exec(s.slice(i, i + 300))?.[0] ?? ch;
-    parts.push({ s: word, in: stack, plain: true });
+    parts.push({ s: word, in: stack, fn: names.at(-1) ?? "", plain: true });
     if (ch === ";" && !stack.includes("{")) semi = true;
-    if (ch === ")" || ch === "}") stack = stack.slice(0, -1);
+    if (ch === ")" || ch === "}") { stack = stack.slice(0, -1); names.pop(); }
     i += word.length;
-    if (word.trim()) last = word.at(-1);
+    if (word.trim()) { last = word.at(-1); said = word; }
   }
   const digits = (p) => !!p?.plain && /^\d+$/.test(p.s), slashes = semi && parts.some((p) => p.plain && p.s === "\\" && p.in.includes("{"));
+  // a comma (or ;) with digits on both sides, where a number is far likelier than a second argument
+  const inNumber = (p, k) => {
+    if (!digits(parts[k - 1]) || !/^\d+(?:[eE]\d*)?$/.test(parts[k + 1]?.plain ? parts[k + 1].s : "")) return false;
+    if (!p.in.includes("f") || ONE_NUMBER.has(p.fn)) return true;
+    let b = k - 2; while (parts[b]?.plain && !parts[b].s.trim()) b--;
+    return (ADDS_UP.has(p.fn) || p.in.endsWith("(")) && !!parts[b]?.plain && /[-+*/^&=<>]/.test(parts[b].s);
+  };
+  const every = dec === "," && !semi && !parts.some((p) => p.plain && /^\d*\.\d+$/.test(p.s)) && parts.every((p, k) => !p.plain || p.s !== "," || p.in.includes("{") || inNumber(p, k));
   return parts.map((p, k) => {
     if (!p.plain) return p.s;
     const array = p.in.includes("{");
-    if (p.s === ";") return array ? p.s : ",";
+    if (p.s === ";") return array ? p.s : dec === "," && p.in.includes("f") && inNumber(p, k) ? ", " : ",";
+    if (p.s === "," && every && !array) return ".";
     if (p.s === "\\" && array && semi) return ",";
     if (p.s === "," && /^\d+(?:[eE]\d*)?$/.test(parts[k + 1]?.plain ? parts[k + 1].s : "")) {
       const before = parts[k - 1], at = array ? semi && (slashes || dec === ",") : semi || (dec === "," && !p.in.includes("f"));
