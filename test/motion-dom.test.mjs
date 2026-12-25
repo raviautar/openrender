@@ -110,7 +110,7 @@ test("a text is edited where it stands, its arrival out of the way, and the fram
 test("the timeline: scenes, a row for each element, keys of the one selected; scrubbing, dragging an edge and a key", async () => {
   const { S, sync } = await open();
   await rest();
-  const px = () => 600 - 148 - 24, per = px() / 7, X = (t) => 148 + t * per, scroll = document.querySelector(".mt-scroll");
+  const px = () => 600 - 184 - 24, per = px() / 7, X = (t) => 184 + t * per, scroll = document.querySelector(".mt-scroll");
   assert.equal(document.querySelectorAll(".mt-b.scene").length, 2);
   assert.equal(document.querySelectorAll(".mt-elrow").length, 2);
   document.querySelector(".mt-ruler .mt-lane").dispatchEvent(ev("pointerdown", X(5), 10));

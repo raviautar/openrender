@@ -75,14 +75,14 @@
 //   sort {sheet, range | table, by: [{col: "B" | 1-based, desc?}], header?}   last rows that add up the rows above
 //                                                  (a total) stay at the bottom. opts.headed: without header, a range
 //                                                  whose first row names numbers under it keeps that row on top
-//   filter.set {sheet, table, col, values? (the ones to show), test?: gt | lt | gte | lte | eq | ne | between | contains | empty |
+//   filter.set {sheet, table, col, values? (the ones to show), test?: gt | lt | gte | lte | eq | ne | between | contains | empty | either (tests: [{test, value}, …]: one of them) |
 //                                                  notEmpty, value?, value2?, query?}; filter.clear {sheet, table, col?}
 //                                                  these and sort are for everyone; a view is for who opens it
 //   view.add {sheet, name, table?, filters?: [{col, values? | test?, value?, value2?}], query?, sort?: [{col, desc?}], id?}
 //                                                  or tables: {<table id>: ...} as a view holds them;
 //   view.update {sheet, view, ...}, view.remove {sheet, view}; view.apply {sheet, view, sort?: false}   shows it to everyone: its filters
 //                                                  become the tables' and its sort moves the rows
-//   chart.add {sheet, type, range, at?, dx?, dy?, w?, h?, title?, legend?, values?, stacked?, head?, labels?, byRows?, hidden?, id?},
+//   chart.add {sheet, type, range, at?, dx?, dy?, w?, h?, title?, legend?, values?, stacked?, head?, labels?, byRows?, hidden?, group?, top?, id?},
 //   chart.update {sheet, chart, ...}   a new range reads its names, labels and direction afresh
 //   chart.remove {sheet, chart}; a chart's range may name another sheet
 //   source.add {sheet, at, kind, url | name, format?, values: [[...]], raw?, time?, over?, id?}   fills the cells from at on, and
@@ -118,11 +118,13 @@ import { readColumns } from "./sheet-read.js";
 import { compareValues, addMonths, FUNCS } from "./sheet-funcs.js";
 import { chartParts, partsText, partsProblem, madeByRows, shiftChart, renameInChart, dropFromChart, moveInChart } from "./sheet-chart-range.js";
 import { fitColumns, quietTable } from "./sheet-fit.js";
-import { rangesWithout, shownCells, headed, TOTAL } from "./sheet-op-parts.js";
+import { rangesWithout, shownCells, headed } from "./sheet-op-parts.js";
+import { totalRow } from "./sheet-totals.js";
 import { linesOf } from "./sheet-lines.js";
 import { readPivot, pivotFormula, PIVOT_VALUE_KINDS, PIVOT_GROUPS } from "./sheet-pivot.js";
 import { diffSheet, diffBook, undoSheet, undoBook, sheetSum } from "./sheet-undo.js";
 import { own } from "./own.js";
+import { cleanCheck } from "./sheet-check.js";
 import { CELL_TYPES, CHART_TYPES, chartSaved, fitCell, fitOptions, fitSizes, fitFrozen, fitTable, fitChart, fitRule, fitLink, MAX_NOTE } from "./sheet-shape.js";
 
 export class SheetOpError extends Error {}
@@ -679,7 +681,7 @@ function underData(S, cells) {
   const has = (r, c) => hasContent(S.cells[addr(r, c)]);
   const rows = new Map();
   // (right over a row of totals is under the data too: a row typed in over the Total line, or put in there by an agent)
-  const totals = new Map(), overTotals = (r) => (totals.has(r) ? totals.get(r) : totals.set(r, totalsRow(S, r, 0, 200)).get(r));
+  const totals = new Map(), overTotals = (r) => (totals.has(r) ? totals.get(r) : totals.set(r, totalRow(S, r, 0, 200, { typing: true })).get(r));
   for (const [r, c] of cells) if (r >= 1 && has(r - 1, c) && (!has(r + 1, c) || overTotals(r + 1))) rows.set(r, null);
   if (!rows.size) return null;
   return filledIn(S, rows);
@@ -809,20 +811,9 @@ function growUnder(model, sid, rows, R, written = new Set(), reach = null, bare 
     });
     return up && !own;
   };
-  // the sum of a column above, from the top of its block
-  const sumAbove = (r, c) => { let t = 0; for (let k = r - 1; k >= 0 && has(k, c); k--) { const v = S.cells[addr(k, c)]?.v; if (typeof v === "number") t += v; } return t; };
   // a row of totals (or an average, a count...) under the data, in the columns a to b: a formula that sums up the rows
   // above, a word for one alone ("Total", "Average:"), or a word for a total with a number that is the column's sum
-  const summary = (r, a, b) => cols(a, b).some((c) => {
-    const x = S.cells[addr(r, c)];
-    if (!hasContent(x)) return false;
-    if (x.f) return totalFormula(x.f, r);
-    if (typeof x.v !== "string") return false;
-    if (SUMMARY.test(x.v)) return true;
-    if (!TOTAL.test(x.v)) return false;
-    const nums = cols(a, b).filter((k) => typeof S.cells[addr(r, k)]?.v === "number");
-    return !nums.length || nums.some((k) => Math.abs(S.cells[addr(r, k)].v - sumAbove(r, k)) <= Math.max(0.01, Math.abs(sumAbove(r, k)) * 0.005));
-  });
+  const summary = (r, a, b) => cols(a, b).some((c) => { const f = S.cells[addr(r, c)]?.f; return !!f && totalFormula(f, r); }) || totalRow(S, r, a, b, { typing: true });
   // data, not a note under it or the names row of a block under it: one cell that is like the ones above it, or more,
   // and not only words where there are numbers above
   const dataRow = (r, a, b, only = null) => {
@@ -932,23 +923,8 @@ function growUnder(model, sid, rows, R, written = new Set(), reach = null, bare 
   }
   return { grew, rows: [...taken].sort((a, b) => a - b), filled };
 }
-// A row of totals at r in the columns c1 to c2, for what makes a table of a block: a word for a total or a summary in it, or
-// a formula that sums up the rows above it and reads nothing of its own row.
-export function totalsRow(S, r, c1, c2) {
-  for (let c = c1; c <= Math.min(c2, c1 + 200); c++) {
-    const x = S.cells[addr(r, c)];
-    if (!hasContent(x)) continue;
-    if (typeof x.v === "string" && !x.f && (SUMMARY.test(x.v) || TOTAL.test(x.v))) return true;
-    if (x.f) {
-      let up = false, own = false;
-      rewriteRefs(x.f, (t) => { const g = t.sheet == null ? refRange(t) : null; if (g) { if (g.r1 <= r && g.r2 >= r) own = true; else if (g.r2 < r && g.r2 > g.r1) up = true; } return undefined; });
-      if (up && !own) return true;
-    }
-  }
-  return false;
-}
-// a row of a summary under the data, by its word alone: "Total", "Grand total:", "Average", "Gemiddelde"
-const SUMMARY = /^\s*(?:(?:grand|sub|eind|end|gesamt|zwischen)[ -]?)?(?:totals?|totaal|totalen|totale|summen?|sum|som|gesamt|insgesamt|average|avg|mean|median|min|max|minimum|maximum|count|gemiddelde?|mediaan|durchschnitt|mittelwert|overall)\s*:?\s*$/iu;
+// A row of totals at r in the columns c1 to c2 (sheet-totals.js). value(r, c): what a cell gives, where it is known.
+export const totalsRow = (S, r, c1, c2, value = null) => totalRow(S, r, c1, c2, { value });
 // After a write of cells under data: the ranges grow, or (grow: false, from a page that makes the growing a step of its
 // own) what could grow is said, for ranges.grow. rows: under(); written: the rows written.
 function growOrSay(model, sid, op, rows, written, R) {
@@ -1382,6 +1358,8 @@ function chartFlags(ch, op, parts = null) {
   if (op.byRows === null) delete ch.byRows; else if (op.byRows !== undefined) ch.byRows = !!op.byRows;
   // group: thousands of rows drawn as their sums, one per label ("label": a region) or per month ("month")
   if (op.group !== undefined) { if (op.group === "label" || op.group === "month") ch.group = op.group; else if (op.group === null || op.group === false) delete ch.group; else fail('group is "label", "month" or null'); }
+  // top: the largest ones only (10), or the smallest (-10)
+  if (op.top !== undefined) { if (op.top === null || op.top === false || op.top === 0) delete ch.top; else if (Number.isInteger(op.top) && Math.abs(op.top) <= 1000) ch.top = op.top; else fail("top is a whole number: 10 for the ten largest, -10 for the ten smallest, null for all"); }
   // auto: the title follows the data ("Amount by Region"); a title someone types ends that
   if (op.auto !== undefined) { if (op.auto) ch.auto = true; else delete ch.auto; }
 }
@@ -2560,6 +2538,17 @@ const OPS = {
     let rule = op.rule;
     // said short: {kind: "bars", color} and {kind: "icons", icons: "3Arrows"} are scales that show so
     if (rule && typeof rule === "object" && (rule.kind === "bars" || rule.kind === "icons")) rule = { ...rule, kind: "scale", show: rule.kind };
+    // what the cells may hold, no colour (sheet-check.js)
+    if (rule && rule.kind === "check") {
+      const id = idOr(op.id, "f"), first = addr(g.r1, g.c1);
+      if (model.sheets[s.id].cf.some((x) => x.id === id)) fail(`there is a rule ${id} already`);
+      const clean = cleanCheck(rule, { at: first, fail, number: (t) => parseInput(t, model.book.locale).v,
+        formula: (t) => { const f = ownForm(t, loc(model.book.locale).dec); try { parse(f); } catch (e) { fail(`the check's formula ${t} can't be read: ${e.message}`); } return f; } });
+      fitRule(clean, fail);
+      R.meta(s.id);
+      model.sheets[s.id].cf.push({ id, range: rangeText(g), rule: clean });
+      return { id, sheet: s.id, range: rangeText(g) };
+    }
     if (!rule || typeof rule !== "object" || !["scale", "gt", "lt", "between", "contains", "eq", "formula"].includes(rule.kind)) fail("rule is {kind: scale | bars | icons | gt | lt | between | contains | eq | formula, value?, value2?, fill?, color?, bold?}; value may be a formula written for the range's first cell, as =B3");
     if (rule.kind !== "scale" && rule.value == null) fail(`a ${rule.kind} rule needs value: {kind: "${rule.kind}", value: 100, fill: "#fde68a"}`);
     if (rule.kind === "formula" && !isFormula(rule.value)) fail(`formula colours where its value, a formula written for ${addr(g.r1, g.c1)}, is true: =$G${g.r1 + 1}="No" for each row whose G says No`);
@@ -2906,8 +2895,12 @@ function spillsOf(engine, sid, S, g) {
 function filterFrom(op) {
   const f = {};
   if (op.values != null) { if (!Array.isArray(op.values)) fail("values is the list of values to show"); f.values = op.values.map((v) => (v == null ? "" : String(v))); }
+  if (op.test === "either") {
+    if (!Array.isArray(op.tests) || op.tests.length < 2 || op.tests.length > 12) fail('either takes tests: [{test: "gt", value: 100}, {test: "lt", value: 10}]');
+    return { op: "either", tests: op.tests.map((x) => { const test = x?.test ?? x?.op; if (!test || test === "either") fail("each of tests is {test, value?, value2?}"); return filterFrom({ test, value: x.value, value2: x.value2 }); }) };
+  }
   if (op.test != null) {
-    if (!["gt", "lt", "gte", "lte", "eq", "ne", "between", "contains", "empty", "notEmpty"].includes(op.test)) fail("test is gt, lt, gte, lte, eq, ne, between, contains, empty or notEmpty");
+    if (!["gt", "lt", "gte", "lte", "eq", "ne", "between", "contains", "empty", "notEmpty"].includes(op.test)) fail("test is gt, lt, gte, lte, eq, ne, between, contains, empty, notEmpty, or either with tests");
     f.op = op.test; if (op.value !== undefined) f.value = op.value; if (op.value2 !== undefined) f.value2 = op.value2;
   }
   return f;
@@ -3338,6 +3331,8 @@ export function looksLikeTable(sheet, g) {
 // ---------- filters: which rows of a table are hidden, from its criteria and the shown values
 
 export function filterTest(f) {
+  // one of several conditions on the column ("over 100 or under 10")
+  if (f.op === "either" && Array.isArray(f.tests)) { const any = f.tests.map(filterTest); return (v, text) => !any.length || any.some((t) => t(v, text)); }
   const tests = [];
   if (f.values) { const set = new Set(f.values.map((v) => String(v).toLowerCase())); tests.push((v, text) => set.has(String(text ?? "").toLowerCase())); }
   if (f.op) {
@@ -3381,21 +3376,18 @@ export function sharedView(t) {
 // that add up the ones above stay. view: {tables}, what is seen of
 // the tables it names instead of what everyone sees; by default the page's own (sheet.mine), null for everyone's.
 // The total rows of a table's rows r0..last: one with a formula that adds up two or more of those rows in its own column,
-// or one whose label is a total ("Total", "Grand total", "North total"; not "Total Wine") with a number in it. A filter
+// or one named a total ("Total", "North total") whose number is the sum of the rows above it (sheet-totals.js; "Total" on a
+// fuel receipt is a row like the others). A filter
 // neither offers them as values nor hides them, as a spreadsheet's own total row. show(sid, r, c).
-const TOTAL_LABEL = /^(?:grand |sub)?totals?:?$|\btotals?:?$|^(?:totaal|eindtotaal|subtotaal|gesamt|summe)$/i;
 export function totalRowsIn(sheet, sid, g, r0, last, show) {
   const out = new Set();
   for (let r = r0; r <= last; r++) {
-    let label = null, number = false, adds = false;
+    let adds = false;
     for (let c = g.c1; c <= g.c2; c++) {
       const cell = sheet.cells[addr(r, c)];
       if (cell?.f && !adds) { try { for (const x of refsIn(cell.f)) { const q = x.range; if (x.sheet == null && q && q.c1 <= c && q.c2 >= c && q.r2 > q.r1 && q.r1 >= r0 && q.r2 <= last && (q.r2 < r || q.r1 > r)) adds = true; } } catch {} }
-      const v = show(sid, r, c).value;
-      if (typeof v === "string" && v.trim() && label == null) label = v.trim();
-      else if (typeof v === "number") number = true;
     }
-    if (adds || (number && label != null && TOTAL_LABEL.test(label))) out.add(r);
+    if (adds || totalRow(sheet, r, g.c1, g.c2, { value: (y, c) => show(sid, y, c).value })) out.add(r);
   }
   return out;
 }

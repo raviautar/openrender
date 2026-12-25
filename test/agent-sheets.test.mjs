@@ -257,6 +257,7 @@ test("what another program wrote: a list from cells, rules ours can't say left o
     ["D1", same], ["B1:B3", same],
     ["D1", { kind: "lt", value: 9, color: "#00ff00", b: true }], ["B1:B3", { kind: "lt", value: 9, color: "#00ff00", b: true }],
     ["D1", { kind: "gt", value: 1, fill: "#ffc7ce", color: "#9c0006" }], ["B1:B3", { kind: "gt", value: 1, fill: "#ffc7ce", color: "#9c0006" }],
+    ["B1", { kind: "check", holds: "whole", op: "between", value: 1, value2: 9 }],
   ]);
   assert.deepEqual(["C1", "C2", "E5"].map((a) => m.sheets.s1.cells[a].options.map((o) => o.label).join()), Array(3).fill("Yes,No,3"));
   assert.equal(m.sheets.s1.cells.B1.type, undefined);

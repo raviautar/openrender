@@ -37,7 +37,7 @@ async function read({ title, rows, f = {}, ops = null, later = null }) {
     also: all("#also").map((e) => (e.hidden ? null : said(e)))[0], todo: all("#todo").map(said)[0], lede: all("#lede").map(said)[0], tiles: all(".tiles section").map(said),
     charts: all('[data-draw^="chart"]').map((e) => e.querySelector("svg")?.getAttribute("aria-label") || said(e)),
     first: all("tbody[data-draw]").map((b) => b.children[0]?.children.map((c) => c.textContent).join("|"))[0],
-    notes: all(".note").map(said),
+    notes: all(".note").map(said), order: all(".lede").map((e) => e.id),
   };
 }
 const day = (s) => { const [y, m, d] = s.split("-").map(Number); return (Date.UTC(y, m - 1, d) - Date.UTC(1899, 11, 30)) / 864e5; };
@@ -162,7 +162,8 @@ test("a stock list with a Status of Order or OK starts with what to order, by pr
 test("an order list with Open or Done: how many are open comes first; a list where all is fine says none", async () => {
   const D = ["2026-03-02", "2026-03-05", "2026-03-09", "2026-03-12", "2026-03-16", "2026-03-19"];
   const p = await read({ title: "Orders", rows: [["Order", "Date", "Customer", "Amount", "State"], ...D.map((d, i) => [`O-${101 + i}`, day(d), ["Bakery Jansen", "Hotel Duin", "Cafe Molen"][i % 3], [120, 80, 45.5, 300, 64, 99][i], i % 3 === 1 ? "Open" : "Done"])], f: { "B2:B7": "dd-mm-yyyy" } });
-  assert.equal(p.todo, "2 of 6 say Open: O-102 and O-105.");
+  // and what they come to: 80 + 64 of the 708.50
+  assert.equal(p.todo, "2 of 6 say Open: O-102 and O-105, 144 of the 708.5 in Amount.");
   assert.equal(p.tiles[0], "State: Open 2 of 6 O-102 and O-105");
   const q = await read({ title: "Deliveries", rows: [["Delivery", "Supplier", "Boxes", "Arrived"], ["D-1", "Greenbox", 12, "On time"], ["D-2", "Noordveld", 4, "On time"], ["D-3", "Greenbox", 9, "Late"]] });
   assert.equal(q.todo, "1 of 3 say Late: D-3.");
@@ -222,4 +223,27 @@ test("cells listed under Also in the sheet, then taken into the table the page r
   // by hand: North 100 + 120 + 90 + 80 + 110 + 130 = 630
   assert.match(wide.tiles[0], /^North, total 630 /);
   assert.equal(wide.also, null, String(wide.also));
+});
+
+test("a long list with a third of it Unpaid: the total leads, then how much is unpaid, no string of numbers", async () => {
+  const rows = [["Invoice", "Date", "Customer", "Amount", "Status"]];
+  for (let i = 0; i < 45; i++) rows.push([`F-${201 + i}`, 46023 + i * 2, ["Bakery Jansen", "Hotel Duin", "Cafe Molen", "Van Dijk"][i % 4], 100 + i, i % 3 ? "Paid" : "Unpaid"]);
+  const p = await read({ title: "Invoices", rows, f: { "B2:B46": "dd-mm-yyyy", "D2:D46": "€#,##0.00" } });
+  // by hand: 45 × 100 + (0 + 1 + … + 44) = 5,490; unpaid are 0, 3, … 42: 15 × 100 + 315 = 1,815
+  assert.match(p.lede, /^Amount comes to €5,490\.00 in all\./);
+  assert.equal(p.todo, "15 of 45 say Unpaid, €1,815.00 of the €5,490.00 in Amount.");
+  assert.equal(p.tiles[0], "Status: Unpaid 15 of 45 €1,815.00 of the €5,490.00 in Amount");
+  assert.ok(p.order.indexOf("lede") < p.order.indexOf("todo"), p.order.join());
+});
+
+test("how many and how much are never on one axis; the sheet's own chart of both becomes two, its ten largest stay ten", async () => {
+  const rows = [["Product", "Items sold", "Takings"]];
+  for (let i = 0; i < 9; i++) rows.push([["Rye", "White", "Spelt", "Rolls", "Buns", "Cake", "Tart", "Pie", "Scone"][i], 10 + ((i * 7) % 9), 900 + ((i * 5) % 9) * 100]);
+  const p = await read({ title: "Bakery", rows, ops: [{ op: "cells.set", at: "A1", values: rows }, { op: "chart.add", type: "column", range: "A1:C10", title: "Sold and taken" }, { op: "chart.add", type: "bar", range: "A1:A10,C1:C10", title: "Best three", top: 3 }] });
+  const both = p.charts.filter((c) => /Items sold/.test(c) && /Takings/.test(c));
+  assert.deepEqual(both, [], "a count and an amount on one axis");
+  assert.ok(p.charts.some((c) => /Items sold/.test(c)) && p.charts.some((c) => /Takings/.test(c)), p.charts.join(" | "));
+  // by hand: takings 900 + 100 × (0 5 1 6 2 7 3 8 4), the three largest Pie 1,700, Cake 1,600 and Rolls 1,500
+  const three = p.charts.filter((c) => /Pie/.test(c) && /Cake/.test(c) && /Rolls/.test(c) && !/Rye|White|Spelt|Buns|Tart|Scone/.test(c));
+  assert.equal(three.length, 1, p.charts.join(" | "));
 });

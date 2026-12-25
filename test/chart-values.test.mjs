@@ -40,6 +40,9 @@ test("every value stands on its bar, point, step or slice; without values none d
   assert.deepEqual(kg([1300, 12345.6, -900.5]), ["1,300.0", "12.3K", "-900.5"]); assert.deepEqual(kg([0.5, 0.25, 0.125]), ["0.500", "0.250", "0.125"]);
   assert.deepEqual(kg([1 / 3, 2, 0]), ["0.33", "2.00", "0.00"]); assert.deepEqual(kg([0.12, 0.125, 1], "bar", "%"), ["12.0%", "12.5%", "100.0%"]);
   assert.deepEqual(kg([5, 5.5, -2], "waterfall"), ["+5.0", "+5.5", "-2.0"]); assert.match(draw("pie", [{ name: "Kg", values: [5, 5.3, 4.6] }]), />5\.0<tspan/);
+  // written as the sheet writes numbers: a comma in the Netherlands, € after the number in Germany
+  const says = (locale, values, unit = "") => words(chartSvg({ type: "bar", values: true }, { labels: L, series: [{ name: "Kg", values }], unit, locale }, { w: 420, h: 260 }));
+  assert.deepEqual(says("nl-NL", [5, 5.3, 1200.5]), ["5,0", "5,3", "1.200,5"]); assert.deepEqual(says("de-DE", [5.9, 6, -7], " €"), ["5,90\u00a0€", "6,00\u00a0€", "-7,00\u00a0€"]);
   const spec = (type, values) => chartPart({ type, values: true, labels: L, series: [{ name: "Kg", values }] }).xml;
   assert.match(spec("bar", [5, 5.3, 4.6]), /<c:dLbls><c:numFmt formatCode="#,##0\.0" sourceLinked="0"\/>/); assert.doesNotMatch(spec("bar", [5, 6, 7]), /<c:dLbls><c:numFmt/);
   assert.match(spec("waterfall", [5, 5.5, -2]), /formatCode="&quot;-&quot;#,##0\.0"/);

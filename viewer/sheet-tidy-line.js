@@ -6,7 +6,7 @@
 // What a fix changed stays to be seen: "Changed:" in the line says what and where (a click on a cell goes there), and a
 // quiet mark sits in the corner of each cell changed, until the line is closed. A fix undone is no longer said.
 import { esc, icon, toast, confirmDialog } from "./ui.js";
-import { issueSteps } from "./sheet-tidy.js";
+import { issueSteps, count } from "./sheet-tidy.js";
 import { addr, parseAddr } from "./sheet-formula.js";
 import { valueChanges, sayChanges } from "./sheet-sort.js";
 
@@ -26,7 +26,7 @@ export function createTidyLine(X) {
   const keyOf = (x) => `${x.kind}:${(x.cells || []).join(",")}`;
   // the cells a fix changed, marked in the grid: "r,c" of the tab shown
   G.tidyMarks = () => done.filter((d) => d.sid === G.sid).flatMap((d) => d.at.map(parseAddr).filter(Boolean).map((p) => [p.r, p.c]));
-  const list = (a) => (a.length <= 4 ? a.length < 3 ? a.join(" and ") : `${a.slice(0, -1).join(", ")} and ${a.at(-1)}` : `${a.slice(0, 3).join(", ")} and ${a.length - 3} more`);
+  const list = (a) => (a.length <= 4 ? a.length < 3 ? a.join(" and ") : `${a.slice(0, -1).join(", ")} and ${a.at(-1)}` : `${a.slice(0, 3).join(", ")} and ${count(a.length - 3)} more`);
   const cellsOf = (at) => at.map((a) => `<button type="button" class="text-btn sx-tidy-at" data-at="${esc(a)}">${esc(a)}</button>`);
   // what a fix changed, in words, and the cells it changed (said where they are now)
   function doneOf(x, pick) {
@@ -101,7 +101,7 @@ export function createTidyLine(X) {
     const still = X.still(), held = holds(x);
     const ch = valueChanges(G.model, pick.ops, G.engine), said = [ch.length ? `${sayChanges(ch)}: a formula reads ${x.kind === "repeats" ? "these rows" : "these cells"}` : "", x.warn || ""].filter(Boolean);
     if (said.length) {
-      const title = { repeats: x.cells.length === 1 ? "Remove the repeated row?" : `Remove ${x.cells.length} repeated rows?`, spaces: "Take the spaces off?", text: "Make them numbers?", total: "Make the total a sum?", twoways: `${pick.label}?`, names: "Write the names one way?", dates: x.cells.length === 1 ? "Make it a date?" : "Make them dates?" }[x.kind];
+      const title = { repeats: x.cells.length === 1 ? "Remove the repeated row?" : `Remove ${count(x.cells.length)} repeated rows?`, spaces: "Take the spaces off?", text: "Make them numbers?", total: "Make the total a sum?", twoways: `${pick.label}?`, names: "Write the names one way?", dates: x.cells.length === 1 ? "Make it a date?" : "Make them dates?" }[x.kind];
       const yes = await confirmDialog({ title, body: `${said.join(". ")}.`, confirm: pick.label });
       X.focus?.();
       if (!yes || !still()) return;
@@ -113,7 +113,7 @@ export function createTidyLine(X) {
     // the cells marked before move up with rows taken out above them
     if (x.kind === "repeats") for (const d of done) if (d.sid === sid) d.at = d.at.map((a) => { const p = parseAddr(a); return p ? addr(p.r - x.cells.filter((r) => r < p.r).length, p.c) : a; });
     done.push({ sid, kind: x.kind, key: keyOf(x), ...doneOf(x, pick) });
-    X.undoToast(x.kind === "repeats" ? `Removed ${x.cells.length === 1 ? "the repeated row" : `${x.cells.length} repeated rows`}` : x.kind === "spaces" ? "Spaces taken off" : x.kind === "text" ? "Made numbers" : x.kind === "twoways" ? `Read as ${pick.label.includes("thousands") ? "thousands" : "decimals"}` : x.kind === "names" ? "Names written one way" : x.kind === "dates" ? (x.cells.length === 1 ? "Made a date" : "Made dates") : "The total is a sum now");
+    X.undoToast(x.kind === "repeats" ? `Removed ${x.cells.length === 1 ? "the repeated row" : `${count(x.cells.length)} repeated rows`}` : x.kind === "spaces" ? "Spaces taken off" : x.kind === "text" ? "Made numbers" : x.kind === "twoways" ? `Read as ${pick.label.includes("thousands") ? "thousands" : "decimals"}` : x.kind === "names" ? "Names written one way" : x.kind === "dates" ? (x.cells.length === 1 ? "Made a date" : "Made dates") : "The total is a sum now");
     stale = true;
     render();
   }

@@ -130,3 +130,14 @@ table("the functions of every week, in the forms people write them", [
   ["=MMULT({1,2},{3;4})", 11], ["=NORM.DIST(0,0,1,TRUE)", 0.5], ["=RAND()<1", true], ["=RANDBETWEEN(3,3)", 3], ["=ROWS(RANDARRAY(3))", 3], ["=COLUMNS(RANDARRAY(,4))", 4], ["=UNIQUE({1,1,2},TRUE)", [[1,2]]],
   ["=AVERAGEA(E2:E7)", 0.6], ["=MAXA(E2:E7)", 1], ["=COUNTUNIQUE(B2:B7)", 4], ["=SORTN(A2:C7,2,0,3,FALSE)", [["Bob","South",250],["Ann","North",100]]],
 ]);
+
+// A condition half written, or one too many, gave a figure as if it weren't there: 110 where 90 was asked for.
+table("SUMIF with a second condition, a range without its condition and a DATE without its day are said, not worked out as if it weren't there", [
+  ["x", "y", 10], ["x", "n", 20], ["z", "y", 40], ["x", "y", 80],
+], [
+  ["=SUMIF(A1:A4,\"x\",C1:C4,B1:B4,\"y\")", "#VALUE!"], ["=COUNTIF(A1:A4,\"x\",B1:B4,\"y\")", "#VALUE!"], ["=AVERAGEIF(A1:A4,\"x\",C1:C4,B1:B4,\"y\")", "#VALUE!"], ["=SUMIF(A1:A4)", "#VALUE!"],
+  ["=SUMIFS(C1:C4,A1:A4,\"x\",B1:B4)", "#VALUE!"], ["=COUNTIFS(A1:A4,\"x\",B1:B4)", "#VALUE!"], ["=AVERAGEIFS(C1:C4,A1:A4,\"x\",B1:B4)", "#VALUE!"], ["=MAXIFS(C1:C4,A1:A4,\"x\",B1:B4)", "#VALUE!"], ["=COUNTUNIQUEIFS(B1:B4,A1:A4,\"x\",C1:C4)", "#VALUE!"],
+  ["=DATE(2026,1)", "#VALUE!"], ["=DATE(2026)", "#VALUE!"],
+  // left out between commas is there, and empty
+  ["=SUMIFS(C1:C4,A1:A4,\"x\",B1:B4,\"y\")", 90], ["=COUNTIFS(A1:A4,\"x\",B1:B4,\"y\")", 2], ["=SUMIF(A1:A4,\"x\")", 0], ["=SUMIF(A1:A4,\"x\",C1:C4)", 110], ["=COUNTIF(A1:A5,)", 0], ["=SUMIF(C1:C4,\">15\",)", 140], ["=DATE(2026,1,)", 46022],
+]);

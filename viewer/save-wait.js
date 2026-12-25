@@ -54,7 +54,7 @@ export async function jsonFrom(url, { limit, silent = SILENT, ...o } = {}) {
       }
     } catch { read = false; }
   } finally { clearTimeout(t); }
-  if (!res.ok) { const e = new Error(data?.error || "OpenRender couldn't do that just now"); e.status = res.status; e.data = data; throw e; }
+  if (!res.ok) { const e = new Error(data?.error || (res.status === 413 ? "that's more than the hosted site takes at once (4 MB)" : "OpenRender couldn't do that just now")); e.status = res.status; e.data = data; throw e; }
   if (!read) throw none();
   return data;
 }
