@@ -163,6 +163,54 @@ const isDateFmt = (sec) => /[yd]|(?<![#0?.,])m|[hs]|AM\/PM|A\/P/i.test(bare(sec)
 const NUMBER = /[#?]|(?<!s[.,]?0*)0/i;
 const quoteWords = (sec) => (NUMBER.test(bare(sec)) ? sec.replace(/"[^"]*"|\\.|[_*].|\[[^\]]*\]|E(?=[+-])|[a-z]+/gi, (m) => (/^[a-z]+$/i.test(m) && !/^(E|General)$/i.test(m) ? `"${m}"` : m)) : sec);
 
+// A format's code as Excel in Dutch, German or French has it (dd-mm-jjjj uu:mm, TT.MM.JJJJ, jj/mm/aaaa, #.##0,00), as the
+// English one, which is what is kept: for TEXT and the Custom format box. English codes go on working in every workbook,
+// since files and agents write those. Where marks can mean two things, #,##0 and #.##0 are thousands and 0.00 and 0,00 decimals.
+const COLOR_WORDS = dict({ rood: "red", rot: "red", rouge: "red", blauw: "blue", blau: "blue", bleu: "blue", groen: "green", "gr\u00fcn": "green", vert: "green", zwart: "black", schwarz: "black", noir: "black", wit: "white", "wei\u00df": "white", blanc: "white", geel: "yellow", gelb: "yellow", jaune: "yellow", cyaan: "cyan", zyan: "cyan" });
+const LITERAL = String.raw`"[^"]*"?|\\.|[_*].`, codes = new Map();
+export function englishCode(fmt, locale) {
+  if (fmt.length > 255 || fmt === "@" || fmt === "General") return fmt;
+  const key = `${locale} ${fmt}`, had = codes.get(key);
+  if (had != null) return had;
+  const lang = langOf(locale), general = lang === "nl" ? /^standaard$/i : lang === "en" ? null : /^standard$/i;
+  const code = splitSections(fmt).map((sec) => {
+    sec = sec.replace(new RegExp(`${LITERAL}|\\[([^\\]$]*)\\]|\\p{L}+`, "gu"), (m, inside) => {
+      if (inside == null) return general?.test(m) ? "General" : m;
+      const word = inside.toLowerCase();
+      if (/^u+$/.test(word)) return `[${word.replace(/u/g, "h")}]`;
+      return `[${COLOR_WORDS[word] || inside.replace(/^(?:kleur|farbe|couleur)(?= *\d)/i, "color").replace(/^([<>=]+-?\d*),(?=\d)/, "$1.")}]`;
+    });
+    return NUMBER.test(bare(sec)) ? englishMarks(sec, lang) : englishLetters(sec, lang);
+  }).join(";");
+  if (codes.size >= 500) codes.clear();
+  codes.set(key, code);
+  return code;
+}
+// Only words made of a code's letters are read (JJJJMMTT, not jaar or the T in yyyy-mm-ddThh:mm), and only for a part the
+// format doesn't already have in English.
+function englishLetters(sec, lang) {
+  const word = /^(?:([dmyhsjtua])\1*|(?:([dmyhsjtua])\2+)+)$/i, all = new RegExp(`${LITERAL}|\\[[^\\]]*\\]|AM\\/PM|A\\/P|(?<=s),(?=0)|\\p{L}+`, "giu");
+  const used = (sec.match(all) || []).filter((w) => word.test(w)).join(" ").toLowerCase(), has = (x) => used.includes(x), to = {};
+  if (has("t") && !has("d")) to.t = "d";
+  if (has("u") && !has("h")) to.u = "h";
+  // j is the year, but in French the day
+  if (has("j")) to.j = !to.t && !has("d") && (has("y") || has("aa") || lang === "fr") ? "d" : has("y") ? "j" : "y";
+  if (has("aa") && !has("y") && (lang === "fr" || to.j === "d")) to.a = "y";
+  return sec.replace(all, (m) => (m === "," ? "." : word.test(m) && !/^a$/i.test(m) ? m.replace(/[tuja]/gi, (x) => to[x.toLowerCase()] || x) : m));
+}
+function englishMarks(sec, lang) {
+  if (fractionAt(sec)) return sec;
+  const at = /[0#?](?:[0#?., \u00a0\u202f]*[0#?])?[.,]*/.exec(sec.replace(new RegExp(`${LITERAL}|\\[[^\\]]*\\]|E[+-][0#]+`, "gi"), (t) => "\0".repeat(t.length)));
+  if (!at) return sec;
+  const p = at[0], core = p.replace(/[.,]+$/, ""), put = (x) => sec.slice(0, at.index) + x + sec.slice(at.index + p.length);
+  const spaces = /(?<=[#?])[ \u00a0\u202f](?=[0#?]{3}(?![0#?]))/g;
+  if (lang === "fr" && spaces.test(core)) return put(p.replace(/,/g, ".").replace(spaces, ","));
+  const commas = core.split(",").length - 1, points = core.split(".").length - 1;
+  const own = /\..*,/.test(core)                                         // #.##0,00: English has no such code
+    || lang !== "en" && (commas ? commas === 1 && !points && !/[#?],[#?]{2}[0#?]$/.test(core) : points > 1 || /[#?]\.[#?]{2}[0#?]$/.test(core));
+  return own ? put(p.replace(/[.,]/g, (x) => (x === "." ? "," : "."))) : sec;
+}
+
 function compile(fmt) {
   if (fmt.length > 255) fmt = "General";
   let hit = fmtCache.get(fmt);

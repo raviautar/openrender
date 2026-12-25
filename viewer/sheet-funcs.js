@@ -3,7 +3,7 @@
 //
 // FUNCS[name] = {args, desc, fn(args, X)}; see sheet-values.js for what a function gets.
 
-import { formatValue, toSerial, fromSerial, dayParts, roundTo, calendarOrder, isDateFormat, textDay } from "./sheet-format.js";
+import { formatValue, toSerial, fromSerial, dayParts, roundTo, calendarOrder, isDateFormat, textDay, englishCode } from "./sheet-format.js";
 import { F, def, isErr, E, Ref, isRef, toArr, scalar, toNum, toStr, toBool, each, nums, eachNum, least, most, many, lift, spread, firstErr, num1, finite, compareValues, wild, criterion, size, ifsCollect, matchAll, day, dateArgs, addMonths, lookupIn, textOf, longest } from "./sheet-values.js";
 
 export * from "./sheet-values.js";
@@ -270,7 +270,7 @@ def("SEARCH", "search_for, text, [start]", "Where text starts (any case, * and ?
   const i = wild(a0).find(s.slice(k - 1));
   return i < 0 ? E.VALUE : i + k;
 }, 3));
-def("TEXT", "value, format", "A number as text in a format.", lift(([v, f], X) => { const fs = toStr(f, X.locale); if (firstErr(v, fs)) return firstErr(v, fs); X.step(50 + fs.length); const n = typeof v === "string" ? toNum(v, X.locale) : v ?? 0; const out = formatValue(isErr(n) ? v : n, fs, X.locale); return out.error ? E.VALUE : out.text; }, 2));
+def("TEXT", "value, format", "A number as text in a format.", lift(([v, f], X) => { const fs = toStr(f, X.locale); if (firstErr(v, fs)) return firstErr(v, fs); X.step(50 + fs.length); const n = typeof v === "string" ? toNum(v, X.locale) : v ?? 0; if (!fs && typeof n === "number") return ""; const out = formatValue(isErr(n) ? v : n, englishCode(fs, X.locale), X.locale); return out.error ? E.VALUE : out.text; }, 2));
 def("VALUE", "text", "Text that reads as a number, as that number.", lift(([v], X) => (typeof v === "boolean" ? E.VALUE : toNum(v, X.locale))));
 def("REPT", "text, times", "Text repeated.", lift(([t, n], X) => { const s = toStr(t, X.locale), k = toNum(n); if (firstErr(s, k)) return firstErr(s, k); return k < 0 || s.length * k > 32767.5 ? E.VALUE : s.repeat(Math.trunc(k)); }, 2));
 def("EXACT", "text1, text2", "TRUE when two texts are the same, case and all.", lift(([a, b], X) => { const s = toStr(a, X.locale), t = toStr(b, X.locale); return firstErr(s, t) || s === t; }, 2));

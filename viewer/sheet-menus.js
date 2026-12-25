@@ -7,7 +7,7 @@ import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast
 import { K } from "./keys.js";
 import { detailsItems } from "./details.js";
 import { parseRange, parseAddr, addr, rangeText, colName, colIndex, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
-import { FORMATS, formatValue, changeDecimals, isDateFormat, toSerial, fromSerial, todayIn, LOCALES } from "./sheet-format.js";
+import { FORMATS, formatValue, changeDecimals, isDateFormat, toSerial, fromSerial, todayIn, LOCALES, englishCode } from "./sheet-format.js";
 import { headedBlock } from "./sheet-lines.js";
 import { tableFrom } from "./sheet-table.js";
 import { planSort, dryRun, valueChanges, sayChanges } from "./sheet-sort.js";
@@ -406,8 +406,8 @@ export function createMenus(X) {
         for (const [g, f, s] of hits.slice(0, 14)) { const b = row({ label: s, hint: g }); b.addEventListener("click", () => setFmt(f)); list.append(b); }
         if (!list.children.length) {
           // a pattern typed: use it as a custom format
-          const b = row({ label: `Use “${input.value.trim()}”`, hint: formatValue(sample, input.value.trim(), L).text });
-          b.addEventListener("click", () => setFmt(input.value.trim()));
+          const b = row({ label: `Use “${input.value.trim()}”`, hint: formatValue(sample, englishCode(input.value.trim(), L), L).text });
+          b.addEventListener("click", () => setFmt(englishCode(input.value.trim(), L)));
           list.append(b);
         }
         return;
@@ -450,7 +450,7 @@ export function createMenus(X) {
   async function customFormat() {
     const cur = curCell()?.fmt || "";
     const f = await promptDialog({ title: "Custom format", label: "A pattern, such as #,##0.00, 0.0%, \"$\"#,##0, yyyy-mm-dd or [Red]-0.00", value: cur, confirm: "Apply" });
-    if (f) fmtRanges({ fmt: f });
+    if (f) fmtRanges({ fmt: englishCode(f, G.model.book.locale) });
   }
 
   // ---------- cell types

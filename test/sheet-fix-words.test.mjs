@@ -72,3 +72,17 @@ table("letters with accents stand with their letter, not after z", [["Frank", 1]
   ["=TEXTJOIN(\" \",TRUE,SORT(A1:A7))", "Eline \u00c9mile Frank Olga \u00d6zil zebra Zoe"], ["=TEXTJOIN(\" \",TRUE,SORT(A1:A7,1,-1))", "Zoe zebra \u00d6zil Olga Frank \u00c9mile Eline"], ["=TEXTJOIN(\"\",TRUE,SORTBY(B1:B7,A1:A7))", "3217654"],
   ["=\"\u00c9mile\"<\"Frank\"", true], ["=\"\u00e9\"=\"e\"", false], ["=\"\u00e9\">\"e\"", true], ["=\"\u00e9\"=\"\u00c9\"", true], ["=\"stra\u00dfe\"<\"strasze\"", true], ["=\"_a\"<\"a\"", true], ["=\"a-b\"<\"ab\"", true],
 ]);
+
+for (const [locale, rows, cases] of [
+  ["nl-NL", [[DAY + 0.65625, 1234.567]], [
+    ["dd-mm-jjjj", "10-12-2026"], ["d mmmm jjjj", "10 december 2026"], ["jj", "26"], ["jjjjmmdd", "20261210"], ["uu:mm", "15:45"], ["[u]:mm", "1112799:45"], ["dd-mm-yyyy hh:mm", "10-12-2026 15:45"], ["yyyy-mm-ddThh:mm", "2026-12-10T15:45"],
+    ["0,00", "1234,57", 1], ["#.##0,00", "1.234,57", 1], ["\u20ac #.##0,00;[Rood]-\u20ac #.##0,00", "\u20ac 1.234,57", 1], ["#.##0", "1.235", 1], ["#.###", "1.235", 1], ["0,0E+00", "1,2E+03", 1], ["Standaard", "1234,567", 1],
+    // the English codes, as files and agents have them
+    ["#,##0.00", "1.234,57", 1], ["#,##0", "1.235", 1], ["0.00", "1234,57", 1], ["0.0,", "1,2", 1],
+  ]],
+  ["de-DE", [[DAY, 1234.567]], [["TT.MM.JJJJ", "10.12.2026"], ["TTTT, T. MMMM JJJJ", "Donnerstag, 10. Dezember 2026"], ["JJJJMMTT", "20261210"], ["#.##0,00 \u20ac", "1.234,57 \u20ac", 1], ["dd.mm.yyyy", "10.12.2026"]]],
+  ["fr-FR", [[DAY, 1234.567]], [["jj/mm/aaaa", "10/12/2026"], ["jjjj j mmmm aaaa", "jeudi 10 d\u00e9cembre 2026"], ["0,00", "1234,57", 1], ["dd/mm/yyyy", "10/12/2026"]]],
+  // in an English book only what an English code cannot be
+  ["en-US", [[DAY, 1234.567]], [["dd-mm-jjjj", "10-12-2026"], ["TT.MM.JJJJ", "10.12.2026"], ["#.##0,00", "1,234.57", 1], ["0,00", "1,235", 1], ["#.##0", "1234.567", 1], ["mmmm d at h:mm", "December 10 at 0:00"]]],
+]) table(`TEXT reads the codes Excel has in ${locale}`, rows, cases.map(([f, want, col = 0]) => [`=TEXT(${"AB"[col]}1,"${f}")`, want]), { locale });
+table("TEXT with an empty format is empty", [[5, null]], [["=TEXT(A1,\"\")", ""], ["=TEXT(A1,B1)", ""]]);
