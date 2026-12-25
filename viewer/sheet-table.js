@@ -88,7 +88,7 @@ export function goesOn(engine, sid, g, r, { again = false } = {}) {
     if (typeof v === "string") return kindOfText(engine, v, locale);
     return "?";
   };
-  const empty = (k) => { for (let c = g.c1; c <= g.c2; c++) if (kind(k, c)) return false; return true; };
+  const empty = (k) => nothingIn(engine, sid, g, k);
   if (r + 1 >= b.rows || r - g.r1 < 2 || !empty(r) || empty(r + 1)) return -1;
   let e = r + 1; while (e + 1 < b.rows && !empty(e + 1)) e++;
   const said = (k) => { const w = []; for (let c = g.c1; c <= g.c2; c++) if (kind(k, c) === "w") w.push(engine.value(sid, k, c)); return w.join(" "); };
@@ -153,6 +153,9 @@ export function goesOn(engine, sid, g, r, { again = false } = {}) {
   return TOTAL.test(said(r + 1)) || (again && filled.every((f, i) => !f || kind(r + 1, g.c1 + i))) ? e : -1;
 }
 
+// An empty row of g: nothing in it, or nothing but empty tick boxes (a row put in between two others).
+const nothingIn = (engine, sid, g, r) => { for (let c = g.c1; c <= g.c2; c++) { const v = engine.value(sid, r, c); if (v != null && (typeof v === "string" ? v.trim() : v !== false || g.c1 === g.c2)) return false; } return true; };
+
 // A table that stops at a row of totals while the same columns go on under it (a table made of the Q1 rows, then "Q1
 // subtotal" and the Q2 rows): those rows, down to the last of them. Each row under it is like the rows of g column by
 // column, or adds up ("Q2 subtotal", "TOTAL"); at least one is data.
@@ -165,7 +168,7 @@ export function carriesOn(engine, sid, g, r) {
     if (typeof v === "string") return kindOfText(engine, v, locale);
     return "?";
   };
-  const empty = (k) => { for (let c = g.c1; c <= g.c2; c++) if (kind(k, c)) return false; return true; };
+  const empty = (k) => nothingIn(engine, sid, g, k);
   if (r >= b.rows || r - g.r1 < 3 || empty(r)) return -1;
   const said = (k) => { const w = []; for (let c = g.c1; c <= g.c2; c++) if (kind(k, c) === "w") w.push(engine.value(sid, k, c)); return w.join(" "); };
   const sums = (k) => TOTAL.test(said(k));
@@ -227,9 +230,8 @@ export function tableFrom(engine, sid, sheet, r, c) {
 export function dataRows(engine, sid, sheet, g, from = g.r1) {
   const out = [];
   for (let r = from; r <= g.r2; r++) {
-    let any = false;
-    for (let c = g.c1; c <= g.c2 && !any; c++) { const v = engine.value(sid, r, c); any = v != null && v !== ""; }
-    if (any && !totalsRow(sheet, r, g.c1, g.c2, (y, c) => engine.value(sid, y, c))) out.push(r);
+    if (nothingIn(engine, sid, g, r)) continue;
+    if (!totalsRow(sheet, r, g.c1, g.c2, (y, c) => engine.value(sid, y, c))) out.push(r);
   }
   return out;
 }

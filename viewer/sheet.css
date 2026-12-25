@@ -39,6 +39,8 @@ body.is-sheet.sx-panel-open .subbar, body.is-sheet.chat-open .subbar { right: 36
 #sheet-stage { position: fixed; top: var(--bars-h); left: 0; right: 0; bottom: var(--sx-tabs-h); background: var(--surface); }
 body.sx-panel-open #sheet-stage, body.chat-open #sheet-stage { right: 360px; }
 .sx-grid { position: absolute; inset: 0; overflow: hidden; }
+/* on a phone the find bar has a place of its own over the grid (find.js) */
+@media (max-width: 640px) { .sx-grid { margin-top: var(--find-room, 0px); } }
 .sg-canvas { position: absolute; top: 0; left: 0; }
 .sg-scroll { position: absolute; inset: 0; overflow: auto; outline: 0; cursor: cell; overscroll-behavior: contain; }
 .sg-spacer { width: 1px; height: 1px; }

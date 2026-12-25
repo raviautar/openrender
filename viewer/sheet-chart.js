@@ -43,7 +43,7 @@ function vectorsOf(engine, sid, parts, byRows) {
 // as they are now ("R": its total too), then "c" its columns, when the pivot has one per month, say, and the chart all of
 // those. false: over a part of it, as somebody picked it. None: made before this, so one that stops short says it (left).
 //   wholeOf(engine, sid, range) -> "r" | "R" | "rc" | ... | false | null (over no such table)
-function fillUnder(engine, sid, parts) {
+export function fillUnder(engine, sid, parts) {
   let f = null;
   for (const { sheet, g } of parts) {
     const psid = sheet == null ? sid : engine.sheetId(sheet), o = psid && g.r2 > g.r1 ? engine.spillAt(psid, g.r1 + 1, g.c1) : null;
