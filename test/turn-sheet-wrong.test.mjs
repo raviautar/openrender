@@ -101,10 +101,10 @@ test("a column called Total that is quantity times price is what the page leads 
 
 // ---------- two kinds of money
 
-test("amounts beside a column of EUR, USD and JPY have no total, and the page says so; hours and an amount in euros do", async () => {
+test("amounts beside a column of EUR, USD and JPY have a total each, never one of them all, and the page says so; hours and an amount in euros do", async () => {
   const p = await turned("Date|Customer|Currency|Amount / 2026-11-02|Acme|EUR|300 / 2026-11-05|Beta|JPY|300000 / 2026-12-02|Cato|USD|800");
-  assert.equal(p.lede, "3 rows in Customer.");
-  assert.ok(p.notes.includes("“Amount” is in EUR, JPY and USD, so it has no total here."), p.notes.join());
+  assert.equal(p.lede, "Amount comes to €300, 300,000 JPY and $800.");
+  assert.ok(p.notes.includes("“Amount” is in EUR, JPY and USD, each added up by itself."), p.notes.join());
   assert.ok(!/300,?800|301,?100/.test([p.lede, ...p.tiles, ...p.charts].join()));
   assert.match(p.rows[0], /Beta\|JPY\|300,000/);
   const q = await turned("Who|Hours|Ccy|Fee|VAT|Amount EUR / Ann|2|EUR|100|21|121 / Bo|3|USD|200|0|180 / Cy|4|eur|50|10|60");
@@ -113,6 +113,12 @@ test("amounts beside a column of EUR, USD and JPY have no total, and the page sa
   // with signs in the cells the same is said
   const s = await turned("Country|Revenue / NL|100 / US|200 / UK|50", { f: { B2: "€#,##0", B3: "$#,##0", B4: "£#,##0" } });
   assert.ok(s.notes.includes("“Revenue” is in €, $ and £, so it has no total here."), s.notes.join());
+});
+
+test("eur, Euro and € are one money, A$ is none of $; a row that names no money is said, now or later", async () => {
+  const p = await turned("Customer|Ccy|Amount / Acme|EUR|300 / Beta|eur|20 / Cato|USD|800 / Dora|€|1 / Evi|A$|7 / Finn||50", { later: [{ op: "cells.set", at: "A8", values: rowsOf("Gus|euro|400 / Hal|usd|5") }] });
+  assert.equal(p.lede, "Amount comes to €721, $805 and A$7.");
+  assert.equal(p.counted, "8 rows counted. 1 row has no “Ccy”: its “Amount” isn't in the totals here.");
 });
 
 test("one money for all adds up; a row in another one that comes later is said", async () => {
