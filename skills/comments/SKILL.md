@@ -9,7 +9,7 @@ The user pins comments on designs, whiteboards, slides and code renders, comment
 
 ## Working through them
 
-1. `list_comments {id?}`: the open threads, oldest first. Without `id`, across every artifact. `status` on each is `open` (the user spoke last) or `answered` (you did); skip the answered ones unless the user points at one.
+1. `list_comments {id?}`: the open threads, oldest first. Without `id`, across every artifact. `status` on each is `open` (the user spoke last), `answered` (you did) or `asked` (you asked them something); skip those two unless the user points at one.
 2. For each thread, read where it sits:
    - `artifact` is the artifact; `page` the page id and name.
    - `anchor.board` is a design's board file (`anchor.file` its path, `anchor.title` its name); `x`, `y` the spot from its top left, in board pixels. `anchor.element`, when there, names the element as the layers show it (`Heading "Welcome"`, `Button "Create account"`). `read_file` the board.

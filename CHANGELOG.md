@@ -149,12 +149,12 @@ What you made stays where it is and looks as it did. To update the plugin from G
 - It works in small steps: part of a file (`edit_file`), many artboards or slides in one go (`design_ops`, `deck_ops`), one step back (`undo_change`).
 - `import_file` brings in a file of any kind, `export_artifact` saves one in any of its formats, `turn_into`, `search_artifacts`, `add_comment` and `restore_artifact` do what you do on the page.
 - The tools take fewer words in every chat, and every skill was rewritten after watching agents use them.
-- The plugin's hooks tell the OpenRender on your computer when you send your agent a message and when it stops, so its pages show it at work at once. Nothing you type is sent. `OPENRENDER_AT_WORK=off` turns them off.
+- The plugin's hooks tell the OpenRender on your computer when you send your agent a message and when it stops, so its pages show it at work at once, and hand the agent the slide you have in view. Nothing you type is sent. `OPENRENDER_AT_WORK=off` turns them off.
 
 ### For developers
 
 - Renders are kept in `~/.openrender/data`, however you installed OpenRender. A clone that already kept renders in its own `data/` goes on using that, and nothing is moved.
-- The MCP server no longer writes into another OpenRender that answers on port 4321. Without `OPENRENDER_URL` it uses one there only when it keeps the same data folder.
+- The MCP server no longer writes into another OpenRender that answers on port 4321. Without `OPENRENDER_URL` it uses one there when it keeps the same data folder, or when its own folder is still empty.
 - Other websites open in your browser can't read or change your renders through the local server. Under a name of your own, set `OPENRENDER_PUBLIC_URL` or `OPENRENDER_ALLOWED_HOSTS`. `OPENRENDER_ACCESS_TOKEN` asks everyone for a token.
 - Gone: `wait_for_comments`, `openrender wait`, `/api/comments/wait`, `/api/agents` and the send routes. `list_comments` is how an agent reads comments.
 - `openrender room` says what takes the room on the disk, `openrender kept <id>` lists files replaced or deleted by their path for 30 days, and `openrender tools` lists every tool the MCP server has.

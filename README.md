@@ -100,7 +100,7 @@ claude plugin update openrender@openrender
     </td>
     <td width="50%" valign="top">
       <img src="docs/media/deck.webp" alt="A slide deck with a purple title slide and four more slides in the strip." width="100%"><br>
-      <b>Slides.</b> Ten layouts, text styles, transitions, speaker notes and a presenter view. Export to PDF, PNG, zip or PowerPoint.
+      <b>Slides.</b> Eleven layouts, text styles, transitions, speaker notes and a presenter view. Export to PDF, PNG, zip, PowerPoint or a web page.
     </td>
   </tr>
   <tr>
@@ -120,7 +120,7 @@ claude plugin update openrender@openrender
     </td>
     <td width="50%" valign="top">
       <img src="docs/media/ds.webp" alt="A design system's overview page with its name, colours and brand rules." width="100%"><br>
-      <b>Design systems.</b> Tokens, components with live previews, fonts and assets, used by designs, decks and dashboards.
+      <b>Design systems.</b> Tokens, components with live previews, fonts and assets, used by every other kind.
     </td>
   </tr>
 </table>
@@ -179,7 +179,7 @@ flowchart LR
 | --- | --- | --- |
 | `PORT` | `4321` | The server's port. The MCP server looks for OpenRender there too. |
 | `OPENRENDER_DATA` | `~/.openrender/data` (a clone whose `data/` already holds renders keeps that) | Where renders live. |
-| `OPENRENDER_URL` | `http://127.0.0.1:4321` | The server the CLI and the MCP server talk to. Set, the MCP server uses it whatever folder it keeps, and when it doesn't answer the agent says so and writes nowhere else (with `OPENRENDER_DATA` set too, it starts one on that folder). Not set, it uses the one on 4321 only when that keeps the MCP server's own folder; another OpenRender there is left alone, and the agent is told which folder is which. |
+| `OPENRENDER_URL` | `http://127.0.0.1:4321` | The server the CLI and the MCP server talk to. Set, the MCP server uses it whatever folder it keeps, and when it doesn't answer the agent says so and writes nowhere else (with `OPENRENDER_DATA` set too, it starts one on that folder). Not set, it uses the one on 4321 when that keeps the MCP server's own folder, or when its own folder holds no renders; otherwise another OpenRender there is left alone. The agent is told which folder is which. |
 | `OPENRENDER_PUBLIC_URL` | | The base of every link handed out, when people open OpenRender through a proxy. |
 | `OPENRENDER_USER` | `You` | Your name on comments, chat and versions; its first letter is your avatar. |
 | `OPENRENDER_USER_AVATAR` | none | An `https` address of your photo, shown instead of the letter. |
