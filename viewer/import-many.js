@@ -41,8 +41,10 @@ function styled() {
 // What a file come back onto his render brought: "2 tracked changes as suggestions, 1 new comment".
 const many_ = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 export function backSaid(r) {
+  // a deck's: what else is in the file (a slide added or copied there, one taken out) is said too, not "no words changed"
+  const notes = r.type === "slides" ? (r.notes || []).slice(0, 2).map((n) => String(n).replace(/\.$/, "")) : [];
   const what = r.type === "slides"
-    ? [r.edits ? `changed words on ${many_(r.slides, "slide")} wait there to take or leave` : "no words changed in it", r.comments ? many_(r.comments, "new comment") : ""]
+    ? [r.edits ? `changed words on ${many_(r.slides, "slide")} wait there to take or leave` : notes.length ? "" : "no words changed in it", r.comments ? many_(r.comments, "new comment") : "", ...notes]
     : r.type === "sheet"
     ? [r.cells?.length || r.tabs?.length ? "what they changed waits beside it to take or leave" : "", r.comments ? many_(r.comments, "new comment") : ""]
     : [r.already ? "it came back before, and what it has waits there already" : r.suggestions ? `${many_(r.suggestions, "tracked change")} as suggestions` : "", r.comments ? many_(r.comments, "new comment") : ""];

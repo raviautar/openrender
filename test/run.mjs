@@ -38,7 +38,7 @@ export const ONE_AT_A_TIME = [
   "doc-beside-browser.test.mjs",
   "import-many-browser.test.mjs", "tabs-browser.test.mjs", "note-kind-browser.test.mjs", "parts-late-browser.test.mjs", "comment-gone-browser.test.mjs", "comment-near-pin-browser.test.mjs", "board-press-browser.test.mjs", "board-caption-move-browser.test.mjs", "layers-move-browser.test.mjs", "rename-undo-browser.test.mjs", "phone-canvas-browser.test.mjs", "agent-card-comment-browser.test.mjs", "design-start-browser.test.mjs", "comment-offline-browser.test.mjs", "comment-thumb-browser.test.mjs", "agent-card-seen-browser.test.mjs",
   "look-doc-pages-browser.test.mjs", "look.test.mjs", "exports-out.test.mjs", "host-export.test.mjs", "keys-design.test.mjs", "agent-docs.test.mjs",
-  "canvas-buttons-browser.test.mjs", "slides.test.mjs", "slide-buttons-browser.test.mjs", "slides-habits-browser.test.mjs", "slides-drop-browser.test.mjs", "deck-back-browser.test.mjs", "page-head.test.mjs",
+  "canvas-buttons-browser.test.mjs", "slides.test.mjs", "slide-buttons-browser.test.mjs", "slides-habits-browser.test.mjs", "slides-drop-browser.test.mjs", "deck-back-browser.test.mjs", "phone-deck-browser.test.mjs", "page-head.test.mjs",
   "cdp.test.mjs", "sheet-buttons-browser.test.mjs", "doc-buttons-browser.test.mjs", "doc-viewing-browser.test.mjs", "doc-end-browser.test.mjs", "page-file.test.mjs",
   "dash-buttons-browser.test.mjs", "agent-sheets.test.mjs", "design-files.test.mjs", "host-agent.test.mjs",
   "search.test.mjs", "doc-keys-browser.test.mjs", "zoom-still.test.mjs", "pptx-read.test.mjs",
