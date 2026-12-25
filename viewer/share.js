@@ -126,7 +126,7 @@ export async function exportItems(ctx) {
 export async function openShare({ title, link, exportCtx }) {
   const i = await serverInfo();
   // A phone sends the link with its own share sheet (Messages, Mail, AirDrop, Copy); elsewhere the button copies.
-  const native = typeof navigator.share === "function" && matchMedia("(hover: none) and (pointer: coarse)").matches;
+  const native = !i.local && typeof navigator.share === "function" && matchMedia("(hover: none) and (pointer: coarse)").matches;
   const d = document.createElement("dialog");
   d.className = "oa-dialog share-dialog";
   d.setAttribute("aria-labelledby", "share-title");
