@@ -544,7 +544,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
         <h1 className="app-head-title">Your renders</h1>
         <label className="app-search">
           <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" /></svg>
-          <input type="search" placeholder="Search names, words, colours, a day…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search your renders" enterKeyHint="search" />
+          <input type="search" placeholder="Search names, words, a day…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search your renders" enterKeyHint="search" />
         </label>
         <button type="button" ref={optsButton} className="app-opts-btn" aria-expanded={opts} aria-controls="app-opts" aria-label={on ? `Filter and sort, ${on} on` : "Filter and sort"} onClick={() => setOpts(!opts)}>
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h14M5.5 10h9M8 14h4" /></svg>
