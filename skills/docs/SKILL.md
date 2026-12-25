@@ -54,7 +54,7 @@ CommonMark with GitHub task lists and tables, plus:
 | A heading in this tab | `[Roles](#roles)`: the heading in lower case, punctuation dropped, spaces as dashes ("What we don't repair" is `#what-we-dont-repair`; a second one of the same name ends in `-1`) |
 | Alignment, spacing, indent | ` {align=center spacing=1.5 indent=1}` at the end of a block |
 | Coloured words | `[words]{color=red bg=yellow font=Georgia size=14}` |
-| Table options | a line after the table: `{header=off borders=rows width=full}` |
+| Table options | a line after the table: `{header=off}` for one without a header row, `{borders=rows}` or `{borders=none}`; `{width=full}` makes it wider than the text, for many columns only |
 | Chart | a ` ```chart ` block, below |
 | Diagram | a ` ```mermaid ` block, below |
 | Equation | LaTeX between a line `$$` and the next line `$$` (or `$$ E = mc^2 $$` alone on a line): drawn as maths on the page and in the PDF, an equation in Word. Fractions, sub and superscripts, roots, Greek, sums and integrals with limits, `\left( \right)`, `\text{}`, accents, `pmatrix`, `cases` and `aligned`; get_doc's check names a command it doesn't know |

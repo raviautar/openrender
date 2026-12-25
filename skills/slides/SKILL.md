@@ -1,6 +1,6 @@
 ---
 name: slides
-description: Build and change slide decks in OpenRender while the user edits and presents them. Use for slides, a deck, a presentation, a pitch or a talk in OpenRender, comments on a slide, or exporting a deck to PDF, PNG or PowerPoint, or bringing a PowerPoint file in.
+description: Build and change slide decks in OpenRender while the user edits and presents them. Use for slides, a deck, a presentation, a pitch or a talk, comments on a slide, or exporting a deck to PDF, PNG or PowerPoint, or bringing a PowerPoint file in.
 ---
 
 # Slides in OpenRender
