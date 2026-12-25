@@ -7,7 +7,8 @@ import "./fixtures/no-supabase-js.mjs";
 import { hosted } from "./fake-supabase.mjs";
 import { ROOT } from "./helpers.mjs";
 import { askPage, hereOf } from "../site/lib/supabase/ask-page.mjs";
-import { signFrom, askedHere } from "../viewer/said.js";
+import { signFrom, askedHere, hereNow } from "../viewer/said.js";
+import { tellWhere } from "../viewer/design-where.js";
 
 const { createMcp } = await import("../site/lib/supabase/agent.mjs");
 const text = async (mcp, ctx, name, args) => { const r = (await mcp.handle({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }, ctx)).json; assert.ok(!r.result?.isError, JSON.stringify(r)); return r.result.content.map((c) => c.text).join("\n"); };
@@ -79,6 +80,20 @@ test("on the site's several instances an agent sees the cells selected and the s
   assert.equal(v.n, slides.length);
   assert.equal(v.did.label, "Typed");
 
+  // A design: the page and the boards in view, as its own page answers (viewer/design-where.js, said.js); of two windows
+  // the one he moved in last, not the one that only said it is still open.
+  const design = (await ann.call("POST", "/api/artifacts", { type: "design", title: "Shop" })).body.id;
+  await ann.call("POST", `/api/artifacts/${design}/canvas/ops`, { ops: ["Home", "Order"].map((n, i) => ({ op: "board.add", file: `${n}.dc.html`, entry: { x: i * 500, y: 0, w: 390, h: 844, title: n }, html: `<!doctype html><h1>${n}</h1>` })) }, one);
+  const page = (await ann.call("GET", `/api/artifacts/${design}/canvas`, null, two)).body.canvas.pages[0].id, told = [];
+  const w2 = tellWhere({ id: design, now: () => ({ page, boards: ["Order.dc.html"], shown: 1 }), send: (b) => told.push(b), doc: null, win: null, hold: 0 });
+  w2.say(); await new Promise((r) => setTimeout(r, 20)); w2.stop();
+  assert.deepEqual(told, [{ page, boards: ["Order.dc.html"], shown: 1 }]);
+  const answer = hereNow(Date.now() + 5000).viewing;
+  assert.deepEqual([answer.page, answer.boards, answer.shown], [page, ["Order.dc.html"], 1]);
+  assert.ok(answer.ago >= 5000 && answer.movedAgo === answer.ago, JSON.stringify(answer));
+  pages.set((await ann.call("GET", `/api/artifacts/${design}/signs`, null, two)).body.topic, [() => ({ viewing: { page, boards: ["Home.dc.html"], shown: 1, ago: 10, movedAgo: 90000 } }), () => ({ viewing: answer })]);
+  assert.match(await text(mcp, ctx, "get_canvas", { id: design }), /The user has page .{0,40}board .{0,12}Order.{0,80} in view now/);
+
   // The page closed (its last word may have gone to the other instance): nothing selected any more, and nobody asked.
   pages.delete(topic);
   const asked = seen.asked;
@@ -114,4 +129,32 @@ test("a made-up render id, or many, opens no socket: only a render this instance
   const sheet = (await ann.call("POST", "/api/artifacts", { type: "sheet", title: "Costs" })).body.id;
   const n = (await ann.call("GET", `/api/artifacts/${sheet}/signs`)).body;
   assert.ok(n.ttl > 0 && n.ttl <= 86400000, JSON.stringify(n));
+});
+
+test("asking the open page, and what a page says itself, brings no old version and no picture of the render down", async (t) => {
+  const keep = ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY"].map((k) => [k, process.env[k]]), ws = globalThis.WebSocket;
+  Object.assign(process.env, { NEXT_PUBLIC_SUPABASE_URL: "http://rt.example", NEXT_PUBLIC_SUPABASE_ANON_KEY: "anon-made-up", SUPABASE_SERVICE_ROLE_KEY: "service-made-up" });
+  const pages = new Map(), { WS, seen } = fakeRealtime(pages);
+  globalThis.WebSocket = WS;
+  t.after(() => { globalThis.WebSocket = ws; for (const [k, v] of keep) v == null ? delete process.env[k] : (process.env[k] = v); });
+  const w = hosted(t), ann = w.person("ann"), id = await ann.doc("Plan", "Their first line.\n"), big = "A line that makes this old version a big one, so that it is kept in the bucket.\n".repeat(4000);
+  for (let i = 0; i < 9; i++) {
+    assert.equal((await ann.call("PUT", `/api/artifacts/${id}/doc/tabs/t1`, { markdown: `${i}\n${big}` })).status, 200);
+    const [now] = (await ann.call("GET", `/api/artifacts/${id}/doc/versions`)).body;
+    assert.equal((await ann.call("PATCH", `/api/artifacts/${id}/doc/versions/${now.id}`, { name: `Draft ${i}` })).status, 200);
+  }
+  await ann.call("PUT", `/api/artifacts/${id}/doc/tabs/t1`, { markdown: "Their last line.\n" });
+  const topic = (await ann.call("GET", `/api/artifacts/${id}/signs`)).body.topic, asked = [];
+  assert.ok(Object.keys(w.row(id).content.blobs || {}).filter((f) => f.startsWith("doc/.history/")).length >= 5, "old versions are in the bucket");
+  w.db.H.wait = async (i) => { if (i.op === "download") asked.push(i.p); };
+  const read = async () => text(createMcp({ host: w.newHost(), repoRoot: ROOT, siteUrl: "https://site.example" }), { ...ann.ctx, agent: { name: "Claude", session: "a".repeat(16) } }, "get_doc", { id });
+  assert.doesNotMatch(await read(), /Selected:/);
+  assert.equal(seen.sockets, 1, "asked whether a page is open");
+  assert.deepEqual(asked, [], "nobody there: none came down");
+  pages.set(topic, [() => ({ selected: { items: ["the words “last line”"], ago: 500 } })]);
+  assert.match(await read(), /Selected: .*last line/);
+  assert.deepEqual(asked, [], "a page that answers: none came down");
+  // the page tells an instance that hasn't had the render yet
+  assert.equal((await ann.call("PUT", `/api/artifacts/${id}/selected`, { items: ["the words “first”"] }, w.newHost())).status, 200);
+  assert.deepEqual(asked, [], "said by the page: none came down");
 });

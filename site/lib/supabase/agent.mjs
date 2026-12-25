@@ -159,7 +159,7 @@ export function createMcp({ host, repoRoot, siteUrl, now = Date.now }) {
         return result(id, {
           protocolVersion: KNOWN.includes(params?.protocolVersion) ? params.protocolVersion : PROTOCOL,
           capabilities: { tools: {} },
-          serverInfo: { name: "openrender", title: "OpenRender (hosted)", version: "0.17.0" },
+          serverInfo: { name: "openrender", title: "OpenRender (hosted)", version: "0.18.0" },
           instructions: INSTRUCTIONS,
         });
       case "ping":

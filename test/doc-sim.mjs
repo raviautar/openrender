@@ -5,10 +5,11 @@
 //
 //   node test/doc-sim.mjs 1 5000          runs seeds 1 to 5000 and counts what went wrong
 //   node test/doc-sim.mjs 42              one seed, step by step
+//   WINDOWS=1 node test/doc-sim.mjs 1 5000   with more windows of each, and lines that drop
 
 const ROOT = process.env.ROOT || new URL("..", import.meta.url).pathname;
 const { parseDoc, serializeDoc, plainOf, hashText } = await import(ROOT + "/viewer/doc-md.js");
-const { createSync } = await import(ROOT + "/viewer/doc-sync.js");
+const { createSync, browserDrafts } = await import(ROOT + "/viewer/doc-sync.js");
 const { createHistory } = await import(ROOT + "/viewer/doc-history.js");
 const { cloneBlock } = await import(ROOT + "/viewer/doc-merge.js");
 const { spliceRuns, sliceRuns, concatRuns } = await import(ROOT + "/viewer/doc-edits.js");
@@ -18,11 +19,13 @@ function random(seed) {
   const next = () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   return { next, n: (k) => Math.floor(next() * k), pick: (a) => a[Math.floor(next() * a.length)], p: (x) => next() < x };
 }
+const storage = (m = new Map()) => ({ get length() { return m.size; }, key: (i) => [...m.keys()][i] ?? null, getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, String(v)), removeItem: (k) => void m.delete(k), all: () => [...m].map((x) => x.join(" = ")).join("\n      ") || "nothing" });
 const settled = async () => { for (let i = 0; i < 40; i++) await null; };
 const WORD = /[bmna]\d+x/g;
 const marked = (s) => s.match(WORD) || [];
 
-export async function run(seed, { steps = null, trace = null } = {}) {
+// windows: more windows of the same people come and go, their browser's drafts shared, and lines drop for a while.
+export async function run(seed, { steps = null, trace = null, windows = false } = {}) {
   const R = random(seed), log = (...a) => trace?.push(a.join(" "));
 
   // ---------- the clock
@@ -65,13 +68,14 @@ export async function run(seed, { steps = null, trace = null } = {}) {
     text = md;
     if (saved.at(-1) !== was) saved.push(was);
     saved.push(H());
+    if (from) log("  ", from.name, from.window, "saved", JSON.stringify(md));
     for (const p of pages) if (p !== from && (calm || !R.p(0.2))) after(calm ? 1 : R.n(400), () => { if (p.open) p.sync.pull("t1"); });
     return H();
   };
   const answerPut = (page, md, base, sent) => (base === H() ? { r: { hash: write(md, page) } }
     : { e: Object.assign(new Error("stale"), { status: 409, data: { markdown: text, hash: H(), ...(sent.length ? { had: hadOf(base, sent) } : {}) } }) });
-  const net = (fn, who) => new Promise((res, rej) => {
-    const how = calm ? "ok" : R.pick(["ok", "ok", "ok", "late", "lost", "no answer", "twice"]), fail = () => rej(new TypeError("Failed to fetch"));
+  const net = (fn, who, off) => new Promise((res, rej) => {
+    const how = calm ? "ok" : off ? "lost" : R.pick(["ok", "ok", "ok", "late", "lost", "no answer", "twice"]), fail = () => rej(new TypeError("Failed to fetch"));
     if (how !== "ok") log("  ", who, "network:", how);
     if (how === "lost") { after(R.n(300), fail); return; }
     after(how === "late" ? 200 + R.n(3000) : R.n(60), () => {
@@ -84,11 +88,12 @@ export async function run(seed, { steps = null, trace = null } = {}) {
 
   // ---------- a person's page, and what their browser kept from the one before
   class Page {
-    constructor(name) { Object.assign(this, { name, kept: new Map(), conflicts: 0, n: 0, windows: 0, open: false }); }
+    constructor(name, of = null) { Object.assign(this, { name, kept: of?.kept || storage(), count: of?.count || { ids: 0, windows: 0 }, conflicts: 0, open: false, off: false }); }
     async start() {
-      const self = this, me = this.window = ++this.windows, here = () => self.window === me, never = new Promise(() => {});
+      this.off = false;          // (a page opens once there is a line)
+      const self = this, me = this.window = ++this.count.windows, here = () => self.window === me, never = new Promise(() => {});
       let blocks = [], hist = createHistory();
-      const ids = (l) => { for (const b of l) if (!b.id) b.id = self.name + self.n++; return l; };
+      const ids = (l) => { for (const b of l) if (!b.id) b.id = self.name + self.count.ids++; return l; };
       const some = (l) => ids(l.length ? l : [{ type: "p", inl: [], indent: 0, attrs: {} }]), snap = () => hist.capture(ids(blocks), null);
       this.E = {
         get blocks() { return blocks; }, composing: false, markdown: () => serializeDoc(blocks),
@@ -105,14 +110,9 @@ export async function run(seed, { steps = null, trace = null } = {}) {
       };
       this.sync = createSync({
         E: this.E, withIds: ids,
-        get: (tab, { base, sent = [] } = {}) => (here() ? net(() => ({ r: { tab: "t1", markdown: text, hash: H(), ...(sent.length ? { had: hadOf(base, sent) } : {}) } }), self.name) : never),
-        put: (tab, md, base, sent = []) => (here() ? net(() => answerPut(self, md, base, sent), self.name).then((r) => (here() ? r : never), (e) => { if (here()) throw e; return never; }) : never),
-        drafts: {
-          get: () => JSON.parse([...self.kept.values()][0] || "null"),          // (as it was before drafts had windows)
-          all: () => [...self.kept].map(([key, raw]) => ({ tab: "t1", key, raw, d: JSON.parse(raw) })),
-          set: (t, d) => { if (!here()) return; if (d) self.kept.set(me, JSON.stringify(d)); else self.kept.delete(me); },
-          drop: (f) => { if (here() && self.kept.get(f.key) === f.raw) self.kept.delete(f.key); },
-        },
+        get: (tab, { base, sent = [] } = {}) => (here() ? net(() => ({ r: { tab: "t1", markdown: text, hash: H(), ...(sent.length ? { had: hadOf(base, sent) } : {}) } }), self.name, self.off) : never),
+        put: (tab, md, base, sent = []) => (here() ? net(() => answerPut(self, md, base, sent), self.name, self.off).then((r) => (here() ? r : never), (e) => { if (here()) throw e; return never; }) : never),
+        drafts: browserDrafts({ storage: () => { if (!here()) throw new Error("the window is gone"); return self.kept; }, doc: "d", client: `w${me}` }),
         merged: (c) => { self.conflicts += c.length; if (c.length) log("  ", self.name, "told of", c.map(plainOf).join(" / ")); },
       });
       for (let ok = null; !ok;) { ok = null; this.sync.open("t1").then(() => { ok = true; }, () => { ok = false; }); while (ok == null) await pass(50); }
@@ -122,12 +122,12 @@ export async function run(seed, { steps = null, trace = null } = {}) {
     async reload() {
       if (this.sync.dirty) this.sync.save();
       this.sync.keep?.();
-      log(this.name, "reloads, kept:", [...this.kept.values()].join(" + ") || "nothing");
+      log(this.name, "reloads, kept:", this.kept.all());
       this.open = false;
       await this.start();
     }
   }
-  const people = [new Page("m"), new Page("n")];
+  const people = [new Page("m"), new Page("n")], all = { m: people[0], n: people[1] };
   pages.push(...people);
   for (const p of people) await p.start();
 
@@ -178,7 +178,7 @@ export async function run(seed, { steps = null, trace = null } = {}) {
       else if (op === "delete" && blocks.length > 1) { gone(plainOf(b)); blocks.splice(i, 1); }
       else if (op === "move" && blocks.length > 1) blocks.splice(R.n(blocks.length), 0, ...blocks.splice(i, 1));
     }, R.p(0.5));
-    log(by, op, i, "->", JSON.stringify(p.E.markdown()));
+    log(by, windows ? p.window : "", op, i, "->", JSON.stringify(p.E.markdown()));
   };
   // Its edits go onto the latest text, as edit_doc's do.
   const agent = () => {
@@ -198,11 +198,17 @@ export async function run(seed, { steps = null, trace = null } = {}) {
   try {
     log("start", JSON.stringify(text));
     for (let s = steps ?? 4 + R.n(14); s > 0; s--) {
-      const who = people[R.n(3)];
-      if (!who) agent(); else if (R.p(0.05)) await who.reload(); else person(who);
+      const who = people[R.n(people.length + 1)];
+      if (!who) agent();
+      else if (windows && R.p(0.12)) { who.off = !who.off; log(who.name, who.window, who.off ? "offline" : "online"); }
+      else if (windows && people.length < 5 && R.p(0.12)) { const p = new Page(who.name, who); log(who.name, "opens another window:", p.kept.all()); people.push(p); pages.push(p); await p.start(); }
+      else if (windows && people.length > 2 && R.p(0.06)) { if (who.sync.dirty) who.sync.save(); who.sync.keep(); log(who.name, who.window, "closed"); who.window = -1; who.open = false; for (const l of [people, pages]) l.splice(l.indexOf(who), 1); }
+      else if (R.p(0.05)) await who.reload(); else person(who);
       await pass(R.pick([0, 5, 100, 700, 1500, 4000]));
     }
     calm = true;
+    // (what a closed window kept is taken in by the next one of its person)
+    if (windows) for (const name of ["m", "n"]) { const p = new Page(name, all[name]); people.push(p); pages.push(p); await p.start(); }
     for (let i = 0; i < 12; i++) { for (const p of people) { p.sync.retry(); p.sync.pull("t1"); p.sync.save(); } await pass(70000); }
   } finally { Object.assign(globalThis, real); }
 
@@ -227,10 +233,10 @@ export async function run(seed, { steps = null, trace = null } = {}) {
 }
 
 if (process.argv[1]?.endsWith("doc-sim.mjs")) {
-  const [a, b] = process.argv.slice(2).map(Number);
-  if (!b) { const trace = []; const errs = await run(a, { trace }); console.log(trace.join("\n"), "\n", errs); } else {
+  const [a, b] = process.argv.slice(2).map(Number), windows = !!process.env.WINDOWS;
+  if (!b) { const trace = []; const errs = await run(a, { trace, windows }); console.log(trace.join("\n"), "\n", errs); } else {
     const kinds = new Map();
-    for (let s = a; s <= b; s++) for (const k of new Set((await run(s)).map((e) => e.replace(WORD, "a word").replace(/: [\s\S]*/, "")))) kinds.set(k, [...(kinds.get(k) || []), s]);
+    const from = Date.now(); for (let s = a; s <= b; s++) for (const k of new Set((await run(s, { windows })).map((e) => e.replace(WORD, "a word").replace(/: [\s\S]*/, "")))) kinds.set(k, [...(kinds.get(k) || []), s]);
     console.log(`${b - a + 1} seeds`);
     for (const [k, l] of kinds) console.log(`${l.length}  ${k}  (seeds ${l.slice(0, 10).join(", ")})`);
   }

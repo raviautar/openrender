@@ -168,7 +168,9 @@ const SENDS_WORD = /^\/api\/artifacts\/[^/?]+\/doc\/export\?(.*&)?format=docx(&|
 const SHEET_PULL = /^\/api\/artifacts\/[^/?]+\/sheet\/pull(\?|$)/;
 const SHEET_FILL = /^\/api\/artifacts\/[^/?]+\/sheet\/sources(\/[^/?]+\/refresh)?(\?|$)/;
 const DASH_SOURCE = /^\/api\/artifacts\/[^/?]+\/dash\/source\/([^/?]+)(\?|$)/;
-const READS_ASIDE = /\/(versions|v|history|changes)(\/|$|\?)|[?&](kept|restore|version|from)=/;
+// (how many versions there are, versions?count=1, is in their index, which is always here: COUNTS)
+const COUNTS = /^\/api\/artifacts\/[^/?]+\/versions\?count=1$/;
+const READS_ASIDE = /\/(versions(?!\?count=1$)|v|history|changes)(\/|$|\?)|[?&](kept|restore|version|from)=/;
 // What a render is made of, big or small: without one of these the app would take it for empty and save that.
 const WRITTEN = /\.(json|md|html|css|js)$/;
 const isLive = (rel) => WRITTEN.test(rel) && (!rel.split("/").some((x) => x.startsWith(".")) || (/\/(index|moves)\.json$/.test(rel) && !rel.startsWith(".kept/")));
@@ -177,7 +179,9 @@ const isLive = (rel) => WRITTEN.test(rel) && (!rel.split("/").some((x) => x.star
 // Pictures of its boards (thumbs without peek), exports and the rest still get them all first.
 const LIGHT_READS = /^\/(?:api\/artifacts|a)\/[^/]+(?:\/(?:canvas(?:\/backgrounds)?|tweaks|board|comments|agent|activity|storage|files\/.+))?\/?$/;
 const lightRead = (method, url) => {
+  if (HERE_RE.test(url)) return true;      // (said or asked: neither needs a picture)
   if (method !== "GET" && method !== "HEAD") return false;
+  if (COUNTS.test(url)) return true;
   const u = new URL(url, "http://localhost");
   return LIGHT_READS.test(u.pathname) || (/^\/api\/artifacts\/[^/]+\/thumbs$/.test(u.pathname) && u.searchParams.has("peek")) || (/^\/api\/artifacts\/[^/]+\/files$/.test(u.pathname) && u.searchParams.has("times"));
 };
@@ -1950,7 +1954,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       for (let attempt = 0; ; attempt++) {
         // Reads leave a version's files in the bucket; a write, or anything about versions, gets them all.
         // An export (a POST that only reads) doesn't need them either.
-        const reads = method === "GET" || method === "HEAD" || /\/export(\/measured)?(\?|$)/.test(url);
+        // What he has selected and in view is kept in memory only, whoever says it: a read too.
+        const reads = HERE_RE.test(url) || method === "GET" || method === "HEAD" || /\/export(\/measured)?(\?|$)/.test(url);
         // Without a browser here a page's pictures are only looked up, never taken: that needs no picture either.
         const pictures = headers?.[PICTURES];
         const full = !reads || READS_ASIDE.test(url), light = !full && (!!pictures || lightRead(method, url) || (!browser && method === "GET" && /^\/api\/artifacts\/[^/]+\/thumbs(\?|$)/.test(url)));

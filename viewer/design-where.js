@@ -6,6 +6,8 @@
 //   boardsInView(boards: [{file, x, y, w, h}], view: {z, tx, ty, w, h}) -> {boards: files, middle first; shown: how many}
 //   tellWhere({id, readOnly, now: () => {page, boards, shown} | null, send?, doc?, win?, hold?, every?}) -> {say, stop}
 
+import { said as told } from "./said.js";
+
 export function boardsInView(boards, { z, tx, ty, w, h }) {
   if (!(z > 0) || !(w > 0) || !(h > 0)) return { boards: [], shown: 0 };
   const x0 = -tx / z, y0 = -ty / z, x1 = x0 + w / z, y1 = y0 + h / z, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
@@ -31,8 +33,10 @@ export function tellWhere({ id, readOnly, now, send = null, doc = globalThis.doc
     let v = null;
     try { v = now(); } catch {}
     if (!v?.page) return;
-    said = JSON.stringify([v.page, v.boards]);
+    const is = JSON.stringify([v.page, v.boards]);
     at = Date.now();
+    told.viewing = { page: v.page, boards: v.boards || [], shown: v.shown || 0, at, moved: is === said && told.viewing?.moved || at };
+    said = is;
     put({ page: v.page, boards: v.boards || [], shown: v.shown || 0, ...(keep ? { keep: true } : {}) });
   };
   const iv = setInterval(() => { if (Date.now() - at > every - 5000) go(true); }, every);

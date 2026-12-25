@@ -15,6 +15,7 @@ import { isArt } from "./doc-art.js";
 import { FILES } from "./file-parts.js";
 import { fetchExport } from "./doc-send.js";
 import { locateSpan, diffBlocks, sgParts, lcs, lostLine } from "./doc-edits.js";
+import { putBackPlan, kindSaid } from "./doc-put-back.js";
 
 export function createPanels(C) {
   const { ctx, S, E, id, base, req, own, enc, closePanel, renderMargin, activate, openCard, decideAll, who, quoted, blank, paperOf, places } = C;
@@ -265,7 +266,7 @@ export function createPanels(C) {
       const els = [...box.children];
       // A part not in today's doc as it is shown (a paragraph, a list, a table, a picture): Put back, there.
       const today = tab.id === ctx.tab() && ctx.canName?.() !== false ? new Set(E.blocks.map(blockKey)) : null;
-      const putBtn = (el, b, k, was) => { if (!today || today.has(blockKey(b)) || b.type === "pending" || b.type === "toc") return false; el.insertAdjacentHTML("beforeend", `<button type="button" class="vb-put" data-vk="${k}"${was ? ' data-was="1"' : ""} title="Put this back in today's doc, where it was">Put back</button>`); return true; };
+      const putBtn = (el, b, k, was) => { if (!today || today.has(blockKey(b)) || b.type === "pending" || b.type === "toc") return false; el.insertAdjacentHTML("beforeend", `<button type="button" class="vb-put" data-vk="${k}"${was ? ' data-was="1"' : ""} title="Put this back in today's doc, where it was">Put this back</button>`); return true; };
       if (els.length === blocks.length) {
         ops.forEach((o, k) => {
           const put = putBtn(els[k], o.block, k, false);
@@ -301,36 +302,9 @@ export function createPanels(C) {
 
   // ---------- a part of an older version, put back
 
-  const LIST = ["bullet", "number", "check"];
-  const copyOf = (b) => { const c = structuredClone(b); delete c.id; return c; };
-  const kindSaid = (list) => (list.length > 1 && LIST.includes(list[0].type) ? "The list" : list[0].type === "table" ? "The table" : list[0].type === "image" ? "The picture" : isArt(list[0]) ? `The ${list[0].type}` : LIST.includes(list[0].type) ? "The line" : /^h[1-6]$/.test(list[0].type) ? "The heading" : "The paragraph");
-  // Where block b of an older version (shown as the blocks V) goes in today's doc: over the line it became since, else
-  // after the line that came before it then (at the top when none did). A list item brings its whole list, the items
-  // not in today's doc. {list, at} or {list, over}; null when it is there already.
-  function putBackPlan(V, b) {
-    const T = E.blocks, keys = new Set(T.map(blockKey));
-    let k = V.indexOf(b), from = k, to = k;
-    if (k < 0) { V = [b]; k = from = to = 0; }
-    if (LIST.includes(b.type)) { while (from > 0 && LIST.includes(V[from - 1].type)) from--; while (to < V.length - 1 && LIST.includes(V[to + 1].type)) to++; }
-    const part = V.slice(from, to + 1).filter((x) => !keys.has(blockKey(x)));
-    if (!part.length) return null;
-    const textOf = (x) => (Array.isArray(x.inl) && TEXT_TYPES.includes(x.type) && !isArt(x) ? readText(x.inl) : null);
-    // Each block of the version that is in today's doc, the same or changed since: where it is today.
-    const vt = new Map(lcs(V.map(blockKey), T.map(blockKey)));
-    for (const o of pairBlocks(diffBlocks(V, T), textOf)) if (o.op === "chg") vt.set(V.indexOf(o.was), T.indexOf(o.block));
-    if (part.length === 1 && vt.has(V.indexOf(part[0]))) return { list: [copyOf(part[0])], over: T[vt.get(V.indexOf(part[0]))].id };
-    // After the nearest line before it that is still there; past the new lines that stand where the lines between were.
-    const start = V.indexOf(part[0]);
-    let vi = start - 1;
-    while (vi >= 0 && !vt.has(vi)) vi--;
-    const ti = vi >= 0 ? vt.get(vi) : -1, mapped = new Set(vt.values());
-    let fresh = 0;
-    while (ti + 1 + fresh < T.length && !mapped.has(ti + 1 + fresh)) fresh++;
-    return { list: part.map(copyOf), at: ti + 1 + Math.min(start - 1 - vi, fresh) };
-  }
   // Put back: today's doc again, the part in it, one Undo (⌘Z, or on the line).
   function putBack(V, b) {
-    const plan = putBackPlan(V, b);
+    const p = putBackPlan(V, E.blocks, b), plan = p && (p.overAt != null ? { list: p.list, over: E.blocks[p.overAt].id } : p);
     if (!plan) { toast("That is in today's doc already"); return; }
     S.panel.open = null;
     ctx.closeVersion();
