@@ -1014,7 +1014,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // server's days are UTC's. The days a render was opened (activity.days) are kept as UTC days, so an open within
   // those hours of midnight may count for the day next to it.
   async function search(supabase, q, { types = null, limit = 50, user = null, offset = null } = {}) {
-    const { wordsOf, dayIn } = await loadSearch();
+    const { wordsOf, dayIn, namedSo } = await loadSearch();
     q = String(q ?? "").slice(0, 200).replace(/\s+/g, " ").trim();
     if (!wordsOf(q).length) return { q, total: 0, results: [] };
     const day = dayIn(q, Date.now(), offset ?? 0);
@@ -1029,24 +1029,28 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (error) ({ data, error } = await touchedRows("id, kind, title, pinned, created_at, updated_at, opened_at"));
     if (error) throw new HostError(502, error.message);
     const on = (t) => { const x = Date.parse(t || ""); return x >= day.from && x < day.to; };
+    const namedFirst = (list) => {
+      const so = list.filter((x) => namedSo(x.title, q));
+      return { ...(so.length ? { named: so.length } : {}), results: [...so.map((x) => ({ ...x, named: true })), ...list.filter((x) => !so.includes(x))].slice(0, Math.max(1, limit)) };
+    };
     const touched = data.filter((r) => on(r.updated_at) || on(r.created_at) || on(r.opened_at) || day.keys.some((k) => r.days?.[k]));
     if (wordsOf(day.rest).length) {
       const within = await searchWords(supabase, day.rest, { types, limit, user, only: new Set(touched.map((r) => r.id)) });
       const anywhere = await searchWords(supabase, q, { types, limit, user });
-      // those words in that day's renders; after them any that has all the words as typed ("Monday delivery plan")
+      // any named so ("Monday delivery plan"), those words in that day's renders, then any other with all the words as typed
       if (within.total) {
         const had = new Set(within.results.map((x) => x.id)), more = anywhere.results.filter((x) => !had.has(x.id));
-        return { ...within, q, day: day.said, total: within.total + more.length, results: [...within.results.map((x) => ({ ...x, then: true })), ...more].slice(0, Math.max(1, limit)) };
+        return { ...within, q, day: day.said, total: within.total + more.length, ...namedFirst([...within.results.map((x) => ({ ...x, then: true })), ...more]) };
       }
       return anywhere.total ? anywhere : { ...within, q, day: day.said };
     }
     const words = await searchWords(supabase, q, { types, limit, user });
-    const had = new Set(touched.map((r) => r.id));
+    const had = new Set(touched.map((r) => r.id)), marks = new Map(words.results.map((x) => [x.id, x]));
     const both = [
-      ...touched.map((r) => ({ id: r.id, type: r.kind, title: r.title || "", updatedAt: r.updated_at, openedAt: r.opened_at ?? null, pinned: !!r.pinned, url: `/a/${encodeURIComponent(r.id)}`, titleMarks: [], hits: [], more: 0, day: day.said, then: true })),
+      ...touched.map((r) => ({ id: r.id, type: r.kind, title: r.title || "", updatedAt: r.updated_at, openedAt: r.opened_at ?? null, pinned: !!r.pinned, url: `/a/${encodeURIComponent(r.id)}`, titleMarks: [], hits: [], more: 0, ...(namedSo(r.title, q) ? marks.get(r.id) : null), day: day.said, then: true })),
       ...words.results.filter((x) => !had.has(x.id)),
     ];
-    return { q, total: touched.length + words.results.filter((x) => !had.has(x.id)).length, ...(words.unread ? { unread: words.unread } : {}), day: day.said, results: both.slice(0, Math.max(1, limit)) };
+    return { q, total: touched.length + words.results.filter((x) => !had.has(x.id)).length, ...(words.unread ? { unread: words.unread } : {}), day: day.said, ...namedFirst(both) };
   }
 
   // only: the ids it may find (a day's renders). near: when nothing has the words as typed, names a slip away

@@ -106,8 +106,8 @@ export function sortRenders(items, sort) {
 // A day in the search ("tuesday"): what was made, changed or opened then first (the server marks it then), in the order
 // chosen, then what only has the words ("Tuesday staff rota"), which came first when it was changed since.
 export function dayFirst(list, hits) {
-  const then = (r) => !!hits?.get(r.id)?.then;
-  return [...list.filter(then), ...list.filter((r) => !then(r))];
+  const at = (r) => { const h = hits?.get(r.id); return h?.named ? 0 : h?.then ? 1 : 2; };
+  return [0, 1, 2].flatMap((n) => list.filter((r) => at(r) === n));
 }
 
 // A found text as pieces, matched or not, to show without any markup in it: [{text, match}].
