@@ -124,7 +124,7 @@ export async function startDesign(artifact) {
     save = createDesignSave({
       S, id: S.a.id, client: CLIENT, toast, commit, dropped: (meta) => { dropBatch(meta); fire("undo"); }, onState: notice,
       reload: async () => { if (S.data) await reloadData(); },
-      read: async (file) => (await boardHtmls([file]))[file] ?? null,
+      read: async (file) => (await boardHtmls([file], { there: true }))[file] ?? null,
       saved(files) { keepHistory(); for (const f of files) boardAsSaved(f); if (S.data) scheduleLive(); },
     });
     Object.defineProperty(S, "pending", { get: () => save.Q.pending, configurable: true });
@@ -981,18 +981,18 @@ export async function refreshIfChanged(at) {
   if (j.rev !== S.rev) await refresh();
   // A board's file written (edit_file, write_file, board.html, a reply's change) moves the render's time, not the canvas:
   // the boards whose file is another now are drawn again, each as an event would have it.
-  await boardsWritten();
-  seenAt = at ?? null;
+  if (await boardsWritten() !== false) seenAt = at ?? null;
 }
-// Each artboard's file by a hash of what it holds (files?times=1), as last read: the first read only learns them.
-let boardHashes = null;
+// Each artboard's file by a hash of what it holds (files?times=1), as last read: the first read only learns them. False
+// when they couldn't be read. As the design opens (artifact.js) that leaves out what was written since: all are drawn again.
+let boardHashes = null, notRead = false;
 export async function boardsWritten() {
-  let list;
-  try { list = await fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/files?times=1`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)); } catch { return; }
-  if (!Array.isArray(list)) return;
+  let list = null;
+  try { list = await fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/files?times=1`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)); } catch {}
+  if (!Array.isArray(list)) { notRead ||= !boardHashes; return false; }
   const was = boardHashes;
   boardHashes = new Map(list.filter((f) => f?.hash).map((f) => [f.path, f.hash]));
-  if (was) for (const [p, h] of boardHashes) if (was.has(p) && was.get(p) !== h) boardFileChanged(p);
+  for (const [p, h] of boardHashes) if (was ? was.has(p) && was.get(p) !== h : notRead) boardFileChanged(p);
 }
 
 export async function refresh() {
@@ -1789,14 +1789,16 @@ function renderPageList() { pageList().render(); }
 function togglePages(open) { pageList().toggle(open); }
 
 // The board files, for undoing their removal.
-async function boardHtmls(files) {
+// there: as the server has them, without words this page wrote that are still on their way.
+async function boardHtmls(files, { there = false } = {}) {
   const out = {};
   // One that can't be read (the server away) stops it: undone, the artboard would come back empty.
   await Promise.all(files.map(async (f) => {
     let r;
     try { r = await fetch(boardUrl(f), { cache: "no-store" }); } catch { throw new Error("OpenRender can't be reached"); }
     try { await checkFile(r, "an artboard couldn't be read"); } catch (e) { if (e.status === 404 && !isLater(e.status, e.message)) return; throw e; }
-    out[f] = await r.text();
+    const text = await r.text();
+    out[f] = (there ? null : save?.unsent(f)) ?? text;
   }));
   return out;
 }

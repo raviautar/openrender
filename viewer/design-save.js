@@ -168,5 +168,7 @@ export function createDesignSave({ S, id, client, toast, read, reload, commit, d
     if (at) saved([file]);
   }
 
-  return { Q, start, say, writeBoard, boardText };
+  // The text this page wrote that the server may not have yet.
+  const unsent = (file) => onTheWay.get(file)?.meta.html ?? null;
+  return { Q, start, say, writeBoard, boardText, unsent };
 }
