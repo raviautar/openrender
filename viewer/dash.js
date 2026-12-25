@@ -10,7 +10,7 @@
 
 import { LINK_DROP_SAID } from "./link-drop.js";
 import { askName, nameButton, nameLine, nameNow, noVersions, verLabel } from "./version-name.js";
-import { icon, esc, decoded, toast, say, openDialogOrMenu, openMenu, relTime, confirmDialog, TYPES, openNewMenu, api, shownBottom, menuButton, menuJustLeft, touchOnly } from "./ui.js";
+import { icon, esc, decoded, toast, say, openDialogOrMenu, openMenu, relTime, confirmDialog, TYPES, openNewMenu, api, shownBottom, menuButton, menuJustLeft, touchOnly, use } from "./ui.js";
 import { preparePage, sourceRight, plainError } from "./dash-html.js";
 import { lookCss, BASE_CSS, FONT_LINK, LOOKS, DEFAULT_LOOK, CHART_PALETTES, PAGE_COLORS, FONTS, TEXT_SIZES, resolveLook, lookName, LOOK_NOW } from "./dash-looks.js";
 import { avatarColor, initial, face, shown, shortTime, statusOf } from "./threads.js";
@@ -20,12 +20,12 @@ import { webHref } from "./links.js";
 import { own } from "./own.js";
 import { saveDraft as saveAsking, startDraft } from "./dash-drafts.js";
 import { partAt, cutOf, lastPart, without, withFilter, handPlan, firstFilter, isWide, widened, sized, WIDE } from "./dash-hand.js";
-import { saveOn, savePencil as sendPencil, pageView, placeEdits, saveFile } from "./dash-saves.js";
+import { saveOn, savePencil as sendPencil, pageView, placeEdits } from "./dash-saves.js";
 import { keepAside } from "./file-parts.js";
 import { later, lineBack } from "./later.js";
 import { leftHere } from "./left-here.js";
 import { save as saveBlob } from "./save-file.js";
-import { decodeText, freeId, withFonts, pageErrors, sourceNote, cutRows, docsToSend, frameScript } from "./dash-page.js";
+import { freeId, withFonts, pageErrors, sourceNote, cutRows, docsToSend, frameScript } from "./dash-page.js";
 import { initAreas, keepFocus, alongChoices, frameKeys } from "./dash-keys.js";
 import { keepTrying, isLater, down, checkFile, jsonFrom } from "./save-wait.js";
 import { draftStore, keepTyping, leftOver } from "./comment-drafts.js";
@@ -39,6 +39,7 @@ const ROW_WAIT = 17000;     // what a page's own save may take: dash-runtime.js 
 const BLANK = /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
 const LIVE = new Set(["url", "sqlite", "sheet"]);
 const PAGE = "files/index.html";
+const EDIT = later("./dash-edit-file.js", { plain: true });
 const CELLS = later("./dash-cells.js", { plain: true });      // where a number picked in Sources comes from
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
@@ -1830,78 +1831,8 @@ export async function startDash(A, ctx = {}) {
     return !!openFile?.() || (!!ta && ta.value !== JSON.stringify(S.docs.datasets?.[S.panel.view]?.source || {}, null, 2));
   };
 
-  // Edit file: a new file uploaded or its text changed, tested, then saved.
-  async function editFile(id) {
-    const ds = S.docs.datasets?.[id];
-    if (!ds) return;
-    const src = ds.source || {};
-    const opened = S.docs.bases?.[`datasets/${id}`] ?? null;
-    const stored = await blobBytes(src.url);
-    if (!stored) { toast("The file can't be read right now, so it can't be edited. Try again in a moment.", { error: true }); return; }
-    let name = src.name || "data.csv", format = src.format || "csv";
-    const d = document.createElement("dialog");
-    d.className = "oa-dialog dx-edit";
-    d.setAttribute("aria-labelledby", "dx-edit-title");
-    d.innerHTML = `<h2 id="dx-edit-title">Edit file</h2><p class="dx-sub">${esc(ds.title || id)}</p>
-      <div class="dx-gh sub">File</div>
-      <div class="dx-filebar"><button type="button" class="btn dx-upload">${icon("up", 14)}Upload</button><input type="file" hidden accept=".csv,.tsv,.json,.txt,text/csv,application/json,text/plain"><span class="dx-fmeta"></span></div>
-      <textarea class="dx-edit-text" spellcheck="false" aria-label="The file's text"></textarea>
-      <div class="dx-req-out" aria-live="polite"></div>
-      <div class="actions"><button type="button" class="btn" data-a="cancel">Cancel</button><button type="button" class="btn" data-a="test">Test</button><button type="button" class="btn primary" data-a="save" disabled>Save</button></div>`;
-    document.body.append(d);
-    const ta = d.querySelector("textarea"), out = d.querySelector(".dx-req-out"), save = d.querySelector('[data-a="save"]'), meta = d.querySelector(".dx-fmeta");
-    ta.value = decodeText(stored);
-    const original = ta.value;    // as the box has it
-    const showMeta = () => { meta.textContent = `${name} · ${format.toUpperCase()} · ${bytes(new Blob([ta.value]).size)}`; save.disabled = ta.value === original && name === src.name; };
-    showMeta();
-    ta.addEventListener("input", showMeta);
-    ta.addEventListener("keydown", (e) => e.stopPropagation());
-    const input = d.querySelector("input[type=file]");
-    d.querySelector(".dx-upload").addEventListener("click", () => input.click());
-    input.addEventListener("change", async () => {
-      const file = input.files?.[0];
-      if (!file) return;
-      ta.value = decodeText(await file.arrayBuffer());
-      name = file.name;
-      const ext = (name.split(".").pop() || "").toLowerCase();
-      format = ["csv", "tsv", "json"].includes(ext) ? ext : ext === "txt" ? "text" : format;
-      showMeta();
-    });
-    d.addEventListener("click", async (e) => {
-      const b = e.target.closest("[data-a]");
-      if (!b) { if (e.target === d) leave(); return; }
-      if (b.dataset.a === "cancel") { d.close(); return; }
-      if (b.dataset.a === "test") {
-        out.textContent = "Testing…";
-        try {
-          const t = await req("POST", `${base}/source/${enc(id)}`, { params: S.setVals, source: { ...src, name, format }, text: ta.value });
-          out.innerHTML = t.status === "ok" ? `<span class="dx-ok">Works: ${(t.rows || []).length} row${(t.rows || []).length === 1 ? "" : "s"}, ${(t.columns || []).length} column${(t.columns || []).length === 1 ? "" : "s"}${t.columns?.length ? ` (${esc(t.columns.slice(0, 6).join(", "))}${t.columns.length > 6 ? ", …" : ""})` : ""}</span>` : `<span class="dx-bad">${esc(t.message || "It didn't load. Try again.")}</span>`;
-        } catch (er) { out.innerHTML = `<span class="dx-bad">${esc(er.message)}</span>`; }
-      }
-      if (b.dataset.a === "save") {
-        save.disabled = true;
-        try {
-          const up = await req("POST", `${base}/upload?name=${enc(name)}`, ta.value, "application/octet-stream");
-          const r = await saveFile({ post: postDash, read: () => req("GET", base), ask: confirmDialog, id, title: ds.title, was: src, base: opened, source: { kind: "file", url: up.url, name: up.name, format } });
-          if (!r) { out.textContent = "Not saved. Your text is still here."; save.disabled = false; return; }
-          d.close();
-          toast("File saved. The page shows the new rows.");
-          S.docs = await req("GET", base);
-          if (S.frame) { S.frame.docs = { ...S.frame.docs, datasets: S.docs.datasets }; deliver(S.frame, id, { force: true }); }
-          renderSources();
-        } catch (er) { out.innerHTML = `<span class="dx-bad">${esc(er.message)}</span>`; save.disabled = false; }
-      }
-    });
-    d.addEventListener("close", () => { d.remove(); if (openFile === words) openFile = null; });
-    const words = () => ta.value !== original;
-    // a click beside the box or Escape: what was typed or uploaded isn't dropped without asking
-    const leave = async () => { if (!words() || await confirmDialog({ title: "Close without saving?", body: "Your changes to the file will be lost.", confirm: "Close", danger: true })) d.close(); };
-    d.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); leave(); } }, true);
-    d.addEventListener("cancel", (e) => { if (e.target === d && words()) { e.preventDefault(); leave(); } });
-    openFile = words;
-    d.showModal();
-    ta.focus();
-  }
+  // Edit file (dash-edit-file.js)
+  const editFile = (id) => use(EDIT, (m) => m.editFile({ S, base, req, postDash, blobBytes, bytes, deliver, renderSources, open: (f, was) => { if (f || openFile === was) openFile = f; } }, id));
 
   // ---------- Properties: the look and the style tweaks
 
