@@ -1,7 +1,7 @@
 // On a phone (390 wide, touch) in a real Chrome: a design element's format bar is narrower than the screen, with its
-// Comment and Properties in sight (a second row, not a cut end), and a design system row's own buttons (usage note,
-// Comment, Delete) stay at the card's right edge while a wide table scrolls under them. Needs Chrome (skipped without
-// it); OPENRENDER_TEST_BROWSER=0 skips it too.
+// Comment and Properties in sight (a second row, not a cut end), and a design system's colour has its whole name and its
+// buttons (usage note, Comment, Delete) in one line, its values under them, nothing past the card. Needs Chrome
+// (skipped without it); OPENRENDER_TEST_BROWSER=0 skips it too.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -65,20 +65,18 @@ test("on a phone, an element's format bar fits the screen and its Comment and Pr
 test("on a phone, a design system row's own buttons stay in sight beside a wide table", { skip, timeout: 90000 }, () => phone(async ({ post, open, run, until }) => {
   const a = await post("/api/artifacts", { type: "design-system", title: "Phone rows" });
   const tokens = { name: "Made-up", color: { themes: [{ id: "light", name: "Light" }, { id: "dark", name: "Dark" }], tokens: [
-    { name: "ink-strong", value: { light: "#111827", dark: "#F9FAFB" } }, { name: "brand-sea", value: { light: "#0B6E99", dark: "#5BC0EB" } },
+    { name: "ink-strong", value: { light: "#111827", dark: "#F9FAFB" } }, { name: "brand-sea-hover", value: { light: "#0B6E99", dark: "#5BC0EB" } },
   ] } };
   await post(`/api/artifacts/${a.id}/ds/files`, { files: { "tokens.json": JSON.stringify(tokens) } });
   await open(a.id);
   await until(`document.querySelectorAll('.ds-colors tr[data-row] [data-act=comment]').length === 2`, "the palette rows");
   const where = `JSON.stringify([...document.querySelectorAll('.ds-colors tr[data-row]')].map((tr) => { const c = tr.querySelector('[data-act=comment]').getBoundingClientRect(), d = tr.querySelector('[data-act=delete]').getBoundingClientRect(); return [c.left, c.right, d.right, document.elementFromPoint(c.left + c.width / 2, c.top + c.height / 2)?.closest('[data-act]')?.dataset.act]; }))`;
-  const wide = await run(`(() => { const w = document.querySelector('.ds-colors').closest('.ds-tw'); return w.scrollWidth - w.clientWidth; })()`);
-  assert.ok(wide > 20, `the table is wider than its card on a phone (${wide} more)`);
-  for (const scroll of [0, 400]) {
-    await run(`document.querySelector('.ds-colors').closest('.ds-tw').scrollLeft = ${scroll}`);
-    await sleep(100);
-    for (const [left, right, del, hit] of JSON.parse(await run(where))) {
-      assert.ok(left >= 0 && right <= 390 && del <= 390, `Comment at ${Math.round(left)} to ${Math.round(right)}, Delete ends at ${Math.round(del)}, scrolled ${scroll}`);
-      assert.equal(hit, "comment", `a tap on Comment reaches it, scrolled ${scroll}`);
-    }
+  // name and buttons in one line, the values of the themes under them: nothing past the card, the name not cut
+  const [wide, names, under] = JSON.parse(await run(`(() => { const w = document.querySelector('.ds-colors').closest('.ds-tw'), rows = [...document.querySelectorAll('.ds-colors tr[data-row]')]; return JSON.stringify([w.scrollWidth - w.clientWidth, rows.map((tr) => { const i = tr.querySelector('.ds-nm'); return i.scrollWidth - i.clientWidth; }), rows.map((tr) => { const n = tr.querySelector('.ds-name').getBoundingClientRect(); return [...tr.querySelectorAll('.ds-val')].every((v) => v.getBoundingClientRect().top >= n.bottom - 1 && v.getBoundingClientRect().right <= 390); })]); })()`));
+  assert.ok(wide <= 0, `the table is as wide as its card on a phone (${wide} more)`);
+  assert.deepEqual([names, under], [[0, 0], [true, true]]);
+  for (const [left, right, del, hit] of JSON.parse(await run(where))) {
+    assert.ok(left >= 0 && right <= 390 && del <= 390, `Comment at ${Math.round(left)} to ${Math.round(right)}, Delete ends at ${Math.round(del)}`);
+    assert.equal(hit, "comment", "a tap on Comment reaches it");
   }
 }));

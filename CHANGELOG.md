@@ -22,6 +22,7 @@
 - While a design system's changes can't be saved the page keeps saying so, and says when they are in. A dashboard no longer says "Saved" for an edit it gave up, and tries as long as the server is away. A doc says that OpenRender can't be reached, not "signal timed out".
 - A page that opens while the line drops stays and opens once it is back, saying so meanwhile; one that had just opened could load itself again under what you were typing, or end on the browser's error page. A menu that can't be loaded without a line says that you're offline, and opens once you're back; it told you to reload the page.
 - A new title typed without a line is saved at your next visit too; when somebody gave the render another one meanwhile, yours is offered. The version history says that it can't be read, not that there are no versions.
+- A picture you add while the connection is down, or while OpenRender doesn't answer, goes in by itself once it is back, where you put it; the page says so meanwhile. It used to be refused, or to hang without a word.
 
 ### Whiteboards
 
@@ -34,6 +35,7 @@
 
 ### Design systems
 
+- On a phone a colour has its name and buttons on one line and its values under them. A name was cut after seven letters, and the second theme was out of sight.
 - A colour, type style or font family takes a name as you type it: "Moss green" becomes Moss-green. It was refused. On a phone, the window for a type style fits the screen.
 - A name in a logo your agent makes is drawn in its real typeface, from Google Fonts or the kit's own .ttf or .woff, so it looks the same in a picture, in print and on a sign. Only the typeface's name is asked of Google Fonts, never your words.
 - Ask your agent for a brand kit or a house style and it makes a design system, with its page open in a few seconds, and draws the shirts, the van and the sign with it. It sometimes made a loose design, which nothing made later could use.
@@ -78,9 +80,11 @@
 - A Word file that comes back: when a line was taken out and the one beside it reworded, and you changed one of the two meanwhile, both wait for your look. Your words could end up in the other line.
 - An agent's edit by a heading that is there more than once is refused, with names that tell them apart ("Leiden > Costs"). It changed the first one without a word.
 - An equation or a diagram that couldn't be drawn because the line was down is drawn when it is back, not only after a reload.
+- You can go on writing while a picture is still being added: your words stay in one piece and the picture goes where you put it. Before, the caret jumped to the picture and the rest of the sentence went under it.
 
 ### Designs
 
+- Picking an empty design's first artboard on a phone brings the keyboard, and what you type replaces its heading.
 - On a phone or a tablet, an artboard's own buttons (···, open full window) can be pressed again. The artboard's name lay over them.
 - On a phone, a double tap on an artboard's words brings the keyboard, one tap when they are picked already, and a tap in them moves the caret; the text tool brings it too. The words looked open for typing and no keyboard came. Deleting something says so, with an Undo.
 - A button, a card and whatever else has a fill shows it in its bar, to change with one press; the bar had only the colour of the words. On a phone the colours to choose from no longer run off the screen.
@@ -106,6 +110,7 @@
 
 ### Sheets
 
+- A sheet with a number under a format that is for words alone ("Nr. "@, from an Excel file) is drawn again: the number shows as it is, as in Excel.
 - Something you typed without a line, in a row that somebody deleted before you were back: the page now says it isn't saved, and where you had typed it, also when it opens while the server is away for a moment. Then it said nothing.
 - A tab for each month: a copy of January's tab adds up its own cells. Its pivot table and its named ranges went on reading January, without a word. A list you empty and fill with more rows than it had is counted to its last row, and a line says which totals, with an Undo; the rows past the old end were left out.
 - New rows pasted over a list's old ones: when there are more of them, it asks whether the Total stays under them, where it was written over without a word; when there are fewer, it says how many old rows are still under them, with a button that clears them.

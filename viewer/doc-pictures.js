@@ -41,6 +41,14 @@ function redraw(img, type, side = Infinity) {
   return new Promise((resolve) => c.toBlob(resolve, type, 0.92));
 }
 
+// Files on their way up: said when it takes longer than a moment, at once for several or a big one. -> what ends it
+export function adding(files, toast) {
+  const what = files.length > 1 ? `Adding ${files.length} files…` : files[0].type.startsWith("video/") ? "Adding the video…" : "Adding the picture…";
+  let note = null;
+  const t = setTimeout(() => { note = toast(what, { ms: 2 ** 31 - 1 }); }, files.length > 1 || files[0].size > 3e6 ? 0 : 700);
+  return () => { clearTimeout(t); note?.remove(); };
+}
+
 export async function webPicture(file, { open = openPicture, draw = redraw, most = Infinity } = {}) {
   if (!isMedia(file) || /^video\//.test(file.type)) return file;
   const web = WEB.test(file.type), ext = ending(file);

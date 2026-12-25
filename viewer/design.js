@@ -444,7 +444,7 @@ function updateEmpty() {
     ? `<div class="card"><p>Nothing on this page yet.</p>${draw}</div>`
     : `<div class="card">${typeMark("design", 40, 22)}<h2>This design is empty</h2>${first}${draw}
         <p class="how-connect">No agent connected yet? Claude Code has an OpenRender plugin. Any other agent can start with <code>openrender help</code> in a terminal.</p></div>`;
-  for (const btn of el.querySelectorAll(".first-boards button")) btn.addEventListener("click", () => E?.firstBoard(FIRST_BOARDS[btn.dataset.i]));
+  for (const btn of el.querySelectorAll(".first-boards button")) btn.addEventListener("click", (e) => E?.firstBoard(FIRST_BOARDS[btn.dataset.i], e));
   if (!anything) onHosted.then((h) => { if (h) connectHere(el); });
 }
 // (A4 at 96 px to the inch, as a doc's page)

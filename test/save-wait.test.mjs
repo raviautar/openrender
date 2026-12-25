@@ -285,3 +285,24 @@ test("words typed right after a double-click on an artboard that is still loadin
   await going;
   assert.deepEqual(p.heard.filter((m) => m !== "tree" && m !== "info").slice(0, 4), ["H", "i", "Escape", "hit"]);
 });
+
+test("a picture put in while nobody answers, or the server is down, waits and goes in once it is back; a real no is an error", async () => {
+  const { patient } = await import("../viewer/patience.js"), said = () => [...document.querySelectorAll(".toast")].map((t) => t.textContent).join(" | ");
+  const id = srv.app.store.create({ type: "whiteboard", title: "Bread" }).id, url = `/api/artifacts/${id}/files/assets/loaf.png`, bytes = new Uint8Array([137, 80, 78, 71, 1, 2, 3]).buffer;
+  const put = (at = url, limit = 60) => patient(globalThis.fetch, limit)(at, { method: "PUT", body: bytes, headers: { "content-type": "application/octet-stream" } });
+  let n = 0;
+  // 1: never answers, 2: a proxy's page, 3: it arrives and the answer is lost, 4: as it should
+  net = (u, o, go) => { n++; if (n === 1) return new Promise((_, no) => o.signal.addEventListener("abort", () => no(new DOMException("", "AbortError")))); if (n === 2) return new Response("<h1>502</h1>", { status: 502 }); if (n === 3) return go().then(() => { throw new TypeError("Failed to fetch"); }); return go(); };
+  const wake = setInterval(() => fire("online"), 150);
+  const going = put();
+  await new Promise((r) => setTimeout(r, 120));
+  assert.match(said(), /OpenRender can't be reached\. Your changes are kept here/);
+  const e = { preventDefault() { this.asked = true; } }; fire("beforeunload", e); assert.ok(e.asked, "leaving the page asks first");
+  const r = await going;
+  assert.ok(r.ok); assert.equal((await r.json()).path, "assets/loaf.png"); assert.equal(n, 4);
+  assert.match(said(), /Saved\. Your changes are all in/); assert.doesNotMatch(said(), /can't be reached/);
+  assert.deepEqual(new Uint8Array(await (await real(`${srv.url}/a/${id}/files/assets/loaf.png`)).arrayBuffer()), new Uint8Array(bytes));
+  n = 0; net = () => { n++; return Response.json({ error: "that's more than fits" }, { status: 413 }); };
+  const no = await put(); clearInterval(wake);
+  assert.deepEqual([no.status, (await no.json()).error, n], [413, "that's more than fits", 1]);
+});
