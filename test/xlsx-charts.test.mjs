@@ -84,6 +84,17 @@ test("a chart part another program wrote reads as ours", () => {
   assert.deepEqual(ch, { type: "column", stacked: true, range: "A1:B9", title: "Hours" });
 });
 
+test("a chart part with its legend's side somewhere in it, or one of thousands of legends that never close, is read at once", () => {
+  const part = (legend) => chartFrom(`<c:chartSpace><c:chart><c:plotArea><c:barChart><c:barDir val="col"/><c:ser><c:cat><c:strRef><c:f>'Log book'!$A$2:$A$9</c:f></c:strRef></c:cat><c:val><c:numRef><c:f>'Log book'!$B$2:$B$9</c:f></c:numRef></c:val></c:ser></c:barChart></c:plotArea>${legend}</c:chart></c:chartSpace>`, { own: "Log book" });
+  assert.equal(part('<c:legend><c:overlay val="0"/><c:legendPos val="t"/></c:legend>').legend, "top");
+  assert.equal(part('<c:legend><c:overlay val="0"/></c:legend><c:legendPos val="t"/>').legend, part("<c:legend/>").legend, "a side after the legend is not its side");
+  assert.equal(part("").legend, false);
+  const t0 = process.cpuUsage().user;
+  part("<c:legend>".repeat(25000));
+  const ms = (process.cpuUsage().user - t0) / 1000;
+  assert.ok(ms < 1000, `${ms} ms`);
+});
+
 test("a pivot table goes out as its values, bold where it is bold, with a note naming its data", () => {
   const m = training();
   const e = createEngine(m);

@@ -141,12 +141,22 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
     }
     if (!files.length) return list;
     files.sort((a, b) => b[0].length - a[0].length);
-    const inText = (s) => files.reduce((t, [was, is]) => t.replaceAll(`${was}.dc.html`, `${is}.dc.html`).replaceAll(`${encodeURI(was)}.dc.html`, `${is}.dc.html`), s);
+    // (each ".dc.html" looked up by the names that can end there, longest first: not every name over every string)
+    const by = new Map(), named = new Map(files);
+    for (const [was, is] of files) for (const k of [was, encodeURI(was)]) if (!by.has(k)) by.set(k, is);
+    const sizes = [...new Set([...by.keys()].map((k) => k.length))].sort((a, b) => b - a);
+    const inText = (s) => {
+      if (!s.includes(".dc.html")) return s;
+      let out = "", from = 0;
+      for (let i = s.indexOf(".dc.html"); i >= 0; i = s.indexOf(".dc.html", i + 8))
+        for (const n of sizes) { const to = n <= i - from && by.get(s.slice(i - n, i)); if (to) { out += s.slice(from, i - n) + to; from = i; break; } }
+      return out + s.slice(from);
+    };
     const swap = (v, key) => {
       if (Array.isArray(v)) return v.map((x) => swap(x, key));
       if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, swap(x, k)]));
       if (typeof v !== "string" || ["op", "name", "title", "text"].includes(key)) return v;
-      const [, pre = "", bare, ext = ""] = /^(b:)?([\s\S]*?)(\.dc\.html)?$/i.exec(v), to = files.find(([was]) => was === bare);
+      const [, pre = "", bare, ext = ""] = /^(b:)?([\s\S]*?)(\.dc\.html)?$/i.exec(v), to = named.has(bare) && [bare, named.get(bare)];
       return to && ["file", "from", "to", "ids", "copy_of"].includes(key) ? pre + to[1] + ext : inText(v);
     };
     return list.map((o) => swap(o));

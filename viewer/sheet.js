@@ -1481,6 +1481,9 @@ export async function startSheet(A, ctx) {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") { /* the field's own undo */ return; }
   }
 
+  const inList = (E, text) => { const v = X.checks.meant(E.sid, E.r, E.c, text); return v == null ? null : { v }; };
+  // what a cell opens: its own kind, or the list that stands over it (sheet-checks.js), also where nothing is filled in yet
+  const kindAt = (r, c) => X.cell(r, c)?.type || (X.checks.listAt(r, c) ? "dropdown" : undefined);
   // Store what was typed. false when it was refused.
   // by: a key or a click of whoever types. Only then a check on the cell may refuse (sheet-checks.js), with the words still in
   // the editor; a tab shut or a sheet switched takes them in, marked.
@@ -1505,7 +1508,7 @@ export async function startSheet(A, ctx) {
     }
     const put = () => {
       if (E.gone) { toast(`Not saved: the row or column you were typing in was deleted meanwhile. You had typed: ${text}`, { error: true, ms: 15000 }); return true; }
-      const cell = G.model.sheets[E.sid]?.cells[addr(E.r, E.c)], val = cell?.fmt === "@" && !text.startsWith("=") ? { v: text } : dayIn(text, cell) || percentIn(text, E.sid, E.r, E.c) || text;
+      const cell = G.model.sheets[E.sid]?.cells[addr(E.r, E.c)], val = cell?.fmt === "@" && !text.startsWith("=") ? { v: text } : inList(E, text) || dayIn(text, cell) || percentIn(text, E.sid, E.r, E.c) || text;
       // someone else's words that arrived in this cell while it was open here: said, with a way back, not lost unseen
       const now = cell ? editText(cell, G.model.book.locale) : "", theirs = now !== "" && now !== E.orig && now !== text && cell ? { ...cell } : null;
       const shownWas = theirs && G.engine.show(E.sid, E.r, E.c).text;
@@ -1848,9 +1851,9 @@ export async function startSheet(A, ctx) {
     const cell = X.cell(h.r, h.c);
     if (!e.shiftKey && !add && cell?.type === "checkbox" && onCheckbox(h)) { toggleCheck(h.r, h.c); return; }
     // a dropdown's arrow (the right of the cell): its list at once; elsewhere in it, one click selects and a second opens
-    if (!e.shiftKey && !add && cell?.type === "dropdown" && !dbl && e.pointerType !== "touch" && !G.readOnly) { const b = grid.cellBox(h.r, h.c); if (h.vx > b.x + b.w - 22) { X.menus.pickOption(h.r, h.c); return; } }
+    if (!e.shiftKey && !add && kindAt(h.r, h.c) === "dropdown" && !dbl && e.pointerType !== "touch" && !G.readOnly) { const b = grid.cellBox(h.r, h.c); if (h.vx > b.x + b.w - 22) { X.menus.pickOption(h.r, h.c); return; } }
     if (dbl) {
-      if (cell?.type === "dropdown" || cell?.type === "person") { X.menus.pickOption(h.r, h.c); return; }
+      if (["dropdown", "person"].includes(kindAt(h.r, h.c))) { X.menus.pickOption(h.r, h.c); return; }
       if (cell?.type === "date") { X.menus.datePicker(h.r, h.c); return; }
       startEdit();
       return;
@@ -1874,7 +1877,7 @@ export async function startSheet(A, ctx) {
   // A finger's tap on a cell: one that isn't selected is selected, the selected one opens.
   function tapCell(r, c) {
     if (G.sel.r !== r || G.sel.c !== c) { setSel(r, c); focusSink(); return; }
-    const type = X.cell(r, c)?.type;
+    const type = kindAt(r, c);
     if (type === "dropdown" || type === "person") X.menus.pickOption(r, c);
     else if (type === "date") X.menus.datePicker(r, c);
     else if (type !== "checkbox") startEdit();
@@ -2199,7 +2202,7 @@ export async function startSheet(A, ctx) {
   // ⌥↓: the cell's dropdown, its people or its month; on the names of a table with filters, that column's filter. False
   // when the cell has nothing to open.
   function choose() {
-    const { r, c } = G.sel, type = G.readOnly ? null : X.cell(r, c)?.type;
+    const { r, c } = G.sel, type = G.readOnly ? null : kindAt(r, c);
     if (type === "dropdown" || type === "person") { atCell(() => X.menus.pickOption(r, c, true)); return true; }
     if (type === "date") { atCell(() => X.menus.datePicker(r, c, true)); return true; }
     const S = G.sheet(), t = tableAt(S, r, c), g = t && parseRange(t.range);
@@ -2975,7 +2978,7 @@ export async function startSheet(A, ctx) {
   // a comment linked from elsewhere, or a tour of this sheet
   const linked = () => /^#(comment|tour)-?=?(.+)$/.exec(location.hash), cm = linked();
   // the cells a number on a dashboard comes from (#cells=s1!E2:E13,E20&value=…, viewer/dash-cells.js): lit up
-  const lit = () => { const h = new URLSearchParams(location.hash.slice(1)); if (!h.get("cells")) return false; tour((T) => T.cells(h.get("cells"), { value: h.get("value") || "", of: h.get("of") || "", more: Number(h.get("more")) || 0 })); return true; };
+  const lit = () => { const h = new URLSearchParams(location.hash.slice(1)); if (!h.get("cells")) return false; tour((T) => T.cells(h.get("cells"), { value: (h.get("value") || "").slice(0, 40), of: (h.get("of") || "").slice(0, 80), more: Number(h.get("more")) || 0 })); return true; };
   // (a tour's link opened where the sheet is open already)
   addEventListener("hashchange", () => { const to = linked(); if (to?.[1] === "tour") tour((T) => T.start(decodeURIComponent(to[2]))); else lit(); });
   lit();

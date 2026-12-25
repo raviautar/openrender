@@ -344,6 +344,20 @@ test("a deleted component comes back with its files by Undo, and goes again by R
   await until(() => !files(), "gone again");
 });
 
+test("⌘Z before a file action's save has answered takes that action back, not the change before it", async () => {
+  const p = await open({ "components/Button/README.md": "Starts one action.\n" }), there = () => fs.existsSync(path.join(p.dir, "components/Button/README.md"));
+  p.enter(p.hex("ink"), "#BB0000");
+  await until(() => /BB0000/i.test(p.read("tokens.json")), "the colour saved");
+  p.net.delay = 250;
+  p.act("delete", '[data-name="Button"]');
+  await p.dialog("yes");
+  p.click(p.$("#ds-undo"));
+  await until(() => !there(), "the component gone");
+  await until(there, "and back");
+  await sleep(300);
+  assert.equal(p.hex("ink").value, "#BB0000", "the colour before it stays");
+});
+
 // ---------- what the page can't read
 
 test("a family written as a plain list is edited as it is; one written as a map is left alone, and that is said", async () => {

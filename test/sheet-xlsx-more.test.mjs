@@ -237,5 +237,7 @@ test("a cell with a colour an older version took as it was (oklch, a variable) c
     applyOps(m, [{ op: "cells.set", at: "B2", values: [[{ v: "Tea", s: { fill: c, b: true } }]] }]);
     assert.deepEqual(m.sheets.s1.cells.B2.s, { fill: c, b: true });
     assert.throws(() => applyOps(m, [{ op: "cells.format", range: "A1", fill: c }]), /is a colour like/);
-  }
+  }  // (an address in one would be fetched where the cell's colour is shown)
+  for (const c of ["var(--x, url(https://tracker.example/p.png))", "color-mix(in srgb, red, URL(//e.example/a))", "var(--x, u\\72l(//e.example/a))"])
+    assert.throws(() => applyOps(m, [{ op: "cells.set", at: "B2", values: [[{ v: 1, s: { fill: c } }]] }]), /is a colour like/, c);
 });
