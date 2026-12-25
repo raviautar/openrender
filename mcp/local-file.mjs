@@ -77,7 +77,8 @@ export function sentFile({ path: from, name, content, base64 }, { hosted = false
   // its own name only: a folder before it (either slash) and characters nobody types are left out
   const file = typeof name === "string" ? name.replace(/[\u0000-\u001f\u007f]/g, "").trim().split(/[\\/]/).pop().trim() : "";
   if (!/^.+\.[a-z0-9]+$/i.test(file)) throw new ToolError("name is the file's name with its ending, e.g. orders.csv: the ending says what it is");
-  if (KEYS.test(file)) throw new ToolError(`${file} looks like it holds keys or passwords, so it isn't brought in; the user can import it on the page`);
+  // (lumen-tokens.json is a designer's file: of a .json only its colours, sizes and type come in, lib/tokens-in.mjs)
+  if (KEYS.test(/\.(json|tokens)$/i.test(file) ? file.replace(/(^|[^a-z])(tokens?)(?=[^a-z]|$)/gi, "$1") : file)) throw new ToolError(`${file} looks like it holds keys or passwords, so it isn't brought in; the user can import it on the page`);
   let buf;
   if (content != null) {
     if (typeof content !== "string") throw new ToolError("content is the file's text");

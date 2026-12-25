@@ -139,7 +139,7 @@ export function dropped(dt) {
 export const picked = (list) => ({ files: [...list].filter((f) => !NOISE.test(f.name)).map((file) => ({ file, dir: (file.webkitRelativePath || "").split("/").slice(0, -1) })), folders: new Set([...list].map((f) => (f.webkitRelativePath || "").split("/").slice(0, -1).join("/")).filter(Boolean)).size });
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const KIND = { design: "design", slides: "deck", doc: "doc", sheet: "sheet" };
+const KIND = { design: "design", slides: "deck", doc: "doc", sheet: "sheet", "design-system": "design system" };
 
 let running = false;
 // {files: [{file, dir} | {name, dir, why}]} into the open folder (folder: its id, or null). Resolves when it's done.

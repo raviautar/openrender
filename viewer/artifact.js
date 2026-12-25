@@ -574,6 +574,20 @@ function namesOf(keys, host, { ids = false } = {}) {
   return names;
 }
 
+// An agent that changed the design system this render is on: the page looks at once, however long it has been quiet.
+let signLink = null, systemHeard = null;
+async function hearSystem() {
+  const id = A?.uses?.id || null;
+  if (!signLink || id === (systemHeard?.id ?? null)) return;
+  systemHeard?.stop?.();
+  const mine = systemHeard = { id };
+  if (!id) return;
+  try {
+    const n = await fetch(`/api/artifacts/${encodeURIComponent(id)}/signs`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null));
+    if (n?.topic && systemHeard === mine) mine.stop = signLink.also(n.topic, (e) => { const s = signFrom(e, id); if (s && s.state !== "reading") events?.now(); });
+  } catch {}
+}
+
 // The site has no event stream: an agent's reads and doings ("Claude is reading", then "working") come over Supabase
 // Realtime's broadcast on a name only this person's pages get (site/lib/supabase/host.mjs signs). Without it, nothing.
 async function listenSigns(id, fn) {
@@ -589,6 +603,7 @@ async function listenSigns(id, fn) {
       if (sign) fn(sign);
       else if (askedHere(e)) link.send({ type: "here", q: e.q, ...hereNow() });
     });
+    signLink = link; systemHeard = null; hearSystem();
     // the name is a day's: the next day's is asked for when it runs out
     if (Number.isFinite(n.ttl) && n.ttl > 0) setTimeout(() => { link.close(); listenSigns(id, fn); }, Math.min(n.ttl, 86400000) + 2000 + Math.random() * 3000);
   } catch {}
@@ -664,6 +679,7 @@ function renderBase() {
 // under Details in the ··· menu (details.js).
 function renderSystem() {
   const u = A.uses, s = A.synced;
+  hearSystem();
   let el = $("#uses-system");
   if (!u && !s) { el?.remove(); return; }
   if (!el) { el = document.createElement("span"); el.id = "uses-system"; el.className = "based-on"; ($("#based-on") || $(".title-wrap")).after(el); }

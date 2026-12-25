@@ -61,10 +61,10 @@ Refused paths: dot files, `node_modules`, toolchain and agent files (`package.js
 - Names: letters, digits, `_`, `.` and `-`, starting with a letter or digit, at most 64. A leading `--` or `.` is dropped. One namespace across every family but type.
 - Colours: hex, `rgb()`, `hsl()`, `oklch()`, `oklab()`, `lab()`, `lch()`, `color()`, with plain numbers. No named colours, no `var()`: alias another token as `{name}`. An alias that is missing, points at itself, loops or runs deeper than 16 is skipped.
 - A plain value is the first theme's; a later theme without a value borrows the first's. Up to 8 themes.
-- Lengths are numbers (px) or CSS lengths. `lineHeight` is a ratio, or px from 10 up. A style also takes `textTransform` and `fontStyle`; any other key is listed as not used.
+- Lengths are numbers (px) or CSS lengths. In a family of your own (`border`, `size`) a number stays a number, so a length there needs its unit: `"1px"`. `lineHeight` is a ratio, or px from 10 up. A style also takes `textTransform` and `fontStyle`; any other key is listed as not used.
 - `usage` says where a token goes. Name the grounds a text colour reads on ("on surface") and the page shows its contrast.
 - Any other key holding `{tokens: [...]}` is a family of its own, titled from its key.
-- Caps: 600 colours, 12 families, 12 type groups and 80 styles, 60 tokens in another family, 12 other families. DTCG-style nested maps are not read: the family comes out empty and says so.
+- Caps: 600 colours, 12 families, 12 type groups and 80 styles, 60 tokens in another family, 12 other families. DTCG-style nested maps are not read here (the family comes out empty and says so): give such a file to `import_file`.
 
 ## Building from real sources
 
@@ -72,6 +72,9 @@ Refused paths: dot files, `node_modules`, toolchain and agent files (`package.js
   - Edits made in OpenRender stay. When the code changed the same thing, nothing is written and the answer names it: ask the user, then call again with `edits: "mine"` or `"code"`.
   - Components come in as their source with their props, without previews: write the previews yourself.
 - By hand, or where that finds too little: read the theme files, CSS custom properties, Tailwind config and the component library. Take the values as they are, keep their names where they make sense, and say in `usage` where each is used.
+- From Figma: a tokens file (the Tokens Studio plugin's JSON, Figma's own export of variables, any W3C tokens file) goes in with `import_file` and is a design system: references, sums, themes, shadows and the colours the plugin lightens, darkens or mixes are worked out exactly. Then write the README, the components and the cover.
+- From screenshots: put them in first, `assets/Screens/<file>.png`. The answer measures each: its colours, its boxes with their size, corners and lines. Use those values, not what the picture looks like to you; a phone's screenshot is often twice as large as the phone's own pixels. A typeface is a guess from its shapes: say so in the README and ask the user for its name.
+- From a PDF brand book: read every page. A colour given only as RGB or CMYK is written as hex (RGB when both are there); sizes given for screens count, not those in points for print.
 - On a website: read its CSS for the colours, fonts, sizes and radii it really uses.
 - Fonts: upload the files the brand ships when their licence lets you; otherwise name the family in a stack with a fallback and say in the README where it comes from.
 - Components: their classes in `components/bundle.css`, one preview per component with its states side by side and named (default, hover, focus, disabled, error), not screenshots. A state only a pointer or the keyboard shows gets a class of its own as well (`.btn-primary:hover, .btn-primary.is-hover`), so the preview can show it. Keep the markup small and use the tokens by name.

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Design systems: a Figma tokens file (from the Tokens Studio plugin, Figma's own export of variables, or any W3C tokens file) becomes a design system: New, Import a Figma tokens file…, or drop it on the home page. References, sums, themes, shadows and the colours the plugin lightens, darkens or mixes come out as Figma shows them. An agent does the same with `import_file`.
+- Design systems made by an agent from screenshots: each picture's colours, boxes and corners are measured and told to the agent, which used to guess them by eye.
+- Design systems read from code: a heading size whose typeface is set with `@apply` keeps that typeface, a length that is a sum comes out worked out, and a number without its unit among borders and sizes is said, with what to write.
+- On the site, a change an agent makes to a design system shows in the decks, dashboards and designs open on it within a second or two, also in a window left alone for some minutes; that took up to 15 seconds.
 - Designs, decks, docs, whiteboards, dashboards, web pages and animations that are on a design system look after the update exactly as they did, in the page, on their card and in every file. The new look (a font the system only names comes from Google Fonts, a doc's links, table lines and charts are in its colours, a better pick of the ground and the accent) is for what is put on a system from now on. One that was on it before gets it when the system itself changes, or with one press: ···, Use the system's new look. Undo of either brings the old look back.
 - Whiteboards: a colour of the design system in a note or a shape shows again on a system that names a font without a file; the note was white.
 - Dashboards: a style picked in Properties no longer takes the design system's classes out of a dashboard made on it.

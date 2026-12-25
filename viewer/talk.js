@@ -96,21 +96,23 @@ function localLink(topic) {
 export function realtimeLink({ url, key, topic, track = false }) {
   const l = listeners(), T = `realtime:${topic}`;
   let s = null, ref = 0, beat = null, joined = false, closed = false;
-  const waiting = [];
+  const waiting = [], more = new Map();       // more: other names heard on the same socket -> who hears them
   const raw = (event, payload, t = T) => { if (s?.readyState === 1) s.send(JSON.stringify({ topic: t, event, payload, ref: String(++ref) })); };
   // Each word says which page said it: this page's own presenter and phone remote are two sockets, and Realtime only
   // keeps a socket's own words from coming back to it (lib/talk.mjs leaves out the same page's the same way).
   const say = (w) => raw("broadcast", { type: "broadcast", event: "talk", payload: { ...w, me } });
+  const join = (t) => raw("phx_join", { config: { broadcast: { self: false, ack: false }, presence: { key: "" }, private: false } }, `realtime:${t}`);
   const open = () => {
     s = new WebSocket(`${url.replace(/^http/, "ws")}/realtime/v1/websocket?apikey=${encodeURIComponent(key)}&vsn=1.0.0`);
     s.onopen = () => {
       raw("phx_join", { config: { broadcast: { self: false, ack: false }, presence: { key: track ? me : "", ...(track ? { enabled: true } : {}) }, private: false } });
+      for (const t of more.keys()) join(t);
       beat = setInterval(() => raw("heartbeat", {}, "phoenix"), 25000);
     };
     s.onmessage = (ev) => {
       let d;
       try { d = JSON.parse(ev.data); } catch { return; }
-      if (d.topic !== T) return;
+      if (d.topic !== T) { if (d.event === "broadcast" && d.payload?.payload) more.get(String(d.topic).slice(9))?.(d.payload.payload); return; }
       if (d.event === "phx_reply" && d.payload?.status === "ok" && !joined) { joined = true; if (track) raw("presence", { type: "presence", event: "track", payload: { page: 1 } }); waiting.splice(0).forEach(say); }
       else if (d.event === "broadcast" && d.payload?.payload && d.payload.payload.me !== me) { const { me: _, ...w } = d.payload.payload; l.emit(w); }
     };
@@ -120,6 +122,8 @@ export function realtimeLink({ url, key, topic, track = false }) {
   return {
     via: "realtime", on: l.on,
     send: (w) => { if (joined) say(w); else { waiting.push(w); if (waiting.length > 4) waiting.shift(); } },
+    // Another name, only heard: what is said on it goes to fn. -> not any more
+    also: (t, fn) => { more.set(t, fn); join(t); return () => { if (more.delete(t)) raw("phx_leave", {}, `realtime:${t}`); }; },
     close: () => { closed = true; clearInterval(beat); try { s.close(); } catch {} },
   };
 }
