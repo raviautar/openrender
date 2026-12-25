@@ -1,6 +1,6 @@
 // Types for filter.mjs (plain JavaScript so the tests run it in Node).
 
-export type Sort = "recent" | "opened" | "name" | "oldest";
+export type Sort = "recent" | "opened" | "made" | "name" | "oldest";
 export type Changed = "any" | "today" | "week" | "month";
 export type View = "grid" | "list";
 export type Choice = { types: string[]; pinned: boolean; agent?: boolean; asks?: boolean; changed: Changed; sort: Sort; view: View | null };
@@ -27,3 +27,6 @@ export function sortRenders<T extends Item>(items: T[], sort: Sort): T[];
 export function dayFirst<T extends { id: string }>(list: T[], hits: Map<string, { then?: boolean }> | null | undefined): T[];
 export function segments(text: string, marks: [number, number][]): { text: string; match: boolean }[];
 export function hitLabel(hit: { kind: string; where: string }): string;
+export function timeOf(r: { updatedAt: string; createdAt?: string; openedAt?: string | null }, sort: Sort): string | null;
+export function dayHeading(iso: string, now?: number): string;
+export function headingsOf<T extends { pinned?: boolean; updatedAt: string; createdAt?: string; openedAt?: string | null }>(items: T[], sort: Sort, now?: number, searching?: boolean): (string | null)[];

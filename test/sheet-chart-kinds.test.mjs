@@ -27,7 +27,7 @@ const draw = (m, id) => { const e = createEngine(m), ch = m.sheets.s1.charts.fin
 test("the three kinds are taken; a kind there isn't is refused with the list", () => {
   const m = book();
   assert.deepEqual(m.sheets.s1.charts.map((c) => c.type), ["donut", "combo", "waterfall", "histogram", "radar"]);
-  assert.throws(() => applySheetOps(m, [{ op: "chart.add", type: "gauge", range: "A1:B4" }]), /type is one of .*donut, combo, waterfall, histogram, radar/);
+  assert.throws(() => applySheetOps(m, [{ op: "chart.add", type: "gauge", range: "A1:B4" }]), /type is .*donut, combo, waterfall, histogram, radar/);
   applySheetOps(m, [{ op: "chart.update", chart: "c", type: "donut" }]);
   assert.equal(m.sheets.s1.charts.find((c) => c.id === "c").type, "donut");
 });

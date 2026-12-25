@@ -146,7 +146,17 @@ test("a picture, a font or a data file goes in by its path, and nothing else of 
   const shown = await T.run("read_file", { id: d.id, path: "assets/a.png" });
   assert.deepEqual([shown[0].type, shown[0].data], ["image", png.toString("base64")]);
   await refused("write_file", { id: d.id, path: "assets/k.txt", from: put("id_rsa", "secret") }, /takes a picture, a font/);
-  await refused("write_file", { id: d.id, path: "assets/app.js", from: put("app.js", "go()") }, /not app\.js: a text file goes in as its text, in content/);
+  // A page's own text too, written on this computer first: not typed out a second time. The same guards hold.
+  const dash = await ok("create_artifact", { type: "dashboard", title: "Page" }), page = '<meta name="dash-one-writer"><h1>From a file</h1>';
+  await T.call("get_dashboard", { id: dash.id });
+  await ok("write_file", { id: dash.id, path: "project/files/index.html", from: put("index.html", page) });
+  assert.match(await T.call("get_dashboard", { id: dash.id }), /<h1>From a file<\/h1>/);
+  await refused("write_file", { id: d.id, path: "assets/app.ts", from: put("app.ts", "go()") }, /not app\.ts: give a text file of another kind as content/);
+  await refused("write_file", { id: d.id, path: "assets/s.json", from: put("client-secret.json", "{}") }, /looks like it holds keys/);
+  await refused("write_file", { id: d.id, path: "assets/s.js", from: put("app.env.js", "x") }, /looks like it holds keys/);
+  await refused("write_file", { id: d.id, path: "assets/s.txt", from: put("latin.txt", Buffer.from([0x63, 0x61, 0x66, 0xe9])) }, /isn't text in UTF-8/);
+  fs.mkdirSync(path.join(dir, ".config")); fs.writeFileSync(path.join(dir, ".config", "page.html"), page);
+  await refused("write_file", { id: d.id, path: "assets/p.html", from: path.join(dir, ".config", "page.html") }, /hidden files or folders/);
   fs.mkdirSync(path.join(dir, ".ssh")); fs.writeFileSync(path.join(dir, ".ssh", "k.png"), "secret");
   await refused("write_file", { id: d.id, path: "assets/k.png", from: path.join(dir, ".ssh", "k.png") }, /hidden/);
   // A picture look_at gave the agent, kept by its client in a hidden folder of its own: those bytes, and only those, go in.

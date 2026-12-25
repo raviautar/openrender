@@ -111,7 +111,7 @@ export async function drawCharts(html, { get, look } = {}) {
     // (drawn now: it follows the deck's colours, unless it names its own. A new one's kind as an agent says it: column
     // and bar stand up, bar across lies across; it is kept by the old names, viewer/chart-kinds.js)
     const spec = t.spec && specWith({ ...t.spec, ...(typeof t.spec.type === "string" ? { type: keptKind(t.spec.type) } : {}), ...(t.spec.colours ? {} : { deck: true }) }, rows, to);
-    if (!spec) { problems.push(from ? `nothing in ${from.range} is a number (the first row names the lines, the first column labels the points)` : "a chart needs labels and series with numbers, or from: {sheet, range}"); continue; }
+    if (!spec) { problems.push(from ? `nothing in ${from.range} is a number (the first row names the lines, the first column labels the points)` : t.spec ? "a chart needs labels and series with numbers, or from: {sheet, range}" : 'data-oa-chart can\'t be read: it is JSON, e.g. {"type": "column", "labels": ["Jan"], "series": [{"name": "Bikes", "values": [352]}]}'); continue; }
     out += html.slice(last, t.at) + drawTag(t.attrs, spec, look);
     last = t.end;
     drawn++;

@@ -5,6 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import "./fixtures/no-supabase-js.mjs";
 import { hosted } from "./fake-supabase.mjs";
 import { ROOT } from "./helpers.mjs";
 
@@ -39,7 +40,9 @@ test("an agent's read of a doc on the site reaches that doc's open page: kept fo
   assert.equal(m.payload.id, id);
   // Where her page listens: the same name, with the public key; another person's page for the same id gets another.
   const where = (await ann.call("GET", `/api/artifacts/${id}/signs`)).body;
-  assert.deepEqual(where, { via: "realtime", url: process.env.NEXT_PUBLIC_SUPABASE_URL, key: "anon-made-up", topic: m.topic });
+  const { ttl, ...rest } = where;
+  assert.deepEqual(rest, { via: "realtime", url: process.env.NEXT_PUBLIC_SUPABASE_URL, key: "anon-made-up", topic: m.topic });
+  assert.ok(ttl > 0 && ttl <= 86400000, "the name is the day's: asked again when it runs out");
   const other = (await bob.call("GET", `/api/artifacts/${id}/signs`)).body;
   assert.notEqual(other.topic, m.topic);
 });

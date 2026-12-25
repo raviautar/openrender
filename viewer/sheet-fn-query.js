@@ -28,7 +28,7 @@ function tokens(q) {
   return out;
 }
 
-function parseQuery(q) {
+export function parseQuery(q) {
   const T = tokens(q);
   let p = 0;
   const peek = (k, v) => T[p] && T[p].k === k && (v == null || T[p].v === v);

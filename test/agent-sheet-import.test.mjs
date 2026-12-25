@@ -232,7 +232,7 @@ test("refused before anything is made: other files, hidden ones, arguments that 
   await refused("import_sheet", { path: csv, sheet: "Sheet1" }, /id names/);
   await refused("import_sheet", { path: x, text: true }, /brings its own tabs/);
   const { id } = JSON.parse(await ok("create_artifact", { type: "doc", title: "D" }));
-  await refused("import_sheet", { path: csv, id }, /is a doc/);
+  await refused("import_sheet", { path: csv, id }, /is not a sheet: id names the sheet the file.s tabs go into/);
   // a file that turns out not to be one: the new sheet goes again
   await refused("import_sheet", { path: put("fake.xlsx", "hello") }, /not an Excel file/);
   assert.equal(await artifacts(), n + 1);
