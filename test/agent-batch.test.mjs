@@ -411,3 +411,11 @@ test("design_ops: arrows sent before the boards and notes they join, in the same
   const c = await canvas(id), arrows = Object.values(c.notes).filter((n) => n.kind === "arrow").map((n) => [n.from, n.to]);
   assert.deepEqual(arrows.sort(), [["b:One.dc.html", "b:Two.dc.html"], ["b:Two.dc.html", "n:last"]]);
 });
+
+test("design_ops: a note's id given inside the note, as get_canvas shows notes, is its id", async () => {
+  const { id } = await ok("create_artifact", { type: "design", title: "Ids" });
+  await ok("design_ops", { id, ops: [{ op: "note.add", note: { id: "homes", kind: "rect", x: 0, y: 0, w: 900, h: 900 } }, { op: "note.add", note: { kind: "arrow", x: 0, y: 950, x2: 100, y2: 950, from: "n:homes" } }] });
+  const c = await canvas(id);
+  assert.equal(c.notes.homes?.kind, "rect");
+  assert.equal(Object.values(c.notes).find((n) => n.kind === "arrow").from, "n:homes");
+});

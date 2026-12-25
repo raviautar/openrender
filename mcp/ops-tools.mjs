@@ -113,7 +113,7 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
     const at = new Map();
     list.forEach((o, i) => {
       if (o?.op === "board.add") for (const n of [o.file, o.name]) if (typeof n === "string") { at.set(`b:${n}`, i); at.set(`b:${n.replace(/\.dc\.html$/i, "")}`, i); at.set(`b:${n.replace(/\.dc\.html$/i, "")}.dc.html`, i); }
-      if (o?.op === "note.add" && typeof o.id === "string") at.set(`n:${o.id}`, i);
+      if (o?.op === "note.add") for (const n of [o.id, o.note?.id]) if (typeof n === "string") at.set(`n:${n}`, i);
     });
     const late = (o, i) => { const s = o?.op === "note.add" ? o.note : o?.op === "note.update" ? o.set : null; return !!s && typeof s === "object" && ["from", "to"].some((k) => typeof s[k] === "string" && (at.get(s[k]) ?? -1) > i); };
     const now = [], after = [];
@@ -201,12 +201,13 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
         }
         case "note.add": {
           if (!isObj(op.note)) fail("note is an object");
-          const { kind = "sticky", ...given } = op.note;
+          // its id given inside the note, as the canvas shows it: the op's id
+          const { kind = "sticky", id: inner, ...given } = op.note;
           if (kind !== "title1" && !NOTE_KINDS.includes(kind)) fail(`kind is one of ${NOTE_KINDS.join(", ")}`, false);
           const n = ends(newNote(kind === "title" ? "title1" : kind, given, (m) => fail(m, false), also(kind)), c, (m) => fail(m, false));
           if (n.page != null) n.page = pageIn(c.pages, n.page, (m) => fail(m, false));
           n.page ??= c.pages.some((p) => p.id === c.launch?.page) ? c.launch.page : c.pages[0].id;
-          const nid = put({ op: name, id: op.id ?? "n" + randomId(), note: n }).id;
+          const nid = put({ op: name, id: op.id ?? (typeof inner === "string" ? inner : null) ?? "n" + randomId(), note: n }).id;
           if (n.group) placed.add(`note:${nid}`);       // put into a group where it was asked: it stays there
           return added.push(nid);
         }
