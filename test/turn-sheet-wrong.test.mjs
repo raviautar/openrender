@@ -80,3 +80,19 @@ test("what a bank or a shop calls it: Saldo na mutatie, Balance (EUR), Stock val
   assert.deepEqual(p.tiles.map((t) => t.split(" Mar")[0]), ["Saldo na mutatie, latest 95", "Balance (EUR), latest 60", "Team size, latest 6", "Stock sold, total 6"]);
   assert.equal((await turned("Month|Stock value / Jan|100 / Feb|90 / Mar|95")).tiles[0], "Stock value, latest 95 Mar: 95, 6% up on Feb");
 });
+
+// ---------- a column called Total
+
+test("a column called Total that is quantity times price is what the page leads with; one that adds up the months beside it is still no month", async () => {
+  for (const name of ["Total", "Sum", "Totaal"]) {
+    const p = await turned(`Product|Qty|Unit price|${name} / Chair|4|50|=B2*C2 / Desk|2|300|=B3*C3 / Lamp|10|20|=B4*C4 / Sofa|1|900|=B5*C5`);
+    assert.equal(p.lede, `${name} comes to 1,900 in all. The highest is Sofa, with 900.`);
+    assert.equal(p.tiles[2], `${name}, total 1,900 Highest: Sofa, 47% of it`);
+  }
+  // typed, on days, and the fifth number of the row
+  const q = await turned("Date|Product|Qty|Price|Discount|Tax|Total / 2026-11-02|Chair|4|50|0|42|242 / 2026-11-03|Desk|2|300|100|105|605 / 2026-11-04|Lamp|10|20|0|42|242");
+  assert.match(q.lede, /^Total comes to 1,089 in all\./);
+  const m = await turned("Region|Jan|Feb|Mar|Total|Average / North|50|60|70|180|60 / South|40|45|50|135|45");
+  assert.deepEqual(m.tiles.map((t) => t.split(" ")[0]), ["Total", "Jan,", "Feb,", "Mar,"]);
+  assert.ok(!m.charts.some((c) => /Total|Average/.test(c)), m.charts.join());
+});
