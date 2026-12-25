@@ -6,6 +6,7 @@
 
 - Words you typed while the line was away are there once when it is back, also when the doc was open in two windows. They could stand there twice, and an agent's words beside them too.
 - A tab you delete right after picking another one stays when your agent wrote in it in that moment, and so do words of yours in it that weren't saved yet. They went with it.
+- Put this back, as in sheets: in an older version, one part of it (a table, a list, a paragraph, a picture) back where it stood, the rest as it is now, one Undo. Your agent does the same with one call (restore_version with part).
 
 ## 0.18.0, 25 December 2026
 

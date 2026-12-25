@@ -89,8 +89,8 @@ export const DOC_TOOLS = [
   },
   {
     name: "restore_version",
-    description: "Bring an earlier version back as a new one: only when the user asks; your own change: undo_change.",
-    inputSchema: obj({ id, version: { type: "string" }, base: str("A code render: from get_code.") }, ["id", "version"]),
+    description: "Earlier version back, only if asked; part: one doc part with those words; own: undo_change",
+    inputSchema: obj({ id, version: { type: "string" }, base: str("A code render: from get_code."), part: { type: "string" } }, ["id", "version"]),
   },
 ];
 
@@ -354,9 +354,14 @@ export function makeDocTools({ when = (t) => t, client, artifactLink, agent, Too
       return pretty(list.map((v) => ({ version: v.id, ...(v.name ? { name: v.name } : {}), at: when(v.at), ago: agoOf(now - Date.parse(v.at)), by: (v.authors?.length ? v.authors : [v.author]).filter(Boolean).map(who).join(", "), kind: [...new Set((v.authors?.length ? v.authors : [v.author]).filter(Boolean).map((x) => x.kind))].join(", ") || v.author?.kind, ...(v.changes ? { changes: v.changes } : {}), ...(v.current ? { current: true } : {}), ...(v.restoredFrom ? { restoredFrom: v.restoredFrom } : {}), ...(v.undoOf ? { undid: v.undid ? `${v.undid}'s change` : `the undo of ${v.putBack}'s change` } : {}) })));
     },
 
-    async restore_version({ id: aid, version, base: hash }) {
+    async restore_version({ id: aid, version, base: hash, part }) {
       const { base: b, type } = await versionsBase(aid);
       if (!version) throw new ToolError("version is needed: an id from list_versions");
+      if (part != null && type === "doc") {
+        const r = await client.call("POST", `${b}/doc/versions/${enc(version)}/put-back`, { ...as(), part });
+        for (const k of known.keys()) if (k.startsWith(`${aid}\0`)) known.delete(k);
+        return pretty({ put: `${r.put} is back ${r.where}`, newVersion: r.version, url: artifactLink(aid) });
+      }
       const r = await client.call("POST", `${b}/versions/${enc(version)}/restore`, { ...as(), ...(hash ? { base: hash } : {}) });
       // (Its own doing: no news to it.)
       for (const k of known.keys()) if (k.startsWith(`${aid}\0`)) known.delete(k);
