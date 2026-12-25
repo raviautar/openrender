@@ -44,9 +44,16 @@ export function backSaid(r) {
   const what = r.type === "slides"
     ? [r.edits ? `changed words on ${many_(r.slides, "slide")} wait there to take or leave` : "no words changed in it", r.comments ? many_(r.comments, "new comment") : ""]
     : r.type === "sheet"
-    ? [r.cells?.length || r.tabs?.length ? "what they changed waits beside it to take or leave" : "", r.comments ? many_(r.comments, "new comment") : ""]
+    ? [r.back ? "what they changed waits beside it to take or leave" : "", r.comments ? many_(r.comments, "new comment") : ""]
     : [r.already ? "it came back before, and what it has waits there already" : r.suggestions ? `${many_(r.suggestions, "tracked change")} as suggestions` : "", r.comments ? many_(r.comments, "new comment") : ""];
   return what.filter(Boolean).join(", ") || "nothing in it changed";
+}
+// A sheet's own file made a new one instead: what it had just put on that sheet (the changes waiting, its comments) goes
+// again. (What was there from an earlier time stays.)
+export async function notOnto(r) {
+  if (r?.type !== "sheet") return;
+  const at = `/api/artifacts/${enc(r.id)}`, away = [...(r.back && !r.again ? [`${at}/sheet/back/${enc(r.back)}`] : []), ...(r.threads || []).map((t) => `${at}/comments/${enc(t)}`)];
+  await Promise.all(away.map((u) => fetch(u, { method: "DELETE", headers: { "content-type": "application/json" }, body: "{}" }).catch(() => {})));
 }
 // A line at the bottom (how far it is, or what was done with an Undo): {text(t), remove()}.
 function line(text, { ms = 0, action = null, also = null, error = false } = {}) {
@@ -134,8 +141,9 @@ const KIND = { design: "design", slides: "deck", doc: "doc", sheet: "sheet" };
 
 let running = false;
 // {files: [{file, dir} | {name, dir, why}]} into the open folder (folder: its id, or null). Resolves when it's done.
-// asNew: a render of its own even for one of his renders come back (Open as a new one instead).
-export async function importMany({ files }, { folder = null, done = () => {}, asNew = false } = {}) {
+// asNew: a render of its own even for one of his renders come back (Open as a new one instead); instead: what the import
+// onto that render answered.
+export async function importMany({ files }, { folder = null, done = () => {}, asNew = false, instead = null } = {}) {
   if (running) { line("Still bringing in the last ones. Drop these again when that's done", { ms: 5000 }); return; }
   if (!files.length) { line("There's nothing in it to bring in", { ms: 5000 }); return; }
   running = true;
@@ -192,13 +200,14 @@ export async function importMany({ files }, { folder = null, done = () => {}, as
       else made.push({ name: where, r: got.r });
     }
   } finally { bar.remove(); running = false; }
+  if (instead && made.length) await notOnto(instead);
   // One file on its own that came in whole opens, as it does from the New menu.
   const one = files.length === 1 && !files[0].dir.length && made.length === 1 ? made[0].r : null;
   // one of his renders come back from someone (its Word, Excel or PowerPoint file): it went onto that render; Open goes
   // there, or it can be a render of its own instead (viewer/design-files.js importFile says it the same)
-  if (one?.back && one.url) {
+  if ((one?.back || one?.backTo) && one.url) {
     done();
-    line(`${files[0].file.name} came back onto “${one.title}”: ${backSaid(one)}.`, { ms: 15000, action: { label: "Open", onClick: () => { location.href = one.url; } }, also: { label: "Open as a new one instead", onClick: () => importMany({ files: [files[0]] }, { folder, done, asNew: true }) } });
+    line(`${files[0].file.name} came back onto “${one.title}”: ${backSaid(one)}.`, { ms: 15000, action: { label: "Open", onClick: () => { location.href = one.url; } }, also: { label: "Open as a new one instead", onClick: () => importMany({ files: [files[0]] }, { folder, done, asNew: true, instead: one }) } });
     return;
   }
   if (one && !one.skipped?.length && one.url) {
