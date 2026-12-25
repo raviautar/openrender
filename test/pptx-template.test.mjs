@@ -6,9 +6,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { ROOT } from "./helpers.mjs";
-import { unzip } from "../lib/zip.mjs";
+import { unzip, zip } from "../lib/zip.mjs";
 import { readPptx } from "../lib/pptx-read.mjs";
-import { templateOut } from "../lib/pptx-template.mjs";
+import { templateOut, ownMaster } from "../lib/pptx-template.mjs";
 import { pptx } from "../lib/pptx.mjs";
 import { applyDeckOps, normalizeDeck } from "../viewer/deck-ops.js";
 
@@ -71,4 +71,55 @@ test("a slide made by one of the file's layout names: our layout of its kind, th
   assert.match(html, /Next steps/);
   // a name that is neither ours nor the file's says both
   assert.throws(() => applyDeckOps(deck, [{ op: "slide.add", layout: "Fancy" }]), /"Section Header"/);
+});
+
+// The file's layout a slide goes out on follows its layout here: changed (by name, or to one of ours), undone, the slide
+// taken out and put back, duplicated (25 Dec 2026: it kept the layout it came in on, and lost it on Undo).
+test("a slide's layout changed here goes out on that layout, and Undo, Duplicate and a slide put back keep the file's", () => {
+  const L = d.template.manifest.layouts, partOf = (n) => L.find((l) => l.name === n).part;
+  const deck = normalizeDeck({ size: "16:9", pptxLayouts: L.map(({ part, name, type }) => ({ part, name, type, ...d.starts[part] })), slides: d.slides.map((s) => ({ id: s.id, file: `slide-${s.id}.html`, pptxLayout: s.pptxLayout })) });
+  let files = Object.fromEntries(d.slides.map((s) => [`slide-${s.id}.html`, s.html]));
+  const run = (dk, ops) => { const r = applyDeckOps(dk, ops.map((o) => ({ ...o, undo: true })), { read: (n) => files[n] ?? null }); files = { ...files }; for (const n of r.files.remove) delete files[n]; for (const [k, v] of r.files.write) files[k] = v; return { deck: r.deck, undo: r.results.flatMap((x) => x?.undo || []).reverse() }; };
+  const first = deck.slides[0].id, on = (dk) => dk.slides.find((s) => s.id === first)?.pptxLayout ?? null;
+  assert.equal(on(deck), partOf("Title Slide"));
+  for (const [layout, want] of [["Section Header", partOf("Section Header")], ["two-columns", null], ["Blank", partOf("Blank")]]) {
+    const a = run(deck, [{ op: "slide.layout", slide: first, layout }]);
+    assert.equal(on(a.deck), want, layout);
+    assert.equal(on(run(a.deck, a.undo).deck), partOf("Title Slide"), `${layout} undone`);
+  }
+  for (const op of [{ op: "slide.update", slide: first, layout: "two-columns" }, { op: "slide.remove", slide: first }]) {
+    const a = run(deck, [op]);
+    assert.equal(on(run(a.deck, a.undo).deck), partOf("Title Slide"), `${op.op} undone`);
+  }
+  const c = run(deck, [{ op: "slide.add", id: "dup1", html: files[`slide-${first}.html`], layout: "title", pptxLayout: partOf("Title Slide") }]);
+  assert.equal(c.deck.slides.find((s) => s.id === "dup1").pptxLayout, partOf("Title Slide"));
+  assert.throws(() => run(deck, [{ op: "slide.add", id: "dup2", html: "<h1>x</h1>", pptxLayout: "ppt/slideLayouts/nothing.xml" }]), /no layout/);
+});
+
+// A slide whose shapes from the master aren't its layout's (one changed or taken off here, or hidden in the file) goes
+// out hiding the layout's and with its own, as PowerPoint's Hide background graphics (25 Dec 2026: they went as in the file).
+test("a slide whose master shapes changed here goes out with its own and the layout's hidden", () => {
+  // the fixture with a band on its master, and its second slide hiding the master's shapes
+  const src = unzip(file), mk = Object.keys(src).find((k) => /slideMasters\/slideMaster1\.xml$/.test(k));
+  src[mk] = Buffer.from(src[mk].toString().replace("</p:spTree>", '<p:sp><p:nvSpPr><p:cNvPr id="901" name="Band"/><p:cNvSpPr/><p:nvPr userDrawn="1"/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="2000000" cy="300000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="AA0011"/></a:solidFill></p:spPr></p:sp></p:spTree>'));
+  src["ppt/slides/slide2.xml"] = Buffer.from(src["ppt/slides/slide2.xml"].toString().replace(/<p:sld /, '<p:sld showMasterSp="0" '));
+  const z = zip(Object.entries(src).map(([name, data]) => ({ name, data }))), e = readPptx(Buffer.isBuffer(z) ? z : Buffer.from(z));
+  const s0 = e.slides[0], decor = e.starts[s0.pptxLayout]?.decor || "", s1 = e.slides[1];
+  assert.ok(/data-oa-master/.test(s0.html) && decor, "the first slide shows the band");
+  assert.equal(ownMaster(s0.html, decor), false, "as it came in");
+  assert.equal(ownMaster(s1.html, e.starts[s1.pptxLayout]?.decor || ""), true, "the second hides it in the file");
+  assert.equal(ownMaster(s0.html.replace(/(data-oa-master="[^"]*"[^>]*?)>/, '$1 style="background:#00aa55">'), decor), true, "one changed");
+  assert.equal(ownMaster(s0.html.split("\n").filter((l) => !/data-oa-master/.test(l)).join("\n"), decor), true, "taken off");
+  // a box of the master with its words on the lines after its tag: a word changed there is its own too
+  const box = (y) => `<body>\n  <div data-oa-master="master" data-oa-locked style="left:0">\n    <p>Annual report</p>\n    <p>${y}</p>\n  </div>\n  <h1>Words</h1>\n</body>`;
+  assert.equal(ownMaster(box(2025), box(2025).replace("<h1>Words</h1>", "<h1>Other words</h1>")), false);
+  assert.equal(ownMaster(box(2026), box(2025)), true, "2025 made 2026 in the master's box");
+  const t = templateOut(d.template.manifest, (f) => kept.get(f) || null);
+  const band = { kind: "shape", geom: "rect", x: 0, y: 0, w: 300, h: 47, fill: "#00aa55", master: "master-1" };
+  const words = { kind: "text", style: "t-h2", x: 100, y: 300, w: 1200, h: 120, size: 48, paras: [{ runs: [{ text: "Words", size: 48 }] }] };
+  const p = unzip(pptx({ title: "T", slides: [{ w: 1920, h: 1080, items: [band, words], ownMaster: true }, { w: 1920, h: 1080, items: [band, words] }], template: { ...t, on: d.slides.slice(0, 2).map((s) => t.layoutFor({ part: s.pptxLayout })) } }));
+  const one = p["ppt/slides/slide1.xml"].toString(), two = p["ppt/slides/slide2.xml"].toString();
+  assert.match(one, /<p:sld [^>]*showMasterSp="0"/);
+  assert.match(one, /00AA55/i);
+  assert.doesNotMatch(two, /showMasterSp|00AA55/i);
 });

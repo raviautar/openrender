@@ -11,6 +11,7 @@ import { say } from "./say.mjs";
 import { selectedNow } from "./selected.mjs";
 import { sheetSystemLine } from "./ds-tools.mjs";
 import { FUNCS } from "../viewer/sheet-funcs.js";
+import { decodeText } from "../viewer/dash-page.js";
 import { keptKind, agentKind, kindSaid } from "../viewer/chart-kinds.js";
 
 const enc = encodeURIComponent;
@@ -100,7 +101,7 @@ export function readSource(file, Err = Error) {
   const p = path.resolve(String(file).replace(/^~(?=$|\/)/, os.homedir()));
   if (!/\.(csv|tsv|txt|json)$/i.test(p)) throw new Err(`${path.basename(p)} is not a .csv, .tsv or .json file${/\.xlsx?$/i.test(p) ? "; import_file brings an Excel file in, with this sheet's id as new tabs" : ""}`);
   let text;
-  try { if (fs.statSync(p).size > 10 << 20) throw new Err(`${path.basename(p)} is over 10 MB`); text = fs.readFileSync(p, "utf8"); } catch (e) { throw e instanceof Err && !e.code ? e : new Err(e.code === "ENOENT" ? `there is no file ${file}` : `cannot read ${file}: ${e.code || e.message}`); }
+  try { if (fs.statSync(p).size > 10 << 20) throw new Err(`${path.basename(p)} is over 10 MB`); text = decodeText(fs.readFileSync(p)); } catch (e) { throw e instanceof Err && !e.code ? e : new Err(e.code === "ENOENT" ? `there is no file ${file}` : `cannot read ${file}: ${e.code || e.message}`); }
   return { text, file: path.basename(p) };
 }
 
@@ -332,6 +333,8 @@ export function makeSheetTools({ when = (t) => t, client, artifactLink, agent, p
           out.push(`  ${p.formula}`);
         }
       }
+      // asked to explain a sheet of some size: on the page, not in the chat (lib/sheet-tour.mjs)
+      if (!range && !version && !a.readOnly && (v.sheets.filter((x) => !x.hidden).length > 1 || parseRange(v.used || "A1").r2 > 60)) out.push("", 'To walk the user through this sheet, show it on the page: add_comment with on: {tour: [{title, text, cells: "Costs!A1:D9", change: "Costs!B4:B9", from: "Rates!A1:B9"}, …]}, a step for each tab or block that matters, the answer the sheet gives first, a text of at most 500 characters; change: every cell in it to type in, from: where its figures come from.');
       return out.join("\n");
     },
 

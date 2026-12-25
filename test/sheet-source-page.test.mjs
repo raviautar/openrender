@@ -111,6 +111,18 @@ test("a file fills too; what can't be read changes nothing; a formula in it stay
   await p.stop();
 });
 
+test("a file saved as Excel saves plain CSV, or as Unicode text: its letters are the ones it was saved with", async () => {
+  const p = await openSheet([{ op: "cells.set", at: "A1", values: [["x"]] }]);
+  const X = hooks.X, text = "Name,City\nZo\u00eb,K\u00f6ln\n\u20ac 5,\u201cM\u00e1laga\u201d\n";
+  const windows = Buffer.from(text.replace("\u20ac", "\x80").replace("\u201c", "\x93").replace("\u201d", "\x94"), "latin1"), wide = Buffer.from("\ufeff" + text.replaceAll(",", "\t"), "utf16le");
+  for (const [name, bytes] of [["shops.csv", windows], ["shops.tsv", wide]]) {
+    await X.sources.fill({ file: new File([bytes], name), at: { r: 2, c: 0 } });
+    assert.deepEqual(["A4", "B4", "B5"].map(val), ["Zo\u00eb", "K\u00f6ln", "\u201cM\u00e1laga\u201d"], name);
+    X.undo();
+  }
+  await p.stop();
+});
+
 test("someone gives it another address while the old one is read: what came is not put in", async () => {
   const p = await openSheet([{ op: "cells.set", at: "A1", values: [["x"]] }]);
   const X = hooks.X;

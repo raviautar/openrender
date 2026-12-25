@@ -19,6 +19,7 @@
 
 ### The hosted site
 
+- A render opens about a second sooner on a slow phone, sheets and slides most of all. Menus, side panels and the like come right after: one you press before it is there opens as soon as it is, and when the connection drops the page says so and offers to try again.
 - On the hosted site, search finds a render by the colours it shows ("blue", "plum"), as it does on your computer. A render gets its colours the next time it is saved.
 - A render opened in the minutes the site gets a new version opens by itself. Its page could stay empty until it was reloaded, and so could a dashboard's picture in Your renders.
 
@@ -29,7 +30,8 @@
 - A Word file's contents list has its page numbers at once (about where Word puts them; Word puts in its own when it updates the file). It had none until then.
 - Pasted from a web page, Word or Google Docs, words keep a colour or a highlight somebody chose; the page's own black, grey, white, link blue, and the one colour a whole page is written in, stay out.
 - The find box in a doc says "Find in the doc" (it said "Find on every page").
-- An agent's suggestion accepted after its line was changed stays on that line (its words there now, or it says what is there), never a line further on that starts with the same words.
+- An agent's suggestion accepted after its line was changed stays on that line (its words there now, or it says what is there), never another line with the same words; lines put in above it since are followed.
+- A doc's table keeps its figures and short words whole when a phone is turned or a window made narrow while it is open; they broke in two ("12, 960") until a reload.
 - A Word file that comes back: when a line was taken out and the one beside it reworded, and you changed one of the two meanwhile, both wait for your look. Your words could end up in the other line.
 - An agent's edit by a heading that is there more than once is refused, with names that tell them apart ("Leiden > Costs"). It changed the first one without a word.
 
@@ -44,6 +46,29 @@
 - A chart's legend can stand at the right, top or left, as in PowerPoint and Excel, and comes in and goes out where it was. Bars across go out in PowerPoint's own order, so they read the same way round there.
 - In the presenter window a pen draws on the room's screen too, and E wipes both. The phone remote says the next slide's title.
 - A chart with a few bars draws them narrower, and a target an agent marks as a line stays a line over the bars. Looking at a slide says when a few bars have no numbers on them, or a target is one more bar.
+
+### Sheets
+
+- Import a file into an open sheet, and the message has an Undo (⌘Z too): its tabs go with their charts, rules and names, the empty tab it replaced comes back, and Redo brings the file in again. An agent’s undo of an import works too when the tabs read each other.
+- A CSV with amounts as India writes them (12,34,567.50, ₹1,00,000, Rs. 950/-) comes in as numbers, shown the way the file writes them; they were left out of every sum.
+- A range filled from a file on this computer reads it in the letters it was saved in (Excel’s plain CSV, Unicode text), so Zoë and Köln arrive whole.
+- In a Dutch, German or French sheet a formula from before this version that counts 1,21 as two numbers (=SUM(B1*1,21) adds 21) has a small ring; its card says what the cell would be with one number, and one press changes it, in the cell or on the whole tab. Nothing changes by itself.
+- "Walk me through this sheet": your agent shows a big sheet on the page step by step, with Back and Next. The cells a step is about are lit up, the ones you type in and where the figures come from each have a colour, a hidden tab is shown for its step, and nothing is written into the sheet. The tour stays in the chat (··· has it too), and its cells go along when rows move.
+- On a phone held sideways the cell you type in stays in sight above the keyboard.
+- SUMPRODUCT on every row, XLOOKUP for the nearest value and lookups with * no longer hold up a long sheet: 20,000 of them are worked out in a second or three; SUMPRODUCT took minutes.
+- A long sheet opens three times as fast the first time after the server starts.
+- In a long sheet that is still opening, what you type in the name box goes there; it went into A1.
+
+### Dashboards
+
+- A dashboard made from a sheet in one currency: when rows in another one turn up later, each has a total of its own and the charts stay in the first, instead of adding them up.
+- A dashboard made from a list of members leaves out who has left, when a column says so (Left, Status, Active), and says how many, with a click to count them too.
+- Press a number on a dashboard and it names the cells it comes from: which rows of which sheet, with “Show in the sheet”. It works on a page an agent wrote too; a number that isn’t tied to any data says so.
+- A dashboard made from a sheet starts with what asks for something, in plain words (10 of 222 orders are still to ship), reads months that stand side by side as months, averages a survey’s marks and the days a ticket took, and says how much was refunded or cancelled, with a click to leave it out. On a phone its cards stand two in a row and its table starts with the columns that matter.
+- Your agent hears when a chart it drew can’t be read on a phone.
+- A dashboard made from a list with times in one month (orders by the minute) adds them up by day.
+- On a dashboard a rate written as =C2/B2*100 is worked out from the totals, as =C2/B2 is, not as the average of the rows.
+- A dashboard made from a Dutch, German or French sheet writes its figures as the sheet does: €1.234,50, not €1,234.50. Its sentences are still English.
 
 ## 0.17.0, 25 December 2026
 

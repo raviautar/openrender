@@ -522,7 +522,9 @@ function recorder(model, changed) {
 // are tried: the formulas, the ones that went, the ones written since. whole: all of them (a test holds the two alike).
 function undoOf(model, R, whole = false) {
   if (R.exact && R.back.length === 1 && R.back[0].op === "undo.sort" && !R.snaps.size && !R.book0) return [...R.back];
-  for (const op of R.back) if (op.op === "undo.added") {
+  const added = R.back.filter((op) => op.op === "undo.added" && !op.sum);
+  if (added.length) { const used = usedBy(model, added.map((op) => op.sheet)); for (const op of added) { if (added.length > 1) op.with = added.map((x) => x.sheet); if (used.has(op.sheet)) op.used = used.get(op.sheet); } }
+  for (const op of added) {
     const S = model.sheets[op.sheet];
     op.sum = sheetSum(S); op.entry = entryOf(model, op.sheet);
     // What it holds, when that can change by itself: formulas and charts follow the rows of the sheets they read.
@@ -2255,26 +2257,7 @@ const OPS = {
     R.book();
     if (op.on === false) delete s.protected; else s.protected = true;
   },
-  "sheet.delete"(model, op, R) {
-    const s = sheetOf(model, op.sheet);
-    if (model.book.sheets.length < 2) fail("a workbook keeps at least one sheet");
-    if (!s.hidden && model.book.sheets.filter((x) => !x.hidden).length < 2) fail("a workbook keeps at least one sheet shown");
-    R.book();
-    R.sheet(s.id);
-    const at = model.book.sheets.indexOf(s);
-    R.undoWith({ op: "undo.deleted", sheet: s.id, entry: { ...s }, at, after: model.book.sheets[at - 1]?.id ?? null, data: model.sheets[s.id] });
-    model.book.sheets = model.book.sheets.filter((x) => x !== s);
-    delete model.sheets[s.id];
-    for (const x of model.book.sheets) for (const [a, cell] of Object.entries(model.sheets[x.id]?.cells || {})) {
-      if (!cell.f) continue;
-      const f = dropSheetIn(cell.f, s.name);
-      if (f !== cell.f) setCell(model, x.id, a, { ...cell, f }, R);
-    }
-    eachChart(model, R, (ch) => dropFromChart(ch, s.name));
-    const gone = [];
-    for (const [n, ref] of Object.entries(model.book.names)) { const r = dropName(ref, s.name); if (r) model.book.names[n] = r; else { delete model.book.names[n]; gone.push(n); } }
-    leaveNames(model, gone, R);
-  },
+  "sheet.delete"(model, op, R) { deleteSheet(model, sheetOf(model, op.sheet), R); },
 
   freeze(model, op, R) {
     const s = sheetOf(model, op.sheet);
@@ -2770,15 +2753,19 @@ const OPS = {
     if (to < at || to > at + count) shiftSheet(model, s.id, axis, at, count, R, { to, back: true });
   },
   "undo.added"(model, op, R) {
-    const s = sheetOf(model, op.sheet);
+    const s = sheetOf(model, op.sheet), along = new Set(Array.isArray(op.with) ? op.with : []);
     if (op.entry && (op.entry.name !== s.name || !op.entry.hidden !== !s.hidden || !op.entry.protected !== !s.protected)) fail(`${s.name} was renamed, hidden or protected since`);
     if (op.sum !== sheetSum(model.sheets[s.id])) fail(`${s.name} was changed since`);
+    // (a formula that asked for a tab of this name before there was one asks for it again, and the tabs that came with
+    // this one go right after it: both keep their words)
+    let n = 0;
     for (const x of model.book.sheets) {
-      if (x === s) continue;
-      for (const cell of Object.values(model.sheets[x.id]?.cells || {})) if (cell.f && sheetsIn(cell.f).includes(s.name.toLowerCase())) fail(`${x.name} uses ${s.name} by now`);
+      if (x === s || along.has(x.id)) continue;
+      const low = s.name.toLowerCase();
+      for (const a of knownOf(model.sheets[x.id]?.cells || {}).formulas) if (namesSheet(model.sheets[x.id].cells[a]?.f, low) && ++n > (op.used || 0)) fail(`${x.name} uses ${s.name} by now`);
       if ((model.sheets[x.id]?.charts || []).some((ch) => dropFromChart(ch, s.name) !== ch)) fail(`a chart on ${x.name} uses ${s.name} by now`);
     }
-    OPS["sheet.delete"](model, { sheet: s.id }, R);
+    deleteSheet(model, s, R, n ? null : along);
   },
   "undo.deleted"(model, op, R) {
     const { sheet: id, entry } = op;
@@ -2794,6 +2781,33 @@ const OPS = {
     return { id, name: model.book.sheets[at].name };
   },
 };
+// keep: tabs whose formulas and charts keep the name of the one that goes (undo.added), all of them for null.
+function deleteSheet(model, s, R, keep = new Set()) {
+  if (model.book.sheets.length < 2) fail("a workbook keeps at least one sheet");
+  if (!s.hidden && model.book.sheets.filter((x) => !x.hidden).length < 2) fail("a workbook keeps at least one sheet shown");
+  R.book();
+  R.sheet(s.id);
+  const at = model.book.sheets.indexOf(s);
+  R.undoWith({ op: "undo.deleted", sheet: s.id, entry: { ...s }, at, after: model.book.sheets[at - 1]?.id ?? null, data: model.sheets[s.id] });
+  model.book.sheets = model.book.sheets.filter((x) => x !== s);
+  delete model.sheets[s.id];
+  if (keep) for (const x of model.book.sheets) if (!keep.has(x.id)) for (const [a, cell] of Object.entries(model.sheets[x.id]?.cells || {})) {
+    if (!cell.f) continue;
+    const f = dropSheetIn(cell.f, s.name);
+    if (f !== cell.f) setCell(model, x.id, a, { ...cell, f }, R);
+  }
+  if (keep) eachChart(model, R, (ch, x) => (keep.has(x.id) ? ch : dropFromChart(ch, s.name)));
+  const gone = [];
+  for (const [n, ref] of Object.entries(model.book.names)) { const r = dropName(ref, s.name); if (r) model.book.names[n] = r; else { delete model.book.names[n]; gone.push(n); } }
+  leaveNames(model, gone, R);
+}
+// How many formulas on the other tabs name each of these.
+export function usedBy(model, ids) {
+  const out = new Map(), names = ids.map((id) => [id, String(model.book.sheets.find((x) => x.id === id)?.name).toLowerCase()]);
+  for (const x of model.book.sheets) if (!ids.includes(x.id)) for (const a of knownOf(model.sheets[x.id]?.cells || {}).formulas) for (const [id, low] of names) if (namesSheet(model.sheets[x.id].cells[a].f, low)) out.set(id, (out.get(id) || 0) + 1);
+  return out;
+}
+const namesSheet = (f, low) => typeof f === "string" && f.toLowerCase().includes(low.replaceAll("'", "''")) && sheetsIn(f).includes(low);
 // Find and replace: what a cells.replace would change, before it does -> {list: [{sid, a, n: how many times, f | text}],
 // kept: the cells whose formula would no longer be one}. Also what the page counts and asks about.
 export function replacements(model, op) {

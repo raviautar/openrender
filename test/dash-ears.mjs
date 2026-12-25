@@ -8,7 +8,7 @@ import { frameScript } from "../viewer/dash-page.js";
 
 const file = (f) => fs.readFileSync(path.join(ROOT, "viewer", f), "utf8");
 // The runtime as the app page puts it in the frame: what is said of a chart, the runtime, the keyboard and the words.
-export const FRAME = frameScript(file("chart-say.js"), process.env.DASH_RUNTIME ? fs.readFileSync(process.env.DASH_RUNTIME, "utf8") : file("dash-runtime.js"), file("dash-read.js"));
+export const FRAME = frameScript(file("chart-say.js"), process.env.DASH_RUNTIME ? fs.readFileSync(process.env.DASH_RUNTIME, "utf8") : file("dash-runtime.js"), file("dash-read.js"), file("dash-trace.js"));
 export function loadFrame(dom) { dom.load(path.join(ROOT, "viewer", "dash-d3.js")); dom.run(FRAME, "dash-frame.js"); return dom; }
 // (keys.js is a page's module: it wants one while it loads)
 let KEYS = null;

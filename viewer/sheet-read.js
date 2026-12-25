@@ -31,6 +31,8 @@ const BEFORE = new RegExp(`^([-\u2212+(]?)\\s*(${CODE})\\s?([-\u2212]?[\\d.,\\s]
 export function amountIn(text, locale) {
   const t = String(text).trim();
   let m;
+  const inr = rupees(t);
+  if (inr && (inr.lakh || inr.before || inr.after)) return { v: inr.v, fmt: rupeeFormat(inr, locale) };
   if ((m = LATE.exec(t))) { const p = parseInput(m[1], locale); return typeof p.v === "number" && p.v >= 0 && !isDateFormat(p.fmt) ? { ...p, v: p.v && -p.v } : null; }
   const code = (m = BEFORE.exec(t)) ? m[2] : (m = AFTER.exec(t)) ? m[3] : null;
   if (!code) return null;
@@ -38,6 +40,41 @@ export function amountIn(text, locale) {
   if (typeof p.v !== "number" || isDateFormat(p.fmt)) return null;
   const digits = /\.0+$/.exec(p.fmt || "")?.[0] || (Number.isInteger(p.v) && !/[.,]\d{1,2}\)?$/.test(body) ? "" : ".00");
   return { v: p.v, fmt: front ? `"${code}" #,##0${digits}` : `#,##0${digits} "${code}"` };
+}
+// Amounts as India writes them: 12,34,567.50, three figures at the end and pairs before them, by themselves or with ₹, Rs.
+// or INR, and 1,200/- for a whole one. lakh: only India writes it so; west: 1,234,567, as it doesn't.
+const RUPEES = /^([-\u2212+(]?)\s*((?:₹|(?:Rs\.?|INR)(?=[\s\d-]))\s*)?([-\u2212]?)(\d[\d,]*)(\.\d+)?(?:\s?\/-)?(\s?(?:₹|INR))?(\)?)$/i, RUPEE = /₹|(?<![\p{L}])(?:Rs|INR)(?![\p{L}])|^\D{0,3}\d{1,2}(?:,\d\d)+,\d{3}(?!\d)/iu;
+function rupees(t) {
+  const m = t.length < 40 && RUPEE.test(t) || /^[-\u2212+(]?\d[\d,.]*\)?$/.test(t) ? RUPEES.exec(t) : null;
+  if (!m || (m[1] === "(") !== (m[7] === ")") || (m[2] && m[6])) return null;
+  const lakh = /^\d{1,2}(?:,\d\d)+,\d{3}$/.test(m[4]), west = /^\d{3},\d{3}$|^\d{1,3}(?:,\d{3}){2,}$/.test(m[4]);
+  if (!lakh && !west && !/^\d{1,2},\d{3}$|^\d+$/.test(m[4])) return null;
+  const n = Number(m[4].replaceAll(",", "") + (m[5] || "")), below = m[1] === "(" || /[-\u2212]/.test(m[1] + m[3]);
+  return { v: below && n ? -n : n, places: m[5] ? m[5].length - 1 : 0, before: (m[2] || "").replace(/\s+$/, " "), after: m[6] || "", lakh, west };
+}
+// Shown the same way: from a lakh up in pairs (12,34,567), where the sheet writes a decimal point; else as its language does.
+function rupeeFormat({ before, after, places, west }, locale) {
+  const q = (x) => (x ? `"${x}"` : ""), as = (f) => q(before) + f + (places ? `.${"0".repeat(places)}` : "") + q(after);
+  return loc(locale).dec === "." && !west ? `[>=10000000]${as("##\\,##\\,##\\,##0")};[>=100000]${as("##\\,##\\,##0")};${as("#,##0")}` : as("#,##0");
+}
+// A column of them, in a file brought in: 99,999 is that many also where a comma is the decimal mark, and 950 shows as the
+// others do. -> which rows, or null: not one that says rupees or pairs, words between them, or 1,234,567 beside 12,34,567.
+function rupeeColumn(rows, c, top) {
+  let is = false;
+  for (let r = top; r < rows.length && !is; r++) is = typeof rows[r][c] === "string" && RUPEE.test(rows[r][c].trim());
+  if (!is) return null;
+  const hits = [];
+  let texts = 0, lakh = false, west = false, sign = false, places = 0;
+  for (let r = top; r < rows.length; r++) {
+    const t = typeof rows[r][c] === "string" ? rows[r][c].trim() : "";
+    if (!t || NOTHING.test(t)) continue;
+    texts++;
+    const x = rupees(t);
+    if (!x) continue;
+    lakh ||= x.lakh; west ||= x.west; sign ||= !!(x.before || x.after); places = Math.max(places, x.places);
+    hits.push([r, x]);
+  }
+  return hits.length && hits.length * 5 >= texts * 4 && (lakh || sign) && !(lakh && west) ? hits.map(([r, x]) => [r, { ...x, places, west }]) : null;
 }
 // 400,- and 50.- are whole amounts: the dash (or the longer one) stands for the cents, it is no minus.
 const NOCENTS = new RegExp(`(?<=\\d[.,])[-\u2010-\u2015\u2212]{1,2}(?=\\s?(?:[€£]|${CODE})?\\)?$)`);
@@ -163,13 +200,16 @@ export function readColumns(rows, locale = "en-US", { order: asked = null, place
     const v = rows[r]?.[c];
     if (typeof v !== "string") return v;
     const t = v.trim();
-    return !t ? null : DAY.test(t) || figuresOf(r, c, t) != null ? 0 : t;
+    return !t ? null : DAY.test(t) || figuresOf(r, c, t) != null || (places && RUPEE.test(t) && rupees(t)) ? 0 : t;
   }, true);
   const head = lines.head, top = head != null ? head + 1 : Math.min(lines.from, 1);      // no names: the first row may still be them
+  const india = new Set();
+  for (let c = 0; places && c < width; c++) { const hits = rupeeColumn(rows, c, top); if (hits) { india.add(c); for (const [r, x] of hits) out[r][c] = { v: x.v, fmt: rupeeFormat(x, locale) }; } }
   // A column that proves nothing about its decimal mark (1.234 and 12 only) is read the way the file's other columns
   // prove, when they all agree: a semicolon file with 12,50 in its prices has 1.234 items, not one and a bit.
   const marks = new Set(), money3 = new Set();
-  for (let c = 0; c < width; c++) for (let r = top; r < rows.length; r++) {
+  if (india.size) marks.add(".");
+  for (let c = 0; c < width; c++) if (!india.has(c)) for (let r = top; r < rows.length; r++) {
     const v = rows[r][c];
     if (typeof v !== "string" || DAY.test(v.trim())) continue;
     const b = figuresOf(r, c, v.trim());
@@ -190,6 +230,7 @@ export function readColumns(rows, locale = "en-US", { order: asked = null, place
     if (fmt) out[r][c] = { v: p.v, fmt };
   }
   for (let c = 0; c < width; c++) {
+    if (india.has(c)) continue;
     const named = head != null && typeof rows[head][c] === "string" && rows[head][c].trim();
     const name = named ? `“${rows[head][c].trim()}”` : `Column ${colName(c)}`, dec = { ",": 0, ".": 0, "": null }, day = { dmy: 0, mdy: 0, "": null };
     const coins = new Map();      // what its € 1.250 say -> the first of them

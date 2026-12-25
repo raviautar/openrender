@@ -33,7 +33,7 @@ Several at once, across a page and its files: read them all first, then change e
 
 ## Your own comments
 
-- `add_comment {id, text, on}` starts one, for a question or something to check: `on: {board: "Home", x: 40, y: 60}`, `{slide: 2, x, y}`, `{quote: "words as they read"}`, `{picture: "its description"}`, `{cell: "B4", sheet: "Costs"}`, `{item: "<id>"}`, `{line: 12}`, `{element: "<id>"}`, `{section: "colors", name: "accent"}`, `{note: "<id>"}`, `{page, x, y}`, `{chart: "<id>"}`, `{scene, time}`. With `w` and `h` beside `x` and `y` it is an area. Without `on` it is a message in the chat.
+- `add_comment {id, text, on}` starts one, for a question or something to check: `on: {board: "Home", x: 40, y: 60}`, `{slide: 2, x, y}`, `{quote: "words as they read"}`, `{picture: "its description"}`, `{cell: "B4", sheet: "Costs"}`, `{tour: [...]}` (a guided tour of a sheet: the sheets skill), `{item: "<id>"}`, `{line: 12}`, `{element: "<id>"}`, `{section: "colors", name: "accent"}`, `{note: "<id>"}`, `{page, x, y}`, `{chart: "<id>"}`, `{scene, time}`. With `w` and `h` beside `x` and `y` it is an area. Without `on` it is a message in the chat.
 - `edit_comment {id, thread, text}` changes what you wrote last in a thread, `deleted: true` takes it away and `deleted: false` brings it back. Once the user answered under your comment it stays: resolve it.
 
 ## Rules

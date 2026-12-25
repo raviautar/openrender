@@ -21,13 +21,14 @@ import { own } from "./own.js";
 import { saveDraft as saveAsking, startDraft } from "./dash-drafts.js";
 import { partAt, cutOf, lastPart, without, withFilter, handPlan, firstFilter, isWide, widened, sized, WIDE } from "./dash-hand.js";
 import { saveOn, savePencil as sendPencil, pageView, placeEdits, saveFile } from "./dash-saves.js";
-import { keepAside } from "./design-files.js";
-import { save as saveBlob } from "./share.js";
+import { keepAside } from "./file-parts.js";
+import { save as saveBlob } from "./save-file.js";
+import { cellsHtml } from "./dash-cells.js";
 import { decodeText, freeId, withFonts, pageErrors, sourceNote, cutRows, docsToSend, frameScript } from "./dash-page.js";
 import { initAreas, keepFocus, alongChoices, frameKeys } from "./dash-keys.js";
 import { keepTrying, isLater, checkFile, jsonFrom } from "./save-wait.js";
 import { draftStore, keepTyping, leftOver } from "./comment-drafts.js";
-import { detailsItems, handoffItem, hideToolbar, toolbarHidden } from "./details.js";
+import { hideToolbar, toolbarHidden } from "./page-first.js";
 import { keepFresh, minutesOf, everyText, INTERVALS } from "./dash-refresh.js";
 
 const $ = (s) => document.querySelector(s);
@@ -58,10 +59,12 @@ const ask = async (method, url, body, type, limit) => jsonFrom(url, {
   limit: /\/dash\/source\/[^/]+$/.test(url) ? 0 : limit,
 });
 
+// What the page's frame runs, read as text. (site/lib/supabase/host.mjs reads their names here and asks for them ahead.)
+const FRAME_TEXTS = ["dash-d3", "dash-runtime", "dash-formats", "render-bridge", "chart-say", "dash-read", "dash-trace"];
 let LIBS = null;
 function libs() {
-  if (!LIBS) LIBS = Promise.all(["dash-d3", "dash-runtime", "dash-formats", "render-bridge", "chart-say", "dash-read"].map((f) => new URL(`./${f}.js`, import.meta.url).href).map((u) => fetch(u).then((r) => { if (!r.ok) throw new Error(`${u} didn't load`); return r.text(); })))
-    .then(([d3, runtime, formats, bridge, say, read]) => [d3, frameScript(say, runtime, read), formats, bridge]);
+  if (!LIBS) LIBS = Promise.all(FRAME_TEXTS.map((f) => new URL(`./${f}.js`, import.meta.url).href).map((u) => fetch(u).then((r) => { if (!r.ok) throw new Error(`${u} didn't load`); return r.text(); })))
+    .then(([d3, runtime, formats, bridge, say, read, trace]) => [d3, frameScript(say, runtime, read, trace), formats, bridge]);
   return LIBS;
 }
 
@@ -561,6 +564,7 @@ export async function startDash(A, ctx = {}) {
       case "drop": droppedOnPage([...(m.files || [])].filter((x) => x instanceof File).slice(0, 10), !f.version && !f.draft); break;
       case "pictured": pictures.get(m.n)?.(m); pictures.delete(m.n); break;
       case "repick": if (!f.version) onRepick(m.info); break;
+      case "traced": if (S.panel?.traceN === m.n) { S.panel.trace = m.trace || { unknown: "loading" }; renderSources(); } break;
       case "bar": if (!f.version) onBar(m.action, m.info, f); break;
       case "lift": if (f === live()) lifted(m.on ? f : null); break;
       case "arrange": if (f === live() && canArrange(f)) arrangePart(m); else lifted(null); break;
@@ -978,6 +982,7 @@ export async function startDash(A, ctx = {}) {
     const p = S.panel;
     if (p?.kind !== "sources" || !p.pick || p.editing) return;
     p.pick = info;
+    traceFor(p);
     renderSources();
   }
   function aboutText(info) {
@@ -1454,9 +1459,18 @@ export async function startDash(A, ctx = {}) {
 
   function openSources({ view = null, pick = null, into = false } = {}) {
     const p = newPanel("sources", "Sources", into);
-    p.view = view; p.pick = pick; p.expanded = false; p.editing = false;
+    p.view = view; p.pick = pick; p.expanded = false; p.editing = false; p.allFrom = false;
+    traceFor(p);
     renderSources();
     post(S.frame, { t: "hl", source: view && !pick ? view : null });
+  }
+  // The cells a picked number comes from (dash-trace.js in its frame, said by dash-cells.js): asked again when it changed.
+  let traces = 0;
+  function traceFor(p) {
+    const k = p.pick, wants = !!k?.source && !k.loose && !(k.row === -1);
+    p.trace = wants ? { pending: true } : k?.loose ? { unknown: "loose" } : null;
+    p.traceN = ++traces;
+    if (wants) post(S.frame, { t: "trace", n: p.traceN, info: k.mark || (k.kind === "figure" || k.kind === "cell") && !k.untied ? { source: k.source, field: k.field, row: k.row ?? null, where: k.where || null, ...(k.mark || {}) } : { source: k.source, whole: true } });
   }
   const groupOf = (ds) => (ds.source?.kind === "file" ? "Files" : ds.source?.kind === "store" ? "Saved rows" : LIVE.has(ds.source?.kind) ? "Live" : "Other");
   function freshness(ds, r) {
@@ -1468,8 +1482,9 @@ export async function startDash(A, ctx = {}) {
   }
   function table(columns, rows, { name = "", max = 8, hlRow = -1, hlField = null, outline = false } = {}) {
     const cols = columns?.length ? columns : rows[0] && typeof rows[0] === "object" ? Object.keys(rows[0]) : [];
-    const list = rows.slice(0, max);
-    return `<div class="dx-table-wrap${outline ? " on" : ""}" role="region" tabindex="0" aria-label="${esc(`Rows${name ? ` of ${name}` : ""}`)}"><table class="dx-table"><thead><tr>${cols.map((c) => `<th scope="col" class="${c === hlField ? "hl" : ""}">${esc(c)}</th>`).join("")}</tr></thead><tbody>${list.map((r, i) => `<tr class="${i === hlRow ? "hl" : ""}">${cols.map((c) => `<td ${i === hlRow && c === hlField ? 'class="hl" aria-current="true"' : 'class=""'}>${esc(cellText(r?.[c]))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+    // hlField: the column of the one cell a number is, or a list: the columns whose cells make it
+    const list = rows.slice(0, max), made = Array.isArray(hlField) ? hlField : null, hl = (c) => (made ? made.includes(c) : c === hlField);
+    return `<div class="dx-table-wrap${outline ? " on" : ""}" role="region" tabindex="0" aria-label="${esc(`Rows${name ? ` of ${name}` : ""}`)}"><table class="dx-table"><thead><tr>${cols.map((c) => `<th scope="col" class="${hl(c) ? "hl" : ""}">${esc(c)}</th>`).join("")}</tr></thead><tbody>${list.map((r, i) => `<tr class="${i === hlRow ? "hl" : ""}">${cols.map((c) => `<td ${i === hlRow && c === hlField ? 'class="hl" aria-current="true"' : made?.includes(c) ? 'class="made"' : 'class=""'}>${esc(cellText(r?.[c]))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
   }
   // a person adds a data file themselves: it becomes a dataset the page (or the agent) can draw
   // one input for the page, outside the Sources panel, which redraws while the picker is open
@@ -1593,9 +1608,11 @@ export async function startDash(A, ctx = {}) {
     body += desc ? `<p class="dx-desc">${esc(desc)}</p>` : "";
     body += `<p class="dx-fresh">${esc(ds ? freshness(ds, r) : "Worked out on the page")}${webHref(ds?.link) ? ` · <a href="${esc(webHref(ds.link))}" target="_blank" rel="noopener">Open link</a>` : ""}</p>`;
     if (pick && (pick.kind === "figure" || pick.kind === "cell")) {
-      body += pick.untied ? `<p class="dx-off">${DI.warn}<span>The page shows <b>${esc(pick.shown || "")}</b> here. It isn't tied to one value of this source, so it isn't checked.</span></p>` : `<div class="dx-pick"><div class="dx-value">${esc(pick.value ?? pick.shown ?? "")}</div><div class="dx-field">${esc([pick.field, ...(pick.key || [])].filter(Boolean).join(", ") || "the value")}</div></div>`;
+      body += pick.untied ? `<p class="dx-off">${DI.warn}<span>The page shows <b>${esc(pick.shown || "")}</b> here. It isn't tied to one value of this source, so it isn't checked.</span></p>` : `<div class="dx-pick"><div class="dx-value">${esc(pick.off ? pick.value ?? "" : pick.shown || pick.value || "")}</div><div class="dx-field">${esc([pick.field === "value" ? "" : pick.field, ...(pick.key || [])].filter(Boolean).join(", ") || "the value")}</div></div>`;
       if (pick.off) body += `<p class="dx-off">${DI.warn}<span>The page shows <b>${esc(pick.shown || "")}</b> here, but the data says <b>${esc(pick.value ?? "")}</b>.</span></p>`;
     }
+    if (pick?.mark) body += `<div class="dx-pick">${pick.mark.value ? `<div class="dx-value">${esc(pick.mark.value)}</div>` : ""}<div class="dx-field">${esc(pick.mark.says || pick.mark.field || "")}</div></div>`;
+    if (pick) body += cellsHtml(p.trace, { pick, name: sourceName, result: (x) => S.results.get(x), table, all: p.allFrom, title: pick.block || "" });
     const note = sourceNote(r);
     if (note) body += `<p class="dx-off">${DI.warn}<span>${esc(note)}</span></p>`;
     const hlRow = pick?.row ?? -1, hlField = pick?.field || null;
@@ -1633,6 +1650,7 @@ export async function startDash(A, ctx = {}) {
     p.el.querySelector(".dx-how")?.addEventListener("toggle", (e) => { p.code = e.target.open; });
     p.el.querySelector(".dx-back").addEventListener("click", () => { p.view = null; p.pick = null; renderSources(); post(S.frame, { t: "hl", source: null }); });
     p.el.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => { p.view = b.dataset.go; p.pick = null; renderSources(); }));
+    p.el.querySelector("[data-a=allfrom]")?.addEventListener("click", () => { p.allFrom = !p.allFrom; renderSources(); });
     p.el.querySelector(".dx-copy")?.addEventListener("click", () => navigator.clipboard?.writeText(calc.code).then(() => toast("Code copied")));
     p.el.querySelectorAll(".dx-filebar [data-a], .dx-req [data-a]").forEach((b) => b.addEventListener("click", () => sourceAction(id, b.dataset.a, b)));
     p.el.querySelector(".dx-req-text")?.addEventListener("keydown", (e) => e.stopPropagation());
@@ -2304,7 +2322,7 @@ export async function startDash(A, ctx = {}) {
       ...(Hh.agentChanges ? [{ label: "What agents changed", icon: "sparkle", onSelect: () => Hh.agentChanges() }] : []),
       "-",
       { label: "Export", icon: "download", items: exportItems() },
-      handoffItem(A),
+      Hh.handoffItem(A),
       "-",
       ...(A.readOnly ? [] : [{ label: "Edit", icon: "undo", items: [
         { label: "Undo", hint: K("⌘Z"), disabled: !S.undo.length, onSelect: () => undoPencil() },
@@ -2320,7 +2338,7 @@ export async function startDash(A, ctx = {}) {
       ...(Hh.fullItem ? [Hh.fullItem] : []),
       { label: "Refresh", icon: "refresh", items: refreshItems() },
       { label: "Reload the page", icon: "refresh", onSelect: () => refresh().then(() => toast("Reloaded")) },
-      { label: "Details", icon: "layers", items: detailsItems(A, { pins: { hidden: () => !!S.pinsHidden, set: (on) => { S.pinsHidden = on; sendPins(); } }, toolbar: true, extra: [
+      { label: "Details", icon: "layers", items: Hh.detailsItems(A, { pins: { hidden: () => !!S.pinsHidden, set: (on) => { S.pinsHidden = on; sendPins(); } }, toolbar: true, extra: [
         { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${location.origin}/a/${enc(A.id)}`).then(() => toast("Link copied")) },
         { label: "Open chat", icon: "chat", onSelect: () => ctx.chat?.()?.open("") },
         { label: "Find", icon: "search", hint: K("⌘F"), onSelect: () => Hh.find?.() },

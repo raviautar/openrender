@@ -10,12 +10,12 @@
 //
 // Stickies stay square when resized; shapes keep their proportions with Shift; pictures keep theirs unless Shift.
 
-import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle, shownBottom, barLeft, onPanels } from "./ui.js";
+import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle, shownBottom, barLeft, onPanels, use } from "./ui.js";
 import { randomId, FILLS, INKS, SHAPES, TURNS, ordered, STICKY_SIZE, PAGECARD, pasteOps, pastedWords, TABLE_COL, TABLE_ROW, TABLE_MAX, FIELDS } from "./board-ops.js";
-import { keepAside } from "./design-files.js";
+import { keepAside, SHARE } from "./file-parts.js";
 import { wordsBeside } from "./doc-pictures.js";
-import { boardSvg, exportPng, serverInfo } from "./share.js";
-import { distributeMoves } from "./board-edits.js";
+import { serverInfo } from "./server-info.js";
+import { distributeMoves } from "./space-out.js";
 import { nearestSide, sidePoint, sectionAt, union, contains, defaultSize, titleRoom, clearSpot } from "./board-geom.js";
 import { drawItem, shapeIcon, TEXT_SIZES, PEN, SHAPE_LABELS, fillOf, inkOf, svgEl, fitText } from "./wb-draw.js";
 import { searchStickers, stickerSvg, stickerLabel } from "./stickers.js";
@@ -2127,7 +2127,7 @@ export function initBoardEdit(D) {
       { label: "Copy link to item", icon: "link", hint: K("⌥⌘L"), disabled: ids.length !== 1, onSelect: () => copyLink(id) },
       { label: "Copy", icon: "copy", hint: K("⌘C"), onSelect: copy },
       { label: "Copy as", icon: "image", items: [{ label: "PNG", hint: K("⇧⌘C"), onSelect: () => copyAs("png") }, { label: "SVG", onSelect: () => copyAs("svg") }] },
-      { label: "Save as", icon: "download", items: [{ label: "PNG", onSelect: async () => { await D.settled(); exportPng(S.a.id, { items: ids }, "board.png"); } }, { label: "SVG", onSelect: () => boardSvg({ id: S.a.id, saved: D.settled }, { items: ids.join() }) }] },
+      { label: "Save as", icon: "download", items: [{ label: "PNG", onSelect: async () => { await D.settled(); use(SHARE, (m) => m.exportPng(S.a.id, { items: ids }, "board.png")); } }, { label: "SVG", onSelect: () => use(SHARE, (m) => m.boardSvg({ id: S.a.id, saved: D.settled }, { items: ids.join() })) }] },
     ];
     if (D.readOnly) return items;
     // (Return goes into a section by keyboard: its title is renamed here.)

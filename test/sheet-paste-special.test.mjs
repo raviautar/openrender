@@ -191,7 +191,7 @@ test("in an order of my own the cells I see are counted with; a copy from an old
     assert.deepEqual(["B2", "B3", "B4", "B5"].map(f), [1, 12, 13, 4], "a and b, wherever they are in the sheet");
     await same(p, ["B2", "B3", "B4"]);
     X().mine.leave();
-    X().showVersion({ id: "v1", at: Date.now() - 60000, author: "You" }, old);
+    await X().showVersion({ id: "v1", at: Date.now() - 60000, author: "You" }, old);
     copy("A2:B4");
     X().closeVersion();
     await special("transposed", "F1");

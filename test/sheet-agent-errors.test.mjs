@@ -41,7 +41,7 @@ test("a word an op doesn't take is refused, with the one that was meant", async 
 test("every op an agent can call has its line of words, and every word the ops read is on one", () => {
   assert.deepEqual(Object.keys(TAKES).sort(), opNames().sort());
   // what the server and the page put in themselves
-  const own = new Set(["op", "sheet", "entry", "sum", "data", "was", "now", "axis", "held", "written", "ranges", "time", "since", "over", "edge", "file"]);
+  const own = new Set(["op", "sheet", "entry", "sum", "data", "was", "now", "axis", "held", "written", "ranges", "time", "since", "over", "edge", "file", "with", "used"]);
   const said = new Set(Object.values(TAKES).flat(2)), read = new Set([...fs.readFileSync(new URL("../viewer/sheet-ops.js", import.meta.url), "utf8").matchAll(/\bop\.(\w+)/g)].map((m) => m[1]));
   assert.deepEqual([...read].filter((w) => !said.has(w) && !own.has(w)), []);
 });

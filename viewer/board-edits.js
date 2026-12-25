@@ -7,6 +7,8 @@
 
 import * as B from "./board-source.js";
 
+export { distributeMoves } from "./space-out.js";
+
 export const CELL = "border: 1px solid #d8dee8; padding: 6px 10px; text-align: left; vertical-align: top; min-width: 64px; height: 22px";
 export const HEAD = "background: #f1f3f7; font-weight: 600";
 const HEAD_DECLS = Object.fromEntries(B.parseStyle(HEAD));
@@ -592,32 +594,6 @@ function parseBorder(v) {
 
 // The HTML of an element with its looks written into it, for Copy as SVG: the shim sends the element with every
 // computed style inlined; this wraps it in an SVG.
-// Spacing out: items [{k, b: {x, y, w, h}}] along the axis ("x" or "y"); the one reaching furthest back and the one
-// reaching furthest on stay, the others keep their order (by their middles) and the gaps between neighbours become
-// equal. Gives [{k, d}] for each one that moves by d.
-export function distributeMoves(items, axis = "x") {
-  const pos = axis === "x" ? "x" : "y", size = axis === "x" ? "w" : "h";
-  if (items.length < 3) return [];
-  const end = (x) => x.b[pos] + x.b[size], mid = (x) => x.b[pos] + x.b[size] / 2;
-  const first = items.reduce((a, x) => (x.b[pos] < a.b[pos] || (x.b[pos] === a.b[pos] && end(x) < end(a)) ? x : a));
-  const rest = items.filter((x) => x !== first);
-  const last = rest.reduce((a, x) => (end(x) > end(a) || (end(x) === end(a) && x.b[pos] > a.b[pos]) ? x : a));
-  // One reaching both furthest back and furthest on (a banner across the rest): nothing to space between.
-  if (items.some((x) => x.b[pos] <= first.b[pos] && end(x) >= end(last))) return [];
-  const middle = rest.filter((x) => x !== last).sort((a, b) => mid(a) - mid(b));
-  const span = end(last) - first.b[pos];
-  const total = items.reduce((t, x) => t + x.b[size], 0);
-  const gap = (span - total) / (items.length - 1);
-  const out = [];
-  let at = end(first) + gap;
-  for (const x of middle) {
-    const d = Math.round(at - x.b[pos]);
-    if (d) out.push({ k: x.k, d });
-    at += x.b[size] + gap;
-  }
-  return out;
-}
-
 export function svgOf(html, w, h) {
   const W = Math.max(1, Math.round(w)), H = Math.max(1, Math.round(h));
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><foreignObject x="0" y="0" width="${W}" height="${H}"><div xmlns="http://www.w3.org/1999/xhtml">${html}</div></foreignObject></svg>`;

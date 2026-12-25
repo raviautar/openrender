@@ -99,6 +99,15 @@ button.dx-warn-i span { color: var(--accent); }
 .dx-table tr:last-child td { border-bottom: 0; }
 .dx-table tr.hl td { background: var(--accent-soft); }
 .dx-table td.hl, .dx-table th.hl { box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--ink); }
+.dx-table td.made { background: var(--accent-soft); font-weight: 600; }
+.dx-cells { margin: 0 0 12px; }
+.dx-cells p { margin: 0 0 8px; }
+.dx-said { font-size: 13px; line-height: 1.45; }
+.dx-addr { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: space-between; }
+.dx-addr code { overflow-wrap: anywhere; }
+.dx-addr .btn { height: 28px; padding: 0 10px; font-size: 12.5px; }
+.dx-uncertain { padding: 9px 11px; border-radius: 8px; background: var(--surface-2); font-size: 13px; line-height: 1.45; }
+.dx-cells .linkish { margin: 6px 0 2px; padding: 2px 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 12.5px; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .dx-inputs { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 8px; }
 .dx-chip { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border: 1px solid var(--line-strong); border-radius: 13px; background: var(--surface); color: var(--ink); font-size: 12.5px; cursor: pointer; }
 .dx-chip:hover { background: var(--hover); }

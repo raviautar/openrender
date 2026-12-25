@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { makeWindow } from "./fake-dom.mjs";
 import { loadFrame, withFocus } from "./dash-ears.mjs";
+import { menu as titleMenu } from "./title-menu.mjs";
 
 let S;
 export const useServer = (s) => { S = s; };
@@ -144,7 +145,7 @@ export async function openPage(d, { live = true, kept = new Map(), hosted = fals
     poll: async () => { Object.assign(A, await api("GET", `/api/artifacts/${A.id}`)); await page.refreshIfChanged(); },
     change: (el, value) => { el.value = value; el.dispatchEvent({ type: "change" }); },
     input: (el, value) => { el.value = value; el.dispatchEvent({ type: "input" }); },
-    menu: async (label) => { page.moreMenu(doc.querySelector("#more-btn"), {}); await sleep(5); doc.querySelectorAll("button").find((b) => b.textContent.includes(label)).click(); await sleep(30); },
+    menu: async (label) => { page.moreMenu(doc.querySelector("#more-btn"), await titleMenu()); await sleep(5); doc.querySelectorAll("button").find((b) => b.textContent.includes(label)).click(); await sleep(30); },
     answer: async (label) => { const b = await until(() => doc.querySelectorAll("dialog.oa-dialog button").find((x) => x.textContent === label && !x.closest(".dx-edit")), `the question with ${label}`); b.value = b.getAttribute("value"); b.click(); },
   };
   open.push(p);

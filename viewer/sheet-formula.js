@@ -369,6 +369,22 @@ export function ownForm(text, dec = ".", { typed = false, apart = false } = {}) 
 // typed again (=SUM(A1*2,10) in a Dutch sheet), a space after it says that it isn't.
 export const editForm = (f, dec) => (dec === "," && f.includes(",") ? ownForm(f, dec, { apart: true }) : f);
 
+// A formula kept while a decimal comma in it was taken for the one between two arguments: =SUM(B1*1,21) in a Dutch, German or
+// French sheet, typed before that was read as meant, counts 21 as a number of its own. -> {f: with the number whole, two: "1,21",
+// keep: the same formula with a space there, which says it is two}, or null. The formula stays as it is until somebody says.
+const commas = new Map();
+export function commaMeant(f, dec) {
+  if (dec !== "," || typeof f !== "string" || !/\d,\d/.test(f)) return null;
+  let was = commas.get(f);
+  if (was === undefined) {
+    const one = ownForm(f, dec, { typed: true }), at = one !== f && one.length === f.length ? [...f].findIndex((ch, i) => ch !== one[i]) : -1;
+    was = at < 0 ? null : { f: one, two: /\d*$/.exec(f.slice(0, at))[0] + "," + /^\d*/.exec(f.slice(at + 1))[0], keep: editForm(f, dec) };
+    if (commas.size > 5000) commas.clear();
+    commas.set(f, was);
+  }
+  return was;
+}
+
 // "A2:A" or "C2:2" as text -> its range, or null.
 export function parseOpen(s) { const [t, more] = tokenize(`=${String(s).trim()}`); return t?.kind === "open" && !more ? refRange(t) : null; }
 

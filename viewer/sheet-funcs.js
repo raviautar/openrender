@@ -5,7 +5,7 @@
 
 import { formatValue, toSerial, fromSerial, dayParts, roundTo, calendarOrder, isDateFormat, textDay, englishCode } from "./sheet-format.js";
 import { F, def, Sum, sumOf, isErr, E, Ref, isRef, toArr, scalar, toNum, toStr, toBool, each, nums, eachNum, resized, least, most, many, lift, spread, firstErr, num1, asRead, finite, power, compareValues, wild, criterion, day, dateArgs, addMonths, lookupIn, longest } from "./sheet-values.js";
-import { soFar, inOrder, lookUp, rowOf, countOf, eachMatch, cellsOf } from "./sheet-kept.js";
+import { soFar, inOrder, lookUp, rowOf, rowLike, rowBeside, countOf, eachMatch, cellsOf } from "./sheet-kept.js";
 
 export * from "./sheet-values.js";
 import "./sheet-fn-math.js";
@@ -204,8 +204,11 @@ def("XLOOKUP", "search_key, lookup_range, result_range, [if_not_found], [match_m
   const mm = a[4] == null ? 0 : toNum(scalar(a[4], X)), sm = a[5] == null ? 1 : toNum(scalar(a[5], X));
   const fault = lookupFault(a[1], a[2], mm, sm, X); if (fault) return fault;
   // by the place kept for each value of a column, where it stands in one
-  const row = isRef(a[2]) && !(mm === 2 && typeof key === "string") ? rowOf(a[1], 0, key, X, sm < 0) : undefined, to = row === undefined ? null : X.size(a[2]);
-  if (row === -1 && mm !== 1 && mm !== -1) { X.step(8); return a[3] != null ? a[3] : E.NA; }
+  let row = !isRef(a[2]) ? undefined : mm !== 2 || typeof key !== "string" ? rowOf(a[1], 0, key, X, sm < 0) : isRef(a[1]) && a[1].cols === 1 && /[*?~]/.test(key) ? rowLike(a[1], key, X, sm < 0) : undefined;
+  let none = row === -1 && mm !== 1 && mm !== -1;
+  if (row === -1 && !none && isRef(a[1])) { row = rowBeside(a[1], key, mm, X, sm < 0); none = row === -1; }
+  const to = row === undefined ? null : X.size(a[2]);
+  if (none) { X.step(8); return a[3] != null ? a[3] : E.NA; }
   if (row >= 0 && to.rows > 1 && row < to.rows) {
     X.step(8);
     const at = new Ref(a[2].sheet, a[2].r1 + row, a[2].c1, a[2].r1 + row, a[2].c1 + to.cols - 1);

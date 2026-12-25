@@ -73,7 +73,7 @@ test("a photo that is more than the hosted site takes goes in as a JPEG that fit
 
 test("a deck and a whiteboard check a picture as a doc does, before it is sent", () => {
   const src = (n) => fs.readFileSync(new URL(`../viewer/${n}.js`, import.meta.url), "utf8");
-  assert.match(src("slides"), /f = await webPicture\(f, \{ most: await mostFor\(f\) \}\);\s+await fitsHere\(f\);/);
+  assert.match(src("slides"), /f = await \(await whenUsed\(MORE\(\)\)\)\.webPicture\(f, \{ most: await mostFor\(f\) \}\);\s+await fitsHere\(f\);/);
   assert.match(src("whiteboard"), /async upload\(file, ext = null\) \{\s+try \{ file = await webPicture\(file, \{ most: await mostFor\(file\) \}\); await fitsHere\(file\);/);
   assert.match(src("sheet-side"), /await fitsHere\(f\);/);
   assert.match(src("motion-media"), /file = await webPicture\(file, \{ most \}\); await fitsHere\(file\);/);

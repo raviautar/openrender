@@ -28,7 +28,6 @@ import { K, pressed } from "./keys.js";
 import { typedHref } from "./links.js";
 import { draftStore, keepTyping, leftOver } from "./comment-drafts.js";
 import { jsonFrom } from "./save-wait.js";
-import { detailsItems, handoffItem } from "./details.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const enc = encodeURIComponent;
@@ -1595,7 +1594,7 @@ export async function startDs(A, ctx = {}) {
         { label: "Redo", hint: K("⇧⌘Z"), disabled: !canStep(false), onSelect: redoStep },
       ] }]),
       { label: "Export", icon: "download", items: exportItems() },
-      handoffItem(A),
+      H.handoffItem(A),
       ...(H.systemItems?.length ? ["-", ...H.systemItems] : []),
       "-",
       { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => H.togglePin() },
@@ -1604,7 +1603,7 @@ export async function startDs(A, ctx = {}) {
       { label: "Hide header for session", icon: "eyeOff", onSelect: () => hideHeader(true) },
       ...(H.fullItem ? [H.fullItem] : []),
       { label: "Refresh", icon: "refresh", onSelect: () => refresh().then(() => toast("Refreshed")) },
-      { label: "Details", icon: "layers", items: detailsItems(A, {
+      { label: "Details", icon: "layers", items: H.detailsItems(A, {
         header: { hidden: () => document.body.classList.contains("ds-noheader"), set: (on) => hideHeader(on) },
         pins: { hidden: () => document.body.classList.contains("hide-pins"), set: (on) => { document.body.classList.toggle("hide-pins", on); render(); } },
         extra: [

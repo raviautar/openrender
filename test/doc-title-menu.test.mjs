@@ -6,12 +6,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { openPage, $ } from "./doc-page.mjs";
 import { document, tick, fire } from "./doc-dom.mjs";
+import { menu } from "./title-menu.mjs";
 
 const rows = () => document.querySelectorAll(".menu button").map((b) => b.textContent.replace(/\s+/g, " ").trim());
 
 test("the title menu of a doc opens, with Version history, Export as a list of files and Hand off to an agent", async () => {
   const page = await openPage({ md: { t1: "# Plan\n\nWords here.\n" } });
-  page.moreMenu($("#more-btn"), {});
+  page.moreMenu($("#more-btn"), await menu());
   await tick(10);
   const all = rows();
   assert.ok(all.some((r) => r.startsWith("Version history")), all.join(" | "));

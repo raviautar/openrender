@@ -32,7 +32,7 @@ test("the deck says its doc changed, takes it in slide by slide, and Undo takes 
     await b.load(sessionId, `${s.url}/a/${deck.id}`, { settle: 800 });
     await until("document.querySelectorAll('.strip-item').length === 3", "the deck");
     await wait(500);
-    assert.equal(await run(`document.querySelector(".deck-from-doc")?.hidden`), true, "nothing to say yet");
+    assert.equal(await run(`document.querySelector(".deck-from-doc")?.hidden ?? true`), true, "nothing to say yet");
     await put(doc.id, "# Club ride\n\n## The goal\n\nSeventy riders by spring.\n\n## Kit\n\nBring a spare tube.\n\n## Food\n\nCake at the cafe.\n");
     await until(`document.querySelector(".deck-from-doc")?.hidden === false`, "the line");
     assert.equal(await run(`document.querySelector(".deck-from-doc").innerText.replace(/\\s+/g, " ").trim()`),

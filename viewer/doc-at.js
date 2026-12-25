@@ -10,7 +10,11 @@ import { api, esc, icon, typeMark, shownBottom } from "./ui.js";
 import { avatarColor, face } from "./threads.js";
 import { plainRuns, prettyDate, TEXT_TYPES } from "./doc-md.js";
 import { marksAt } from "./doc-edits.js";
-import { findEmoji, emojiNamed } from "./emoji.js";
+import { later } from "./later.js";
+
+// The emoji (emoji.js) come after the page's first look: a word after ":" typed before that asks for them (typed, below).
+const EMOJI = later("./emoji.js");
+const findEmoji = (q) => EMOJI.now()?.findEmoji(q) || [], emojiNamed = (q) => EMOJI.now()?.emojiNamed(q) || null;
 
 const OPEN = "(?:^|[\\s([{\"“‘'\u2014\u2013/])";
 const AT = new RegExp(`${OPEN}@([^@\\n\uFFFC]{0,40})$`, "u");
@@ -163,6 +167,8 @@ export function initDocAt({ E, id, page }) {
     if (!sel?.collapsed || E.readOnly || page.readOnly() || page.suggesting()) { close(); return; }
     const text = before(sel);
     let hit = text == null ? null : askedIn(text);
+    // the emoji aren't in yet: the list opens, or the name turns into its emoji, as they are, if nothing was typed since
+    if (fresh && !EMOJI.now() && (hit?.kind === "emoji" || WHOLE.test(text || ""))) { EMOJI().then(() => { const now = E.getSel(); if (now?.collapsed && before(now) === text) typed(now, true); }, () => {}); return; }
     // Opened from the + menu: a ":" with nothing after it yet counts.
     if (M?.from && text?.[M.from - 1] === ":" && text.length >= M.from && /^[\w+-]{0,24}$/.test(text.slice(M.from)) && M.spot.startsWith(`${sel.a.bid}|`)) hit = { kind: "emoji", q: text.slice(M.from).toLowerCase(), len: text.length - M.from + 1 };
     if (!hit) { off = null; close(); return; }
