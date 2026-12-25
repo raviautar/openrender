@@ -15,6 +15,6 @@ test("the cells selected in the open sheet reach the server for the agent; not t
     assert.deepEqual(await picked(), [], "nothing while only the first cell is");
     await J.click(`document.querySelector(".sx-name")`, "the name box"); await J.key("meta+a"); await J.type("A5:C6"); await J.key("Enter");
     const items = await J.server(picked, (l) => l.length === 1, "sent a moment after");
-    assert.match(items[0], /^the cells A5:C6 on “Sheet1” \([\w-]+\)$/);
+    assert.match(items[0], /^the cells A5:C6 on “Till” \([\w-]+\)$/);
   });
 });
