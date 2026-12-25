@@ -1941,7 +1941,11 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       await Promise.all([...rest.map((x) => base + x), "/api/info"].map((x) => get(x)));
       // A deck's slides, in one turn: they are only files of a render that is here, and there can be a hundred.
       if (slides.length) await serial(`${ctx.user.id}/${id}`, async () => {
-        for (const url of slides) if (p.loaded.get(id)?.rev === rev) keep(url, await runApp(p.app, "GET", url, h, null));
+        // (no more once the page has its answer or the room is used: the render's turn isn't held for nothing)
+        for (const url of slides) {
+          if (closed || room <= 0 || p.loaded.get(id)?.rev !== rev) break;
+          keep(url, await runApp(p.app, "GET", url, h, null));
+        }
       });
     })();
     let timer = null;

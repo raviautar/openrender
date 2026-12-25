@@ -23,7 +23,8 @@ test("a total, step by step to what was typed, and back; what uses a typed numbe
     await J.click(row("Where it comes from"), "Where it comes from");
     assert.equal(await J.run(here), "D5 Total, Money110");
     assert.deepEqual(await J.run(lines), [["Money", "110 in all"]]);
-    await J.click(`document.querySelector(".sx-trace [data-fold]")`, "its numbers");
+    // the range itself: shown on the sheet, and its cells here to go on from
+    await J.click(line("Money"), "Money");
     assert.deepEqual(await J.run(lines), [["Money", "110 in all"], ["Beans", "42"], ["Leeks", "40"], ["Kale", "28"]]);
     await J.click(line("Beans"), "Beans");
     assert.equal(await J.run(here), "D2 Beans, Money42");
@@ -38,8 +39,9 @@ test("a total, step by step to what was typed, and back; what uses a typed numbe
     await J.until(`/145/.test(${here})`, "the new total shows");
     await go(J, "B3");
     await J.until(`${here} === "B3 Kale, Kilos7"`, "the cell picked now");
-    assert.deepEqual(await J.run(lines), [["Kale, Money", "28"], ["Total, Kilos", "49"]]);
-    await J.click(`document.querySelector(".sx-trace [data-do=close]")`, "close");
+    assert.deepEqual(await J.run(`[...document.querySelectorAll(".sx-trace section")].map((x) => [x.querySelector("h3").textContent, ...[...x.querySelectorAll(".tr-row b")].map((b) => b.textContent)])`), [["Used in", "Kale, Money", "Total, Kilos"], ["And through those", "Total, Money"]]);
+    // the sheet has the keys: Escape closes the panel all the same
+    await J.key("Escape");
     assert.equal(await J.run(`!!document.querySelector(".sx-trace")`), false);
   });
 });

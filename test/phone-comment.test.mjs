@@ -71,6 +71,9 @@ test("on a computer the box sits right of its pin, or left near the edge", () =>
   assert.ok(r.x > 400 + PIN);
   const l = cardSpot({ x: 1000, y: 300 }, size, area);
   assert.ok(l.x + size.w < 1000);
+  // a pin in the margin right of a page's words: with no room right of it the box goes under it, not over the words
+  const m = cardSpot({ x: 1000, y: 300 }, size, area, { margin: true });
+  assert.ok(m.y > 300 && m.x + size.w <= 1200 - 8 && m.x > 850, JSON.stringify(m));
 });
 
 test("a pin off the screen leaves its box whole on it, whichever side it went", () => {

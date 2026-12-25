@@ -2122,7 +2122,7 @@ export async function startSheet(A, ctx) {
       return;
     }
     if (k === "F2") { e.preventDefault(); startEdit(); return; }
-    if (k === "Escape") { if (G.copied) { G.copied = null; grid.schedule(); } side.escape(); return; }
+    if (k === "Escape") { if (G.copied) { G.copied = null; grid.schedule(); } else if (X.tryout.on()) X.tryout.close(); else if (X.trace.on()) X.trace.close(); side.escape(); return; }
     // with Shift the selection reaches to there from the cell it began at
     if (e.shiftKey && (k === "Home" || k === "End")) {
       e.preventDefault();

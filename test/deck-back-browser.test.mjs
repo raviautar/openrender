@@ -108,7 +108,7 @@ test("the same figure twice on a slide: Take it changes the one she changed; one
     await fetch(`${J.s.url}/api/artifacts/import?file=g2.pptx`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: back2 });
     await J.until(`/18%/.test(document.querySelector('.deck-back')?.textContent || "")`, "the second file's line");
     await J.run(`document.querySelector('.deck-back [data-take]').click()`);
-    await J.until(`/Not sure where, to do by hand: one of the “12%” is “18%” there \\(it stood 2 times there, once here\\)/.test(document.querySelector('.deck-back')?.textContent || "")`, "shown apart, with what is here and what came");
+    await J.until(`/Not sure where, to do by hand: one of the “12%” \\(the one after “12%”\\) is “18%” there \\(it stood 2 times there, once here\\)/.test(document.querySelector('.deck-back')?.textContent || "")`, "shown apart, with what is here and what came");
     await J.until(`[...document.querySelectorAll('.toast')].some((t) => /Nothing taken: not sure where/.test(t.textContent))`, "the toast says nothing was taken");
     assert.doesNotMatch(await file(), /18%/, "nothing taken");
     assert.equal(await J.run(`!!document.querySelector('.deck-back [data-take]')`), false, "no Take it for it");
