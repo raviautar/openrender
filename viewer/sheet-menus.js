@@ -13,7 +13,7 @@ import { headedBlock } from "./sheet-lines.js";
 import { DOCK_ICONS, svg } from "./sheet-dock.js";
 import { filterColumn as openFilter } from "./sheet-filter.js";
 import { tableFrom } from "./sheet-table.js";
-import { fillPicked } from "./sheet-chart-pick.js";
+import { fillPicked, onlyList } from "./sheet-chart-pick.js";
 import { PASTES } from "./sheet-paste.js";
 import { planSort, dryRun, valueChanges, sayChanges } from "./sheet-sort.js";
 import { repeatsIn, deleteRows, splitPlan } from "./sheet-tidy.js";
@@ -1113,9 +1113,15 @@ export function createMenus(X) {
     P.place();
   }
   function addChart(type) {
-    const g = chartRange();
-    if (!g || (g.r1 === g.r2 && g.c1 === g.c2 && G.engine.value(G.sid, g.r1, g.c1) == null)) { toast("Select the numbers to chart first"); return; }
     const s0 = sel();
+    let g = chartRange();
+    if (!g || (g.r1 === g.r2 && g.c1 === g.c2 && G.engine.value(G.sid, g.r1, g.c1) == null)) {
+      // An empty cell away from everything: where the chart should come, of the one list on the tab.
+      g = onlyList(G.engine, G.sid, G.sheet());
+      if (!g) { toast("Select the numbers to chart first, or a cell in their list", { ms: 5000 }); return; }
+      X.side.addChart(type, g, { whole: true, at: s0.r1 > g.r2 || s0.c1 > g.c2 ? addr(s0.r1, s0.c1) : null });
+      return;
+    }
     X.side.addChart(type, g, { whole: s0.r1 === s0.r2 && s0.c1 === s0.c2, of: fillPicked(G.engine, G.sid, X.clip(s0)) });      // whole: the table around a cell, not columns someone picked
   }
   function quickChart() { addChart(null); }
@@ -1224,6 +1230,6 @@ export function createMenus(X) {
 
   return {
     dockAct, place, atMenu, pickOption, datePicker, headerMenu, cellMenu, tabMenu, sheetList, nameMenu, newMenu, titleMenu, splitColumn,
-    tableMenu, tableMenuAt, filterColumn, closePop, editOptions, printItem,
+    tableMenu, tableMenuAt, filterColumn, closePop, editOptions, printItem, addChart,
   };
 }

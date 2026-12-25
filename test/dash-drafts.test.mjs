@@ -487,6 +487,11 @@ test("the pencil: what is told apart, which of two alike elements, and words tha
   assert.equal(mergeWords("a b c", "a B c", "a b c d"), "a B c d");
   assert.equal(mergeWords("a b c", "a X c", "a Y c"), null);
   assert.equal(mergeWords("a b c", "a X c", "a X c"), "a X c");
+  assert.equal(mergeWords("Bread sold", "Bread sold in May", "Bread sold today"), "Bread sold today in May", "both only added words there: both stay");
+  assert.equal(mergeWords("Bread sold", "All Bread sold", "Rye Bread sold"), "Rye All Bread sold");
+  assert.equal(mergeWords("Bread sold", "Bread sold in May", "Bread sold in"), "Bread sold in May");
+  assert.equal(mergeWords("Bread sold", "Bread sold <b>x</b>", "Bread sold y"), null, "marks: he is asked");
+  assert.equal(mergeWords("", "12", "15"), null, "two numbers for an empty place: he is asked");
   assert.equal(mergeWords("a b c", "a <b>b c</b>", "<i>a b</i> c"), null, "tags that would cross");
   const page = "<p>One two three</p><p>Same words</p><p>Same words</p>";
   const put = (now, n, inner) => pencilEdits(now, [{ n, old: outerOf(page, n), inner }], page).text;

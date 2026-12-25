@@ -778,7 +778,10 @@ export function bothChanges(from, a, b) {
 export function typedOnTop({ from, edits }, now, html) {
   const both = bothChanges(from, now, html);
   if (both != null) return both;
-  const [a, b] = [parse(from), parse(now)];
-  const there = (path) => path.every((_, i) => kids(nodeAt(a, path.slice(0, i))).length === kids(nodeAt(b, path.slice(0, i))).length) && nodeAt(a, path)?.tag === nodeAt(b, path)?.tag;
-  try { return edits.every((e) => there(e.path)) ? applyEdits(now, edits).text : null; } catch { return null; }
+  try { return edits.every((e) => samePlace(from, now, e.path)) ? applyEdits(now, edits).text : null; } catch { return null; }
+}
+// Whether path leads to the same element in both texts: as many beside it all the way down, and one of its kind.
+export function samePlace(from, now, path) {
+  const [a, b] = [parse(from), parse(now)], many = (n, i) => { const p = nodeAt(n, path.slice(0, i)); return p ? kids(p).length : -1; };
+  return path.every((_, i) => many(a, i) === many(b, i)) && nodeAt(a, path)?.tag === nodeAt(b, path)?.tag;
 }

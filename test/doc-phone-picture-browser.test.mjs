@@ -1,6 +1,6 @@
 // A picture tapped in a doc on a phone: its menu opens (describe it, its size, replace, delete), as a right click gives
 // on a computer; with no right click and no keys nothing else offered them (viewer/doc-art-panel.js). And a line made a
-// heading from the bar at the bottom. A real Chrome (test/journey-kit.mjs) as a phone with touch, made-up words.
+// heading from the bar at the bottom, a table put under it. A real Chrome (test/journey-kit.mjs) as a phone with touch, made-up words.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { journey, skip } from "./journey-kit.mjs";
@@ -53,5 +53,11 @@ test("a line made a heading on a phone, from the bar at the bottom, and typing g
     await tap(row("Heading 2"), "Heading 2");
     await J.key("End"); await J.type("?");
     await J.server(async () => (await J.call(`/api/artifacts/${a.id}/doc/tabs/t1`)).markdown, (t) => /^## Who drives\?$/m.test(t), "the heading, with what was typed on");
+    // a tap puts the caret in the middle of a line: a table goes under that line and doesn't cut it in two
+    await tap(`[...document.querySelectorAll(".doc-editor .blk")].find((x) => /Noor takes/.test(x.textContent))`, "the last line");
+    assert.ok(await J.run(`(() => { const s = getSelection(); return s.focusOffset > 0 && s.focusOffset < s.focusNode.data?.length; })()`), "the caret inside its words");
+    await tap(`document.querySelector('.doc-dock button[aria-label="Table"]')`, "the bar's table");
+    await J.type("Who");
+    await J.server(async () => (await J.call(`/api/artifacts/${a.id}/doc/tabs/t1`)).markdown, (t) => /^Noor takes five\.$/m.test(t) && t.indexOf("| Who") > t.indexOf("Noor takes five."), "the line whole, the table under it");
   }, { width: 390, height: 520 });
 });

@@ -47,3 +47,22 @@ test("rows that lie apart in an order of my own are named by the cell, not by a 
     if ((X.G.sel.n || 1) > 1) assert.equal($(".sx-name").value, "B3"); else assert.fail(`one range: ${JSON.stringify(X.G.sel)}`);
   } finally { await p.stop(); }
 });
+
+test("a chart asked for on an empty cell: of the one list on the tab, there; with two lists it asks which", async () => {
+  const costs = [["Month", "Rent", "Food"], ["January", 900, 310], ["February", 900, 280], ["March", 950, 345]];
+  const ask = async (ops, at) => {
+    const p = await openSheet([{ op: "cells.set", at: "A3", values: costs }, { op: "cells.set", at: "A1", values: [["Costs of 2026"]] }, ...ops]);
+    try {
+      const { X } = hooks;
+      X.goTo(at); await sleep(20);
+      X.menus.addChart("bar"); await sleep(30);
+      return { charts: X.G.sheet().charts, said: $(".toasts").textContent };
+    } finally { await p.stop(); }
+  };
+  const one = await ask([], "A12");
+  assert.deepEqual(one.charts.map((c) => [c.range, c.at]), [["A3:C6", "A12"]]);
+  assert.match((await ask([], "E1")).charts[0].at, /^E1$/, "beside it");
+  const two = await ask([{ op: "cells.set", at: "H3", values: costs }], "A14");
+  assert.equal(two.charts.length, 0);
+  assert.match(two.said, /Select the numbers to chart first, or a cell in their list/);
+});

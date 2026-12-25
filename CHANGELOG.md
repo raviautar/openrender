@@ -26,6 +26,7 @@
 - A page that opens while the line drops stays and opens once it is back, saying so meanwhile; one that had just opened could load itself again under what you were typing, or end on the browser's error page. A menu that can't be loaded without a line says that you're offline, and opens once you're back; it told you to reload the page.
 - A new title typed without a line is saved at your next visit too; when somebody gave the render another one meanwhile, yours is offered. The version history says that it can't be read, not that there are no versions.
 - A picture you add while the connection is down, or while OpenRender doesn't answer, goes in by itself once it is back, where you put it; the page says so meanwhile. It used to be refused, or to hang without a word.
+- When you type in a heading or a text of a design or a slide and somebody else, or your agent, changes the same words before you are done, both changes are in it afterwards. Where they don't fit together, yours are on an artboard or a slide beside it. Before, your words were lost, with a short note that the element wasn't there any more.
 
 ### Whiteboards
 
@@ -69,6 +70,7 @@
 
 ### Docs
 
+- On a phone or a tablet a table, a picture, a divider and the like go under the line you tapped. They cut that line in two where the tap had put the caret.
 - An equation with one } too many inside a matrix, cases or aligned lines no longer stops the page, and the server when that doc is exported or checked: it shows as typed, in red, with what isn't understood.
 - An equation with a full stop or dots in it (x = 1. or 1, 2, ..., n) is drawn, and its doc exports to Word and HTML again; it failed on the first dot that isn't part of a number.
 - On a phone, the bar at the bottom makes a line a heading (with the lists). Deleting a line, a table or a picture says so, with an Undo beside it.
@@ -119,6 +121,7 @@
 
 ### Sheets
 
+- Pick an empty cell and ask for a chart: it is of the one list on the tab, and stands where you picked. It only said to select the numbers first.
 - A row you put in right under the names of a list is counted by every total that reads those rows. On an invoice the total took it in and the VAT by rate gave a wrong amount or an error.
 - A row typed under a list whose columns are named by a month, a year or a week number (Jan 26, 2026, 1) counts in the totals, the colours and the other tabs. Only the chart took it in; the totals left it out without a word.
 - Sorting a budget whose columns are months or years keeps the names on top. They were sorted in among the rows.
@@ -191,6 +194,7 @@
 - Make a dashboard: a last row whose one number happens to be the sum of the others is a row when it has fewer of something else than a row above it, with a click for the other reading.
 - While OpenRender can't be reached a dashboard keeps its numbers, says since when they are, and loads them again by itself when it's back. Loading again without a line put "error" in their place and said that nothing changed.
 - Words typed on a dashboard without a line are saved at your next visit when the page was closed meanwhile. They were lost, though the page said they were kept.
+- When two people add words at the same place of a text at the same time, both stay; before, the second one was asked whose to keep.
 
 ### Code
 

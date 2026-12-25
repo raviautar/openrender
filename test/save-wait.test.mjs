@@ -56,7 +56,7 @@ async function open({ ready = () => true } = {}) {
   const page = (await (await real(`${srv.url}/api/artifacts/${id}/canvas`)).json()).canvas.pages[0].id;
   await post(`/api/artifacts/${id}/canvas/ops`, { ops: [{ op: "board.add", file: FILE, entry: { page, x: 0, y: 0, w: 400, h: 400, title: "Home" }, html: PAGE }] });
   const steps = [], undos = [], reloads = [], frames = [];
-  const heard = [], drawn = [];
+  const heard = [], drawn = [], kept = [];
   let asked = 0;
   const win = {
     postMessage(m) {
@@ -75,12 +75,13 @@ async function open({ ready = () => true } = {}) {
     item: () => ({ el, frame: { focus() {} } }), toScreen: (x, y) => ({ x, y }), toWorld: (x, y) => ({ x, y }), pageOf: (b) => b.page,
     record: (s, label) => { steps.push(label); undos.push(s); }, reloadFrame: (f) => reloads.push(f),
     frameAsks: () => asked, drawAgain: () => drawn.push([...steps]),
+    keepWords: (...a) => kept.push(a),
   };
   const insp = initInspect(D);
   await insp.select(FILE, [1]);
   return {
-    insp, steps, undos, reloads, heard, drawn, loadsAgain: () => { asked++; },
-    type: (path, text) => fire("message", { data: { source: "oa-board", type: "edited", board: FILE, path, text, changed: true }, source: win }),
+    insp, steps, undos, reloads, heard, drawn, kept, loadsAgain: () => { asked++; },
+    type: (path, text, more = {}) => fire("message", { data: { source: "oa-board", type: "edited", board: FILE, path, text, changed: true, ...more }, source: win }),
     loaded: () => { for (const fn of frames) fn(FILE); },
     saved: async () => (await real(`${srv.url}/a/${id}/files/project/${FILE}`)).text(),
     agent: (html) => post(`/api/artifacts/${id}/canvas/ops`, { ops: [{ op: "board.html", file: FILE, html }] }),
@@ -289,14 +290,14 @@ test("words typed right after a double-click on an artboard that is still loadin
 test("a picture put in while nobody answers, or the server is down, waits and goes in once it is back; a real no is an error", async () => {
   const { patient } = await import("../viewer/patience.js"), said = () => [...document.querySelectorAll(".toast")].map((t) => t.textContent).join(" | ");
   const id = srv.app.store.create({ type: "whiteboard", title: "Bread" }).id, url = `/api/artifacts/${id}/files/assets/loaf.png`, bytes = new Uint8Array([137, 80, 78, 71, 1, 2, 3]).buffer;
-  const put = (at = url, limit = 60) => patient(globalThis.fetch, limit)(at, { method: "PUT", body: bytes, headers: { "content-type": "application/octet-stream" } });
+  const put = (at = url, limit = 1500) => patient(globalThis.fetch, limit)(at, { method: "PUT", body: bytes, headers: { "content-type": "application/octet-stream" } });
   let n = 0;
   // 1: never answers, 2: a proxy's page, 3: it arrives and the answer is lost, 4: as it should
   net = (u, o, go) => { n++; if (n === 1) return new Promise((_, no) => o.signal.addEventListener("abort", () => no(new DOMException("", "AbortError")))); if (n === 2) return new Response("<h1>502</h1>", { status: 502 }); if (n === 3) return go().then(() => { throw new TypeError("Failed to fetch"); }); return go(); };
-  const wake = setInterval(() => fire("online"), 150);
+  const wake = setInterval(() => fire("online"), 300);
+  wake.unref();
   const going = put();
-  await new Promise((r) => setTimeout(r, 120));
-  assert.match(said(), /OpenRender can't be reached\. Your changes are kept here/);
+  await until(() => /OpenRender can't be reached\. Your changes are kept here/.test(said()), "it says so");
   const e = { preventDefault() { this.asked = true; } }; fire("beforeunload", e); assert.ok(e.asked, "leaving the page asks first");
   const r = await going;
   assert.ok(r.ok); assert.equal((await r.json()).path, "assets/loaf.png"); assert.equal(n, 4);
@@ -305,4 +306,40 @@ test("a picture put in while nobody answers, or the server is down, waits and go
   n = 0; net = () => { n++; return Response.json({ error: "that's more than fits" }, { status: 413 }); };
   const no = await put(); clearInterval(wake);
   assert.deepEqual([no.status, (await no.json()).error, n], [413, "that's more than fits", 1]);
+});
+
+test("words typed in a heading that somebody else changed meanwhile: both people's are in it", async () => {
+  const p = await open();
+  await p.agent(PAGE.replace("old words", "old words today"));
+  p.type([1], "old words and mine");
+  await until(() => p.steps.length === 1, "saved");
+  assert.match(await p.saved(), /<h1>Title<\/h1><p>old words today and mine<\/p>/);
+  assert.deepEqual([toasts(), p.kept, p.reloads], [[], [], [FILE]], "nothing said, and his board shows both");
+});
+test("where they don't fit, his go beside it, with the artboard as he had it; the other's stay as they are", async () => {
+  const p = await open(), theirs = PAGE.replace("old words", "nothing of it");
+  await p.agent(theirs);
+  p.type([1], "old words, mine");
+  await until(() => p.kept.length === 1, "kept");
+  assert.deepEqual(p.kept, [[FILE, PAGE.replace("old words", "old words, mine"), PAGE]]);
+  assert.equal(await p.saved(), theirs); assert.deepEqual([toasts(), p.steps], [[], []]);
+});
+test("words with marks are never written over somebody else's: they go beside it", async () => {
+  const p = await open(), theirs = PAGE.replace("old words", "old <em>words</em> today");
+  await p.agent(theirs);
+  p.type([1], "old words, mine", { html: "old <b>words</b>, mine" });
+  await until(() => p.kept.length === 1, "kept");
+  assert.equal(await p.saved(), theirs); assert.match(p.kept[0][1], /<p>old <b>words<\/b>, mine<\/p>/);
+});
+test("another element put in where it was: his words follow theirs, and one that is gone keeps them beside it", async () => {
+  const p = await open();
+  await p.agent(PAGE.replace("<p>", "<p>new above</p><p>"));
+  p.type([1], "old words, mine");
+  await until(() => p.steps.length === 1, "saved");
+  assert.match(await p.saved(), /<p>new above<\/p><p>old words, mine<\/p>/);
+  const q = await open(), gone = PAGE.replace("<p>old words</p>", "");
+  await q.agent(gone);
+  q.type([1], "old words, mine");
+  await until(() => q.kept.length === 1, "kept");
+  assert.equal(await q.saved(), gone);
 });

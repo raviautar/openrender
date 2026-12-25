@@ -151,8 +151,23 @@ export function createDesignSave({ S, id, client, toast, read, reload, commit, d
     lost.set(file, { html, from: lost.has(file) ? lost.get(file).from : b.meta.from ?? null });
     if (!Q.pending.some((x) => x !== b && x.meta.file === file)) rescue(file);
   }
+  // Words typed in an artboard that somebody else changed in the same place (words-both.js). html: the artboard with them,
+  // made from from, as it was shown.
+  function keepWords(file, html, from) {
+    lost.set(file, { html, from: lost.get(file)?.from ?? from });
+    Promise.allSettled(Q.pending.filter((b) => b.meta.file === file).map((b) => b.done)).then(() => { if (lost.has(file)) rescue(file); });
+  }
+  const beside = new Map();      // file -> {file, html: the artboard beside it with his words}
   async function rescue(file, tries = 0) {
-    const { html, from } = lost.get(file);
+    const { html, from } = lost.get(file), mine = beside.get(file);
+    // (he typed on in what is on an artboard beside it by now: these go there too)
+    if (mine && mine.html === from && S.data?.boards?.[mine.file]) {
+      lost.delete(file);
+      const base = textHash(from), b = Q.add([{ op: "board.html", file: mine.file, html, base }], { file: mine.file, html, base, from, late: true });
+      mine.html = html;
+      b.done.then((j) => { if (j) saved([mine.file, file]); });
+      return;
+    }
     let now;
     try { now = await read(file); } catch { setTimeout(() => { if (lost.has(file)) rescue(file, tries + 1); }, 1000 * Math.min(15, 2 ** tries)); return; }
     lost.delete(file);
@@ -167,7 +182,9 @@ export function createDesignSave({ S, id, client, toast, read, reload, commit, d
     }
     const at = S.data?.boards?.[file], entry = at ? { ...at, x: at.x + at.w + 80, title: `${at.title || "Artboard"} (yours)` } : { x: 0, y: 0, w: 390, h: 844, title: "Your words" };
     delete entry.locked;
-    if (commit([{ op: "board.add", file: `yours-${randomId(8)}.dc.html`, entry, html }], { label: "Your words" })) {
+    const to = `yours-${randomId(8)}.dc.html`;
+    if (commit([{ op: "board.add", file: to, entry, html }], { label: "Your words" })) {
+      beside.set(file, { file: to, html });
       toast(at ? `Someone changed ${at.title ? `“${at.title}”` : "the artboard"} while you were typing. Your words are on an artboard beside it.` : "The artboard you wrote in was deleted. Your words are on a new one.", { ms: 12000 });
     }
     if (at) saved([file]);
@@ -181,5 +198,5 @@ export function createDesignSave({ S, id, client, toast, read, reload, commit, d
     const added = (ops) => ops.reduce((html, o) => (o.op === "board.add" && o.file === file ? o.html ?? html : Array.isArray(o.ops) ? added(o.ops) ?? html : html), null);
     return Q.pending.reduce((html, b) => added(b.ops) ?? html, null);
   };
-  return { Q, start, say, writeBoard, boardText, unsent };
+  return { Q, start, say, writeBoard, boardText, keepWords, unsent };
 }
