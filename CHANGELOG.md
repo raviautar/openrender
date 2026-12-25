@@ -57,6 +57,7 @@
 - Sheets: a picked cell that shows an error has a button beside it: what the error means, and Ask agent to fix it. A formula typed in plain words ("=total of north column") offers your agent first, instead of saving #NAME?.
 - Sheets: Where it comes from, in a cell's right-click menu: what a result is made of, each part by its name on the sheet ("Beans, Kilos") with its value and its colour on the grid, and what reads the cell. A click follows it, down to what was typed, with a way back.
 - Sheets: Try other numbers, in the same menu: a slider for a number, or for the numbers behind a result, and what comes of it, before and after. The whole sheet works with them; nothing in it changes until Keep these numbers, which is one Undo.
+- Sheets, Try other numbers: a number you keep goes into its own row when somebody put rows in or sorted while you tried it; it went into the row that had its place by then, without a word when that held the same number. The same for Put mine in, Try them again and Your last try; one whose row was deleted is said.
 - Sheets: a colour rule that looks at a whole column (more than once, above the average, the highest ten) no longer slows a long sheet down: the column is read once for every cell the grid or the PDF draws, not again for each row.
 - Sheets: a CSV of up to a million cells comes in whole, as one step; over 500,000 it had to be split first. (The hosted site takes 500,000.)
 - Dashboards: a fifth format, Letter: the numbers told in a page of words, with a small chart or two, and as a plain page in print.
