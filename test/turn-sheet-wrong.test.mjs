@@ -1,0 +1,82 @@
+// A sheet made into a dashboard, and figures it once got wrong without a word: each is a small sheet, counted by hand.
+// Cells are parted by | and rows by " / ". The page runs in the dashboard runtime on a fake DOM.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { startServer } from "./helpers.mjs";
+import { makeWindow } from "./fake-dom.mjs";
+import { loadFrame } from "./dash-ears.mjs";
+import { makeTurnInto } from "../lib/turn-into.mjs";
+
+const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
+let srv, T, app;
+before(async () => { srv = await startServer({ watch: false }); app = srv.app; T = makeTurnInto({ store: app.store, docs: app.docs, sheets: app.sheets, dash: app.dash }); });
+after(async () => { await srv?.stop(); });
+
+const day = (s) => Date.parse(`${s}T00:00:00Z`) / 86400000 + 25569;
+const cell = (c) => (c === "" ? null : /^-?\d+(\.\d+)?$/.test(c) ? Number(c) : /^\d{4}-\d\d-\d\d$/.test(c) ? { v: day(c), fmt: "yyyy-mm-dd" } : c);
+const rowsOf = (s) => s.split(" / ").map((r) => r.split("|").map(cell));
+// f: number formats by range; ops: more of the sheet; later: changes to the sheet after the dashboard was made.
+async function turned(data, { f = {}, ops = [], later = [], params = {} } = {}) {
+  const id = app.store.create({ type: "sheet", title: "Book" }).id;
+  app.sheets.ops(id, [{ op: "cells.set", at: "A1", values: typeof data === "string" ? rowsOf(data) : data }, ...Object.entries(f).map(([range, fmt]) => ({ op: "cells.format", range, fmt })), ...ops]);
+  const made = T.turnInto(id, "data");
+  for (const o of later) app.sheets.ops(id, [o]);
+  const d = app.dash.read(made.id), html = d.files["index.html"];
+  const dom = makeWindow({ html: html.replace(/<script[\s\S]*?<\/script>|<style>[\s\S]*?<\/style>|<meta[^>]*>/g, ""), init: { datasets: Object.fromEntries(Object.keys(d.datasets).map((k) => [k, { title: k }])), defaults: d.params, params, user: "you", theme: "light", mode: "select", scripts: [] } });
+  loadFrame(dom);
+  for (const [, src, text] of html.matchAll(/<script(?: src="([^"]+)")?>([\s\S]*?)<\/script>/g)) dom.run(src ? d.files[src] : text);
+  await tick();
+  const results = {};
+  for (const k of Object.keys(d.datasets)) results[k] = await app.dash.run(made.id, k);
+  const from = dom.posted.length;
+  dom.win.send({ t: "data", results });
+  const report = () => dom.posted.slice(from).filter((m) => m.t === "report" && m.check).at(-1);
+  for (const end = Date.now() + 20000; !report() && Date.now() < end;) await tick();
+  await tick(60);
+  assert.equal(report()?.check.state, "passed", JSON.stringify(report()?.check.page));
+  const said = (e) => e.textContent.replace(/\s+/g, " ").trim(), all = (s) => [...dom.document.querySelectorAll(s)];
+  return {
+    dom, d, results, left: made.left, all,
+    lede: all("#lede").map(said)[0], tiles: all(".tiles section").map(said), counted: all("#counted").filter((e) => !e.hidden).map(said)[0], notes: all("p.note").map(said).filter(Boolean),
+    charts: all('[data-draw^="chart"]').map((e) => e.querySelector("svg")?.getAttribute("aria-label") || said(e)),
+    rows: all("tbody[data-draw]").map((b) => b.children.map((r) => r.children.map((c) => c.textContent).join("|")).join(" / ")),
+  };
+}
+
+// ---------- what there is at a moment
+
+const BANK = "Date|Payee|Amount|Balance / 2026-11-02|Shop|-20|980 / 2026-11-09|Pay|2000|2980 / 2026-11-20|Rent|-900|2080 / 2026-12-02|Gas|-55|2025 / 2026-12-05|Shop|-25|2000 / 2026-12-09|Pay|2000|4000";
+
+test("a balance or a stock on days is each month's last one, never added up, however the list runs", async () => {
+  const p = await turned(BANK);
+  assert.deepEqual(p.tiles, ["Amount, total 3,000 Dec 2026, up to 2026-12-09: 1,920, 78% up on Nov 2026", "Balance, latest 4,000 Dec 2026, up to 2026-12-09: 4,000, 92% up on Nov 2026"]);
+  assert.equal(p.charts[1], "Column chart: Balance by month. Nov 2026: 2,080; Dec 2026: 4,000.");
+  assert.ok(p.notes.includes("Each month as it was on its last day in the sheet."));
+  assert.match(p.rows[0], /2026-11-02\|Shop\|-20\|980 \//, "the rows keep every day's balance");
+  const [head, ...rows] = BANK.split(" / ");
+  assert.equal((await turned([head, ...rows.reverse()].join(" / "))).tiles[1], p.tiles[1]);
+  const q = await turned("Date|Stock / 2026-10-02|500 / 2026-10-09|480 / 2026-10-28|450 / 2026-11-03|430 / 2026-11-20|400 / 2026-12-04|390 / 2026-12-11|380");
+  assert.equal(q.lede, "The latest Stock is 380. The highest month end is Oct 2026, with 450.");
+});
+
+test("a balance is the last day's also in a month with one row so far, and of two payments that day the later one", async () => {
+  const p = await turned(BANK, { later: [{ op: "cells.set", at: "A8", values: rowsOf("2027-01-04|Shop|-100|3900") }] });
+  assert.equal(p.tiles[1], "Balance, latest 3,900 Jan 2027, up to 2027-01-04: 3,900, 3% down on Dec 2026");
+  assert.match(p.tiles[0], /Jan 2027 left out, with only 1 row$/);
+  const two = await turned(BANK, { later: [{ op: "cells.set", at: "A8", values: rowsOf("2026-12-09|Bar|-10|3990") }] });
+  assert.equal(two.tiles[1].slice(0, 21), "Balance, latest 3,990");
+  // the same within one month, where the days stay days
+  const short = await turned("Date|Payee|Amount|Balance / 2026-12-02|Gas|-55|2025 / 2026-12-05|Shop|-25|2000 / 2026-12-09|Pay|2000|4000", { later: [{ op: "cells.set", at: "A5", values: rowsOf("2026-12-09|Bar|-10|3990") }] });
+  assert.equal(short.tiles[1], "Balance, latest 3,990 2026-12-09: 3,990, 100% up on 2026-12-05");
+});
+
+test("the stock of two shops by month is both of theirs, each on its own last day", async () => {
+  const p = await turned("Date|Shop|Stock / 2026-10-02|A|100 / 2026-10-02|B|10 / 2026-10-23|A|90 / 2026-10-23|B|20 / 2026-11-06|A|80 / 2026-11-06|B|30 / 2026-11-27|A|70 / 2026-11-27|B|40");
+  assert.equal(p.tiles[0], "Stock, latest 110 Nov 2026, up to 2026-11-27: 110, the same as Oct 2026");
+});
+
+test("what a bank or a shop calls it: Saldo na mutatie, Balance (EUR), Stock value, Team size are levels; Stock sold isn't", async () => {
+  const p = await turned("Month|Saldo na mutatie|Balance (EUR)|Team size|Stock sold / Jan|100|10|5|1 / Feb|90|30|5|2 / Mar|95|60|6|3");
+  assert.deepEqual(p.tiles.map((t) => t.split(" Mar")[0]), ["Saldo na mutatie, latest 95", "Balance (EUR), latest 60", "Team size, latest 6", "Stock sold, total 6"]);
+  assert.equal((await turned("Month|Stock value / Jan|100 / Feb|90 / Mar|95")).tiles[0], "Stock value, latest 95 Mar: 95, 6% up on Feb");
+});
