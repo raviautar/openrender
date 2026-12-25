@@ -172,6 +172,31 @@
     return out;
   }
 
+  // A slide's films, for the player (it takes the clicks): where they are, play or pause one, and when the slide shows
+  // or goes, those marked autoplay start from the beginning and every one stops.
+  function films() { return [].slice.call(document.querySelectorAll("video")).slice(0, 20); }
+  function filmRects() {
+    var out = [], vs = films();
+    for (var i = 0; i < vs.length; i++) { var r = vs[i].getBoundingClientRect(); if (r.width && r.height) out.push({ i: i, x: r.left, y: r.top, w: r.width, h: r.height }); }
+    return out;
+  }
+  function film(i, act) {
+    var v = films()[i];
+    if (!v) return null;
+    if (act === "pause" || (act === "toggle" && !v.paused)) { v.pause(); return "paused"; }
+    var p = v.play();
+    if (p && p.catch) p.catch(function () {});
+    return "playing";
+  }
+  function filmsShown(on) {
+    var vs = films();
+    for (var i = 0; i < vs.length; i++) {
+      if (!on) { vs[i].pause(); continue; }
+      if (vs[i].hasAttribute("autoplay")) { try { vs[i].currentTime = 0; } catch (e) {} var p = vs[i].play(); if (p && p.catch) p.catch(function () {}); }
+    }
+    return vs.length;
+  }
+
   // The links to other artboards (what Play follows): the link's path, where it points and its box, for the arrows
   // the canvas draws from a linked button to its screen (link-arrows.js).
   function boardLinks() {
@@ -893,6 +918,8 @@
   // The deepest element at a point, an svg as a whole.
   // The element whose words are these (a comment on them follows them, viewer/comments.js): the same words, else the
   // most like them (half their words or more in common), the one nearest x, y of those. {found: its rect or null}.
+  // Only like them, and other words stand right at x, y: they were rewritten there, and the ones found are another's.
+  // times: in how many places the same words stand.
   function findWords(want, x, y) {
     var norm = function (s) { return String(s || "").replace(/\s+/g, " ").trim().toLowerCase(); };
     var toks = function (s) { return s.split(/[^\p{L}\p{N}]+/u).filter(Boolean); };
@@ -905,18 +932,20 @@
       for (i = 0; i < tt.length; i++) if (have[tt[i]] > 0) { have[tt[i]]--; n++; }
       return tt.length + wt.length ? (2 * n) / (tt.length + wt.length) : 0;
     };
-    var best = null, all = document.body.querySelectorAll("*"), most = Math.min(all.length, MAX_NODES);
+    var best = null, times = 0, last = null, there = false, all = document.body.querySelectorAll("*"), most = Math.min(all.length, MAX_NODES);
     for (var i = 0; i < most; i++) {
       var el = all[i];
       if (SKIP[el.tagName.toUpperCase()] || el.ownerSVGElement || !(isLeaf(el) || /^(P|LI|H[1-6]|TD|TH|BLOCKQUOTE|FIGCAPTION)$/.test(el.tagName))) continue;
       var t = norm(el.tagName === "IMG" ? el.getAttribute("alt") || "" : words(el, 600)).slice(0, 400);      // a picture: what it shows, said
       if (!t) continue;
       var s = like(t);
-      if (s < 0.5) continue;
+      if (s === 1 && !(last && last.contains(el))) { times++; last = el; }
       var r = rectOf(el), d = Math.hypot(r.x - x, r.y - y);
+      if (s < 0.5) { if (d < 2) there = true; continue; }
       if (!best || s > best.s + 1e-9 || (Math.abs(s - best.s) <= 1e-9 && d < best.d)) best = { s: s, d: d, r: r };
     }
-    return { found: best ? best.r : null, same: !!best && best.s === 1 };
+    if (best && best.s < 1 && best.d >= 2 && there) best = null;
+    return { found: best ? best.r : null, same: !!best && best.s === 1, times: times };
   }
 
   function hit(x, y) {
@@ -989,6 +1018,9 @@
         }
         case "magic": out = magicList(); break;
         case "links": out = linkRects(); break;
+        case "films": out = filmRects(); break;
+        case "film": out = film(m.i, m.act); break;
+        case "shown": out = filmsShown(!!m.on); break;
         case "boardLinks": out = boardLinks(); break;
         case "flip": out = flip(m.items || [], m.ms || 600); break;
         case "pan": PAN.on = !!m.on; out = true; break;

@@ -21,6 +21,8 @@ export const composing = (e) => !!e.isComposing || e.keyCode === 229;
 function slideFrame(id, file, w, h, after = null) {
   const f = document.createElement("iframe");
   f.setAttribute("sandbox", "allow-scripts");
+  // a film on the slide plays from the show's own clicks, with its sound
+  f.setAttribute("allow", "autoplay; fullscreen");
   f.setAttribute("scrolling", "no");
   f.setAttribute("tabindex", "-1");
   f.width = w;
@@ -155,16 +157,24 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
       f.animate([{ opacity: 0.6 }, { opacity: 1 }], { duration: 120 });
       await new Promise((r) => setTimeout(r, MS + 200));
     }
-    if (shown && shown !== f) shown.classList.remove("on");
+    if (shown && shown !== f) { shown.classList.remove("on"); ask(shown, "shown", { on: false }).catch(() => {}); }
     shown = f;
     links = [];
+    films = [];
     ask(f, "links").then((l) => { if (shown === f && Array.isArray(l)) links = l.slice(0, 300); });
+    ask(f, "films").then((l) => { if (shown === f && Array.isArray(l)) films = l.slice(0, 20); }).catch(() => {});
+    ask(f, "shown", { on: true }).catch(() => {});
     keep();
     render();
   }
 
   // The link under the pointer, if any: the slide's own frame takes no clicks.
-  let links = [];
+  let links = [], films = [];
+  // A film under the pointer: a click plays or pauses it, and doesn't go on
+  function filmAt(e) {
+    const b = boxEl.getBoundingClientRect(), z = b.width / w || 1, x = (e.clientX - b.left) / z, y = (e.clientY - b.top) / z;
+    return films.findLast?.((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) || null;
+  }
   function linkAt(e) {
     const b = boxEl.getBoundingClientRect(), z = b.width / w || 1, x = (e.clientX - b.left) / z, y = (e.clientY - b.top) / z;
     const l = links.findLast?.((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h);
@@ -225,6 +235,8 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
       // Where the faded pill is, the first tap brings it back: it was meant for a button.
       const p = root.querySelector(".pl-pill").getBoundingClientRect();
       if (asleep && e.clientX >= p.left - 6 && e.clientX <= p.right + 6 && e.clientY >= p.top - 6 && e.clientY <= p.bottom + 6) return;
+      const film = filmAt(e);
+      if (film && shown) { ask(shown, "film", { i: film.i, act: "toggle" }).catch(() => {}); return; }
       const to = linkAt(e);
       if (to) return follow(to);
       if (e.pointerType ? e.pointerType !== "touch" : !matchMedia("(hover: none)").matches) { step(1); return; }
