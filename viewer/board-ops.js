@@ -334,6 +334,7 @@ export function ordered(b) {
   return out;
 }
 
+const pagesSaid = (b) => `the pages are ${b.pages.map((q) => `${q.id} (${q.name})`).join(", ")}`;
 function fail(i, op, msg) {
   throw new OpError(`op ${i + 1} (${op?.op ?? "?"}): ${msg}`);
 }
@@ -359,10 +360,10 @@ function checkItem(i, op, b, it, selfId) {
   checkKeys(i, op, it, "an item");
   if (!KINDS.includes(it.kind)) fail(i, op, `kind is one of ${KINDS.join(", ")}`);
   for (const k of NUM_KEYS) if (k in it && !isNum(it[k])) fail(i, op, `${k} must be a number`);
-  for (const k of TEXT_KEYS) if (k in it && typeof it[k] !== "string") fail(i, op, `${k} must be text`);
+  for (const k of TEXT_KEYS) if (k in it && typeof it[k] !== "string") fail(i, op, `${k} must be text, not ${JSON.stringify(it[k])?.slice(0, 40)}`);
   for (const k of BOOL_KEYS) if (k in it && typeof it[k] !== "boolean") fail(i, op, `${k} must be true or false`);
   if ("align" in it && !ALIGNS.includes(it.align)) fail(i, op, `align is one of ${ALIGNS.join(", ")}`);
-  if (it.page !== undefined && (typeof it.page !== "string" || !b.pages.some((p) => p.id === it.page))) fail(i, op, `no page ${JSON.stringify(it.page)}`);
+  if (it.page !== undefined && (typeof it.page !== "string" || !b.pages.some((p) => p.id === it.page))) fail(i, op, `no page ${JSON.stringify(it.page)}; ${pagesSaid(b)}`);
   if (it.parent !== undefined) {
     const p = b.items[it.parent];
     if (!p || p.kind !== "section") fail(i, op, `parent ${JSON.stringify(it.parent)} is not a section`);
@@ -384,7 +385,7 @@ function checkItem(i, op, b, it, selfId) {
   if (kind === "pagecard") {
     if (typeof it.target !== "string" || !ID.test(it.target)) fail(i, op, "a page card needs target, the id of the page it opens");
     // A new card, or one sent to another page, must name a page that is there; one whose page was deleted stays.
-    if ((op.op === "item.add" || "target" in (op.set || {})) && !b.pages.some((p) => p.id === it.target)) fail(i, op, `no page ${JSON.stringify(it.target)} to open`);
+    if ((op.op === "item.add" || "target" in (op.set || {})) && !b.pages.some((p) => p.id === it.target)) fail(i, op, `no page ${JSON.stringify(it.target)} to open; ${pagesSaid(b)}`);
   }
   if (kind === "sticky" && typeof it.text !== "string") fail(i, op, "a sticky needs text (it may be empty)");
   if (kind === "text") {
@@ -451,7 +452,7 @@ function checkTable(i, op, it) {
   const cols = Math.max(...rows.map((r) => r.length));
   if (cols > TABLE_MAX.cols) fail(i, op, `a table has at most ${TABLE_MAX.cols} columns`);
   rows.forEach((r, y) => r.forEach((c, x) => {
-    if (typeof c !== "string") fail(i, op, "a table's cells are text");
+    if (typeof c !== "string") fail(i, op, `a table's cells are text: cell ${y},${x} as ${JSON.stringify(String(c))}`);
     if (c.length > TABLE_MAX.cell) fail(i, op, `a table cell holds at most ${TABLE_MAX.cell} characters; cell ${y},${x} has ${c.length}`);
   }));
   if ("fills" in it) {
@@ -572,7 +573,7 @@ function applyOne(b, op, i, ctx) {
       const cols = Math.max(...next.rows.map((r) => r.length));
       for (const [k, text] of Object.entries(op.cells)) {
         const [r, c] = /^\d+,\d+$/.test(k) ? k.split(",").map(Number) : [];
-        if (!next.rows[r] || !(c < cols)) fail(i, op, `no cell ${k}`);
+        if (!next.rows[r] || !(c < cols)) fail(i, op, `no cell ${k}: rows and columns count from 0, and this table ends at ${next.rows.length - 1},${cols - 1}`);
         while (next.rows[r].length <= c) next.rows[r].push("");
         next.rows[r][c] = text;
       }
@@ -598,7 +599,7 @@ function applyOne(b, op, i, ctx) {
       for (const k of op.ids) if (!b.items[k]) fail(i, op, `no item ${JSON.stringify(k)}`);
       for (const k of ["dx", "dy"]) if (op[k] != null && !isNum(op[k])) fail(i, op, `${k} is a number`);
       const page = op.page ?? pageOfItem(b, b.items[op.ids[0]]);
-      if (!b.pages.some((p) => p.id === page)) fail(i, op, `no page ${JSON.stringify(page)}`);
+      if (!b.pages.some((p) => p.id === page)) fail(i, op, `no page ${JSON.stringify(page)}; ${pagesSaid(b)}`);
       const { list, at } = takeCopy(b, op.ids);
       let { dx, dy } = op;
       if (dx == null && dy == null) {
@@ -616,7 +617,7 @@ function applyOne(b, op, i, ctx) {
       return { ids: map, ...(left ? { note: `${left} left out: a card to a page that isn't there, or a connector to one` } : {}) };
     }
     case "page.copy": {
-      if (!b.pages.some((p) => p.id === op.id)) fail(i, op, `no page ${JSON.stringify(op.id)}`);
+      if (!b.pages.some((p) => p.id === op.id)) fail(i, op, `no page ${JSON.stringify(op.id)}; ${pagesSaid(b)}`);
       const { ops, page, map } = duplicatePageOps(b, op.id);
       if (op.name !== undefined) ops[0].page.name = op.name;
       for (const o of ops) applyOne(b, o, i, ctx);
@@ -645,7 +646,7 @@ function applyOne(b, op, i, ctx) {
       if (typeof p.name !== "string" || !p.name.trim()) fail(i, op, "a page needs a name");
       p.name = p.name.replace(/\s+/g, " ").trim().slice(0, 200);
       if (p.parent === null) delete p.parent;
-      if (p.parent !== undefined && (typeof p.parent !== "string" || !b.pages.some((q) => q.id === p.parent))) fail(i, op, `parent: no page ${JSON.stringify(p.parent)}`);
+      if (p.parent !== undefined && (typeof p.parent !== "string" || !b.pages.some((q) => q.id === p.parent))) fail(i, op, `parent: no page ${JSON.stringify(p.parent)}; ${pagesSaid(b)}`);
       let at = isNum(op.at) ? Math.max(0, Math.min(b.pages.length, Math.round(op.at))) : b.pages.length;
       // A subpage goes after the last page under its parent, unless at says where.
       if (!isNum(op.at) && p.parent) { const under = new Set(subtreeIds(b.pages, p.parent)); at = Math.max(...b.pages.map((q, k) => (under.has(q.id) ? k : -1))) + 1; }
@@ -657,7 +658,7 @@ function applyOne(b, op, i, ctx) {
     }
     case "page.update": {
       const p = b.pages.find((q) => q.id === op.id);
-      if (!p) fail(i, op, `no page ${JSON.stringify(op.id)}`);
+      if (!p) fail(i, op, `no page ${JSON.stringify(op.id)}; ${pagesSaid(b)}`);
       if (!isObj(op.set)) fail(i, op, "set is an object");
       checkKeys(i, op, op.set, "set");
       if ("id" in op.set) fail(i, op, "a page's id can't change");
@@ -667,7 +668,7 @@ function applyOne(b, op, i, ctx) {
       next.name = next.name.replace(/\s+/g, " ").trim().slice(0, 200);
       if ("parent" in op.set && op.set.parent != null) {
         const par = op.set.parent;
-        if (typeof par !== "string" || !b.pages.some((q) => q.id === par)) fail(i, op, `parent: no page ${JSON.stringify(par)}`);
+        if (typeof par !== "string" || !b.pages.some((q) => q.id === par)) fail(i, op, `parent: no page ${JSON.stringify(par)}; ${pagesSaid(b)}`);
         if (subtreeIds(b.pages, op.id).includes(par)) fail(i, op, par === op.id ? "a page can't be its own parent" : `page ${par} is under ${op.id}: a page can't go under its own subpage`);
       }
       const moved = (p.parent ?? null) !== (next.parent ?? null);
@@ -687,7 +688,7 @@ function applyOne(b, op, i, ctx) {
     }
     case "page.remove": {
       const idx = b.pages.findIndex((q) => q.id === op.id);
-      if (idx < 0) fail(i, op, `no page ${JSON.stringify(op.id)}`);
+      if (idx < 0) fail(i, op, `no page ${JSON.stringify(op.id)}; ${pagesSaid(b)}`);
       const gone = subtreeIds(b.pages, op.id);
       if (gone.length >= b.pages.length) fail(i, op, "a whiteboard keeps at least one page");
       const subs = gone.length - 1;
@@ -705,7 +706,7 @@ function applyOne(b, op, i, ctx) {
       return { id: op.id, removed: held.length, pages: gone.length };
     }
     case "page.move": {
-      if (!b.pages.some((q) => q.id === op.id)) fail(i, op, `no page ${JSON.stringify(op.id)}`);
+      if (!b.pages.some((q) => q.id === op.id)) fail(i, op, `no page ${JSON.stringify(op.id)}; ${pagesSaid(b)}`);
       if (!isNum(op.at)) fail(i, op, "at is the page's new place among its siblings, from 0");
       const first = firstPage(b);
       b.pages = movePageIn(b.pages, op.id, op.at);

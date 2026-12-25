@@ -1087,7 +1087,7 @@
     for (const el of root.querySelectorAll("[data-source]")) {
       if (!visible(el) || el.tagName === "TH" || el.closest(".oa-ui")) continue;
       const src = sourceOf(el);
-      if (!datasets[src] && !calcs.has(src)) { out.push({ where: whereOf(el), problem: `data-source="${src}" names no dataset or calc`, source: src }); continue; }
+      if (!datasets[src] && !calcs.has(src)) { out.push({ where: whereOf(el), problem: `data-source="${src}" names no dataset or calc; there are ${[...Object.keys(datasets), ...calcs.keys()].slice(0, 12).join(", ") || "none"}`, source: src }); continue; }
       if (el.tagName === "TABLE") continue;
       const r = calcs.has(src) ? calcResult(src) : results.get(src);
       if (!r || r.status !== "ok") continue;
@@ -1110,7 +1110,7 @@
         // nothing shown where there is no row or no such field is right
         if (none && (i < 0 || !(field in rows[i]))) continue;
         if (i < 0) { out.push({ where: whereOf(el), problem: `${src} has no row for ${el.getAttribute("data-where") || (el.hasAttribute("data-row") ? `data-row="${el.getAttribute("data-row")}"` : "this mark (give data-row or data-where)")}`, source: src }); continue; }
-        if (!Object.hasOwn(rows[i], field)) { out.push({ where: whereOf(el), problem: `${src} has no field ${field}`, source: src }); continue; }
+        if (!Object.hasOwn(rows[i], field)) { out.push({ where: whereOf(el), problem: `${src} has no field ${field}; it has ${Object.keys(rows[i]).slice(0, 12).join(", ")}`, source: src }); continue; }
         value = rows[i][field];
       }
       if (!shown && blankIsDrawn(el)) continue;

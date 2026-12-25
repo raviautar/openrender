@@ -97,9 +97,9 @@ export const SHEET_TOOLS = [
 // A file on this computer as what the server takes: {text, file}.
 export function readSource(file, Err = Error) {
   const p = path.resolve(String(file).replace(/^~(?=$|\/)/, os.homedir()));
-  if (!/\.(csv|tsv|txt|json)$/i.test(p)) throw new Err(`${path.basename(p)} is not a .csv, .tsv or .json file${/\.xlsx?$/i.test(p) ? "; an Excel file is imported whole instead" : ""}`);
+  if (!/\.(csv|tsv|txt|json)$/i.test(p)) throw new Err(`${path.basename(p)} is not a .csv, .tsv or .json file${/\.xlsx?$/i.test(p) ? "; import_file brings an Excel file in, with this sheet's id as new tabs" : ""}`);
   let text;
-  try { if (fs.statSync(p).size > 10 << 20) throw new Err(`${path.basename(p)} is over 10 MB`); text = fs.readFileSync(p, "utf8"); } catch (e) { throw e instanceof Err && !e.code ? e : new Err(`cannot read ${file}: ${e.code || e.message}`); }
+  try { if (fs.statSync(p).size > 10 << 20) throw new Err(`${path.basename(p)} is over 10 MB`); text = fs.readFileSync(p, "utf8"); } catch (e) { throw e instanceof Err && !e.code ? e : new Err(e.code === "ENOENT" ? `there is no file ${file}` : `cannot read ${file}: ${e.code || e.message}`); }
   return { text, file: path.basename(p) };
 }
 
@@ -150,6 +150,32 @@ const TOP = 5, END = 2;  // the rows a bigger one shows, at its start and its en
 function colIdx(s) { let n = 0; for (const ch of s) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; }
 function colName(c) { let s = ""; c += 1; while (c > 0) { const k = (c - 1) % 26; s = String.fromCharCode(65 + k) + s; c = Math.floor((c - 1) / 26); } return s; }
 
+// What each op takes, for edit_sheet: a word there isn't would do nothing without a sign of it. After the / : taken, not said.
+const LINES = { insert: "at count", delete: "at count", move: "at count to", resize: "at count size", hide: "at count hidden", group: "at count", ungroup: "at count", fold: "at group count closed" };
+const FORMAT = "bold italic underline strike color fill size align valign wrap", CHART = "type range title group stacked legend at w h labels head byRows hidden / dx dy auto id";
+const VIEW = "name table filters query sort / tables at id", PIVOT = "from rows cols values filters at name / range columns after id";
+export const TAKES = Object.fromEntries(Object.entries({
+  "cells.set": "at values raw / rows grow", "cells.clear": "range what", "cells.format": `range fmt ${FORMAT} type options / style protected strikethrough font b i u st al va bt bb bl br`,
+  "cells.borders": "range kind color style", "cells.fill": "from to / skip fromRows toRows grow", "cells.copy": "from to fromSheet values cut / skip fromRows toRows cells grow", "cells.replace": "find replace range all matchCase whole in / skip",
+  ...Object.fromEntries(["rows", "cols"].flatMap((x) => Object.entries(LINES).map(([k, v]) => [`${x}.${k}`, `${v} / id widen fit`]))),
+  "sheet.add": "name at / id", "sheet.rename": "name", "sheet.move": "to / after", "sheet.duplicate": "name / id", "sheet.hide": "hidden", "sheet.protect": "on", "sheet.print": "landscape fit", "sheet.delete": "",
+  freeze: "rows cols", merge: "range", unmerge: "range", sort: "range table by header / at col desc order c1 c2 follow",
+  "table.add": "range name header / id auto own", "table.update": "table range name header / at grow", "table.remove": "table / at",
+  "filter.set": "table col values test value value2 query / at", "filter.clear": "table col / at",
+  "view.add": VIEW, "view.update": `view ${VIEW}`, "view.remove": "view", "view.apply": "view sort",
+  "source.update": "source url every / name kind format", "source.remove": "source", "chart.add": CHART, "chart.update": `chart ${CHART}`, "chart.remove": "chart",
+  "cf.add": "range rule / id", "cf.remove": "id", "name.set": "name ref", "name.remove": "name", "protect.range": "range on", "book.update": "locale timeZone", "pivot.add": PIVOT, "pivot.update": PIVOT,
+}).map(([k, v]) => { const [said, taken = ""] = v.split("/"); return [k, [said, taken].map((x) => x.split(" ").filter(Boolean))]; }));
+const MEANT = { background: "fill", backgroundColor: "fill", bg: "fill", fontSize: "size", fontColor: "color", width: "size", height: "size", format: "fmt", numberFormat: "fmt", n: "count", row: "rows", col: "cols", title: "name", to: "count" };
+// "Nothing was written: op 3 (cols.resize) has no "width": use size. It takes at, count, size", or null
+export function oddKey(list) {
+  for (const [i, o] of list.entries()) {
+    const has = o && Object.hasOwn(TAKES, o.op) ? TAKES[o.op] : null, odd = has && Object.keys(o).find((k) => k !== "op" && k !== "sheet" && !has[0].includes(k) && !has[1].includes(k));
+    if (odd) return `Nothing was written: ${list.length > 1 ? `op ${i + 1} (${o.op})` : o.op} has no ${JSON.stringify(odd)}${has[0].includes(MEANT[odd]) ? `: use ${MEANT[odd]}` : ""}. It takes ${has[0].join(", ") || "only sheet"}`;
+  }
+  return null;
+}
+
 export function makeSheetTools({ client, artifactLink, agent, platform, ToolError }) {
   const as = () => ({ as: "agent", name: agent() || "Agent" });
   const url = (aid) => `/api/artifacts/${enc(aid)}/sheet`;
@@ -181,6 +207,9 @@ export function makeSheetTools({ client, artifactLink, agent, platform, ToolErro
     const since = sinceOf(aid, given), based = given != null && given !== "", f = fitted(list);
     let r;
     try { r = await send(aid, f.ops, since, over, based); } catch (e) {
+      // which of the ops it was, as the agent counts them (fitted puts cols.fit in between)
+      const k = e.data?.op == null ? -1 : f.at.indexOf(e.data.op);
+      if (k >= 0 && !/^Nothing was /.test(e.message)) e.message = `Nothing was written: ${list.length > 1 ? `op ${k + 1} (${list[k]?.op}): ` : ""}${e.message}`;
       // a server from before cols.fit: the write goes on without it
       if (f.ops.length === list.length || !/unknown op "cols\.fit"/.test(e.message)) throw e;
       r = await send(aid, list, since, over, based);
@@ -194,7 +223,7 @@ export function makeSheetTools({ client, artifactLink, agent, platform, ToolErro
   // The cells that newly show an error, a few with their formula, the rest counted. but(e): one the answer shows already.
   function errorLines(r, but = () => false) {
     const list = (r.errors || []).filter((e) => !but(e)), more = list.slice(FEW), past = (r.errorCount || 0) - (r.errors || []).length;
-    const lines = list.slice(0, FEW).map((e) => `${called(r, e.sheet)} ${e.cell} ${e.error} ${e.from ? `from ${e.from} ` : ""}${e.formula.length > 100 ? e.formula.slice(0, 99) + "…" : e.formula}`);
+    const lines = list.slice(0, FEW).map((e) => `${called(r, e.sheet)} ${e.cell} ${e.error} ${e.from ? `from ${e.from} ` : ""}${e.why ? `(${e.why}) ` : ""}${e.formula.length > 100 ? e.formula.slice(0, 99) + "…" : e.formula}`);
     if (more.length + past > 0) {
       const by = new Map();
       for (const e of more) { const k = called(r, e.sheet); if (!by.has(k)) by.set(k, []); by.get(k).push(e.cell); }
@@ -305,7 +334,7 @@ export function makeSheetTools({ client, artifactLink, agent, platform, ToolErro
       const r = await ops(aid, [{ op: "cells.set", ...(s ? { sheet: s } : {}), at, values: vals, ...(raw ? { raw: true } : {}) }], { base: given, over });
       const range = r.results[0].range;
       const { v, lines, shows } = await written(aid, r.results[0].sheet, parseRange(range));
-      const bad = errorLines(r, (e) => { const p = parseAddr(e.cell); return e.sheet === v.sheet.id && shows(p.r, p.c); });
+      const bad = errorLines(r, (e) => { const p = parseAddr(e.cell); return !e.why && e.sheet === v.sheet.id && shows(p.r, p.c); });
       return `Set ${range}${v.sheets.length > 1 ? ` on “${v.sheet.name}”` : ""}.${grewText(r.results)} It shows:\n${lines.join("\n")}\n${bad.length ? `${lines.length > v.rows.length + 1 ? "Other cells" : "Cells elsewhere"} that now show an error:\n${bad.join("\n")}\n` : ""}${r.heavy ? `${r.heavy}\n` : ""}base: ${r.base}\n${artifactLink(aid)}`;
     },
 
@@ -350,6 +379,8 @@ export function makeSheetTools({ client, artifactLink, agent, platform, ToolErro
       if (!Array.isArray(list) || !list.length) throw new ToolError("ops is a list with at least one op, e.g. [{\"op\": \"rows.insert\", \"at\": 5}]");
       // a chart's kind as the agent says it: column and bar stand up, bar across lies across (viewer/chart-kinds.js)
       list = list.map((o) => (o && /^chart\.(add|update)$/.test(o.op) && typeof o.type === "string" ? { ...o, type: keptKind(o.type) } : o));
+      const odd = oddKey(list);
+      if (odd) throw new ToolError(odd);
       const r = await ops(aid, list, { base: given, over });
       const made = r.results.map((x, i) => {
         const op = list[i].op, chart = r.charts?.find((c) => c.id === (x?.id ?? list[i].chart));
