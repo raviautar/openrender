@@ -711,19 +711,22 @@ export function createEngine(model, opts = {}) {
     return out;
   }
 
+  // IFERROR(x) with nothing for the error leaves the cell empty; anything else that comes to nothing is 0.
+  const maybeEmpty = (n) => n.t === "fn" && (((n.name === "IFERROR" || n.name === "IFNA") && n.args.length === 1) || n.args.some(maybeEmpty));
+  const none = (ast) => (maybeEmpty(ast) ? null : 0);
   // A formula's result: a value, or an array that spills.
-  function result(v) {
+  function result(v, ast) {
     if (isRef(v)) v = v.single ? valueAt(v.sheet, v.r1, v.c1) : read(v);
     if (Array.isArray(v)) {
       const meta = v.meta;
       v = v.map((row) => row.map((x) => (isRef(x) ? (x.single ? valueAt(x.sheet, x.r1, x.c1) : E.CALC) : Array.isArray(x) || x instanceof Lambda ? E.CALC : x)));
       if (!v.length || !v[0].length) return { v: E.CALC };
       step(v.length * (v[0].length * 2 + 4));
-      if (v.length === 1 && v[0].length === 1) return { v: v[0][0] ?? 0 };
+      if (v.length === 1 && v[0].length === 1) return { v: v[0][0] ?? none(ast) };
       if (meta) v.meta = meta;
-      return { v: v[0][0] ?? 0, arr: v };
+      return { v: v[0][0] ?? none(ast), arr: v };
     }
-    if (v == null) return { v: 0 };
+    if (v == null) return { v: none(ast) };
     if (v instanceof Lambda) return { v: v.native ? E.NAME : E.CALC };
     if (typeof v === "number" && !Number.isFinite(v)) return { v: E.NUM };
     return { v };
@@ -734,7 +737,7 @@ export function createEngine(model, opts = {}) {
     const had = begin(), was = reading;
     X.here = { sheet: rec.sid, r: rec.r, c: rec.c };
     reading = uses; roll = 0;
-    try { return result(ev(ast, rec)); } catch (e) {
+    try { return result(ev(ast, rec), ast); } catch (e) {
       if (e instanceof Stop && left >= 0) throw e;         // the server's own time
       return { v: e instanceof Stop ? E.ERROR : e instanceof RangeError ? E.NUM : E.VALUE };
     } finally { reading = was; all -= had - Math.max(0, left); }
@@ -793,7 +796,7 @@ export function createEngine(model, opts = {}) {
       }
       if (blocked) { rec.v = E.SPILL; rec.want = { r2, c2 }; anchor(S, rec, rec.want); }
       else {
-        rec.v = out.arr[0][0] ?? 0;
+        rec.v = out.v;
         rec.arr = out.arr; rec.area = { r2, c2 };
         for (let r = rec.r; r <= r2; r++) for (let c = rec.c; c <= c2; c++) if (r !== rec.r || c !== rec.c) S.spills.set(KEY(r, c), rec);
         anchor(S, rec, rec.area);

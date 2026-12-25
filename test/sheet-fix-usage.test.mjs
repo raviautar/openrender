@@ -80,3 +80,61 @@ test("A2:A in an Excel file goes to the last row Excel has", () => {
   assert.equal(fileFormula("=SUM($C$2:$C)"), "SUM($C$2:$C$1048576)");
   assert.equal(fileFormula("=SUM(C2:2)"), "SUM(C2:$XFD2)");
 });
+
+// ---------- arrays put together from ranges, FILTER and SORT as Google Sheets writes them
+
+table("{A2:A3;A4:A5} puts ranges under each other, {A2:A3,C2:C3} beside each other", GRID, [
+  ["={A2:A3;A4:A5}", [["Ann"], ["Bob"], ["Cas"], ["Dee"]]], ["={A2:A3,C2:C3}", [["Ann", 100], ["Bob", 250]]], ["={\"Who\",\"What\";A2,C2}", [["Who", "What"], ["Ann", 100]]], ["=SUM({C2:C3;C4})", 300],
+  ["=VLOOKUP(\"South\",{B2:B5,A2:A5},2,0)", "Bob"], ["=SORT({A2:A3,C2:C3},2,-1)", [["Bob", 250], ["Ann", 100]]], ["={C2*2,C3*2}", [[200, 500]]], ["=COUNTA({A2:A3;A2})", 3], ["={A2:A3}", [["Ann"], ["Bob"]]],
+  ["={\"All\";FILTER(A2:A5,C2:C5>50)}", [["All"], ["Ann"], ["Bob"]]], ["={{1;2},{3;4}}", [[1, 3], [2, 4]]], ["={A2:A3,C2}", [["Ann", 100], ["Bob", N]]], ["={-C2;+C3;50%}", [[-100], [250], [0.5]]],
+  ["={1,2;3,4}", [[1, 2], [3, 4]]], ["={\"a\",TRUE,-1,#N/A}", [["a", true, -1, N]]], ["=SUM({1,2,3}*2)", 12],
+]);
+table("FILTER with more conditions, as in Google Sheets, and with what to give when nothing is left, as in Excel", GRID, [
+  ["=FILTER(A2:A5,B2:B5=\"North\",C2:C5>0)", "Ann"], ["=SUM(FILTER(C2:C5,B2:B5=\"North\",C2:C5>0))", 100], ["=FILTER(A2:C5,C2:C5>=0,C2:C5<200)", [["Ann", "North", 100], ["Dee", "East", 0]]],
+  ["=FILTER(A2:A5,B2:B5<>\"\",C2:C5>-100,C2:C5>200)", "Bob"], ["=FILTER(A2:A,B2:B=\"North\",C2:C>0)", "Ann"], ["=FILTER(A2:A5,B2:B5=\"North\",C2:C5>500)", N], ["=FILTER(A2:A5,C2:C5>900,\"none\")", "none"],
+  ["=FILTER(A2:A5,B2:B5=\"North\",\"none\")", [["Ann"], ["Cas"]]], ["=FILTER(A2:A5,B2:B5=\"North\",C2:C5>500,\"none\")", "none"], ["=FILTER(A2:B5,C2:C5>900,{\"\",\"\"})", [["", ""]]], ["=FILTER(A2:A5,C2:C5>900,A2:A5)", [["Ann"], ["Bob"], ["Cas"], ["Dee"]]],
+  ["=FILTER(A2:A2,B2:B2=\"North\",C2:C2>500)", N], ["=FILTER(A1:C1,A2:C2<>\"North\",A3:C3<>250)", "Name"], ["=FILTER(A2:A5,B2:B5=\"North\",\"x\",C2:C5>0)", V], ["=FILTER(A2:A5,B2:B5=\"North\",C2:C5/C2:C5=1)", D],
+]);
+table("SORT with TRUE and FALSE, more columns and a column of cells, as in Google Sheets, and with 1 and -1, as in Excel", GRID, [
+  ["=SORT(C2:C5,1,FALSE)", [[250], [100], [0], [-50]]], ["=SORT(C2:C5,1,TRUE)", [[-50], [0], [100], [250]]], ["=SORT(C2:C5,1,0)", [[250], [100], [0], [-50]]], ["=SORT(A2:A5,C2:C5,FALSE)", [["Bob"], ["Ann"], ["Dee"], ["Cas"]]],
+  ["=SORT(A2:C5,3,FALSE)", [["Bob", "South", 250], ["Ann", "North", 100], ["Dee", "East", 0], ["Cas", "North", -50]]],
+  ["=SORT(A2:C5,2,TRUE,3,FALSE)", [["Dee", "East", 0], ["Ann", "North", 100], ["Cas", "North", -50], ["Bob", "South", 250]]], ["=SORT(A2:C5,2,TRUE,3,TRUE)", [["Dee", "East", 0], ["Cas", "North", -50], ["Ann", "North", 100], ["Bob", "South", 250]]],
+  ["=SORT(A2:A5,B2:B5,TRUE,C2:C5,FALSE)", [["Dee"], ["Ann"], ["Cas"], ["Bob"]]], ["=SORT(A2:A5,B2:B5,FALSE,C2:C5*-1,TRUE)", [["Bob"], ["Ann"], ["Cas"], ["Dee"]]], ["=SORT(A2:C5,2,TRUE,3)", [["Dee", "East", 0], ["Cas", "North", -50], ["Ann", "North", 100], ["Bob", "South", 250]]],
+  ["=SORT(A2:C5,{2,3},{1,-1})", [["Dee", "East", 0], ["Ann", "North", 100], ["Cas", "North", -50], ["Bob", "South", 250]]], ["=SORT({3,1,2},1,1,TRUE)", [[1, 2, 3]]], ["=SORT({3,1,2},1,-1,TRUE)", [[3, 2, 1]]], ["=SORT(C2:C5,1,-1)", [[250], [100], [0], [-50]]],
+  ["=SORT(C2:C5)", [[-50], [0], [100], [250]]], ["=SORT(C2:C5,,-1)", [[250], [100], [0], [-50]]], ["=SORT(C2:C5,2,FALSE)", V], ["=SORT(C2:C5,\"x\")", V],
+]);
+table("IFERROR and IFNA with nothing for the error count as empty", GRID, [
+  ["=IFERROR(5)", 5], ["=IFERROR(1/0)&\"x\"", "x"], ["=IFERROR(1/0)+5", 5], ["=LEN(IFERROR(1/0))", 0], ["=SUM(IFERROR(1/0),5)", 5], ["=IFERROR(VLOOKUP(\"zz\",A2:C5,3,0))&\"\"", ""], ["=IFERROR(VLOOKUP(\"Bob\",A2:C5,3,0))", 250],
+  ["=IFERROR(1/0)", null], ["=IFNA(NA())", null], ["=IFNA(1/0)", D], ["=IFERROR(100/C2:C5)", [[1], [0.4], [-2], [null]]], ["=IFERROR(1/C5:C5)", null], ["=IFERROR(1/0,)", 0], ["=IFERROR(1/0,\"none\")", "none"], ["=IF(1,,5)", 0],
+]);
+table("arguments left out, and cells an XLOOKUP finds as the end of a range", GRID, [
+  ["=SEQUENCE(,3)", [[1, 2, 3]]], ["=SEQUENCE(,3,10,5)", [[10, 15, 20]]], ["=TEXT(DATE(2026,SEQUENCE(,3),1),\"mmm\")", [["Jan", "Feb", "Mar"]]], ["=CEILING(7.2)", 8], ["=FLOOR(7.9)", 7], ["=CEILING(-7.2)", -7], ["=FLOOR(-7.2)", -8],
+  ["=CEILING(7.2,)", 0], ["=CEILING(7.2,5)", 10], ["=COUNTBLANK(A5:A6,B5:B6)", 2],
+  ["=SUM(XLOOKUP(\"Ann\",A2:A5,C2:C5):XLOOKUP(\"Cas\",A2:A5,C2:C5))", 300], ["=SUM(C2:XLOOKUP(\"Bob\",A:A,C:C))", 350], ["=SUM(XLOOKUP(\"Region\",A1:D1,A2:D5):D5)", 300 + 46023 + 46054 + 46082 + 46113], ["=ROW(XLOOKUP(\"Bob\",A2:A5,C2:C5))", 3],
+  ["=XLOOKUP(\"Bob\",A2:A5,A2:C5)", [["Bob", "South", 250]]], ["=XLOOKUP(\"Amount\",A1:D1,A2:D5)", [[100], [250], [-50], [0]]], ["=XLOOKUP({\"Bob\";\"Cas\"},A2:A5,C2:C5)", [[250], [-50]]], ["=XLOOKUP(\"Dee\",A2:A5,C2:C3)", V], ["=SUM(IF(TRUE,C2):CHOOSE(2,C3,C4))", 300], ["=SUM(INDEX(C:C,2):INDEX(C:C,3))", 350],
+]);
+
+test("a cell with =IFERROR(1/0) shows nothing, and counts as empty in what reads it", () => {
+  const m = book([[1, "=IFERROR(A1/0)", "=B1+5", "=B1&\"x\"", "=SUM(A1:B1)"]]), e = createEngine(m);
+  assert.equal(e.show("s1", 0, 1).text, ""); assert.deepEqual(["C1", "D1", "E1"].map((a) => at(e, a)), [5, "x", 1]);
+  e.follow(applySheetOps(m, [{ op: "cells.set", at: "B1", values: [["=IFERROR(A1/2)"]] }]).changed);
+  assert.deepEqual(["B1", "C1", "E1"].map((a) => at(e, a)), [0.5, 5.5, 1.5]);
+});
+
+test("Excel gets them in its own words", () => {
+  for (const [f, want] of [
+    ["={A2:A3;A4:A5}", "_xlfn.VSTACK(A2:A3,A4:A5)"], ["={\"Who\",\"What\";A2,C2}", "_xlfn.VSTACK(_xlfn.HSTACK(\"Who\",\"What\"),_xlfn.HSTACK(A2,C2))"], ["=SUM({1,2;3,4})", "SUM({1,2;3,4})"], ["=SUM({C2:C3})", "SUM(C2:C3)"],
+    ["=FILTER(A2:A5,B2:B5=\"a,b\",C2:C5>0)", "_xlfn._xlws.FILTER(A2:A5,(B2:B5=\"a,b\")*(C2:C5>0))"], ["=FILTER(A2:A5,B2:B5=\"North\",C2:C5>0,\"none\")", "_xlfn._xlws.FILTER(A2:A5,(B2:B5=\"North\")*(C2:C5>0),\"none\")"],
+    ["=FILTER(A2:A5,B2:B5=\"North\",\"none\")", "_xlfn._xlws.FILTER(A2:A5,B2:B5=\"North\",\"none\")"], ["=FILTER(A2:B5,C2:C5>9,{\"\",\"\"})", "_xlfn._xlws.FILTER(A2:B5,C2:C5>9,{\"\",\"\"})"], ["=FILTER(A2:A5,B2:B5=1,FILTER(A2:A5,B2:B5=2))", "_xlfn._xlws.FILTER(A2:A5,B2:B5=1,_xlfn._xlws.FILTER(A2:A5,B2:B5=2))"],
+    ["=FILTER(A2:A5,B2:B5=1,NOT(ISBLANK(C2:C5)))", "_xlfn._xlws.FILTER(A2:A5,(B2:B5=1)*(NOT(ISBLANK(C2:C5))))"], ["=LET(c,C2:C5>0,FILTER(A2:A5,B2:B5=1,c))", "_xlfn.LET(_xlpm.c,C2:C5>0,_xlfn._xlws.FILTER(A2:A5,(B2:B5=1)*(_xlpm.c)))"],
+    ["=SORT(A2:C5,3,FALSE)", "_xlfn._xlws.SORT(A2:C5,3,-1)"], ["=SORT(A2:C5,3,-1)", "_xlfn._xlws.SORT(A2:C5,3,-1)"], ["=SORT(A2:C5,1,E1)", "_xlfn._xlws.SORT(A2:C5,1,E1)"], ["=SORT(A2:C5,1,E1=\"up\")", "_xlfn._xlws.SORT(A2:C5,1,IF(E1=\"up\",1,-1))"], ["=SORT(A2:C5,1,1,TRUE)", "_xlfn._xlws.SORT(A2:C5,1,1,TRUE)"],
+    ["=SORT(A2:C5,2,TRUE,3,FALSE)", "_xlfn.SORTBY(A2:C5,INDEX(A2:C5,0,2),1,INDEX(A2:C5,0,3),-1)"], ["=SORT(A2:A5,C2:C5,FALSE)", "_xlfn.SORTBY(A2:A5,C2:C5,-1)"],
+    ["=IFERROR(A1/B1)", "IFERROR(A1/B1,\"\")"], ["=IFERROR(A1/B1,0)", "IFERROR(A1/B1,0)"], ["=COUNTBLANK(A1:A3,B1)", "(COUNTBLANK(A1:A3)+COUNTBLANK(B1))"], ["=CEILING(A1)", "CEILING(A1,1)"], ["=SEQUENCE(,3)", "_xlfn.SEQUENCE(,3)"],
+    ["=SUM( SORT( A1:A3 ) , 2 )", "SUM( _xlfn._xlws.SORT( A1:A3 ) , 2 )"], ["=\"FILTER(\"&A1", "\"FILTER(\"&A1"], ["=IFERROR ( A1/B1 )", "IFERROR( A1/B1 ,\"\")"],
+  ]) assert.equal(fileFormula(f), want, f);
+});
+
+test("XLOOKUP into a whole column of a shorter tab finds an empty cell there, not an error", () => {
+  const m = book([["Ann", 1], ["Bob", 2], ["Cas", 3]], [{ op: "sheet.add", id: "s2", name: "Pay" }, { op: "cells.set", sheet: "s2", at: "A1", values: [[10]] }, { op: "cells.set", sheet: "s1", at: "D1", values: [["=XLOOKUP(\"Cas\",A:A,Pay!A:A)"], ["=XLOOKUP(\"Ann\",A:A,Pay!A:A)"]] }]);
+  assert.equal(shown(m, "D1"), 0); assert.equal(shown(m, "D2"), 10);
+});

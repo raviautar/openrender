@@ -41,7 +41,7 @@ function tally(args, X, is, own = is) {
 }
 def("COUNT", "value1, [value2, …]", "How many numbers there are.", (a, X) => tally(a, X, (v) => typeof v === "number", (v) => v != null && !isErr(toNum(v))));
 def("COUNTA", "value1, [value2, …]", "How many values are not empty.", (a, X) => tally(a, X, (v) => v != null));
-def("COUNTBLANK", "range", "How many cells in the range are empty.", (a, X) => tally(a.slice(0, 1), X, (v) => v == null || v === ""));
+def("COUNTBLANK", "range, [range2, …]", "How many cells in the range are empty.", (a, X) => tally(a, X, (v) => v == null || v === ""));
 def("PRODUCT", "value1, [value2, …]", "Multiplies the numbers.", (a, X) => { const n = nums(a, X); return isErr(n) ? n : n.length ? n.reduce((s, x) => s * x, 1) : 0; });
 def("MEDIAN", "value1, [value2, …]", "The middle number.", (a, X) => { const n = nums(a, X); if (isErr(n)) return n; if (!n.length) return E.NUM; X.step(n.length * 6); n.sort((x, y) => x - y); const m = n.length >> 1; return n.length % 2 ? n[m] : (n[m - 1] + n[m]) / 2; });
 def("LARGE", "range, k", "The k-th largest number.", spread((i) => i === 1, (a, X) => { const n = nums([a[0]], X); if (isErr(n)) return n; const k = toNum(scalar(a[1], X)); if (isErr(k)) return k; X.step(n.length * 6); n.sort((x, y) => y - x); return k >= 1 && k <= n.length ? n[Math.ceil(k) - 1] : E.NUM; }));
@@ -125,9 +125,14 @@ lazily("IFS", "condition1, value1, [condition2, value2, …]", "The value for th
   }
   return E.NA;
 });
-const unless = (bad) => (a, X) => { const v = a[0].get(); return many(v) ? lift(([x, y]) => (bad(x) ? y ?? 0 : x), 2)([v, a[1].get()], X) : bad(scalar(v, X)) ? a[1].get() ?? 0 : v; };
-lazily("IFERROR", "value, value_if_error", "The value, or another when it is an error.", unless(isErr));
-lazily("IFNA", "value, value_if_na", "The value, or another when it is #N/A.", unless((v) => v === E.NA));
+// without a second argument it's empty then, as in Google Sheets
+const unless = (bad) => (a, X) => {
+  const v = a[0].get();
+  if (!a[1]) return many(v) ? lift(([x]) => (bad(x) ? null : x))([v], X) : bad(scalar(v, X)) ? null : v;
+  return many(v) ? lift(([x, y]) => (bad(x) ? y ?? 0 : x), 2)([v, a[1].get()], X) : bad(scalar(v, X)) ? a[1].get() ?? 0 : v;
+};
+lazily("IFERROR", "value, [value_if_error]", "The value, or another (nothing when left out) when it is an error.", unless(isErr));
+lazily("IFNA", "value, [value_if_na]", "The value, or another (nothing when left out) when it is #N/A.", unless((v) => v === E.NA));
 const bools = (a, X) => { const out = []; for (const { v, ref } of each(a, X, null)) { if (isErr(v)) return v; if (ref && (v == null || typeof v === "string")) continue; const b = toBool(v); if (isErr(b)) return b; out.push(b); } return out; };
 def("AND", "logical1, [logical2, …]", "TRUE when every condition is true.", (a, X) => { const b = bools(a, X); return isErr(b) ? b : b.length ? b.every(Boolean) : E.VALUE; });
 def("OR", "logical1, [logical2, …]", "TRUE when any condition is true.", (a, X) => { const b = bools(a, X); return isErr(b) ? b : b.length ? b.some(Boolean) : E.VALUE; });
@@ -200,7 +205,10 @@ def("XLOOKUP", "search_key, lookup_range, result_range, [if_not_found], [match_m
     }
   }
   if (i < 0) return a[3] != null ? a[3] : E.NA;
-  if (vertical) return res.length === 1 && list.length > 1 ? E.VALUE : res[i]?.length === 1 ? res[i][0] : [res[i] || []];
+  if (vertical && (isRef(a[2]) ? a[2].rows : res.length) === 1 && list.length > 1) return E.VALUE;
+  // cells of the sheet stay cells, so SUM(XLOOKUP(…):XLOOKUP(…)) adds up what is between them
+  if (isRef(a[2]) && i < (vertical ? a[2].rows : a[2].cols)) { const g = a[2]; return X.uses(vertical ? new Ref(g.sheet, g.r1 + i, g.c1, g.r1 + i, g.c2) : new Ref(g.sheet, g.r1, g.c1 + i, g.r2, g.c1 + i)); }
+  if (vertical) return !res[i] ? E.VALUE : res[i].length === 1 ? res[i][0] : [res[i]];
   return res.map((r) => [r[i] ?? null]).length === 1 ? res[0][i] ?? null : res.map((r) => [r[i] ?? null]);
 }));
 def("MATCH", "search_key, range, [type]", "The position of a value in a row or column.", spread((i) => i === 0, (a, X) => {
@@ -325,7 +333,7 @@ def("DATEDIF", "start_date, end_date, unit", "The time between two dates: \"Y\",
 
 // Arrays that spill
 def("SEQUENCE", "rows, [columns], [start], [step]", "A grid of numbers in order.", (a, X) => {
-  const R = toNum(scalar(a[0], X)), C = a[1] == null ? 1 : toNum(scalar(a[1], X)), st = a[2] == null ? 1 : toNum(scalar(a[2], X)), sp = a[3] == null ? 1 : toNum(scalar(a[3], X));
+  const R = a[0] == null ? 1 : toNum(scalar(a[0], X)), C = a[1] == null ? 1 : toNum(scalar(a[1], X)), st = a[2] == null ? 1 : toNum(scalar(a[2], X)), sp = a[3] == null ? 1 : toNum(scalar(a[3], X));
   if (firstErr(R, C, st, sp)) return firstErr(R, C, st, sp);
   if (R < 1 || C < 1 || R * C > 1e6) return E.VALUE;
   X.step(R * (C * 20 + 4));
@@ -346,36 +354,58 @@ def("UNIQUE", "range, [by_column], [exactly_once]", "The rows without repeats.",
   if (!out.length) return E.VALUE;
   return byCol ? out[0].map((_, r) => out.map((col) => col[r])) : out;
 });
-def("SORT", "range, [sort_index], [order], [by_column]", "The rows in order: order 1 smallest first, -1 largest first.", (a, X) => {
-  let t = toArr(a[0], X).map((r) => r.slice());
-  // one column to sort by, or several in an array, each with its order; empty cells go last either way
-  const nsOf = (v) => (v == null ? [1] : toArr(v, X).flat().map((x) => toNum(x)));
-  const idx = nsOf(a[1]), ord = nsOf(a[2]);
-  const byCol = a[3] != null && toBool(scalar(a[3], X)) === true;
-  const bad = [...idx, ...ord].find(isErr); if (bad) return bad;
+def("SORT", "range, [sort_column], [order], [by_column or sort_column2], [order2, …]", "The rows in order: order 1 or TRUE smallest first, -1 or FALSE largest first.", (a, X) => {
+  let t = toArr(a[0], X);
+  // Google Sheets has TRUE or FALSE for the order, more columns after it, and cells as long as the range for a column.
+  // Excel has several columns and orders in arrays, and TRUE at the end to put columns in order.
+  const plain = (v) => (v == null || many(v) ? null : scalar(v, X)), google = a.length > 4 || (typeof plain(a[2]) === "boolean" && typeof plain(a[3]) !== "boolean");
+  const byCol = !google && a[3] != null && toBool(scalar(a[3], X)) === true;
   if (byCol) t = t[0].map((_, c) => t.map((r) => r[c]));
-  const keys = idx.map((k, i) => [Math.trunc(k) - 1, (ord.length === 1 ? ord[0] : ord[i] ?? 1) < 0 ? -1 : 1]);
-  if (keys.some(([k]) => k < 0 || k >= (t[0]?.length || 0))) return E.VALUE;
-  X.step(t.length * 8);
-  t.sort((x, y) => {
-    for (const [k, dir] of keys) {
-      const p = x[k], q = y[k];
+  const keys = [];
+  for (let i = 1; i < (google ? Math.max(a.length, 2) : 2); i += 2) {
+    const own = many(a[i]) && (google || isRef(a[i])) ? toArr(a[i], X) : null, beside = own && !byCol && own.length === t.length && t.length > 1 && own[0].length === 1;
+    const cols = beside ? [own.map((r) => r[0])] : a[i] == null ? [1] : toArr(a[i], X).flat().map((v) => toNum(v));
+    const dirs = a[i + 1] == null ? [1] : toArr(a[i + 1], X).flat().map((v) => (v == null ? 1 : toNum(v)));
+    const bad = [...cols, ...dirs].find(isErr); if (bad) return bad;
+    cols.forEach((k, n) => {
+      const d = dirs.length === 1 ? dirs[0] : dirs[n] ?? 1, at = Math.trunc(k) - 1;
+      keys.push({ of: beside ? k : at >= 0 && at < (t[0]?.length || 0) ? t.map((r) => r[at]) : null, dir: d > 0 ? 1 : -1 });
+    });
+  }
+  if (keys.some((k) => !k.of)) return E.VALUE;
+  X.step(t.length * 8 * keys.length);
+  // empty cells go last either way
+  const order = t.map((_, i) => i).sort((x, y) => {
+    for (const { of, dir } of keys) {
+      const p = of[x], q = of[y];
       const c = p == null || q == null ? (p == null) - (q == null) : dir * compareValues(p, q);
       if (c) return c;
     }
-    return 0;
+    return x - y;
   });
+  t = order.map((i) => t[i].slice());
   return byCol ? t[0].map((_, r) => t.map((col) => col[r])) : t;
 });
-def("FILTER", "range, condition, [if_empty]", "The rows where the condition holds.", (a, X) => {
+def("FILTER", "range, condition, [condition2, …], [if_empty]", "The rows where every condition holds.", (a, X) => {
   const t = toArr(a[0], X), cond = toArr(a[1], X);
   const wide = cond[0]?.length || 0, byRows = wide === 1 && cond.length === t.length;
   if (!byRows && !(cond.length === 1 && wide === (t[0]?.length || 0))) return E.VALUE;
-  const keep = (byRows ? cond.map((r) => r[0]) : cond[0]).map(toBool);
+  const line = (c) => (byRows ? c.map((r) => r[0]) : c[0]);
+  const all = [line(cond)];
+  let none;
+  // Google Sheets takes more conditions, Excel what to give when nothing is left: one as long as the first that holds
+  // no words is a condition
+  for (let i = 2; i < a.length; i++) {
+    const c = many(a[i]) || (typeof a[i] === "boolean" && cond.length === 1 && wide === 1) ? toArr(a[i], X) : null;
+    if (c && c.length === cond.length && (c[0]?.length || 0) === wide && !line(c).some((v) => typeof v === "string")) all.push(line(c));
+    else if (i === a.length - 1) none = a[i]; else return E.VALUE;
+  }
+  X.step(t.length * all.length);
+  const keep = all[0].map((_, i) => { let yes = true; for (const c of all) { const b = toBool(c[i]); if (isErr(b)) return b; yes &&= b; } return yes; });
   const bad = keep.find(isErr); if (bad) return bad;
   const out = byRows ? t.filter((_, r) => keep[r]) : t.map((row) => row.filter((_, c) => keep[c]));
   if (!out[0]?.length) out.length = 0;
-  if (!out.length) return a[2] !== undefined ? a[2] : E.NA;
+  if (!out.length) return none !== undefined ? none : E.NA;
   return out;
 });
 

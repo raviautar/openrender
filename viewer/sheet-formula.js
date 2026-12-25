@@ -294,6 +294,7 @@ export function parse(text) {
       if (n.type !== "comma") throw new ParseError(`unexpected ${n.text}`);
     }
   }
+  const constant = (e) => ["num", "str", "bool", "err"].includes(e.t) || (e.t === "neg" && constant(e.a));
   function primary() {
     const t = take();
     if (!t) throw new ParseError("the formula ends too soon");
@@ -326,17 +327,20 @@ export function parse(text) {
     if (t.text === "[" && peek()?.type === "name" && toks[p + 1]?.text === "]") { const n = take(); take(); return { t: "name", name: n.name, opt: true }; }
     if (t.type === "lb") {
       const rows = [[]];
+      let made = false;
       for (;;) {
         const n = peek();
         if (!n) throw new ParseError("missing }");
         if (n.type === "rb") { take(); break; }
         if (n.type === "comma") { take(); continue; }
         if (n.type === "semi") { take(); rows.push([]); continue; }
-        const e = unary();
-        if (!["num", "str", "bool", "err", "neg"].includes(e.t)) throw new ParseError("an array holds constants");
+        const e = compare();
+        if (!constant(e)) made = true;
         rows[rows.length - 1].push(e);
       }
-      return { t: "arr", rows };
+      // {A2:A3;A4:A5} and {A2:A9,C2:C9*2}: ranges put under and beside each other, as Google Sheets has it
+      const put = (name, args) => (args.length === 1 ? args[0] : { t: "fn", name, args });
+      return made ? put("VSTACK", rows.filter((r) => r.length).map((r) => put("HSTACK", r))) : { t: "arr", rows };
     }
     throw new ParseError(`unexpected ${t.text}`);
   }
