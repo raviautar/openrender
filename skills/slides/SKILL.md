@@ -67,7 +67,7 @@ A number from a sheet, alone or in a sentence: an element with only it, written 
 - Tell the user what the answer lists: what differs from the file, and on which slide.
 - `data-oa-missing` marks a place where something couldn't be read; its words say what was there. It shows while editing and is left out of presenting and exports. Make the thing again in that place, or remove the element.
 - `href="#slide-<id>"` on a link goes to that slide when presenting; web, mail and phone links open in a tab of their own.
-- The file's own layouts stay with the deck: get_deck lists their names (Title Slide, Section Header...). A slide "in their template" is `add_slide` with `layout` set to one of those names and `text` as for a layout here, not a copy of a slide; it goes out to PowerPoint on that layout, and PowerPoint's New Slide offers them all.
+- The file's own layouts stay with the deck: get_deck lists their names (Title Slide, Section Header...). A slide "in their template" is `add_slide` with `layout` set to one of those names and `text` as for a layout here, not a copy of a slide; it goes out to PowerPoint on that layout, and PowerPoint's New Slide offers them all. A new deck "in the look of" such a deck: `duplicate_artifact` it, take its slides out and make the new ones on its layouts, so the PowerPoint that goes out is on that file's own masters; a deck made new only takes its colours and fonts.
 
 ## Using a design system
 

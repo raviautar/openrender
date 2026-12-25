@@ -65,7 +65,7 @@ test("zoomed out, pins on each other are one mark with their number; and all of 
     const over = await run(`(() => { const c = document.querySelector(".c-card").getBoundingClientRect(); return [...document.querySelectorAll(".pin.bunch")].map((e) => e.getBoundingClientRect()).filter((r) => r.left > c.left && r.right < c.right && r.top > c.top && r.bottom < c.bottom).map((r) => !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).closest(".c-card")); })()`);
     assert.deepEqual(over, [true], "the card over the mark that lies behind it");
 
-    // Hide or show comments: every pin but the open one's; the comment tool shows them while it is in the hand
+    // Hide or show comments: every pin but the open one's; the comment tool shows them again, so a new one stays in sight
     const key = async (k, code, vk, modifiers) => { for (const type of ["rawKeyDown", "keyUp"]) await b.send("Input.dispatchKeyEvent", { type, key: k, code, windowsVirtualKeyCode: vk, modifiers }, S); };
     await key("Escape", "Escape", 27, 0);
     await run("window.openRender.centerOn(200, 200, 1)");
@@ -76,10 +76,16 @@ test("zoomed out, pins on each other are one mark with their number; and all of 
     await key("c", "KeyC", 67, 0);
     await until(shown, same(all), "there with the comment tool");
     await key("Escape", "Escape", 27, 0);
-    await until(shown, same([]), "hidden again without it");
+    await wait(300);
+    assert.ok(same(all)(await shown()), "and still there without it");
     await run(`document.querySelector("#comments-more").click()`);
     await until(() => run(`!!document.querySelector(".menu [role^=menuitem]")`), Boolean, "the menu beside Comment");
-    await run(`[...document.querySelectorAll(".menu [role^=menuitem]")].find((e) => /^Hide comments/.test(e.textContent.trim())).click()`);
-    await until(shown, same(all), "shown again from the menu beside Comment");
+    const hide = `[...document.querySelectorAll(".menu [role^=menuitem]")].find((e) => /^Hide comments/.test(e.textContent.trim())).click()`;
+    await run(hide);
+    await until(shown, same([]), "hidden from the menu beside Comment");
+    await run(`document.querySelector("#comments-more").click()`);
+    await until(() => run(`!!document.querySelector(".menu [role^=menuitem]")`), Boolean, "the menu again");
+    await run(hide);
+    await until(shown, same(all), "and shown again from it");
   } finally { b.close(); await s.stop(); await wait(500); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
 });

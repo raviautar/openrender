@@ -52,6 +52,9 @@ test("an artboard and a slide as pictures, with the words nobody can read", { sk
   await ok("add_slide", { id: s, layout: "title", text: { title: "Centred", subtitle: "With air around it" } });
   assert.match((await T.run("look_at", { id: s, slide: 1 }))[1].text, /nothing is on the lower \d+% of the slide/);
   assert.doesNotMatch((await T.run("look_at", { id: s, slide: "2" }))[1].text, /To put right/);
+  // a footer and a slide number at the bottom don't fill it (25 Dec 2026: an agent's deck from a PowerPoint's look was never told)
+  await ok("add_slide", { id: s, html: `<h2 class="t-h2">One line</h2><p class="t-body">And a short one.</p><p data-oa-ph="ftr" style="position:absolute;left:600px;top:1000px;margin:0">The café</p><p data-oa-ph="sldNum" style="position:absolute;left:1700px;top:1000px;margin:0">3</p>` });
+  assert.match((await T.run("look_at", { id: s, slide: 3 }))[1].text, /nothing is on the lower \d+% of the slide/);
 });
 
 test("the picture's words: no false alarms from tight lines, links that lead nowhere, and a tweak at another value", { skip, timeout: 180000 }, async () => {

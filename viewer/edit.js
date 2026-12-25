@@ -772,7 +772,7 @@ export function initEdit(D) {
         if (moved && ops.length && ev.altKey && !D.readOnly) {
           D.preview(null);
           const off = at;
-          (clipP || clipOf(keys)).then((clip) => paste(clip, off)).catch((er) => toast(er.message, { error: true }));
+          (clipP || clipOf(keys)).then((clip) => paste(clip, off, null, true)).catch((er) => toast(er.message, { error: true }));
           return;
         }
         // (From what is there now: an agent may have moved or deleted one of them since the pointer last did.)
@@ -1795,7 +1795,8 @@ export function initEdit(D) {
   }
 
   // at: a canvas point to paste at (the canvas menu's place), else the view's middle or beside the original.
-  function paste(clip = readClip(), offset = null, at = null) {
+  // dropped: put there by hand (⌥ and a drag), so the view stays.
+  function paste(clip = readClip(), offset = null, at = null, dropped = false) {
     if (D.readOnly || !clip || (!clip.boards.length && !clip.notes.length)) return;
     const u = clipBounds(clip);
     let dx, dy;
@@ -1860,7 +1861,7 @@ export function initEdit(D) {
       const nb = { x: u.x + dx, y: u.y + dy, w: u.w, h: u.h }, vw = stage.clientWidth, vh = stage.clientHeight;
       const view = { x: -S.tx / S.z, y: -S.ty / S.z, w: vw / S.z, h: vh / S.z };
       const inView = nb.x >= view.x && nb.y >= view.y && nb.x + nb.w <= view.x + view.w && nb.y + nb.h <= view.y + view.h;
-      if (!inView) D.setView(S.z, vw / 2 - (nb.x + nb.w / 2) * S.z, vh / 2 - (nb.y + nb.h / 2) * S.z);
+      if (!inView && !dropped) D.setView(S.z, vw / 2 - (nb.x + nb.w / 2) * S.z, vh / 2 - (nb.y + nb.h / 2) * S.z);
     }
   }
 

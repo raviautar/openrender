@@ -61,7 +61,7 @@ test("from an older version: the table, then the list, then a paragraph put back
     await J.click(`[...document.querySelectorAll(".dp-item.ver")].at(-1)`, "the first version");
     await J.until(`!!document.querySelector(".doc-version .vb-put")`, "Put back again");
     await J.run(`[...document.querySelectorAll(".doc-version .blk")].find((b) => /Rye is/.test(b.textContent) && b.querySelector(".vb-put[data-was]")).querySelector(".vb-put").click()`);
-    await J.toast(/The paragraph is back where it was/, "said");
+    await J.toast(/The paragraph is back in place of “Rye is 3\.80 a loaf from May/, "said, with the words it took the place of");
     await J.server(tab, (v) => v === "## Prices\n\nRye is 3.50 a loaf.\n\nWe bake on:\n\n- Monday\n- Thursday\n\nThe end.\n\nAsk the mill.\n", "over the line it became, not beside it");
   });
 });

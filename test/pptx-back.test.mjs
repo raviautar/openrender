@@ -24,7 +24,7 @@ async function sendOut() {
   ] });
   const body = pptx({ title: "Shed plan", slides: [
     { id: "one", items: [text("A shed for six bikes", 100), text("Paying from month 7", 300)] },
-    { id: "two", items: [text("Three risks", 100), text("A builder is hard to find", 300)] },
+    { id: "two", items: [text("Three risks", 100), text("A builder is hard to find", 300)], notes: "Name the builder we asked." },
     { id: "three", items: [text("The ask", 100), text("€9,000 over 3 years", 300)] },
   ], source: `${a.id} k1` });
   openDeckBack({ store: S.app.store }).sent(a.id, body, "k1");
@@ -149,4 +149,21 @@ test("sent from Your renders (with the page's retry mark) a PowerPoint still com
   const fresh = await post("/api/artifacts/import?file=home.pptx&mid=deck-home-0002&new=1", back, "application/octet-stream");
   assert.notEqual(fresh.j.id, id);
   assert.ok(!fresh.j.back);
+});
+
+// Speaker notes changed in her copy wait on their slide as a change, like its words (25 Dec 2026: lost without a word).
+test("speaker notes changed in her copy wait on the slide as a change to take", async () => {
+  const { id, body } = await sendOut();
+  const back = edited(body, (name, s) => (/notesSlide2\.xml$/.test(name) ? s.replace("Name the builder we asked.", "Name the builder we asked. Say he starts in May.") : s));
+  const r = await post("/api/artifacts/import?file=x.pptx", back, "application/octet-stream");
+  assert.deepEqual([r.j.id, r.j.edits], [id, 1]);
+  assert.deepEqual(r.j.list, [{ slide: 2, edits: [{ notes: true, was: "Name the builder we asked.", now: "Name the builder we asked. Say he starts in May." }] }]);
+  const w = (await (await fetch(`${S.url}/api/artifacts/${id}/pptx-back`)).json()).waiting;
+  assert.equal(w.length, 1);
+  // taken here (the notes say it now): it goes from the list
+  await post(`/api/artifacts/${id}/deck/ops`, { ops: [{ op: "slide.update", slide: "two", notes: "Name the builder we asked.  Say he starts in May." }] });
+  assert.deepEqual((await (await fetch(`${S.url}/api/artifacts/${id}/pptx-back`)).json()).waiting, []);
+  // the file as it went out has none
+  const same = await post("/api/artifacts/import?file=y.pptx", body, "application/octet-stream");
+  assert.equal(same.j.edits, 0);
 });

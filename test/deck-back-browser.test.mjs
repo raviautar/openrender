@@ -118,3 +118,35 @@ test("the same figure twice on a slide: Take it changes the one she changed; one
     await J.until(`!document.querySelector('.deck-back') || document.querySelector('.deck-back').hidden`, "Done: the line goes");
   });
 });
+
+// Her speaker notes changed there wait on the slide as her words do: Take it puts them in, Undo takes them back
+// (25 Dec 2026: they were lost without a word).
+test("her changed speaker notes wait on their slide: Take it puts them in, Undo takes them back", { skip, timeout: 180000 }, async () => {
+  const dir = path.resolve(fs.mkdtempSync(path.join(os.tmpdir(), "or-deck-back-")));
+  try {
+    await journey(async (J) => {
+      const a = await J.call("/api/artifacts", { type: "slides", title: "Shed plan" });
+      await J.call(`/api/artifacts/${a.id}/deck/ops`, { ops: [{ op: "slide.add", id: "one", html: `<h2 class="t-h2">A shed for six bikes</h2>`, notes: "Say what it costs." }] });
+      const body = pptx({ title: "Shed plan", slides: [{ id: "one", items: [text("A shed for six bikes", 100)], notes: "Say what it costs." }], source: `${a.id} k1` });
+      openDeckBack({ store: J.s.app.store }).sent(a.id, body, "k1");
+      const back = path.join(dir, "Shed plan JN.pptx");
+      fs.writeFileSync(back, edited(body, (name, s) => (/notesSlide1\.xml$/.test(name) ? s.replace("Say what it costs.", "Say what it costs. And that the grant pays half.") : s)));
+      const notes = async () => (await J.call(`/api/artifacts/${a.id}/deck`)).deck.slides[0].notes;
+      await J.open(`/a/${a.id}#slide-one`);
+      await J.until(`!!document.querySelector('.slide-box iframe.on.ready')`, "the deck drawn");
+      await J.wait(500);
+      const at = await J.run(`(() => { const r = document.querySelector('.slide-box iframe.on').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+      for (const type of ["dragEnter", "dragOver", "drop"]) await J.b.send("Input.dispatchDragEvent", { type, x: at[0], y: at[1], data: { items: [], files: [back], dragOperationsMask: 1 } }, J.S);
+      await J.until(`/the speaker notes, now “…And that the grant pays half\\.”/.test(document.querySelector('.deck-back')?.textContent || "")`, "the line says what her notes say now");
+      assert.equal(await notes(), "Say what it costs.", "nothing changed by itself");
+      await J.run(`document.querySelector('.deck-back [data-take]').click()`);
+      await J.server(notes, (t) => t === "Say what it costs. And that the grant pays half.", "her notes taken");
+      await J.until(`document.querySelector('.deck-back').hidden`, "the line goes");
+      await J.until(`[...document.querySelectorAll('.toast')].some((t) => /Took Someone's speaker notes/.test(t.textContent))`, "it says what it took");
+      assert.deepEqual((await J.call(`/api/artifacts/${a.id}/pptx-back`)).waiting, []);
+      await J.run(`document.querySelector('.slide-box')?.focus?.(); document.activeElement?.blur?.()`);
+      await J.key("meta+z");
+      await J.server(notes, (t) => t === "Say what it costs.", "Undo takes them back");
+    });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

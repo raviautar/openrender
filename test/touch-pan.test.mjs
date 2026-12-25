@@ -94,7 +94,7 @@ function designCanvas({ readOnly = false } = {}) {
     toWorld: (x, y) => ({ x: (x - S.tx) / S.z, y: (y - S.ty) / S.z }),
     toScreen: (x, y) => ({ x: x * S.z + S.tx, y: y * S.z + S.ty }),
     setView: (z, tx, ty) => { S.z = z; S.tx = tx; S.ty = ty; },
-    playing: () => null, stopPlay() {}, fire() {},
+    playing: () => null, stopPlay() {}, fire() {}, boardHtmls: async () => ({}),
     preview: (ops) => calls.previews.push(ops), commit: (ops) => { calls.commits.push(ops); return true; },
   };
   const E = initEdit(D);
@@ -200,6 +200,19 @@ test("design, finger: a drag on a selected note with a board also selected pans,
   drag(stage, ...at(150, 430), 40, 20);
   const moved = calls.commits.flat();
   assert.equal(moved.some((o) => o.op === "board.update"), false, "the board didn't move");
+});
+
+test("design, mouse: a copy dragged out with Option lies where it was let go, and the view stays, also when it is partly out of sight", async () => {
+  const { S, calls, at } = designCanvas();
+  S.a = { id: "d1" };
+  const o = { pointerType: "mouse", buttons: 1, pointerId: ++lastId, altKey: true }, [x, y] = at(150, 430);
+  fire(stage, "pointerdown", { ...o, clientX: x, clientY: y });
+  for (const k of [0.5, 1]) fire(stage, "pointermove", { ...o, button: -1, clientX: x - 200 * k, clientY: y + 30 * k });
+  fire(stage, "pointerup", { ...o, buttons: 0, clientX: x - 200, clientY: y + 30 });
+  for (let i = 0; i < 40 && !calls.commits.length; i++) await new Promise((r) => setTimeout(r, 5));
+  const [op] = calls.commits[0];
+  assert.deepEqual([op.op, op.note.x, op.note.y], ["note.add", -100, 430], "the copy, partly left of the window");
+  assert.deepEqual([S.z, S.tx, S.ty], [1, 0, 0], "the view didn't jump");
 });
 
 test("design, read-only finger: a drag on a selected note pans instead of moving it", () => {

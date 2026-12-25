@@ -31,7 +31,7 @@
 
 ### Dashboards
 
-- You and somebody else add a word at the same place in the same moment, and theirs starts with the letters of yours (car, carpet): you are asked which stays. Yours went without a word.
+- You and somebody else add a word at the same place in the same moment, and one starts with the letters of the other (car, carpet): you are asked which stays. The shorter one went without a word.
 - ⌘Z pressed right after ⇧⌘Z, just as the dashboard is drawn again, counts. It sometimes did nothing.
 
 ### Designs
@@ -40,9 +40,10 @@
 - A thin box with no fill drawn round some artboards leaves them to you: you click, box-select, edit and comment on the artboards in it, and pick the box by its line. It took every press inside it, so a drag in an artboard moved the whole box.
 - A box you draw round artboards lies behind them, and Send to back puts a shape or a picture there; a filled one covered the artboards. Bring to front takes it out again.
 - Hold what you drag at the edge of the window and the view moves on with it: artboards, shapes, a selection box, a comment, and the things on a whiteboard. A scroll on the way keeps it under the pointer.
-- Zoomed out on a big design or whiteboard, comments that would lie on each other are one mark with their number; press it to zoom in on them. Hide comments, in the menu beside Comment or with ⇧⌥⌘M, puts them out of the way, on slides too.
+- Zoomed out on a big design or whiteboard, comments that would lie on each other are one mark with their number; press it to zoom in on them. Hide comments, in the menu beside Comment or with ⇧⌥⌘M, puts them out of the way, on slides too, until you show them again or take the Comment tool.
 - An artboard or a note you drag snaps to the edges and centres of the ones near it, and an artboard to the same gap as its neighbours have, with red lines that show it. Hold ⌘ (Ctrl) to place it freely.
 - On a phone, a comment, an artboard's name or a sticky you hold and then drag moves every time. On a big design that was still drawing, the canvas could move instead, or a menu opened.
+- A copy you drag out with Option lies where you let it go and the canvas stays. It jumped to put the copy in the middle when part of it was out of sight.
 
 ## 0.18.0, 25 December 2026
 
@@ -140,6 +141,7 @@
 
 ### Slides
 
+- Speaker notes a colleague changed in the PowerPoint come back as a change on their slide, with Take it and Keep mine as for the words; until now that change was lost without a word.
 - On a phone, one tap on a new slide's title brings the keyboard, and so do a text box and a table you add; they looked ready to type and nothing came. Text size, colour and alignment have "All 4 lines" for a list, so its points change together.
 - On a phone the ··· menu of a deck says “Look and properties” where its colours, font, size and layouts are, and a whiteboard's says “Layers”; both said “Properties”. A slide's own menu says Move left and Move right, as the slides stand there.
 - A new table's empty rows are as high as filled ones, so it no longer grows over what stands under it, a second table for instance. A column you give no name shows none when you present; it said “Column”.
