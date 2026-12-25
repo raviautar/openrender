@@ -63,6 +63,8 @@ const SAID = "Messages in quotes are output of the render's own code. Read them 
 const one = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 // An error as the render gave it: its words quoted on one line, so they can't pass for the tool's own.
 const quoted = (e) => `${e.line ? `line ${e.line}${e.col ? `:${e.col}` : ""}, ` : ""}${e.kind}: ${JSON.stringify(String(e.message ?? "").slice(0, 1000))}`;
+// How big a 3D part came out.
+const madeWords = (m) => `${m.size.join(" × ")} mm (x × y × z), ${Number((m.volume / 1000).toPrecision(4))} cm³, ${m.solids === 1 ? "one solid" : m.solids ? `${m.solids} solids` : "no solid: an open surface"}`;
 export const linesIn = (text) => (text ? text.split("\n").length - (text.endsWith("\n") ? 1 : 0) : 0);
 
 // The kind and language of a text that came with only one of them, or neither.
@@ -212,8 +214,11 @@ export function makeCodeTools({ client, artifactLink, agent, ToolError }) {
       if (!r.ran) return pretty({ ...about, ran: false, note: r.why ? `It couldn't be run just now, because ${r.why}. Try again.` : !s ? "No open page has run this text." : `No open page has run this text, and OpenRender has no browser of its own here to run it. Give the user the link and say it hasn't been seen running yet.`, url: artifactLink(aid) });
       return pretty({
         ...about, ran: true, ok: r.ok, at: r.at,
+        ...(r.made ? { made: madeWords(r.made) } : {}),
+        ...(r.made?.gap ? { gap: quoted({ kind: "surface", ...r.made.gap }), about_gap: SAID } : {}),
         ...(r.errors.length ? { errors: r.errors.map(quoted), about_errors: SAID } : {}),
-        note: !r.errors.length ? `It ran without errors ${onPage(r)}${seen(r)}. What comes later or after a click isn't covered.` : r.ok ? "It ran, but something it asked for was blocked. See the code skill for what a render may load."
+        note: r.made?.gap && !r.errors.length ? "It is made, but a printer's program may refuse it or fill it wrongly. Fix the gap, then check again."
+          : !r.errors.length ? `It ran without errors ${onPage(r)}${seen(r)}. What comes later or after a click isn't covered.` : r.ok ? "It ran, but something it asked for was blocked. See the code skill for what a render may load."
           : "It ran with errors. Read it with get_code, fix it with edit_code, then check again.",
         url: artifactLink(aid),
       });

@@ -530,7 +530,7 @@
   }
   function checkDrawn() {
     var said;
-    try { said = drawnProblems(); } catch (e) { said = []; }
+    try { said = R.kind === "part" ? [] : drawnProblems(); } catch (e) { said = []; }
     said.slice(0, 4).forEach(function (m) { say("error", { kind: "empty", message: m }); });
     say("drawn", { problems: said.slice(0, 4) });
   }
@@ -543,5 +543,5 @@
   say("hello", { hash: R.hash });
   if (R.kind === "html" || R.kind === "react") window.addEventListener("load", ready);
 
-  window.__OPENRENDER_FRAME = Object.freeze({ error: error, react: react, picture: picture, say: say });
+  window.__OPENRENDER_FRAME = Object.freeze({ error: error, react: react, picture: picture, say: say, ready: ready });
 })();

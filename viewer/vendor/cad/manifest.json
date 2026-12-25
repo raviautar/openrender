@@ -1,0 +1,22 @@
+{
+ "files": {
+  "replicad.js": {
+   "bytes": 777723,
+   "sha256": "6a11252f4bd395c412c2b2dee25203e7fbb2396ba3ce59da7c1b1097644b089f",
+   "version": "1.2.2",
+   "licence": "MIT"
+  },
+  "opencascade.js": {
+   "bytes": 60614,
+   "sha256": "ff14d9ac508da666301fb2b215a8e9e207cba990130b3d59edcf1db5a9faa8d7",
+   "version": "1.2.1",
+   "licence": "LGPL-2.1-only"
+  },
+  "opencascade.wasm.br": {
+   "bytes": 4847443,
+   "sha256": "d16f8b4b6a8ee1afab9eccc9101b9f98dfa6417c6b3be8c18cc61d6347523c65",
+   "version": "1.2.1",
+   "licence": "LGPL-2.1-only"
+  }
+ }
+}

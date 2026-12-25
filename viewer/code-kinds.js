@@ -5,6 +5,7 @@
 //   react     one component, the default export          component.jsx (or .tsx)
 //   svg       a picture                                   image.svg
 //   mermaid   a diagram in Mermaid's language             diagram.mermaid
+//   part      a 3D part, a solid made from code           part.js
 //   code      a file in any language, shown as code       code.<ext>
 
 import { languageOf } from "./code-langs.js";
@@ -14,9 +15,10 @@ export const KINDS = {
   react: { one: "React component", many: "React components", file: "component.jsx", language: "jsx", runs: true, about: "One component that runs live, with Tailwind classes" },
   svg: { one: "SVG", many: "SVGs", file: "image.svg", language: "svg", picture: true, about: "A drawing you can zoom and save as PNG" },
   mermaid: { one: "Mermaid diagram", many: "Mermaid diagrams", file: "diagram.mermaid", language: "mermaid", picture: true, about: "A flowchart, sequence or other diagram, written as text" },
+  part: { one: "3D part", many: "3D parts", file: "part.js", language: "javascript", solid: true, about: "A solid made from code: turn it, measure it, change its sizes, take it out for printing or CAD" },
   code: { one: "Code file", many: "Code files", file: "code.txt", language: "text", about: "A file in any language, with its colours" },
 };
-export const KIND_ORDER = ["html", "react", "svg", "mermaid", "code"];
+export const KIND_ORDER = ["html", "react", "svg", "mermaid", "part", "code"];
 export const MAX_TEXT = 23 * 1024 * 1024;       // as Claude's custom artifacts: 23 MiB
 
 // Other names a kind is asked for by, Claude's own artifact types among them.
@@ -25,6 +27,7 @@ const ALIAS = {
   react: "react", jsx: "react", tsx: "react", component: "react", "react component": "react", "react-component": "react", "application/vnd.ant.react": "react",
   svg: "svg", "image/svg+xml": "svg",
   mermaid: "mermaid", diagram: "mermaid", "mermaid diagram": "mermaid", "application/vnd.ant.mermaid": "mermaid",
+  part: "part", "3d": "part", "3d part": "part", "3d-part": "part", "3d model": "part", cad: "part", solid: "part", replicad: "part",
   code: "code", snippet: "code", "code file": "code", "code-file": "code", "application/vnd.ant.code": "code",
 };
 export const kindOf = (name) => (typeof name === "string" && Object.hasOwn(ALIAS, name.trim().toLowerCase()) ? ALIAS[name.trim().toLowerCase()] : null);
@@ -83,6 +86,19 @@ export const STARTER = {
   mermaid: `flowchart LR
   A[Start] --> B[Finish]
 `,
+  part: `import { drawRoundedRectangle } from "replicad";
+
+// Sizes in millimetres; each of these can be changed beside the part.
+export const params = {
+  width: { value: 60, min: 20, max: 200 },
+  depth: { value: 40, min: 20, max: 200 },
+  height: { value: 20, min: 5, max: 100 },
+};
+
+export default function part({ width, depth, height }) {
+  return drawRoundedRectangle(width, depth, 4).sketchOnPlane().extrude(height);
+}
+`,
   code: "",
 };
 
@@ -98,6 +114,7 @@ export function guessKind(text, name = "") {
   if (/^(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)?(<!doctype svg[^>]*>\s*)?<svg[\s>]/i.test(t)) return { kind: "svg", language: "svg" };
   if (/^<!doctype html|^<html[\s>]/i.test(t)) return { kind: "html", language: "html" };
   if (/^(---\n[\s\S]*?\n---\s*)?(%%.*\n\s*)*(flowchart|graph|sequenceDiagram|classDiagram|stateDiagram(-v2)?|erDiagram|journey|gantt|pie|quadrantChart|requirementDiagram|gitGraph|mindmap|timeline|sankey-beta|xychart-beta|block-beta|packet-beta|kanban|architecture-beta|C4\w+)\b/.test(t)) return { kind: "mermaid", language: "mermaid" };
+  if (/\bfrom\s+["']replicad["']/.test(t)) return { kind: "part", language: "javascript" };
   if (/\bexport\s+default\b/.test(t) && /<[A-Za-z][\w.]*[\s/>]/.test(t) && /\b(className=|from\s+["']react["']|return\s*\()/.test(t)) return { kind: "react", language: "jsx" };
   return { kind: "code", language: "text" };
 }
