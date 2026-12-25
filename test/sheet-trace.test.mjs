@@ -1,0 +1,53 @@
+// Where a number in a sheet comes from (viewer/sheet-trace.js): what a cell is called by its row and its column, what its
+// formula reads with each value, and the formulas and charts that read it. No browser.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createEngine } from "../viewer/sheet-engine.js";
+import { refRange, tokenize } from "../viewer/sheet-formula.js";
+import { createNames, traceOf } from "../viewer/sheet-trace.js";
+
+const grid = (rows) => { const cells = {}; rows.forEach((row, i) => row.forEach((v, j) => { if (v !== "") cells[String.fromCharCode(65 + j) + (i + 1)] = typeof v === "string" && v.startsWith("=") ? { f: v } : { v }; })); return cells; };
+const model = {
+  book: { sheets: [{ id: "s1", name: "Harvest" }, { id: "s2", name: "Money in" }], names: {}, locale: "en-US" },
+  sheets: {
+    s1: { tables: [], charts: [{ id: "c1", at: "F1", range: "A1:B4", title: "Kilos by crop" }], cells: grid([["Crop", "Kilos", "Price", "Money"], ["Beans", 12, 3.5, "=B2*C2"], ["Kale", 7, 4, "=B3*C3"], ["Leeks", 20, 2, "=B4*C4"], ["Total", "=SUM(B2:B4)", "", "=SUM(D2:D4)"], [], ["VAT", 0.21], ["With VAT", "=D5*(1+B7)"]]) },
+    s2: { tables: [], charts: [], cells: grid([["Harvest", "=Harvest!B8"], ["Shop", 40], ["In all", "=SUM(B1:B2)"]]) },
+  },
+};
+const engine = createEngine(model);
+const at = (a, sid = "s1") => { const r = Number(a.slice(1)) - 1, c = a.charCodeAt(0) - 65, f = model.sheets[sid].cells[a]?.f || ""; return traceOf({ engine, model }, { sid, r, c }, f ? tokenize(f).filter((t) => t.type === "ref").map((t) => ({ sid: t.sheet ? engine.sheetId(t.sheet) : sid, g: refRange(t), color: "#000", start: t.start, end: t.end })) : []); };
+
+test("a cell is called by the words at the start of its row and over its column; an empty row ends the block", () => {
+  const n = createNames(engine);
+  assert.equal(n.of("s1", 1, 1), "Beans, Kilos");
+  assert.equal(n.of("s1", 4, 3), "Total, Money");
+  assert.equal(n.of("s1", 7, 1), "With VAT", "not the Kilos of the block above it");
+  assert.equal(n.span("s1", { r1: 1, c1: 1, r2: 3, c2: 1 }), "Kilos");
+  assert.equal(n.span("s1", { r1: 1, c1: 1, r2: 1, c2: 3 }), "Beans, Kilos to Money");
+});
+
+test("a formula's parts, by name and with their values, down to what was typed", () => {
+  const vat = at("B8");
+  assert.equal(vat.value.text, "133.1");
+  assert.deepEqual(vat.reads.map((p) => [p.name, p.text, p.f]), [["Total, Money", "110", true], ["VAT", "0.21", false]]);
+  const total = at("D5"), money = total.reads[0];
+  assert.deepEqual([money.name, money.n, money.sum, money.cells.map((x) => `${x.name} ${x.text}`)], ["Money", 3, "110", ["Beans 42", "Leeks 40", "Kale 28"]]);
+  assert.deepEqual(at("D2").reads.map((p) => [p.name, p.text, p.f]), [["Beans, Kilos", "12", false], ["Beans, Price", "3.5", false]]);
+});
+
+test("what reads a cell: formulas on every tab, and charts", () => {
+  const beans = at("B2");
+  assert.equal(beans.f, "");
+  assert.deepEqual(beans.users.map((u) => [u.name, u.text]), [["Beans, Money", "42"], ["Total, Kilos", "39"]]);
+  assert.deepEqual(beans.charts.map((c) => c.title), ["Kilos by crop"]);
+  assert.deepEqual(at("B8").users.map((u) => [u.sid, u.name, u.text]), [["s2", "Harvest", "133.1"]]);
+});
+
+test("a formula copied down is one line; a range of a whole column reads no further than the sheet goes", () => {
+  const rows = [["Day", "Km", "Twice"]]; for (let i = 1; i <= 300; i++) rows.push([`Day ${i}`, i, `=B${i + 1}*$E$1`]); rows[0].push("Factor", 2);
+  const m = { book: { sheets: [{ id: "s", name: "S" }], names: {}, locale: "en-US" }, sheets: { s: { tables: [], charts: [], cells: { ...grid(rows), G1: { f: "=SUM(B:B)" } } } } }, e = createEngine(m);
+  const factor = traceOf({ engine: e, model: m }, { sid: "s", r: 0, c: 4 }, []);
+  assert.deepEqual(factor.users.map((u) => [u.name, u.n]), [["Twice", 300]]);
+  const all = traceOf({ engine: e, model: m }, { sid: "s", r: 0, c: 6 }, [{ sid: "s", g: { r1: 0, c1: 1, r2: 1048575, c2: 1 }, color: "#000", start: 5, end: 8 }]);
+  assert.deepEqual([all.reads[0].name, all.reads[0].nums, all.reads[0].sum, all.reads[0].cells.length, all.reads[0].cells[0].name], ["Km", 300, "45150", 50, "Day 300"]);
+});

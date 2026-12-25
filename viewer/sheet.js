@@ -25,6 +25,7 @@ import { createSide } from "./sheet-side.js";
 import { createPivotPanel } from "./sheet-pivot-panel.js";
 import { createWhose } from "./sheet-whose.js";
 import { createFix, plainWords } from "./sheet-fix.js";
+import { createTrace } from "./sheet-trace.js";
 import { createMine } from "./sheet-mine.js";
 import { createGroups } from "./sheet-groups.js";
 import { createSources } from "./sheet-source.js";
@@ -188,6 +189,7 @@ export async function startSheet(A, ctx) {
   const mine = X.mine = createMine(X, { button: foot.querySelector(".sx-views"), redraw: ({ sort }) => { seeRows({ sort }); grid.layout(); updateBars(); } });
   X.whose = createWhose(X);
   X.fix = createFix(X);
+  X.trace = createTrace(X);
   mine.load(h0.get("view"));
   seeRows({ sort: true });
   grid.layout();
@@ -1088,7 +1090,7 @@ export async function startSheet(A, ctx) {
     }
     return out;
   }
-  G.typedRefs = () => (G.editing?.formula ? refsOf(edText.value).filter((x) => x.sid === G.sid) : []);
+  G.typedRefs = () => (G.editing?.formula ? refsOf(edText.value).filter((x) => x.sid === G.sid) : X.trace?.refs() || []);
   function paintHl(el, text, refs) {
     let html = "", at = 0;
     for (const r of refs) { html += esc(text.slice(at, r.start)) + `<span style="color:${r.color}">${esc(text.slice(r.start, r.end))}</span>`; at = r.end; }
@@ -1433,11 +1435,12 @@ export async function startSheet(A, ctx) {
     side.selChanged();
     updateEmpty();
   }
-  function refsOfStatic(text) {
+  function refsOfStatic(text, sid = G.sid) {
     const keep = G.editing;
-    G.editing = { sid: G.sid };
+    G.editing = { sid };
     try { return refsOf(text); } finally { G.editing = keep; }
   }
+  X.refsIn = refsOfStatic;
   function rangeName(g) {
     if (g.r1 === 0 && g.r2 >= FULL_R) return g.c1 === g.c2 ? `${colName(g.c1)}:${colName(g.c2)}` : `${colName(g.c1)}:${colName(g.c2)}`;
     if (g.c1 === 0 && g.c2 >= FULL_C) return `${g.r1 + 1}:${g.r2 + 1}`;
@@ -2272,7 +2275,7 @@ export async function startSheet(A, ctx) {
   };
   G.filteredTables = () => (G.sheet().tables || []).filter((t) => { const x = mine.seen(t); return x.query || Object.keys(x.filters || {}).length; }).map((t) => parseRange(t.range)).filter(Boolean);
   const drawn = [];
-  G.afterDraw = () => { if (G.editing) placeEditor(); side.place(); X.fix.place(); menus.place(); groups.place(); for (const fn of drawn) fn(); };
+  G.afterDraw = () => { if (G.editing) placeEditor(); side.place(); X.fix.place(); X.trace.place(); menus.place(); groups.place(); for (const fn of drawn) fn(); };
   G.onScroll = () => { closeMenu(); errTip(null); };
 
   // ---------- versions: an older one shown read-only

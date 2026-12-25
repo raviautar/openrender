@@ -237,6 +237,32 @@ body.chat-open .sx-pivot { right: 374px; }
 .sx-pivot .pv-vals { display: flex; flex-direction: column; padding: 2px 4px; max-height: 220px; overflow: auto; }
 .sx-pivot .pv-note { margin: 8px 0 0; color: var(--muted); font-size: 12px; line-height: 1.4; }
 .sx-pivot .pv-note.err { color: var(--danger); }
+
+/* ---------- where a number comes from (sheet-trace.js) */
+
+.sx-trace { width: 316px; }
+.sx-trace .dp-head { gap: 4px; }
+.sx-trace .tr-body { outline: 0; }
+.sx-trace .tr-here { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 10px 0 8px; }
+.sx-trace .tr-here > span { min-width: 0; overflow-wrap: anywhere; }
+.sx-trace .tr-here small, .sx-trace .tr-what small { color: var(--muted); font-size: 12px; }
+.sx-trace .tr-here strong { font-size: 18px; font-variant-numeric: tabular-nums; flex: none; max-width: 60%; overflow-wrap: anywhere; text-align: right; }
+.sx-trace .tr-f { display: block; padding: 7px 9px; border-radius: 7px; background: var(--hover); font: 12px/1.5 ui-monospace, "SF Mono", Menlo, monospace; overflow-wrap: anywhere; max-height: 92px; overflow: auto; }
+.sx-trace .tr-said { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.sx-trace h3 { margin: 0 0 4px; font-size: 12px; font-weight: 600; }
+.sx-trace .tr-row { display: flex; align-items: center; gap: 8px; width: calc(100% + 12px); margin: 0 -6px; padding: 5px 6px; border: 0; border-radius: 6px; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.sx-trace .tr-row:hover { background: var(--hover); }
+.sx-trace .tr-row:focus-visible, .sx-trace .linkish:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.sx-trace .tr-row i { width: 9px; height: 9px; border-radius: 3px; flex: none; }
+.sx-trace .tr-row svg { flex: none; color: var(--muted); }
+.sx-trace .tr-what { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.sx-trace .tr-what b { font-weight: 500; overflow-wrap: anywhere; }
+.sx-trace .tr-val { flex: none; max-width: 50%; overflow-wrap: anywhere; text-align: right; font-variant-numeric: tabular-nums; }
+.sx-trace .tr-in { margin: 0 0 6px 17px; }
+.sx-trace .linkish { padding: 2px 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.sx-trace .tr-ask { margin-top: 12px; }
+@media (max-width: 640px) { .sx-trace { max-height: 46vh; } .sx-trace .tr-row { min-height: 44px; } .sx-trace .linkish { min-height: 36px; } }
+
 @media (max-width: 640px) { .sx-pivot { left: 12px; right: 12px; width: auto; top: auto; max-height: 60vh; } body.chat-open .sx-pivot { right: 12px; } }
 
 /* ---------- a comment's card beside its cell */
