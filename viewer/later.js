@@ -10,7 +10,8 @@
 //                  typing: what it opens has a box, and words typed meanwhile are for that (⌘F, then a word at once)
 //   quiet()        the page can be used: load the rest
 //
-// A part loaded only when it is used, for what few open: later(file, { rare: true }).
+// A part loaded only when it is used, for what few open: later(file, { rare: true }). One nearly everybody sees (a sheet's
+// toolbar), before the others: { first: true }.
 // site/lib/supabase/host.mjs and test/page-weight read the names out of later("./x.js").
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -18,7 +19,7 @@ const TRIES = [400, 1500];                    // a load that fails is tried agai
 const parts = new Map();
 let isQuiet = false, filling = null, asking = 0;
 
-export function later(file, { rare = false } = {}) {
+export function later(file, { rare = false, first = false } = {}) {
   const there = parts.get(file);
   if (there) return there;
   const url = new URL(file, import.meta.url).href;
@@ -36,7 +37,7 @@ export function later(file, { rare = false } = {}) {
   const get = () => (mod ? Promise.resolve(mod) : going ||= load().then((m) => { going = null; mod = m; for (const f of waiting.splice(0)) f(m); return m; }, (e) => { going = null; if (isQuiet) again(); throw e; }));
   get.now = () => mod;
   get.when = (fn) => { if (mod) fn(mod); else waiting.push(fn); };
-  get.rare = rare;
+  Object.assign(get, { rare, first });
   parts.set(file, get);
   if (isQuiet) fill();
   return get;
@@ -79,27 +80,33 @@ function keep(off) {
 // The rest, one after another, and never beside something somebody waits for.
 function fill() {
   filling ||= (async () => {
-    for (const get of parts.values()) {
+    for (const get of [...parts.values()].sort((a, b) => b.first - a.first)) {
       if (get.now() || get.rare) continue;
       while (asking) await wait(60);
       try { await get(); } catch { break; }      // no line: again() goes on
     }
   })().finally(() => { filling = null; });
 }
+function ahead(names) {
+  for (const f of names) {
+    const l = document.createElement("link");
+    l.rel = "modulepreload"; l.href = new URL(f, import.meta.url).href; l.fetchPriority = "low";
+    document.head.append(l);
+  }
+}
 let timer = 0;
 function again() { clearTimeout(timer); timer = setTimeout(() => { if (isQuiet) fill(); }, 8000); timer?.unref?.(); }
 
 export function quiet() {
   if (isQuiet) return;
-  const go = () => {
+  const go = async () => {
     isQuiet = true;
-    // All of them asked for side by side, where the page came with their names (the hosted site): each is then there when
-    // its turn comes, also what it brings itself.
-    for (const f of (document.querySelector('meta[name="oa-later"]')?.content || "").split(" ").filter(Boolean)) {
-      const l = document.createElement("link");
-      l.rel = "modulepreload"; l.href = new URL(f, import.meta.url).href; l.fetchPriority = "low";
-      document.head.append(l);
-    }
+    // All of them asked for side by side, where the page came with their names (the hosted site: "first ones | the rest"):
+    // each is then there when its turn comes, also what it brings itself.
+    const [first = [], rest = []] = (document.querySelector('meta[name="oa-later"]')?.content || "").split("|").map((x) => x.split(" ").filter(Boolean));
+    ahead(first);
+    if (first.length) await Promise.all([...parts.values()].filter((p) => p.first).map((p) => p().catch(() => {})));
+    ahead(rest);
     fill();
   };
   globalThis.addEventListener?.("online", () => { if (isQuiet) fill(); });

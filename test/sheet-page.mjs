@@ -50,9 +50,10 @@ export async function openSheet(ops, { before = () => {}, threads: more = {} } =
   const a = await post("/api/artifacts", { type: "sheet", title: "T" }), at = `/api/artifacts/${a.id}/sheet`;
   await post(`${at}/ops`, { ops });
   await before(a, post);
-  const { startSheet } = await import("../viewer/sheet.js");
+  const { startSheet, hooks } = await import("../viewer/sheet.js");
   const threads = { load: async () => {}, comments: () => [], all: () => [], list: () => [], subscribe() {}, threads: [], get: () => null, state: { user: { name: "You" }, threads: [] }, ...more };
   const page = await startSheet({ ...a }, { threads, user: "You", onPanel() {} });
+  await hooks.parts();         // the toolbar, the menus and the rest are there
   return {
     page, at, post, stop: () => s.stop(), app: s.app,
     agent: async (list) => { const r = await post(`${at}/ops`, { ops: list, as: "agent", name: "A", client: "agent" }); return { r, hear: (x = {}) => page.onChange("project/sheet.json", { seq: r.seq, run: r.run, sheets: r.sheets, client: "agent", ...x }) }; },

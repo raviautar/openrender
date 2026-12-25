@@ -176,33 +176,7 @@ export function createMenus(X) {
   const sel = () => X.selRange();
   const ranges = () => X.selRanges().map((g) => rangeText(X.clip(g)));
   const curCell = () => X.cell(G.sel.r, G.sel.c);
-  const curStyle = () => curCell()?.s || {};
-  async function fmtRanges(patch) {
-    if (!(await X.guard())) return;
-    const gs = formatSel();
-    // a format that shows more (a long date, money with cents) widens columns nobody sized, in the same step, as for
-    // an agent's cells: it isn't drawn small or cut. Rows nobody sized are then as high as the wrapped text in them needs
-    const fmt = "fmt" in patch, seen = fmt || "type" in patch || ["wrap", "size", "b"].some((k) => k in (patch.style || {}));
-    X.applyFit([...gs.map((g) => ({ op: "cells.format", range: rangeText(g), ...patch })), ...(fmt && gs.length ? [{ op: "cols.fit", sheet: G.sid, ranges: gs.map((g) => rangeText(X.clip(g))) }] : [])],
-      seen && { rows: gs.map((g) => [g.r1, g.r2]), cols: fmt ? gs.map((g) => [g.c1, g.c2]) : [] });
-  }
-  // What is selected, without the rows a filter hides: those are left as they are.
-  const shownSel = () => X.selRanges().flatMap((g) => X.shownRuns(clipFormat(g)));
-  // for a format: whole columns go as they are (nothing hidden in them), so the column keeps it for cells written there
-  // later, however far down (viewer/sheet-ops.js cells.format); the rest as shownSel
-  const formatSel = () => X.selRanges().flatMap((g) => {
-    const runs = X.shownRuns(clipFormat(g));
-    return g.r1 === 0 && g.r2 >= FULL_R && runs.length === 1 ? [{ ...g, c2: clipFormat(g).c2 }] : runs;
-  });
-  // formats go on whole columns and rows as far as the used part, plus a little
-  function clipFormat(g) {
-    const b = G.engine.bounds(G.sid);
-    return { r1: g.r1, c1: g.c1, r2: g.r2 >= FULL_R ? Math.max(g.r1, b.rows - 1, g.r1 + 100) : g.r2, c2: g.c2 >= FULL_C ? Math.max(g.c1, b.cols - 1, g.c1 + 25) : g.c2 };
-  }
-  function toggleStyle(k) {
-    const on = !curStyle()[k];
-    fmtRanges({ style: { [k]: on ? true : null } });
-  }
+  const { style: curStyle, format: fmtRanges, toggleStyle, toggleFormulas, clipFormat, shownSel } = X.acts;
 
   // ---------- the bottom toolbar
 
@@ -655,28 +629,6 @@ export function createMenus(X) {
   const goRows = (op) => X.blockRuns().flatMap((g) => X.shownRuns({ ...g, r2: Math.min(g.r2, g.r1 + 99999) })).map((g) => ({ at: g.r1 + 1, n: g.r2 - g.r1 + 1 })).sort((a, b) => b.at - a.at).map(({ at, n }) => ({ ...op, at, count: n }));      // from the bottom up
   function rowsSel() { const g = sel(); return { at: g.r1 + 1, n: Math.min(g.r2, g.r1 + 999) - g.r1 + 1 }; }
   function colsSel() { const g = sel(); return { at: g.c1, n: Math.min(g.c2, g.c1 + 199) - g.c1 + 1 }; }
-  // The rows (or columns) of every block selected, [first, how many] from the last up.
-  function lines(cols) {
-    const out = [];
-    for (const [a, b] of X.selRanges().map(X.clip).flatMap((g) => (cols ? [[g.c1, g.c2]] : X.shownRuns(g).map((x) => [x.r1, x.r2]))).sort((x, y) => x[0] - y[0])) {
-      const l = out.at(-1);
-      if (l && a <= l[1] + 1) l[1] = Math.max(l[1], b); else out.push([a, b]);
-    }
-    return out.reverse().map(([a, b]) => [a, b - a + 1]);
-  }
-  const wholeCols = () => X.selRanges().every((g) => g.r1 === 0 && g.r2 >= FULL_R && !(g.c1 === 0 && g.c2 >= FULL_C));
-  // ⌥⌘= and ⌥⌘-: as many as are selected go in before them, or they go: columns where whole columns are selected, else rows
-  function insertLines() {
-    const cols = wholeCols();
-    apply(lines(cols).map(([at, count]) => (cols ? { op: "cols.insert", at: colName(at), count } : { op: "rows.insert", at: at + 1, count, widen: true })));
-  }
-  async function deleteLines() {
-    const cols = wholeCols(), list = lines(cols), still = X.still();
-    if (!(await X.guard(list.map(([a, n]) => (cols ? { r1: 0, r2: FULL_R, c1: a, c2: a + n - 1 } : { r1: a, r2: a + n - 1, c1: 0, c2: FULL_C })))) || !still()) return;
-    if (!apply(list.map(([at, count]) => (cols ? { op: "cols.delete", at: colName(at), count } : { op: "rows.delete", at: at + 1, count })))) return;
-    // one block: what came in its place is selected, so the key can be pressed again
-    if (list.length > 1) X.setSel(cols ? 0 : list.at(-1)[0], cols ? list.at(-1)[0] : G.sel.c);
-  }
   const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
   const someApart = () => X.blockRuns().length > 1 || X.shownRuns(X.clip(sel())).length > 1;
   function insertRowItems() {
@@ -1265,8 +1217,6 @@ export function createMenus(X) {
   function newMenu(anchor) {
     openNewMenu(anchor);
   }
-  let showFormulas = false;
-  function toggleFormulas() { showFormulas = !showFormulas; G.showFormulas = showFormulas; grid.schedule(); }
   function titleMenu(anchor, H) {
     const A = X.A;
     openMenu(anchor, [
@@ -1284,7 +1234,7 @@ export function createMenus(X) {
         { label: "Find and replace", hint: K("⌘F"), onSelect: () => H.find?.() },
       ] },
       { label: "View", icon: "zoomIn", items: [
-        { label: "Show formulas", checked: showFormulas, hint: K("⌃`"), onSelect: toggleFormulas },
+        { label: "Show formulas", checked: !!G.showFormulas, hint: K("⌃`"), onSelect: toggleFormulas },
         { label: "Freeze", iconHtml: si("freeze"), items: freezeItems() },
         ...(H.fullItem ? [H.fullItem] : []),
       ] },
@@ -1310,7 +1260,7 @@ export function createMenus(X) {
 
   updateDock();
   return {
-    updateDock, showStrip, place, toggleStyle, atMenu, pickOption, datePicker, headerMenu, cellMenu, tabMenu, sheetList, nameMenu, newMenu, titleMenu, splitColumn,
-    tableMenu, tableMenuAt, filterColumn, closePop, editOptions, insertLines, deleteLines, toggleFormulas, setFormat: (fmt) => fmtRanges({ fmt }),
+    updateDock, showStrip, place, atMenu, pickOption, datePicker, headerMenu, cellMenu, tabMenu, sheetList, nameMenu, newMenu, titleMenu, splitColumn,
+    tableMenu, tableMenuAt, filterColumn, closePop, editOptions,
   };
 }

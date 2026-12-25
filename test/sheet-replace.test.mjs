@@ -58,10 +58,10 @@ test("the page: one by one and all, what a filter hides left alone, with what an
     { op: "cells.set", at: "A1", values: [["Item", "Shop"], ["tea", "North"], ["tea", "South"], ["jam", "North"]] },
     { op: "table.add", range: "A1:B4" }, { op: "filter.set", col: "B", values: ["North"] }, { op: "sheet.add", name: "Two", id: "s2" }, { op: "cells.set", sheet: "s2", at: "B2", values: [["iced tea"]] }]);
   const { page } = p, opts = { scope: "all" };
-  const hits = page.findIn("tea", opts);
+  const hits = await page.findIn("tea", opts);
   assert.deepEqual(hits.map((h) => [h.sid, h.a]), [["s1", "A2"], ["s2", "B2"]]);
-  assert.equal(page.findIn("tea", { scope: "tab" }).length, 1);
-  assert.equal(page.findIn("tea", { scope: "all", whole: true }).length, 1);
+  assert.equal((await page.findIn("tea", { scope: "tab" })).length, 1);
+  assert.equal((await page.findIn("tea", { scope: "all", whole: true })).length, 1);
   assert.equal(await page.replaceIn("tea", "cake", false, hits[0], opts), 1);
   await p.agent([{ op: "cells.set", at: "A4", values: [["tea jam"]] }]).then((a) => a.hear());
   await until(() => shown("A4") === "tea jam");

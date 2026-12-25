@@ -449,24 +449,11 @@ export function createSide(X) {
 
   // a click on a table's header filter mark opens that column's filter
   // The filter button at the end of a table's header cell.
-  function filterClicked(r, c, h) {
-    const S = G.sheet();
-    for (const t of S.tables || []) {
-      const g = parseRange(t.range);
-      if (!g || t.header === false || r !== g.r1 || c < g.c1 || c > g.c2 || quietTable(t, S)) continue;
-      const b = grid.cellBox(r, c);
-      if ((h || lastHover)?.vx > b.x + b.w - 22) { X.menus.filterColumn(t, c - g.c1); return true; }
-    }
-    return false;
-  }
-  function cellClicked(r, c, h = null) {
-    if (filterClicked(r, c, h)) return;
+  function cellClicked(r, c) {
     const th = threadAt(r, c);
     if (th) openThread(th.id);
     else closeCard();
   }
-  let lastHover = null;
-  function hover(h) { lastHover = h; }
 
   // ---------- comments on cells
 
@@ -952,12 +939,14 @@ export function createSide(X) {
     clearTimeout(dropOff);
     dropOff = setTimeout(() => { dropSign.hidden = true; }, 250);
   });
-  document.addEventListener("drop", async (e) => {
+  document.addEventListener("drop", (e) => {
     if (!holdsFiles(e)) return;
     e.preventDefault();
     dropSign.hidden = true;
+    dropped([...e.dataTransfer.files]);
+  });
+  async function dropped(files) {
     if (document.querySelector("dialog[open]")) return;
-    const files = [...e.dataTransfer.files];
     if (files.length > 1) { toast("One file at a time", { error: true }); return; }
     const f = files[0];
     if (!f) return;
@@ -975,7 +964,7 @@ export function createSide(X) {
     }
     const a = await confirmDialog({ title: `Import ${f.name}`, body: `${why ? `${why}.` : "This sheet has something in it already."} Put the file in a new tab here, or in a sheet of its own?`, confirm: "New tab here", other: "Sheet of its own" });
     if (a === true) importHere(f); else if (a === "other") keepAside(f);
-  });
+  }
   // The rows as they are on this screen: the view's own, or what the filters everyone has leave. null when every row shows
   // in the sheet's order.
   function seenNow() {
@@ -1057,9 +1046,6 @@ export function createSide(X) {
     document.body.append(f);
     toast(`Printing “${X.sheetName()}”${seenNow() ? " as you see it" : ""}…`, { ms: 3000 });
   }
-  document.addEventListener("keydown", (e) => {
-    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && (e.key === "p" || e.key === "P") && !G.editing) { e.preventDefault(); printTab(); }
-  });
 
   // ---------- find and replace: in this tab, every tab or what is selected; in what cells show and, asked to, in formulas
 
@@ -1077,7 +1063,7 @@ export function createSide(X) {
   }
   // the cells selected when the find bar opened: going to a match selects that one, and "Selection" still means these
   let openedOn = null;
-  function findOpened() { openedOn = { ranges: X.selRanges().map(X.clip), sid: G.sid }; }
+  function findOpened(on = { ranges: X.selRanges().map(X.clip), sid: G.sid }) { openedOn = on; }
   function findIn(q, opts = { scope: "all" }) {
     if (opts.scope === "sel") { if (!opts.ranges) { const o = openedOn?.sid === G.sid ? openedOn : { ranges: X.selRanges().map(X.clip), sid: G.sid }; opts.ranges = o.ranges; opts.sid = o.sid; } } else delete opts.ranges;
     const fold = (t) => (opts.matchCase ? t : t.toLowerCase()), needle = fold(q);
@@ -1150,8 +1136,8 @@ export function createSide(X) {
 
   renderCharts();
   return {
-    place, changed, moved, sheetShown, selChanged, escape, hover, cellClicked, copySelected,
-    showChart: (id) => { selectChart(id); bringChart(id); }, filterClicked, addChart, putChart, changeChart, commentOn, openThread, openPanel, closePanel, threadsLoaded: () => { rebuildMarks(); renderPanel(); },
-    openHistory, loadHistory, historySoon, versionClosed, cellHistory, importFile, openExport, exportItems, findIn, findOpened, findAfter, replaceIn,
+    place, changed, moved, sheetShown, selChanged, escape, cellClicked, copySelected,
+    showChart: (id) => { selectChart(id); bringChart(id); }, addChart, putChart, changeChart, commentOn, openThread, openPanel, closePanel, threadsLoaded: () => { rebuildMarks(); renderPanel(); },
+    openHistory, loadHistory, historySoon, versionClosed, cellHistory, importFile, openExport, exportItems, printTab, dropped, findIn, findOpened, findAfter, replaceIn,
   };
 }

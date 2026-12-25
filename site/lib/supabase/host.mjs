@@ -1936,19 +1936,21 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     graphs.set(entry, out);
     return out;
   }
-  // What the page loads once it is quiet (viewer/later.js: later("./x.js")), with what each brings itself: their names go
-  // with the page, which then asks for them side by side.
+  // What the page loads once it is quiet (viewer/later.js: later("./x.js"), those with first before the others), with what
+  // each brings itself: "a.js b.js | c.js" goes with the page, which then asks for them side by side.
   const lates = new Map();
   function laterThan(mods) {
     const key = mods.join(" ");
     if (lates.has(key)) return lates.get(key);
-    const at = new Set(mods), out = new Set(), left = [...mods];
+    const at = new Set(mods), out = [[], []], left = [...mods];
     while (left.length) {
       let src;
       try { src = fs.readFileSync(path.join(repoRoot, left.shift()), "utf8"); } catch { continue; }
-      for (const m of src.matchAll(/^(?!\s*\/\/).*$/gm)) for (const [, f] of m[0].matchAll(/\blater\("\.\/([\w-]+\.js)"\)/g)) for (const g of moduleGraph(f)) if (!at.has(g) && !out.has(g)) { out.add(g); left.push(g); }
+      for (const [line] of src.matchAll(/^(?!\s*\/\/).*$/gm)) for (const [, f, first] of line.matchAll(/\blater\("\.\/([\w-]+\.js)"(, \{ first: true \})?\)/g)) {
+        for (const g of moduleGraph(f)) if (!at.has(g)) { at.add(g); out[first ? 0 : 1].push(g); left.push(g); }
+      }
     }
-    const names = [...out].map((f) => f.slice("/viewer/".length)).join(" ");
+    const names = out.map((l) => l.map((f) => f.slice("/viewer/".length)).join(" ")).join(" | ");
     lates.set(key, names);
     return names;
   }

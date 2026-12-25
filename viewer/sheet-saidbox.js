@@ -6,16 +6,16 @@
 //     field    binds an input: want "chart", "rule" or "filter". plain(understood): called on each change. chart: a chart that is
 //              there, {id, title, r, c: a cell of its data, was(T): what said() is to change}
 //     formula  "total of cost where status is paid" typed after = -> {f, say} or null
-import { esc } from "./ui.js";
+import { esc, toast, whenUsed } from "./ui.js";
 import { parseRange, colName, rangeText } from "./sheet-formula.js";
 import { todayIn } from "./sheet-format.js";
 import { tableAt } from "./sheet-ops.js";
 import { tableFrom } from "./sheet-table.js";
 
-// What reads the words (sheet-said.js): loaded with the first field or the first =. Until it is there nothing is read
-// from them, and Enter asks the agent.
+// What reads the words (sheet-said.js): loaded with the first field or the first =. Until it is there nothing is said of
+// them, and Enter waits for it.
 let readTable = null, said = null, loading = null;
-const load = () => (loading ||= import("./sheet-said.js").then((m) => { ({ readTable, said } = m); }, () => { loading = null; }));
+const load = (say = false) => { const was = loading ||= import("./sheet-said.js").then((m) => { ({ readTable, said } = m); }); return was.catch((e) => { loading = null; if (say) throw e; }); };
 
 const HINT = { chart: "Amount by month, or a pie of cost by team", rule: "Status is late in red, or amount over 1000", filter: "Paid, amount over 100, last month" };
 // tables of this many cells and tabs are read while someone types a formula; past that only the tab they are on
@@ -43,6 +43,7 @@ export function createSaid(X) {
     const agent = () => !!X.ctx.chat?.() && !G.readOnly;
     const look = () => {
       const text = input.value.trim();
+      if (!said) { line.hidden = true; return; }
       x = text && read() ? said(text, T, { want, today: today(), col: chart ? null : at.c, was: chart?.was(T) || null }) : null;
       if (x && x.left != null) x = { why: x.why || (x.left ? `“${x.left}” doesn't fit here` : "") };
       const hide = !text || plain(x?.say ? x : null, text);
@@ -56,6 +57,7 @@ export function createSaid(X) {
     const go = () => {
       const text = input.value.trim();
       if (!text) return false;
+      if (!said) { whenUsed(load(true)).then(() => { if (input.isConnected) go(); }, (e) => toast(e.message, { error: true })); return true; }
       look();
       if (x?.say) { const done = x; close(); act(done); return true; }
       if (!agent()) return false;
