@@ -161,6 +161,19 @@ test("two paragraphs of more than 200 characters, both moved, one to where the o
   }
 });
 
+test("a paragraph she moved to where she took another one out, with a word changed in it, and he changed it here too: it stands once", async () => {
+  const PAIRS = [["The shop in Leiden costs 500 euro a month.", "The shop in Gouda costs 1.250 euro a month.", "costs", "asks", "month", "week"],
+    ["The shop in Leiden opened in 2019 and has four people. Most customers come for paint and drills, and on Saturdays the queue runs out of the door. Rent is 2.400 euro a month and goes up in May. We want a second till there before the summer.", "The shop in Gouda opened in 2022 and has two people. Most customers come for garden tools and seeds, and on Mondays it is closed. Rent is 1.250 euro a month and stays the same until 2028. We want a bigger window there before the winter.", "seeds", "plants", "bigger", "wider"]];
+  for (const [a, b, was, hersWord, his1, his2] of PAIRS) {
+    const lines = ["Intro.", "Paint and drills.", a, "Rent goes up in May.", "Open from nine.", b, "End."], moved = b.replace(was, hersWord), hers = ["Intro.", "Paint and drills.", moved, "Rent goes up in May.", "Open from nine.", "End."], here = b.replace(his1, his2);
+    for (const tracked of [false, true]) {
+      const { now } = await session(lines, hers, { tracked, his: lines.with(5, here) }), said = `tracked ${tracked}: ${JSON.stringify(now.map((v) => v.slice(0, 44)))}`;
+      assert.equal(now.filter((v) => v === here || v === moved || v === moved.replace(his1, his2)).length, 1, said);
+      assert.ok(now.some((v) => v.includes(his2)), `his word stays, ${said}`);
+    }
+  }
+});
+
 test("two lines that differ in a figure change places: both figures stay, or it waits", async () => {
   const lines = ["Intro.", "The shop in Delft costs 900 a month.", "The shop in Gouda costs 1.250 a month.", "Paint.", "The shop in Gouda costs 1.250 a month.", "The shop in Gouda costs 500 a month."], hers = [lines[0], lines[1], lines[5], lines[3], lines[4], lines[2]];
   for (const tracked of [false, true]) {
