@@ -124,6 +124,34 @@ function keepPlaces(rows, out, top, width, locale) {
   }
 }
 
+// Times with their zone, as the exports of web tools have them (2026-01-31T23:30:00Z, 2026-01-31 23:30:00 +0100): a column
+// of them comes in as the times the file writes, and said is which: UTC, or a place's own time (+01:00 in winter, +02:00
+// in summer). Of more than one zone they stay text, as nothing puts them in order without changing them. Only for a file
+// brought in (places): what a sheet fills from an address stays as it was.
+const ZONED = /^(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d(?::\d\d(?:[.,]\d+)?)?) ?(Z|UTC|GMT|[+-]\d\d:?\d\d)$/i;
+function zonedTimes(rows, out, top, width, said, nameOf) {
+  for (let c = 0; c < width; c++) {
+    const zones = new Set(), hits = [];
+    let texts = 0;
+    for (let r = top; r < rows.length; r++) {
+      const v = rows[r][c], t = typeof v === "string" ? v.trim() : "";
+      if (!t || NOTHING.test(t)) continue;
+      texts++;
+      const m = t.length > 16 && t.length < 40 ? ZONED.exec(t) : null;
+      if (!m) { if (texts > 20 && !hits.length) break; continue; }
+      const z = /^\d/.test(m[3].slice(1)) ? (m[3][0] === "-" ? -1 : 1) * (Number(m[3].slice(1, 3)) * 60 + Number(m[3].slice(-2))) : 0;
+      zones.add(/^\d/.test(m[3].slice(1)) && z ? z : "UTC");
+      hits.push([r, `${m[1]} ${m[2].replace(",", ".")}`, t]);
+    }
+    if (!hits.length || hits.length * 5 < texts * 4) continue;
+    const own = [...zones].filter((z) => z !== "UTC"), utc = zones.has("UTC");
+    if (own.length && (utc ? !own.every((z) => z === 60) : Math.max(...own) - Math.min(...own) > 60)) { said.push(`${nameOf(c)} has times of more than one time zone, so they stay text`); continue; }
+    let shown = null;
+    for (const [r, t, was] of hits) { const p = parseInput(t, "en-US"); if (typeof p.v !== "number") continue; out[r][c] = { v: p.v, fmt: p.fmt }; shown ??= [was, t.slice(0, 16)]; }
+    if (shown) said.push(`${nameOf(c)}: ${shown[0]} was read as ${shown[1]}, ${own.length ? "the local time" : "the time in UTC"} as the file writes it`);
+  }
+}
+
 export function readColumns(rows, locale = "en-US", { order: asked = null, places = false } = {}) {
   const L = loc(locale), said = [], unsure = [], out = rows.map((r) => r.slice());
   // a cell's figures, null when it is no number: asked for more than once, worked out once (the text of r, c trimmed)
@@ -273,5 +301,6 @@ export function readColumns(rows, locale = "en-US", { order: asked = null, place
     }
   }
   if (places) keepPlaces(rows, out, top, width, locale);
+  if (places) zonedTimes(rows, out, top, width, said, (c) => (head != null && typeof rows[head][c] === "string" && rows[head][c].trim() ? `“${rows[head][c].trim()}”` : `Column ${colName(c)}`));
   return { rows: out, said, unsure, ...(lang ? { lang } : {}) };
 }
