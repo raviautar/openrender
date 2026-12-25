@@ -158,7 +158,7 @@ export function openDoc(md, { suggest = false, comments: list = [], reload = fal
     onSelection: (s) => { bars.showBar(s); bars.slashTyped(s); at?.typed(s); side?.caretMoved(); }, onSlash: (p) => bars.openSlash(p), onTyped: (s, e) => { bars.slashTyped(s); at.typed(s, /^insert/.test(e.inputType || "")); },
     onKey: (e) => bars.slashKey(e) || at.key(e) || art.key(e) || keys.key(e), art: true, onDrawn: () => art?.drawn(), onAtom: (...a) => bars.atomCard(...a), onCodeLang: (...a) => bars.codeLang(...a),
     onLink: (el, h) => bars.linkPeek(el, h), openLink() {}, onToast: (t) => toasts.push(t),
-    uploadFile: async (f) => "assets/" + f.name, suggesting: () => D.mode === "suggest",
+    uploadFile: async (f) => { await doc.sends?.(); return "assets/" + f.name; }, suggesting: () => D.mode === "suggest",
     onSuggestInput: (e, s) => side.onSuggestInput(e, s), onSuggestTyped: (s) => side.onSuggestTyped(s), onSuggestCompose: (s, t) => side.onSuggestCompose(s, t),
     onComposed: (late) => { if (late) side.refresh(); },
   });

@@ -1944,7 +1944,7 @@ const OPS = {
       if (!op.raw && !file && !(words && said.has(`${i - 1} ${j}`)) && !S.cells[a] && typeof nc?.v === "number" && !nc.fmt && !nc.f) { const fmt = formatAbove(S, r, c); if (fmt) nc = { ...nc, fmt }; }
       if (nc !== S.cells[a]) setCell(model, s.id, a, nc, R);
     }));
-    const filled = fillWritten(model, s.id, before, R);
+    const filled = [...fillWritten(model, s.id, before, R), ...fillAcross(model, s.id, before.size && cells || [], before, R)];
     const more = growOrSay(model, s.id, op, under, new Set(op.values.flatMap((row, i) => (row.some(puts) ? [rows ? rows[i] : p.r + i] : []))), R);
     if (filled.length) more.filled = [...filled, ...(more.filled || [])];
     return { sheet: s.id, range: rangeText({ r1: p.r, c1: p.c, r2: p.r + op.values.length - 1, c2: p.c + Math.max(1, widthOf(op.values)) - 1 }), ...more };
@@ -2211,7 +2211,7 @@ const OPS = {
       if (shown) { const own = model.sheets[s.id].cells[addr(tr, tc)]?.fmt; cell = shown[r % H][c % W]; if (cell && own) cell = { ...cell, fmt: own }; }
       setCell(model, s.id, addr(tr, tc), cell, R);
     }
-    const filled = fillWritten(model, s.id, before, R);
+    const filled = [...fillWritten(model, s.id, before, R), ...fillAcross(model, s.id, before.size && cells || [], before, R)];
     const more = growOrSay(model, s.id, op, under, new Set(toList), R);
     if (filled.length) more.filled = [...filled, ...(more.filled || [])];
     if (toRows) return { sheet: s.id, range: rangeText({ r1: Math.min(...toRows), c1: tg.c1, r2: Math.max(...toRows), c2: tg.c1 + TW - 1 }), ...more };
@@ -2866,9 +2866,8 @@ const OPS = {
       const k = axis === "rows" ? "r" : "c";
       for (const [a, cell] of Object.entries(model.sheets[s.id].cells)) {
         if (!holds(cell)) continue;
-        const p = parseAddr(a), i = p[k];
-        // (sums: the totals widenAcross put there, as the ones beside them)
-        if (i >= at && i < at - count && !(op.sums && cell.f && moveFormula(model.sheets[s.id].cells[addr(p.r, p.c - 1)]?.f || "", 0, 1) === cell.f)) fail(`there is something in the added ${axis === "rows" ? "rows" : "columns"} now`);
+        const i = parseAddr(a)[k];
+        if (i >= at && i < at - count) fail(`there is something in the added ${axis === "rows" ? "rows" : "columns"} now`);
       }
     }
     if (op.held) checkHeld(op.held);
@@ -3403,23 +3402,37 @@ function widenPlus(model, s, at, count, k, R) {
   return ends;
 }
 function widenTotals(model, s, at, count, R) {
-  const S = model.sheets[s.id], counts = widenPlus(model, s, at, count, "r", R);
-  const filled = (r, c) => { const x = S.cells[addr(r, c)]; return !!x && (x.f != null || (x.v != null && x.v !== "")); };
-  for (const [a, cell] of Object.entries(S.cells)) {
-    const p = cell.f && parseAddr(a);
-    if (!p || p.r < at + count) continue;
-    const f = rewriteRefs(cell.f, (t) => {
-      if ((t.sheet != null && t.sheet !== s.name) || t.kind !== "range" || t.parts.length !== 2) return;
-      const [x, y] = t.parts;
-      if (x.c == null || y.c == null || x.r == null || y.r == null || Math.min(x.c, y.c) > p.c || Math.max(x.c, y.c) < p.c) return;
-      const lo = x.r <= y.r ? x : y, hi = lo === x ? y : x;
-      if (hi.r - lo.r < 1) return;
-      const widen = (q, r) => refTokenText({ ...t, parts: t.parts.map((z) => (z === q ? { ...z, r } : z)) });
-      if (hi.r === at - 1) { for (let r = at + count; r < p.r; r++) if (filled(r, p.c)) return; counts.push(a); return widen(hi, hi.r + count); }
-      const above = S.cells[addr(at - 1, p.c)];
-      if (lo.r === at + count && at > 0 && typeof above?.v !== "number" && above?.f == null) return widen(lo, at);
+  const S = model.sheets[s.id], counts = widenPlus(model, s, at, count, "r", R), next = at + count, name = s.name.toLowerCase(), tops = new Set();
+  // a range of two rows or more on this tab, its first and last row's ends
+  const span = (t, own) => {
+    if (t.kind !== "range" || t.parts.length !== 2 || String(t.sheet ?? own).toLowerCase() !== name || t.parts.some((z) => z.c == null || z.r == null)) return null;
+    const [lo, hi] = t.parts[0].r <= t.parts[1].r ? t.parts : [t.parts[1], t.parts[0]];
+    return hi.r > lo.r ? { lo, hi } : null;
+  };
+  const put = (t, q, r) => refTokenText({ ...t, parts: t.parts.map((z) => (z === q ? { ...z, r } : z)) });
+  for (const a of [...knownOf(S.cells).formulas]) {
+    const cell = S.cells[a], p = parseAddr(a);
+    if (p.r < next) continue;
+    let from = null;
+    rewriteRefs(cell.f, (t) => {
+      const q = span(t, s.name), above = S.cells[addr(at - 1, p.c)];
+      if (!q || Math.min(q.lo.c, q.hi.c) > p.c || Math.max(q.lo.c, q.hi.c) < p.c) return;
+      if (q.hi.r === at - 1) { for (let r = next; r < p.r; r++) if (hasContent(S.cells[addr(r, p.c)])) return; from = q.lo.r; }
+      else if (q.lo.r === next && at > 0 && typeof above?.v !== "number" && above?.f == null) tops.add(q.hi.r);
     });
-    if (f !== cell.f) setCell(model, s.id, a, { ...cell, f }, R);
+    if (from == null) continue;
+    counts.push(a);
+    // (with the ranges beside it that it reads by the same rows: SUMIF(E2:E9,"x",F2:F9))
+    setCell(model, s.id, a, { ...cell, f: rewriteRefs(cell.f, (t) => { const q = span(t, s.name); return q && q.hi.r === at - 1 && q.lo.r === from ? put(t, q.hi, next - 1) : undefined; }) }, R);
+  }
+  // right under the names: what began at the old first row and ends where that total does begins at the new one, everywhere
+  // (not the last of a running sum)
+  if (tops.size) {
+    const first = (f, own, p = null) => rewriteRefs(f, (t) => { const q = span(t, own); return q && q.lo.r === next && tops.has(q.hi.r) && p?.r !== q.hi.r ? put(t, q.lo, at) : undefined; });
+    const text = (x) => { const g = parseRange(x); return g && g.r1 === next && tops.has(g.r2) ? rangeText({ ...g, r1: at }) : x; };
+    for (const x of model.book.sheets) for (const a of [...knownOf(model.sheets[x.id]?.cells || {}).formulas]) { const cell = model.sheets[x.id].cells[a], f = first(cell.f, x.name, x === s ? parseAddr(a) : null); if (f !== cell.f) setCell(model, x.id, a, { ...cell, f }, R); }
+    if (S.cf?.some((f) => text(f.range) !== f.range)) { R.meta(s.id); S.cf = S.cf.map((f) => ({ ...f, range: text(f.range) })); }
+    for (const [n, ref] of Object.entries(model.book.names)) { const now = shiftName(ref, model, s.name, text, (f) => first(f, model.book.sheets[0].name)); if (now && now !== ref) { R.book(); model.book.names[n] = now; } }
   }
   return [...new Set(counts)];
 }
@@ -3431,14 +3444,33 @@ function goesOn(S, r, c, locale) {
 }
 // Columns put in with widen (a person's Insert column) right before each row's total (=SUM(B2:C2) beside them): a month
 // more. The totals take them in, and so does what reads these rows up to the column before them: an average, a chart, the
-// colours, a table, a name, a sum on another tab. The total under the last column goes on under the new ones, and
-// they have the last one's formats, and its style where the one before it has the same. rows: [first, last] of a table a
-// month was typed beside, whatever totals it has.
+// colours, a table, a name, a sum on another tab. The new ones have the last one's formats, and its style where
+// the one before it has the same. rows: [first, last] of a table a month was typed beside, whatever totals it has: the
+// total under the last column goes on under it (under one put in, with its first number: fillAcross).
+const sumsOver = (f, r, c) => { const l = refsIn(f), own = ({ range: g }) => g && g.c1 === c && g.c2 === c && g.r2 < r; return l.some((x) => own(x) && x.range.r2 > x.range.r1) || (l.length > 1 && l.every(own)); };
+// The first numbers written ([[r, c]]; before: rowsBefore) in a column their rows' totals count along with the one before
+// it: the total under that one goes on under it. (Not with a later number: one cleared stays away.) -> the cells that got one
+function fillAcross(model, sid, cells, before, R) {
+  const S = model.sheets[sid], out = [], tried = new Set(), mine = new Set(cells.map(([r, c]) => addr(r, c)));
+  for (const [r, c] of cells) {
+    if (c < 1 || tried.has(c) || typeof S.cells[addr(r, c)]?.v !== "number") continue;
+    tried.add(c);
+    if (before.get(r)?.has(c)) continue;
+    const both = (f) => { const l = refsIn(f).filter((x) => x.sheet == null && x.range?.r1 === r && x.range.r2 === r).map((x) => x.range); return [c - 1, c].every((k) => l.some((g) => g.c1 <= k && g.c2 >= k)); };
+    if (!Array.from({ length: 40 }, (_, i) => S.cells[addr(r, c + 1 + i)]?.f).some((f) => f && both(f))) continue;
+    for (let t = r + 1; t < r + 500; t++) {
+      const x = S.cells[addr(t, c - 1)], a = addr(t, c);
+      if (!x?.f || !sumsOver(x.f, t, c - 1)) continue;
+      const top = Math.min(...refsIn(x.f).map((y) => y.range?.r1 ?? t)), first = Array.from({ length: t - top }, (_, i) => addr(top + i, c)).every((y) => mine.has(y) || typeof S.cells[y]?.v !== "number");
+      if (first && !hasContent(S.cells[a])) { setCell(model, sid, a, { ...(x.fmt ? { fmt: x.fmt } : {}), ...S.cells[a], f: moveFormula(x.f, 0, 1) }, R); out.push(a); }
+      break;
+    }
+  }
+  return out;
+}
 function widenAcross(model, s, at, count, R, rows = null) {
   const S = model.sheets[s.id], name = s.name.toLowerCase(), end = at - 1, next = at + count, grew = [], filled = [];
   const here = (sheet, own) => String(sheet ?? own).toLowerCase() === name, ends = (g) => !!g && g.c2 === end && g.c1 < end;
-  // (a sum of the cells over it: one range, or all of them one by one)
-  const sums = (l, r) => { const own = ({ range: g }) => g && g.c1 === end && g.c2 === end && g.r2 < r; return l.some((x) => own(x) && x.range.r2 > x.range.r1) || (l.length > 1 && l.every(own)); };
   const bare = (p) => { for (let c = next; c < p.c; c++) if (hasContent(S.cells[addr(p.r, c)])) return false; return true; };
   const counts = (r) => { lo = Math.min(lo, r); hi = Math.max(hi, r); };
   let [lo, hi] = rows || [Infinity, -1];
@@ -3471,11 +3503,11 @@ function widenAcross(model, s, at, count, R, rows = null) {
   for (let r = Math.max(0, lo - 1); r <= hi + 1; r++) {
     const x = S.cells[addr(r, end)], y = S.cells[addr(r, end - 1)];
     if (!x) continue;
-    const under = x.f && (!y?.f || moveFormula(y.f, 0, 1) === x.f) && sums(refsIn(x.f), r);
+    const under = !!rows && x.f && (!y?.f || moveFormula(y.f, 0, 1) === x.f) && sumsOver(x.f, r, end);
     const look = { ...(x.fmt && (x.f || typeof x.v === "number") ? { fmt: x.fmt } : {}), ...(x.s && JSON.stringify(x.s) === JSON.stringify(y?.s) ? { s: x.s } : {}) };
     for (let c = at; c < next; c++) {
       const z = S.cells[addr(r, c)], sum = under && !hasContent(z);
-      if (sum) { filled.push(addr(r, c)); if (!rows) R.back[0].sums = true; }
+      if (sum) filled.push(addr(r, c));
       if (sum || look.fmt || look.s) setCell(model, s.id, addr(r, c), { ...look, ...z, ...(sum ? { f: moveFormula(x.f, 0, c - end) } : {}) }, R);
     }
   }

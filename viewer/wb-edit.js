@@ -13,7 +13,7 @@
 import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle, shownBottom, barLeft, onPanels, use } from "./ui.js";
 import { randomId, FILLS, INKS, SHAPES, TURNS, ordered, STICKY_SIZE, PAGECARD, pasteOps, pastedWords, TABLE_COL, TABLE_ROW, TABLE_MAX, FIELDS } from "./board-ops.js";
 import { keepAside, SHARE } from "./file-parts.js";
-import { wordsBeside } from "./doc-pictures.js";
+import { wordsBeside, adding } from "./doc-pictures.js";
 import { serverInfo } from "./server-info.js";
 import { distributeMoves } from "./space-out.js";
 import { nearestSide, sidePoint, sectionAt, union, contains, defaultSize, titleRoom, clearSpot } from "./board-geom.js";
@@ -1982,7 +1982,7 @@ export function initBoardEdit(D) {
     const imgs = [...files].filter((f) => /^image\//.test(f.type));
     if (!imgs.length || D.readOnly) return false;
     const page = S.pageId;      // where it was dropped, also when another page shows by the time it is in
-    const ops = [], ids = [], taken = [];
+    const ops = [], ids = [], taken = [], done = adding(imgs, toast);
     let near = at;
     for (const f of imgs) {
       let src;
@@ -1998,6 +1998,7 @@ export function initBoardEdit(D) {
       taken.push(box);
       near = { x: box.x + w + 24 + w / 2, y: box.y + h / 2 };      // the next one beside it
     }
+    done();
     // (the pen is put away: a drag on the picture moves it, it draws nothing on it)
     if (ops.length && D.commit(ops, { label: "Picture" })) { if (page === S.pageId && !["select", "hand"].includes(E.tool)) setTool("select"); setSel(ids); }
     return true;

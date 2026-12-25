@@ -178,6 +178,9 @@ export function initPictures(D, { boardAt, select, boxes = () => [] }) {
 
   // Another picture in the place of one: a picture of the design (id), or the one selected inside an artboard.
   async function replace(files, id) {
+    // (which one: what is selected now, not when the file is in)
+    const st = D.inside?.state, there = D.inside?.active && st?.src ? { file: st.file, src: st.src, tag: st.info?.tag || "img" } : null;
+    if (!id && !there) return add([files[0]]);
     const [p] = await storeAll(files.slice(0, 1));
     if (!p) return;
     if (id) {
@@ -187,10 +190,9 @@ export function initPictures(D, { boardAt, select, boxes = () => [] }) {
       await D.commit([{ op: "note.update", id, set: { src: p.src, alt: p.alt || null, h: Math.max(8, Math.round((n.w * p.h) / p.w)) } }], { label: "Replace picture" });
       return;
     }
-    const st = D.inside?.state, src = st?.src;
-    if (!D.inside?.active || !src) return add([files[0]]);
     const attrs = { src: `../${p.src}`, srcset: null, ...(p.alt ? { alt: p.alt } : {}) };
-    await D.inside.commitEdits(st.file, () => ({ edits: [{ path: src, tag: st.info?.tag || "img", attrs }], select: src }), "Replace picture");
+    const same = D.inside.active && D.inside.state.file === there.file && D.inside.state.src === there.src;
+    await D.inside.commitEdits(there.file, () => ({ edits: [{ path: there.src, tag: there.tag, attrs }], ...(same ? { select: there.src } : {}) }), "Replace picture");
   }
 
   function pick(then, { many = true } = {}) {
