@@ -21,7 +21,7 @@ import { drawItem, shapeIcon, TEXT_SIZES, PEN, SHAPE_LABELS, fillOf, inkOf, svgE
 import { searchStickers, stickerSvg, stickerLabel } from "./stickers.js";
 import { initBoardMore } from "./wb-more.js";
 import { fillRich, readRich, atMenu, pagesForAt, hasRefs, composing } from "./wb-refs.js";
-import { panGesture, rightPress } from "./pan.js";
+import { panGesture, pressesIt, rightPress } from "./pan.js";
 import { keepTouchFocus } from "./pinch.js";
 import { keepAboveKeyboard } from "./wb-keyboard.js";
 import { pressed } from "./keys.js";
@@ -2198,6 +2198,7 @@ export function initBoardEdit(D) {
     if (e.target.closest?.("input, textarea, select, [contenteditable], dialog") || menuOpen() || composing(e)) return;
     const key = e.key, is = pressed("whiteboard", e);       // (the list people see: keys.js)
     if (is.has("pan")) {
+      if (pressesIt(e)) return;
       e.preventDefault();
       if (!E.space) { E.space = true; stage.classList.add("space"); }
       return;
@@ -2264,7 +2265,7 @@ export function initBoardEdit(D) {
     const t = ["select", "hand", "text", "section", "sticky", "draw", "shape", "connector"].find((x) => is.has(x));
     if (t) setTool(t);
   });
-  document.addEventListener("keyup", (e) => { if (e.key === " ") { E.space = false; stage.classList.remove("space"); } });
+  document.addEventListener("keyup", (e) => { if (e.key === " " && E.space) { e.preventDefault(); E.space = false; stage.classList.remove("space"); } });
   window.addEventListener("blur", () => { E.space = false; stage.classList.remove("space"); });
 
   // ---------- the tool bar, the draw tray, the shape grid, the sticker picker

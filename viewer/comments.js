@@ -83,6 +83,8 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
   let pinPress = null;
   const handed = new Set();      // presses given to the design: their end goes there too
   const movable = () => !host.readOnly && ["design", "whiteboard", "slides"].includes(host.kind);
+  // Space held or the hand tool: a drag pans, also one that begins on a pin.
+  const panning = () => stage.matches(".space, .hand");
   // A press on a pin becomes the design's: a pan, a pinch with another finger, a right-drag.
   function handOver(p, move = null) {
     if (pinPress === p) pinPress = null;
@@ -126,7 +128,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
   }
   document.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || (isMac() && e.ctrlKey) || pinPress || C.moving || handed.size) return;
-    const pin = nearPin(e);
+    const pin = !panning() && nearPin(e);
     if (!pin || !(movable() || !C.on)) return;
     e.stopPropagation();
     e.preventDefault();
@@ -152,8 +154,8 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     const pin = e.target.closest?.(".pin[data-thread]");
     if (pin) delete pin.dataset.dragged;
     // A right press (or Ctrl+press on a Mac) on a pin is the design's at once: a right-drag pans, a still one opens
-    // the design's menu, as anywhere else on it. So is a finger that joins one already given to it.
-    if (pin && (e.button === 2 || (isMac() && e.button === 0 && e.ctrlKey) || (e.pointerType === "touch" && handed.size))) {
+    // the design's menu, as anywhere else on it. So is the middle button, and a finger that joins one already given to it.
+    if (pin && (e.button === 1 || e.button === 2 || (isMac() && e.button === 0 && e.ctrlKey) || (e.pointerType === "touch" && handed.size))) {
       pinPress = null;
       handed.add(e.pointerId);
       stage.dispatchEvent(new PointerEvent("pointerdown", e));
@@ -184,7 +186,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     if (!p) return;
     const slop = p.e.pointerType === "touch" ? 10 : 4;
     if (e.pointerId !== p.e.pointerId || Math.hypot(e.clientX - p.e.clientX, e.clientY - p.e.clientY) < slop) return;
-    const t = movable() && threads.thread(p.pin.dataset.thread), at = t && pointOf(t);
+    const t = movable() && !panning() && threads.thread(p.pin.dataset.thread), at = t && pointOf(t);
     // A finger that didn't hold first pans; so does any drag where pins can't move.
     if (!at || (p.e.pointerType === "touch" && !p.held)) { handOver(p, e); return; }
     pinPress = null;

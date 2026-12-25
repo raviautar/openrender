@@ -74,3 +74,8 @@ export function panGesture({ stage, view, setView, openMenu, now = () => perform
 
   return { act, menu, scrolled };
 }
+
+// Whether Space or Return on the button that has the keyboard presses it: Return always, Space when the button was reached
+// by keys or lies in something open over the canvas. After a mere click on one Space is the canvas's: held, a drag pans.
+export const pressesIt = (e) => !!e.target.closest?.("button, a[href], [role=option], [role=menuitem]")
+  && (e.key === "Enter" || (e.key === " " && !!(document.body.classList.contains("by-keys") || e.target.closest(".pop, .wb-pop, .layout-pop, #zoom-menu, .menu, .c-card, aside"))));

@@ -121,7 +121,7 @@ test("the shortcut list is the board's: every key in it does something, and no o
       all('[data-tool][aria-pressed="true"]').map((b) => b.dataset.tool), shown().items]),
     async fresh() {
       ui.closeMenu();
-      for (const fn of document._listeners.get("keyup") || []) fn({ type: "keyup", key: " " });
+      for (const fn of document._listeners.get("keyup") || []) fn({ type: "keyup", key: " ", preventDefault() {} });
       stage.focus();
       for (let n = 0; n < 4; n++) press("Escape");
       while (board.history.canUndo) { board.history.undo(); await sleep(5); }

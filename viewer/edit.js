@@ -17,7 +17,7 @@ import { drawNote, noteBox, kindOf, penPoints, strokeWidth, textStyle, boxStyle,
 import { pressed as keysOf, modOf, bracketOf } from "./keys.js";
 import { inRows } from "./walk.js";
 import { duplicateSpot } from "./board-edits.js";
-import { panGesture, rightPress } from "./pan.js";
+import { panGesture, pressesIt, rightPress } from "./pan.js";
 import { keepTouchFocus, touchKeyboard } from "./pinch.js";
 import { isLine, rebind, shownEnds } from "./connectors.js";
 import { claimClipboard, initPictures } from "./pictures.js";
@@ -2038,8 +2038,7 @@ export function initEdit(D) {
     // Keys typed while words of a board are opening for typing go in after the first (inspect.js).
     if (D.inside?.takeKey(e)) return;
     const key = e.key, is = keysOf("design", e);
-    // Space and Enter on a focused button press it (Share, Play, a tool): they are not the design's keys then.
-    if ((key === " " || key === "Enter") && e.target.closest?.("button, a[href], [role=option], [role=menuitem]")) return;
+    if (pressesIt(e)) return;
     if (is.has("pan")) {
       e.preventDefault();
       if (!E.space) { E.space = true; stage.classList.add("space"); }
@@ -2157,7 +2156,7 @@ export function initEdit(D) {
     if (tool) setTool(tool);
   });
   document.addEventListener("keyup", (e) => {
-    if (e.key === " ") { E.space = false; stage.classList.remove("space"); }
+    if (e.key === " " && E.space) { e.preventDefault(); E.space = false; stage.classList.remove("space"); }
     if (e.key === "z" || e.key === "Z") { E.zoomKey = false; stage.classList.remove("zooming"); }
   });
   window.addEventListener("blur", () => { E.space = false; E.zoomKey = false; stage.classList.remove("space", "zooming"); });
