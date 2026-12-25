@@ -48,13 +48,14 @@ test("merged cells with a line around each cell, as Excel writes them, show the 
 });
 
 test("words run on over empty cells: filled ones too, to the left when put right, to both sides from the middle", async () => {
-  const d = await drawn([{ op: "cells.set", at: "D1", values: [[LONG], [`${LONG} r`], [`${LONG} m`], [`${LONG} c`]] }, { op: "cells.set", at: "F4", values: [["x"]] },
-    { op: "cells.format", range: "D1:J1", style: { fill: "#fde68a" } }, { op: "cells.format", range: "D2", style: { al: "right" } }, { op: "cells.format", range: "D3", style: { al: "center" } }], LONG);
+  // (the page is 600 wide)
+  const d = await drawn([{ op: "cells.set", at: "B1", values: [[LONG]] }, { op: "cells.set", at: "D2", values: [[`${LONG} r`]] }, { op: "cells.set", at: "C3", values: [[`${LONG} m`]] }, { op: "cells.set", at: "D4", values: [[`${LONG} c`, null, "x"]] },
+    { op: "cells.format", range: "B1:J1", style: { fill: "#fde68a" } }, { op: "cells.format", range: "D2", style: { al: "right" } }, { op: "cells.format", range: "C3", style: { al: "center" } }], LONG);
   const at = (c) => HW + c * W, width = (t) => { const w = d.of(t)[0]; return [Math.round(w.l), Math.round(w.r)]; };
   const near = (got, l, r, what) => assert.ok(Math.abs(got[0] - l) <= 2 && Math.abs(got[1] - r) <= 2, `${what}: ${got}, not ${l} to ${r}`);
-  near(width(LONG), at(3), at(7), "over the filled cells");
+  near(width(LONG), at(1), at(5), "over the filled cells");
   near(width(`${LONG} r`), at(0), at(4), "to the left");
-  near(width(`${LONG} m`), at(1), at(6), "to both sides");
+  near(width(`${LONG} m`), at(0), at(5), "to both sides");
   near(width(`${LONG} c`), at(3), at(5), "until the next cell that holds something");
 });
 
@@ -64,6 +65,6 @@ test("words that begin in a column scrolled past still show where they run on", 
 });
 
 test("a header's words end before its filter mark", async () => {
-  const d = await drawn([{ op: "cells.set", at: "A1", values: [["Customer no."], [1], [2]] }, { op: "table.add", range: "A1:A3" }], "Customer no.");
+  const d = await drawn([{ op: "cells.set", at: "A1", values: [["Customer no."], [1], [2]] }, { op: "table.add", range: "A1:A3" }, { op: "cols.resize", at: "A", count: 1, size: W }], "Customer no.");
   assert.ok(d.of("Customer no.")[0].r <= HW + W - 16, `cut at ${d.of("Customer no.")[0].r}`);
 });
