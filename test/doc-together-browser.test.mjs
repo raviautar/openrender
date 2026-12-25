@@ -55,13 +55,13 @@ test("an agent at work beside him: seen from its first read, his view holds, a s
       await J.wait(500);
       assert.deepEqual(await J.run(`(() => { const s = getSelection(); return [s.anchorNode.parentElement.closest(".blk").textContent, s.anchorOffset, s.anchorNode.textContent.length]; })()`).then(([t, o, n]) => [t, o === n]), ["Fix the booking page", true], "his caret is at the end of the words it was after");
 
-      // His own move: ⌘⇧↑ on the heading "Two" takes its section and its subsection above "One".
+      // His own move: ⌃⇧↑ on the heading "Two" takes its section and its subsection above "One".
       await J.click(blk(/^Two$/), "the heading Two", { at: { dx: -3, dy: 8 } });
-      await J.key("meta+shift+ArrowUp");
+      await J.key("ctrl+shift+ArrowUp");
       await J.server(md, (m) => /^## Two\n\nHERE he reads[\s\S]*### Two a\n\nUnder two\.\n\n## One\n\nShort now\./.test(m), "the section Two, with Two a, is above One");
-      await J.key("meta+shift+ArrowDown");
+      await J.key("ctrl+shift+ArrowDown");
       await J.server(md, (m) => /## One[\s\S]*## Two\n\nHERE he reads[\s\S]*Under two\.\n\n## Three/.test(m), "and back down, above Three");
-      await J.key("meta+shift+ArrowDown");
+      await J.key("ctrl+shift+ArrowDown");
       await J.server(md, (m) => /## Three\n\nThird part\.[\s\S]*\n\n## Two\n\nHERE he reads[\s\S]*Under two\.\n$/.test(m), "past Three, to the end");
       await J.wait(700);
       await J.key("meta+z");

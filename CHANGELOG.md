@@ -1,7 +1,5 @@
 # Changelog
 
-<!-- No "Unreleased" list until 0.17.0 is out: add a line to its group below. In a merge conflict here keep this side whole, then add only your new line. -->
-
 ## 0.17.0, 25 December 2026
 
 What you made stays where it is and keeps its look. A few results in sheets follow Excel now, see Sheets. To update the plugin from GitHub: `claude plugin marketplace update openrender`, then `claude plugin update openrender@openrender`, then a new session. From a clone: `git pull` and start the server again.
@@ -15,27 +13,20 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 - A cell with an error has a button that says what is wrong and where it starts, with the likely fix one press away, or your agent to fix it.
 - Data validation as in Excel and Google Sheets: whole numbers, amounts, dates, lengths of text, a list or a formula, with your own message. What doesn't fit is refused or marked, whichever you choose.
 - Filter and sort for yourself or for everyone, by several columns, with "or" in a filter, and save what you see as a view with a name. A total that counts other rows than you see says so.
-- Sort moves only the rows of data. Titles, names, totals and notes stay where they are, and a sort that would change a total isn't done and says why. Remove duplicates and Split into columns are in the same menu.
-- Find and replace over this tab, all tabs or the selection. Rows and columns fold in groups and are dragged by their headers. Paste special, and the keys of Excel and Google Sheets; F6 goes from the cells to the panel, the tools, the tabs and the top bar.
-- Charts: donut, bars with a line, waterfall, histogram and radar, the ten largest or smallest only, and a chart changed by saying it in its settings ("by month", "as a line").
-- A range filled from a web address or a file (CSV, TSV or JSON), read again when you ask or by itself, every minute to every day, while the sheet is open. The same rows write nothing, and one Undo takes a reading back.
-- After a file comes in, one line says what looks off (rows twice, amounts that are text, totals between the rows, stray spaces), each with one click to put it right and one Undo. A date like 03-04-2026 is read by its whole column, or you are asked.
+- Sort moves only the rows of data, also in an export with an empty row in it and a total under it. Titles, names, totals and notes stay where they are, and a sort that would change a total isn't done and says why. Remove duplicates and Split into columns are in the same menu.
+- Find and replace over this tab, all tabs or the selection. Rows and columns fold in groups and are dragged by their headers. Paste special, and the keys of Excel and Google Sheets, with F6 from the cells to the panel, the tools and the tabs.
+- Charts: donut, bars with a line, waterfall, histogram and radar, the ten largest or smallest only, and a chart changed by saying it in its settings ("by month", "as a line"). Made from a list of orders, a chart shows the amount by month or by a column of few names.
+- A range filled from a web address or a file (CSV, TSV or JSON), read again when you ask or by itself, every minute to every day, while the sheet is open (a file only where the browser can read it again). The same rows write nothing, and one Undo takes a reading back.
+- After a file comes in, one line says what looks off (rows twice, amounts that are text, totals between the rows, stray spaces), each with one click to put it right and one Undo. A date like 03-04-2026 is read by its whole column, or you are asked. A time with a time zone (2026-01-31T23:30:00Z) is a date, and the line says which zone.
 - An Excel file of your sheet that a colleague changed comes back onto the sheet it was sent from. A button says whose it is and what changed; take some cells, take all, or leave it. Each change lands on its own row, whatever either of you sorted or put in meanwhile, and what could go on two rows is a question. Their comments come along.
 - More of Excel survives the trip: tables, filters, grouped rows, drop-downs, validation, colour rules with bars and icons, notes, tab colours and how it prints. What didn't come in is said.
 - Sheets of 40,000 rows: sorting, typing, filling and inserting no longer stop the page. Thousands of rows pasted in one go take half a second. A CSV of up to a million cells comes in whole (500,000 on the hosted site).
 - TODAY() is today for your agent, in a dashboard and in a file you download. A sheet has the time zone of the person who made it.
-- Two currencies in one column are added up without a sign, 7 typed where the cells are percentages is 7%, `25:30` is a length of time and `(500)` a negative amount.
+- Two currencies in one column are added up without a sign, 7 typed where the cells are percentages is 7%, `25:30` is a length of time and `(500)` a negative amount. ⌥= under a list that isn't filled in yet adds up all its rows.
 - A few results follow Excel now and can differ from before: 0^0 and an XLOOKUP over ranges of different length are errors, SUMIFS over a deleted tab is #REF!, and a date written as text with a year from 30 to 49 is in the 1900s.
 - Rows a filter hides are no longer deleted, cleared or formatted along with the ones around them.
 - A comment can go on a range of cells. It follows them when rows are put in, moved or sorted.
-- On a phone or an iPad: two fingers zoom the grid, Done on the keyboard saves the cell, and the formula bar stays above the keyboard.
-- On a phone, a tap on a cell shows its note, its link, or what its error means.
-- Sheets on a phone: what looks off after a file comes in is said over the width of the screen, and leaves half of the sheet in sight.
-- A range filled from a file no longer offers to refresh every 15 minutes where nothing can read that file again. An agent that asks for it hears why.
-- Make chart on a list of orders draws the amount by month, or by a column of few names; it drew a line through every order number.
-- Times with a time zone in a file you bring in (2026-01-31T23:30:00Z, as web tools write them) are dates; they stayed text. A dashboard of days with a time behind them goes by month, as one of days does; it drew every row. The line after the import says which zone.
-- ⌥= under a list that isn't filled in yet adds up all its rows, so the total is right once they are; it took only the rows that had a number.
-- Sort takes the whole of an export that ends with its total. An empty row in it and a total under it made it sort the rows before that empty row only, without a word.
+- On a phone or an iPad: two fingers zoom the grid, Done on the keyboard saves the cell, and the formula bar stays above the keyboard. A tap on a cell shows its note, its link, or what its error means.
 
 ### Dashboards
 
@@ -53,50 +44,37 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 - Equations: LaTeX between `$$` lines or in a sentence, drawn on the page, in the HTML and the PDF, and Word's own equations in Word, both ways.
 - Charts and diagrams: `/chart` has a small table you edit in place, `/diagram` and `/timeline` are Mermaid, and a chart can be taken from one of your sheets and says when the sheet has other numbers.
 - Tables: a total row that follows the cells, dropdowns, cells pasted from a sheet a cell each, rows and lines moved with ⌃⇧↑ and ↓. A heading moves with its whole section.
-- Keys as in Google Docs and Word: ⇧⌘↑ and ↓ select to the start and the end, ⌘↩ breaks the page, ⇧⌘V pastes the words exactly as written, and ⌘Z after a typed "1. " or "- " gives the marks back. "--", (c) and 1/2 become their signs.
+- Keys as in Google Docs and Word: ⇧⌘↑ and ↓ select to the start and the end, ⌘↩ breaks the page, ⌥⌘F puts a footnote, ⇧⌘V pastes the words exactly as written, and ⌘Z after a typed "1. " or "- " gives the marks back. "--", (c), 1/2 and -> become their signs. On a Mac, ⌃K, ⌃E, ⌃B and ⌃Y are the Mac's own text keys again.
 - Find and replace with ⇧⌘H, with Match case and Whole words, headings 1 to 6, sections that fold, footnotes that lead back, a wide page, and `@` for a date, a tab or another render.
-- Word files come in as docs: headings with their numbers, lists, tables, pictures, footnotes, equations, headers and footers, comments with their replies, and tracked changes as suggestions by who made them. They go back out the same way, on A4 or Letter, with page numbers and a table of contents. A Word file can also go into the open doc at the cursor.
+- Word files come in as docs: headings with their numbers, lists, tables, pictures, footnotes, equations, headers and footers, comments with their replies, and tracked changes as suggestions by who made them. They go back out the same way, on A4 or Letter, with page numbers, a table of contents, Word's own highlights and numbered captions. A Word file can also go into the open doc at the cursor.
 - A Word file of your doc that a colleague changed comes back onto that doc: changes as suggestions, comments as comments, your words as they are until you accept. Changes made without tracking come too. What isn't certain waits apart, says why, and Accept all leaves it.
 - Suggestions are smaller: one cell, one row, one paragraph at a time, by you, an agent or a Word file. One whose words you changed since isn't put in over yours.
-- Version history compares any two versions. Each paragraph, list or table that isn't in today's doc has Put back, and each paragraph of an agent's change has an Undo of its own.
+- Version history compares any two versions. Each paragraph, list or table that isn't in today's doc, or was changed since, has Put back, and each paragraph of an agent's change has an Undo of its own.
 - Two docs side by side, marked against each other, with Take this and Take out for a paragraph.
 - A comment can go on a picture, a chart, a table's row or words in a cell. When an agent rewrites the words a comment is on, the comment goes onto the new ones.
 - You and an agent in one doc: your caret stays in your own line, ⌘Z takes back only your own change, and two changes to one table lose no word. A deleted tab comes back with ⌘Z.
+- Selected words can be dragged to another place, or copied there with Option held.
 - A doc your agent made opens for reading, so a click on a link follows it. Press Edit to change it.
-- Pasting from Word, Google Docs, a web page or a chat keeps lists, tables with merged cells, footnotes and equations. Plain text stays as it was written.
-- A Markdown file opens as a doc and is written back the way it was. Docs go out as Word, PDF, HTML, Markdown and plain text.
-- Lines kept from a window closed before it could save, taken in by another window, no longer come back twice when an agent changes them meanwhile (a line it split stood once split and once whole).
-- Pasted from Word, bold and italic words stay bold and italic; words on one line pasted while suggesting become a suggestion; Cmd+Shift+V pastes the words exactly as written; "--" becomes a dash and (c), 1/2 and -> their signs as a word ends (one Undo gives the letters back); find and replace has Match case and Whole words, and Cmd+G steps through the matches.
-- Cmd+Z right after typing "1. ", "- " or "> " gives the typed marks back as words; Return twice in a table's last cell leaves it on a new empty line (typed words joined the line under it); one Undo takes a new footnote's number and note together; Cmd+Enter puts a page break and Cmd+Opt+F a footnote; Backspace over several cells empties them; a folded heading's part prints; Backspace at the start of a heading joins it to the line above.
-- Docs, keys as in Google Docs and Word: Cmd+Shift+Up and Down select to the doc's start and end (they moved the line; the line now moves with Ctrl+Shift+Up and Down). On a Mac, Ctrl+K, Ctrl+E, Ctrl+B and Ctrl+Y are the Mac's own text keys again, not link, code, bold and redo. Up and Down through a table keep the column they started at, also into and out of it. Cmd+Fn+Delete at a line's end joins the next line in the doc, not only on screen.
-- A picture taken from a doc side by side (Take this) is copied into this doc: it showed nothing, its address pointed at this doc's own files.
-- Docs on a phone or a tablet: a picture tapped opens its menu (describe it, its size, replace it, delete it); a tap picked it and offered nothing.
-- Words dragged with the mouse move where you let go, with their look and one space either side as in Word; with Option held they are copied; whole lines move as lines; one Cmd+Z puts them back. A drag did nothing.
-- Footnotes stay listed in number order when text with a note mark is moved above another; they read 2, 1.
-- Words selected up to a table (Shift+Right at the end of the line above it) and deleted leave the table; it went with them.
-- Docs out to Word: a picture centred and kept with its caption, highlights as Word's own highlight (Word's No Color takes them off), figure and table numbers in captions as Word's numbering fields, a short bold line kept with the lines under it, and comments in Word's comment style.
-- Docs on paper (PDF): margins as a printed document has them (20 mm top, 18 mm bottom), the fonts the doc shows on screen instead of the server's, a Contents title and a Notes title over the footnotes, note numbers in the text's colour, the subtitle and captions in their own look, square pictures, and a size within half a point of the paragraph's (a slip in a Word file) no longer makes words jump mid-sentence. The length told to an agent counts the new margins.
-- Out to Word, a word replaced in a Word file by two people (one took it out, another put the new one in) keeps each one's name on their half, not both under one.
+- Pasting from Word, Google Docs, a web page or a chat keeps bold and italic, lists, tables with merged cells, footnotes and equations. Plain text stays as it was written.
+- A Markdown file opens as a doc and is written back the way it was. Docs go out as Word, PDF, HTML, Markdown and plain text. The PDF has a printed document's margins, the fonts of the page and a title over the contents and the notes.
+- On a phone or a tablet, a tap on a picture opens its menu: describe it, its size, replace it, delete it.
 
 ### Slides
 
-- A PowerPoint file comes in as a deck, with its layouts, pictures, tables, charts with their numbers, sections and theme. One line says what differs. New slides use the file's own layouts and master.
+- A PowerPoint file comes in as a deck, with its layouts, pictures, tables, charts with their numbers (a doughnut and a radar too), sections and theme. One line says what differs. New slides use the file's own layouts and master.
 - A deck goes out to PowerPoint with lists, charts, numbering, links and titles that stay editable. A long deck goes out about four times faster (120 slides: 7.6 s, now 1.7 s, on one laptop).
 - A PowerPoint of your deck that a colleague changed comes back onto that deck. A line over the slide says what changed and how, with Take it, one Undo, or Keep mine. A change whose place isn't certain waits on the line and is never taken for you.
 - Export, Web page (.html): the deck as one file that plays in any browser, offline too, without your notes and skipped slides.
 - Charts by hand, from a small table you type or paste in. Charts and numbers can come from a sheet, follow their cells, and say when the sheet changed, with one press for all of them.
 - One more layout, Big numbers. A slide with words can change its layout, and Look gives the whole deck its font, colours and background, with one Undo.
-- Several slides picked in the strip move, copy and delete together. Find has Replace, in the words and in the notes. ⌘G groups, Tab moves a bullet in, ⌘K links. Replace in every slide takes the words Find already read, so on the site a deck of 120 no longer takes half a minute.
+- Several slides picked in the strip move, copy and delete together. Find has Replace, in the words and in the notes. ⌘G groups, Tab moves a bullet in, ⌘K links.
 - Presenting: your phone shows the notes, the time, and Back and Next (on the hosted site, or when your phone can reach your OpenRender). B makes the screen black and W white until you go on. Rehearse times each slide against the talk's length. A reload goes on at the same slide, and Copy link to present from here opens the show there. A film on a slide plays and pauses with a click, or by itself when its slide shows if it is set to, and stops when the slide goes.
-- Presenting: D or the pen in the bar draws on the slide; E wipes its lines and Esc stops drawing. When the connection goes in the middle of a talk, the show goes on with the slides it has (up to twelve are kept loaded), and a slide it doesn't have says so while the show stays where it is.
+- Presenting: D or the pen in the bar draws on the slide, E wipes it, Esc stops. When the connection goes in the middle of a talk, the show goes on with the slides it has loaded, up to twelve.
 - A deck made from a doc says when the doc changed since, and takes in its new words slide by slide. It never writes over a slide you worked on.
 - A comment pinned on a slide's words follows them.
 - An older version names the slides that are new, gone, moved or changed, and on a slide which words and boxes.
 - On a phone: typing brings the words up close, and the whole slide comes back when you are done.
-- Slides from PowerPoint: a doughnut chart comes in as a doughnut (it was a pie) and a radar chart as a radar (it was a marked place with its numbers); an area chart's areas are filled as PowerPoint draws them; a link has the theme's link colour, not its first accent. Both go out to PowerPoint again as a doughnut and a radar you can edit (they went out as pictures).
-- Replace keeps a sign written as a code (€, —, é in a slide's file) as it was, and leaves the words drawn in a chart alone, as Find does. A slide number from PowerPoint says the number the slide has now: after a move, in a copy.
-- Words you typed on a slide somebody else changed meanwhile are kept beside it, also when the connection goes right then; they could be dropped without a word.
-- In a long deck a change no longer reads every slide again. On the hosted site, twenty slides moved in a deck of 120 are saved in about a second (it took seven), and so is Undo (it took ten).
+- Long decks: a change no longer reads every slide again. On the hosted site, twenty slides moved in a deck of 120 are saved in about a second; it took seven.
 
 ### Designs
 
@@ -144,7 +122,7 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 
 ### Home
 
-- Search looks inside every render: words in docs, cells, slides, artboards, comments and chat. It takes a day ("yesterday", "last week", "3 weeks ago"), a colour the render shows, and a name with a slip in it.
+- Search looks inside every render: words in docs, cells, slides, artboards, comments and chat. It takes a day ("yesterday", "last week", "3 weeks ago") and a name with a slip in it, and on your own computer a colour the render shows.
 - Drop many files or a whole folder: Word, Excel, CSV, PowerPoint, Markdown, text, pictures and design .zips. One report says what came in and what didn't, and one Undo takes it all back.
 - Pick several renders at once to move, archive or delete them. Filter by kind and by when they changed, and sort by last used, opened, edited or name.
 - Folders and an archive, on your own computer. ⌘K jumps to a render, searches or makes one, from anywhere.
@@ -152,7 +130,7 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 
 ### In every render
 
-- See your agent at work: who is reading or writing, and where. When it is done a card says what it changed, with Undo, which keeps everything done since. The card doesn't stay over your work: it folds into the top bar, and in a sheet, a dashboard or a doc on a phone it waits there from the start. On a phone the tools of a dashboard step aside while you read down, as a doc's do.
+- See your agent at work: who is reading or writing, and where. When it is done a card says what it changed, with Undo, which keeps everything done since. The card folds into the top bar by itself.
 - Ask agent on what you picked: words, cells, an element, a slide, a sticky, part of a chart or an animation. Your agent also reads what is picked, so "this" typed in a terminal lands there.
 - Notify me when my agent is done, under Details. Off until you turn it on.
 - An older version can be compared with the one before, with now or with any other, in docs, sheets and slides. A version of any kind can have a name ("Sent to Anna") and then stays when old ones are thinned.
@@ -160,9 +138,8 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 - A render can have an icon of its own, be installed as an app, and fill the screen (⇧⌘F).
 - Send to agent is gone. Comments wait until you ask your agent to read them, and it answers in the thread and leaves it open for you to resolve.
 - What you type while the server is away or the connection is down is kept in the browser and saved when it is back.
+- A render and the home page open when Google's font server is slow or blocked: without its fonts after about two seconds, and with them when they come. They stayed closed until the fonts were there.
 - Easier to read and to use by keyboard: enough contrast, less motion for who asked for it, a list of shortcuts that is true for each kind.
-- A .txt your agent or the command line brings in is a doc of its words, as on the home page; it became a sheet of one column. One whose lines are plainly a table (tabs, or the same commas or semicolons in every line) is a sheet, on the home page too.
-- A render and the home page open when Google's font server is slow or blocked; they waited for the fonts, however long that took.
 
 ### The hosted site
 
@@ -178,10 +155,9 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 - An agent sees its own work: `look_at` gives a picture of any render, names words that are cut off or on top of each other, and measures a dashboard or a web page on a phone too.
 - If you changed something your agent hasn't seen, its write there is stopped and it is shown what is there now: for every kind, from the tools and the command line alike.
 - It works in small steps: part of a file (`edit_file`), many artboards or slides in one go (`design_ops`, `deck_ops`), one step back (`undo_change`).
-- `import_file` brings in PowerPoint, Word, Markdown, Excel, CSV, a design's .zip and Figma tokens, `export_artifact` saves one in any of its formats, `turn_into`, `search_artifacts`, `add_comment` and `restore_artifact` do what you do on the page.
+- `import_file` brings in PowerPoint, Word, Markdown, text, Excel, CSV, a design's .zip and Figma tokens, `export_artifact` saves one in any of its formats, `turn_into`, `search_artifacts`, `add_comment` and `restore_artifact` do what you do on the page.
 - The descriptions of the tools take less of your agent's context, and every skill was rewritten.
-- The plugin's hooks tell the OpenRender on your computer when you send your agent a message and when it stops, so its pages show it at work at once, and hand the agent the slide you have in view. Nothing you type is sent. `OPENRENDER_AT_WORK=off` turns them off.
-- On a design, an agent is told the page and the artboard you have in view, so "this one" means the one you are looking at.
+- The plugin's hooks tell the OpenRender on your computer when you send your agent a message and when it stops, so its pages show it at work at once, and hand the agent the slide, or the page and artboard of a design, you have in view. Nothing you type is sent. `OPENRENDER_AT_WORK=off` turns them off.
 
 ### For developers
 
