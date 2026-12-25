@@ -33,13 +33,15 @@ const phone = () => matchMedia("(max-width: 640px)").matches;
 
 export function createTour(X, { threads, chat = () => null, onDraw, chart, known = new Set() }) {
   const { G, grid } = X, stage = document.querySelector("#sheet-stage");
-  let on = null;         // {tid, mid, i, at: a place other than the step's own that is shown, zoom, home: the tab it began on, tab: the one it shows}
+  let on = null;         // {tid, mid, i, k: which of its other places is shown (others), null for the step's own, zoom, home: the tab it began on, tab: the one it shows}
   let card = null, svg = null, spot = "br", said = "";
 
   const all = () => threads.chats().flatMap((t) => t.messages.filter((m) => m.tour?.steps?.length).map((m) => ({ tid: t.id, mid: m.id, tour: m.tour, by: m.author?.name })));
   // The tour as it is now: its cells go along when rows and columns move.
   const now = () => on && all().find((x) => x.tid === on.tid && x.mid === on.mid)?.tour;
   const step = () => now()?.steps[on.i];
+  // The other places of a step, the cells to change first, and the one of them that is shown.
+  const others = (s) => [...(s.change || []), ...(s.from || [])], shown = (s) => (on.k == null ? null : others(s)[on.k] || null);
 
   function start(tid, mid = null, { quiet = false } = {}) {
     const list = all().filter((x) => x.tid === tid && (!mid || x.mid === mid)), x = list.at(-1);
@@ -49,7 +51,7 @@ export function createTour(X, { threads, chat = () => null, onDraw, chart, known
     if (phone()) chat()?.close();
     known.add(x.mid);
     if (!on) on = { zoom: grid.zoom(), home: G.sid };
-    Object.assign(on, { tid: x.tid, mid: x.mid, i: 0, at: null });
+    Object.assign(on, { tid: x.tid, mid: x.mid, i: 0, k: null });
     build();
     show();
     if (!quiet) card.querySelector("[data-t=next]").focus({ preventScroll: true });
@@ -77,8 +79,8 @@ export function createTour(X, { threads, chat = () => null, onDraw, chart, known
       if (b.dataset.t === "close") stop();
       if (b.dataset.t === "back") go(-1);
       if (b.dataset.t === "next") go(1);
-      if (b.dataset.t === "at") { on.at = null; show(); }
-      if (b.dataset.t === "to") { on.at = [...(s.change || []), ...(s.from || [])][b.dataset.k]; show(); }
+      if (b.dataset.t === "at") { on.k = null; show(); }
+      if (b.dataset.t === "to") { on.k = Number(b.dataset.k); show(); }
     });
     card.addEventListener("keydown", (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -92,7 +94,7 @@ export function createTour(X, { threads, chat = () => null, onDraw, chart, known
     const n = now()?.steps.length || 0;
     if (on.i + by >= n) { if (!stay) stop(); return; }
     if (on.i + by < 0) return;
-    on.i += by; on.at = null;
+    on.i += by; on.k = null;
     show();
   }
 
@@ -113,7 +115,7 @@ export function createTour(X, { threads, chat = () => null, onDraw, chart, known
   // The card's words, and the sheet brought to where they are about.
   function show() {
     draw();
-    const s = step(), p = s && (on.at || s.at);
+    const s = step(), p = s && (shown(s) || s.at);
     if (!p || whyNot(p, G.model)) { place(); return; }
     on.tab = p.sheet;
     if (p.sheet !== G.sid) X.switchSheet(p.sheet);
@@ -130,7 +132,7 @@ export function createTour(X, { threads, chat = () => null, onDraw, chart, known
     if (!s) return;
     const n = now().steps.length, no = whyNot(s.at, G.model) || (unseen(s.at) ? "These cells are hidden now, by a filter or by hand." : null), last = on.i === n - 1, name = (p, here = s.at.sheet) => esc(placeName(p, G.model, here));
     // (a mark in the colour of the outline, where there is one on this tab)
-    const line = (k, what, list, from) => (list?.length ? `<div class="to-line ${k}">${list.some((p) => p.sheet === s.at.sheet) ? "<i></i>" : ""}<span>${what}</span> ${list.map((p, i) => { const why = whyNot(p, G.model); return `<button type="button" class="linkish" data-t="to" data-k="${from + i}"${why ? " disabled" : ""}${on.at === p ? ' aria-current="true"' : ""}>${name(p)}</button>`; }).join(" ")}</div>` : "");
+    const line = (k, what, list, from) => (list?.length ? `<div class="to-line ${k}">${list.some((p) => p.sheet === s.at.sheet) ? "<i></i>" : ""}<span>${what}</span> ${list.map((p, i) => { const why = whyNot(p, G.model); return `<button type="button" class="linkish" data-t="to" data-k="${from + i}"${why ? " disabled" : ""}${on.k === from + i ? ' aria-current="true"' : ""}>${name(p)}</button>`; }).join(" ")}</div>` : "");
     const html = `<button type="button" class="to-at" data-t="at"${whyNot(s.at, G.model) ? " disabled" : ""}><i></i><span>${name(s.at, null)}</span></button>
       <h2>${esc(s.title)}</h2><p>${esc(s.text)}</p>${no ? `<p class="to-no">${no}</p>` : ""}
       ${line("change", "Yours to change", s.change, 0)}${line("from", "Comes from", s.from, s.change?.length || 0)}`;
@@ -170,7 +172,7 @@ export function createTour(X, { threads, chat = () => null, onDraw, chart, known
   // The card in the corner where it covers least of what is lit, the one it is in first.
   function settle() {
     if (phone()) { card.dataset.spot = "phone"; return; }
-    const v = grid.viewSize(), w = card.offsetWidth, h = card.offsetHeight, s = step(), lit = [on.at || s.at, ...(on.at ? [] : s.change || [])].flatMap(boxes);
+    const v = grid.viewSize(), w = card.offsetWidth, h = card.offsetHeight, s = step(), lit = (shown(s) ? [shown(s)] : [s.at, ...(s.change || [])]).flatMap(boxes);
     const at = { br: [v.w - w - 24, v.h - h - 20], bl: [HW + GAP, v.h - h - 20], tr: [v.w - w - 24, HH + GAP], tl: [HW + GAP, HH + GAP] };
     const over = ([x, y]) => lit.reduce((n, b) => n + Math.max(0, Math.min(b.x + b.w, x + w) - Math.max(b.x, x)) * Math.max(0, Math.min(b.y + b.h, y + h) - Math.max(b.y, y)), 0);
     spot = [spot, "br", "tr", "bl", "tl"].reduce((best, k) => (over(at[k]) < over(at[best]) ? k : best));
@@ -187,11 +189,12 @@ export function createTour(X, { threads, chat = () => null, onDraw, chart, known
     if (was && size.w > 0 && was.w !== size.w) return show();
     if (was && was.h !== size.h) settle();
     draw();
-    const s = step(), v = size, main = boxes(on.at || s.at), change = on.at ? (s.change?.includes(on.at) ? main : []) : (s.change || []).flatMap(boxes), from = on.at ? (s.from?.includes(on.at) ? main : []) : (s.from || []).flatMap(boxes);
+    const s = step(), v = size, one = shown(s), main = boxes(one || s.at), ours = one && on.k < (s.change?.length || 0);
+    const change = one ? (ours ? main : []) : (s.change || []).flatMap(boxes), from = one ? (ours ? [] : main) : (s.from || []).flatMap(boxes);
     const rect = (b, cls, grow = 0) => `<rect class="${cls}" x="${(b.x - grow).toFixed(1)}" y="${(b.y - grow).toFixed(1)}" width="${Math.max(0, b.w + 2 * grow).toFixed(1)}" height="${Math.max(0, b.h + 2 * grow).toFixed(1)}" rx="3"/>`;
     const lit = [...main, ...change, ...from], elsewhere = !lit.length;
     svg.innerHTML = elsewhere ? "" : `<mask id="sx-tour-m"><rect width="${v.w}" height="${v.h}" fill="#fff"/>${lit.map((b) => rect(b, "hole", 1)).join("")}</mask>
-      <rect class="pale" width="${v.w}" height="${v.h}" mask="url(#sx-tour-m)"/>${on.at ? "" : main.map((b) => rect(b, "at", 1)).join("")}${from.map((b) => rect(b, "from")).join("")}${change.map((b) => rect(b, "change")).join("")}`;
+      <rect class="pale" width="${v.w}" height="${v.h}" mask="url(#sx-tour-m)"/>${one ? "" : main.map((b) => rect(b, "at", 1)).join("")}${from.map((b) => rect(b, "from")).join("")}${change.map((b) => rect(b, "change")).join("")}`;
   }
   onDraw(place);
 

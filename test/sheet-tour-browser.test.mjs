@@ -45,6 +45,8 @@ test("a tour starts by itself, goes on and back by button and key, shows where t
     // the figures' place on the other tab, and back to the step
     await J.click(`document.querySelector('.sx-tour [data-t="to"][data-k="1"]')`, "Rates · A1:B2");
     await J.until(`${tab} === "Rates" && ${lit("from")}.length === 1 && !${lit("at")}.length`, "it shows them");
+    await J.call(`/api/artifacts/${id}/comments`, { kind: "chat", text: "Thanks" });
+    await J.until(`document.querySelector("#chat-btn").getClientRects().length && ${lit("from")}.length === 1`, "in their colour, also once the chat was read again");
     await J.click(b("at"), "the step's own place");
     await J.until(`${tab} === "Costs" && ${lit("at")}.length === 1`, "back");
     await J.click(b("next"), "Next");
@@ -106,9 +108,10 @@ test("while a cell is being typed in it waits for a press; its cells go along wh
     await J.open(`/a/${id}`, 1500);
     await J.b.send("Network.setBlockedURLs", { urls: [] }, J.S);
     await J.call(`/api/artifacts/${id}/comments`, { kind: "chat", text: "Thanks" });
+    await new Promise((go) => setTimeout(go, 1500));      // (a new one starts within half a second)
+    assert.equal(await J.run(`!!${T}`), false, "an old tour doesn't start by itself");
     await J.click(`document.querySelector("#chat-btn")`, "Chat");
     await J.until(`document.querySelectorAll(".chat-msg").length === 2`, "the chat came in");
-    assert.equal(await J.run(`!!${T}`), false, "an old tour doesn't start by itself");
     await J.click(`document.querySelector(".chat-tour")`, "Start the tour");
     await J.until(`/^Tour · 1 of 4/.test(${says} || "")`, "it starts on a press");
     // its link, followed where the sheet is open, twice

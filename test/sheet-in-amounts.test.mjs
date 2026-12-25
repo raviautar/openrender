@@ -22,7 +22,7 @@ test("amounts with a currency's code count, and show as they were written", () =
   assert.equal(x.engine.show("s1", 5, 1).text, "4,536.25 EUR");
 });
 test("amounts as India writes them, 12,34,567, in a file brought in: numbers, shown so", () => {
-  const rows = [["Party", "Amount", "Fee", "Rate", "Units"], ["Asha Traders", "12,34,567.50", "Rs. 1,200/-", "\u20b91,00,000", "1,234"], ["Ravi & Sons", "99,999.00", "Rs. 950/-", "\u20b9950", "12"], ["Kiran", "(1,00,000.00)", "-", "\u20b912,500", "7"]];
+  const rows = [["Party", "Amount", "Fee", "Rate", "Units"], ["Asha Traders", "12,34,567.50", "Rs. 1,200/-", "\u20b91,00,000", "1,234"], ["Rao & Sons", "99,999.00", "Rs. 950/-", "\u20b9950", "12"], ["Kiran", "(1,00,000.00)", "-", "\u20b912,500", "7"]];
   const x = filled(rows, "en-US", { places: true }), show = (r, c) => x.engine.show("s1", r, c).text;
   assert.deepEqual([1, 2, 3].map((r) => x.engine.value("s1", r, 1)), [1234567.5, 99999, -100000]);
   assert.deepEqual([sum(x, "=SUM(C2:C4)"), sum(x, "=SUM(D2:D4)")], [2150, 113450]);
