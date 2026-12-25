@@ -9,9 +9,12 @@
 import { authorPart } from "./ds-compile.js";
 import { parseDoc, serializeDoc, hashText } from "./doc-md.js";
 import { merge3 } from "./doc-merge.js";
+import { later } from "./later.js";
+
+const MORE = later("./ds-more.js", { rare: true, plain: true });
 
 const TOKENS = "tokens.json";
-const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
+export const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
 // The same value. An object's keys in another order are the same: one taken out and put back stands last.
 export const same = (x, y) => x === y || (Array.isArray(x) && Array.isArray(y)
   ? x.length === y.length && x.every((v, i) => same(v, y[i]))
@@ -21,7 +24,7 @@ const trim = (s) => s.replace(/\s+$/, "");
 const jsonText = (v) => JSON.stringify(v, null, 2) + "\n";
 const asSaved = (md) => trim(serializeDoc(parseDoc(md)));
 // The README's generated sections aren't the person's words.
-const wordsIn = (path, text) => (path === "README.md" ? authorPart(text || "") : text || "");
+export const wordsIn = (path, text) => (path === "README.md" ? authorPart(text || "") : text || "");
 
 // Two readings of one system say the same. (Times aren't compared: the hosted site may have the files from another
 // server. Every save writes its time into design-system.json.)
@@ -74,10 +77,10 @@ function isIn({ base, text }, now) {
 
 // read() -> the system as GET ds answers it; write(files, {bases, leaving}) -> POST ds/files; fresh(data): a newer
 // copy was read; failed(e): something isn't saved; over(): all of it is, after that; dropped(e): an edit that can't be made any more; merged(path):
-// both changed the same words, and both are there now. keep: {get(), set(v)}, where a copy of what isn't saved yet is
-// kept (this browser's storage), so a closed tab, a crash or a server that is gone loses nothing: recover() on the next
-// visit saves it, made on what is there by then.
-export function createSaves({ read, write, fresh = () => {}, failed = () => {}, over = () => {}, dropped = () => {}, merged = () => {}, keep = null, delay = { edits: 350, words: 700 }, retries = [2000, 4000, 8000, 15000, 30000, 60000] }) {
+// both changed the same words, and both are there now. here: where a copy of what isn't saved yet is kept, each window's
+// its own (left-here.js), so a closed tab, a crash or a server that is gone loses nothing: recover() on the next visit
+// saves it, made on what is there by then.
+export function createSaves({ read, write, fresh = () => {}, failed = () => {}, over = () => {}, dropped = () => {}, merged = () => {}, here = null, delay = { edits: 350, words: 700 }, retries = [2000, 4000, 8000, 15000, 30000, 60000] }) {
   let data = null, copy = new Map();          // the newest reading, and its texts (null: a file without one)
   let edits = [], tokens = {}, broken = null; // tokens: the copy's tokens.json with the edits made on it
   let lost = [];                              // each tokens.json sent with no answer: {base, text, edits}, base: what it was made on
@@ -96,11 +99,11 @@ export function createSaves({ read, write, fresh = () => {}, failed = () => {}, 
   const dirty = () => edits.length > 0 || [...words.keys()].some(unsaved);
   // The copy kept: the words not saved, each with what they started from, and tokens.json with the edits on it.
   function keepNow() {
-    if (!keep) return;
-    if (!dirty()) { if (kept) { kept = false; tokensBase = null; try { keep.set(null); } catch {} } return; }
+    if (!here) return;
+    if (!dirty()) { if (kept) { kept = false; tokensBase = null; here.keep(null); } return; }
     kept = true;
     const ws = [...words].filter(([p]) => unsaved(p)).map(([path, w]) => ({ path, base: w.base, mine: mineOf(w), clear: !!w.clear }));
-    try { keep.set({ at: Date.now(), words: ws, tokens: edits.length ? { base: tokensBase ?? copy.get(TOKENS) ?? "", text: jsonText(tokens) } : null }); } catch {}
+    here.keep({ at: Date.now(), words: ws, tokens: edits.length ? { base: tokensBase ?? copy.get(TOKENS) ?? "", text: jsonText(tokens) } : null });
   }
 
   // ---------- the copy
@@ -278,33 +281,20 @@ export function createSaves({ read, write, fresh = () => {}, failed = () => {}, 
     retry() { if (error) { tries = 0; save(); } },
     // The page is being left: what isn't saved goes out at once, without reading first.
     leave() { if (dirty()) { keepNow(); leaving = true; save(); } },
-    // What a visit before left unsaved (keep), put back on this copy and saved: {at, stayed()} when there was some, else
-    // null. Words go on the newest text block by block; tokens.json gets what they changed, value by value, except a value
-    // changed since somewhere else too: that stays (stayed() says how many, once saved).
-    recover() {
-      let k = null;
-      try { k = keep?.get(); } catch {}
-      if (!k || typeof k !== "object") return null;
-      let any = false;
-      const stayed = { n: 0 };      // his values that changed somewhere else since: those stay as they are now
-      for (const w of Array.isArray(k.words) ? k.words : []) {
-        if (typeof w?.path !== "string" || typeof w.mine !== "string" || typeof w.base !== "string" || unsaved(w.path)) continue;
-        if (trim(wordsIn(w.path, copy.get(w.path))) === w.mine) continue;
-        words.set(w.path, { base: w.base, get: () => w.mine, note: true, clear: !!w.clear, sent: [] });
-        any = true;
-      }
-      const t = k.tokens;
-      if (t && typeof t.text === "string" && t.text !== copy.get(TOKENS) && !broken) {
-        let was = {}, mine = null;
-        try { was = t.base?.trim() ? JSON.parse(t.base) : {}; mine = JSON.parse(t.text); } catch {}
-        if (isObj(mine) && isObj(was)) {
-          const fn = (v) => { stayed.n = 0; const m = mergeJson(was, mine, clone(v), stayed); for (const key of Object.keys(v)) delete v[key]; Object.assign(v, m); };
-          try { const next = clone(tokens); fn(next); tokens = next; edits.push(fn); tokensBase = copy.get(TOKENS) ?? ""; any = true; } catch {}
-        }
-      }
-      if (!any) { kept = true; keepNow(); return null; }
-      kept = true;
-      return { at: Number(k.at) || Date.now(), stayed: () => stayed.n };
+    // What windows that are gone left unsaved (here), one after the other put back on this copy, to be saved: a function
+    // -> what to say of it then, or null when there was none. Words go on the newest text block by block; tokens.json gets
+    // what they changed, value by value, except a value changed since somewhere else too: that stays.
+    async recover() {
+      const back = [];
+      let L;
+      await here?.take(async (k) => {
+        L = await MORE();
+        const one = L.putBack(k, { copy, words, unsaved, broken, edit(fn) { const next = clone(tokens); fn(next); tokens = next; edits.push(fn); tokensBase ??= copy.get(TOKENS) ?? ""; } });
+        kept = true;
+        keepNow();
+        if (one) back.push(one);
+      });
+      return back.length ? () => L.savedNow(back) : null;
     },
   };
 }

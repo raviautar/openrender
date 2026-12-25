@@ -47,6 +47,7 @@
 - The contrast shown by a colour counts only the grounds it is said to carry words on, not those it says never to use.
 - ⌘Z pressed right after a file, a component or a set is deleted or added takes that back. Until it was saved, it took back the change before.
 - A colour, size or part you added stays there once when the answer to its save got lost on the way. It could say that the name was used already, and that your change wasn't saved.
+- The same design system open in two tabs without a line, and both closed: what was changed in each is saved at the next visit. The second one's changes took the place of the first's.
 
 ### The hosted site
 
