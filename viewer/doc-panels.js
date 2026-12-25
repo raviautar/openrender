@@ -311,13 +311,14 @@ export function createPanels(C) {
     renderHistory();
     if (E.readOnly) { toast("Viewing. Choose Edit to put it back"); return; }
     if (E.held("put it back")) return;
+    const gone = plan.over != null ? plainOf(E.blocks[p.overAt]).replace(/\s+/g, " ").trim() : "";      // (the line it became since: said, it goes)
     const first = E.putBlocks(plan.list, plan);
     if (!first) { toast("Couldn't put it back: the doc changed. Look at the version again"); return; }
     const el = E.els.get(first);
     el?.scrollIntoView({ block: "center" });
     el?.classList.add("flash"); setTimeout(() => el?.classList.remove("flash"), 1200);
     const back = E.undoOnly();
-    toast(`${kindSaid(plan.list)} is back where it was`, { action: { label: "Undo", onClick: () => { if (!back()) toast(`Couldn't undo that: something changed since. ${K("⌘Z")} takes back one step at a time`); } } });
+    toast(`${kindSaid(plan.list)} is back ${gone ? `in place of “${gone.length > 60 ? `${gone.slice(0, 59)}…` : gone}”` : "where it was"}`, { action: { label: "Undo", onClick: () => { if (!back()) toast(`Couldn't undo that: something changed since. ${K("⌘Z")} takes back one step at a time`); } } });
   }
 
   // ---------- export
