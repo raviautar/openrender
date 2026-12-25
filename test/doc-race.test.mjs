@@ -160,6 +160,56 @@ test("two tabs with unsaved words are both deleted elsewhere: both go on in new 
   assert.deepEqual(Object.values(await D.all()).sort(), ["One.\n", "Three. In three.\n", "Two. In two.\n"]);
 });
 
+test("a tab left with unsaved words that clash with an agent's: both are kept, and the page says so when the tab is shown again", async () => {
+  const D = await make("One two three four five.\n", "Second.\n"), d = await open(D);
+  const said = () => [...document.querySelectorAll(".toast")].map((t) => t.textContent).join(" ");
+  net = offline; deaf = true;
+  d.write(0, " six", "One two three four".length);
+  await d.go("t2");
+  await api("PUT", `${D.base}/tabs/t1`, { markdown: "One two.\n" });
+  net = null; deaf = false;
+  hear("online");
+  await until(async () => /six/.test(await D.text()));
+  assert.equal(await D.text(), "One two three four six five.\n\nOne two.\n");
+  assert.doesNotMatch(said(), /Both are kept/, "not over another tab's words");
+  await d.go("t1");
+  await until(() => /Both are kept, one under the other/.test(said()));
+  await d.go("t2"); await d.go("t1");
+  assert.equal(said().match(/Both are kept/g).length, 1, "said once");
+});
+
+test("deleting the tab on screen: words an agent wrote in it that the page hadn't yet keep it there, and it goes at the next try; one's own words are no reason to stay", async () => {
+  const P = Object.getPrototypeOf(document.createElement("i"));
+  P.showModal ??= function () { this.setAttribute("open", ""); };
+  P.close ??= function () { this.removeAttribute("open"); fire(this, "close"); };
+  const D = await make("One.\n", "Two.\n", "Three.\n"), d = await open(D);
+  const said = () => [...document.querySelectorAll(".toast")].map((t) => t.textContent).join(" "), tabs = async () => (await api("GET", D.base)).tabs.map((t) => t.id).join(" ");
+  const del = async (tab) => {
+    fire(document.querySelector(`.doc-outline-pinned [data-tab="${tab}"] .ol-name`), "keydown", { key: "Delete" });
+    await until(() => document.querySelector("dialog.oa-dialog"));
+    fire(document.querySelector('dialog.oa-dialog [value="yes"]'), "click");
+  };
+  deaf = true;
+  await api("PUT", `${D.base}/tabs/t1`, { markdown: "One.\n\nThe agent's findings.\n" });
+  await del("t1");
+  await until(() => /still here/.test(said()));
+  assert.equal(await tabs(), "t1 t2 t3");
+  await until(() => d.lines().includes("The agent's findings."));
+  await del("t1");
+  await until(async () => (await tabs()) === "t2 t3");
+  // Its own save arrived, the answer didn't: nobody else wrote.
+  deaf = false;
+  await until(() => page.currentTab() === "t2");
+  net = (c) => { if (c.method === "PUT") c.lost = true; };
+  d.write(0, " Mine.");
+  await until(async () => /Mine/.test(await D.text("t2")));
+  await tick(50);
+  net = null;
+  await del("t2");
+  await until(async () => (await tabs()) === "t3");
+  assert.equal(said().match(/still here/g).length, 1, said());
+});
+
 test("a deleted tab's id isn't given out again, so its words and its Undo never reach a new tab", async () => {
   const D = await make("One.\n", "Two.\n", "Private list.\n"), d = await open(D, { tab: "t3" });
   net = offline; deaf = true;

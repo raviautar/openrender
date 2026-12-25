@@ -350,7 +350,7 @@ export async function startDoc(A, ctx) {
   }
   async function lookAgain() {
     for (const t of D.info.tabs) titles.set(t.id, t.title);
-    try { D.info = await req("GET", base); } catch { return; }
+    try { D.info = await req("GET", base); } catch { return false; }
     D.info.tabs = D.info.tabs.map((t) => withName(tabAt(t.id), t));
     applyFonts(); applyWide();
     const was = D.tab;
@@ -831,9 +831,23 @@ export async function startDoc(A, ctx) {
     if (E.held("delete a tab")) return;
     const ok = await confirmDialog({ title: `Delete “${D.info.tabs.find((x) => x.id === tid).title}”?`, body: "The tab and its text go. To get them back, restore an earlier version.", confirm: "Delete", danger: true });
     if (!ok) return;
+    // The tab on screen goes as it was seen here: with words in it that came in since, it stays and shows them.
+    const here = sync.tab === tid ? E.markdown() : null;
+    const go = async (again) => {
+      if (here != null) { sync.deleting(tid); await sync.save(); }          // (a save on its way first: its answer has the hash)
+      const shown = here != null && sync.tab === tid, same = () => sync.tab === tid && E.markdown() === here;
+      if (!shown || same()) try { return await req("DELETE", `${base}/tabs/${enc(tid)}${shown ? `?base=${enc(sync.baseHash)}` : ""}`); } catch (e) {
+        if (e.status !== 409 || !shown) throw e;
+        sync.deleting(tid, false);
+        await sync.pull(tid);
+        // (What the server had more of was my own: a save whose answer got lost.)
+        if (!again && same()) return go(true);
+      }
+      throw Object.assign(new Error("Someone wrote in this tab a moment ago, so it's still here. Delete it again if it can go."), { stays: true });
+    };
     sync.deleting(tid);
     deletedHere.add(tid);
-    try { await req("DELETE", `${base}/tabs/${enc(tid)}`); await reloadInfo(); toast("Tab deleted"); } catch (e) { sync.deleting(tid, false); toast(e.message, { error: true }); }
+    try { await go(); await reloadInfo(); toast("Tab deleted"); } catch (e) { sync.deleting(tid, false); deletedHere.delete(tid); toast(e.message, e.stays ? { ms: 8000 } : { error: true }); }
   }
   function renameTab(tid) {
     const holder = (outlineCard || pinned).querySelector(`.ol-tab[data-tab="${CSS.escape(tid)}"] .ol-name`);
@@ -1147,7 +1161,8 @@ export async function startDoc(A, ctx) {
 
   // ---------- what the artifact page asks of a doc
 
-  async function refresh() { await reloadInfo(); if (D.tab) await sync.pull(D.tab); await side.loadSuggestions(); art.checkSheets(true); }
+  // False when the doc or its tab couldn't be read.
+  async function refresh() { let ok = await reloadInfo() !== false; if (D.tab && await sync.pull(D.tab) === false) ok = false; await side.loadSuggestions(); art.checkSheets(true); return ok; }
   let refreshedAt = A.updatedAt ?? null;          // the doc was read at its opening
 
   return {
@@ -1160,8 +1175,8 @@ export async function startDoc(A, ctx) {
     refresh,
     // The hosted site asks every few seconds whether anything changed: the doc, its tab and its suggestions are read
     // again only once the render's updatedAt moved on from the one they were last read at (any change to them moves
-    // it). at: that updatedAt (artifact.js); without it, read.
-    refreshIfChanged: async (at) => { if (at != null && at === refreshedAt) return; await refresh(); refreshedAt = at ?? null; },
+    // it). at: that updatedAt (artifact.js); without it, read. One that couldn't be read is read at the next look.
+    refreshIfChanged: async (at) => { if (at != null && at === refreshedAt) return; if (await refresh()) refreshedAt = at ?? null; },
     history: { get canUndo() { return E.canUndo; }, get canRedo() { return E.canRedo; }, undo: () => E.undo(), redo: () => E.redo() },
     closePanels() { side.closePanel(); syncCommentsBtn(); },
     openExport: () => side.openExport(ctx.info || {}),
