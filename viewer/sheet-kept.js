@@ -145,8 +145,9 @@ export function countOf(ref, test, X) {
 export function eachMatch(args, X, from, fn, part = null) {
   const gone = firstErr(...args.filter((_, i) => i < from || (i - from) % 2 === 0));
   if (gone) return gone;
+  if ((args.length - from) % 2) return E.VALUE;      // a range without its condition: one left half written, or a comma too many
   const refs = [], tests = [];
-  for (let i = from; i + 1 < args.length; i += 2) {
+  for (let i = from; i < args.length; i += 2) {
     if (size(args[i]) !== size(args[0])) return E.VALUE;
     refs.push(part ? part(args[i], X) : args[i]); tests.push(criterion(scalar(args[i + 1], X), X.locale));
   }
