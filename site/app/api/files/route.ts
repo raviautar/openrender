@@ -22,7 +22,7 @@ async function take(request: Request) {
     remove: (key: string) => service.storage.from(BUCKET).remove([key]),
     waiting: async (folder: string) => {
       const { data, error } = await service.storage.from(BUCKET).list(folder, { limit: 100, sortBy: { column: "created_at", order: "desc" } });
-      return error || !data ? null : data.filter((f) => f.id).map((f) => ({ name: f.name, size: Number(f.metadata?.size ?? 1) }));
+      return error || !data ? null : data.filter((f) => f.id).map((f) => ({ name: f.name, size: Number(f.metadata?.size ?? 1), at: Date.parse(f.created_at || "") }));
     },
   });
   return new Response(`${r.text}\n`, { status: r.status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });

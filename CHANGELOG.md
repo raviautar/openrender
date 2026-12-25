@@ -86,7 +86,7 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 - Export, Web page (.html): the deck as one file that plays in any browser, offline too, without your notes and skipped slides.
 - Charts by hand, from a small table you type or paste in. Charts and numbers can come from a sheet, follow their cells, and say when the sheet changed, with one press for all of them.
 - One more layout, Big numbers. A slide with words can change its layout, and Look gives the whole deck its font, colours and background, with one Undo.
-- Several slides picked in the strip move, copy and delete together. Find has Replace, in the words and in the notes. ⌘G groups, Tab moves a bullet in, ⌘K links. Replace in every slide reads the slides all at once, so on the site a deck of 120 no longer takes half a minute.
+- Several slides picked in the strip move, copy and delete together. Find has Replace, in the words and in the notes. ⌘G groups, Tab moves a bullet in, ⌘K links. Replace in every slide takes the words Find already read, so on the site a deck of 120 no longer takes half a minute.
 - Presenting: your phone shows the notes, the time, and Back and Next (on the hosted site, or when your phone can reach your OpenRender). B makes the screen black and W white until you go on. Rehearse times each slide against the talk's length. A reload goes on at the same slide, and Copy link to present from here opens the show there. A film on a slide plays and pauses with a click, or by itself when its slide shows if it is set to, and stops when the slide goes.
 - Presenting: D or the pen in the bar draws on the slide; E wipes its lines and Esc stops drawing. When the connection goes in the middle of a talk, the show goes on with the slides it has (up to twelve are kept loaded), and a slide it doesn't have says so while the show stays where it is.
 - A deck made from a doc says when the doc changed since, and takes in its new words slide by slide. It never writes over a slide you worked on.
@@ -96,7 +96,7 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 - Slides from PowerPoint: a doughnut chart comes in as a doughnut (it was a pie) and a radar chart as a radar (it was a marked place with its numbers); an area chart's areas are filled as PowerPoint draws them; a link has the theme's link colour, not its first accent. Both go out to PowerPoint again as a doughnut and a radar you can edit (they went out as pictures).
 - Replace keeps a sign written as a code (€, —, é in a slide's file) as it was, and leaves the words drawn in a chart alone, as Find does. A slide number from PowerPoint says the number the slide has now: after a move, in a copy.
 - Words you typed on a slide somebody else changed meanwhile are kept beside it, also when the connection goes right then; they could be dropped without a word.
-- In a long deck a change no longer reads every slide again. On the hosted site, twenty slides moved in a deck of 120 are saved in 0.2 s (it took a second or more), and Undo in 0.4 s.
+- In a long deck a change no longer reads every slide again. On the hosted site, twenty slides moved in a deck of 120 are saved in about a second (it took seven), and so is Undo (it took ten).
 
 ### Designs
 
@@ -162,6 +162,7 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 - What you type while the server is away or the connection is down is kept in the browser and saved when it is back.
 - Easier to read and to use by keyboard: enough contrast, less motion for who asked for it, a list of shortcuts that is true for each kind.
 - A .txt your agent or the command line brings in is a doc of its words, as on the home page; it became a sheet of one column. One whose lines are plainly a table (tabs, or the same commas or semicolons in every line) is a sheet, on the home page too.
+- A render and the home page open when Google's font server is slow or blocked; they waited for the fonts, however long that took.
 
 ### The hosted site
 

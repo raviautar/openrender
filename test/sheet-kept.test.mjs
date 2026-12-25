@@ -225,3 +225,13 @@ test("empty cells counted down a whole column end where the sheet does, also aft
   S.run(...undo);
   assert.deepEqual(all(), [20, 0, 20, 0, 40]);
 });
+
+test("a total by OFFSET or INDIRECT over a column worked out after it goes on from the rows above, cents and all", () => {
+  const f = {};
+  for (let r = 1; r <= 60; r++) f[`D${r}`] = `=B${r}*0.1`;
+  for (let r = 1; r <= 5; r++) Object.assign(f, { [`A${r}`]: "=SUM(OFFSET(D1,0,0,60,1))", [`C${r}`]: '=AVERAGE(INDIRECT("D1:D60"))' });
+  const S = sixty(f);
+  assert.deepEqual([S.at("A1"), S.at("C1"), S.at("A5"), S.at("C5")], [183, 3.05, 183, 3.05]);      // (they said #VALUE!)
+  S.run({ op: "cells.set", at: "B41", values: [[1041]] });
+  assert.deepEqual([S.at("A1"), S.at("A5"), S.opened("A3")], [283, 283, 283]);
+});

@@ -115,6 +115,7 @@ export function* each(args, X, gap = 0) {
 // What each addition rounds away is kept apart and added at the end (Neumaier's way).
 export class Sum {
   constructor() { this.s = 0; this.c = 0; }
+  static from(s, c) { const t = new Sum(); t.s = s; t.c = c; return t; }
   add(v) { const s = this.s, t = s + v; this.c += Math.abs(s) >= Math.abs(v) ? s - t + v : v - t + s; this.s = t; }
   get v() { const t = this.s + this.c; return Number.isFinite(t) ? t : this.s; }
 }
