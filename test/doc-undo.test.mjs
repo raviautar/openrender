@@ -704,6 +704,33 @@ test("page: an agent's write waits until the letters being composed are done", a
   await until(() => S.text.get("t1") === "One, agent. a\u00e9\n\nTwo.\n\nThree.\n");
 });
 
+test("page: a suggestion whose very figure he changed since says what is there now; Accept all leaves it, Accept on its card puts it in over his", async () => {
+  const S = server({ t1: "The rent is 870 a month.\n\nOrder the lamps.\n" });
+  const ag = { name: "Agent", kind: "agent" };
+  S.suggestions = [
+    { id: "s1", tab: "t1", kind: "text", before: "The rent is ", quote: "900", after: " a month.", text: "950", hint: 0, blockText: "The rent is 900 a month.", author: ag, replies: [] },
+    { id: "s2", tab: "t1", kind: "text", before: "Order the ", quote: "lamps", after: ".", text: "chairs", hint: 1, blockText: "Order the lamps.", author: ag, replies: [] },
+  ];
+  const d = await openPage(S);
+  await until(() => document.querySelectorAll(".mcard.sg").length === 2, "both cards");
+  const card = (id) => [...document.querySelectorAll(".mcard.sg")].find((c) => c.textContent.includes(id === "s1" ? "950" : "chairs"));
+  assert.match(card("s1").querySelector(".mc-note")?.textContent || "", /It says “870” here now.*Accept all leaves it/);
+  assert.equal(card("s2").querySelector(".mc-note"), null, "the other has no note");
+  d.page.side.openPanel();
+  await until(() => !!document.querySelector(".dp-acc"), "Accept all");
+  fire(document.querySelector(".dp-acc"), "click");
+  await until(() => d.lines()[1] === "Order the chairs.", "the other is taken");
+  await until(() => /Accepted 1 suggestion\. 1 waits for a look/.test(d.toasts()), "said: one waits");
+  const accepts = () => S.calls.filter((c) => /\/accept$/.test(c.at));
+  assert.deepEqual(accepts().map((c) => c.at), ["/suggestions/s2/accept"], "Accept all left the one over his figure");
+  assert.equal(d.lines()[0], "The rent is 870 a month.");
+  d.page.side.closePanel();
+  await until(() => !!card("s1")?.querySelector(".mc-accept") && !card("s2"), "its card is still there, the other gone");
+  fire(card("s1").querySelector(".mc-accept"), "click");
+  await until(() => accepts().length === 2, "taken from its card");
+  assert.deepEqual(accepts()[1].body, { over: true }, "asked over his, from the card that showed it");
+});
+
 test("page: Accept, Restore this version and Replace all are each one Cmd+Z, which leaves an agent's later words", async () => {
   const S = server({ t1: "One old.\n\nTwo old.\n" });
   S.suggestions = [{ id: "s1", tab: "t1", kind: "text", before: "One ", quote: "old", after: ".", text: "new", hint: 0, blockText: "One old.", author: { name: "Agent", kind: "agent" }, replies: [] }];
@@ -853,6 +880,32 @@ test("saves: a tab the person deletes takes its unsaved words along; not deleted
   await sync.keepTabs(["t2"], async () => { made++; return "t9"; });
   await sync.open("t2");
   assert.deepEqual([made, sync.tab, sync.dirty], [0, "t2", false]);
+});
+
+for (const first of ["the first window", "the second one"]) test(`saves: lines typed while the server was away, a second window takes them in and goes on in them, and ${first} saves first: every line is there once`, async () => {
+  for (const [kept, on] of [["One.\n\nMilk\n\nEggs\n", "One.\n\nMilk\n\nEggs and ham\n"], ["One.\n\nMilk\n\nCall the printer Friday\n", "One.\n\nCall the printer before Friday noon\n"]]) {
+    const F = files({ t1: "One.\n" }), store = new Map();
+    const open = (name) => {
+      const E = plainEditor(), all = () => [...store].map(([key, raw]) => ({ tab: "t1", key, raw, d: JSON.parse(raw) })).filter((f) => f.d.md != null);
+      return { E, sync: createSync({ E, withIds, get: F.get, put: F.put, delay: 1e6, retries: [1e6], drafts: {
+        all, set(tab, d) { if (d) store.set(name, JSON.stringify(d)); else store.delete(name); },
+        drop(f, saved) { if (store.get(f.key) !== f.raw) return; store.delete(f.key); if (saved) store.set(f.key, JSON.stringify({ went: hashText(f.d.md) })); }, went: () => JSON.parse(store.get(name) || "{}").went ?? null,
+      } }) };
+    };
+    const a = open("a"), b = open("b");
+    await a.sync.open("t1");
+    F.down = true;
+    a.E.blocks = withIds(parseDoc(kept));
+    await a.sync.save();
+    await b.sync.open("t1");
+    assert.equal(b.E.markdown(), kept);
+    b.E.blocks = withIds(parseDoc(on));
+    F.down = false;
+    for (const w of first === "the first window" ? [a, b] : [b, a]) await w.sync.save();
+    await a.sync.pull("t1"); await b.sync.pull("t1");
+    assert.deepEqual([F.text.get("t1"), a.E.markdown(), b.E.markdown()], [on, on, on]);
+    assert.equal(store.size, 0);
+  }
 });
 
 test("saves: no server at all: tabs already opened still open, a new one says so and leaves the page where it was", async () => {

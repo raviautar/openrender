@@ -19,7 +19,7 @@ test("after a PowerPoint import, one line says what differs, goes to its slide, 
   await until(() => p.slides.length === 7, "the slides");
   const line = () => p.$(".deck-imported");
   await until(() => line() && !line().hidden, "the line");
-  assert.match(line().textContent, /From PowerPoint:.*radar chart isn(?:'|&#39;)t drawn/);
+  assert.match(line().textContent, /From PowerPoint:.*surface chart isn(?:'|&#39;)t drawn/);
   assert.match(line().textContent, /1 more/);
   const goes = line().querySelector("[data-go]");
   assert.equal(goes.textContent, "Slide 6");

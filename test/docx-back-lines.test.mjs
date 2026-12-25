@@ -81,18 +81,22 @@ test("he and she changed the same figure: hers waits apart, and taken by hand it
     assert.equal(r.unsure, 1, `${was}: ${JSON.stringify(r)}`);
     const items = await acceptAll(id);
     assert.equal(await md(id), `First line here.\n\n${his}\n\nLast line here.\n`, `${was}: Accept all leaves it`);
-    await j("POST", `/api/artifacts/${id}/doc/suggestions/${items[0].id}/accept`, {});
+    assert.equal((await j("POST", `/api/artifacts/${id}/doc/suggestions/${items[0].id}/accept`, {})).status, 409, `${was}: not over his unasked`);
+    assert.equal((await j("POST", `/api/artifacts/${id}/doc/suggestions/${items[0].id}/accept`, { over: true })).status, 200);
     assert.equal(await md(id), `First line here.\n\n${hers}\n\nLast line here.\n`, `${was}: taken by hand`);
   }
 });
 
-test("an agent's suggestion on a figure he changed since: taken, its figure stands whole in place of his", async () => {
+test("an agent's suggestion on a figure he changed since: refused unasked; taken over his, its figure stands whole in place of his", async () => {
   const id = await doc("The budget is 1.250 euro for the year.\n");
   const r = await fetch(`${S.url}/api/artifacts/${id}/doc/tabs/t1/edits`, { method: "POST", headers: { "content-type": "application/json", "x-openrender-agent": "Claude", "x-openrender-session": "s-figure" }, body: JSON.stringify({ edits: [{ find: "1.250", replace: "1.500" }], suggest: true, as: "agent", name: "Claude" }) });
   assert.equal(r.status, 200);
   await put(id, "The budget is 11.250 euro for the year.\n");
   const items = (await j("GET", `/api/artifacts/${id}/doc/suggestions`)).body.items;
-  await j("POST", `/api/artifacts/${id}/doc/suggestions/${items[0].id}/accept`, {});
+  const no = await j("POST", `/api/artifacts/${id}/doc/suggestions/${items[0].id}/accept`, {});
+  assert.equal(no.status, 409);
+  assert.match(no.body.error, /no longer there: it says “11\.250” there now/);
+  await j("POST", `/api/artifacts/${id}/doc/suggestions/${items[0].id}/accept`, { over: true });
   assert.equal(await md(id), "The budget is 1.500 euro for the year.\n");
 });
 

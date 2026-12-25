@@ -30,6 +30,16 @@ test("a division by nothing names the cell, and the fix goes for the cells with 
   assert.equal(why({ C1: "=AVERAGE(A1:A9)" }, "C1").say, "There are no numbers in A1:A9.");
 });
 
+test("a fix keeps the $ signs, so the same fix in the cells under it reads the same total or list", () => {
+  const share = why({ A1: [["Tea", 10, "=B1/$E$1"], ["Cake", 30, "=B2/$E$1"], ["Pie", 60, "=B3/$E$1"]] }, "C1");
+  assert.equal(share.say, "It divides by E1, which is empty.");
+  assert.deepEqual(share.w.fixes[0].more.ops[0].values, [['=IF($E$1=0,"",B1/$E$1)'], ['=IF($E$1=0,"",B2/$E$1)'], ['=IF($E$1=0,"",B3/$E$1)']]);
+  assert.equal(why({ B1: 5, B2: 5, C1: "=9/(B1-$B$2)" }, "C1").say, "It divides by B1-B2, which is 0.");
+  const look = why({ A1: [["", "=VLOOKUP($A$1,Costs!$A$1:$B$5,2,FALSE)"], ["", "=VLOOKUP($A$1,Costs!$A$1:$B$5,2,FALSE)"]] }, "B1", GOODS);
+  assert.deepEqual(look.w.fixes[0].more.ops[0].values, [1, 2].map(() => ['=IF($A$1="","",VLOOKUP($A$1,Costs!$A$1:$B$5,2,FALSE))']));
+  assert.equal(why({ C1: "=VLOOKUP(\"Tea\",Costs!$A$1:$B$5,3,FALSE)" }, "C1", GOODS).say, "It asks for column 3 of Costs!A1:B5, which has 2.");
+});
+
 test("an error read from another cell is explained where it starts, on another tab too", () => {
   const w = why({ A1: 5, C1: "=A1/B1", D1: "=C1*2", E1: "=SUM(C1:D1)+1" }, "E1");
   assert.equal(w.from, "C1"); assert.equal(w.here, false);

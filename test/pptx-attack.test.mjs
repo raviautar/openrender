@@ -60,8 +60,8 @@ const MP4 = Buffer.concat([Buffer.from("00000018667479706d703432000000006d703432
 
 // ---------- what may come out
 
-const TAGS = new Set("html head meta link script body div p h1 h2 h3 span a br img video svg path defs linearGradient radialGradient stop table colgroup col tbody tr td th text line rect circle title".split(" "));
-const ATTRS = new Set("lang charset rel href src class style alt target controls playsinline poster role aria-label colspan rowspan xmlns viewBox preserveAspectRatio d fill fill-rule stroke stroke-width stroke-linejoin stroke-linecap stroke-dasharray stroke-opacity vector-effect fill-opacity id cx cy r x y rx x1 y1 x2 y2 width height offset stop-color stop-opacity font-family font-size font-weight text-anchor data-oa-group data-oa-missing data-oa-placeholder data-oa-image data-oa-shape data-oa-ends data-oa-chart data-oa-master data-oa-locked".split(" "));
+const TAGS = new Set("html head meta link script body div p h1 h2 h3 span a br img video svg path defs linearGradient radialGradient stop table colgroup col tbody tr td th text line rect circle polygon title".split(" "));
+const ATTRS = new Set("lang charset points rel href src class style alt target controls playsinline poster role aria-label colspan rowspan xmlns viewBox preserveAspectRatio d fill fill-rule stroke stroke-width stroke-linejoin stroke-linecap stroke-dasharray stroke-opacity vector-effect fill-opacity id cx cy r x y rx x1 y1 x2 y2 width height offset stop-color stop-opacity font-family font-size font-weight text-anchor data-oa-group data-oa-missing data-oa-placeholder data-oa-image data-oa-shape data-oa-ends data-oa-chart data-oa-master data-oa-locked".split(" "));
 const ASSET = /^\.\.\/assets\/[0-9a-f]{32}\.(png|jpg|gif|webp|bmp|mp4|webm)$/;
 const JUNK = /\bNaN\b|\bundefined\b|\bInfinity\b|\[object |\[native code/;
 const un = (s) => s.replace(/&(amp|lt|gt|quot);/g, (m, k) => ({ amp: "&", lt: "<", gt: ">", quot: '"' }[k]));

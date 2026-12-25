@@ -61,6 +61,7 @@ test("near: the addresses a page loads from are in its own folder, those it only
   same(`<link rel="preconnect" href="https://fonts.gstatic.com">`);
   same(`<script src="https://cdn.jsdelivr.net/npm/d3@7/+esm" type="module" integrity="sha384-abc"></script>`);
   same(`<script type="application/json">{"from": "https://unpkg.com/x.js"}</script>`);
+  same(`<meta http-equiv="Content-Security-Policy" content="script-src https://unpkg.com"><script src="https://unpkg.com/x.js"></script>`);
   assert.match(near(`<script type="importmap">{"imports": {"three": "https://unpkg.com/three@0.160.0/build/three.module.js"}}</script>`, "ID"), /"three": "\/a\/ID\/run\/libs\/unpkg\.com\/three@0\.160\.0/);
   assert.match(near(`<style>@import url("//fonts.googleapis.com/css?family=A");</style>`, "ID"), /url\("\/a\/ID\/run\/libs\/fonts\.googleapis\.com\/css\?family=A"\)/);
   assert.match(near(`<script>new Blob(['importScripts("https://unpkg.com/x.js")'])</script>`, "ID", "127.0.0.1:4321"), /importScripts\("http:\/\/127\.0\.0\.1:4321\/a\/ID\/run\/libs\/unpkg\.com\/x\.js"/);
@@ -126,4 +127,15 @@ test("Get them again: the newest, and what is there while the web can't be reach
   assert.equal(await js(), "window.Chart = 5;");
   web.on = false;
   assert.equal(await js(), "window.Chart = 5;");
+});
+
+test("a server that wants an access token leaves the addresses as they are", async (t) => {
+  const token = "made-up-token-for-this-test-only", web = madeUp(), was = process.env.OPENRENDER_ACCESS_TOKEN;
+  process.env.OPENRENDER_ACCESS_TOKEN = token;
+  t.after(() => { if (was == null) delete process.env.OPENRENDER_ACCESS_TOKEN; else process.env.OPENRENDER_ACCESS_TOKEN = was; });
+  const S = await startServer({ watch: false, browser: null, webFetch: web.fetch }), headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+  t.after(() => S.stop());
+  const { id } = await (await fetch(`${S.url}/api/artifacts`, { method: "POST", headers, body: JSON.stringify({ type: "code", kind: "html", title: "Boats" }) })).json();
+  assert.ok((await fetch(`${S.url}/api/artifacts/${id}/code`, { method: "PUT", headers, body: JSON.stringify({ text: PAGE }) })).ok);
+  assert.ok((await (await fetch(`${S.url}/a/${id}/run/`, { headers: { ...headers, "sec-fetch-dest": "iframe" } })).text()).endsWith(PAGE));
 });
