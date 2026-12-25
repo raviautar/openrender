@@ -104,8 +104,11 @@ export function cellsApart(blocks, oi, o, n) {
   if (o?.type !== "table" || n?.type !== "table") return null;
   if ((o.header !== false) !== (n.header !== false) || (o.borders || "") !== (n.borders || "") || (o.width || "") !== (n.width || "") || !!o.total !== !!n.total) return null;
   const wo = width(o), wn = width(n);
-  const cols = fill(o.header === false ? [] : lcs(Array.from({ length: wo }, (_, c) => head(o, c)), Array.from({ length: wn }, (_, c) => head(n, c))), wo, wn);
-  if (!cols.length) return null;
+  const ho = Array.from({ length: wo }, (_, c) => head(o, c)), hn = Array.from({ length: wn }, (_, c) => head(n, c)), names = [ho, hn].every((l) => l.every((v) => once(l, v) >= 0));
+  // (a column in or out where names don't tell the columns apart: each is the one it has the most cells in common with. By
+  // place, every figure to the right of it would be a change of its own, and some of those without the others nonsense.)
+  const cols = wo === wn || names ? fill(o.header === false ? [] : lcs(ho, hn), wo, wn) : fillRows([], wo, wn, (a, b) => o.rows.reduce((k, _, r) => { const x = cellText(o, r, a); return k + (x.trim() && r < n.rows.length && x === cellText(n, r, b) ? 1 : 0); }, 0));
+  if (!cols.length || (wo !== wn && !names && cols.length < Math.min(wo, wn))) return null;
   if (cols.some(([a, b]) => (o.aligns?.[a] || "") !== (n.aligns?.[b] || ""))) return null;
   const key = (b, r, side) => cols.map((p) => norm(cellText(b, r, p[side]))).join("\u0001");
   const h = o.header === false ? 0 : 1;
@@ -214,6 +217,11 @@ function match(was, now, needed) {
   return to.some((t, i) => t < 0 && needed(i)) ? null : to;
 }
 const filled = (runs) => !!plainRuns(runs || []).trim();
+// Of the rows, or the columns, that a new one's figures stand in: those whose name another has too (or that have none), as
+// they read; "" when there are none. He may have moved one of them, and the list of names doesn't show it.
+const kinRows = (d, need) => { const l = [...new Set(d.list.filter((v, k) => need(k) && d.names.get(v).length > 1))]; return l.length ? keyOf(l.map((v) => kinOf(d, v))) : ""; };
+const kinCols = (d, need) => { const l = d.heads.flatMap((v, c) => (need(c) && d.heads.some((x, k) => k !== c && x === v) ? [c] : [])); return l.length ? keyOf(l.map((c) => d.rows.slice(d.h, d.h + 2).map((r) => r[c]))) : ""; };
+const rowNeeds = (s) => (c) => s.rows.some((r) => filled(r[c])), colNeeds = (s) => (k) => s.cols.some((one) => filled(one.cells[k]?.[1]));
 const rowKey = (d, r) => keyOf(d.rows[r]), colKey = (d, c) => keyOf(d.rows.map((r) => r[c]));
 
 // Its place in one table, by its row and column alone: {cell} | {row} | {afterRow} | {col} | {afterCol}, or null.
@@ -226,14 +234,15 @@ function spot(d, s, w) {
   }
   if (s.kind === "row") {
     if (s.del) { const row = rowNow(d, w.row); return row < 0 ? null : { row }; }
-    if (s.heads?.length && !match(s.heads, d.heads, (c) => s.rows.some((r) => filled(r[c])))) return null;
+    if (s.heads?.length && !match(s.heads, d.heads, rowNeeds(s))) return null;
+    if (w.kin && same(s.heads, d.heads) && kinCols(d, rowNeeds(s)) !== w.kin) return null;
     if (!s.heads?.length && !s.rows.every((r) => r.length <= d.w)) return null;
     const r = w.after ? rowNow(d, w.after) : -1;
     return r >= 0 || !w.after ? { afterRow: r } : { afterRow: Math.min(s.after?.art?.row ?? 0, d.rows.length - 1), loose: true };
   }
   if (s.del) { const col = colNow(d, w.col); return col < 0 ? null : { col }; }
   const names = s.cols[0].cells.map((x) => x[0]);
-  if (!match(names, d.list, (k) => s.cols.some((one) => filled(one.cells[k]?.[1])))) return null;
+  if (!match(names, d.list, colNeeds(s)) || (w.kin && same(names, d.list) && kinRows(d, colNeeds(s)) !== w.kin)) return null;
   const c = w.after ? colNow(d, w.after) : -1;
   return c >= 0 || !w.after ? { afterCol: c } : { afterCol: d.w - 1, loose: true };
 }
@@ -248,9 +257,9 @@ function stamp(blocks, bi, s, at, cache) {
     x = { kind: "text", ...anchorCell(blocks, bi, r, c, at.start, at.end), text: s.text, ...(d.h && r > 0 ? { head: cellText(b, 0, c).slice(0, 200) } : {}) };
     w = { cell: cellText(b, r, c).slice(0, 20000), from: at.start, row: rowWas(d, r), col: colWas(d, c), ...(c === 0 && r >= d.h ? { rest: d.rows[r].flatMap((t, k) => (k && t ? [{ col: k, name: once(d.heads, d.heads[k]) >= 0 ? d.heads[k] : "", words: t.slice(0, 60) }] : [])).slice(0, 30) } : {}) };
   } else if (s.kind === "row" && s.del) { x = { kind: "row", del: true, ...anchorTable(blocks, bi, at.row), table: said }; w = { row: rowWas(d, at.row), key: rowKey(d, at.row) }; }
-  else if (s.kind === "row") { x = { kind: "row", rows: s.rows, after: at.afterRow >= 0 ? anchorTable(blocks, bi, at.afterRow) : null, heads: d.heads, table: said, hint: bi }; w = { after: at.afterRow >= 0 ? rowWas(d, at.afterRow) : null }; }
+  else if (s.kind === "row") { x = { kind: "row", rows: s.rows, after: at.afterRow >= 0 ? anchorTable(blocks, bi, at.afterRow) : null, heads: d.heads, table: said, hint: bi }; w = { after: at.afterRow >= 0 ? rowWas(d, at.afterRow) : null, kin: kinCols(d, rowNeeds(x)) }; }
   else if (s.del) { x = { kind: "col", del: true, col: at.col, quote: cellText(b, 0, at.col).slice(0, 200), table: said, hint: bi }; w = { col: colWas(d, at.col), key: colKey(d, at.col) }; }
-  else { x = { kind: "col", cols: s.cols, after: at.afterCol >= 0 ? { col: at.afterCol, quote: cellText(b, 0, at.afterCol).slice(0, 200) } : null, table: said, hint: bi }; w = { after: at.afterCol >= 0 ? colWas(d, at.afterCol) : null }; }
+  else { x = { kind: "col", cols: s.cols, after: at.afterCol >= 0 ? { col: at.afterCol, quote: cellText(b, 0, at.afterCol).slice(0, 200) } : null, table: said, hint: bi }; w = { after: at.afterCol >= 0 ? colWas(d, at.afterCol) : null, kin: kinRows(d, colNeeds(x)) }; }
   // Whether another table had such a place too, and one under the same heading.
   const l = tablesOf(blocks, cache), rivals = l.filter((i) => i !== bi && spot(look(blocks[i], cache), x, w));
   return { ...x, was: { ...w, table: { n: l.length, nth: l.indexOf(bi), ...(rivals.length ? { rivals: rivals.some((i) => headingOver(blocks, i) === said.under) ? 2 : 1, key: tableKey(d) } : {}) } } };
@@ -438,7 +447,7 @@ export function shapeWas(w, clip) {
   const row = (r) => (r && typeof r === "object" ? (r.header ? { header: true } : { name: clip(r.name, 200), ...(r.kin != null ? { nth: int(r.nth), kin: key(r.kin), ...(r.twin ? { twin: key(r.twin) } : {}) } : {}) }) : null);
   const col = (c) => (c && typeof c === "object" ? { col: int(c.col), heads: key(c.heads), ...(c.name ? { name: clip(c.name, 200) } : {}) } : null);
   const t = w.table || {}, after = w.after && ("heads" in w.after ? col(w.after) : row(w.after));
-  return { ...(typeof w.cell === "string" ? { cell: clip(w.cell, 20000), from: int(w.from) } : {}), ...(w.row ? { row: row(w.row) } : {}), ...(w.col ? { col: col(w.col) } : {}), ...(Array.isArray(w.rest) ? { rest: w.rest.slice(0, 30).map((x) => ({ col: int(x?.col), name: clip(x?.name, 200), words: clip(x?.words, 60) })) } : {}), ...("after" in w ? { after: after || null } : {}), ...(w.key ? { key: key(w.key) } : {}), table: { n: int(t.n), nth: int(t.nth), ...(t.rivals ? { rivals: int(t.rivals), key: key(t.key) } : {}) } };
+  return { ...(typeof w.cell === "string" ? { cell: clip(w.cell, 20000), from: int(w.from) } : {}), ...(w.row ? { row: row(w.row) } : {}), ...(w.col ? { col: col(w.col) } : {}), ...(Array.isArray(w.rest) ? { rest: w.rest.slice(0, 30).map((x) => ({ col: int(x?.col), name: clip(x?.name, 200), words: clip(x?.words, 60) })) } : {}), ...("after" in w ? { after: after || null } : {}), ...(w.key ? { key: key(w.key) } : {}), ...(w.kin ? { kin: key(w.kin) } : {}), table: { n: int(t.n), nth: int(t.nth), ...(t.rivals ? { rivals: int(t.rivals), key: key(t.key) } : {}) } };
 }
 
 // What the server keeps of one sent to it (a Word file's tracked changes come this way): only these fields, clipped.

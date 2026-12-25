@@ -5,9 +5,12 @@
 // than the shown one are behind too, it is said once for the whole deck: one line, and Take them all puts every slide's
 // numbers and charts as their sheets say now, in one run (one Undo).
 //
-// chartLine({stage, id, readOnly, slide(): {id, file, hash} | null, slides(): [{id, file, hash}], run(ops, label),
+// chartLine({stage, id, readOnly, slide(): {id, file, hash} | null, slides(): [{id, file, hash, plain}], run(ops, label),
 //   look(): Promise<look>, slideW(), shown()})
 //   -> {check(force?), onOther(evt)}
+//
+// A slide's file is asked for once per hash, and not at all where plain says that nothing in it is from a sheet: a check
+// comes with every change of the deck, and one call per slide each time held the next save up for seconds on the site.
 
 import { icon, esc, toast } from "./ui.js";
 import { staleCharts, redraw, chartTags, chartFrom } from "./chart-from.js";
@@ -17,6 +20,7 @@ let figureTags, staleFigures, setFigure, sayFigure, valuesGot, reading = null;
 const loadFigures = () => (reading ||= import("./sheet-figures.js").then((m) => { ({ figureTags, staleFigures, setFigure, sayFigure, valuesGot } = m); }, (e) => { reading = null; throw e; }));
 
 const enc = encodeURIComponent;
+const FROM_SHEET = /data-oa-(chart|from)/;
 const quote = (t) => `“${t.length > 48 ? t.slice(0, 47).trimEnd() + "…" : t}”`;
 const getJson = (url) => fetch(url).then(async (r) => { const j = await r.json().catch(() => null); if (!r.ok) throw new Error(j?.error || `${r.status}`); return j; });
 
@@ -86,7 +90,20 @@ export function chartLine({ stage, id, readOnly = false, slide, slides = null, r
     }
     if ((line.hidden ? -1 : line.offsetHeight) !== was) shown();
   }
-  const textOf = (file) => fetch(`/api/artifacts/${enc(id)}/files/project/${enc(file)}`, { cache: "no-store" }).then((r) => (r.ok ? r.text() : ""));
+  const fileAt = (file) => `/api/artifacts/${enc(id)}/files/project/${enc(file)}`;
+  const textOf = (file) => fetch(fileAt(file), { cache: "no-store" }).then((r) => (r.ok ? r.text() : ""));
+
+  // file -> {hash, text: a promise of its words, "" when nothing in them is from a sheet}
+  const texts = new Map();
+  function heldText(x) {
+    if (x.plain) return "";
+    const had = texts.get(x.file);
+    if (had && x.hash != null && had.hash === x.hash) return had.text;
+    const text = fetch(fileAt(x.file), { cache: "no-store" }).then((r) => { if (!r.ok) throw new Error(`${r.status}`); return r.text(); }).then((t) => (FROM_SHEET.test(t) ? t : ""));
+    texts.set(x.file, { hash: x.hash, text });
+    text.catch(() => { if (texts.get(x.file)?.text === text) texts.delete(x.file); });
+    return text;
+  }
 
   // A sheet's range read once in a check, however many numbers and charts on the slides read it.
   const memo = () => { const m = new Map(); return (sheet, tab, range, at) => { const k = `${sheet}|${tab || ""}|${range}|${at ? `${at.run}:${at.seq}` : ""}`; if (!m.has(k)) m.set(k, sheetRows(sheet, tab, range, at)); return m.get(k); }; };
@@ -99,8 +116,8 @@ export function chartLine({ stage, id, readOnly = false, slide, slides = null, r
     for (let i = 0; i < all.length; i++) {
       const x = all[i];
       let text = "";
-      try { text = await textOf(x.file); } catch { continue; }
-      if (!/data-oa-(chart|from)/.test(text)) continue;
+      try { text = await heldText(x); } catch { continue; }
+      if (!text) continue;
       try { await loadFigures(); } catch { continue; }
       const froms = [...chartTags(text).map((t) => chartFrom(t.spec)), ...figureTags(text).map((t) => t.from)].filter(Boolean);
       for (const f of froms) sheets.add(f.sheet);

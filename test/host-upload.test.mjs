@@ -145,3 +145,33 @@ test("eleven sent side by side, each slowly: all counted before any landed, and 
   const kept = (await waiting(`${ann.ctx.user.id}/.incoming`)).filter((f) => f.size > 0);
   assert.equal(kept.length, 10, "the one past ten was taken back out");
 });
+
+test("eleven sent side by side that land last pass first: the first ten to come in stay, whatever their passes' order", async (t) => {
+  const { curl, agent, w, ann } = setup(t);
+  const service = w.db.client(null).storage.from("render-assets");
+  // as app/api/files/route.ts lists them, with when each came in
+  const waiting = async (folder) => { const { data, error } = await service.list(folder, { limit: 100 }); return error ? null : data.filter((f) => f.id).map((f) => ({ name: f.name, size: Number(f.metadata?.size ?? 1), at: Date.parse(f.created_at || "") })); };
+  const remove = (key) => service.remove([key]);
+  const passes = [];
+  for (let k = 0; k < 11; k++) passes.push(addressIn((await agent("import_file", { name: `r${k}.md` })).text));
+  const gates = passes.map(() => { let go; const p = new Promise((r) => { go = r; }); return { p, go }; });
+  const sends = passes.map((p, k) => curl(p, Buffer.from("# x\n"), { waiting, remove, chunks: (async function* () { await gates[k].p; yield Buffer.from("# x\n"); })() }));
+  await new Promise((r) => setTimeout(r, 50));   // every one has counted, none has landed
+  const got = [];
+  for (let k = 10; k >= 0; k--) { gates[k].go(); got[k] = await sends[k]; }   // the latest pass lands first
+  assert.deepEqual(got.map((x) => x.status), [429, ...Array(10).fill(200)], "the one that came in last is taken back out");
+  assert.equal((await waiting(`${ann.ctx.user.id}/.incoming`)).filter((f) => f.size > 0).length, 10);
+});
+
+test("a file past ten that can't be taken back out says to send it again, not that it waits", async (t) => {
+  const { curl, agent, w } = setup(t);
+  const service = w.db.client(null).storage.from("render-assets");
+  const waiting = async (folder) => { const { data } = await service.list(folder, { limit: 100 }); return data.filter((f) => f.id).map((f) => ({ name: f.name, size: Number(f.metadata?.size ?? 1), at: Date.parse(f.created_at || "") })); };
+  const passes = [];
+  for (let k = 0; k < 11; k++) passes.push(addressIn((await agent("import_file", { name: `f${k}.md` })).text));
+  for (let k = 0; k < 10; k++) assert.equal((await curl(passes[k], Buffer.from("# x\n"))).status, 200);
+  // the eleventh's count before it comes in reads a folder that seems empty, the count after it doesn't
+  let first = true;
+  const r = await curl(passes[10], Buffer.from("# x\n"), { waiting: async (f) => (first ? ((first = false), []) : waiting(f)), remove: async () => ({ error: { message: "down" } }) });
+  assert.equal(r.status, 503, r.text);
+});

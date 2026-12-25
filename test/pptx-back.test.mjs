@@ -108,6 +108,17 @@ test("a slide added and one taken out in her copy are said, not brought in", asy
   assert.ok(r.j.notes.some((n) => /Slide 2 isn't in the file: it was taken out there, and stays here/.test(n)), JSON.stringify(r.j.notes));
 });
 
+test("slides put in another order in her copy: said, and the order here stays", async () => {
+  const { id, body } = await sendOut();
+  const swap = (s) => { const l = s.match(/<p:sldId [^>]*\/>/g); return s.replace(l.join(""), [...l.slice(1), l[0]].join("")); };
+  const r = await post("/api/artifacts/import?file=x.pptx", edited(body, (name, s) => (name === "ppt/presentation.xml" ? swap(s) : s)), "application/octet-stream");
+  assert.deepEqual([r.j.id, r.j.edits], [id, 0]);
+  assert.ok(r.j.notes.some((n) => /^The slides stand in another order in the file \((2, 1|2, 3, 1)\): that isn't brought in, the order here stays\.$/.test(n)), JSON.stringify(r.j.notes));
+  // the file as it went out says nothing of it
+  const same = await post("/api/artifacts/import?file=y.pptx", body, "application/octet-stream");
+  assert.ok(!(same.j.notes || []).some((n) => /another order/.test(n)));
+});
+
 test("a PowerPoint that didn't go out from a deck here comes in as a new deck, as before", async () => {
   const body = pptx({ title: "Elsewhere", slides: [{ items: [text("Made somewhere else", 100)] }] });
   const r = await post("/api/artifacts/import?file=else.pptx", body, "application/octet-stream");

@@ -21,12 +21,14 @@ async function made(J, csv = CSV, title = "Weekend rooms") {
   const row = (label) => `[...document.querySelectorAll(".menu [role^=menuitem]")].find((b) => (b.querySelector(".label")?.firstChild?.textContent || b.textContent).trim() === ${JSON.stringify(label)})`;
   // the pointer over a part, then its grip
   const grip = async (id) => { await J.mouse("mouseMoved", ...(await onPage(`document.getElementById("${id}")`))); await J.wait(150); return onPage(`document.querySelector(".oa-grip:not([hidden])")`); };
-  return { a, page, order, onPage, row, grip };
+  // after a change the page is drawn anew out of sight and swapped in; a press on the old one is lost: the same one frame for half a second
+  const still = () => J.until(`(() => { const all = document.querySelectorAll(".dx-frame"), n = performance.now(); if (all.length !== 1 || window.__one !== all[0]) { window.__one = all.length === 1 ? all[0] : null; window.__since = n; return false; } return n - window.__since > 500; })()`, "the page has been drawn anew");
+  return { a, page, order, onPage, row, grip, still };
 }
 
 test("a chart dragged by its grip before the other, the others making room; wider by its edge; Delete; each one Undo", { skip, timeout: 180000 }, async () => {
   await journey(async (J) => {
-    const { page, order, onPage, grip } = await made(J);
+    const { page, order, onPage, grip, still } = await made(J);
     assert.equal(await order(), "chart1,chart2", "two charts side by side");
     // held over the first chart, the second has taken its place on the page before it is let go
     const from = await grip("chart2"), to = await onPage(`document.getElementById("chart1")`);
@@ -39,6 +41,7 @@ test("a chart dragged by its grip before the other, the others making room; wide
     await J.wait(800);
     await J.key("meta+z");
     await J.server(order, (o) => o === "chart1,chart2", "⌘Z puts it back");
+    await still();
 
     // the edge of the first chart dragged across the second: the whole row; back: one column
     const wide = async () => /<section\b[^>]*\bid="chart1"[^>]*grid-column:1\/-1/.test(await page());
@@ -51,6 +54,7 @@ test("a chart dragged by its grip before the other, the others making room; wide
     await J.wait(800);
     await J.key("meta+z");
     await J.server(wide, (w) => !w, "⌘Z: beside the other again");
+    await still();
 
     // a press on a heading that moves at once picks its words, and lifts nothing
     const h = await onPage(`document.querySelector("#chart1 h3, #chart1 h2")`);

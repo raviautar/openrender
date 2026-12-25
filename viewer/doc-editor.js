@@ -94,7 +94,7 @@ export function createEditor(root, opts = {}) {
   const viewing = () => E.readOnly || !!opts.suggesting?.();
   const isOpen = (b) => here.get(b.id) ?? !!b.open;
   const UNDO = "undo (reject a suggestion to take it back)";
-  const changed = (what = "edit") => { dropUncited(what); if (what !== "type" && what !== "history" && !E.hist.typing) E.hist.settle(snapshot()); opts.onChange?.(what); };
+  const changed = (what = "edit") => { dropUncited(what); sortNotes(what); if (what !== "type" && what !== "history" && !E.hist.typing) E.hist.settle(snapshot()); opts.onChange?.(what); };
   // The footnotes cited in the text. A footnote whose last mark in the text was just deleted (here, by a person) goes with
   // it, in the same step, so Undo brings both back and a new footnote doesn't come in as a second "1". One that was
   // never cited (an agent's end note) stays.
@@ -109,6 +109,18 @@ export function createEditor(root, opts = {}) {
     if (!drop.length) return;
     E.blocks = E.blocks.filter((b) => !drop.includes(b));
     if (!E.blocks.length) E.blocks = withIds([{ type: "p", inl: [], indent: 0, attrs: {} }]);
+    reconcile();
+  }
+
+  // The notes listed in number order, as in Google Docs and Word, also after text with a note mark is moved above
+  // another (the numbers in the text follow by themselves). A note no mark cites (an agent's end note) stays where it is.
+  function sortNotes(what) {
+    if (what === "type" || what === "history" || E.readOnly || opts.suggesting?.()) return;
+    const num = noteNumbers(E.blocks), at = [], notes = [];
+    E.blocks.forEach((b, i) => { if (b.type === "footnote" && num.has(b.fid)) { at.push(i); notes.push(b); } });
+    const sorted = [...notes].sort((x, y) => num.get(x.fid) - num.get(y.fid));
+    if (sorted.every((b, i) => b === notes[i])) return;
+    at.forEach((i, k) => { E.blocks[i] = sorted[k]; });
     reconcile();
   }
 
@@ -645,8 +657,9 @@ export function createEditor(root, opts = {}) {
     const cellEl = el.closest(".cell");
     const cell = cellEl ? [Number(cellEl.dataset.r), Number(cellEl.dataset.c)] : null;
     const tx = cellEl || blk.querySelector(":scope > .tx");
-    // (A chart or a diagram has no words to stand in: 1 is after it, so a selection up to its start leaves it alone.)
-    if (!tx) return { bid: b.id, off: isArt(b) && pastStart(blk, node, offset) ? 1 : 0, cell: null };
+    // (A chart, a diagram or a table outside its cells has no words to stand in: 1 is after it, so a selection up to its
+    // start leaves it alone.)
+    if (!tx) return { bid: b.id, off: (isArt(b) || b.type === "table") && pastStart(blk, node, offset) ? 1 : 0, cell: null };
     if (!tx.contains(node) && node !== tx) {
       // In the block's chrome: before the words, or after them when the point is after the words.
       const after = tx.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING;
@@ -1025,8 +1038,9 @@ export function createEditor(root, opts = {}) {
     const ia = indexOf(a.bid);
     const ifi = indexOf(f.bid);
     const A = E.blocks[ia];
-    if (ifi > ia && f.off === 0 && isArt(E.blocks[ifi]) && (isText(A) || A.type === "code")) {
-      // Up to the start of a chart or a diagram: it stays, and the words before the selection end there.
+    if (ifi > ia && f.off === 0 && !f.cell && (isArt(E.blocks[ifi]) || E.blocks[ifi].type === "table") && (isText(A) || A.type === "code")) {
+      // Up to the start of a chart, a diagram or a table (Shift+Right at the end of the line above): it stays, and the
+      // words before the selection end there, as in Google Docs and Word.
       E.blocks.splice(ia + 1, ifi - ia - 1);
       if (isText(A)) A.inl = sliceRuns(A.inl, 0, a.off); else A.text = (A.text || "").slice(0, a.off);
       dirty(A); reconcile(); caret(A.id, a.off);
@@ -1039,7 +1053,12 @@ export function createEditor(root, opts = {}) {
       dirty(A); draw(A); caret(A.id, a.off);
       return true;
     }
-    if (isText(A)) {
+    if (isText(A) && F.type === "code" && f.off < (F.text || "").length) {
+      // Down into code: what is left of it stays code.
+      A.inl = sliceRuns(A.inl, 0, a.off); F.text = F.text.slice(f.off);
+      dirty(A); dirty(F);
+      E.blocks.splice(ia + 1, ifi - ia - 1);
+    } else if (isText(A)) {
       const tail = isText(F) ? sliceRuns(F.inl, f.off) : [];
       A.inl = concatRuns(sliceRuns(A.inl, 0, a.off), tail);
       dirty(A);
@@ -1067,7 +1086,7 @@ export function createEditor(root, opts = {}) {
     const b = byId(sel.a.bid);
     if (sel.a.cell) {
       const [r, c] = sel.a.cell;
-      b.rows[r][c] = spliceRuns(b.rows[r][c], sel.a.off, sel.f.cell ? sel.f.off : sel.a.off, text);
+      b.rows[r][c] = spliceRuns(b.rows[r][c], sel.a.off, sel.f.cell ? sel.f.off : sel.a.off, runs);
       dirty(b); draw(b); caret(b.id, sel.a.off + text.length, sel.a.cell);
       return;
     }
@@ -2009,11 +2028,14 @@ export function createEditor(root, opts = {}) {
     withIds(list);
     remember(true);
     let at;
-    if (!sel) { at = E.blocks.length; E.blocks.push(...list); }
+    // (the notes stay at the end: what is put in at the end of the doc, or in a note, goes in before them)
+    const notesFrom = (k) => { while (k > 0 && E.blocks[k - 1].type === "footnote") k--; return k; };
+    if (!sel) { at = notesFrom(E.blocks.length); E.blocks.splice(at, 0, ...list); }
     else {
       const b = byId(sel.a.bid);
       const i = indexOf(b.id);
-      if (sel.a.cell) at = i + 1;
+      if (b.type === "footnote") at = notesFrom(i);
+      else if (sel.a.cell) at = i + 1;
       else if (b.type === "p" && !textOf(b).length) { E.blocks.splice(i, 1); at = i; }
       else if (isText(b) && sel.a.off > 0 && sel.a.off < textOf(b).length) {
         const right = { type: b.type === "p" || LIST_TYPES.includes(b.type) ? b.type : "p", inl: sliceRuns(b.inl, sel.a.off), indent: b.indent || 0, attrs: {} };
@@ -2376,22 +2398,28 @@ export function createEditor(root, opts = {}) {
     if (!s || s.collapsed) return;
     const tr = trimSel(s), sel = tr?.sel || s, frag = withoutPending(fragment(sel));
     if (!frag.length) return;
-    const one = sel.a.bid === sel.f.bid && String(sel.a.cell || "") === String(sel.f.cell || "") && isText(byId(sel.a.bid));
+    const one = sel.a.bid === sel.f.bid && String(sel.a.cell || "") === String(sel.f.cell || "") && (!!sel.a.cell || isText(byId(sel.a.bid)));
     // Whole lines (from the start of the first to the end of the last, or a triple-click): moved as lines.
     const lenOf = (b) => (b?.type === "code" ? (b.text || "").length : isText(b) ? textOf(b).length : -1);
     const ia = indexOf(sel.a.bid), ifi = indexOf(sel.f.bid);
     const lines = tr?.whole ? { n: tr.n } : !sel.a.cell && !sel.f.cell && ifi > ia && sel.a.off === 0 && sel.f.off === lenOf(byId(sel.f.bid)) ? { n: ifi - ia + 1 } : null;
     drag = { sel, lines, md: serializeDoc(frag), runs: one ? (sel.a.cell ? null : frag[0].inl) : null, move: false };
-    if (one && sel.a.cell) drag.runs = [{ text: plainRuns(byId(sel.a.bid).rows[sel.a.cell[0]][sel.a.cell[1]]).slice(sel.a.off, sel.f.off) }];
+    if (one && sel.a.cell) drag.runs = sliceRuns(byId(sel.a.bid).rows[sel.a.cell[0]][sel.a.cell[1]], sel.a.off, sel.f.off);
     try { e.dataTransfer.setData("application/x-oa-doc", drag.md); } catch {}
   });
   root.addEventListener("dragend", () => setTimeout(() => { drag = null; }, 0));
-  const before = (p, q) => { const i = indexOf(p.bid), j = indexOf(q.bid); return i !== j ? i < j : p.off <= q.off; };
+  const before = (p, q) => { const i = indexOf(p.bid), j = indexOf(q.bid), c = (p.cell?.[0] - q.cell?.[0]) || (p.cell?.[1] - q.cell?.[1]) || 0; return i !== j ? i < j : c ? c < 0 : p.off <= q.off; };
+  // Whether the words dragged still stand where they were picked up: somebody else's change can come in on the way.
+  const asPicked = (d) => { const at = (p) => { const b = byId(p.bid); return !!b && (!p.cell || !!b.rows?.[p.cell[0]]?.[p.cell[1]]); }; return at(d.sel.a) && at(d.sel.f) && serializeDoc(withoutPending(fragment(d.sel))) === d.md; };
   function dropWords(e) {
     const r = e.getTargetRanges?.()[0], to = r && pointOf(r.startContainer, r.startOffset);
     const d = drag;
     drag = null;
     if (!to) return;
+    if (d?.move && !asPicked(d)) { opts.onToast?.("The doc changed while you dragged. Drag the words again"); return; }
+    // Only where words can stand: on a picture or a line across the page they would go in the place of it, or nowhere.
+    const lands = !!to.cell || isText(byId(to.bid)) || byId(to.bid)?.type === "code";
+    if (!lands && !(d?.move && d.lines)) { opts.onToast?.("Let go on a line with words"); return; }
     if (d?.move) {
       const s = d.sel, sameBox = (p) => p.bid === s.a.bid && String(p.cell || "") === String(s.a.cell || "");
       // Let go inside the words dragged: nothing moves.
@@ -2410,7 +2438,7 @@ export function createEditor(root, opts = {}) {
         deleteSelection({ ...s, a: { ...s.a, off: from }, f: { ...s.f, off: upto } });
         const U = boxText(at), lead = whole && word.test(U[at.off - 1] || "") ? " " : "", tail = whole && word.test(U[at.off] || "") ? " " : "";
         const runs = [...(lead ? [{ text: lead }] : []), ...d.runs, ...(tail ? [{ text: tail }] : [])];
-        insertTextAt({ a: at, f: at, collapsed: true }, plainRuns(runs), runs);
+        insertTextAt({ a: at, f: at, collapsed: true }, byId(at.bid).type === "code" ? readText(runs) : plainRuns(runs), runs);
         const w0 = { ...at, off: at.off + lead.length };
         setSel(w0, { ...w0, off: w0.off + text.length });
         changed();
@@ -2431,6 +2459,8 @@ export function createEditor(root, opts = {}) {
         changed("shape");
         return;
       }
+      // (part of a table: a copy of it has the whole table, and taking it out leaves the cells)
+      if (s.a.cell || s.f.cell || [s.a, s.f].some((p) => byId(p.bid).rows)) { opts.onToast?.("Cut and paste to move a part of a table"); return; }
       // Put in first, then taken out, so the two are one Undo (the paste opens the step, the take-out joins it).
       pasteMarkdown(d.md, { a: to, f: to, collapsed: true });
       const there = getSel();

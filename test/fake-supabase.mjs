@@ -33,7 +33,7 @@ function like(text, pattern) {
 export function fakeDb() {
   // What a test makes go wrong: wait (a delay), before (an error, its words or {message, code}, nothing done), after (done, but the answer is lost).
   const H = { wait: async () => {}, before: null, after: null, gets: 0 };
-  const rows = [], files = new Map(), calls = [];   // files: the bucket
+  const rows = [], files = new Map(), calls = [], born = new Map();   // files: the bucket; born: when each came in
   let clock = Date.parse("2026-12-01T10:00:00Z");
   const now = () => new Date((clock += 1000)).toISOString();
 
@@ -112,12 +112,12 @@ export function fakeDb() {
     list: async (p, { limit = 100, offset = 0, sortBy } = {}) => {
       const i = { op: "list", p, limit, offset }; await H.wait(i); const e = await H.before?.(i); if (e) return { data: null, error: { message: e } };
       const here = new Map();
-      for (const f of files.keys()) if (mine(f) && f.startsWith(`${p}/`)) { const [name, ...more] = f.slice(p.length + 1).split("/"); here.set(name, { name, id: more.length ? null : f, metadata: more.length ? null : { size: files.get(f).length } }); }
+      for (const f of files.keys()) if (mine(f) && f.startsWith(`${p}/`)) { const [name, ...more] = f.slice(p.length + 1).split("/"); here.set(name, { name, id: more.length ? null : f, metadata: more.length ? null : { size: files.get(f).length }, ...(more.length ? {} : { created_at: born.get(f) }) }); }
       const up = sortBy?.order === "desc" ? -1 : 1, came = [...here.values()];      // (files are held in the order they came)
       const all = sortBy?.column === "created_at" ? (up < 0 ? came.reverse() : came) : came.sort((a, b) => (a.name < b.name ? -1 : 1) * up);
       return { data: all.slice(offset, offset + limit), error: null };
     },
-    upload: async (p, buf, o = {}) => { const i = { op: "upload", p, size: buf.length }; await H.wait(i); if (!mine(p)) return { error: { message: "new row violates row-level security policy" } }; if (!KEY.test(p)) return { error: { message: `Invalid key: ${p}` } }; if (o.upsert === false && files.has(p)) return { error: { message: "The resource already exists" } }; const e = await H.before?.(i); if (e) return { error: e.message ? e : { message: e } }; files.set(p, Buffer.from(buf)); const e2 = await H.after?.(i); return { error: e2 ? { message: e2 } : null }; },
+    upload: async (p, buf, o = {}) => { const i = { op: "upload", p, size: buf.length }; await H.wait(i); if (!mine(p)) return { error: { message: "new row violates row-level security policy" } }; if (!KEY.test(p)) return { error: { message: `Invalid key: ${p}` } }; if (o.upsert === false && files.has(p)) return { error: { message: "The resource already exists" } }; const e = await H.before?.(i); if (e) return { error: e.message ? e : { message: e } }; files.set(p, Buffer.from(buf)); born.set(p, new Date(Date.UTC(2026, 0, 1) + born.size).toISOString()); const e2 = await H.after?.(i); return { error: e2 ? { message: e2 } : null }; },
     download: async (p) => { const i = { op: "download", p }; H.gets++; await H.wait(i); const e = await H.before?.(i); if (e) return { data: null, error: { message: e } }; return files.has(p) && mine(p) ? { data: new Blob([files.get(p)]), error: null } : { data: null, error: { message: "not found" } }; },
     remove: async (ps) => { const i = { op: "remove", ps }; await H.wait(i); const e = await H.before?.(i); if (e) return { error: { message: e } }; for (const p of ps) if (mine(p)) files.delete(p); return { error: null }; },
   });

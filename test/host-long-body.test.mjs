@@ -34,6 +34,11 @@ test("signed out, a zipped body isn't unzipped at all: the answer is the sign-in
   const big = zlib.gzipSync(Buffer.alloc(20 << 20, 32));
   const all = await Promise.all(Array.from({ length: 10 }, () => ann.call("POST", `/api/artifacts/${id}/sheet/ops`, big, undefined, { "x-oa-zip": "gzip", "content-type": "application/json" })));
   const busy = all.filter((x) => x.status === 503).length;
-  assert.ok(busy >= 1 && busy <= 7, `busy ${busy}`);
+  assert.ok(busy >= 8, `busy ${busy}: at most two of one person's at once`);
   assert.match(all.find((x) => x.status === 503).body.error, /Try again in a moment/);
+  // one person's many don't keep another's out, and a slot is free again once its answer is out
+  const bob = w.person("bob"), bid = await bob.make("sheet", "Shed");
+  const mix = await Promise.all([...Array.from({ length: 6 }, () => ann.call("POST", `/api/artifacts/${id}/sheet/ops`, big, undefined, { "x-oa-zip": "gzip", "content-type": "application/json" })), bob.call("POST", `/api/artifacts/${bid}/sheet/ops`, big, undefined, { "x-oa-zip": "gzip", "content-type": "application/json" })]);
+  assert.notEqual(mix.at(-1).status, 503, "bob's is taken while ann has two going");
+  assert.notEqual((await ann.call("POST", `/api/artifacts/${id}/sheet/ops`, big, undefined, { "x-oa-zip": "gzip", "content-type": "application/json" })).status, 503);
 });

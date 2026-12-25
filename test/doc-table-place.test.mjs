@@ -175,3 +175,34 @@ test("random: she changes cells and rows, he changes, empties, moves, adds and t
   }
   assert.ok(taken > waits, `most go in: ${taken}, ${waits} wait`);
 });
+
+// Rows and columns that no name tells apart: rows without one (or two of one name), a table without a header row.
+const bare = (rows) => `First words.\n\n${table(rows)}\n{header=off}\n\nLast words.\n`;
+const cards = (make, was, hers) => suggestionsForEdits(make(was), [{ find: table(was), replace: table(hers) }]);
+const taken = (make, now, list) => { const b = parseDoc(make(now)); for (const s of list) if (placeOf(b, s) && overWords(b, s) == null) acceptInto(b, s, list.filter((o) => o !== s)); return rowsOf(serializeDoc(b)); };
+
+test("a new column's figures stay with their rows: two rows without a name that changed places, and it waits", () => {
+  const was = [["Item", "Place", "Jan"], ["Rent", "Leiden", "900"], ["", "Delft", "450"], ["", "Breda", "300"]], hers = was.map((r, i) => [...r, ["Feb", "910", "460", "310"][i]]), list = cards(doc, was, hers);
+  assert.equal(list.length, 1);
+  assert.deepEqual(taken(doc, was, list), hers);
+  assert.deepEqual(taken(doc, [was[0], was[1], was[3], was[2]], list), [was[0], was[1], was[3], was[2]], "460 is Delft's, not Breda's");
+  // a named row that moved, or a figure changed in one, is no doubt
+  const more = [was[0], ["Rent", "Leiden", "905"], was[2], was[3]];
+  assert.deepEqual(taken(doc, more, list), more.map((r, i) => [...r, ["Feb", "910", "460", "310"][i]]));
+});
+
+test("a table without a header row: a new row waits once a column was moved, and goes in when only a figure below changed", () => {
+  const was = [["Rent", "900", "120"], ["Power", "80", "75"], ["Water", "30", "31"]], hers = [...was, ["Paint", "8001", "8002"]], list = cards(bare, was, hers);
+  assert.equal(list.length, 1);
+  const moved = was.map(([a, b, c]) => [a, c, b]), figure = [was[0], was[1], ["Water", "30", "35"]];
+  assert.deepEqual(taken(bare, moved, list), moved, "8001 would stand in the other column");
+  assert.deepEqual(taken(bare, figure, list), [...figure, hers[3]]);
+});
+
+test("a table without a header row: a column put in or taken out in the middle is one card, not every figure to the right of it", () => {
+  const was = [["Rent", "900", "120"], ["Power", "80", "75"], ["Water", "30", "31"]], put = was.map((r, i) => [r[0], r[1], String(6000 + i), r[2]]), out = was.map((r) => [r[0], r[2]]);
+  for (const hers of [put, out]) { const list = cards(bare, was, hers); assert.deepEqual(list.map((s) => s.kind), ["col"]); assert.deepEqual(taken(bare, was, list), hers); }
+  // he changed a figure meanwhile: hers go in beside it, his stays, none stands twice
+  const his = [["Rent", "905", "120"], was[1], was[2]];
+  assert.deepEqual(taken(bare, his, cards(bare, was, put)), his.map((r, i) => [r[0], r[1], String(6000 + i), r[2]]));
+});

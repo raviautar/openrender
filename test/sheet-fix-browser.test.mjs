@@ -79,3 +79,30 @@ test("on a phone the button is there after a tap, big enough for a thumb", { ski
     assert.ok(r[0] >= 0 && r[1] <= 390 && r[2] >= 32, `on the screen: ${r}`);
   }, { width: 390, height: 844 });
 });
+
+test("on a phone a tap on a cell shows its note, a tap on another puts it away, and a second tap opens the cell", { skip, timeout: 90000 }, async () => {
+  await journey(async (J) => {
+    const id = await sheet(J);
+    await J.call(`/api/artifacts/${id}/sheet/ops`, { ops: [{ op: "cells.format", range: "A3", note: "Clay, not plastic" }] });
+    await J.b.send("Emulation.setTouchEmulationEnabled", { enabled: true }, J.S);
+    await J.open(`/a/${id}`, 1500);
+    const [left, top] = await J.run(`(() => { const r = document.querySelector("#sheet-stage canvas").getBoundingClientRect(); return [r.left, r.top]; })()`);
+    const name = () => J.run(`document.querySelector(".sx-name").value`), card = () => J.run(`document.querySelector(".sx-ncard")?.textContent.trim() || ""`);
+    const tap = async (y) => {
+      await J.b.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: left + 90, y }] }, J.S);
+      await J.b.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }, J.S);
+      await J.wait(300);
+    };
+    // down the first column until the cell is the one with the note
+    let y = top + 30;
+    for (; y < top + 200 && (await name()) !== "A3"; y += 12) await tap(y);
+    assert.equal(await name(), "A3");
+    assert.equal(await card(), "Clay, not plastic");
+    await tap(y + 60);
+    assert.equal(await card(), "", "gone with the next tap");
+    await tap(y - 12);
+    assert.equal(await card(), "Clay, not plastic");
+    await tap(y - 12);
+    assert.deepEqual([await card(), await J.run(`!!document.querySelector(".sx-editor textarea")?.offsetParent`)], ["", true], "the second tap opens the cell");
+  }, { width: 390, height: 844 });
+});

@@ -75,7 +75,16 @@ async function walk(fn, { width = 1440, height = 900, server = {}, flags = [] } 
     // the server, asked again until `test` holds (it saves a moment after the page does)
     const server = async (get, test, what, ms = 8000) => { const end = Date.now() + ms; let v; for (;;) { v = await get(); if (test(v)) return v; if (Date.now() > end) assert.fail(`${what} (the server has: ${String(JSON.stringify(v)).slice(0, 300)})`); await wait(120); } };
 
-    const mouse = async (type, x, y, extra = {}) => b.send("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" && !extra.buttons ? "none" : "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1, ...extra }, S);
+    // Chrome never answers a mouse event whose frame is drawn anew at that moment (a dashboard after an Undo): after four
+    // seconds the page is asked whether it's alive. It is: on we go, the next step says what came of it. It isn't: a fault.
+    const mouse = async (type, x, y, extra = {}) => {
+      const sent = b.send("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" && !extra.buttons ? "none" : "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1, ...extra }, S);
+      sent.catch(() => {});
+      const late = Symbol(), after = (ms) => new Promise((r) => { const t = setTimeout(r, ms, late); sent.finally(() => clearTimeout(t)).catch(() => {}); });
+      const got = await Promise.race([sent, after(4000)]);
+      if (got !== late) return got;
+      if (await Promise.race([run("1"), wait(5000).then(() => late)]) === late) assert.fail(`the page hangs after ${type} at ${Math.round(x)}, ${Math.round(y)}`);
+    };
     const clickAt = async ([x, y], { count = 1, modifiers = 0, button = "left" } = {}) => {
       await mouse("mouseMoved", x, y);
       for (let c = 1; c <= count; c++) {

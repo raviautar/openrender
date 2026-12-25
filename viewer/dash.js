@@ -19,7 +19,7 @@ import { attachRuntime } from "./render-host.js";
 import { webHref } from "./links.js";
 import { own } from "./own.js";
 import { saveDraft as saveAsking, startDraft } from "./dash-drafts.js";
-import { partAt, cutOf, lastPart, without, withFilter, handPlan, firstFilter, isWide, widened, WIDE } from "./dash-hand.js";
+import { partAt, cutOf, lastPart, without, withFilter, handPlan, firstFilter, isWide, widened, sized, WIDE } from "./dash-hand.js";
 import { saveOn, savePencil as sendPencil, pageView, placeEdits, saveFile } from "./dash-saves.js";
 import { keepAside } from "./design-files.js";
 import { save as saveBlob } from "./share.js";
@@ -415,6 +415,7 @@ export async function startDash(A, ctx = {}) {
     // somebody in the old page is at the same place in the new one
     const inIt = !!old && document.activeElement === old.el;
     dropFrame(old);
+    f.y = old?.y;   // it goes to where the old one was: that is no reading down (aside)
     if (inIt) intoFrame({ at: old.at, y: old.y, swap: true }, f); else if (old?.y) post(f, { t: "scroll", y: old.y });
     refreshPanel("data");
   }
@@ -967,7 +968,7 @@ export async function startDash(A, ctx = {}) {
     if (!info) { if (cardFor?.new) closeCard(); return; }
     if (S.tool === "pencil") return;
     if (S.panel?.editing && boxWords()) { toast("Save or cancel your change to the source first"); return; }
-    if (innerWidth > 640) showSource(info, byKey);       // on a phone it would cover the page: the small bar has Source
+    if (innerWidth > 640 || byKey) showSource(info, byKey);       // on a phone it would cover the page: the small bar has Source, which asks for it (byKey)
   }
   function showSource(info, into = false) { if (info.source && !bare) openSources({ view: info.source, pick: info, into }); }
   // The page was drawn again and what is picked says something else now, or is gone: the open panel follows, a closed
@@ -1160,9 +1161,7 @@ export async function startDash(A, ctx = {}) {
     await readAfterLift();
     const now = S.docs.files?.["index.html"] || "", p = partAt(now, id);
     if (!p) { cantArrange({ elId: id }, "resized"); return; }
-    let tag = p.tag.replace(/(\sstyle="[^"]*?)\s*grid-column\s*:[^;"]*;?/i, "$1").replace(/\sstyle="\s*"/, "");
-    const v = span === "full" ? WIDE : span > 1 ? `grid-column:span ${span}` : "";
-    if (v) tag = /\sstyle="/.test(tag) ? tag.replace(/\sstyle="/, ` style="${v};`) : tag.replace(/\s*>$/, ` style="${v}">`);
+    const tag = sized(p.tag, span === "full" ? WIDE : span > 1 ? `grid-column:span ${span}` : "");
     const text = now.slice(0, p.at) + tag + now.slice(p.at + p.tag.length);
     await writePage(now, text, "change", span === "full" ? "Across the whole width" : span > 1 ? `${span} columns wide` : "One column wide");
   }

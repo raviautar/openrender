@@ -28,7 +28,9 @@ export function forget(cells, n) {
   if (cells.order?.n > n) cells.order = null;
   for (const [kind, t] of Object.entries(cells.soFar || {})) if (t.at.length > n) {
     t.at.length = n;
-    t.v = n ? t.at[n - 1] : SO_FAR[kind][0];
+    // (a sum goes on from its two parts, not from what they come to)
+    if (kind === "sum") { t.parts.length = n * 2; t.v = n ? Sum.from(t.parts[n * 2 - 2], t.parts[n * 2 - 1]) : null; }
+    else t.v = n ? t.at[n - 1] : SO_FAR[kind][0];
     if (t.bad >= n) { t.err = null; t.bad = Infinity; }
   }
 }
@@ -200,6 +202,7 @@ export function soFar(args, kind, X) {
   while (t.at.length < rows.length) {
     for (const v of rows[t.at.length]) { t.v = add(t.v, v); if (!t.err && isErr(v)) { t.err = v; t.bad = t.at.length; } }
     t.at.push(say ? say(t.v) : t.v);
+    if (kind === "sum") (t.parts ||= []).push(t.v.s, t.v.c);
   }
   return { v: t.at[k.n - 1], err: t.bad < k.n ? t.err : null };
 }
