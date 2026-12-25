@@ -39,6 +39,7 @@ test("a doc's page and a sheet's cells: the agent's own aren't said, somebody el
   assert.equal((await claude("set_doc_page", { id: doc, wide: true })).over, null);
   assert.equal((await claude("set_doc_page", { id: doc, wide: false })).over, null);
   await claude("set_cells", { id: sheet, at: "A1", values: [["Item", "Cost"], ["Seeds", 4], ["Compost", 6]] });
+  await claude("edit_sheet", { id: sheet, ops: [{ op: "freeze", rows: 1 }, { op: "cells.format", range: "A1:B1", bold: true }] });      // more than cells, none of them moved
   assert.equal((await claude("set_cells", { id: sheet, at: "B2", values: [[5]] })).over, null);
   good(await a.call("POST", `/api/artifacts/${sheet}/sheet/ops`, { ops: [{ op: "cells.set", at: "B3", values: [[7]] }] }), "the person");
   assert.match((await claude("set_cells", { id: sheet, at: "B2", values: [[8], [9]] })).over, /B3/);
@@ -52,4 +53,13 @@ test("a dashboard's documents and a deck's notes: the same", async (t) => {
   await meta(claude, "One");
   assert.equal((await meta(claude, "Two")).over, null);
   assert.match((await meta(codex, "Three")).over, /Two/);
+});
+
+test("a deck's background as it came is nobody's, and a design system's file can be written again with the base its write gave", async (t) => {
+  const { a, claude } = people(t), deck = await a.make("slides", "Talk"), ds = await a.make("design-system", "Rye");
+  assert.equal((await claude("deck_ops", { id: deck, ops: [{ op: "deck.update", background: "#faf5ea" }] })).over, null);
+  const files = (v) => ({ "tokens.json": JSON.stringify({ color: { tokens: [{ name: "brown", value: v }] } }) });
+  const r = await claude("write_design_system", { id: ds, files: files("#6b3f23") }), bases = JSON.parse(/^bases, to write them again: (.*)$/m.exec(r.text)[1]);
+  assert.deepEqual(Object.keys(bases).includes("tokens.json"), true);
+  assert.match((await claude("write_design_system", { id: ds, files: files("#704020"), bases })).text, /Wrote 1 file/);
 });

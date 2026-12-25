@@ -134,6 +134,9 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       const out = [`Wrote ${r.wrote.length} file${r.wrote.length === 1 ? "" : "s"}${r.removed.length ? `, removed ${r.removed.length}` : ""} · ${artifactLink(aid)}`];
       if (r.wrote.length) out.push(`wrote: ${r.wrote.join(", ")}`);
       if (r.removed.length) out.push(`removed: ${r.removed.join(", ")}`);
+      // (a call to the hosted site remembers nothing of this one, and its next write of these files needs them)
+      const next = platform === "hosted" ? Object.fromEntries(Object.entries(r.hashes || {}).filter(([p]) => r.wrote.includes(p) && !GENERATED(p) || p === "README.md")) : {};
+      if (Object.keys(next).length) out.push(`bases, to write them again: ${JSON.stringify(next)}`);
       for (const s of r.skipped || []) out.push(`${s.kept ? "note" : "not kept"}: ${s.path}: ${s.reason}`);
       if (r.generated?.length) out.push(`generated: ${r.generated.join(", ")}`);
       out.push(r.drops?.length ? `${r.drops.length} value${r.drops.length === 1 ? "" : "s"} skipped (fix them in tokens.json):` : "Nothing skipped: every value in tokens.json is used.");

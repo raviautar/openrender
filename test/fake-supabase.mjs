@@ -136,7 +136,7 @@ export function hosted(t) {
       const r = await host.handle({ method, url, headers: { ...(body ? { "content-type": bytes ? "application/octet-stream" : "application/json" } : {}), ...more }, body: body ? (bytes ? body : Buffer.from(JSON.stringify(body))) : null }, ctx);
       let out = r.body;
       try { out = JSON.parse(r.body.toString()); } catch {}
-      return { status: r.status, headers: r.headers, body: out };
+      return Object.defineProperty({ status: r.status, body: out }, "headers", { value: r.headers });      // (there when asked for)
     };
     return {
       ctx, call,
