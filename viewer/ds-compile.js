@@ -656,14 +656,18 @@ export function styleCss(s) {
 
 // ---------- contrast on the page: a text colour on the grounds its usage names ("Body copy on `surface`")
 
+// Not "Never words on white", nor what is itself a ground or a state of one ("A card on wall", "Pressed on red"): those
+// showed a warning for words nobody puts there.
+const NEVER = /\b(?:never|not|no|nothing|don't|don’t|except|without)\b/i;
+const A_FILL = /\b(?:hover\w*|press\w*|fills?|grounds?|backgrounds?|cards?|panels?|rows?|tables?|fields?|tiles?|bands?)\b/i;
+const A_TEXT = /\b(?:text|words?|copy|labels?|headings?|headlines?|titles?|names?|numbers?|figures?|letters?|links?|notes?|hints?|paragraphs?|icons?|type)\b/i;
 export function groundsOf(model, c) {
-  const u = String(c.usage || "");
   const names = new Set(model.colors.map((x) => x.name));
   const out = [];
-  const re = /\bon\b([^.;\n]*)/gi;
-  let m;
-  while ((m = re.exec(u))) {
-    for (const w of m[1].match(/[A-Za-z0-9][A-Za-z0-9_.-]*/g) || []) {
+  for (const part of String(c.usage || "").split(/[;\n]|[.:](?=\s|$)/)) {
+    const said = part.split(NEVER)[0], at = said.search(/\bon\b/i);
+    if (at < 0 || (A_FILL.test(said.slice(0, at)) && !A_TEXT.test(said.slice(0, at)))) continue;
+    for (const w of said.slice(at).match(/[A-Za-z0-9][A-Za-z0-9_.-]*/g) || []) {
       const n = w.replace(/[.]+$/, "");
       if (names.has(n) && n !== c.name && !out.includes(n)) out.push(n);
     }

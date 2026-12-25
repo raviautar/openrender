@@ -9,6 +9,7 @@ import { syncFolder, syncLines } from "./ds-sync.mjs";
 import { allIn, isMedia, localFile } from "./local-file.mjs";
 import { shown } from "./show-file.mjs";
 import { screenLines } from "../lib/picture-read.mjs";
+import { wordsDrawn } from "./words-drawn.mjs";
 
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
@@ -93,7 +94,7 @@ export async function sheetSystemLine(client, aid) {
 
 export const noFontLine = (list) => `no font file here for ${list.join(" and ")}: ${list.length === 1 ? "it comes" : "they come"} from Google Fonts where it has ${list.length === 1 ? "it" : "them"} (no @import needed), else the next font of the family shows. upload_design_system_asset puts a file in (fonts/<file>)`;
 
-export function makeDsTools({ client, artifactLink, agent, ToolError, platform, seen = makeSeen(), olderCharts = async () => "" }) {
+export function makeDsTools({ client, artifactLink, agent, ToolError, platform, person, seen = makeSeen(), olderCharts = async () => "" }) {
   const as = () => ({ as: "agent", name: agent() || "Agent" });
   const base = (aid) => `/api/artifacts/${enc(aid)}/ds`;
   const dropLine = (d) => `${d.family}${d.name ? ` ${d.name}` : ""}${d.theme ? ` (${d.theme})` : ""}${d.field ? ` ${d.field}` : ""}: ${d.reason}`;
@@ -107,6 +108,19 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
 
   // A file's bytes as they are now, or null when there is none.
   const now = async (aid, p) => { try { return await client.call("GET", `${base(aid)}/file?path=${enc(p)}`, null, { raw: true }); } catch (e) { if (e.status === 404) return null; throw e; } };
+  // A font file of the kit for a logo's words (lib/letters.mjs): the family's cut nearest to the weight, from the files of
+  // this call or the ones there.
+  const kitFont = (aid, files) => {
+    let fonts = null;
+    return async (family, weight, italic) => {
+      const text = (v) => (typeof v === "string" ? v : v?.length ? v.toString("utf8") : "{}");
+      fonts ||= Promise.all([files["tokens.json"], await now(aid, "tokens.json").catch(() => null)].map((v) => { try { return JSON.parse(text(v)).type?.fonts || []; } catch { return []; } })).then((x) => x.flat());
+      const cuts = (await fonts).filter((f) => f?.file && String(f.family).toLowerCase() === family.toLowerCase() && (f.style === "italic") === italic).sort((a, b) => Math.abs((Number(a.weight) || 400) - weight) - Math.abs((Number(b.weight) || 400) - weight));
+      if (!cuts.length) return null;
+      const f = cuts[0], here = files[f.file]?.base64;
+      return { buf: here != null ? bytesOf(here) : await now(aid, f.file), weight: Number(f.weight) || 400 };
+    };
+  };
   const bytesOf = (b) => Buffer.from(String(b).replace(/^data:[^,]*;base64,/, ""), "base64");
   const there = (p, h) => `${p} is there already, and the user may have put it there (base ${h})`;
 
@@ -148,6 +162,9 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
           return all.names.filter((n) => !made.includes(n)).map((n) => read(into + n, `${all.at}/${n}`));
         } catch (e) { throw no(e.message); }
       }));
+      files = Object.fromEntries(Object.entries(files).map(([p, v]) => [rel(p), v]));
+      const words = await wordsDrawn(files, { who: person?.(), own: kitFont(aid, files) });
+      files = words.files;
       let fonts = null;
       const bases = Object.fromEntries(Object.entries(given).map(([p, b]) => [rel(p), b]));
       for (const p of Object.keys(files).map(rel)) bases[p] ??= seen.get(aid, `project/${p}`) ?? undefined;
@@ -199,6 +216,7 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       for (const n of r.notes || []) out.push(`- note: ${n}`);
       if (fonts) out.push(`- note: tokens.json keeps the fonts put in before (type.fonts: ${[...new Set(fonts)].join(", ")}); name them in type.families`);
       out.push(...screens((r.wrote || []).map((p) => { const v = Object.entries(files).find(([k]) => rel(k) === p)?.[1]; return [p, v?.base64 != null ? bytesOf(v.base64) : null]; })));
+      for (const l of words.lines) out.push(`- ${l}`);
       if (r.noFont?.length) out.push(`- note: ${noFontLine(r.noFont)}`);
       const tall = typeof files["components/Cover/preview.html"] === "string" ? Number(/height\s*=\s*"?(\d+)/.exec(files["components/Cover/preview.html"].split("\n", 1)[0])?.[1]) : 0;
       if (tall > 360 || (tall && tall < 240)) out.push(`- note: the cover is shown 240 to 360 high: its ${tall} became ${tall > 360 ? 360 : 240}, so ${tall > 360 ? "what is below that is cut off" : "there is empty space under it"}`);

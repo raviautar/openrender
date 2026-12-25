@@ -343,8 +343,8 @@ export function drawItem(id, it, ctx) {
   return el;
 }
 
-// A connector through the points: the line, its heads, and its label halfway or at pts.label.
-export function drawConnector(id, it, pts) {
+// A connector through the points: the line, its heads, and its label (size: board-geom's labelSize) halfway or at pts.label.
+export function drawConnector(id, it, pts, size) {
   const el = document.createElement("div");
   el.className = "wb-item wb-conn";
   if (id) el.dataset.item = id;
@@ -388,6 +388,7 @@ export function drawConnector(id, it, pts) {
     const lab = document.createElement("div");
     lab.className = "wb-label";
     lab.textContent = it.label;
+    if (size > 13) lab.style.fontSize = size + "px";
     lab.style.left = m.x + "px";
     lab.style.top = m.y + "px";
     el.append(lab);

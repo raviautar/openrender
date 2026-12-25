@@ -22,6 +22,7 @@ import { OPS_TOOLS, makeOpsTools, noteCanvasWords } from "./ops-tools.mjs";
 import { HOW, READS } from "./how.mjs";
 import { SKILL_TOOL, SKILL_OF, readSkill, asCall } from "./skill-tool.mjs";
 import { nextStep } from "./next-step.mjs";
+import { wordsDrawn } from "./words-drawn.mjs";
 import { KIND, kindWords, giveLink } from "./kinds.mjs";
 import { nearText, spotsOf, looseSpots } from "../viewer/near-text.js";
 export { STICKY_FILLS, NOTE_KINDS };
@@ -129,6 +130,7 @@ export const TOOLS = [
     inputSchema: obj({
       type: { type: "string", enum: ["design", "whiteboard", "doc", "slides", "sheet", "dashboard", "design-system", "motion"] },
       title: { type: "string" },
+      about: str("What it shows, a line."),
       motion: { type: "object", description: "Its first file." },
       design_system: { type: ["string", "null"], description: "Its id; else the user's default; null: none." },
       made_from: { type: "string" },
@@ -137,7 +139,7 @@ export const TOOLS = [
   },
   {
     name: "get_artifact",
-    description: "An artifact's type, title, times, files, sizes and how many parts it has.",
+    description: "An artifact's type, title, times, files, sizes, parts.",
     inputSchema: obj({ id }, ["id"]),
   },
   {
@@ -176,7 +178,7 @@ export const TOOLS = [
   },
   {
     name: "write_file",
-    description: "Write a whole file of an artifact; one that is there, read first. Part of one: edit_file.",
+    description: "Write a whole file; one that is there, read first. Part of one: edit_file.",
     inputSchema: obj({
       id, path: str("assets/logo.png..."),
       content: { type: "string" },
@@ -200,12 +202,12 @@ export const TOOLS = [
   },
   {
     name: "add_board", also: "design_ops",
-    description: "Add a board (one screen or web page) to a design, 80 px right of the last one unless you give x and y. Give html, w and h, or copy_of.",
+    description: "Add a board (one screen or web page) to a design, right of the last unless you give x and y. Give html, w and h, or copy_of.",
     inputSchema: obj({ id, name: str("Its file name, e.g. Home. Other boards link to it with <a href=\"Home.dc.html\">."), ...boardFields, copy_of: str("The board to copy."), from: str("Its design, if another.") }, ["id", "name"]),
   },
   {
     name: "update_board", also: "design_ops",
-    description: "Change a board: only the fields you give, as add_board has them. html replaces the whole file: read it first. Part of it: edit_file.",
+    description: "Change a board: only the fields you give, as add_board has them. html replaces the file: read it first. Part of it: edit_file.",
     inputSchema: obj({ id, name: { type: "string" }, ...Object.fromEntries(Object.entries(boardFields).map(([k, { type }]) => [k, { type }])), base: baseArg("the board's file", "read_file") }, ["id", "name"]),
   },
   {
@@ -298,7 +300,7 @@ export const TOOLS = [
   {
     name: "reply_to_comment",
     description: "Answer a comment or chat message: one or two plain lines on what you changed.",
-    inputSchema: obj({ id, thread: { type: "string" }, text: { type: "string" }, resolve: { type: "boolean", description: "Resolve only when the user asks you to (text optional); false reopens." } }, ["id", "thread"]),
+    inputSchema: obj({ id, thread: { type: "string" }, text: { type: "string" }, resolve: { type: "boolean", description: "Only when the user asks (text optional); false reopens." } }, ["id", "thread"]),
   },
   {
     name: "resolve_comment", also: "reply_to_comment",
@@ -330,7 +332,7 @@ function checkedClient(client, calls) {
   } };
 }
 
-export function makeTools({ client, link, agent = () => "Agent", platform = process.platform, opener = defaultOpener }) {
+export function makeTools({ client, link, agent = () => "Agent", platform = process.platform, opener = defaultOpener, person = () => "me" }) {
   const calls = new AsyncLocalStorage();
   client = checkedClient(client, calls);
   const seen = makeSeen();
@@ -559,7 +561,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       })));
     },
 
-    async create_artifact({ type, title, kind, language, motion, design_system: system, made_from: from }) {
+    async create_artifact({ type, title, about, kind, language, motion, design_system: system, made_from: from }) {
       need(type, "type");
       const guess = from == null && onBoard && Date.now() - onBoard.at < 3600000 ? onBoard.id : null;
       if (type === "animation") type = "motion";
@@ -568,7 +570,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       const isCode = type === "code" || !!kindOf(type);
       if (!isCode && (kind != null || language != null)) throw new ToolError("kind and language are for create_code: a web page, a React component, an SVG, a Mermaid diagram, a 3D part or a code file");
       if (language != null && !languageOf(language)) throw new ToolError(`unknown language ${JSON.stringify(language)}; give a name or an extension, like python or .py`);
-      let a = await client.call("POST", "/api/artifacts", { type, ...(title == null ? {} : { title }), ...(kind == null ? {} : { kind }), ...(language == null ? {} : { language }), ...(system === undefined ? {} : { designSystem: system }), ...(from == null ? {} : { from }), ...(guess ? { fromGuess: guess } : {}) });
+      let a = await client.call("POST", "/api/artifacts", { type, ...(title == null ? {} : { title }), ...(typeof about === "string" ? { about } : {}), ...(kind == null ? {} : { kind }), ...(language == null ? {} : { language }), ...(system === undefined ? {} : { designSystem: system }), ...(from == null ? {} : { from }), ...(guess ? { fromGuess: guess } : {}) });
       if (a.type === "code") {
         const c = await client.call("GET", `/api/artifacts/${enc(a.id)}/code`);
         return pretty({ id: a.id, type: a.type, kind: c.kind, language: c.language, title: a.title, hash: c.hash, url: artifactLink(a.id), tell: `${giveLink(artifactLink(a.id))}; the page updates live while you work. Write its text with edit_code {code} and this hash as base.` });
@@ -687,7 +689,9 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       if (local != null && content != null) throw new ToolError("give content or from, not both");
       if (MOTION_PATH.test(path) && (await getArtifact(aid)).type === "motion") throw new ToolError("Nothing was written: an animation is changed with edit_motion, or written whole with write_motion, which keep the user's edits. write_file puts its pictures, sounds and fonts in assets/");
       if (encoding !== "utf8" && encoding !== "base64") throw new ToolError(`encoding is utf8 or base64, not ${JSON.stringify(encoding)}`);
-      const body = up ? up.buf : local != null ? localFile(local, { hosted: platform === "hosted", kind: "file", ToolError }) : encoding === "base64" ? fromBase64(content, "content") : Buffer.from(content, "utf8");
+      const given = up ? up.buf : local != null ? localFile(local, { hosted: platform === "hosted", kind: "file", ToolError }) : encoding === "base64" ? fromBase64(content, "content") : Buffer.from(content, "utf8");
+      const at = String(path).replace(/^project\//, ""), words = /\.svg$/i.test(at) ? await wordsDrawn({ [at]: given.toString("utf8") }, { who: person() }) : null;
+      const body = words?.lines.length ? Buffer.from(words.files[at], "utf8") : given;
       const how = `Read it with read_file (path: ${JSON.stringify(path)})`;
       let from = base ?? seen.get(aid, path);
       const theme = THEME_CSS.test(path) && (await getArtifact(aid)).type === "slides", old = theme ? await readBytes(aid, path) : null;
@@ -713,7 +717,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       if (dir) lastFolder = more || dir;
       // (an animation has a base of its own, and this file's was taken for it)
       const now = seen.wrote(aid, path, hash || contentHash(body));
-      return pretty({ ...rest, ...use, ...(kind === "motion" ? {} : { base: now }), ...ground, ...(more ? { tip: `the ${beside.names.length} pictures and fonts of that folder go in with one call: path "assets/", from: ${JSON.stringify(beside.at)}` } : {}), ...(await unshown(aid, path)), url: artifactLink(aid) });
+      return pretty({ ...rest, ...use, ...(words?.lines.length ? { words: words.lines } : {}), ...(kind === "motion" ? {} : { base: now }), ...ground, ...(more ? { tip: `the ${beside.names.length} pictures and fonts of that folder go in with one call: path "assets/", from: ${JSON.stringify(beside.at)}` } : {}), ...(await unshown(aid, path)), url: artifactLink(aid) });
     },
 
     async edit_file({ id: aid, path, edits }) {
@@ -947,7 +951,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   Object.assign(handlers, makeHomeTools({ when, client, link, agent, ToolError }).handlers);
   Object.assign(handlers, makeFileTools({ client, link, agent, platform, ToolError, sheetMade: sheets.first, seen }).handlers);
   Object.assign(handlers, makeCommentTools({ client, artifactLink, agent, ToolError }).handlers);
-  Object.assign(handlers, makeDsTools({ client, artifactLink, agent, ToolError, platform, seen, olderCharts: slides.deck.olderCharts }).handlers);
+  Object.assign(handlers, makeDsTools({ client, artifactLink, agent, ToolError, platform, person, seen, olderCharts: slides.deck.olderCharts }).handlers);
   Object.assign(handlers, makeRuntimeTools({ when, client, artifactLink, agent, platform, ToolError }).handlers);
   Object.assign(handlers, makeCodeTools({ when, client, artifactLink, agent, ToolError }).handlers);
   const animations = makeMotionTools({ client, artifactLink, agent, ToolError, seen });

@@ -76,10 +76,11 @@ Big type (headlines from 110 px, nothing under 36), one idea a scene, 2 to 5 s e
 tokens.json: {"color": {"themes": [{"id": "light", "name": "Light"}, {"id": "dark", "name": "Dark"}], "tokens": [{"name": "ink", "value": {"light": "#14202E", "dark": "#EEF2F7"}, "usage": "Body copy on surface"}, {"name": "focus", "value": "{ink}"}]}, "type": {"families": {"sans": "\\"Work Sans\\", system-ui, sans-serif"}, "groups": [{"name": "Text", "family": "sans", "styles": [{"name": "body", "fontSize": 16, "lineHeight": 1.5, "fontWeight": 400}]}]}, "spacing": {"tokens": [{"name": "space-1", "value": 4}]}}; radius, shadow (a value per theme) and any other family are like spacing, but there a length says its unit: "1px". A name is var(--name), a type style is the class .name; colours are hex, rgb() or another as {name}; fix what's refused
 README.md, the brand book: its idea, rules naming tokens; other *.md are sections
 components/bundle.css: the components' classes, made of var(--name), with every state
-components/<Comp>/preview.html (line 1: <!-- @dsCard group="Actions" height=88 -->; shown 700 wide, states side by side, a hover as a class too: .btn.is-hover) and README.md (first sentence: the summary); components/bundle.js for scripts (sets window.<namespace>), lib/*.js; components/Cover/preview.html is the cover: the look in use, 960 wide, 240 to 360 high
+components/<Comp>/preview.html (line 1: <!-- @dsCard group="Actions" height=88 -->; shown 700 wide, states side by side, a hover as a class too: .btn.is-hover) and README.md (first sentence: the summary); components/Cover/preview.html is the cover: the look in use, 960 wide, 240 to 360 high
 design-system.json: title, namespace, group order; fonts/<file> (joins tokens.json), assets/<Group>/<file>
 tokens.css, manifest.json, api/ are generated.
-Screenshots go in first (assets/Screens/1.png): the answer measures colours, boxes, corners.`,
+A logo's name: <text> in its typeface in assets/Logo/*.svg becomes outlines; don't draw letters.
+Screenshots go in first (assets/Screens/1.png): the answer measures them.`,
 };
 
 // The kind of artifact a tool reads, for the first read of one on a connection. A design system is read far more often to
