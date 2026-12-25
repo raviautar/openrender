@@ -31,10 +31,25 @@ test("the files of the version before that are others now stay under its name; w
 
 test("a page's files are kept for good only under a version the build has the files of, and the kept ones come first", () => {
   const s = fs.readFileSync(path.join(ROOT, "site/next.config.ts"), "utf8");
-  assert.ok(s.indexOf("afterFiles: [{ source: \"/at/:version/viewer/:path*\"") > 0, "the version's name is rewritten after the files are looked up");
+  assert.match(s, /afterFiles: \[\s*\{ source: "\/at\/:version\/viewer\/:path\*"/, "the version's name is rewritten after the files are looked up");
   // an open page of the live version asks under /v/, which is the same place
   assert.match(s, /beforeFiles: \[[^\]]*\{ source: "\/v\/:version\/viewer\/:path\*", destination: "\/at\/:version\/viewer\/:path\*" \}/);
   const any = s.indexOf('{ source: "/:at(v|at)/:version/viewer/:path*", headers:'), ours = s.indexOf("...versions.map(");
   assert.ok(any > 0 && ours > any, "the rule for known versions comes after the one for any, and wins");
   assert.match(s.slice(any, ours), /"no-store"/);
+});
+
+// The pages drawn by name answer 200 before they know there is no such name: an unknown one is sent where no route is.
+test("an address that is no page goes where there is no route, so it is a 404; every page by name stays", () => {
+  const s = fs.readFileSync(path.join(ROOT, "site/next.config.ts"), "utf8"), names = (f, re) => [...fs.readFileSync(path.join(ROOT, f), "utf8").matchAll(re)].map((m) => m[1]);
+  const unknown = new Function("names", `return ${/const unknown = \(names: string\[\]\) => (`[^`]+`);/.exec(s)[1]}`);
+  const pages = names("site/lib/pages.ts", /^  "?([a-z][\w-]*)"?: \{$/gm), posts = names("site/lib/posts.ts", /^    slug: "([^"]+)"/gm);
+  assert.ok(pages.includes("docs") && pages.includes("privacy") && posts.length > 1, `${pages} | ${posts}`);
+  const goes = (list, x) => new RegExp(`^${unknown(list)}$`).test(x);
+  for (const x of pages) assert.equal(goes(pages, x), false, x);
+  for (const x of ["zz", "docs2", "doc", "wp-login.php"]) assert.equal(goes(pages, x), true, x);
+  assert.deepEqual([goes(posts, posts[0]), goes(posts, "no-such-post")], [false, true]);
+  assert.match(s, /unknown\(pageSlugs\)[^\n]*destination: "\/no\/such\/page"/);
+  assert.match(s, /unknown\(posts\.map[^\n]*destination: "\/no\/such\/page"/);
+  for (const d of ["", "(app)", "(site)"]) assert.equal(fs.existsSync(path.join(ROOT, "site/app", d, "no")), false);
 });

@@ -41,6 +41,7 @@ export function backLine({ stage, id, readOnly = false, slide, slides, commit, g
     : e.apart === "copy" ? `${say(e)} (in a copy of this slide there)`
     : e.apart === "since" && e.his ? `${say(e)} (here it says ${quote(e.his)} now)`
     : e.apart === "since" ? `${say(e)} (here it doesn't say ${quote(e.was)} any more)`
+    : e.apart === "look" ? `${say(e)} (taken here it would lose a link or a mark in the line: change it by hand)`
     : e.apart === "where" ? `${say(e)} (its words are on the slide, but not as a line of their own: change it by hand)`
     : e.apart === "around" ? `${say(e)} (the lines round it changed here since${e.ctx?.[0] ? `: it stood after ${quote(e.ctx[0])}` : ""})`
     : say(e));

@@ -47,7 +47,7 @@ export function backSaid(r) {
     ? [r.edits ? `changed words on ${many_(r.slides, "slide")} wait there to take or leave` : notes.length ? "" : "no words changed in it", r.comments ? many_(r.comments, "new comment") : "", ...notes]
     : r.type === "sheet"
     ? [r.back ? "what they changed waits beside it to take or leave" : "", r.comments ? many_(r.comments, "new comment") : ""]
-    : [r.already ? "it came back before, and what it has waits there already" : r.suggestions ? `${many_(r.suggestions, "tracked change")} as suggestions` : "", r.comments ? many_(r.comments, "new comment") : ""];
+    : [r.already ? "it came back before, and what it has waits there already" : r.suggestions ? `${many_(r.suggestions, "tracked change")} as suggestions` : r.decided ? "its changes were accepted or rejected there before" : "", r.comments ? many_(r.comments, "new comment") : ""];
   return what.filter(Boolean).join(", ") || "nothing in it changed";
 }
 // A sheet's own file made a new one instead: what it had just put on that sheet (the changes waiting, its comments) goes
@@ -139,7 +139,7 @@ export function dropped(dt) {
 export const picked = (list) => ({ files: [...list].filter((f) => !NOISE.test(f.name)).map((file) => ({ file, dir: (file.webkitRelativePath || "").split("/").slice(0, -1) })), folders: new Set([...list].map((f) => (f.webkitRelativePath || "").split("/").slice(0, -1).join("/")).filter(Boolean)).size });
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const KIND = { design: "design", slides: "deck", doc: "doc", sheet: "sheet" };
+const KIND = { design: "design", slides: "deck", doc: "doc", sheet: "sheet", "design-system": "design system" };
 
 let running = false;
 // {files: [{file, dir} | {name, dir, why}]} into the open folder (folder: its id, or null). Resolves when it's done.

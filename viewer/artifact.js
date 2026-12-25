@@ -470,7 +470,7 @@ async function findInDesign(q, D) {
     // The board's own name: found, it is selected and shown.
     const name = b.title || file.replace(/\.dc\.html$/, "");
     if (name.toLowerCase().includes(needle)) {
-      perPage.get(page)?.push({ label: name, file, y: b.y, x: b.x, page, go: () => {
+      perPage.get(page)?.push({ label: name, file, y: b.y, x: b.x, page, name: true, go: () => {
         onPage(page);
         D.inside?.exit();
         D.showBoard(file);
@@ -490,9 +490,12 @@ async function findInDesign(q, D) {
   });
   const nameOf = (pid) => pages.find((p) => p.id === pid)?.name || "";
   const order = [here, ...pages.map((p) => p.id).filter((id) => id !== here)];
-  return order.flatMap((pid) => (perPage.get(pid) || [])
+  const all = order.flatMap((pid) => (perPage.get(pid) || [])
     .sort((a, b) => (Math.abs(a.y - b.y) > 200 ? a.y - b.y : a.x - b.x))
     .map((h) => ({ ...h, pageName: many ? nameOf(pid) : null })));
+  // A board named so first, on whichever page: on forty boards, "Desk" is most likely the board called Desk, not
+  // the words "the library desk" on a board two pages before it.
+  return [...all.filter((h) => h.name), ...all.filter((h) => !h.name)];
 }
 
 document.addEventListener("keydown", (e) => {
@@ -574,6 +577,20 @@ function namesOf(keys, host, { ids = false } = {}) {
   return names;
 }
 
+// An agent that changed the design system this render is on: the page looks at once, however long it has been quiet.
+let signLink = null, systemHeard = null;
+async function hearSystem() {
+  const id = A?.uses?.id || null;
+  if (!signLink || id === (systemHeard?.id ?? null)) return;
+  systemHeard?.stop?.();
+  const mine = systemHeard = { id };
+  if (!id) return;
+  try {
+    const n = await fetch(`/api/artifacts/${encodeURIComponent(id)}/signs`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null));
+    if (n?.topic && systemHeard === mine) mine.stop = signLink.also(n.topic, (e) => { const s = signFrom(e, id); if (s && s.state !== "reading") events?.now(); });
+  } catch {}
+}
+
 // The site has no event stream: an agent's reads and doings ("Claude is reading", then "working") come over Supabase
 // Realtime's broadcast on a name only this person's pages get (site/lib/supabase/host.mjs signs). Without it, nothing.
 async function listenSigns(id, fn) {
@@ -589,6 +606,7 @@ async function listenSigns(id, fn) {
       if (sign) fn(sign);
       else if (askedHere(e)) link.send({ type: "here", q: e.q, ...hereNow() });
     });
+    signLink = link; systemHeard = null; hearSystem();
     // the name is a day's: the next day's is asked for when it runs out
     if (Number.isFinite(n.ttl) && n.ttl > 0) setTimeout(() => { link.close(); listenSigns(id, fn); }, Math.min(n.ttl, 86400000) + 2000 + Math.random() * 3000);
   } catch {}
@@ -664,6 +682,7 @@ function renderBase() {
 // under Details in the ··· menu (details.js).
 function renderSystem() {
   const u = A.uses, s = A.synced;
+  hearSystem();
   let el = $("#uses-system");
   if (!u && !s) { el?.remove(); return; }
   if (!el) { el = document.createElement("span"); el.id = "uses-system"; el.className = "based-on"; ($("#based-on") || $(".title-wrap")).after(el); }

@@ -76,6 +76,15 @@ function short(n, step = 0) {
 const whole = (s) => s.replace(/[\ud800-\udbff]$/, "");
 export const withUnit = (n, unit = "", step = 0) => unit === "%" ? short(n * 100, step * 100) + "%" : unit[0] === " " ? short(n, step) + "\u00a0" + unit.slice(1) : unit ? (n < 0 ? "-" : "") + unit + (ways?.gap || "") + short(Math.abs(n), step) : short(n, step);
 
+// How many decimals a series' values are written with on the chart (values: true): the same on each, as many as the one
+// that needs most: 5.0 beside 5.3. Two at most; where all are under 1, what the first two figures of each need. A big
+// number is written short (12.3K) and has none of this.
+export function decimalsOf(values) {
+  const xs = values.filter((v) => v != null && Number.isFinite(v) && v && Math.abs(v) < 1e4), small = xs.every((v) => Math.abs(v) < 1);
+  const need = (v) => (/\.(\d+)$/.exec(String(small ? +v.toPrecision(3) : Math.round(v * 100) / 100))?.[1] || "").length;
+  return Math.min(4, xs.reduce((n, v) => Math.max(n, need(v)), 0));
+}
+
 // ---------- the x of a scatter
 
 // A day is a number, counted as a sheet counts them (1 is 1 January 1900).
@@ -200,6 +209,18 @@ function drawn(chart, d, { w, h, colours = null, ink = "#152038", muted = "#5b68
   if (chart.stacked === "percent" && (stacked || piled)) d = shares(d);
   // a tip: in its own series' unit, and for a share the value it is of
   const sv = (s, n) => withUnit(n, s?.unit ?? d.unit);
+  // a value as it is written on the chart itself
+  const two = (v) => Math.round(v * 100) / 100;
+  const says = (s, v) => {
+    const unit = s.unit ?? d.unit, a = Math.abs(v), minus = v < 0 ? "-" : "", to = (x, n) => marks(x.toLocaleString("en-US", { minimumFractionDigits: n, maximumFractionDigits: n }));
+    if (s.of) return `${Math.round(v * 100)}%`;
+    if (unit === "%") return s.values.some((x) => x != null && Math.round(x * 1000) % 10) && a < 100 ? `${to(v * 100, 1)}%` : withUnit(Math.round(v * 1000) / 1000, "%");
+    if (unit && cents(s) && a < 1e4) return unit[0] === " " ? `${minus}${to(a, 2)}\u00a0${unit.slice(1)}` : `${minus}${unit}${ways?.gap || ""}${to(a, 2)}`;
+    const n = unit ? 0 : decimalsOf(s.values);
+    return n && a < 1e4 && (!v || +v.toFixed(n)) ? to(v, n) : sv(s, a >= 1 ? two(v) : v);
+  };
+  // Money with cents in it has them on every value: €5.90, €6.00.
+  const cents = (s) => !!(s.unit ?? d.unit) && s.values.some((v) => v != null && Math.abs(v) < 1e4 && Math.abs(v * 100 - Math.round(v) * 100) >= 1);
   const said = (s, i) => (s.of ? `${sv(s.of, s.of.values[i])} (${marks(String(Math.round(s.values[i] * 1000) / 10))}%)` : sv(s, s.values[i]));
   const legend = chart.legend !== false && type !== "waterfall" && type !== "histogram" && (d.series.length > 1 || round);
   const title = chart.title ?? "";
@@ -252,7 +273,7 @@ function drawn(chart, d, { w, h, colours = null, ink = "#152038", muted = "#5b68
       else out.push(v === total ? `<circle cx="${cx}" cy="${cy}" r="${rr}" fill="${color(i)}"/>` : whole ? `<circle cx="${cx}" cy="${cy}" r="${rr}" fill="${color(i)}">${tip}</circle>` : `<path d="M${cx},${cy} L${p(a0)} A${rr},${rr} 0 ${large} 1 ${p(a1)} Z" fill="${color(i)}" stroke="${cut}" stroke-width="1.5">${tip}</path>`);
       const mid = (a0 + a1) / 2, at = hole ? (rr + hole) / 2 : rr * 0.62;
       const big = chart.values && v / total > 0.09 && rr > 50, tx = (cx + at * Math.cos(mid)).toFixed(1), ty = cy + at * Math.sin(mid) + 4;
-      if (v / total > 0.06) out.push(`<text x="${tx}" y="${(big ? ty - 6 : ty).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="600" fill="${inkOn(color(i))}">${big ? `${esc(sv(s, v))}<tspan x="${tx}" dy="12.5" font-weight="400" font-size="10">` : ""}${Math.round((v / total) * 100)}%${big ? "</tspan>" : ""}</text>`);
+      if (v / total > 0.06) out.push(`<text x="${tx}" y="${(big ? ty - 6 : ty).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="600" fill="${inkOn(color(i))}">${big ? `${esc(says(s, v))}<tspan x="${tx}" dy="12.5" font-weight="400" font-size="10">` : ""}${Math.round((v / total) * 100)}%${big ? "</tspan>" : ""}</text>`);
       a0 = a1;
     });
     if (hole && hole > 22) {
@@ -319,10 +340,7 @@ function drawn(chart, d, { w, h, colours = null, ink = "#152038", muted = "#5b68
   }
   // chart.values: each value written on the chart, over its bar or point, in its part of a stack where it fits. One that
   // would lie on another, or over the edge, is left out (its tip still has it).
-  const labels = [], taken = [], two = (v) => Math.round(v * 100) / 100;
-  const says = (s, v) => (s.of ? `${Math.round(v * 100)}%` : (s.unit ?? d.unit) === "%" ? withUnit(Math.round(v * 1000) / 1000, "%") : cents(s) && Math.abs(v) < 1e4 ? `${v < 0 ? "-" : ""}${s.unit ?? d.unit}${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : sv(s, Math.abs(v) >= 1 ? two(v) : v));
-  // Money with cents in it has them on every value: €5.90, €6.00.
-  const cents = (s) => !!(s.unit ?? d.unit) && s.values.some((v) => v != null && Math.abs(v) < 1e4 && Math.abs(v * 100 - Math.round(v) * 100) >= 1);
+  const labels = [], taken = [];
   const label = (t, x, y, { anchor = "middle", fill = ink, within = 0 } = {}) => {
     const tw = wordsW(t) + 2, x1 = anchor === "middle" ? x - tw / 2 : anchor === "end" ? x - tw : x;
     if ((within && tw > within) || x1 < 1 || x1 + tw > w - 1 || y < 9 || y > h - legH - 2) return false;

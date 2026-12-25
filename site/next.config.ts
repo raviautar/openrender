@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { NextConfig } from "next";
+import { pageSlugs } from "./lib/pages";
+import { posts } from "./lib/posts";
 
 // The versions of the viewer this build has the files of: its own, and the one before (scripts/copy-viewer.mjs).
 const versions: string[] = (() => { try { return Object.values(JSON.parse(fs.readFileSync(path.join(__dirname, ".viewer-versions.json"), "utf8"))); } catch { return []; } })();
@@ -18,6 +20,10 @@ const SECURE = [
 // No script-src: Next's inline scripts would need a nonce, which a static page can't have.
 const FRAMES = "frame-ancestors 'self'; base-uri 'self'; object-src 'none'";
 const framed = (csp: string) => [{ key: "x-frame-options", value: "SAMEORIGIN" }, { key: "content-security-policy", value: csp }];
+
+// An address under a page that is drawn by name ([slug]) and isn't one of its names: sent where no route is, so it is a
+// 404 at once. The page itself would answer 200 first and say Page not found inside it, which a search engine keeps.
+const unknown = (names: string[]) => `(?!(?:${names.join("|")})$)[^/]+`;
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
@@ -57,7 +63,12 @@ const nextConfig: NextConfig = {
       // A render's page asks for the viewer's files under the viewer's version (site/lib/supabase/host.mjs), to keep them
       // for good (below). After the files: those of the version before that are others now are there under its name
       // (public/at, scripts/copy-viewer.mjs), for the pages open while this one went up.
-      afterFiles: [{ source: "/at/:version/viewer/:path*", destination: "/viewer/:path*" }],
+      afterFiles: [
+        { source: "/at/:version/viewer/:path*", destination: "/viewer/:path*" },
+        // (after the pages with a folder of their own, before the ones by name)
+        { source: `/:page(${unknown(pageSlugs)})`, destination: "/no/such/page" },
+        { source: `/blog/:post(${unknown(posts.map((p) => p.slug))})`, destination: "/no/such/page" },
+      ],
       fallback: [],
     };
   },

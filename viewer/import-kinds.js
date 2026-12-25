@@ -1,7 +1,7 @@
 // OpenRender: which files come in, and why one doesn't, in words. Shared by the app's pages (viewer/design-files.js,
 // viewer/import-many.js) and the hosted site's own home, which loads viewer/import-many.js. No imports.
 
-const IN = /\.(zip|pptx|ppsx|potx|pptm|ppsm|potm|md|markdown|mdown|mkdn?|mdwn|xlsx|csv|tsv|docx|docm|dotx|txt|png|jpe?g|gif|webp|svg|avif|bmp)$/i;
+const IN = /\.(zip|pptx|ppsx|potx|pptm|ppsm|potm|md|markdown|mdown|mkdn?|mdwn|xlsx|csv|tsv|docx|docm|dotx|txt|json|tokens|png|jpe?g|gif|webp|svg|avif|bmp)$/i;
 export const isPictureFile = (file) => /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i.test(file?.name || "");
 export const isSheetFile = (file) => /\.(xlsx|csv|tsv)$/i.test(file?.name || "");
 export const canImport = (file) => IN.test(file?.name || "");
