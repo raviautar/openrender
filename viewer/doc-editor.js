@@ -2045,7 +2045,17 @@ export function createEditor(root, opts = {}) {
     if (!E.readOnly && document.activeElement !== root) root.focus({ preventScroll: true });
     withIds(list);
     remember(true);
-    let at;
+    const { at } = putIn(list, sel);
+    const target = list[Math.min(caretIn, list.length - 1)];
+    if (target.type === "table") caret(target.id, 0, [0, 0]);
+    else if (isText(target) || target.type === "code") caret(target.id, target.type === "code" ? 0 : textOf(target).length);
+    else { const nx = E.blocks[at + list.length]; if (nx) caret(nx.id, 0); }
+    changed("shape");
+    return list;
+  }
+  // -> {at: where they went in, right: the rest of a line that was split there}
+  function putIn(list, sel) {
+    let at, right = null;
     // (the notes stay at the end: what is put in at the end of the doc, or in a note, goes in before them)
     const notesFrom = (k) => { while (k > 0 && E.blocks[k - 1].type === "footnote") k--; return k; };
     if (!sel) { at = notesFrom(E.blocks.length); E.blocks.splice(at, 0, ...list); }
@@ -2056,7 +2066,7 @@ export function createEditor(root, opts = {}) {
       else if (sel.a.cell) at = i + 1;
       else if (b.type === "p" && !textOf(b).length) { E.blocks.splice(i, 1); at = i; }
       else if (isText(b) && sel.a.off > 0 && sel.a.off < textOf(b).length) {
-        const right = { type: b.type === "p" || LIST_TYPES.includes(b.type) ? b.type : "p", inl: sliceRuns(b.inl, sel.a.off), indent: b.indent || 0, attrs: {} };
+        right = { type: b.type === "p" || LIST_TYPES.includes(b.type) ? b.type : "p", inl: sliceRuns(b.inl, sel.a.off), indent: b.indent || 0, attrs: {} };
         b.inl = sliceRuns(b.inl, 0, sel.a.off); dirty(b);
         withIds([right]);
         E.blocks.splice(i + 1, 0, right);
@@ -2074,12 +2084,33 @@ export function createEditor(root, opts = {}) {
       E.blocks.splice(at + list.length, 0, p);
     }
     reconcile();
-    const target = list[Math.min(caretIn, list.length - 1)];
-    if (target.type === "table") caret(target.id, 0, [0, 0]);
-    else if (isText(target) || target.type === "code") caret(target.id, target.type === "code" ? 0 : textOf(target).length);
-    else { const nx = E.blocks[at + list.length]; if (nx) caret(nx.id, 0); }
+    return { at, right };
+  }
+  // A place in the words as it is now (what is on its way goes in there), and whether he is still there: he went on typing,
+  // or into another line or another box, while it was on its way.
+  function placeNow(at) {
+    const i = indexOf(at.bid);
+    return { ...at, words: wordsOf(at), text: textOf(byId(at.bid)), above: E.blocks.slice(0, i).map((b) => b.id) };
+  }
+  const wordsOf = (p) => { const b = byId(p.bid); return b ? JSON.stringify(p.cell ? b.rows?.[p.cell[0]]?.[p.cell[1]] : b.inl) + (isText(b) ? "" : b.type) : null; };
+  function leftIt(place) {
+    const el = document.activeElement, s = getSel();
+    if (el && !root.contains(el) && el.matches?.("input, textarea, [contenteditable]")) return true;
+    return wordsOf(place) !== place.words || (!!s && (s.a.bid !== place.bid || s.a.off !== place.off || String(s.a.cell) !== String(place.cell)));
+  }
+  // New blocks at a place he left: his caret stays in his own words, also when they are what the place's line is split into.
+  function insertAt(list, place) {
+    const shown = root.contains(document.activeElement) && getSel(), keep = shown || E.lastSel, b = byId(place.bid);
+    withIds(list);
+    sealTyping(); remember(true);
+    let to = b && { ...place };
+    // (words typed before it in its line move it along)
+    if (b && isText(b) && !place.cell) { const was = place.text, now = textOf(b); if (now.slice(0, place.off) !== was.slice(0, place.off)) to.off = Math.max(0, now.length - was.length + place.off); }
+    if (!b) { const up = [...place.above].reverse().map(byId).find(Boolean); to = up ? { bid: up.id, off: isText(up) ? textOf(up).length : 0 } : E.blocks[0] && { bid: E.blocks[0].id, off: 0 }; }
+    const { at, right } = putIn(list, to && { a: to });
+    const kept = (p) => (!byId(p.bid) ? { bid: (E.blocks[at + list.length] || list.at(-1)).id, off: 0 } : right && p.bid === to.bid && !p.cell && p.off > to.off ? { ...p, bid: right.id, off: p.off - to.off } : p);
+    if (keep) { const a = kept(keep.a), f = kept(keep.f); if (shown) setSel(a, f); else E.lastSel = { a, f }; }
     changed("shape");
-    return list;
   }
 
   // The caret at the end of the doc, as a click on the page under its last line puts it: at the end of the last line of
@@ -2312,33 +2343,32 @@ export function createEditor(root, opts = {}) {
 
   async function insertMedia(file) { return insertMediaAll([file]); }
   // Several files upload side by side but go in in the order they were picked, at the place they were dropped or
-  // pasted; a big file or several say so while they upload, so it doesn't look as if nothing happened.
+  // pasted, also when he has gone on writing meanwhile: then his caret stays with his words.
   async function insertMediaAll(files) {
     if (!opts.uploadFile || !files.length) return;
-    const at = getSel() || restoreSel();
-    if (files.length > 1 || files.some((f) => f.size > 3e6)) opts.onToast?.(files.length > 1 ? `Adding ${files.length} files…` : `Adding ${files[0].name}…`);
+    const at = getSel() || restoreSel(), place = at && placeNow(at.a), done = opts.adding?.(files);
     const ups = files.map((f) => opts.uploadFile(f).then((src) => ({ f, src }), (err) => ({ f, err })));
-    let lastId = null;
+    Promise.all(ups).then(() => done?.());
+    let lastId = null, left = false;
     for (const p of ups) {
       const { f, src, err } = await p;
+      while (E.composing) await new Promise((r) => setTimeout(r, 100));      // (letters being composed are let be)
       if (held("add pictures")) return;          // switched to Suggesting while it uploaded
       if (err) { opts.onToast?.(`Couldn't add it: ${err.message}`, true); continue; }
       const blk = { type: "image", src, alt: f.type.startsWith("video/") ? "video" : f.name.replace(/\.[^.]+$/, ""), video: f.type.startsWith("video/") };
       if (lastId && byId(lastId)) {
         // The rest go right after the one before, wherever the caret has gone since.
-        withIds([blk]); remember(true);
+        withIds([blk]); sealTyping(); remember(true);
         E.blocks.splice(indexOf(lastId) + 1, 0, blk);
         reconcile(); changed("shape");
-      } else {
-        if (at) { try { if (byId(at.a.bid)) setSel(at.a, at.f); } catch {} }
-        insertBlocks([blk]);
-      }
+      } else if (place && (left = leftIt(place))) insertAt([blk], place);
+      else insertBlocks([blk]);
       lastId = blk.id;
     }
     // The last picture in is picked: what is typed next goes on a line of its own under it (doc-art-panel.js), not
     // into the paragraph after it.
     const last = lastId && byId(lastId);
-    if (last && !last.video && !E.readOnly) setSel({ bid: lastId, off: 0 });
+    if (last && !left && !last.video && !E.readOnly) setSel({ bid: lastId, off: 0 });
   }
 
   // Another file in a picture's place: the same size and place, and the comments on it stay on it. A description that
