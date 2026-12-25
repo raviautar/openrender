@@ -62,8 +62,8 @@ test("numbers that each go by the ones above them in their own column: 40,000 ar
 });
 
 test("past its time, an engine leaves the formulas it hasn't reached as #ERROR! and says which, the ones it worked out keep their value", () => {
-  const m = model(), n = 9000;      // seconds of work, against 0.7 s: some are reached on a busy machine too, and never all
-  applySheetOps(m, [{ op: "cells.set", sheet: "s1", at: "A1", values: Array.from({ length: n }, (_, i) => [i + 1, i ? `=SUMPRODUCT(--(B$1:B${i}>0))+1` : "=A1"]) }]);
+  const m = model(), n = 9000;      // (ABS: without it they go by the totals so far, in a moment) seconds of work, against 0.7 s: some are reached on a busy machine too, and never all
+  applySheetOps(m, [{ op: "cells.set", sheet: "s1", at: "A1", values: Array.from({ length: n }, (_, i) => [i + 1, i ? `=SUMPRODUCT(--(ABS(B$1:B${i})>0))+1` : "=A1"]) }]);
   const e = createEngine(m, { budget: 700 }), late = e.late();
   assert.ok(late && late.count > 0 && late.count < n, JSON.stringify(late));
   assert.equal(late.first.c, 1);
@@ -79,7 +79,7 @@ test("past its time, an engine leaves the formulas it hasn't reached as #ERROR! 
 
 test("a formula never reached in time is worked out once what was heavy is gone, though nothing it reads changed", () => {
   const m = model(), n = 3000, opts = { budget: 1 };
-  applySheetOps(m, [{ op: "cells.set", sheet: "s1", at: "A1", values: Array.from({ length: n }, (_, i) => [i + 1, i ? `=SUMPRODUCT(--(B$1:B${i}>0))+1` : "=A1"]) }]);
+  applySheetOps(m, [{ op: "cells.set", sheet: "s1", at: "A1", values: Array.from({ length: n }, (_, i) => [i + 1, i ? `=SUMPRODUCT(--(ABS(B$1:B${i})>0))+1` : "=A1"]) }]);
   const e = createEngine(m, opts);
   assert.equal(e.show("s1", 0, 1).text, "#ERROR!");
   opts.budget = 20000;
@@ -90,7 +90,7 @@ test("a formula never reached in time is worked out once what was heavy is gone,
 
 test("a write that leaves a sheet too heavy for the server's time is said in a sentence, to the agent too", async () => {
   const id = (await T.client.call("POST", "/api/artifacts", { type: "sheet", title: "Heavy" })).id, n = 3000;
-  const values = Array.from({ length: n }, (_, i) => [i + 1, i ? `=SUMPRODUCT(--(B$1:B${i}>0))+1` : "=A1"]);
+  const values = Array.from({ length: n }, (_, i) => [i + 1, i ? `=SUMPRODUCT(--(ABS(B$1:B${i})>0))+1` : "=A1"]);
   const t = Date.now();
   const said = await T.set_cells({ id, at: "A1", values });
   assert.ok(Date.now() - t < 6000, `took ${Date.now() - t} ms`);
