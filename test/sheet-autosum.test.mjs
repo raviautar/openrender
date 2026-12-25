@@ -28,6 +28,7 @@ test("one cell: the numbers above it, else the ones left of it", () => {
   assert.equal(sum([["Item", "Cost"], ["a", 1], ["b", null], ["c", 3]], "B5"), "B2:B4", "an item with no cost yet is one of the rows");
   assert.equal(sum([["Item", "Cost"], ["a", 1], ["b", "n/a"], ["c", 3]], "B5"), "B2:B4", "a text among them doesn't end them");
   assert.equal(sum([["Item", "Cost"], ["a", 1], ["b", 2], ["c", 3]], "B7"), "B2:B4", "with empty rows between");
+  assert.equal(sum([["Item", "Cost"], ["a", 1], ["b", null], ["c", null], ["Total", null]], "B5"), "B2:B4", "the rows still to fill in are the list's too");
   assert.equal(sum([["Item", "Jan", "Feb"], ["a", 10, 20], ["b", 30, 40]], "D2"), "B2:C2");
   assert.equal(sum([["Item", "Jan", "Feb"], ["a", 10, 20], ["b", 30, 40]], "D3"), "B3:C3");
   assert.equal(sum([["Item", "Jan", "Feb", "Mar"], ["a", 10, null, 20]], "E2"), "B2:D2", "a month without one");

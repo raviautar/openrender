@@ -28,6 +28,7 @@
 - Sheets: after a file comes in, a line says what looks off (amounts that are text, rows that stand there twice, totals between the rows) and puts it right in one press, with Undo.
 - Sheets of 40,000 rows: sorting, typing, filling and inserting no longer stop the page. Sort, Remove duplicates and a table take in all rows of an export with an empty row now and then; they stopped at the first one.
 - Sheets: Sort takes the whole of an export that ends with its total. An empty row in it and a total under it made it sort the rows before that empty row only, without a word.
+- Sheets: ⌥= under a list that isn't filled in yet adds up all its rows, so the total is right once they are; it took only the rows that had a number.
 - Sheets: Make chart on a list of orders draws the amount by month, or by a column of few names; it drew a line through every order number.
 - A .txt your agent or the command line brings in is a doc of its words, as on the home page; it became a sheet of one column. One whose lines are plainly a table (tabs, or the same commas or semicolons in every line) is a sheet, on the home page too.
 - Sheets: a range filled from a file no longer offers to refresh every 15 minutes where nothing can read that file again. An agent that asks for it hears why.
