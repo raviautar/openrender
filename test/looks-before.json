@@ -1,0 +1,612 @@
+{
+ "Quayside": {
+  "files": {
+   "tokens.json": {
+    "name": "Quayside",
+    "color": {
+     "themes": [
+      {
+       "id": "light",
+       "name": "Light"
+      },
+      {
+       "id": "dark",
+       "name": "Dark"
+      }
+     ],
+     "tokens": [
+      {
+       "name": "chalk",
+       "value": {
+        "light": "#f7f3ea",
+        "dark": "#101a1f"
+       },
+       "usage": "The page behind everything"
+      },
+      {
+       "name": "cloud",
+       "value": {
+        "light": "#ffffff",
+        "dark": "#18252c"
+       },
+       "usage": "Cards on chalk"
+      },
+      {
+       "name": "night",
+       "value": {
+        "light": "#13262f",
+        "dark": "#eef4f5"
+       },
+       "usage": "Body copy on chalk and cloud"
+      },
+      {
+       "name": "slate",
+       "value": {
+        "light": "#5a6c74",
+        "dark": "#a3b4bb"
+       },
+       "usage": "Quieter words on chalk"
+      },
+      {
+       "name": "rope",
+       "value": {
+        "light": "#d8cfbd",
+        "dark": "#2f4049"
+       },
+       "usage": "Hairlines and borders"
+      },
+      {
+       "name": "tide",
+       "value": {
+        "light": "#0f7173",
+        "dark": "#4fb8b7"
+       },
+       "usage": "One primary action per screen, links"
+      },
+      {
+       "name": "coral",
+       "value": {
+        "light": "#d9583b",
+        "dark": "#f0866d"
+       },
+       "usage": "Warnings"
+      },
+      {
+       "name": "moss",
+       "value": {
+        "light": "#6d8b3c",
+        "dark": "#a5c26e"
+       },
+       "usage": "Good news"
+      },
+      {
+       "name": "sun",
+       "value": {
+        "light": "#e0a526",
+        "dark": "#f0c25c"
+       },
+       "usage": "Charts"
+      },
+      {
+       "name": "reef",
+       "value": "{tide}",
+       "usage": "Links"
+      }
+     ]
+    },
+    "type": {
+     "families": {
+      "display": "\"Fraunces\", Georgia, serif",
+      "text": "\"Karla\", system-ui, sans-serif"
+     },
+     "groups": [
+      {
+       "name": "Headings",
+       "family": "display",
+       "styles": [
+        {
+         "name": "headline",
+         "fontSize": 44,
+         "lineHeight": 1.1,
+         "fontWeight": 600
+        },
+        {
+         "name": "h2",
+         "fontSize": 28,
+         "lineHeight": 1.2,
+         "fontWeight": 600
+        }
+       ]
+      },
+      {
+       "name": "Text",
+       "family": "text",
+       "styles": [
+        {
+         "name": "body",
+         "fontSize": 17,
+         "lineHeight": 1.55,
+         "fontWeight": 400
+        },
+        {
+         "name": "small",
+         "fontSize": 13,
+         "lineHeight": 1.4,
+         "fontWeight": 500,
+         "letterSpacing": "0.02em"
+        }
+       ]
+      }
+     ]
+    },
+    "spacing": {
+     "tokens": [
+      {
+       "name": "space-1",
+       "value": 4
+      },
+      {
+       "name": "space-2",
+       "value": 8
+      },
+      {
+       "name": "space-4",
+       "value": 16
+      },
+      {
+       "name": "space-6",
+       "value": 24
+      }
+     ]
+    },
+    "radius": {
+     "tokens": [
+      {
+       "name": "radius-md",
+       "value": 10
+      }
+     ]
+    },
+    "shadow": {
+     "tokens": [
+      {
+       "name": "shadow-1",
+       "value": {
+        "light": "0 2px 8px rgba(19,38,47,.14)",
+        "dark": "0 2px 8px rgba(0,0,0,.5)"
+       }
+      }
+     ]
+    }
+   },
+   "components/bundle.css": ".btn{display:inline-block;background:var(--tide);color:var(--cloud);border-radius:var(--radius-md);padding:10px 18px;font:600 15px var(--font-text)}\n.card{background:var(--cloud);border:2px solid var(--coral);border-radius:var(--radius-md);padding:var(--space-6);box-shadow:var(--shadow-1)}\n"
+  },
+  "css": "/* Quayside, generated from tokens.json */\n:root, [data-theme=\"light\"] {\n  --chalk: #f7f3ea;\n  --cloud: #ffffff;\n  --night: #13262f;\n  --slate: #5a6c74;\n  --rope: #d8cfbd;\n  --tide: #0f7173;\n  --coral: #d9583b;\n  --moss: #6d8b3c;\n  --sun: #e0a526;\n  --reef: var(--tide);\n  --shadow-1: 0 2px 8px rgba(19,38,47,.14);\n}\n[data-theme=\"dark\"] {\n  --chalk: #101a1f;\n  --cloud: #18252c;\n  --night: #eef4f5;\n  --slate: #a3b4bb;\n  --rope: #2f4049;\n  --tide: #4fb8b7;\n  --coral: #f0866d;\n  --moss: #a5c26e;\n  --sun: #f0c25c;\n  --reef: var(--tide);\n  --shadow-1: 0 2px 8px rgba(0,0,0,.5);\n}\n:root {\n  --space-1: 4px;\n  --space-2: 8px;\n  --space-4: 16px;\n  --space-6: 24px;\n  --radius-md: 10px;\n  --font-display: \"Fraunces\", Georgia, serif;\n  --font-text: \"Karla\", system-ui, sans-serif;\n}\n.headline { font-family: var(--font-display); font-size: 44px; line-height: 1.1; font-weight: 600; }\n.h2 { font-family: var(--font-display); font-size: 28px; line-height: 1.2; font-weight: 600; }\n.body { font-family: var(--font-text); font-size: 17px; line-height: 1.55; font-weight: 400; }\n.small { font-family: var(--font-text); font-size: 13px; line-height: 1.4; font-weight: 500; letter-spacing: 0.02em; }\n\n@layer components {\n.btn{display:inline-block;background:var(--tide);color:var(--cloud);border-radius:var(--radius-md);padding:10px 18px;font:600 15px var(--font-text)}\n.card{background:var(--cloud);border:2px solid var(--coral);border-radius:var(--radius-md);padding:var(--space-6);box-shadow:var(--shadow-1)}\n\n}\n",
+  "look": {
+   "system": {
+    "name": "Quayside",
+    "designSystem": "SYSTEM"
+   },
+   "light": {
+    "ground": "#f7f3ea",
+    "card": "#ffffff",
+    "border": "#d8cfbd",
+    "charts": [
+     "#13262f",
+     "#0f7173",
+     "#d9583b",
+     "#6d8b3c",
+     "#e0a526"
+    ]
+   },
+   "dark": {
+    "ground": "#101a1f",
+    "card": "#18252c",
+    "border": "#2f4049",
+    "charts": [
+     "#4fb8b7",
+     "#f0866d",
+     "#a5c26e",
+     "#f0c25c"
+    ]
+   },
+   "fonts": {
+    "sans": "\"Karla\", system-ui, sans-serif",
+    "serif": "\"Fraunces\", Georgia, serif"
+   },
+   "corners": 10
+  },
+  "slides": {
+   "vars": {
+    "ink": null,
+    "ink-2": null,
+    "accent": "#13262f",
+    "line": "#d8cfbd",
+    "soft": "#ffffff",
+    "placeholder": null,
+    "slide-bg": "#f7f3ea",
+    "font": "\"Karla\", system-ui, sans-serif",
+    "font-heading": "\"Fraunces\", Georgia, serif"
+   }
+  },
+  "doc": {
+   "vars": {
+    "doc-sans": "\"Karla\", system-ui, sans-serif",
+    "doc-serif": "\"Fraunces\", Georgia, serif",
+    "doc-link": "#13262f",
+    "accent": "#13262f"
+   }
+  },
+  "whiteboard": {
+   "vars": {
+    "chalk": "#f7f3ea",
+    "cloud": "#ffffff",
+    "night": "#13262f",
+    "slate": "#5a6c74",
+    "rope": "#d8cfbd",
+    "tide": "#0f7173",
+    "coral": "#d9583b",
+    "moss": "#6d8b3c",
+    "sun": "#e0a526",
+    "reef": "var(--tide)",
+    "shadow-1": "0 2px 8px rgba(19,38,47,.14)",
+    "space-1": "4px",
+    "space-2": "8px",
+    "space-4": "16px",
+    "space-6": "24px",
+    "radius-md": "10px",
+    "font-display": "\"Fraunces\", Georgia, serif",
+    "font-text": "\"Karla\", system-ui, sans-serif",
+    "note-font": "\"Karla\", system-ui, sans-serif"
+   }
+  }
+ },
+ "Ledgerline": {
+  "files": {
+   "tokens.json": {
+    "name": "Ledgerline",
+    "color": {
+     "themes": [
+      {
+       "id": "light",
+       "name": "Light"
+      }
+     ],
+     "tokens": [
+      {
+       "name": "background",
+       "value": "#eef1f6"
+      },
+      {
+       "name": "surface",
+       "value": "#ffffff"
+      },
+      {
+       "name": "ink",
+       "value": "#1b1f3b"
+      },
+      {
+       "name": "ink-2",
+       "value": "#5c6184"
+      },
+      {
+       "name": "line",
+       "value": "#c9cee0"
+      },
+      {
+       "name": "accent",
+       "value": "#5b3df5"
+      },
+      {
+       "name": "chart-1",
+       "value": "#5b3df5"
+      },
+      {
+       "name": "chart-2",
+       "value": "#f2795b"
+      },
+      {
+       "name": "chart-3",
+       "value": "#2bb3a3"
+      },
+      {
+       "name": "chart-4",
+       "value": "#f2c14e"
+      },
+      {
+       "name": "danger",
+       "value": "#c62f4b"
+      },
+      {
+       "name": "success",
+       "value": "#1f8a5b"
+      }
+     ]
+    },
+    "type": {
+     "families": {
+      "sans": "Verdana, Geneva, sans-serif"
+     },
+     "groups": [
+      {
+       "name": "Text",
+       "family": "sans",
+       "styles": [
+        {
+         "name": "title",
+         "fontSize": 32,
+         "lineHeight": 1.2,
+         "fontWeight": 700
+        },
+        {
+         "name": "body",
+         "fontSize": 15,
+         "lineHeight": 1.5,
+         "fontWeight": 400
+        }
+       ]
+      }
+     ]
+    },
+    "radius": {
+     "tokens": [
+      {
+       "name": "radius",
+       "value": 4
+      }
+     ]
+    }
+   }
+  },
+  "css": "/* Ledgerline, generated from tokens.json */\n:root, [data-theme=\"light\"] {\n  --background: #eef1f6;\n  --surface: #ffffff;\n  --ink: #1b1f3b;\n  --ink-2: #5c6184;\n  --line: #c9cee0;\n  --accent: #5b3df5;\n  --chart-1: #5b3df5;\n  --chart-2: #f2795b;\n  --chart-3: #2bb3a3;\n  --chart-4: #f2c14e;\n  --danger: #c62f4b;\n  --success: #1f8a5b;\n}\n:root {\n  --radius: 4px;\n  --font-sans: Verdana, Geneva, sans-serif;\n}\n.title { font-family: var(--font-sans); font-size: 32px; line-height: 1.2; font-weight: 700; }\n.body { font-family: var(--font-sans); font-size: 15px; line-height: 1.5; font-weight: 400; }\n",
+  "look": {
+   "system": {
+    "name": "Ledgerline",
+    "designSystem": "SYSTEM"
+   },
+   "light": {
+    "ground": "#eef1f6",
+    "card": "#ffffff",
+    "text": "#1b1f3b",
+    "muted": "#5c6184",
+    "border": "#c9cee0",
+    "bad": "#c62f4b",
+    "good": "#1f8a5b",
+    "charts": [
+     "#5b3df5",
+     "#f2795b",
+     "#2bb3a3",
+     "#f2c14e"
+    ]
+   },
+   "dark": {
+    "ground": "#eef1f6",
+    "card": "#ffffff",
+    "text": "#1b1f3b",
+    "muted": "#5c6184",
+    "border": "#c9cee0",
+    "bad": "#c62f4b",
+    "good": "#1f8a5b",
+    "warning": "#8a5a00",
+    "charts": [
+     "#5b3df5",
+     "#f2795b",
+     "#2bb3a3",
+     "#f2c14e"
+    ]
+   },
+   "fonts": {
+    "sans": "Verdana, Geneva, sans-serif",
+    "serif": "Verdana, Geneva, sans-serif"
+   },
+   "corners": 4
+  },
+  "slides": {
+   "vars": {
+    "ink": "#1b1f3b",
+    "ink-2": "#5c6184",
+    "accent": "#5b3df5",
+    "line": "#c9cee0",
+    "soft": "#ffffff",
+    "placeholder": null,
+    "slide-bg": "#eef1f6",
+    "font": "Verdana, Geneva, sans-serif",
+    "font-heading": "Verdana, Geneva, sans-serif"
+   }
+  },
+  "doc": {
+   "vars": {
+    "doc-sans": "Verdana, Geneva, sans-serif",
+    "doc-serif": "Verdana, Geneva, sans-serif",
+    "doc-link": "#5b3df5",
+    "accent": "#5b3df5"
+   }
+  },
+  "whiteboard": {
+   "vars": {
+    "background": "#eef1f6",
+    "surface": "#ffffff",
+    "ink": "#1b1f3b",
+    "ink-2": "#5c6184",
+    "line": "#c9cee0",
+    "accent": "#5b3df5",
+    "chart-1": "#5b3df5",
+    "chart-2": "#f2795b",
+    "chart-3": "#2bb3a3",
+    "chart-4": "#f2c14e",
+    "danger": "#c62f4b",
+    "success": "#1f8a5b",
+    "radius": "4px",
+    "font-sans": "Verdana, Geneva, sans-serif",
+    "note-font": "Verdana, Geneva, sans-serif"
+   }
+  }
+ },
+ "Nightshift": {
+  "files": {
+   "tokens.json": {
+    "name": "Nightshift",
+    "color": {
+     "themes": [
+      {
+       "id": "night",
+       "name": "Night"
+      }
+     ],
+     "tokens": [
+      {
+       "name": "lamp",
+       "value": "#ffd166",
+       "usage": "The one accent"
+      },
+      {
+       "name": "steel",
+       "value": "#8fa3b8",
+       "usage": "Secondary words"
+      },
+      {
+       "name": "deck",
+       "value": "#0c1118",
+       "usage": "The ground of every screen"
+      },
+      {
+       "name": "plate",
+       "value": "#151d28",
+       "usage": "Panels on the ground"
+      },
+      {
+       "name": "paper",
+       "value": "#e8eef5",
+       "usage": "Words on the ground"
+      },
+      {
+       "name": "seam",
+       "value": "#2a3646",
+       "usage": "Borders"
+      },
+      {
+       "name": "signal",
+       "value": "#ff5d5d",
+       "usage": "Alarms"
+      },
+      {
+       "name": "go",
+       "value": "#38d39f",
+       "usage": "All well"
+      }
+     ]
+    },
+    "type": {
+     "families": {
+      "ui": "Space Grotesk, Helvetica, sans-serif"
+     },
+     "groups": [
+      {
+       "name": "Text",
+       "family": "ui",
+       "styles": [
+        {
+         "name": "big",
+         "fontSize": 40,
+         "lineHeight": 1.1,
+         "fontWeight": 700
+        },
+        {
+         "name": "text",
+         "fontSize": 16,
+         "lineHeight": 1.5,
+         "fontWeight": 400
+        }
+       ]
+      }
+     ]
+    },
+    "radius": {
+     "tokens": [
+      {
+       "name": "corner",
+       "value": 2
+      }
+     ]
+    }
+   }
+  },
+  "css": "/* Nightshift, generated from tokens.json */\n:root, [data-theme=\"night\"] {\n  --lamp: #ffd166;\n  --steel: #8fa3b8;\n  --deck: #0c1118;\n  --plate: #151d28;\n  --paper: #e8eef5;\n  --seam: #2a3646;\n  --signal: #ff5d5d;\n  --go: #38d39f;\n}\n:root {\n  --corner: 2px;\n  --font-ui: Space Grotesk, Helvetica, sans-serif;\n}\n.big { font-family: var(--font-ui); font-size: 40px; line-height: 1.1; font-weight: 700; }\n.text { font-family: var(--font-ui); font-size: 16px; line-height: 1.5; font-weight: 400; }\n",
+  "look": {
+   "system": {
+    "name": "Nightshift",
+    "designSystem": "SYSTEM"
+   },
+   "light": {
+    "ground": "#e8eef5",
+    "charts": [
+     "#ffd166",
+     "#8fa3b8",
+     "#151d28",
+     "#2a3646",
+     "#ff5d5d",
+     "#38d39f"
+    ]
+   },
+   "dark": {
+    "ground": "#e8eef5",
+    "card": "#ffffff",
+    "text": "#152038",
+    "muted": "#5b6886",
+    "border": "#dbe4f3",
+    "good": "#1a7f37",
+    "warning": "#8a5a00",
+    "bad": "#c2334a",
+    "charts": [
+     "#ffd166",
+     "#8fa3b8",
+     "#151d28",
+     "#2a3646",
+     "#ff5d5d",
+     "#38d39f"
+    ]
+   },
+   "fonts": {
+    "sans": "Space Grotesk, Helvetica, sans-serif",
+    "serif": "Space Grotesk, Helvetica, sans-serif"
+   },
+   "corners": 2
+  },
+  "slides": {
+   "vars": {
+    "ink": null,
+    "ink-2": null,
+    "accent": "#ffd166",
+    "line": null,
+    "soft": null,
+    "placeholder": null,
+    "slide-bg": "#e8eef5",
+    "font": "Space Grotesk, Helvetica, sans-serif",
+    "font-heading": null
+   }
+  },
+  "doc": {
+   "vars": {
+    "doc-sans": "Space Grotesk, Helvetica, sans-serif",
+    "doc-serif": "Space Grotesk, Helvetica, sans-serif",
+    "doc-link": "#151d28",
+    "accent": "#151d28"
+   }
+  },
+  "whiteboard": {
+   "vars": {
+    "lamp": "#ffd166",
+    "steel": "#8fa3b8",
+    "deck": "#0c1118",
+    "plate": "#151d28",
+    "paper": "#e8eef5",
+    "seam": "#2a3646",
+    "signal": "#ff5d5d",
+    "go": "#38d39f",
+    "corner": "2px",
+    "font-ui": "Space Grotesk, Helvetica, sans-serif",
+    "note-font": "Space Grotesk, Helvetica, sans-serif"
+   }
+  }
+ }
+}

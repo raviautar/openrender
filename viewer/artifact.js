@@ -3,7 +3,7 @@
 // Live from /api/events.
 
 import { importItems } from "./design-files.js";
-import { systemItem, systemRow, defaultItem, readDefaults } from "./ds-choose.js";
+import { systemItem, systemRow, newLookItem, defaultItem, readDefaults } from "./ds-choose.js";
 import { setSystemUsed } from "./system-use.js";
 import { initBroken } from "./broken.js";
 import { guardLinkDrops } from "./link-drop.js";
@@ -109,7 +109,7 @@ function held(ready, { button = null, key = null } = {}) {
 
 for (const el of document.querySelectorAll("[data-icon]")) el.innerHTML = icon(el.dataset.icon, Number(el.dataset.size) || 16);
 // An export is light, whatever the computer that takes it prefers.
-if (EXPORTING) { document.body.classList.add("exporting"); document.documentElement.dataset.theme = "light"; }
+if (EXPORTING) { document.body.classList.add("exporting", ...(new URLSearchParams(location.search).has("paper") ? ["paper"] : [])); document.documentElement.dataset.theme = "light"; }
 
 start().catch((e) => showGone("Couldn't open this render", `Reload the page to try again. It said: ${e.message}`)).finally(() => { opened = true; document.body.classList.remove("opening"); });
 
@@ -198,8 +198,7 @@ async function start() {
 
   if (A.type === "design") {
     design = await import("./design.js");
-    await design.startDesign(A);
-    if (HOSTED) design.boardsWritten();      // what its boards hold as it opens: a board written later is drawn again
+    await design.startDesign(A, { hosted: HOSTED });
     const host = design.commentHost(), D = design.editorApi;
     startTalk(host);
     design.hooks.comment = (key) => talk.then((c) => c.commentOn(key));
@@ -243,7 +242,7 @@ async function start() {
     tellSelected(A, () => { const on = design.pickedOn?.(); return on ? pickedIn(on.inside, `on slide ${on.n} (${on.id})`) : []; });
     design.hooks.setThumbnail = (file) => setThumbnail(file, "This slide is the thumbnail now");
     sidePanel(() => design.panelHost(), { onPanel, duplicate, ask: (text) => chat.open(text), systemChanged: () => systemSoon(0) });
-    find = initFind({ search: (q) => design.findIn(q) });
+    find = initFind({ search: (q) => design.findIn(q), replace: A.readOnly ? null : (q, w, all, hit) => design.replaceIn(q, w, all, hit) });
     showBroken(design);
   } else if (A.type === "doc") {
     // The doc's words are fetched while its code loads: the page doesn't wait on one request after another before
@@ -717,12 +716,12 @@ async function moreMenu(anchor) {
   if ((A.type === "doc" || A.type === "sheet" || A.type === "data" || A.type === "design-system" || A.type === "code" || A.type === "motion") && design?.moreMenu) {
     const defaults = A.type === "design-system" && !A.readOnly ? await readDefaults() : null;
     return design.moreMenu(anchor, {
-      systemItems: defaults ? [defaultItem(A, defaults)] : [],
+      systemItems: defaults ? [defaultItem(A, defaults)] : A.type === "motion" ? newLookItem(A, () => design.refresh()) : [],
       info: await serverInfo(), find: () => find?.open(), duplicate, togglePin, remove,
       refresh: () => design.refresh().then(() => toast("Refreshed")),
       fullItem: full?.item(),
       agentChanges: live?.has ? () => live.openChanges() : null,
-      turnItems: (more) => [...turnItems(A, { chat: () => chat, ...more }), ...systemRow(A, anchor, () => systemSoon(0))],
+      turnItems: (more) => [...turnItems(A, { chat: () => chat, ...more }), ...systemRow(A, anchor, () => systemSoon(0)), ...newLookItem(A, () => systemSoon(0))],
     });
   }
   // As on Claude: when, (our) Version history, Export and hand-off, Edit and View, then Pin, Rename,
@@ -752,7 +751,7 @@ async function moreMenu(anchor) {
   items.push({ label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: togglePin });
   if (!A.readOnly) items.push({ label: "Rename", icon: "edit", onSelect: startRename }, ...A.iconItem());
   items.push({ label: A.readOnly ? "Duplicate to edit" : "Duplicate", icon: "copy", onSelect: duplicate });
-  if (design) items.push(...turnItems(A, { chat: () => chat, before: async () => design.settled?.() }), ...systemRow(A, anchor, () => systemSoon(0)));
+  if (design) items.push(...turnItems(A, { chat: () => chat, before: async () => design.settled?.() }), ...systemRow(A, anchor, () => systemSoon(0)), ...newLookItem(A, () => systemSoon(0)));
   if (design && A.type !== "slides" && !touchOnly()) items.push({ label: "Refresh", icon: "refresh", onSelect: () => design?.refresh().then(() => toast("Refreshed")) });
   if (design) items.push({ label: "Details", icon: "layers", items: detailsItems(A, { pins: { hidden: pinsHidden, set: hidePins }, toolbar: true,
     // Copy link and Open chat under Details, as in every other kind's ···
@@ -957,7 +956,7 @@ async function pushSystem() {
   try { sy = await readSystem(); } catch { return; }
   systemId = sy.designSystem || null;
   A.designSystem = systemId;
-  A.uses = systemId && sy.title ? { id: systemId, title: sy.title, url: `/a/${encodeURIComponent(systemId)}` } : undefined;
+  A.uses = systemId && sy.title ? { id: systemId, title: sy.title, url: `/a/${encodeURIComponent(systemId)}`, ...(sy.before && A.type !== "sheet" ? { before: true } : {}) } : undefined;
   renderSystem();
   if (A.type === "doc") return docSystem(sy);
   if (A.type === "sheet") return design?.systemChanged(sy.sheet || null);
@@ -965,7 +964,7 @@ async function pushSystem() {
   // A web page's frame is sealed off from this server: it gets the tokens themselves.
   let css = null;
   if (A.type === "code" && sy.href) try { css = await (await fetch(sy.href, { cache: "no-store" })).text(); } catch { return; }
-  const msg = A.type === "code" ? { or: 1, ch: "frame", type: "ds", css } : { source: "oa-host", type: "ds", href: sy.href ? `${sy.href}?v=${Date.now()}` : null, ...(sy.vars ? { vars: sy.vars } : {}) };
+  const msg = A.type === "code" ? { or: 1, ch: "frame", type: "ds", css } : { source: "oa-host", type: "ds", href: sy.href ? `${sy.href}${sy.href.includes("?") ? "&" : "?"}v=${Date.now()}` : null, ...(sy.vars ? { vars: sy.vars } : {}) };
   for (const f of document.querySelectorAll("iframe")) { try { f.contentWindow?.postMessage(msg, "*"); } catch {} }
   design?.systemChanged?.();
 }
@@ -989,7 +988,7 @@ function docSystem(sy) {
   const google = families.length && !/^@import /.test(sy.fontFaces || "") ? `@import url("https://fonts.googleapis.com/css2?${families.map((f) => `family=${f.replace(/ /g, "+")}:wght@400;500;600;700`).join("&")}&display=swap");\n` : "";
   const colours = decl(["doc-link", "accent", "ink", "ink-2", "doc-head", "line", "surface-2", ...charts]);
   el.textContent = `${google}${sy.fontFaces || ""}
-body.is-doc .doc-page { ${decl(["doc-serif", "doc-sans"])} }
+body.is-doc .doc-page { ${decl(["doc-serif", "doc-sans"])}${!sy.before && ok(v["doc-sans"]) ? ` --doc-chart-font: ${v["doc-sans"]};` : ""} }
 ${colours ? `:root[data-theme="light"] body.is-doc .doc-page { ${colours} }
 @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) body.is-doc .doc-page { ${colours} } }` : ""}`;
 }

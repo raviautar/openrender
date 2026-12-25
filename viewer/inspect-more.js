@@ -375,34 +375,43 @@ export function initInspectMore(X) {
     for (const r of rows) if (r.none && !SP.placeIn(r.t, place).why) r.canPut = true;
     const title = (f) => boards[f].title || f.replace(/\.dc\.html$/, "");
     const was = rows.filter((r) => r.path).map((r) => B.outerOf(r.t, r.path));
+    // with each keeping its words, a board that would lose something of its own is left alone (said why); word for word, none
+    const lostOf = (keep) => new Map(rows.filter((r) => r.path).map((r) => [r.f, keep ? SP.sameEdits(r.t, r.path, { html, keep, was }).why || null : null]));
     X.pop(I.bar || document.body, (el) => {
       el.classList.add("form", "same-pop");
       el.setAttribute("role", "dialog");
       el.setAttribute("aria-label", `Same on the other ${word}s`);
-      const have = rows.filter((r) => r.path), put = rows.filter((r) => r.canPut), rest = rows.filter((r) => !r.path && !r.canPut);
-      const row = (r, on, note) => `<label class="same-row${r.path || r.canPut ? "" : " off"}"><input type="checkbox" data-f="${esc(r.f)}"${on ? " checked" : ""}${r.path || r.canPut ? "" : " disabled"}><span class="same-name">${esc(title(r.f))}</span>${note ? `<span class="same-why">${esc(note)}</span>` : ""}</label>`;
-      el.innerHTML = `<p class="pop-note">${esc(label)}: on ${have.length} of ${rows.length} other ${word}${rows.length === 1 ? "" : "s"}.</p>
-        <div class="same-list">${have.map((r) => row(r, true)).join("")}${put.length ? `<p class="pop-note same-head">Without one: put it in</p>${put.map((r) => row(r, false)).join("")}` : ""}${rest.length ? `<p class="pop-note same-head">Left alone</p>${rest.map((r) => row(r, false, r.why)).join("")}` : ""}</div>
-        <label class="same-row same-keep"><input type="checkbox" data-keep checked><span>Each keeps its own words</span></label>
-        <div class="same-go"><button type="button" class="btn primary" data-go></button></div>`;
-      const go = el.querySelector("[data-go]"), boxes = () => [...el.querySelectorAll("input[data-f]")].filter((b) => b.checked);
-      const count = () => { const n = boxes().length; go.textContent = n ? `Make ${n} ${word}${n === 1 ? "" : "s"} like this one` : `Pick a ${word}`; go.disabled = !n; };
-      el.addEventListener("change", count);
+      let keep = true, lost = lostOf(true);
+      const row = (r, on, note, can) => `<label class="same-row${can ? "" : " off"}"><input type="checkbox" data-f="${esc(r.f)}"${on && can ? " checked" : ""}${can ? "" : " disabled"}><span class="same-name">${esc(title(r.f))}</span>${note ? `<span class="same-why" title="${esc(note)}">${esc(note)}</span>` : ""}</label>`;
+      const render = () => {
+        const have = rows.filter((r) => r.path && !lost.get(r.f)), put = rows.filter((r) => r.canPut), rest = rows.filter((r) => (r.path && lost.get(r.f)) || (!r.path && !r.canPut));
+        el.innerHTML = `<p class="pop-note">${esc(label)}: on ${rows.filter((r) => r.path).length} of ${rows.length} other ${word}${rows.length === 1 ? "" : "s"}.</p>
+          <div class="same-list">${have.map((r) => row(r, true, "", true)).join("")}${put.length ? `<p class="pop-note same-head">Without one: put it in</p>${put.map((r) => row(r, false, "", true)).join("")}` : ""}${rest.length ? `<p class="pop-note same-head">Left alone</p>${rest.map((r) => row(r, false, lost.get(r.f) || r.why, false)).join("")}` : ""}</div>
+          <label class="same-row same-keep"><input type="checkbox" data-keep${keep ? " checked" : ""}><span>Each keeps its own words</span></label>
+          <div class="same-go"><button type="button" class="btn primary" data-go></button></div>`;
+        count();
+      };
+      const boxes = () => [...el.querySelectorAll("input[data-f]")].filter((x) => x.checked);
+      const count = () => { const go = el.querySelector("[data-go]"), n = boxes().length; go.textContent = n ? `Make ${n} ${word}${n === 1 ? "" : "s"} like this one` : `Pick a ${word}`; go.disabled = !n; };
+      el.addEventListener("change", (ev) => { if (ev.target.matches("[data-keep]")) { keep = ev.target.checked; lost = lostOf(keep); render(); } else count(); });
       el.addEventListener("keydown", (ev) => { ev.stopPropagation(); if (ev.key === "Escape") X.closePop(); });
-      count();
-      go.addEventListener("click", async () => {
-        const keep = el.querySelector("[data-keep]").checked, chosen = boxes().map((b) => rows.find((r) => r.f === b.dataset.f)).filter(Boolean);
+      el.addEventListener("click", async (ev) => {
+        if (!ev.target.closest("[data-go]")) return;
+        const chosen = boxes().map((x) => rows.find((r) => r.f === x.dataset.f)).filter(Boolean), alone = rows.filter((r) => lost.get(r.f)).map((r) => title(r.f));
         X.closePop();
-        // each artboard's edits made again on its file as it is when written, so a change meanwhile isn't written over
+        // each artboard's edits made again on its file as it is when written, so a change meanwhile isn't written over;
+        // one that would lose something of its own by then is left as it is
         const build = (r) => (t) => {
           const found = SP.findSame(t, sig);
-          if (found.path) return SP.sameEdits(t, found.path, { html, keep, was });
+          if (found.path) { const e = SP.sameEdits(t, found.path, { html, keep, was }); return e.edits || []; }
           const at = r.canPut ? SP.placeIn(t, place) : { why: "gone" };
           return at.why ? [] : [{ op: "insert", parent: at.parent, index: at.index, html }];
         };
         const n = await X.commitEditsMany(chosen.map((r) => [r.f, build(r)]), `Same on other ${word}s`);
-        toast(n ? `Changed on ${n} ${word}${n === 1 ? "" : "s"}` : "Nothing to change: they are like this one already");
+        const left = alone.length ? `; left alone, or it would lose its own: ${alone.slice(0, 3).join(", ")}${alone.length > 3 ? ` and ${alone.length - 3} more` : ""}` : "";
+        toast(n ? `Changed on ${n} ${word}${n === 1 ? "" : "s"}${left}` : `Nothing changed${left || ": they are like this one already"}`);
       });
+      render();
     });
   }
 

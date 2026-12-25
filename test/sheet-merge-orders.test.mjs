@@ -263,7 +263,7 @@ async function run(pk, ok, kind, events, filtered = false) {
   const food = rowOf(S, "Food"), amount = colOf(S, "Amount"), on = app.comments.list(id).threads?.[0]?.anchor ?? app.comments.list(id)[0]?.anchor;
   if (food && amount && on && on.cell !== `${amount}${food}`) bad.push(`the comment on Food's amount is on ${on.cell}, Food's amount is ${amount}${food}`);
   for (const [w, who] of Object.entries(wrote)) {
-    const madeIt = acts.some((x) => x.who === who && !x.undo && JSON.stringify(x.ops).includes(w));
+    const madeIt = acts.some((x) => x.who === who && !x.undo && new RegExp(`\\b${w}\\b`).test(JSON.stringify(x.ops)));      // (as a word: a table's made-up id can have the letters qw1 in it)
     if (!madeIt || now.has(w)) continue;
     if (!onServer.has(w)) { if (!told.some((t) => /not saved|refused|nothing was written|agent:/.test(t))) bad.push(`${w} never got to the server, and nobody was told`); continue; }
     // taken out by someone who saw it there, or by its own writer's Undo; or said

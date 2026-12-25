@@ -420,15 +420,16 @@ test("a look linked to a design system is checked, and keeps the system's colour
   }
   assert.equal((await b.get()).look, null);
   assert.equal((await set({ system: { name: "H", designSystem: sid }, tweaks: { textSize: 16 } })).status, 200);
-  const was = await live();
+  // (with the number of today's look: LOOK_NOW, viewer/dash-looks.js)
+  const was = await live(), linked = (look) => ({ ...look, system: { ...look.system, look: 2 } });
   assert.equal(was.corners, 12);
-  assert.deepEqual((await b.get()).look, { ...was, tweaks: { textSize: 16 } });
+  assert.deepEqual((await b.get()).look, { ...linked(was), tweaks: { textSize: 16 } });
   // as the system is at the write, whatever the write says
   await api("POST", `/api/artifacts/${sid}/ds/files`, { files: { "tokens.json": JSON.stringify({ color: { themes: [{ id: "light" }], tokens: [{ name: "ink", value: "#103050" }] } }) } });
   await set({ ...was, light: { text: "#ffffff" } });
   const now = await live();
   assert.notDeepEqual(now, was);
-  assert.deepEqual((await b.get()).look, now);
+  assert.deepEqual((await b.get()).look, linked(now));
   // the system gone: a tweak still goes in, the colours stay, and a set that names only the link keeps them
   await api("DELETE", `/api/artifacts/${sid}`);
   assert.equal((await b.write([{ op: "update", path: "dash/look", data: { tweaks: { corners: 4 } } }])).status, 200);

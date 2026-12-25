@@ -12,6 +12,8 @@ body.is-motion .subbar .icon-btn:disabled { opacity: 0.4; cursor: default; backg
 .mo-view { position: relative; flex: 1; min-width: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
 .mo-view:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); border-radius: 0; }
 .mo-paper { position: absolute; background: #000; box-shadow: 0 0 0 1px var(--board-edge), 0 6px 24px rgba(21, 32, 56, 0.12); }
+/* what a clear background lets through, as every picture program shows it */
+.mo-paper.clear { background: repeating-conic-gradient(#d9dce3 0 25%, #fff 0 50%) 0 0 / 20px 20px; }
 .mo-paper iframe { display: block; width: 100%; height: 100%; border: 0; pointer-events: none; }
 #motion-stage.drop .mo-paper { box-shadow: 0 0 0 3px var(--accent); }
 body.motion-playing #pins > .pin { display: none; }
@@ -57,7 +59,7 @@ body.motion-playing #pins > .pin { display: none; }
 .mt-scroll:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); border-radius: 0; }
 .mt-in { position: relative; min-width: 100%; min-height: 100%; padding-bottom: 12px; font-size: 12px; user-select: none; -webkit-user-select: none; }
 .mt-row { display: flex; height: 28px; }
-.mt-name { position: sticky; left: 0; z-index: 4; flex: none; width: 148px; display: flex; align-items: center; gap: 6px; padding: 0 6px 0 10px; overflow: hidden; background: var(--surface); border-right: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.mt-name { position: sticky; left: 0; z-index: 4; flex: none; width: 184px; display: flex; align-items: center; gap: 6px; padding: 0 6px 0 10px; overflow: hidden; background: var(--surface); border-right: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
 .mt-name span { overflow: hidden; text-overflow: ellipsis; }
 .mt-lane { position: relative; flex: 1; min-width: 0; }
 .mt-ruler { position: sticky; top: 0; z-index: 6; height: 24px; background: var(--surface); border-bottom: 1px solid var(--line); cursor: ew-resize; }
@@ -83,7 +85,7 @@ body.motion-playing #pins > .pin { display: none; }
 .mt-elrow .mt-name { padding: 0 4px 0 0; }
 .mt-elrow.off { opacity: 0.55; }
 .mt-el { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 6px; padding: 0 4px 0 8px; border: 0; background: none; color: inherit; font-size: 12px; text-align: left; }
-.mt-el small { margin-left: auto; color: var(--faint); font-size: 10.5px; }
+.mt-el small { flex: none; margin-left: auto; color: var(--faint); font-size: 10.5px; }
 .mt-eye { flex: none; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--faint); opacity: 0; }
 .mt-row:hover .mt-eye, .mt-eye:focus-visible, .mt-eye[aria-pressed="true"] { opacity: 1; }
 .mt-eye:hover { background: var(--hover); color: var(--ink); }
@@ -113,7 +115,7 @@ body.motion-playing #pins > .pin { display: none; }
 .mt.dragging, .mt.dragging * { cursor: grabbing !important; }
 
 /* ---------- the fields */
-.mo-props { flex: none; width: 264px; overflow: auto; overscroll-behavior: contain; padding: 4px 12px 24px; background: var(--surface); border-left: 1px solid var(--line); font-size: 12.5px; }
+.mo-props { flex: none; width: 276px; overflow: auto; overscroll-behavior: contain; padding: 4px 12px 24px; background: var(--surface); border-left: 1px solid var(--line); font-size: 12.5px; }
 .mp h3 { margin: 16px 0 6px; color: var(--ink); font: 600 12.5px/1.4 var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mp h3.first { margin-top: 10px; font-size: 13.5px; }
 .mp-f { display: flex; align-items: center; gap: 6px; min-height: 32px; }
@@ -171,12 +173,16 @@ dialog.mo-export progress { width: 100%; height: 6px; margin: 0 0 16px; accent-c
 .mo-rec-say { color: var(--muted); }
 .mo-rec-do { flex: none; display: flex; gap: 8px; }
 .mo-rec-do .btn { display: inline-flex; align-items: center; gap: 7px; }
-.mo-rec-you { flex: none; width: 84px; height: 84px; border-radius: 50%; object-fit: cover; transform: scaleX(-1); background: var(--bg); }
+.mo-rec-you { position: absolute; border-radius: 50%; object-fit: cover; transform: scaleX(-1); background: var(--bg); pointer-events: none; }
+.mo-rec select { height: 27px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--surface); color: var(--ink); font-size: 13px; }
 .mo-rec-voice { display: inline-flex; align-items: center; gap: 7px; }
+.mo-rec-hears { flex: none; display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
 .mo-rec-level { flex: none; width: 96px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .mo-rec-level i { display: block; width: 0; height: 100%; border-radius: 3px; background: var(--accent); }
 .mo-rec-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #d93a2b; }
 .mo-rec[data-state="recording"] .mo-rec-dot { animation: mo-rec 1.2s ease-in-out infinite alternate; }
+.mo-rec.held .mo-rec-dot { animation: none; background: var(--muted); }
+#motion-stage.recording .mo-time, #motion-stage.recording .mo-props { opacity: 0.6; }
 .btn.primary .mo-rec-dot { background: currentColor; }
 .mo-rec-square { width: 10px; height: 10px; border-radius: 2px; background: currentColor; }
 .mo-rec-count { font-size: 22px; font-variant-numeric: tabular-nums; }
@@ -195,7 +201,7 @@ body.mo-filled .mo-seek { display: block; }
 /* ---------- a phone: the picture, the time, the scenes and the captions */
 @media (max-width: 640px) {
   body.is-motion.chat-open #motion-stage, body.is-motion.vh-open #motion-stage { right: 0; }
-  .mo-rec { flex-wrap: wrap; } .mo-rec-do { margin-left: auto; } .mo-rec-do .btn { min-height: 44px; }
+  .mo-rec { flex-wrap: wrap; } .mo-rec-do { margin-left: auto; } .mo-rec-do .btn { min-height: 44px; } .mo-rec select { height: 36px; font-size: 16px; }
   #mo-panel, #mo-redo, .mo-bar [data-wide], .mo-bar [data-b="start"], .mo-bar [data-b="loop"], .mo-gap { display: none; }
   .mo-main { min-height: 0; }
   .mo-bar { height: 56px; gap: 2px; padding: 0 8px; }
@@ -204,9 +210,10 @@ body.mo-filled .mo-seek { display: block; }
   .mo-clock { margin: 0 2px; } .mo-clock input { width: 7.6ch; padding: 0 2px; font-size: 16px; } .mo-clock span { display: none; }
   .mo-add span, .mo-words span { display: none; } .mo-add, .mo-words { flex: none; width: 44px; height: 44px; padding: 0; justify-content: center; }
   .mo-state { display: none; }
-  /* What is selected has its menu here: a finger has no right click. It takes the place of two that can wait. */
+  /* What is selected has its menu here: a finger has no right click. It takes the place of the sound, and with Edit text beside
+     it of Add. */
   .mo-more:not([hidden]) { display: grid; }
-  .mo-bar.with-sel [data-b="mute"], .mo-bar.with-sel .mo-add { display: none; }
+  .mo-bar.with-sel [data-b="mute"], .mo-bar.with-sel:has(.mo-words:not([hidden])) .mo-add { display: none; }
   .mo-time { height: calc(136px + env(safe-area-inset-bottom)); }
   .mt-row { height: 50px; } .mt-ruler { height: 28px; } .mt-b { top: 3px; bottom: 3px; } .mt-c::after { inset: -14px; }
   .mt-scroll { touch-action: pan-y; }

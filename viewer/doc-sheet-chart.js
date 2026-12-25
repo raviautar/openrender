@@ -54,7 +54,7 @@ export async function sheetChartNow(from, { fetchFn = fetch } = {}) {
   const n = Math.max(0, ...cols.map((r) => r.length));
   const rows = Array.from({ length: n }, (_, i) => cols.flatMap((r) => r[i] || Array((r[0] || []).length).fill("")))
     .filter((r) => r.some((x) => String(x ?? "").trim()));
-  return { rows, title: c.title || "", type: c.type };
+  return { rows, title: c.title || "", type: c.type, ...(c.values ? { values: true } : {}) };
 }
 
 export const sameRows = (a, b) => JSON.stringify(a || []) === JSON.stringify(b || []);

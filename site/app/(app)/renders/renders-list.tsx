@@ -81,6 +81,17 @@ function when(iso: string, now: number, local = true) {
 }
 
 const url = (r: { id: string }) => `/a/${encodeURIComponent(r.id)}`;
+// A render as a file to send someone, from its card, without opening it: the kind's usual file (what its own Export
+// menu gives first). Boards and dashboards have none of their own here: they're opened and exported there.
+const DOWNLOADS: Record<string, [string, string]> = {
+  doc: ["Download as Word", "doc/export?format=docx"],
+  slides: ["Download as PowerPoint", "export?format=pptx&fonts=current"],
+  sheet: ["Download as Excel", "sheet/export?format=xlsx"],
+  design: ["Download as a web page", "export?format=html"],
+  "design-system": ["Download as .zip", "ds/export?format=zip"],
+};
+// What scrolls the list: the signed-in pages' sheet (app.css .app-sheet), not the window, which never moves there.
+const scroller = () => (typeof document === "undefined" ? null : (document.querySelector(".app-sheet") as HTMLElement | null) || document.scrollingElement);
 
 const KINDS: [string, string][] = [["design", "Design"], ["doc", "Doc"], ["slides", "Slides"], ["sheet", "Sheet"], ["whiteboard", "Whiteboard"], ["data", "Dashboard"], ["design-system", "Design system"]];
 // New: one button, its kinds in a small menu (and a file brought in), in place of the banner's buttons.
@@ -247,11 +258,11 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     const net = () => setOffline(!navigator.onLine);
     net();
     addEventListener("focus", look);
-    addEventListener("scroll", scrolled, { passive: true });
+    document.addEventListener("scroll", scrolled, { passive: true, capture: true });   // the sheet's scroll too (it doesn't bubble)
     addEventListener("online", net);
     addEventListener("offline", net);
     document.addEventListener("visibilitychange", shown);
-    return () => { stop = true; clearTimeout(every); windows?.close(); removeEventListener("focus", look); removeEventListener("scroll", scrolled); removeEventListener("online", net); removeEventListener("offline", net); document.removeEventListener("visibilitychange", shown); };
+    return () => { stop = true; clearTimeout(every); windows?.close(); removeEventListener("focus", look); document.removeEventListener("scroll", scrolled, { capture: true }); removeEventListener("online", net); removeEventListener("offline", net); document.removeEventListener("visibilitychange", shown); };
   }, []);
 
   const kinds = useMemo(() => kindsOf(items), [items]);
@@ -263,10 +274,11 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   const menuFor = menu && shown.find((r) => r.id === menu.id);
   const view: View = choice.view || (wide ? "grid" : "list");
   const picks = usePicks(useMemo(() => shown.map((r) => r.id), [shown]));
-  still.current = () => picks.size > 0 || !!menu || !!renamingNow.current || opts || scrollY > STILL_BELOW;
-  const showNew = () => { const p = pendingNow.current; setPending(null); if (p) { setItems((list) => freshList(list, keepPlaces(p, held.current), gone.current)); setAsOf(Date.now()); } scrollTo({ top: 0, behavior: "smooth" }); };
+  still.current = () => picks.size > 0 || !!menu || !!renamingNow.current || opts || (scroller()?.scrollTop ?? 0) > STILL_BELOW;
+  const showNew = () => { const p = pendingNow.current; setPending(null); if (p) { setItems((list) => freshList(list, keepPlaces(p, held.current), gone.current)); setAsOf(Date.now()); } scroller()?.scrollTo({ top: 0, behavior: "smooth" }); };
   const news = useMemo(() => (pending ? newsOf(items, pending, gone.current) : null), [pending, items]);
-  const heads = useMemo(() => headingsOf(shown, choice.sort, clock, term.length > 1), [shown, choice.sort, clock, term]);
+  // (UTC's days until the page runs here, as the server drew it, then this browser's: "4h ago" isn't under Yesterday)
+  const heads = useMemo(() => headingsOf(shown, choice.sort, clock, term.length > 1, !local), [shown, choice.sort, clock, term, local]);
   const [busy, setBusy] = useState(false);
   // What a batch did, with Undo for the renders it moved to the Trash.
   const [bulk, setBulk] = useState<{ text: string; error?: boolean; undo?: Render[]; back?: () => void } | null>(null);
@@ -420,7 +432,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     const put = (p: boolean) => setItems((list) => list.map((x) => (x.id === r.id ? { ...x, pinned: p } : x)));
     put(pinned);
     backTo(r.id);
-    if ((await patch(r.id, { pinned }))?.ok) return;
+    if ((await patch(r.id, { pinned }))?.ok) { flash({ r, at: 0, note: pinned ? "Pinned. It stays at the top." : "Unpinned." }); return; }
     put(!pinned);
     flash({ r, at: 0, error: `Couldn't ${pinned ? "pin" : "unpin"} it just now. Try again.` });
   }
@@ -442,6 +454,24 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     catch { flash({ r, at: 0, error: "Couldn't copy the link. Open the render and copy its address instead." }); }
   }
 
+  // Fetched first, so what can't be made says so here instead of a file of an error; its name is the one the server gives.
+  async function download(r: Render) {
+    backTo(r.id);
+    flash({ r, at: 0, note: "Making the file…" });
+    try {
+      const res = await fetch(`/api/artifacts/${encodeURIComponent(r.id)}/${DOWNLOADS[r.type][1]}`);
+      if (!res.ok) { let why = ""; try { why = (await res.json()).error || ""; } catch {} throw new Error(why || `It couldn't be made (${res.status}).`); }
+      const blob = await res.blob(), cd = res.headers.get("content-disposition") || "";
+      const m = /filename\*=UTF-8''([^;]+)/i.exec(cd) || /filename="?([^";]+)"?/i.exec(cd);
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = m ? decodeURIComponent(m[1]) : name(r);
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      flash({ r, at: 0, note: `Downloaded “${a.download}”.` });
+    } catch (e) { flash({ r, at: 0, error: e instanceof Error && e.message ? e.message : "It couldn't be made just now. Open it and use Export." }); }
+  }
+
   // The renders one agent job made (its session), for tidying up after it: picked together.
   const jobOf = (r: Render) => (r.card?.job ? items.filter((x) => x.card?.job === r.card?.job) : []);
   const menuItems = (r: Render): MenuItem[] => [
@@ -452,6 +482,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     { label: "Duplicate", run: () => duplicate(r) },
     { label: r.pinned ? "Unpin" : "Pin", run: () => setPinned(r, !r.pinned) },
     { label: "Copy link", run: () => copyLink(r) },
+    ...(DOWNLOADS[r.type] ? [{ label: DOWNLOADS[r.type][0], run: () => download(r) }] : []),
     { label: "Delete", danger: true, run: () => remove(r) },
   ];
 
@@ -505,7 +536,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
         <h1 className="app-head-title">Your renders</h1>
         <label className="app-search">
           <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" /></svg>
-          <input type="search" placeholder="Search your renders…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search your renders" enterKeyHint="search" />
+          <input type="search" placeholder="Search names, words, colours, a day…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search your renders" enterKeyHint="search" />
         </label>
         <button type="button" ref={optsButton} className="app-opts-btn" aria-expanded={opts} aria-controls="app-opts" aria-label={on ? `Filter and sort, ${on} on` : "Filter and sort"} onClick={() => setOpts(!opts)}>
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h14M5.5 10h9M8 14h4" /></svg>
@@ -576,6 +607,8 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
       })()}
       {/* Nothing had the words as typed: what came are names close to them, and that is said above them. */}
       {answered && !found.day && found.near && shown.length > 0 && <p className="app-trash-foot app-found-day">Nothing has “{term}”. Names close to it:</p>}
+      {/* How many a search found, as the headings go while it is on. */}
+      {answered && !found.day && !found.near && term.length > 1 && shown.length > 0 && <p className="app-trash-foot app-found-day" role="status">{many(shown.length, "render", "renders")} with “{term}”:</p>}
       {/* Offline: what's here is the list as it was, and it says when. */}
       {offline && items.length > 0 && <p className="app-trash-foot app-offline" role="status">Offline. This is your list as it was at {local ? new Date(asOf).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "the last look"}.</p>}
       {/* New or changed while he was at work in the list: one quiet button; nothing moved meanwhile. */}

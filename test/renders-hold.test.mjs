@@ -37,6 +37,11 @@ test("days and months a list goes under, in this computer's days, the week from 
   assert.equal(dayHeading(at(2026, 10, 30), now), "November");
   assert.equal(dayHeading(at(2025, 10, 30), now), "November 2025");
   assert.equal(dayHeading(at(2026, 11, 25), now), "Today", "a clock a little ahead is today");
+  // the server's page goes by UTC's days, as the browser's first look does, then by the browser's own
+  const late = Date.parse("2026-12-24T23:40:00Z"), early = Date.parse("2026-12-25T03:43:00Z");
+  assert.equal(dayHeading(new Date(late).toISOString(), early, true), "Yesterday");
+  assert.equal(dayHeading(new Date(Date.parse("2026-12-25T00:10:00Z")).toISOString(), early, true), "Today");
+  assert.equal(dayHeading(at(2026, 10, 30), now, true), "November");
   // three weeks back, by when it was made
   const items = sortRenders([r("x", at(2026, 11, 24), { createdAt: at(2026, 11, 2) }), r("y", at(2026, 11, 22), { createdAt: at(2026, 10, 5) }), r("p", at(2026, 9, 1), { pinned: true })], "made");
   assert.deepEqual(items.map((x) => x.id), ["p", "x", "y"]);

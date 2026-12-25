@@ -808,13 +808,13 @@ function delAt(blocks, s, plains = null) {
 export function acceptInto(blocks, s) {
   if (ofTable(s)) return acceptTable(blocks, s, spliceRuns, (m) => new EditError(m));
   if (s.kind === "text") {
-    const at = locate(blocks, s);
+    const at = locateSg(blocks, s);
     if (!at) throw new EditError("the words this suggestion changes are no longer there");
     const b = blocks[at.bi];
     const whole = at.start === 0 && at.end === plainOf(b).length && !s.text && s.quote;
     if (whole && s.block) blocks.splice(at.bi, 1);
     else {
-      b.inl = spliceRuns(b.inl, at.start, at.end, s.text || "");
+      b.inl = spliceRuns(b.inl, at.start, at.end, at.text ?? s.text ?? "");
       b.raw = null; b.dirty = true;
     }
     return blocks;
@@ -875,9 +875,47 @@ export function acceptInto(blocks, s) {
 }
 
 // Where a suggestion shows: {bi, start, end} for text, {bi} for del, {afterBi} for add (-1: the top), or null.
+// A suggestion's words where they still stand: whole words as they were (a letter or digit joined on is another word:
+// "9" in "19", "Jan" in "Janneke"), with the words on at least one side as they were. Where someone changed them since
+// (he made 9% 19%, she 21%), the words that stand between the same words before and after now are its place, marked
+// moved: it can't be taken as sure, and taken by hand it puts its words in place of those (21%, never 121%).
+function locateSg(blocks, s, plains = null) {
+  const at = locate(blocks, s, false, plains);
+  const q = s.quote || "";
+  if (!at || !q || at.cell) return at;
+  const p = plains ? plains[at.bi] ?? plainOf(blocks[at.bi]) : plainOf(blocks[at.bi]), b = s.before || "", a = s.after || "";
+  // The word or number its words are in, then and now ("1.250", with the point and comma inside a number).
+  const tok = (t, i, j) => {
+    const inNum = (k) => /[.,]/.test(t[k]) && /\d/.test(t[k - 1] || "") && /\d/.test(t[k + 1] || "");
+    while (i > 0 && (isWordCh(t[i - 1]) || inNum(i - 1))) i--;
+    while (j < t.length && (isWordCh(t[j]) || inNum(j))) j++;
+    return [i, j];
+  };
+  const was = b + q + a, [w0, w1] = tok(was, b.length, b.length + q.length), [n0, n1] = tok(p, at.start, at.end);
+  // (only for words that were a whole word, or a figure: letters struck inside a word next to letters put in beside
+  // them, by the same person, are one change of that word)
+  const joined = (w0 === b.length && w1 === b.length + q.length || /\d/.test(was.slice(w0, w1))) && was.slice(w0, w1) !== p.slice(n0, n1);
+  if (joined) {
+    // his word or number now, in place of hers whole: "19" becomes "21", "1.300" becomes "350"
+    const hers = was.slice(w0, b.length) + (s.text || "") + was.slice(b.length + q.length, w1);
+    return { ...at, start: n0, end: n1, text: hers, moved: true };
+  }
+  const need = (x) => Math.min(4, x.length);
+  const loose = b.length >= 4 && a.length >= 4 && suffixMatch(p.slice(0, at.start), b) < need(b) && prefixMatch(p.slice(at.end), a) < need(a);
+  if (!loose) return at;
+  // Found only by its own words, the words around them not as then ("12" of "12 bulbs" for the "12" of "Order 12 lamps"
+  // he made 14): the words between the same words before and after as then, in its line.
+  const k = p.indexOf(b);
+  if (k >= 0) {
+    const start = k + b.length, end = p.indexOf(a, start);
+    if (end > start && end - start <= q.length + 40) return { ...at, start, end, moved: true };
+  }
+  return at;
+}
+
 export function placeOf(blocks, s, plains = null) {
   if (ofTable(s)) return tablePlace(blocks, s);
-  if (s.kind === "text") return locate(blocks, s, false, plains);
+  if (s.kind === "text") return locateSg(blocks, s, plains);
   if (s.kind === "del") {
     const was = s.swap && locateArt(blocks, s.swap);
     if (was) return { bi: was.bi, swap: true };

@@ -1,5 +1,11 @@
+import fs from "node:fs";
 import path from "node:path";
 import type { NextConfig } from "next";
+import { pageSlugs } from "./lib/pages";
+import { posts } from "./lib/posts";
+
+// The versions of the viewer this build has the files of: its own, and the one before (scripts/copy-viewer.mjs).
+const versions: string[] = (() => { try { return Object.values(JSON.parse(fs.readFileSync(path.join(__dirname, ".viewer-versions.json"), "utf8"))); } catch { return []; } })();
 
 // On every answer: types are what we say they are, and another site learns no more than this one's address from a link.
 const SECURE = [
@@ -15,6 +21,10 @@ const SECURE = [
 const FRAMES = "frame-ancestors 'self'; base-uri 'self'; object-src 'none'";
 const framed = (csp: string) => [{ key: "x-frame-options", value: "SAMEORIGIN" }, { key: "content-security-policy", value: csp }];
 
+// An address under a page that is drawn by name ([slug]) and isn't one of its names: sent where no route is, so it is a
+// 404 at once. The page itself would answer 200 first and say Page not found inside it, which a search engine keeps.
+const unknown = (names: string[]) => `(?!(?:${names.join("|")})$)[^/]+`;
+
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
@@ -27,6 +37,8 @@ const nextConfig: NextConfig = {
     // browser route and the MCP. Opening a design never loads its 80 MB.
     ...Object.fromEntries(["/api/browser", "/api/mcp"].map((r) => [r, ["./node_modules/@sparticuz/chromium/**", "./node_modules/modern-tar/**"]])),
   },
+  // Sent by the CDN; no function reads them (each carried them all once more, 17 MB).
+  outputFileTracingExcludes: { "/**": ["./public/**"] },
   images: { formats: ["image/avif", "image/webp"] },
   // The viewer's files (copied into public/viewer at build) load in boards and frames of any origin, as the laptop
   // server sends them.
@@ -34,9 +46,10 @@ const nextConfig: NextConfig = {
   async rewrites() {
     return {
       beforeFiles: [
-        // A render's page asks for the viewer's files under the viewer's version (site/lib/supabase/host.mjs): the same
-        // files, kept for good (below).
-        { source: "/v/:version/viewer/:path*", destination: "/viewer/:path*" },
+        // Pages from before 25 December 2026 ask under /v/. That version answers any version's name there with its own
+        // files, to keep for a year, so pages since then ask under /at/, which it doesn't know: a page of this version
+        // that meets it, for the moments both answer or after a step back, gets a 404 and keeps nothing wrong.
+        { source: "/v/:version/viewer/:path*", destination: "/at/:version/viewer/:path*" },
         { source: "/api/artifacts/:id/export", destination: "/api/browser/:id/export" },
         { source: "/api/artifacts/:id/thumbs", destination: "/api/browser/:id/thumbs" },
         // The picture a render's page names for a link to it (site/lib/supabase/host-page.mjs), for its owner.
@@ -47,7 +60,15 @@ const nextConfig: NextConfig = {
         // (viewer/doc-send.js) and stays in the light function.
         { source: "/api/artifacts/:id/doc/export", has: [{ type: "query", key: "format", value: "(?:docx|html)" }], missing: [{ type: "query", key: "here" }], destination: "/api/browser/:id/doc/export" },
       ],
-      afterFiles: [],
+      // A render's page asks for the viewer's files under the viewer's version (site/lib/supabase/host.mjs), to keep them
+      // for good (below). After the files: those of the version before that are others now are there under its name
+      // (public/at, scripts/copy-viewer.mjs), for the pages open while this one went up.
+      afterFiles: [
+        { source: "/at/:version/viewer/:path*", destination: "/viewer/:path*" },
+        // (after the pages with a folder of their own, before the ones by name)
+        { source: `/:page(${unknown(pageSlugs)})`, destination: "/no/such/page" },
+        { source: `/blog/:post(${unknown(posts.map((p) => p.slug))})`, destination: "/no/such/page" },
+      ],
       fallback: [],
     };
   },
@@ -59,7 +80,10 @@ const nextConfig: NextConfig = {
       { source: "/a/:id", headers: framed(FRAMES) },
       { source: "/viewer/:path*", headers: [{ key: "access-control-allow-origin", value: "*" }] },
       // Under its version a file never changes: any change to the viewer is another version (lib/viewer-version.mjs).
-      { source: "/v/:version/viewer/:path*", headers: [{ key: "access-control-allow-origin", value: "*" }, { key: "cache-control", value: "public, max-age=31536000, immutable" }] },
+      // Only for the versions this build has the files of: a page of another one (open for days, or after a step back) gets
+      // what there is, and its browser doesn't keep that under the other's name.
+      { source: "/:at(v|at)/:version/viewer/:path*", headers: [{ key: "access-control-allow-origin", value: "*" }, { key: "cache-control", value: "no-store" }] },
+      ...versions.map((v) => ({ source: `/:at(v|at)/${v}/viewer/:path*`, headers: [{ key: "cache-control", value: "public, max-age=31536000, immutable" }] })),
     ];
   },
   // Teams, Pricing, Lab and the demo are gone for good: their old addresses go home instead of a 404.

@@ -44,26 +44,42 @@ export function niceScale(lo, hi, n = 5) {
   return { min, max, step, ticks };
 }
 
+// How a chart writes numbers, months and days in the language of the sheet it is of (d.locale): the marks, thousands, millions
+// and billions in short, the months, a day (5 jan, 5. Jan) and what stands after a money sign. A chart without one (or in American English) writes
+// 1,234.5, 12K and Jan 5, 2026. The months are the sheet's own (viewer/sheet-format.js; test/chart-language.test.mjs).
+const M_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const WAYS = {
+  "en-GB": { dec: ".", group: ",", big: ["K", "M", "B"], months: M_EN, day: " " },
+  "nl-NL": { dec: ",", group: ".", big: ["K", "\u00a0mln", "\u00a0mld"], months: ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"], day: " ", gap: "\u00a0" },
+  "de-DE": { dec: ",", group: ".", big: ["\u00a0Tsd.", "\u00a0Mio.", "\u00a0Mrd."], months: ["Jan", "Feb", "Mrz", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"], day: ". " },
+  "fr-FR": { dec: ",", group: "\u202f", big: ["\u00a0k", "\u00a0M", "\u00a0Md"], months: ["janv", "f\u00e9vr", "mars", "avr", "mai", "juin", "juil", "ao\u00fbt", "sept", "oct", "nov", "d\u00e9c"], day: " " },
+};
+let ways = null;      // the ones of the chart that is being drawn
+const inWays = (locale, draw) => { const was = ways; ways = Object.hasOwn(WAYS, locale || "") ? WAYS[locale] : null; try { return draw(); } finally { ways = was; } };
+const marks = (t) => (ways ? t.replace(/[.,]/g, (c) => (c === "." ? ways.dec : ways.group)) : t);
+export const monthName = (locale, m) => (Object.hasOwn(WAYS, locale || "") ? WAYS[locale].months : M_EN)[m];
+
 // A number in few letters. step: the axis' own, so that every one of its labels says its number to the last digit; without one
 // (a tip) a number has three figures or more. What is too small for that is 2e-7.
 function short(n, step = 0) {
-  const a = Math.abs(n), [k, u] = a >= 1e9 ? [1e9, "B"] : a >= 1e6 ? [1e6, "M"] : a >= 1e4 ? [1e3, "K"] : [1, ""], s = step / k;
+  const big = ways?.big || ["K", "M", "B"], a = Math.abs(n), [k, u] = a >= 1e9 ? [1e9, big[2]] : a >= 1e6 ? [1e6, big[1]] : a >= 1e4 ? [1e3, big[0]] : [1, ""], s = step / k;
   let d = 0;
   if (step) while (d < 12 && Math.abs(Number(s.toFixed(d)) - s) > s * 1e-9) d++;
-  if (u) return +(n / k).toFixed(Math.max(d, !step && a < 10 * k ? 2 : 1)) + u;
-  if (a && a < 1e-6) return String(+n.toPrecision(step ? 12 : 3));
-  return (+n.toPrecision(step ? 12 : 6)).toLocaleString("en-US", { maximumFractionDigits: Math.max(6, d, a && a < 1 ? Math.ceil(-Math.log10(a)) + 2 : 0) });
+  if (u) return marks(String(+(n / k).toFixed(Math.max(d, !step && a < 10 * k ? 2 : 1)))) + u;
+  if (a && a < 1e-6) return marks(String(+n.toPrecision(step ? 12 : 3)));
+  return marks((+n.toPrecision(step ? 12 : 6)).toLocaleString("en-US", { maximumFractionDigits: Math.max(6, d, a && a < 1 ? Math.ceil(-Math.log10(a)) + 2 : 0) }));
 }
 
-// A value as the axis and tips show it: short, with the cells' money sign or percent.
+// A value as the axis and tips show it: short, with the cells' money sign or percent (" €": after the number, as the cells
+// have it).
 // (Cut in the middle of an emoji: without its half.)
 const whole = (s) => s.replace(/[\ud800-\udbff]$/, "");
-export const withUnit = (n, unit = "", step = 0) => unit === "%" ? short(n * 100, step * 100) + "%" : unit ? (n < 0 ? "-" : "") + unit + short(Math.abs(n), step) : short(n, step);
+export const withUnit = (n, unit = "", step = 0) => unit === "%" ? short(n * 100, step * 100) + "%" : unit[0] === " " ? short(n, step) + "\u00a0" + unit.slice(1) : unit ? (n < 0 ? "-" : "") + unit + (ways?.gap || "") + short(Math.abs(n), step) : short(n, step);
 
 // ---------- the x of a scatter
 
 // A day is a number, counted as a sheet counts them (1 is 1 January 1900).
-const DAY0 = 25569, DAY_MS = 86400000, MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const DAY0 = 25569, DAY_MS = 86400000;
 // "2026-01-31" as its day; null for anything else. (01/02/2026 is two days, depending on who reads it.)
 export function dayOf(s) {
   const t = String(s ?? "").trim(), ms = /^\d{4}-\d\d-\d\d$/.test(t) ? Date.parse(t) : NaN;
@@ -71,8 +87,8 @@ export function dayOf(s) {
 }
 const dateAt = (n) => new Date(Math.floor(n - DAY0 + 1e-9) * DAY_MS);
 function dayText(n, part = "day") {
-  const t = dateAt(n), y = t.getUTCFullYear(), m = MONTHS[t.getUTCMonth()];
-  return part === "year" ? String(y) : part === "month" ? `${m} ${y}` : `${m} ${t.getUTCDate()}, ${y}`;
+  const t = dateAt(n), y = t.getUTCFullYear(), m = (ways?.months || M_EN)[t.getUTCMonth()];
+  return part === "year" ? String(y) : part === "month" ? `${m} ${y}` : ways ? `${t.getUTCDate()}${ways.day}${m} ${y}` : `${m} ${t.getUTCDate()}, ${y}`;
 }
 // Steps of whole days, or from the first of a month or a year to the next one.
 function dayScale(lo, hi, n) {
@@ -133,6 +149,7 @@ const SLANT = (35 * Math.PI) / 180;
 // each part as a share of its bar. d: {labels, series: [{name, values, unit, line?, hidden? (keeps its place in a stack and
 // isn't drawn)}], unit, xNumbers?, xDays? (they are days, counted as a sheet counts them)}. chart.quiet: the words about what a
 // pie leaves out stand beside it, not in it. chart.dashes: the lines of a line chart differ in their dashes too.
+// chart.values: the values stand on the chart itself, for a slide, a page on paper, a phone (no tips there).
 // A waterfall's steps from the first series: [{from, to, total?} | null], null where there is no number.
 export function waterfallSteps(d) {
   const s = d.series[0];
@@ -152,7 +169,8 @@ export function waterfallSteps(d) {
 // A histogram's buckets from the first series' numbers: round edges, about as many as the root of how many numbers there are
 // (5 to 20), each bucket from its first edge up to the next (the last takes its top edge too). -> {labels, values, edges,
 // step, count} or null when there are no numbers.
-export function histogramBins(d) {
+export const histogramBins = (d) => inWays(d.locale, () => binsOf(d));
+function binsOf(d) {
   const s = d.series[0], xs = (s?.values || []).filter((v) => v != null && Number.isFinite(v));
   if (!xs.length) return null;
   let lo = Infinity, hi = -Infinity;
@@ -167,21 +185,22 @@ export function histogramBins(d) {
   return { labels: values.map((_, i) => `${say(edges[i], step)}–${say(edges[i + 1], step)}`), values, edges, step, count: xs.length };
 }
 
-export function chartSvg(chart, d, { w, h, colours = null, ink = "#152038", muted = "#5b6886", line = "#dbe4f3", bg = "transparent", font = "Public Sans, system-ui, sans-serif" }) {
+export const chartSvg = (chart, d, look) => inWays(d.locale, () => drawn(chart, d, look));
+function drawn(chart, d, { w, h, colours = null, ink = "#152038", muted = "#5b6886", line = "#dbe4f3", bg = "transparent", font = "Public Sans, system-ui, sans-serif" }) {
   // What goes into the SVG as it is (the page puts it in with innerHTML) is a number or escaped.
   w = Number(w) > 0 ? Number(w) : 400; h = Number(h) > 0 ? Number(h) : 240;
   [ink, muted, line, bg] = [ink, muted, line, bg].map(esc);
   const type = chart.type || "bar", round = type === "pie" || type === "donut";
   // A histogram: the first series counted into buckets, drawn as bars that touch.
   if (type === "histogram" && d.series.length) {
-    const b = histogramBins(d), s = d.series[0];
+    const b = binsOf(d), s = d.series[0];
     d = { ...d, labels: b ? b.labels : [], unit: "", series: b ? [{ name: s.name, values: b.values, unit: "" }] : [], empty: d.empty || "No numbers to count" };
   }
   const piled = type === "area" && !!chart.stacked, stacked = type === "stacked" || (!!chart.stacked && !["line", "area", "pie", "donut", "scatter", "waterfall", "histogram", "radar"].includes(type));
   if (chart.stacked === "percent" && (stacked || piled)) d = shares(d);
   // a tip: in its own series' unit, and for a share the value it is of
   const sv = (s, n) => withUnit(n, s?.unit ?? d.unit);
-  const said = (s, i) => (s.of ? `${sv(s.of, s.of.values[i])} (${Math.round(s.values[i] * 1000) / 10}%)` : sv(s, s.values[i]));
+  const said = (s, i) => (s.of ? `${sv(s.of, s.of.values[i])} (${marks(String(Math.round(s.values[i] * 1000) / 10))}%)` : sv(s, s.values[i]));
   const legend = chart.legend !== false && type !== "waterfall" && type !== "histogram" && (d.series.length > 1 || round);
   const title = chart.title ?? "";
   const top = title ? 34 : 12;
@@ -232,7 +251,8 @@ export function chartSvg(chart, d, { w, h, colours = null, ink = "#152038", mute
         : `<path d="M${p(a0)} A${rr},${rr} 0 ${large} 1 ${p(a1)} L${p(a1, hole)} A${hole},${hole} 0 ${large} 0 ${p(a0, hole)} Z" fill="${color(i)}" stroke="${cut}" stroke-width="1.5">${tip}</path>`);
       else out.push(v === total ? `<circle cx="${cx}" cy="${cy}" r="${rr}" fill="${color(i)}"/>` : whole ? `<circle cx="${cx}" cy="${cy}" r="${rr}" fill="${color(i)}">${tip}</circle>` : `<path d="M${cx},${cy} L${p(a0)} A${rr},${rr} 0 ${large} 1 ${p(a1)} Z" fill="${color(i)}" stroke="${cut}" stroke-width="1.5">${tip}</path>`);
       const mid = (a0 + a1) / 2, at = hole ? (rr + hole) / 2 : rr * 0.62;
-      if (v / total > 0.06) out.push(`<text x="${(cx + at * Math.cos(mid)).toFixed(1)}" y="${(cy + at * Math.sin(mid) + 4).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="600" fill="${inkOn(color(i))}">${Math.round((v / total) * 100)}%</text>`);
+      const big = chart.values && v / total > 0.09 && rr > 50, tx = (cx + at * Math.cos(mid)).toFixed(1), ty = cy + at * Math.sin(mid) + 4;
+      if (v / total > 0.06) out.push(`<text x="${tx}" y="${(big ? ty - 6 : ty).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="600" fill="${inkOn(color(i))}">${big ? `${esc(sv(s, v))}<tspan x="${tx}" dy="12.5" font-weight="400" font-size="10">` : ""}${Math.round((v / total) * 100)}%${big ? "</tspan>" : ""}</text>`);
       a0 = a1;
     });
     if (hole && hole > 22) {
@@ -264,7 +284,8 @@ export function chartSvg(chart, d, { w, h, colours = null, ink = "#152038", mute
     for (let i = 0; i < n; i++) { let p = 0, q = 0; for (const s of d.series) { if (s.line) continue; const v = s.values[i] || 0; if (v >= 0) p += v; else q += v; } hi = Math.max(hi, p); lo = Math.min(lo, q); }
   } else if (steps) for (const st of steps) { if (!st) continue; lo = Math.min(lo, st.from, st.to); hi = Math.max(hi, st.from, st.to); }
   else for (const s of d.series) for (const v of s.values) if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
-  const sc = niceScale(lo, hi, Math.max(2, Math.round((horizontal ? w : h) / 70)));
+  let marksOn = Math.max(2, Math.round((horizontal ? w : h) / 70)), sc = niceScale(lo, hi, marksOn);
+  if (type === "histogram") while (marksOn > 1 && !Number.isInteger(sc.step)) sc = niceScale(lo, hi, --marksOn);      // how many: no halves
   const num = (t) => withUnit(t, d.unit, sc.step);
   const labW = horizontal ? Math.min(110, 12 + d.labels.reduce((n, l) => Math.max(n, String(l).length), 0) * 6.2) : Math.max(28, 12 + Math.max(...sc.ticks.map((t) => num(t).length)) * 6.4);
   // The names along the bottom stand straight when each has room; up to 16 of them are set at a slant when that gives them
@@ -296,6 +317,20 @@ export function chartSvg(chart, d, { w, h, colours = null, ink = "#152038", mute
     out.push(`<line x1="${L}" y1="${B}" x2="${R}" y2="${B}" stroke="${muted}" stroke-opacity="0.5"/></svg>`);
     return out.join("");
   }
+  // chart.values: each value written on the chart, over its bar or point, in its part of a stack where it fits. One that
+  // would lie on another, or over the edge, is left out (its tip still has it).
+  const labels = [], taken = [], two = (v) => Math.round(v * 100) / 100;
+  const says = (s, v) => (s.of ? `${Math.round(v * 100)}%` : (s.unit ?? d.unit) === "%" ? withUnit(Math.round(v * 1000) / 1000, "%") : cents(s) && Math.abs(v) < 1e4 ? `${v < 0 ? "-" : ""}${s.unit ?? d.unit}${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : sv(s, Math.abs(v) >= 1 ? two(v) : v));
+  // Money with cents in it has them on every value: €5.90, €6.00.
+  const cents = (s) => !!(s.unit ?? d.unit) && s.values.some((v) => v != null && Math.abs(v) < 1e4 && Math.abs(v * 100 - Math.round(v) * 100) >= 1);
+  const label = (t, x, y, { anchor = "middle", fill = ink, within = 0 } = {}) => {
+    const tw = wordsW(t) + 2, x1 = anchor === "middle" ? x - tw / 2 : anchor === "end" ? x - tw : x;
+    if ((within && tw > within) || x1 < 1 || x1 + tw > w - 1 || y < 9 || y > h - legH - 2) return false;
+    if (taken.some((b) => x1 < b.x + b.w + 1 && b.x < x1 + tw + 1 && y - 9 < b.y + b.h && b.y < y + 2)) return false;
+    taken.push({ x: x1, y: y - 9, w: tw, h: 11 });
+    labels.push(`<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="${anchor}" font-size="10.5" font-weight="600" fill="${fill}">${esc(t)}</text>`);
+    return true;
+  };
   // categories
   const band = (horizontal ? B - T : R - L) / Math.max(1, n);
   const catPos = (i) => (horizontal ? T : L) + band * (i + 0.5);
@@ -332,6 +367,12 @@ export function chartSvg(chart, d, { w, h, colours = null, ink = "#152038", mute
         out.push(`<path d="${dd}" fill="none" stroke="${color(si)}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="${dash ? "butt" : "round"}"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`);
       }
       // A dot on every value, or, of many, on those that stand alone: no line shows them.
+      if (chart.values && n <= 40) for (const seg of segs) seg.forEach(([x, y, i], k) => {
+        if (s.values[i] == null) return;
+        // (in a dip under its point, where the line isn't)
+        const dip = seg[k - 1] && seg[k + 1] && seg[k - 1][1] < y - 6 && seg[k + 1][1] < y - 6, t = says(s, s.values[i]);
+        label(t, x, dip ? y + 16 : y - 7) || label(t, x, dip ? y - 7 : y + 16);
+      });
       for (const p of n <= 40 ? segs.flat() : segs.filter((seg) => seg.length === 1).flat()) if (s.values[p[2]] != null) out.push(`<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="2.8" fill="${color(si)}"><title>${esc(s.name)} · ${esc(d.labels[p[2]])}: ${esc(said(s, p[2]))}</title></circle>`);
     });
   };
@@ -347,6 +388,7 @@ export function chartSvg(chart, d, { w, h, colours = null, ink = "#152038", mute
       // a thin line from the end of the step before
       if (last != null) out.push(`<line x1="${(last.x + inner).toFixed(1)}" y1="${valPos(last.to).toFixed(1)}" x2="${x.toFixed(1)}" y2="${valPos(last.to).toFixed(1)}" stroke="${muted}" stroke-opacity="0.55" stroke-dasharray="2 2"/>`);
       out.push(`<rect x="${x.toFixed(1)}" y="${Math.min(p1, p2).toFixed(1)}" width="${Math.max(1, inner).toFixed(1)}" height="${Math.max(1, Math.abs(p2 - p1)).toFixed(1)}" rx="2" fill="${fill}">${tip}</rect>`);
+      if (chart.values) label(st.total ? says(s, st.to) : `${st.to >= st.from ? "+" : "-"}${says(s, Math.abs(st.to - st.from))}`, catPos(i), Math.min(p1, p2) - 4);
       last = { x, to: st.to };
     });
   } else {
@@ -391,13 +433,18 @@ export function chartSvg(chart, d, { w, h, colours = null, ink = "#152038", mute
         const tip = `<title>${esc(s.name)} · ${esc(d.labels[i])}: ${esc(said(s, i))}</title>`;
         if (horizontal) out.push(`<rect x="${Math.min(p1, p2).toFixed(1)}" y="${off.toFixed(1)}" width="${Math.abs(p2 - p1).toFixed(1)}" height="${Math.max(1, bw - 1.5).toFixed(1)}" rx="2" fill="${color(si)}">${tip}</rect>`);
         else out.push(`<rect x="${off.toFixed(1)}" y="${Math.min(p1, p2).toFixed(1)}" width="${Math.max(1, bw - 1.5).toFixed(1)}" height="${Math.abs(p2 - p1).toFixed(1)}" rx="2" fill="${color(si)}">${tip}</rect>`);
+        if (!chart.values) return;
+        const t = says(s, v), mid = off + Math.max(1, bw - 1.5) / 2, len = Math.abs(p2 - p1), on = inkOn(color(si));
+        if (stacked) { if (v && (horizontal ? len > wordsW(t) + 6 && bw > 12 : len > 13)) label(t, horizontal ? (p1 + p2) / 2 : mid, horizontal ? mid + 3.7 : (p1 + p2) / 2 + 3.7, { fill: on, within: horizontal ? 0 : bw + 2 }); }
+        else if (!horizontal) label(t, mid, v < 0 ? p2 + 12 : p2 - 4);
+        else if (bw > 9) (v < 0 ? p2 - 5 - wordsW(t) > L && label(t, p2 - 4, mid + 3.7, { anchor: "end" }) : label(t, p2 + 4, mid + 3.7, { anchor: "start" })) || (len > wordsW(t) + 10 && label(t, v < 0 ? p2 + 5 : p2 - 5, mid + 3.7, { anchor: v < 0 ? "start" : "end", fill: on }));
       });
     });
     lines(over);
   }
   if (horizontal) out.push(`<line x1="${zero.toFixed(1)}" y1="${T}" x2="${zero.toFixed(1)}" y2="${B}" stroke="${muted}" stroke-opacity="0.5"/>`);
   else out.push(`<line x1="${L}" y1="${zero.toFixed(1)}" x2="${R}" y2="${zero.toFixed(1)}" stroke="${muted}" stroke-opacity="0.5"/>`);
-  out.push("</svg>");
+  out.push(...labels, "</svg>");
   return out.join("");
 }
 

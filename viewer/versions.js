@@ -37,12 +37,16 @@ const avatarColor = (a) => (a?.kind === "agent" ? "var(--agent)" : COLORS[[...St
 // "Compared with" in a version's bar, the same on a doc, a sheet and a deck: the version before (value ""), now (value
 // "now": whatever is current when it is picked, also after someone wrote while the bar was open), or another he picks. list: the versions, newest first; v: the one shown.
 // labelOf(x): how a version is named. Returns the HTML; the select's change gives the value picked.
+// Whether nothing is older than v.
+const isFirst = (list, v) => !!Date.parse(v.at) && !list.some((x) => x.id !== v.id && !(Date.parse(x.at) >= Date.parse(v.at)));
+// What a version is compared with as it opens: the one before; the first one, which has none, with now.
+export const startWith = (list, v) => (isFirst(list, v) && list.some((x) => x.current && x.id !== v.id) ? "now" : "");
 export function compareSelect(list, v, value, labelOf) {
   const cur = list.find((x) => x.current && x.id !== v.id);
   const rest = list.filter((x) => x.id !== v.id && x !== cur);
   const opt = (id, label) => `<option value="${esc(id)}"${id === (value || "") ? " selected" : ""}>${esc(label)}</option>`;
   // (the first version has none before it: that row says so, as its Changes do)
-  const first = !!Date.parse(v.at) && !list.some((x) => x.id !== v.id && !(Date.parse(x.at) >= Date.parse(v.at)));
+  const first = isFirst(list, v);
   return `<label class="vb-cmp"><span>Compared with</span><select>${opt("", first ? "Nothing: the first one" : "The version before")}${cur ? opt("now", "Now") : ""}${rest.length ? `<optgroup label="Another version">${rest.map((x) => opt(x.id, labelOf(x))).join("")}</optgroup>` : ""}</select></label>`;
 }
 
@@ -130,7 +134,7 @@ export function initVersions(A, { onPanel = () => {}, where = () => "", onRestor
   // A deck's version is marked against another (deck-versions.js in the frame): the one before, now, or one picked.
   const compares = A.type === "slides";
   const labelOf = (x) => (x.current ? "Now" : verLabel(x, whenText));
-  function show(v, against = "") {
+  function show(v, against = compares ? startWith(S.list, v) : "") {
     if (v.current) { closeVersion(); render(); return; }
     S.open = v.id;
     render();
@@ -151,7 +155,7 @@ export function initVersions(A, { onPanel = () => {}, where = () => "", onRestor
     // Escape there goes back to the current version, as it does from this page.
     frame.addEventListener("load", () => {
       try {
-        frame.focus();
+        if (!document.querySelector("dialog[open]")) frame.focus();       // not from under a name being typed
         // An Escape the version used itself (its page list, zoom menu, a menu, a field) stays there. What was open is
         // read first, in the capture phase: the version's own handlers close it before this listener runs.
         const win = frame.contentWindow, doc = frame.contentDocument;

@@ -225,6 +225,7 @@ dialog.share-dialog { width: min(440px, calc(100vw - 32px)); padding: 16px 18px 
 .share-dialog .sh-export:hover { background: var(--hover); }
 .share-dialog .sh-export[aria-expanded="true"] svg:last-child { transform: rotate(90deg); }
 .share-dialog .sh-export-list { display: grid; gap: 2px; padding: 0 0 6px 26px; }
+.share-dialog .sh-export-list hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--line); }
 .share-dialog .sh-export-list button {
   display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px; border: 0; border-radius: 7px; background: none; color: var(--ink); text-align: left;
 }
@@ -238,7 +239,7 @@ dialog.share-dialog { width: min(440px, calc(100vw - 32px)); padding: 16px 18px 
 
 body.exporting .topbar, body.exporting .subbar, body.exporting .toolbar, body.exporting #zoom,
 body.exporting #overlay, body.exporting .stage-empty, body.exporting .toasts { display: none !important; }
-body.exporting #stage { inset: 0; }
+body.exporting #stage { inset: 0; background-image: none !important; }      /* (a board's lines and dots help to draw on it; in a picture of it they are not its own) */
 body.exporting .board-label .icon { display: none; }
 body.picture { --top-h: 0px; --sub-h: 0px; --bars-h: 0px; --sx-tabs-h: 0px; }
 body.picture :is(.topbar, .subbar, .toolbar, #zoom, #overlay, .stage-empty, .toasts, .al-sign, .al-card, .sx-tabs, .sx-dock, .sx-strip, .sg-over > :not(.sx-charts), .sx-chart-tools, .doc-dock, .doc-outline-pinned, .ds-ask) { display: none !important; }

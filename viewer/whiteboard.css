@@ -82,6 +82,12 @@ body.is-whiteboard .toasts { bottom: 78px; }      /* above the tool bar */
 }
 #stage.ro .wb-section > .wb-sec-title, .wb-section.editing > .wb-sec-title { background: none; }
 #stage.ro .wb-section > .wb-sec-title { padding-left: 0; }
+/* A picture of the board: no grip. On paper (?export=…&paper) no soft shadows either: a PDF holds them as masks, which some
+   readers draw as grey blocks. */
+body.exporting .wb-section > .wb-sec-title { background: none; padding-left: 0; }
+body.exporting.paper .wb-sticky { box-shadow: none; }
+body.exporting.paper .wb-sticker svg { filter: none; }
+body.exporting.paper .wb-pagecard { box-shadow: 0 0 0 1px var(--wb-section-edge); }
 /* Over a section's title, which moves it (a press inside one that isn't selected doesn't) */
 #stage.wb.over-sec-title { cursor: move; }
 .wb-section.title-hover .wb-sec-title { color: var(--wb-ink); }

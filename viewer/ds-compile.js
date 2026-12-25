@@ -11,7 +11,7 @@
 // A token or a style may carry renamedFrom: [names it had]: those go on working wherever the system is used (olds below).
 // A value the grammar refuses drops and is listed in drops ({family, name, field?, reason}); nothing drops silently.
 
-import { DEFAULT_LOOK } from "./dash-looks.js";
+import { DEFAULT_LOOK, LOOK_NOW } from "./dash-looks.js";
 import { dict } from "./own.js";
 
 export const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
@@ -586,11 +586,12 @@ export function typeClasses(model) {
 }
 
 const FONT_FORMAT = { woff2: "woff2", woff: "woff", ttf: "truetype", otf: "opentype", ttc: "collection" };
-export function compileCss(model, { title = "", fontBase = "" } = {}) {
+export { LOOK_NOW };      // (before, below: by the rules from before they were counted)
+export function compileCss(model, { title = "", fontBase = "", before = false } = {}) {
   const th = model.themes, first = th[0].id;
   const L = [];
   L.push(`/* ${String(title || model.name || "Design system").replace(/\*\//g, "* /")}, generated from tokens.json */`);
-  const web = webFontsUrl(model);
+  const web = before ? null : webFontsUrl(model);
   if (web) L.push(`@import url("${web}");`);          // (first, or a browser passes it by)
   const val = (e) => (e.alias ? `var(${cssVar(e.alias)})` : e.css);
   // an old name is the new one's value, in every theme
@@ -634,7 +635,7 @@ export function compileCss(model, { title = "", fontBase = "" } = {}) {
 }
 
 // What brings a system's fonts in and nothing else: Google Fonts' stylesheet for those it only names, a rule for each file.
-export const fontRules = (model, fontBase = "") => compileCss(model, { fontBase }).split("\n").filter((l) => l.startsWith("@font-face") || WEB_FONTS.test(l)).join("\n");
+export const fontRules = (model, fontBase = "", before = false) => compileCss(model, { fontBase, before }).split("\n").filter((l) => l.startsWith("@font-face") || WEB_FONTS.test(l)).join("\n");
 
 // The CSS a style shows with, for a sample on the page (no class names that could meet the page's own).
 export function styleCss(s) {
@@ -1074,6 +1075,7 @@ const USED_FOR = {
   border: /^(the |every |all )?(borders?|hairlines?|dividers?|rules|lines)\b/i,
   bad: /\b(errors?|failed|failures?|cancelled|canceled|destructive|danger|must fix)\b/i,
 };
+const USED_BEFORE = { ground: USED_FOR.ground, card: USED_FOR.card, border: /^(the )?(borders?|hairlines?|dividers?|rules|lines)\b/i };
 // A usage that says outright it is the page's ground goes before any name ("sand": "Page ground", beside a "paper" for cards).
 const IS_GROUND = /^(the )?(whole |main )?(page|screen|app|site|window|canvas|slide)s?('s)?( (back)?ground| colou?r)?(?=\s*([.,;:(]|$|behind\b|and (the )?cards?\b))/i;
 // Which colour is the brand's own, for charts, links and a deck's accent: one named so, one whose usage says so, the
@@ -1111,8 +1113,9 @@ export function appearancesOf(model) {
   return { dark, light: th.find((t) => t !== dark && /light|day/i.test(t.id + " " + t.name)) || th.find((t) => t !== dark) || th[0] };
 }
 
-export function lookFromSystem(model, { name = "Design system", id = null, fontBase = "" } = {}) {
+export function lookFromSystem(model, { name = "Design system", id = null, fontBase = "", before = false } = {}) {
   const { light, dark } = appearancesOf(model);
+  const usedFor = before ? USED_BEFORE : USED_FOR, rank = before ? (c) => (/(brand|primary|accent)/i.test(c.name) ? 1 : 0) : accentRank;
   const pal = (theme, isDark) => {
     const all = model.colors.map((c) => {
       const v = colorIn(model, c.name, theme.id), w = wordsOf(c.name);
@@ -1147,10 +1150,10 @@ export function lookFromSystem(model, { name = "Design system", id = null, fontB
       if (role === "text" && /\d$/.test(cands[0]?.key || "")) cands.sort((a, b) => least(b.rgb) - least(a.rgb));
       // a ground and a border are what they are called; a card has to go with its ground, and words have to read
       const strict = role === "card" || role === "text" || role === "muted";
-      const pick = (role === "ground" ? free.find((c) => IS_GROUND.test(c.usage) && fits.ground(c)) : null)
+      const pick = (role === "ground" && !before ? free.find((c) => IS_GROUND.test(c.usage) && fits.ground(c)) : null)
         || (role === "ground" || role === "border" ? null : cands.find(fits[role])) || (strict ? null : cands[0])
         || grey.flatMap((g) => free.filter((c) => c.grey === g)).find(fits[role])
-        || (USED_FOR[role] && free.find((c) => USED_FOR[role].test(c.usage) && fits[role](c)));
+        || (usedFor[role] && free.find((c) => usedFor[role].test(c.usage) && fits[role](c)));
       if (pick) { got[role] = pick; used.add(pick.name); }
     }
     const out = {};
@@ -1165,7 +1168,7 @@ export function lookFromSystem(model, { name = "Design system", id = null, fontB
     const neutral = ({ rgb }) => { const { s, v } = rgbToHsv(rgb); return s < 0.18 || v < 0.12; };
     const roleWord = (w) => Object.entries(WORDS).some(([k, ws]) => k !== "brand" && ws.has(w));
     const accents = all.filter((c) => !used.has(c.name) && !GREYS.has(c.w[0]) && !c.w.some(roleWord) && !neutral(c));
-    accents.sort((a, b) => accentRank(b) - accentRank(a));
+    accents.sort((a, b) => rank(b) - rank(a));
     out.charts = [...new Set(accents.map((c) => c.css))].slice(0, 8);
     return out;
   };
@@ -1191,8 +1194,8 @@ export function lookFromSystem(model, { name = "Design system", id = null, fontB
     for (const o of model.olds || []) if (o.kind !== "style" && out[o.to] != null) out[o.name] = out[o.to];
     return out;
   };
-  look.names = { light: names(light), dark: names(dark || light) };
-  const faces = fontRules(model, fontBase);
+  if (!before) look.names = { light: names(light), dark: names(dark || light) };
+  const faces = fontRules(model, fontBase, before);
   if (faces) look.fontFaces = faces;
   return look;
 }

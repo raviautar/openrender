@@ -4,7 +4,7 @@
 // FUNCS[name] = {args, desc, fn(args, X)}; see sheet-values.js for what a function gets.
 
 import { formatValue, toSerial, fromSerial, dayParts, roundTo, calendarOrder, isDateFormat, textDay, englishCode } from "./sheet-format.js";
-import { F, def, Sum, isErr, E, Ref, isRef, toArr, scalar, toNum, toStr, toBool, each, nums, eachNum, resized, least, most, many, lift, spread, firstErr, num1, asRead, finite, power, compareValues, wild, criterion, day, dateArgs, addMonths, lookupIn, longest } from "./sheet-values.js";
+import { F, def, Sum, sumOf, isErr, E, Ref, isRef, toArr, scalar, toNum, toStr, toBool, each, nums, eachNum, resized, least, most, many, lift, spread, firstErr, num1, asRead, finite, power, compareValues, wild, criterion, day, dateArgs, addMonths, lookupIn, longest } from "./sheet-values.js";
 import { soFar, inOrder, lookUp, rowOf, countOf, eachMatch, cellsOf } from "./sheet-kept.js";
 
 export * from "./sheet-values.js";
@@ -451,6 +451,7 @@ def("FILTER", "range, condition, [condition2, …], [if_empty]", "The rows where
 // field, the total column then one column per value of it.
 
 export const PIVOT_VALUE_KINDS = ["sum", "count", "counta", "countunique", "average", "min", "max", "percent"];
+const ADDS = new Set(["sum", "average", "min", "max", "percent"]);
 const PIVOT_OPTS = ["order", "sort", "heading", "keep", "match", "by"];
 export const PIVOT_GROUPS = ["week", "month", "quarter", "year"];
 // a date's week (its Monday, shown "Week of Jan 5, 2026", so a week over New Year stays one week), month (its first
@@ -537,19 +538,21 @@ export function pivotCompute(a, X) {
     if (!idx.length) return null;
     const vs = idx.map((i) => f.data[i] ?? null);
     const ns = vs.filter((v) => typeof v === "number");
+    // an error among what is added up is the answer, as in a SUM of the same rows
+    if (ADDS.has(f.kind)) { const bad = vs.find(isErr); if (bad) return bad; }
     switch (f.kind) {
-      case "sum": return ns.reduce((s, x) => s + x, 0);
+      case "sum": return sumOf(ns);
       case "count": return ns.length;
       case "counta": return vs.filter((v) => v != null && v !== "").length;
       case "countunique": return new Set(vs.filter((v) => v != null && v !== "").map(pkey)).size;
-      case "average": return ns.length ? ns.reduce((s, x) => s + x, 0) / ns.length : null;
+      case "average": return ns.length ? sumOf(ns) / ns.length : null;
       case "min": return ns.length ? least(ns) : null;
       case "max": return ns.length ? most(ns) : null;
-      case "percent": { const s = ns.reduce((t, x) => t + x, 0); return grand ? s / grand : null; }
+      case "percent": return isErr(grand) ? grand : grand ? sumOf(ns) / grand : null;
     }
     return null;
   };
-  const grandOf = (f) => (f.kind === "percent" ? rowsIn.reduce((s, i) => s + (typeof f.data[i] === "number" ? f.data[i] : 0), 0) : 0);
+  const grandOf = (f) => (f.kind === "percent" ? rowsIn.map((i) => f.data[i]).find(isErr) || sumOf(rowsIn.map((i) => f.data[i]).filter((v) => typeof v === "number")) : 0);
   const grands = valsF.map(grandOf);
   // groups: one per combination of the row fields' values
   const groups = new Map();
@@ -572,6 +575,7 @@ export function pivotCompute(a, X) {
     const val = new Map(list.map((g) => [g, agg(f, g.idx, grands[sorter])]));
     list = list.map((g, i) => [g, i]).sort((x, y) => {
       const a1 = val.get(x[0]), b1 = val.get(y[0]);
+      if (isErr(a1) || isErr(b1)) return isErr(a1) && isErr(b1) ? x[1] - y[1] : isErr(a1) ? 1 : -1;
       if (a1 == null && b1 == null) return x[1] - y[1];
       if (a1 == null) return 1;
       if (b1 == null) return -1;
@@ -612,5 +616,6 @@ export const FUNCS = F;
 export const FUNC_NAMES = Object.keys(F).sort();
 
 // The functions there were before arguments were counted: a sheet may hold one with an argument too many or too few, and
-// its answer stays.
-for (const name of "SUM AVERAGE MIN MAX COUNT COUNTA COUNTBLANK PRODUCT MEDIAN LARGE SMALL SUMPRODUCT ROUND ROUNDUP ROUNDDOWN INT ABS SQRT MOD POWER EXP LN LOG10 PI IRR SUMIF SUMIFS COUNTIF COUNTIFS AVERAGEIF IF IFS IFERROR IFNA AND OR XOR NOT TRUE FALSE CHOOSE ISBLANK ISNUMBER ISTEXT ISERROR ISNA NA ROWS COLUMNS ROW COLUMN VLOOKUP HLOOKUP XLOOKUP MATCH INDEX CONCAT CONCATENATE TEXTJOIN LEFT RIGHT MID LEN UPPER LOWER PROPER TRIM SUBSTITUTE FIND SEARCH TEXT VALUE REPT EXACT TODAY NOW DATE YEAR MONTH DAY WEEKDAY EDATE EOMONTH DATEDIF NETWORKDAYS SEQUENCE UNIQUE SORT FILTER PIVOT".split(" ")) F[name].loose = true;
+// its answer stays. Not for SUMIF, COUNTIF, AVERAGEIF and DATE: what they gave for a second condition or a day left out was
+// a plausible figure and a wrong one.
+for (const name of "SUM AVERAGE MIN MAX COUNT COUNTA COUNTBLANK PRODUCT MEDIAN LARGE SMALL SUMPRODUCT ROUND ROUNDUP ROUNDDOWN INT ABS SQRT MOD POWER EXP LN LOG10 PI IRR SUMIFS COUNTIFS IF IFS IFERROR IFNA AND OR XOR NOT TRUE FALSE CHOOSE ISBLANK ISNUMBER ISTEXT ISERROR ISNA NA ROWS COLUMNS ROW COLUMN VLOOKUP HLOOKUP XLOOKUP MATCH INDEX CONCAT CONCATENATE TEXTJOIN LEFT RIGHT MID LEN UPPER LOWER PROPER TRIM SUBSTITUTE FIND SEARCH TEXT VALUE REPT EXACT TODAY NOW YEAR MONTH DAY WEEKDAY EDATE EOMONTH DATEDIF NETWORKDAYS SEQUENCE UNIQUE SORT FILTER PIVOT".split(" ")) F[name].loose = true;

@@ -329,6 +329,7 @@
 .app-day h2 { margin: 0; font-size: 13px; font-weight: 650; color: var(--muted); letter-spacing: 0.01em; }
 .app-cards > .app-day, .app-grid > .app-day { grid-column: 1 / -1; padding: 10px 2px 0; border: 0; }
 .app-cards > .app-day:first-child, .app-grid > .app-day:first-child { padding-top: 0; }
+@media (max-width: 800px) { .app-cards > .app-day { padding-inline: 16px; } }   /* in line with the rows on a phone, not at the edge */
 
 /* New or changed while he was at work in the list: one button at the top that stays in view; nothing moved meanwhile. */
 .app-news { position: sticky; top: 12px; z-index: 20; display: block; margin: 0 auto 12px; height: 36px; padding: 0 16px; border: 0; border-radius: 18px; background: var(--ink); color: #fff; font: inherit; font-size: 14px; font-weight: 600; box-shadow: 0 8px 16px -6px rgba(16, 24, 40, 0.3); cursor: pointer; }
