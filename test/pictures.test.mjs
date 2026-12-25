@@ -1,6 +1,6 @@
 // Pictures in a design (viewer/pictures.js, the image note): what is taken, where it goes, and that it can be undone.
 
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { startServer } from "./helpers.mjs";
 import { makeWindow } from "./fake-dom.mjs";
@@ -18,6 +18,7 @@ globalThis.addEventListener ||= () => {};
 globalThis.Image = class { set src(v) { setTimeout(() => (this.naturalWidth = 1000, this.naturalHeight = 500, globalThis.broken ? this.onerror() : this.onload())); } };
 URL.createObjectURL = () => "blob:x"; URL.revokeObjectURL = () => {};
 const P = await import("../viewer/pictures.js");
+after(() => { setTimeout(() => process.exit(), 50); });      // (the page's own clocks: a toast's two minutes)
 
 const bytes = (s) => new Uint8Array(Buffer.from(s, "latin1"));
 const PNG = writePng(Buffer.alloc(16, 255), 2, 2);
@@ -101,4 +102,31 @@ test("image notes: checked, undone, drawn from the design's own assets only", ()
   const set = [{ op: "note.update", id: "i", set: { src: "assets/b.png" } }];
   const back = invertOps(made, set);
   assert.equal(applyOps(applyOps(made, set).canvas, back).canvas.notes.i.src, "assets/a.png");
+});
+
+test("Replace picture changes the one that was selected when it was chosen, also when another is by the time the file is in", async () => {
+  const real = globalThis.fetch, edits = [];
+  let inFile = null;
+  const box = { x: 0, y: 0, width: 800, height: 600, left: 0, top: 0, right: 800, bottom: 600 }, stage = Object.assign(document.createElement("div"), { getBoundingClientRect: () => box });
+  const state = { file: "A.dc.html", src: [1, 0], info: { tag: "img" } };
+  const D = { id: "x", readOnly: false, stage, canvas: { boards: { "A.dc.html": { x: 0, y: 0, w: 400, h: 400 } }, notes: {} }, inside: { active: true, state, commitEdits: async (file, build, label) => { edits.push([file, build().edits[0], build().select, label]); } } };
+  globalThis.fetch = async (u, o) => (o?.method === "PUT" ? new Promise((r) => { inFile = () => r(Response.json({})); }) : Response.json({ hosted: false }));
+  const make = document.createElement.bind(document);
+  try {
+    const pics = P.initPictures(D, { boardAt: () => null, select() {} });
+    let input = null;
+    document.createElement = (t) => { const e = make(t); if (t === "input") { input = e; e.click = () => {}; } return e; };
+    pics.replaceSelected();
+    document.createElement = make;
+    input.files = [new File([PNG], "oats.png", { type: "image/png" })];
+    input.dispatchEvent({ type: "change" });
+    for (let i = 0; i < 200 && !inFile; i++) await new Promise((r) => setTimeout(r, 5));
+    Object.assign(state, { file: "B.dc.html", src: [0, 2], info: { tag: "img" } });      // he goes to another one meanwhile
+    inFile();
+    for (let i = 0; i < 200 && !edits.length; i++) await new Promise((r) => setTimeout(r, 5));
+    const [file, edit, select, label] = edits[0];
+    assert.deepEqual([file, edit.path, label], ["A.dc.html", [1, 0], "Replace picture"]);
+    assert.match(edit.attrs.src, /^\.\.\/assets\/[0-9a-f]{32}\.png$/);
+    assert.equal(select, undefined, "what he went to stays selected");
+  } finally { document.createElement = make; globalThis.fetch = real; }
 });
