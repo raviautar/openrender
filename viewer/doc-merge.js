@@ -42,7 +42,7 @@ export function sameBlock(a, b) {
 let keys = new WeakMap();          // for one merge: the editor changes its blocks in place
 // In a merge a space at the end of a line is no difference: it's in the block the page has and in no text read back.
 let exact = false;
-const keyOf = (b) => { let k = keys.get(b); if (k == null) { k = blockKey(b); keys.set(b, k = exact || !isText(b) ? k : k.replace(/[ \t]+$/, "")); } return k; };
+const keyOf = (b) => { let k = keys.get(b); if (k == null) { k = blockKey(b); keys.set(b, k = exact || !isText(b) ? k : k.replace(/(?<![ \t])[ \t]+$/, "")); } return k; };
 // The same once saved: a block read from the server and the one typed here may hold it a little differently.
 const samePage = (a, b) => sameBlock(a, b) || keyOf(a) === keyOf(b);
 

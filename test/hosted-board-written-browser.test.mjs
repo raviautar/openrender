@@ -31,10 +31,12 @@ test("hosted: an agent's write to an open board is drawn within seconds, without
     const run = async (expression) => (await b.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, S)).result?.value;
     const until = async (expr, what, ms = 12000) => { const t = Date.now(); for (;;) { const v = await run(expr); if (v) return v; if (Date.now() - t > ms) throw new Error(`waited too long: ${what} (${await run(shown)})`); await wait(150); } };
     // the hosted site, as the page sees it
-    await b.send("Fetch.enable", { patterns: [{ urlPattern: "*/api/info*", requestStage: "Response" }, { urlPattern: "*/api/events*", requestStage: "Request" }] }, S);
+    await b.send("Fetch.enable", { patterns: [{ urlPattern: "*/api/info*", requestStage: "Response" }, { urlPattern: "*/api/events*", requestStage: "Request" }, { urlPattern: "*/files?times=1*", requestStage: "Request" }] }, S);
+    let noList = false;
     b.on(async (m) => {
       if (m.method !== "Fetch.requestPaused" || m.sessionId !== S) return;
       const { requestId, request } = m.params;
+      if (request.url.includes("times=1")) return b.send(noList ? "Fetch.failRequest" : "Fetch.continueRequest", { requestId, ...(noList ? { errorReason: "Failed" } : {}) }, S).catch(() => {});
       if (request.url.includes("/api/events")) return b.send("Fetch.fulfillRequest", { requestId, responseCode: 200, responseHeaders: [{ name: "content-type", value: "text/event-stream" }, { name: "cache-control", value: "no-store" }], body: Buffer.from("retry: 1500\nevent: hello\ndata: {}\n\n").toString("base64") }, S).catch(() => {});
       const body = await b.send("Fetch.getResponseBody", { requestId }, S).catch(() => null);
       let info = {}; try { info = JSON.parse(body.base64Encoded ? Buffer.from(body.body, "base64").toString() : body.body); } catch {}
@@ -72,6 +74,14 @@ test("hosted: an agent's write to an open board is drawn within seconds, without
     await until(`!!document.querySelector('.board[data-file="x.dc.html"]')`, "the new board drawn");
     await wait(1500);
     assert.equal(await run(`document.querySelector('.board[data-file="w.dc.html"] iframe') === window.__f && window.__loads === 0`), true, "the open board's frame stays as it was");
+    // a new board, the list of files not read just then (a bad line), and the board written again: it shows the words it has now
+    noList = true;
+    await api("POST", `/api/artifacts/${d.id}/canvas/ops`, { ops: [{ op: "board.add", file: "y.dc.html", entry: { x: 0, y: 450, w: 390, h: 300, title: "Y" }, html: page("As it came") }], client: "mcp", as: "agent", name: "Claude" }, AGENT);
+    const y = shown.replace("w.dc.html", "y.dc.html");
+    await until(`(${y}).then((w) => w === "As it came")`, "the new board live");
+    await fetch(`${s.url}/api/artifacts/${d.id}/files/project/y.dc.html`, { method: "PUT", body: page("As it is now"), headers: AGENT });
+    noList = false;
+    await until(`(${y}).then((w) => w === "As it is now")`, "the new board's words as they are now");
   } finally {
     b.close();
     await s.stop();

@@ -376,7 +376,7 @@ function readPicture(s, i) {
   const e = closeBracket(s, i + 1);
   const t = e > 0 && s[e + 1] === "(" ? readTarget(s, e + 1) : null;
   if (!t || !t.url) return null;
-  return { src: t.url, alt: unescMd(s.slice(i + 2, e)).replace(/\s*\n\s*/g, " "), ...(t.title ? { title: t.title } : {}), ...(t.dim ? { dim: t.dim } : {}), end: t.end };
+  return { src: t.url, alt: unescMd(s.slice(i + 2, e)).replace(/\s+/g, (x) => (x.includes("\n") ? " " : x)), ...(t.title ? { title: t.title } : {}), ...(t.dim ? { dim: t.dim } : {}), end: t.end };
 }
 
 // A web address written out in the words (GitHub-style): http(s):// or www., up to a space or <. Punctuation after it
@@ -810,9 +810,9 @@ function refClose(r) {
 }
 function targetMd(url, { title, dim } = {}) {
   const u = String(url).replace(/\\/g, "\\\\").replace(/\n/g, "%0A");
-  return (/[\s()<>]/.test(u) ? `<${u.replace(/[<>]/g, "\\$&")}>` : u) + (title ? ` "${String(title).replace(/["\\]/g, "\\$&").replace(/\s*\n\s*/g, " ")}"` : "") + (dim ? ` ${dim}` : "");
+  return (/[\s()<>]/.test(u) ? `<${u.replace(/[<>]/g, "\\$&")}>` : u) + (title ? ` "${String(title).replace(/["\\]/g, "\\$&").replace(/\s+/g, (x) => (x.includes("\n") ? " " : x))}"` : "") + (dim ? ` ${dim}` : "");
 }
-const picMd = (p) => `![${String(p.alt || "").replace(/[[\]\\`]/g, "\\$&").replace(/\s*\n\s*/g, " ")}](${targetMd(p.src, p)})`;
+const picMd = (p) => `![${String(p.alt || "").replace(/[[\]\\`]/g, "\\$&").replace(/\s+/g, (x) => (x.includes("\n") ? " " : x))}](${targetMd(p.src, p)})`;
 
 function atomMd(r) {
   if (r.atom === "fn") return `[^${r.id}]`;
@@ -1154,7 +1154,7 @@ function parseFlow(lines, { shape = true } = {}) {
 // A block's words start and end on a word: a space before it, a space or a line break after it have no Markdown.
 // raw: the Markdown read; a tab at a block's edge that isn't in it was written &#9; (a tab from a Word file) and stays.
 function endRuns(runs, line = "\n", raw = null) {
-  const ws = raw != null && !/^[ \t]*\t|\t[ \t]*$/.test(raw) ? " " : " \t", lead = ws === " " ? /^ +/ : /^[ \t]+/;
+  const ws = raw != null && !/^[ \t]*\t/.test(raw) && !/(?<![ \t])[ \t]+$/.exec(raw)?.[0].includes("\t") ? " " : " \t", lead = ws === " " ? /^ +/ : /^[ \t]+/;
   for (let r = runs[0]; r && !r.atom && !r.code && lead.test(r.text); r = runs[0]) {
     r.text = r.text.replace(lead, "");
     if (r.text) break;
@@ -1325,7 +1325,7 @@ function parseLines(lines, from, to, base, top) {
     { const ws = WORD_SECTION.exec(l); if (ws) { block({ type: "divider", page: true, section: Number(ws[1]) }, i + 1); continue; } }
     if ((m = PENDING_RE.exec(l))) { block({ type: "pending", intent: intentText(m[1].replace(/\\([\\\]])/g, "$1")) }, i + 1); continue; }
     if (DIVIDER.test(l)) { block({ type: "divider" }, i + 1); continue; }
-    if ((m = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/.exec(l))) {
+    if ((m = headingOf(l))) {
       const { text, attrs } = takeAttrs(m[2] || "");
       block({ type: "h" + m[1].length, inl: endRuns(parseInline(text), "\n", text), attrs: blockAttrs(attrs) }, i + 1);
       continue;
@@ -1571,12 +1571,19 @@ const guardLater = (l) => l.split(MD_NL + MD_Z).map((x, k) => (k ? guardLine(x, 
 // (A picture alone on a later line would be a block of its own: the line break before it is written <br>.)
 const ALONE = /^ *(?:!\[[^\]]*\]\([^)]*\)|\uFDD0?<img\s[^>]*>\uFDD1?)\s*$/i;
 // (Spaces that start a block have no Markdown; a tab there, from a Word file, is written &#9; so it stays a tab.)
+// A line that is a heading, [line, its #s, its words] without #s that close it, else null:
+// /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/, in one pass over a long run of spaces.
+export function headingOf(l) {
+  const m = /^ {0,3}(#{1,6})(?:([ \t]+)|$)/.exec(l);
+  if (!m || /[\r\u2028\u2029]/.test(l)) return null;
+  return [l, m[1], m[2] && l.slice(m[0].length).replace(/(?<![ \t])[ \t]+$/, "").replace(/(?<![ \t])[ \t]+#+$/, "")];
+}
 const edgeTabs = (w) => w.replace(/ /g, "").replace(/\t/g, "&#9;");
 const guardStart = (s) => s.replace(/^[ \t]+/, edgeTabs).split(/(\\\n|\uFDD3)/).map((l, k, all) => (k % 2 ? (l !== GAP && ALONE.test(all[k + 1]) ? "<br>" : l) : guardLater(guardLine(l, k > 0)))).join("");
 function guardEnd(s) {
   // A line break at the very end of a block has no Markdown: written out it would come back as a stray backslash.
   s = s.replace(/(?:(?:\\\n|\uFDD3)[ \t]*)+$/, "");
-  if (/\t[ \t]*$/.test(s)) s = s.replace(/[ \t]+$/, edgeTabs);
+  s = s.replace(/(?<![ \t])[ \t]+$/, (w) => (w.includes("\t") ? edgeTabs(w) : w));
   s = ATTR_TAIL.test(s) ? s.replace(/\{([^{}]*)\}[ \t]*$/, "\\{$1}") : s;
   return s;
 }
@@ -1609,8 +1616,8 @@ function writeBlock(b, { rel, number, lead, paren = false }) {
   switch (b.type) {
     case "h1": case "h2": case "h3": case "h4": case "h5": case "h6": {
       // A heading is one line in Markdown: a line break in it is kept as <br>.
-      const t = unguard(guardEnd(guarded(b.inl, { table: true }).replace(/(?:(?<!\\)<br>|[ \t])+$/, "")).replace(/(^|\s)#(#*)$/, "$1\\#$2")).replace(/\n/g, " ");
-      return `${"#".repeat(Number(b.type[1]))} ${t}${t ? tail() : ""}`.replace(/ +$/, "");
+      const t = unguard(guardEnd(guarded(b.inl, { table: true }).replace(/(?<![ \t]|(?<!\\)<br>)(?:(?<!\\)<br>|[ \t])+$/, "")).replace(/(^|\s)#(#*)$/, "$1\\#$2")).replace(/\n/g, " ");
+      return `${"#".repeat(Number(b.type[1]))} ${t}${t ? tail() : ""}`.replace(/(?<! ) +$/, "");
     }
     case "p": {
       const t = unguard(guardEnd(guardStart(guarded(b.inl))));
@@ -1624,14 +1631,14 @@ function writeBlock(b, { rel, number, lead, paren = false }) {
       if (/^-[- ]*$/.test(t) && b.type === "bullet") t = "\\" + t;       // (- -- would be a line across the page)
       t = unguard(t);
       const box = b.type === "check" ? `[${b.checked ? "x" : " "}] ` : "";
-      return `${lead}${marker} ${box}${t.replace(/\n(?!\n|$)/g, "\n" + pad)}${t ? tail() : ""}`.replace(/ +$/, "");
+      return `${lead}${marker} ${box}${t.replace(/\n(?!\n|$)/g, "\n" + pad)}${t ? tail() : ""}`.replace(/(?<! ) +$/, "");
     }
     case "quote": case "callout": {
       const words = guardEnd(guardStart(guarded(b.inl, { gaps: true })));
       let t = unguard(words) + (words ? tail(rel > 0 ? { indent: rel } : {}) : "");
       // (A list or code in a callout starts on the line after its kind.)
       if (b.type === "callout") t = `[!${b.bare ? (b.kind || "note").toUpperCase() : b.kind || "note"}]${words && (b.own || b.bare || words[0] === MD_A) ? "\n" : " "}${t}`;
-      return ("> " + t.replace(/\n/g, "\n> ")).replace(/^> +$/gm, ">").replace(/ +$/, "");
+      return ("> " + t.replace(/\n/g, "\n> ")).replace(/^> +$/gm, ">").replace(/(?<! ) +$/, "");
     }
     case "code": case "chart": case "diagram": {
       if (b.type === "code" && b.lang === "math" && b.dollars && !String(b.text || "").includes("$$")) return `$$\n${b.text || ""}\n$$`;
@@ -1656,7 +1663,7 @@ function writeBlock(b, { rel, number, lead, paren = false }) {
     }
     case "footnote": {
       const [first, ...more] = unguard(guardEnd(guarded(b.inl, { gaps: true }).replace(/^([^\\\uFDD3]*(?:\\[^\n][^\\\uFDD3]*)*)([\s\S]*)$/, (_, a, rest) => a + guardStart(rest)))).split("\n\n");
-      return [`[^${b.fid}]: ${first.replace(/\n/g, "\n  ")}`, ...more.map((x) => "    " + x.replace(/\n/g, "\n    "))].join("\n\n").replace(/ +$/, "");
+      return [`[^${b.fid}]: ${first.replace(/\n/g, "\n  ")}`, ...more.map((x) => "    " + x.replace(/\n/g, "\n    "))].join("\n\n").replace(/(?<! ) +$/, "");
     }
     case "table": {
       const w = Math.max(1, ...b.rows.map((r) => r.length));
