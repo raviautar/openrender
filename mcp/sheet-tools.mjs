@@ -61,10 +61,10 @@ export const SHEET_TOOLS = [
   },
   {
     name: "format_cells", also: "edit_sheet",
-    description: "Format a range; null clears a style.",
+    description: "Format a range; false or null clears a style.",
     inputSchema: obj({
-      id, sheet, range: str("A1:D1, B:B, 2:2"),
-      fmt: str("#,##0.00, 0%, yyyy-mm-dd, €#,##0, @"),
+      id, sheet, range: str("A1:D1, B:B or 2:2."),
+      fmt: str("0.00, #,##0, 0%, yyyy-mm-dd, €#,##0, @ (text)..."),
       bold: { type: "boolean" }, italic: { type: "boolean" }, underline: { type: "boolean" }, strike: { type: "boolean" },
       color: { type: "string" }, fill: { type: "string" },
       align: { enum: ["left", "center", "right"] }, valign: { enum: ["top", "middle", "bottom"] },
@@ -77,8 +77,8 @@ export const SHEET_TOOLS = [
   },
   {
     name: "fill_from_source",
-    description: "Fill cells from a web address or file, or refresh. Cells it would overwrite come back: ask, then over: true.",
-    inputSchema: obj({ id, sheet, url: { type: "string" }, path: { type: "string" }, at: str("Else A1"), source: str("Refresh: its id"), format: { enum: ["csv", "tsv", "json"] }, over: { type: "boolean" }, base }, ["id"]),
+    description: "Fill cells from a web address or file, or refresh one. Cells it would overwrite come back: ask, then over: true.",
+    inputSchema: obj({ id, sheet, url: { type: "string" }, path: { type: "string" }, at: str("Else A1."), source: str("To refresh: its id."), format: { enum: ["csv", "tsv", "json"] }, over: { type: "boolean" }, base }, ["id"]),
   },
   {
     name: "edit_sheet",
@@ -88,8 +88,8 @@ export const SHEET_TOOLS = [
       "rows|cols.insert|delete|group|ungroup|move|fold|resize|hide {at: 5|C, count?, to?, size?}, freeze {rows, cols}, merge|unmerge {range}",
       "sheet.add|rename|move|duplicate|delete|hide|protect|color|gridlines, protect.range {range, on}, sheet.print {landscape, fit: page, area}",
       "table.add {range}, table.update|remove {table}, sort {range|table, by: [{col, desc?}]}, filter.set|clear {table, col, values}, view.add|update|remove|apply, source.update|remove {source, url?, every?: minutes, 0: never}",
-      "chart.add {type: column|bar across|stacked|line|area|pie|donut|combo|waterfall|histogram|radar|scatter, range: \"A1:A9,C1:C9\" (or in rows), title, group: label|month, top: 10}, chart.update|remove {chart}",
-      "cf.add {range, rule: {kind: scale|bars|icons|gt|lt|between|contains|eq|formula|check, value, fill}} (\"=B3\" on C3:C20: by row; \"=$G3>0\": rows), cf.remove, name.set|remove {name, ref}, book.update",
+      "chart.add {type: column|bar across|stacked|line|area|pie|donut|combo|waterfall|histogram|radar|scatter, range: A1:A9,C1:C9 (or in rows), title, group: label|month, top: 10}, chart.update|remove {chart}",
+      "cf.add {range, rule: {kind: scale|bars|icons|gt|lt|between|contains|eq|formula|check, value, fill}} (=B3 on C3:C20: by row; =$G3>0: rows), cf.remove, name.set|remove {name, ref}, book.update",
       "pivot.add {from, rows: [field], values: [{field, by: sum|count|average}]}, pivot.update",
     ].join("\n"),
     inputSchema: obj({ id, ops: { type: "array", description: "[{op: rows.insert, at: 5}]", items: { type: "object" } }, base, over }, ["id", "ops"]),
