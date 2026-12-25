@@ -20,6 +20,7 @@ test("a total, step by step to what was typed, and back; what uses a typed numbe
     await J.open(`/a/${id}`, 1500);
     const at = await cell(J, "D5");
     await J.clickAt(at, { button: "right" });
+    if (await J.until(`${row("Follow the numbers")} ? 1 : ${row("Where it comes from")} ? 2 : 0`, "the cell's menu") === 1) await J.click(row("Follow the numbers"), "Follow the numbers");
     await J.click(row("Where it comes from"), "Where it comes from");
     assert.equal(await J.run(here), "D5 Total, Money110");
     assert.deepEqual(await J.run(lines), [["Money", "110 in all"]]);
@@ -52,6 +53,7 @@ test("on a phone it is a sheet at the bottom, and the cell stays in sight above 
     await J.open(`/a/${id}`, 1500);
     const at = await cell(J, "D5");
     await J.clickAt(at, { button: "right" });
+    if (await J.until(`${row("Follow the numbers")} ? 1 : ${row("Where it comes from")} ? 2 : 0`, "the cell's menu") === 1) await J.click(row("Follow the numbers"), "Follow the numbers");
     await J.click(row("Where it comes from"), "Where it comes from");
     const box = await J.run(`(() => { const r = document.querySelector(".sx-trace").getBoundingClientRect(); return [r.left, r.right, r.top, r.bottom]; })()`);
     assert.ok(box[0] >= 0 && box[1] <= 390 && box[3] <= 844 && box[2] > 300, JSON.stringify(box));

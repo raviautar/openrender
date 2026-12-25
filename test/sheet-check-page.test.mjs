@@ -18,7 +18,7 @@ test("hours from 0 to 60: set in the window, 99 refused, 45 taken, 140 marked, o
   try {
     X().setSel(1, 1, { range: { r1: 1, c1: 1, r2: 3, c2: 1 } });
     click(X().grid.scroller, "contextmenu", { clientX: HW + 92 + 40, clientY: HH + 23 + 10 });
-    await sleep(10); press(item("Data validation")); await sleep(10);
+    await sleep(10); press(item("Cell type")); await sleep(10); press(item("Data validation")); await sleep(10);
     const d = $("dialog.sx-check");
     assert.equal(d.querySelector(".at").value, "B2:B4");
     d.querySelector(".holds").value = "whole"; d.querySelector(".op").value = "between"; d.querySelector(".no").checked = true;      // (the fake page's lists and boxes have no value of their own)
