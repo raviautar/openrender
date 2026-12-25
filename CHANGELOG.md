@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Docs on a phone or a tablet: a picture tapped opens its menu (describe it, its size, replace it, delete it); a tap picked it and offered nothing.
 - Docs: a picture taken from a doc side by side (Take this) is copied into this doc: it showed nothing, its address pointed at this doc's own files.
 - Docs, keys as in Google Docs and Word: Cmd+Shift+Up and Down select to the doc's start and end (they moved the line; the line now moves with Ctrl+Shift+Up and Down). On a Mac, Ctrl+K, Ctrl+E, Ctrl+B and Ctrl+Y are the Mac's own text keys again, not link, code, bold and redo. Up and Down through a table keep the column they started at, also into and out of it. Cmd+Fn+Delete at a line's end joins the next line in the doc, not only on screen.
 - Docs: Cmd+Z right after typing "1. ", "- " or "> " gives the typed marks back as words; Return twice in a table's last cell leaves it on a new empty line (typed words joined the line under it); one Undo takes a new footnote's number and note together; Cmd+Enter puts a page break and Cmd+Opt+F a footnote; Backspace over several cells empties them; a folded heading's part prints; Backspace at the start of a heading joins it to the line above.
