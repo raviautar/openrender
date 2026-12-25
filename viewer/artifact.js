@@ -898,21 +898,23 @@ async function pushSystem() {
 }
 
 // A doc on a design system: its headings and words in the system's faces, as its serif and its sans (a face picked in
-// the doc's Style still wins), from its font files or else Google Fonts, as the doc's own serif comes; its links and
-// marks in the system's accent, on light paper only.
+// the doc's Style still wins), from its font files or else Google Fonts, as the doc's own serif comes; its words,
+// headings, lines, links and marks in the system's colours, on light paper only. Its exports take the same (lib/doc-look.mjs).
 const PLAIN_FONTS = /^(system-ui|-apple-system|blinkmacsystemfont|ui-[a-z-]+|sans-serif|serif|monospace|cursive|arial|arial black|helvetica( neue)?|georgia|times( new roman)?|verdana|tahoma|trebuchet ms|courier( new)?|segoe ui|roboto|menlo|consolas|sf pro( text| display)?|inherit)$/i;
 function docSystem(sy) {
   let el = document.getElementById("oa-doc-system");
   const v = sy.designSystem && sy.vars ? sy.vars : null;
   if (!v) { el?.remove(); return; }
   if (!el) { el = document.createElement("style"); el.id = "oa-doc-system"; document.head.append(el); }
+  const charts = Object.keys(v).filter((k) => /^doc-chart-\d+$/.test(k));
+  el.dataset.paper = JSON.stringify({ ink: v.ink, ink2: v["ink-2"], line: v.line, charts: charts.map((k) => v[k]) });
   const ok = (x) => typeof x === "string" && x && !/[{};<>\\]/.test(x);
   const decl = (keys) => keys.filter((k) => ok(v[k])).map((k) => `--${k}: ${v[k]};`).join(" ");
   const own = new Set([...(sy.fontFaces || "").matchAll(/font-family:\s*["']?([^"';]+)/g)].map((m) => m[1].trim().toLowerCase()));
   const families = [...new Set(["doc-serif", "doc-sans"].filter((k) => ok(v[k])).map((k) => v[k].split(",")[0].trim().replace(/^["']|["']$/g, "")))]
     .filter((f) => f && !PLAIN_FONTS.test(f) && !own.has(f.toLowerCase()) && /^[A-Za-z0-9 ]+$/.test(f));
   const google = families.length && !/^@import /.test(sy.fontFaces || "") ? `@import url("https://fonts.googleapis.com/css2?${families.map((f) => `family=${f.replace(/ /g, "+")}:wght@400;500;600;700`).join("&")}&display=swap");\n` : "";
-  const colours = decl(["doc-link", "accent"]);
+  const colours = decl(["doc-link", "accent", "ink", "ink-2", "doc-head", "line", "surface-2", ...charts]);
   el.textContent = `${google}${sy.fontFaces || ""}
 body.is-doc .doc-page { ${decl(["doc-serif", "doc-sans"])} }
 ${colours ? `:root[data-theme="light"] body.is-doc .doc-page { ${colours} }
