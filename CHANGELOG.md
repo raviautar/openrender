@@ -4,6 +4,7 @@
 
 ### In every render
 
+- On a phone the buttons of a comment (Resolve, ··· and Close) are as big as a thumb. They stood 26 pixels apart.
 - On a phone, ··· opens at the first press while the keyboard is up; the first press only closed the keyboard.
 - What an agent makes shows its title and a line on what it will show from the first second, dashboards, design systems and web pages too, in place of "No data yet" or an empty page.
 - Your agent's closing message is short: the link, and what you have to check first. After a small change it is two lines on what is different, without the same questions again.
@@ -26,6 +27,7 @@
 
 ### Whiteboards
 
+- A click or a tap on the dot at a box's side offers the next box there, joined by an arrow; a second one makes it, ready to type in. Only dragging the dot did something.
 - A picture you add puts the pen away, so dragging it moves it. The pen drew a line across it.
 - With the arrow or another tool in hand, the bar of what you picked before is out of the way. On a phone it lay over the next note, and no arrow could start there.
 - When Undo can't take something back because an agent or somebody else changed it a moment before, the board says so. It just came back.
@@ -60,6 +62,7 @@
 - What you copied in a render (a slide, boards, an element, its look) goes from the browser when you sign out, or when someone else signs in on it, so the next person can't paste it. The sign-in method you used last stays.
 - An agent whose connection breaks in the middle of a call can send the same call again: what it did is there once, and the answer says it was done already.
 - A page whose connection died without a word (another network, a hotel's router) hears again within seconds of what somebody else changed; it could take minutes.
+- A dashboard that reads from web addresses loads them side by side, three at a time, and typing or arranging in it no longer waits for a slow one. They came one after the other: five slow addresses took five times as long.
 
 ### Docs
 
