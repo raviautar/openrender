@@ -22,7 +22,7 @@ test("a Markdown file out as Word and PDF, and turned into a doc", { skip, timeo
     await J.click(row("Doc"), "Doc");
     await J.until(`document.body.classList.contains("is-doc") || !!document.querySelector(".doc-editor")`, "the doc opens", 15000);
     await J.until(`/The north bed is dry in May/.test(document.querySelector(".doc-editor")?.innerText || "")`, "with the file's words");
-    assert.match(await J.run(`document.title`), /^Bed notes \(doc\)/);
+    assert.match(await J.run(`document.title`), /^Bed notes · /, "called by the file's own heading, with no (doc) after it");
   });
 });
 
