@@ -2245,25 +2245,7 @@ export async function startSheet(A, ctx) {
   const here = () => JSON.stringify([G.sid, G.sel]);
   // ⌥=: the sum of the numbers above the cell, or left of it, ready in its editor (Enter keeps it, pointing at others
   // changes it); with several cells selected their sums at once, under each column or in the empty cells selected.
-  const autoSum = X.sum = () => { const at = here(); return use(SUM, (m) => here() === at && sum(m), { typing: true }); };
-  async function sum({ sumFor, sumsFor }) {
-    const see = { S: G.sheet(), value: (r, c) => G.engine.value(G.sid, r, c), date: (r, c) => isDateFormat(G.engine.fmtOf(G.sid, r, c) || "") };
-    if (!several() || G.readOnly) {
-      const { r, c } = G.sel, refs = sumFor({ r, c }, see), go = () => {
-        // (a phone: at once, as its number pad has no Return)
-        if (refs && touchOnly()) { cancelEdit(); if (apply([{ op: "cells.set", at: addr(r, c), values: [[`=SUM(${refs})`]] }])) { widen(G.sheet(), r, c); X.undoToast(`Added up ${refs}`); } return; }
-        startEdit({ text: `=SUM(${refs || ""})`, origin: "type" }); if (G.editing && !refs) edText.setSelectionRange(5, 5);
-      };
-      if (G.readOnly || !isProtected(r, c)) go(); else if (await guard([{ r1: r, c1: c, r2: r, c2: c }])) go();
-      return;
-    }
-    const { puts, taken } = sumsFor(X.clip(selRange()), see);
-    if (!puts.length) { toast(taken.length ? `${taken[0]} holds something already, so nothing was added up there` : "Select numbers to add them up", { error: true }); return; }
-    if (!(await guard(puts.map(({ r, c }) => ({ r1: r, c1: c, r2: r, c2: c }))))) return;
-    if (!apply(puts.map(({ r, c, f }) => ({ op: "cells.set", at: addr(r, c), values: [[f]] })))) return;
-    for (const { r, c } of puts) widen(G.sheet(), r, c);
-    if (taken.length) toast(`${taken.slice(0, 3).join(", ")}${taken.length > 3 ? ` and ${taken.length - 3} more` : ""} ${taken.length > 1 ? "hold" : "holds"} something already and stayed`);
-  }
+  const autoSum = X.sum = () => { const at = here(); return use(SUM, (m) => here() === at && m.sum({ G, X, several, selRange, startEdit, cancelEdit, edText, isProtected, guard, apply, widen }), { typing: true }); };
   const locale = () => LOCALES[G.model.book.locale] || LOCALES["en-US"], shows = (fmt) => () => X.acts.format({ fmt: fmt() });
   // the keys of the list that work only here, not while typing in a cell (the rest are below)
   const KEYS = {
