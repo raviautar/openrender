@@ -466,7 +466,8 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
       })()}
       {/* A day asked for ("tuesday", "last week"): which day it is taken to be, above what was made, changed or opened then. */}
       {answered && found.day && shown.length > 0 && (() => {
-        const on = /^(today|yesterday|last week|this week)$/.test(found.day) ? found.day : `on ${found.day}`;
+        // "on Tuesday, Dec 22", "in November", and the rest as said ("last week", "3 weeks ago", "last month")
+        const on = /^(today|yesterday|(last|this) (week|month)|\d+ weeks ago)$/.test(found.day) ? found.day : /^[A-Z][a-z]+( \d{4})?$/.test(found.day) ? `in ${found.day}` : `on ${found.day}`;
         return <p className="app-trash-foot app-found-day">{found.inDay ? `Made, changed or opened ${on}:` : `With those words, in what was made, changed or opened ${on}:`}</p>;
       })()}
       {/* Nothing had the words as typed: what came are names close to them, and that is said above them. */}
