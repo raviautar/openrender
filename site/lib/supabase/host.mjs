@@ -489,21 +489,26 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
 
   // The pictures the bucket holds, as empty files here: the app then hands out their addresses instead of taking them
   // again, and /thumbs/<name> fetches one the first time it's asked for.
+  // All their names once, then the newest until one an earlier look had: after some months they are thousands, and an
+  // open design has them looked at every minute.
   async function seedThumbs(supabase, user, p) {
     if (p.thumbsSeen && Date.now() - p.thumbsSeen < 60000) return;
     p.thumbsSeen = Date.now();
     fs.mkdirSync(thumbDir(p), { recursive: true });
-    for (let offset = 0; ; offset += 1000) {
-      const { data, error } = await ownBucket(supabase, user.id).list(`${user.id}/.thumbs`, { limit: 1000, offset });
+    const had = p.thumbsListed, listed = new Set(had), limit = had ? 100 : 1000;
+    for (let offset = 0; ; offset += limit) {
+      const { data, error } = await ownBucket(supabase, user.id).list(`${user.id}/.thumbs`, { limit, offset, sortBy: { column: "created_at", order: "desc" } });
       if (error || !data) return;
       for (const e of data) {
         if (!THUMB_NAME.test(e.name)) continue;
+        listed.add(e.name);
         p.thumbsSent.add(e.name);
         const f = path.join(thumbDir(p), e.name);
         if (!fs.existsSync(f)) fs.writeFileSync(f, "");
       }
-      if (data.length < 1000) return;
+      if (data.length < limit || (had && data.some((e) => had.has(e.name)))) break;
     }
+    p.thumbsListed = listed;      // (only of a look that got to its end)
   }
 
   async function thumbFile(supabase, user, p, name) {
@@ -2132,7 +2137,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         }
         // (without a browser here a page's pictures are only looked up: the pictures on its boards aren't needed)
         if (browser || !/^\/thumbs\/?$/.test(m[2] || "")) await loadCopied(supabase, user, id, p, m[2]);
-        if (browser && NEEDS_BROWSER.test(p)) {
+        // (a whiteboard as SVG is made without one)
+        if (browser && NEEDS_BROWSER.test(p) && !(m[2] === "/export" && u.searchParams.get("format") === "svg")) {
           try { await browser.ready(); } catch (e) { console.error("renders: browser", e.message); }
           if (/\/thumbs$/.test(p)) await seedThumbs(supabase, user, await personOf(user));
         }

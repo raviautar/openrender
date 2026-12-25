@@ -95,7 +95,7 @@ export function exportUrl(a, opt = {}) {
   const has = FORMATS[a.type], { board, boards, page } = opt, aside = [];
   if (!has) throw new Error(`a ${{ data: "dashboard", code: "code render" }[a.type] || a.type} can't be exported to a file; look_at shows it as a picture${a.type === "data" ? ", and turn_into makes a doc or slides of it" : a.type === "code" ? ", and get_code gives its text" : ""}`);
   const format = String(opt.format || (boards ? "png" : has[0])).toLowerCase();
-  if (a.type === "motion" && /^(mp4|gif|webm|mov|video)$/.test(format)) throw new Error(`an animation's ${format === "video" ? "video" : format === "gif" ? "GIF" : "MP4"} is made in the user's own browser: they open its page and choose it under Export. From here it goes out as html (plays by itself), json, srt, vtt or png (one frame)`);
+  if (a.type === "motion" && /^(mp4|gif|webm|mov|video)$/.test(format)) throw new Error(`an animation's ${format === "video" ? "video" : format === "gif" ? "GIF" : "MP4"} is made in the user's own browser: they open its page and choose it under Export${format === "mov" ? " (for a clear background: Frames for a video editor)" : ""}. From here it goes out as html (plays by itself), json, srt, vtt or png (one frame)`);
   if (!has.includes(format)) throw new Error(`${kindWords(a.type)} exports as ${has.join(", ")}, not ${format}`);
   const q = new URLSearchParams();
   if (format !== "png" || ["slides", "data", "code"].includes(a.type)) q.set("format", format);

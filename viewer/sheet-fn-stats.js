@@ -4,11 +4,12 @@
 // the functions by family. A distribution is worked out as a pair [p, q], the part left of x and the part right of it, so
 // that a small tail keeps its digits; its inverse takes the pair too.
 
-import { def, E, isErr, isRef, toArr, scalar, toNum, toBool, each, nums, least, most, lift, spread, firstErr, finite, size, ifsCollect, matchAll } from "./sheet-values.js";
+import { def, E, isErr, isRef, toArr, scalar, toNum, toBool, each, nums, least, most, lift, spread, firstErr, finite, size } from "./sheet-values.js";
+import { inOrder, eachMatch, cellsOf } from "./sheet-kept.js";
 
 // ---------- arguments
 
-const wide = { wide: true };
+const wide = { wide: true }, keeps = { wide: true, keeps: true };
 // Says the steps of the function being worked out; the maths below has loops whose length depends on the numbers.
 let step = () => {};
 
@@ -38,7 +39,7 @@ function ranged(names, args, desc, at, kinds, prep, fn) {
 
 // The numbers of a sample: as in SUM, but an argument left empty between commas is a 0.
 const sample = (args, X) => nums(args.map((v) => (v === null ? 0 : v)), X);
-const sorted = (args, X) => { const n = sample(args, X); if (isErr(n)) return n; X.step(n.length * 3); return Float64Array.from(n).sort(); };
+const sorted = (args, X) => inOrder(args.map((v) => (v === null ? 0 : v)), X);
 // For the functions ending in A: in ranges text is 0, TRUE is 1 and FALSE 0.
 function samplesA(args, X) {
   const out = [];
@@ -52,7 +53,7 @@ function samplesA(args, X) {
   return out;
 }
 const stat = (names, desc, fn, get = sample, args = "value1, [value2, …]") => {
-  for (const name of names.split(" ")) def(name, args, desc, (a, X) => { const n = get(a, X); step = X.step; return isErr(n) ? n : result(fn(n)); }, wide);
+  for (const name of names.split(" ")) def(name, args, desc, (a, X) => { const n = get(a, X); step = X.step; return isErr(n) ? n : result(fn(n)); }, keeps);
 };
 
 // How many cells two ranges hold, and their values side by side where both are numbers; #N/A when the counts differ.
@@ -312,11 +313,9 @@ stat("MODE MODE.SNGL", "The number that comes most often.", (n) => modes(n)[0] ?
 stat("MODE.MULT", "Every number that comes most often, in a column.", (n) => { const m = modes(n); return m.length ? m.map((x) => [x]) : E.NA; });
 
 const overMatches = (name, args, desc, fn) => def(name, args, desc, spread((i) => i > 0 && i % 2 === 0, (a, X) => {
-  const s = toArr(a[0], X), tests = ifsCollect(a, X, 1), n = [];
-  if (isErr(tests)) return tests;
-  for (let i = 0; i < s.length; i++) for (let j = 0; j < s[i].length; j++) if (matchAll(tests, i, j)) { const v = s[i][j]; if (isErr(v)) return v; if (typeof v === "number") n.push(v); }
-  return fn(n);
-}), wide);
+  const s = cellsOf(a[0], X), n = [];
+  return eachMatch(a, X, 1, (r, c) => { const v = s[r]?.[c]; if (isErr(v)) return v; if (typeof v === "number") n.push(v); }) || fn(n);
+}), keeps);
 overMatches("AVERAGEIFS", "average_range, range1, criterion1, [range2, criterion2, …]", "The mean of the cells that meet every condition.", (n) => (n.length ? result(n.reduce((s, x) => s + x, 0) / n.length) : E.DIV0));
 overMatches("MAXIFS", "max_range, range1, criterion1, [range2, criterion2, …]", "The largest of the cells that meet every condition.", (n) => (n.length ? most(n) : 0));
 overMatches("MINIFS", "min_range, range1, criterion1, [range2, criterion2, …]", "The smallest of the cells that meet every condition.", (n) => (n.length ? least(n) : 0));
@@ -381,7 +380,7 @@ ranged("PROB", "x_range, prob_range, [lower_limit], [upper_limit]", "The chance 
 // ---------- two samples
 
 const two = (names, args, desc, fn) => {
-  for (const name of names.split(" ")) def(name, args, desc, (a, X) => { const p = pairs(a[0], a[1], X); step = X.step; return isErr(p) ? p : result(fn(...p)); }, wide);
+  for (const name of names.split(" ")) def(name, args, desc, (a, X) => { const p = pairs(a[0], a[1], X); step = X.step; return isErr(p) ? p : result(fn(...p)); }, keeps);
 };
 const correl = (x, y) => { const s = both(x, y), sq = s.xx * s.yy, d = sq > 1e-290 && sq < Infinity ? Math.sqrt(sq) : Math.sqrt(s.xx) * Math.sqrt(s.yy); return d ? Math.max(-1, Math.min(1, s.xy / d)) : E.DIV0; };
 two("CORREL PEARSON", "array1, array2", "How closely two sets of numbers go together, from -1 to 1.", correl);

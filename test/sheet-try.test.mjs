@@ -1,0 +1,36 @@
+// Other numbers tried in a sheet (viewer/sheet-try.js): which typed numbers are behind a result, which results a number
+// leads to, and how far and how finely its slider goes. No browser.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createEngine } from "../viewer/sheet-engine.js";
+import { refRange, tokenize } from "../viewer/sheet-formula.js";
+import { endsOf, inputsOf, reach } from "../viewer/sheet-try.js";
+
+const cells = {}; [["Crop", "Kilos", "Price", "Money"], ["Beans", 12, 3.5, "=B2*C2"], ["Kale", 7, 4, "=B3*C3"], ["Leeks", 20, 2, "=B4*C4"], ["Total", "", "", "=SUM(D2:D4)"], ["VAT", 0.21], ["With VAT", "=D5*(1+B6)"], ["Day", 46000], ["Paid", "=IF(B8>0,B7,0)"]].forEach((row, i) => row.forEach((v, j) => { if (v !== "") cells[String.fromCharCode(65 + j) + (i + 1)] = typeof v === "string" && v.startsWith("=") ? { f: v } : { v }; }));
+cells.B8.fmt = "yyyy-mm-dd";
+const model = { book: { sheets: [{ id: "s1", name: "S" }], names: {}, locale: "en-US" }, sheets: { s1: { cells, charts: [], tables: [] } } }, engine = createEngine(model);
+const refsIn = (f, sid) => tokenize(f).filter((t) => t.type === "ref").map((t) => ({ sid, g: refRange(t) }));
+const at = (a) => ({ sid: "s1", r: Number(a.slice(1)) - 1, c: a.charCodeAt(0) - 65 }), name = (x) => String.fromCharCode(65 + x.c) + (x.r + 1);
+
+test("the typed numbers behind a result, nearest first, six at most; a day is none", () => {
+  const of = (a) => { const x = at(a); return inputsOf({ engine, model }, x.sid, x.r, x.c, refsIn).map(name); };
+  assert.deepEqual(of("B7"), ["B6", "B2", "C2", "B3", "C3", "B4"]);
+  assert.deepEqual(of("D2"), ["B2", "C2"]);
+  assert.ok(engine.show("s1", 7, 1).text.startsWith("2025-12"), "B8 shows a day");
+  assert.ok(!of("B9").includes("B8"), "a day has no slider");
+});
+
+test("the results a number leads to: what nothing else reads", () => {
+  const of = (a) => { const x = at(a); return endsOf(engine, x.sid, x.r, x.c).map(name); };
+  assert.deepEqual(of("B2"), ["B9"]);
+  assert.deepEqual(of("B9"), []);
+});
+
+test("a slider goes from nothing to twice the number, in steps of its kind", () => {
+  assert.deepEqual(reach(12, "General"), { min: 0, max: 24, step: 1 });
+  assert.deepEqual(reach(3.5, "General"), { min: 0, max: 7, step: 0.05 });
+  assert.deepEqual(reach(0.21, "0%"), { min: 0, max: 0.42, step: 0.005 });
+  assert.deepEqual(reach(-400, "General"), { min: -800, max: 0, step: 5 });
+  assert.deepEqual(reach(250000, "#,##0"), { min: 0, max: 500000, step: 5000 });
+  assert.deepEqual(reach(0, "General"), { min: 0, max: 100, step: 1 });
+});

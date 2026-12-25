@@ -15,6 +15,8 @@
 //   planSort(model, sid, g, c, desc, {value, include}) -> {ops, runs, stays: [{r, why}], unsure: bool, danger?: [{at, was, now}]}
 //     g        the block, 0-based {r1, c1, r2, c2}; c the column sorted by (or [{col: "B", desc}, ...]); value(r, c) the engine's value
 //     include  the unsure rows are sorted too
+//     over     the empty rows part one list, not groups: all of its rows are sorted as one, the empty ones go to its end
+//              (gaps: how many; not when a total, a heading or a range's edge parts the rows too)
 import { applySheetOps, sortedRows } from "./sheet-ops.js";
 import { createEngine } from "./sheet-engine.js";
 import { addr, parseAddr, refsIn, rangeText, colName, colIndex } from "./sheet-formula.js";
@@ -32,9 +34,16 @@ function oneSort(runs, g, by, value, follow) {
   return { op: "sort", at, c1: g.c1, c2: g.c2, order, ...(follow ? { follow: true } : {}) };
 }
 
+// All rows of one list by the keys, its empty rows after them.
+function oneList([r1, r2], none, g, by, value, follow) {
+  const keys = by.map((k) => ({ c: typeof k.col === "number" ? k.col - 1 : colIndex(String(k.col)), desc: !!k.desc })), rows = [], gaps = [];
+  for (let r = r1; r <= r2; r++) (none.has(r) ? gaps : rows).push(r);
+  return { op: "sort", at: r1, c1: g.c1, c2: g.c2, order: [...sortedRows(rows, keys, value), ...gaps].map((r) => r - r1), ...(follow ? { follow: true } : {}) };
+}
+
 // follow: a formula elsewhere reading a cell of one row follows its row (the sort ops carry follow), and one reading a
 // part of the list as a range stops the sort (blocked: {by, range}) unless force.
-export function planSort(model, sid, g, c, desc, { value, include = false, engine = null, follow = false, force = false } = {}) {
+export function planSort(model, sid, g, c, desc, { value, include = false, over = false, engine = null, follow = false, force = false } = {}) {
   const S = model.sheets[sid], name = model.book.sheets.find((s) => s.id === sid)?.name;
   const filled = (r) => { let n = 0; for (let k = g.c1; k <= g.c2; k++) if (!empty(value(r, k))) n++; return n; };
   const words = (r) => { const t = []; for (let k = g.c1; k <= g.c2; k++) { const v = value(r, k); if (empty(v)) continue; if (typeof v !== "string") return null; t.push(v); } return t; };
@@ -127,8 +136,16 @@ export function planSort(model, sid, g, c, desc, { value, include = false, engin
   }
   end();
   const by = Array.isArray(c) ? c : [{ col: colName(c), desc }];
-  const ops = runs.length > MANY ? [oneSort(runs, g, by, value, follow)] : runs.map(([r1, r2]) => ({ op: "sort", range: rangeText({ r1, r2, c1: g.c1, c2: g.c2 }), header: false, by, ...(follow ? { follow: true } : {}) }));
-  const out = { ops, runs, stays: [...stays].filter(([r]) => still(r) || r < start).sort((a, b) => a[0] - b[0]).map(([r, why]) => ({ r, why: why.replace("?", ""), unsure: why.endsWith("?"), ...(why === "read" ? { by: readBy.get(r) } : {}) })), unsure };
+  // one list with empty rows in it: a single run over them, when nothing but they parts it
+  let gaps = 0;
+  if (over && runs.length) {
+    const [a, b] = [runs[0][0], g.r2], none = new Set(blanks);
+    let one = true;
+    for (let r = a; r <= b && one; r++) if ((edges.has(r) && r > a) || (still(r) && !(none.has(r) && !readBy.has(r)))) one = false;
+    if (one) { gaps = blanks.filter((r) => r > a).length; runs.splice(0, runs.length, [a, b]); }
+  }
+  const ops = gaps ? [oneList(runs[0], new Set(blanks), g, by, value, follow)] : runs.length > MANY ? [oneSort(runs, g, by, value, follow)] : runs.map(([r1, r2]) => ({ op: "sort", range: rangeText({ r1, r2, c1: g.c1, c2: g.c2 }), header: false, by, ...(follow ? { follow: true } : {}) }));
+  const out = { ops, runs, ...(gaps ? { gaps } : {}), stays: [...stays].filter(([r]) => still(r) || r < start).sort((a, b) => a[0] - b[0]).map(([r, why]) => ({ r, why: why.replace("?", ""), unsure: why.endsWith("?"), ...(why === "read" ? { by: readBy.get(r) } : {}) })), unsure };
   // a range from outside over part of the rows that move would read other rows after it: no sort, unless forced
   const part = outside.filter(({ q }) => runs.some(([r1, r2]) => Math.max(q.r1, r1) <= Math.min(q.r2, r2) && (q.r1 > r1 || q.r2 < r2)));
   if (part.length && !force) return { ...out, ops: [], blocked: { by: part[0].by, range: part[0].text, more: part.length - 1 } };

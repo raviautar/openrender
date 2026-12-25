@@ -9,6 +9,7 @@
 // dataset's source loads again, a look restyles at once, saved rows reload every source that reads them.
 
 import { LINK_DROP_SAID } from "./link-drop.js";
+import { askName, nameButton, nameLine, nameNow, verLabel } from "./version-name.js";
 import { icon, esc, decoded, toast, say, openDialogOrMenu, openMenu, relTime, confirmDialog, TYPES, openNewMenu, api, shownBottom, menuButton, touchOnly } from "./ui.js";
 import { preparePage, sourceRight, plainError } from "./dash-html.js";
 import { lookCss, BASE_CSS, FONT_LINK, LOOKS, DEFAULT_LOOK, CHART_PALETTES, PAGE_COLORS, FONTS, TEXT_SIZES, resolveLook, lookName } from "./dash-looks.js";
@@ -125,13 +126,14 @@ function day(iso) {
   return `${d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(d.getFullYear() !== n.getFullYear() ? { year: "numeric" } : {}) })} at ${t}`;
 }
 // the formats a draft can take, as Properties lists them (lib/dash-files.mjs has the same)
-const FORMATS = { dashboard: "Dashboard", scrollyteller: "Scrollyteller", "visual-short": "Visual short", "visual-analysis": "Visual analysis" };
+const FORMATS = { dashboard: "Dashboard", scrollyteller: "Scrollyteller", "visual-short": "Visual short", "visual-analysis": "Visual analysis", letter: "Letter" };
 const fsvg = (d) => `<svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const FI = {
   dashboard: fsvg('<rect x="4" y="4.5" width="16" height="15" rx="2"/><path d="M4 10h16M10.5 10v9.5"/>'),
   scrollyteller: fsvg('<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M8.5 8h7M8.5 11.5h7M8.5 15h4"/>'),
   "visual-short": fsvg('<circle cx="12" cy="12" r="8"/><path d="m10.2 8.8 5 3.2-5 3.2z"/>'),
   "visual-analysis": fsvg('<path d="M4.5 4.5v15h15"/><path d="m7.5 15 3.5-4 3 2.5 4.5-6"/>'),
+  letter: fsvg('<path d="M6 3.5h12v17H6z"/><path d="M9 7.5h3M9 11h6M9 14h6M12.5 17.5H15"/>'),
 };
 const ago = (iso) => { const r = relTime(iso); return r === "now" ? "now" : r; };
 const DI = {
@@ -266,6 +268,9 @@ export async function startDash(A, ctx = {}) {
   // ---------- frames
 
   const frames = new Set();
+  // The bottom toolbar floats over the page: one that scrolls goes on this far under its end, so its last row can be read.
+  const roomBelow = () => { const r = document.querySelector(".dx-toolbar")?.getBoundingClientRect?.(); return r?.height ? Math.round(innerHeight - r.top + 12) : 0; };
+  new MutationObserver(() => { for (const f of frames) if (f.ready && !f.version) post(f, { t: "room", px: roomBelow() }); }).observe(document.body, { attributes: true, attributeFilter: ["class"] });
   const post = (f, msg) => { try { f?.el.contentWindow?.postMessage({ oa: "dash", ...msg }, "*"); } catch {} };
   const live = () => S.frame;
   let onReport = () => {};
@@ -531,7 +536,7 @@ export async function startDash(A, ctx = {}) {
       case "ready":
         f.ready = true; f.embeddable = m.embeddable || [];
         if (f === S.next) swapIn(f);
-        if (!f.version) { sendPins(); post(f, { t: "mode", mode: frameMode(), arrange: canArrange(f) }); }
+        if (!f.version) { sendPins(); post(f, { t: "mode", mode: frameMode(), arrange: canArrange(f) }); post(f, { t: "room", px: roomBelow() }); }
         // a part just added: in view and picked
         if (!f.version && !f.draft && S.showWhenReady) { post(f, { t: "select", el: S.showWhenReady }); S.showWhenReady = null; }
         if (taking) post(f, { t: "take" });
@@ -1392,16 +1397,20 @@ export async function startDash(A, ctx = {}) {
     return S.panel;
   }
   let panelTimer = null;
-  function refreshPanel(why) {
+  const panelWhy = new Set();      // several within the moment: each reason counts, not the last alone
+  function refreshPanel(reason) {
     if (!S.panel) return;
     clearTimeout(panelTimer);
+    panelWhy.add(reason);
     panelTimer = setTimeout(() => {
+      const why = new Set(panelWhy);
+      panelWhy.clear();
       if (!S.panel) return;
       const on = document.activeElement, busy = S.panel.el.contains(on) && !!on.closest(TYPING);      // (a list that is open, words half typed)
       if (S.panel.kind === "sources" && !S.panel.editing && !busy) renderSources();
-      else if (S.panel.kind === "comments" && why === "comments") renderComments();
-      else if (S.panel.kind === "props" && why === "docs" && !busy) renderProps();
-      else if (S.panel.kind === "history" && why === "docs") loadHistory();
+      else if (S.panel.kind === "comments" && why.has("comments")) renderComments();
+      else if (S.panel.kind === "props" && why.has("docs") && !busy) renderProps();
+      else if (S.panel.kind === "history" && why.has("docs")) loadHistory();
     }, 60);
   }
 
@@ -2060,7 +2069,8 @@ export async function startDash(A, ctx = {}) {
   }
   function drawHistory() {
     const p = S.panel, box = document.createElement("div");
-    p.el.innerHTML = `<div class="dp-head"><span class="title" role="heading" aria-level="2">Version history</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>`;
+    p.el.innerHTML = `<div class="dp-head"><span class="title" role="heading" aria-level="2">Version history</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>${nameNow(p.versions, A.readOnly)}`;
+    p.el.querySelector(".ver-name-btn")?.addEventListener("click", async () => { if (await askName(A.id, p.versions[0]) && S.panel === p) drawHistory(); });
     box.className = "dp-list";
     p.el.append(box);
     if (!p.versions.length) box.innerHTML = `<p class="dp-empty"><strong>No versions yet</strong><br>Versions are saved automatically as the dashboard is edited.</p>`;
@@ -2070,7 +2080,7 @@ export async function startDash(A, ctx = {}) {
       it.className = "dp-item ver" + (p.open === v.id || (!p.open && v.current) ? " on" : "");
       it.dataset.ver = v.id;
       if (it.classList.contains("on")) it.setAttribute("aria-current", "true");
-      it.innerHTML = `<div class="ver-when">${esc(day(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
+      it.innerHTML = `${nameLine(v)}<div class="ver-when">${esc(day(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
         <div class="mc-head"><span class="avatar" style="background:${avatarColor(v.author)}">${face(v.author)}</span><span class="name">${esc((v.authors?.length ? v.authors : v.author ? [v.author] : []).map(shown).map((a) => (a.name || "") + (a.kind === "agent" ? " (agent)" : "")).join(", "))}</span></div>
         ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : v.remade ? `<div class="dp-n">Made the numbers again from the sheet</div>` : v.undoOf ? `<div class="dp-n">${v.undid ? `Undid ${esc(v.undid)}'s change` : `Put back ${esc(v.putBack)}'s change`}</div>` : ""}`;
       it.addEventListener("click", async () => {
@@ -2094,8 +2104,9 @@ export async function startDash(A, ctx = {}) {
     showOld();
     const bar = stage.querySelector(".dx-version");
     bar.hidden = false;
-    bar.innerHTML = `<span>Viewing the version of ${esc(day(v.at))} by ${esc((v.authors || [v.author]).map((a) => a?.name || "someone").join(", "))}, on today's data</span><span class="grow"></span><button type="button" class="btn dx-back-cur">Back to current</button>${A.readOnly ? "" : `<button type="button" class="btn dx-remix" aria-haspopup="menu">Remix</button><button type="button" class="btn primary dx-restore">Restore this version</button>`}`;
+    bar.innerHTML = `<span>Viewing ${v.name ? esc(verLabel(v, day)) : `the version of ${esc(day(v.at))}`} by ${esc((v.authors || [v.author]).map((a) => a?.name || "someone").join(", "))}, on today's data</span><span class="grow"></span>${nameButton(v, A.readOnly)}<button type="button" class="btn dx-back-cur">Back to current</button>${A.readOnly ? "" : `<button type="button" class="btn dx-remix" aria-haspopup="menu">Remix</button><button type="button" class="btn primary dx-restore">Restore this version</button>`}`;
     bar.querySelector(".dx-remix")?.addEventListener("click", (e) => remixMenu(e.currentTarget, v));
+    bar.querySelector(".ver-name-it")?.addEventListener("click", async () => { if (await askName(A.id, v)) { showVersion(v, data); loadHistory(); } });
     bar.querySelector(".dx-back-cur").addEventListener("click", () => { closeVersion(); if (S.panel?.kind === "history") { S.panel.open = null; loadHistory(); } });
     bar.querySelector(".dx-restore")?.addEventListener("click", async () => {
       try { await req("POST", `${base}/versions/${enc(v.id)}/restore`, {}); closeVersion(); catchUp(); toast("Restored. The page before is kept as a version too."); if (S.panel?.kind === "history") { S.panel.open = null; loadHistory(); } } catch (e) {
@@ -2293,7 +2304,7 @@ export async function startDash(A, ctx = {}) {
   if (cm && threads) threads.load().then(() => openThread(cm[1]));
 
   return {
-    onChange, onOther, refresh, refreshIfChanged,
+    onChange, onOther, refresh, refreshIfChanged, onVersions: () => loadHistory(),
     history: { get canUndo() { return S.undo.length > 0; }, get canRedo() { return S.redo?.length > 0; }, undo: undoPencil, redo: redoPencil },
     closePanels() { closePanel(); },
     renamed: () => {},
