@@ -1,7 +1,7 @@
 // OpenRender: the player inside an exported .html (lib/design-out.mjs). It shows a design with no server and no network:
 // pages of artboards with their notes to look round in, and any artboard at its own size, with the links between them
 // working. Not a module: the export puts this file after notes.js and connectors.js in one script, so everything
-// those export is at hand here (drawNote, noteBox, kindOf, place, shownEnds, isLine).
+// those export is at hand here (drawNote, noteBox, noteZ, kindOf, place, shownEnds, isLine).
 //
 // The data (script#design): {title, kind: board | page | design, pages, boards: {file: {title, page, x, y, w, h, radius, play,
 // bg, doc}}, order, notes, noteOrder, start, left, nonce, table}. A doc holds marks, or-<nonce>-<n>., for what is in table:
@@ -109,7 +109,7 @@ function show(page) {
     if (n.src) n = { ...n, src: full(n.src) };
     const e = drawNote(k, n);
     if (!e) continue;
-    e.style.zIndex = String(100000 + shown.indexOf(k));
+    e.style.zIndex = noteZ(n, shown.indexOf(k));
     world.append(e);
     drawn.set(k, e);
   }

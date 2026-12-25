@@ -401,3 +401,13 @@ test("a comment is said on the page its artboard is on now", async () => {
   const list = await tool("list_comments", { id }), t = (list.threads || list.comments || list)[0];
   assert.equal(t.page.name, "Ready to build");
 });
+
+test("an agent lays a shape behind the artboards, and takes it out again; behind is true or false", async () => {
+  const { id } = await http("POST", "/api/artifacts", { type: "design", title: "Ferry" });
+  await T.call("design_ops", { id, ops: [{ op: "note.add", id: "ground", note: { kind: "rect", x: 0, y: 0, w: 900, h: 600, fill: "#eef4ea", behind: true } }] });
+  const at = async () => (await http("GET", `/api/artifacts/${id}/canvas`)).canvas.notes.ground.behind;
+  assert.equal(await at(), true);
+  await assert.rejects(T.call("design_ops", { id, ops: [{ op: "note.update", id: "ground", set: { behind: "yes" } }] }), /behind must be true or false/);
+  await T.call("design_ops", { id, ops: [{ op: "note.update", id: "ground", set: { behind: false } }] });
+  assert.ok(!(await at()));
+});

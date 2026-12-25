@@ -24,7 +24,7 @@ import { statusOf } from "./threads.js";
 import { applyOps, invertOps, normalize, randomId, pageOfItem, duplicatePageOps, changedBy, withWas, shownOn } from "./canvas-ops.js";
 import { initPageList } from "./page-list.js";
 import { textHash } from "./board-source.js";
-import { drawNote, place, noteBox, kindOf } from "./notes.js";
+import { drawNote, place, noteBox, noteZ, kindOf } from "./notes.js";
 import { initEdit } from "./edit.js";
 import { followOps, isLine, shownEnds } from "./connectors.js";
 import { applyEdits, followsOn, undoOp, withoutGone } from "./canvas-undo.js";
@@ -54,7 +54,6 @@ const MIN_Z = 0.01, MAX_Z = 8;
 // Boards that load at the same time: Chrome keeps 6 connections per host, so 4 leaves room. The hosted site answers over
 // one connection (h2) and each board is a trip there and back: eight in view go together, not in two rounds.
 const LOAD_AT_ONCE = /^h[23]/.test(performance.getEntriesByType("navigation")[0]?.nextHopProtocol || "") ? 8 : 4;
-const NOTE_Z = 100000;          // notes stack above every board
 const LIVE_PX = 20;             // a board narrower than this on screen gets no live frame...
 const DROP_PX = 12;             // ...and one narrower than this loses it
 const THUMB_LIVE_PX = 160;      // the same for a board with a thumbnail: the picture is enough below this
@@ -421,7 +420,7 @@ function syncNotes() {
       d = { el, key };
       S.notes.set(id, d);
     }
-    d.el.style.zIndex = String(NOTE_Z + z.get(id));
+    d.el.style.zIndex = noteZ(n, z.get(id));
     d.el.style.visibility = id === S.hideNote ? "hidden" : "";
     keep.add(id);
   }

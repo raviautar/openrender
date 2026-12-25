@@ -204,12 +204,14 @@ export function initEdit(D) {
     }
     return !roundBoards(id) && "in";
   }
-  // The topmost note at w: {key}; or {inner: key}, an open box it is inside, for when no artboard is there.
+  // The topmost note at w: {key}; or {inner: key}, one behind the artboards or an open box it is inside, for when no
+  // artboard is there.
   function noteAt(w, tol, skip) {
+    const ids = noteIdsOnPage(), behind = (id) => cur().notes[id].behind;
     let inner = null;
-    for (const id of [...noteIdsOnPage()].reverse()) {
+    for (const id of [...ids.filter(behind), ...ids.filter((id) => !behind(id))].reverse()) {
       const h = !skip?.(id) && hitNote(id, w, tol);
-      if (h === "in") inner ||= "n:" + id; else if (h) return { key: "n:" + id };
+      if (h === "in" || (h && behind(id))) inner ||= "n:" + id; else if (h) return { key: "n:" + id };
     }
     return { inner };
   }
@@ -572,6 +574,8 @@ export function initEdit(D) {
         return;
       }
       const was = keys.every((k) => E.sel.has(k));
+      // A shape behind the artboards moves once it is picked, as an artboard does; before that a drag on it draws a box.
+      if (!was && itemOf(hit.key).behind) { startMarquee(e, w, { click: () => setSel(keys) }); return; }
       if (!was) setSel(keys);
       if (!D.readOnly) startMove(e, w, hit.key, was, keys);
       return;
@@ -781,7 +785,7 @@ export function initEdit(D) {
   }
 
   // inside: the board the box was started in, which it selects only when it covers all of it.
-  function startMarquee(e, w, { inside = null } = {}) {
+  function startMarquee(e, w, { inside = null, click = () => setSel([]) } = {}) {
     const before = new Set(E.sel), base = e.shiftKey ? new Set(E.sel) : new Set();
     const sx = e.clientX, sy = e.clientY;
     const r0 = stage.getBoundingClientRect();
@@ -798,14 +802,14 @@ export function initEdit(D) {
         last = r;
         E.sel = new Set(base);
         const hits = [];
-        // (an open box that the drag began in isn't picked with what lies in it)
-        for (const k of allKeysOnPage()) { const b = boundsOf(k); if (b && intersects(b, r) && !(isOpen(itemOf(k)) && inBox(itemOf(k), b, w, 0)) && (k !== inside || (r.x <= b.x && r.y <= b.y && r.x + r.w >= b.x + b.w && r.y + r.h >= b.y + b.h))) hits.push(k); }
+        // (an open box, or one behind the artboards, that the drag began in isn't picked with what lies in it)
+        for (const k of allKeysOnPage()) { const b = boundsOf(k); if (b && intersects(b, r) && !((isOpen(itemOf(k)) || itemOf(k).behind) && inBox(itemOf(k), b, w, 0)) && (k !== inside || (r.x <= b.x && r.y <= b.y && r.x + r.w >= b.x + b.w && r.y + r.h >= b.y + b.h))) hits.push(k); }
         for (const k of withGroups(hits)) E.sel.add(k);
         renderOverlay(false);
       },
       up(ev) {
         box?.remove();
-        if (!moved && !base.size) setSel([]);
+        if (!moved && !base.size) click();
         // Started inside a board and caught nothing on the canvas: the board's layers wholly inside the box are picked
         // (inspect.js pickIn), as in Claude's designs. A box over only blank picks nothing: the first time, one line
         // says what moves the board (name-hint.js), since somebody who meant to move it saw nothing happen.
@@ -1029,6 +1033,8 @@ export function initEdit(D) {
         } else {
           const id = newNoteId();
           const note = noteOf(g);
+          // A box drawn round whole artboards lies behind them.
+          if (note.w && S.boardsOnPage.some(({ b }) => b.x >= g.x && b.y >= g.y && b.x + b.w <= g.x + g.w && b.y + b.h <= g.y + g.h)) note.behind = true;
           // An arrow or a line drawn from or to a note or a board sticks to it.
           if (kind === "line" || kind === "arrow") {
             const from = stickAt(g.x, g.y), to = stickAt(g.x2, g.y2);

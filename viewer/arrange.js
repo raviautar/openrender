@@ -66,26 +66,37 @@ export function spaceOut(C, axis) {
   if (ops.length) D.commit(ops, { label: "Space out" });
 }
 
-// Bring to front, Send to back, and one step either way: the notes, over the artboards.
+// Bring to front, Send to back, and one step either way. The artboards lie under the notes; a shape or a picture sent to the
+// back goes behind them too (behind), as a section's ground does. One that would vanish there, wholly inside an
+// artboard, stays in front of it.
 export function reorder(C, front, step = false) {
-  const { E, D, S, keyType, keyName } = C;
+  const { E, D, S, keyType, keyName, boundsOf } = C;
   const ids = [...E.sel].filter((k) => keyType(k) === "note").map(keyName);
-  if (!ids.length) { if (E.sel.size) toast("Artboards always sit behind stickies and shapes"); return; }
+  if (!ids.length) { if (E.sel.size) toast("To put a shape behind artboards, select the shape and send it to the back"); return; }
   const c = S.data;
   const all = c.noteOrder.filter((k) => c.notes[k]).concat(Object.keys(c.notes).filter((k) => !c.noteOrder.includes(k)));
-  let order;
+  let order = all.slice();
+  const goes = (id) => {
+    const n = c.notes[id], b = boundsOf("n:" + id), page = D.pageOf(n);
+    if (n.behind || !(isBox(n) || kindOf(n) === "image") || !b) return false;
+    const boards = Object.values(c.boards).filter((x) => D.pageOf(x) === page && x.x < b.x + b.w && x.x + x.w > b.x && x.y < b.y + b.h && x.y + x.h > b.y);
+    return boards.length > 0 && !boards.some((x) => x.x <= b.x && x.y <= b.y && x.x + x.w >= b.x + b.w && x.y + x.h >= b.y + b.h);
+  };
+  let flips = front ? ids.filter((id) => c.notes[id].behind) : ids.filter(goes);
   if (step) {
     const slots = [], sub = [];
     all.forEach((k, i) => { if (D.pageOf(c.notes[k]) === S.pageId) { slots.push(i); sub.push(k); } });
-    const picked = (k) => ids.includes(k);
+    // (one step from behind the artboards is in front of them; one step back goes there from under every other note)
+    const picked = (k) => ids.includes(k) && !flips.includes(k);
+    if (!front) flips = flips.filter((id) => sub.slice(0, sub.indexOf(id)).every((k) => ids.includes(k) || c.notes[k].behind));
     if (front) { for (let i = sub.length - 2; i >= 0; i--) if (picked(sub[i]) && !picked(sub[i + 1])) [sub[i], sub[i + 1]] = [sub[i + 1], sub[i]]; }
     else { for (let i = 1; i < sub.length; i++) if (picked(sub[i]) && !picked(sub[i - 1])) [sub[i], sub[i - 1]] = [sub[i - 1], sub[i]]; }
-    order = all.slice();
     slots.forEach((at, j) => { order[at] = sub[j]; });
   } else {
     const picked = all.filter((k) => ids.includes(k)), rest = all.filter((k) => !ids.includes(k));
     order = front ? rest.concat(picked) : picked.concat(rest);
   }
-  if (order.every((k, i) => k === all[i]) && c.noteOrder.length === all.length) return;
-  D.commit([{ op: "order.set", noteOrder: order }], { label: step ? (front ? "Bring forward" : "Send backward") : front ? "Bring to front" : "Send to back" });
+  const ops = flips.map((id) => ({ op: "note.update", id, set: { behind: front ? null : true } }));
+  if (order.some((k, i) => k !== all[i]) || c.noteOrder.length !== all.length) ops.push({ op: "order.set", noteOrder: order });
+  if (ops.length) D.commit(ops, { label: step ? (front ? "Bring forward" : "Send backward") : front ? "Bring to front" : "Send to back" });
 }

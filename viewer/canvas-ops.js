@@ -220,7 +220,7 @@ function checkNote(i, op, c, n) {
   for (const k of ["text", "fill", "color", "ink", "d"]) if (k in n && typeof n[k] !== "string") fail(i, op, `${k} must be text`);
   // An arrow's or a line's ends stuck to a note or a board (viewer/connectors.js).
   for (const k of ["from", "to"]) if (k in n && (typeof n[k] !== "string" || !/^[nb]:./.test(n[k]))) fail(i, op, `${k} is "n:<note id>" or "b:<board file>"`);
-  for (const k of ["bold", "italic", "locked"]) if (k in n && typeof n[k] !== "boolean") fail(i, op, `${k} must be true or false`);
+  for (const k of ["bold", "italic", "locked", "behind"]) if (k in n && typeof n[k] !== "boolean") fail(i, op, `${k} must be true or false`);
   if ("group" in n && typeof n.group !== "string") fail(i, op, "group must be text");
   if ("css" in n && (!isObj(n.css) || Object.values(n.css).some((v) => typeof v !== "string" && !isNum(v)))) fail(i, op, "css maps names to text or numbers");
   checkPage(i, op, c, n.page);
