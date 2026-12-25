@@ -53,3 +53,4 @@
 .app-prev-ds i { display: block; border-radius: 4px; flex: 1; box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.08); }
 .app-prev-cover { top: 12%; width: 300px; max-width: 86%; }
 .app-prev-cover iframe { display: block; width: 100%; height: 600px; border: 0; pointer-events: none; }
+.app-prev-cover img { display: block; width: 100%; height: auto; pointer-events: none; user-select: none; }
