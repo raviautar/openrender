@@ -257,7 +257,7 @@ export function makeDocTools({ when = (t) => t, client, artifactLink, agent, Too
       const sg = await client.call("GET", `${base(aid)}/suggestions?describe=1&tab=${enc(r.tab)}`);
       // Whose words these are: the user's own are changed as suggestions unless they asked for a change outright (the docs
       // skill says so, but an agent on the site's connector may never read it).
-      const wrote = await whoWrote(aid).catch(() => null);
+      const wrote = whoWrote(info);
       const head = [
         `Doc “${a.title}” (${aid}) · ${artifactLink(aid)}`,
         `Tab ${r.tab} “${r.title}”; tabs: ${tabs}`,
@@ -365,17 +365,14 @@ export function makeDocTools({ when = (t) => t, client, artifactLink, agent, Too
     },
   };
 
-  // "Written by the user; changed since by Claude (agent)", from the doc's versions, with what that means for edit_doc.
-  async function whoWrote(aid) {
-    const { base: b } = await versionsBase(aid);
-    const list = await client.call("GET", `${b}/versions?read=0`);
-    if (!Array.isArray(list) || !list.length) return null;
-    let you = null;
-    try { you = (await client.call("GET", `/api/artifacts/${enc(aid)}/comments`))?.user?.name || null; } catch {}
-    const people = new Set(), agents = new Set();
-    for (const v of list) for (const x of (v.authors?.length ? v.authors : [v.author]).filter(Boolean)) (x.kind === "agent" ? agents : people).add(x.name === "You" || (you && x.name === you) ? "the user" : x.name);
-    if (!people.size) return null;
-    return `Written by ${[...people].join(", ")}${agents.size ? `; changed since by ${[...agents].map((n) => `${n} (agent)`).join(", ")}` : ""}. Words the user wrote are changed with suggest: true, unless they asked you to change them outright.`;
+  // Whose words a doc has, with what that means for edit_doc: "Written by the user; changed since by Claude (agent)...". It
+  // is the one's who wrote it first: a word the user mended in an agent's doc doesn't make it theirs, only that word.
+  function whoWrote({ authors }) {
+    if (!Array.isArray(authors) || !authors.some((x) => x.kind !== "agent")) return null;
+    const say = (x) => (x.kind === "agent" ? `${x.name} (agent)` : x.you || x.name === "You" ? "the user" : x.name), some = (l) => [...new Set(l.map(say))].join(", ");
+    const people = authors.filter((x) => x.kind !== "agent"), agents = authors.filter((x) => x.kind === "agent");
+    if (authors[0].kind === "agent") return `Written by ${say(authors[0])}; changed since by ${some(people)}: keep those changes.`;
+    return `Written by ${some(people)}${agents.length ? `; changed since by ${some(agents)}` : ""}. Words the user wrote are changed with suggest: true, unless they asked you to change them outright.`;
   }
 
   // A doc's tabs, for the page tools shared with designs and whiteboards.

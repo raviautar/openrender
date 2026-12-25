@@ -32,7 +32,7 @@ const nextConfig: NextConfig = {
   // The signed-in viewer routes run OpenRender's own server code from the repo root.
   outputFileTracingRoot: path.join(__dirname, ".."),
   outputFileTracingIncludes: {
-    "/**": ["../package.json", "../lib/**", "../viewer/**", "../mcp/**"],
+    "/**": ["../package.json", "../lib/**", "../viewer/**", "../mcp/**", "../skills/**"],
     // The serverless Chromium (packed, unpacked into /tmp on first use) only in the function that runs it: the
     // browser route and the MCP. Opening a design never loads its 80 MB.
     ...Object.fromEntries(["/api/browser", "/api/mcp"].map((r) => [r, ["./node_modules/@sparticuz/chromium/**", "./node_modules/modern-tar/**"]])),

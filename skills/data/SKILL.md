@@ -13,7 +13,7 @@ Follow the openrender skill's loop; read with `get_dashboard`, write with `edit_
 
 1. `create_artifact {type: "data", title}` and give the link.
 2. `upload_dashboard_file {id, from}` for a file they gave you (`from`: its path on this computer), then a `datasets/<id>` per source. Look at the columns and a few rows with `query_source {id, dataset}` before you draw.
-3. Write `files/index.html`, with the datasets, the filters' defaults and the title in the same batch: first the headline numbers and the most telling chart, which the user then has in front of them, and the rest with `edit_file` after. A page you drafted in a file on this computer goes in with `write_file {id, path: "project/files/index.html", from}`, not typed a second time.
+3. Write `files/index.html`, with the datasets, the filters' defaults, the title and `dash/look` (this business's colours, below) in the same batch: first the headline numbers and the most telling chart, which the user then has in front of them, and the rest with `edit_file` after. A page you drafted in a file on this computer goes in with `write_file {id, path: "project/files/index.html", from}`, not typed a second time.
 4. `get_dashboard {id, report: true}` runs the page (on the user's open page, or OpenRender's own browser) and says what threw or looks wrong. Fix it until the check passes, also with other filters: `params: {region: "EMEA"}`.
 5. `look_at {id}` and `width: 390` for a phone, with `params` once if there are filters, all in one go. A check says nothing of how it looks.
 
@@ -29,7 +29,7 @@ The person edits too. Read with `get_dashboard` what you replace; when it change
 | --- | --- |
 | `dash/meta` | `{title, lang?}`. The title is the artifact's title. |
 | `dash/params` | `{filter: default}`, each a plain value or a list. |
-| `dash/look` | `{system: {name}}`: Harbor, Iris, Sky or Default look; or `{system: {name, designSystem: "<id>"}}` to follow a design system's colours, fonts and corners. And the person's `tweaks`: `chartColors` (Default, Ocean, Violet, Bright, Muted), `pageColor` (Default, White, Mist, Frost, Lilac, Paper or a #hex), `font` (Public Sans, Source Serif 4, System, Mono), `corners` (0 to 32), `textSize` (12 to 16, 18). Change it only when asked, with `update`, so their other tweaks stay. |
+| `dash/look` | `{system: {name}}`: Harbor, Iris, Sky or Default look; or `{system: {name, designSystem: "<id>"}}` to follow a design system's colours, fonts and corners. And `tweaks`: `chartColors` (a list of #hex, this business's own first, or Default, Ocean, Violet, Bright, Muted), `pageColor` (Default, White, Mist, Frost, Lilac, Paper or a #hex), `font` (Public Sans, Source Serif 4, System, Mono), `corners` (0 to 32), `textSize` (12 to 16, 18). A new dashboard starts with this business's colours; after that they are the person's, so change them only when asked, with `update`, so the other tweaks stay. |
 | `dash/settings` | `{refresh: {minutes}}`: the open page loads its sources again after that many whole minutes (1 to 1440; 0: only when it opens). The person picks it beside "Updated"; set it, with `update`, only when they ask. The page waits while it is hidden or something on it is being edited. |
 | `datasets/<id>` | `{title, description?, link?, source, fixed?}`. id: up to 64 letters, digits, `_` and `-`. |
 | `files/index.html` | `{text}`: the page. Other `.js` and `.css` files load when the page names them (`<script src="chart.js">`). |
@@ -119,6 +119,13 @@ Some people read the page by ear, by keyboard or without its colours. The report
 ## The shape of a dashboard
 
 Under the title, one sentence from the rows ("Run volume is up 12% on last month"), its number marked. Then three to five headline figures, each with a comparison worked out in a calc and marked, then the charts, then the detail table. Filters go at the top.
+
+So that a person can put it in front of their boss:
+
+- What the sentence says is what the eye meets first. One chart leads: across the whole page, taller than the rest, and named by what it shows ("Wholesale fell from 19 orders a month to 7"), not by its axes. What tells the story in it has the strong colour (`--dash-chart-1`) and the rest `--cds-chart-muted`, with a word at the spot where it turns. A colour for each series only when the series are the point.
+- Few cards, and none that repeats another's numbers. A figure reads as a person says it: 15 h 44, not 944 min; €24k, not 24313.2.
+- Its colours are the business's own (`dash/look`): from their logo, page or goods, else two that belong to the subject. The default blue is nobody's.
+- On a phone (390 px) a table of up to four columns fits: short headings, 6 to 8 px between columns, and only the first column's words wrap. A wider one scrolls in a box of its own (`overflow-x: auto`), the names first; they stay in place while the rest moves.
 
 A failed check names what threw and where: the nearest `data-draw` or `id`; for a throw in a drawing, calc, loader or `onData`, also the line in index.html (or the .js file) when the stack gives one; for an error at a script's top level, its line and the last `id` before that script.
 

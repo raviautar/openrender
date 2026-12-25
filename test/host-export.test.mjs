@@ -61,8 +61,8 @@ test("one board as a PDF its own size, on the site, with the browser driven over
   assert.equal((await bob.call("POST", `/api/artifacts/${own}/canvas/ops`, { ops: [{ op: "board.add", file: "Flyer.dc.html", entry: { x: 0, y: 0, w: 560, h: 794, title: "Flyer" }, html }] }, h)).status, 200);
   const r = await h.handle({ method: "GET", url: `/api/artifacts/${own}/export?format=pdf&board=Flyer.dc.html`, headers: {}, body: Buffer.alloc(0) }, bob.ctx);
   assert.equal(r.status, 200, String(r.body).slice(0, 200));
-  const pdf = Buffer.from(r.body).toString("latin1"), box = /\/MediaBox\s*\[([^\]]+)\]/.exec(pdf)[1].trim().split(/\s+/).map(Number);
-  assert.equal((pdf.match(/\/Type\s*\/Page[^s]/g) || []).length, 1);
+  const pdf = Buffer.from(r.body).toString("latin1"), box = /^\s*\[([^\]]+)\]/.exec(pdf.split("/MediaBox").pop())[1].trim().split(/\s+/).map(Number);
+  assert.equal(new Set([...pdf.matchAll(/(\d+) 0 obj\s*<<\s*\/Type\s*\/Page[^s]/g)].map((m) => m[1])).size, 1);
   assert.ok(Math.abs(box[2] - 420) < 1.5 && Math.abs(box[3] - 595.5) < 1.5, String(box));
   assert.match(pdf, /\/FontFile/);
 });

@@ -320,7 +320,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     if (C.moving && C.moving.tid === t.id) return C.moving.w;
     const a = t.anchor || { x: 0, y: 0 };
     const { kind, it } = anchorTarget(t);
-    const s = it && a.item && a.words && host.spot?.(a);
+    const s = it && a.item && host.spot?.(a);
     if (s) return s;
     const f = it && followed.get(t.id);
     if (f && f.key === keyOf(a)) return { x: it.x + f.x, y: it.y + f.y };
@@ -348,6 +348,8 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     return p && { x: p.x, y: p.y, w: a.w, h: a.h };
   }
 
+  // Words as a label: whole ones, up to about 48 letters.
+  const cutWords = (text) => { const w = text.replace(/\s+/g, " ").trim(); return w.length > 48 ? `${w.slice(0, 48).replace(/\s+\S*$/, "").replace(/[\s,;:]+$/, "")}…` : w; };
   const anchorLabel = (t) => (t.anchor?.w > 0 ? `Area · ${placeLabel(t)}` : placeLabel(t));
   function placeLabel(t) {
     const a = t.anchor || {};
@@ -364,9 +366,9 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
       const it = host.item?.(a.item);
       if (!it) return host.kind === "code" ? "A line that's gone" : "Item";
       // Words picked in a file: those words, not the line they are in.
-      if (it.kind === "line" && a.words) { const w = (host.said?.(a.words) ?? a.words).replace(/\s+/g, " ").trim(); return `“${w.length > 48 ? `${w.slice(0, 47).trimEnd()}…` : w}”`; }
+      if (it.kind === "line" && a.words) return `“${cutWords(host.said?.(a.words) ?? a.words)}”`;
       const kind = { sticky: "Sticky note", text: "Text", shape: "Shape", section: "Section", connector: "Arrow", stroke: "Drawing", sticker: "Sticker", image: "Picture", line: "Line" }[it.kind] || "Item";
-      return it.text ? `${kind} “${it.text.split("\n")[0].slice(0, 24)}”` : kind;
+      return it.text ? `${kind} “${it.kind === "line" ? cutWords(it.text) : it.text.split("\n")[0].slice(0, 24)}”` : kind;
     }
     const o = overOf(t);
     if (o) return o.on ? `${names(t.anchor.over.filter((x) => !o.gone.includes(x)).map((x) => ({ title: host.board?.(x.board)?.title || x.title })))}${o.gone.length ? ` (${names(o.gone)} gone)` : ""}` : names(t.anchor.over);
@@ -540,7 +542,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
 
   // A card next to its pin, never over it: to the right, else to the left, and on a narrow screen (a phone) under
   // it or above it. Kept inside the part of the stage that shows, above a phone's keyboard.
-  const inMargin = (a) => !!(a?.item && a.words && host.margin?.());
+  const inMargin = (a) => !!(a?.item && host.margin?.());
   function placeCard(card, s, r = null, margin = false) {
     const area = shownArea();
     // Never taller than what shows (a phone's keyboard up): its messages scroll, its reply box stays in sight.
@@ -643,7 +645,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     const m = C.moving;
     if (!m) return;
     const hit = dropOn(m.w, threads.thread(m.tid)?.anchor).hit;
-    const keyOf = (h) => (h ? (h.board ? "b:" + h.board : h.item ? "i:" + h.item : "n:" + h.note) : null);
+    const keyOf = (h) => (h ? (h.board ? "b:" + h.board : h.item ? `i:${h.item}\n${h.words || ""}` : "n:" + h.note) : null);
     if (keyOf(hit) !== keyOf(C.hover)) setHover(hit);
   }
 
@@ -763,7 +765,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
   function placeHover() {
     const el = layer.querySelector(".c-hover");
     const h = C.hover, b = h?.board ? host.board(h.board) : null, e = b && C.hoverEl?.board === h.board ? C.hoverEl : null;
-    const box = e ? { x: b.x + e.rect.x, y: b.y + e.rect.y, w: e.rect.w, h: e.rect.h } : b || (h?.note ? host.note(h.note)?.box : h?.item ? host.item?.(h.item)?.box : null);
+    const box = e ? { x: b.x + e.rect.x, y: b.y + e.rect.y, w: e.rect.w, h: e.rect.h } : b || h?.box || (h?.note ? host.note(h.note)?.box : h?.item ? host.item?.(h.item)?.box : null);
     if (!el || !box) { el?.remove(); return; }
     const a = host.toScreen(box.x, box.y), z = host.z();
     el.classList.toggle("on-el", !!e);
@@ -847,7 +849,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
   stage.addEventListener("pointermove", (e) => {
     if (!C.on || e.buttons) return;
     const { hit } = hitAt(e);
-    const keyOf = (h) => (h ? (h.board ? "b:" + h.board : h.item ? "i:" + h.item : "n:" + h.note) : null);
+    const keyOf = (h) => (h ? (h.board ? "b:" + h.board : h.item ? `i:${h.item}\n${h.words || ""}` : "n:" + h.note) : null);
     const key = keyOf(hit), was = keyOf(C.hover);
     if (key !== was) setHover(hit);
     if (hit?.board && e.pointerType === "mouse") hoverElement(hit.board, host.toWorld(e.clientX, e.clientY));
@@ -965,7 +967,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
   function marks() {
     if (!host.marks) return;
     const d = C.draft?.anchor;
-    host.marks([...threads.comments().filter((t) => !t.resolved && t.anchor?.words && t.anchor.item).map((t) => ({ id: t.id, item: t.anchor.item, words: t.anchor.words, open: C.open === t.id })), ...(d?.words && d.item ? [{ id: null, item: d.item, words: d.words, open: true }] : [])]);
+    host.marks([...threads.comments().filter((t) => !t.resolved && t.anchor?.item).map((t) => ({ id: t.id, item: t.anchor.item, words: t.anchor.words || "", open: C.open === t.id })), ...(d?.item ? [{ id: null, item: d.item, words: d.words || "", open: true }] : [])]);
   }
 
   function cancelDraft() {

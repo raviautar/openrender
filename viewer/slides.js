@@ -2283,7 +2283,8 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   render();
   fit();
   loadThumbs();
-  stage.focus({ preventScroll: true });
+  // (a version in the history's frame: not from under a name being typed in the page around it)
+  if (!(SHOWN_VERSION && parent !== window && (() => { try { return parent.document.querySelector("dialog[open]"); } catch { return null; } })())) stage.focus({ preventScroll: true });
 
   // ---------- what the page around it uses
 
