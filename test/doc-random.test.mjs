@@ -208,9 +208,9 @@ export const DOC = {
       for (const x of wordsOf(here)) w.gone.add(x);
       const go = async (again) => {
         if (here != null) { sync.deleting(tid); await sync.save(); }
-        const shown = here != null && sync.tab === tid, same = () => sync.tab === tid && E.markdown() === here;
+        const same = () => (sync.text(tid) ?? here) === here;
         w.removing = { tid, shown: here, p };
-        if (!shown || same()) try { return await req("DELETE", `${base}/tabs/${tid}${here != null ? `?base=${s.baseHash}` : ""}`); } catch (e) {
+        if (here == null || same()) try { return await req("DELETE", `${base}/tabs/${tid}${here != null ? `?base=${s.baseHash}` : ""}`); } catch (e) {
           if (e.status !== 409 || here == null) throw e;
           sync.deleting(tid, false);
           await sync.pull(tid);

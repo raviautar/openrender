@@ -820,13 +820,13 @@ export async function startDoc(A, ctx) {
     if (D.info.tabs.length < 2) { toast("A doc keeps at least one tab"); return; }
     if (E.held("delete a tab")) return;
     const title = D.info.tabs.find((x) => x.id === tid)?.title || "The tab", open = D.tab === tid;
-    // The tab on screen goes as it was seen here: with words in it that came in since, it stays and shows them. (Another
-    // one picked right before may be on screen by the time it goes.)
+    // The tab on screen goes as it was seen here: with words in it that came in since, it stays and shows them, also when
+    // another one picked right before is on screen by then.
     const here = sync.tab === tid ? E.markdown() : null, s = sync.deleting(tid);
     const go = async (again) => {
       if (here != null) { sync.deleting(tid); await sync.save(); }          // (a save on its way first: its answer has the hash)
-      const shown = here != null && sync.tab === tid, same = () => sync.tab === tid && E.markdown() === here;
-      if (!shown || same()) try { return await req("DELETE", `${base}/tabs/${enc(tid)}${here != null ? `?base=${enc(s.baseHash)}` : ""}`); } catch (e) {
+      const same = () => (sync.text(tid) ?? here) === here;
+      if (here == null || same()) try { return await req("DELETE", `${base}/tabs/${enc(tid)}${here != null ? `?base=${enc(s.baseHash)}` : ""}`); } catch (e) {
         if (e.status !== 409 || here == null) throw e;
         sync.deleting(tid, false);
         await sync.pull(tid);

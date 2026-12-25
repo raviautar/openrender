@@ -933,6 +933,21 @@ test("saves: a tab the person deletes takes its unsaved words along; not deleted
   assert.deepEqual([made, sync.tab, sync.dirty], [0, "t2", false]);
 });
 
+test("saves: a tab is deleted while another one is on its way to the screen: the page still has what was typed in it, and it is saved when it isn't deleted after all", async () => {
+  const F = files({ t1: "One.\n", t2: "Two.\n" }), E = plainEditor(), sync = createSync({ E, withIds, get: F.get, put: F.put, delay: 1e6 });
+  await sync.open("t1");
+  E.blocks = change(E.blocks, 0, say("One, mine."));
+  sync.deleting("t1");
+  await sync.open("t2");
+  assert.deepEqual([F.text.get("t1"), sync.text("t1"), sync.text("t2"), sync.text("t3")], ["One.\n", "One, mine.\n", "Two.\n", null]);
+  sync.deleting("t1", false);                                          // (somebody wrote in it: it stays)
+  assert.equal(await sync.save(), true);
+  assert.equal(F.text.get("t1"), "One, mine.\n");
+  sync.deleting("t1");
+  await sync.keepTabs(["t2"], async () => assert.fail("no new tab"));
+  assert.deepEqual([sync.text("t1"), sync.dirty], [null, false]);
+});
+
 for (const first of ["the first window", "the second one"]) test(`saves: lines typed while the server was away, a second window takes them in and goes on in them, and ${first} saves first: every line is there once`, async () => {
   for (const [kept, on] of [["One.\n\nMilk\n\nEggs\n", "One.\n\nMilk\n\nEggs and ham\n"], ["One.\n\nMilk\n\nCall the printer Friday\n", "One.\n\nCall the printer before Friday noon\n"]]) {
     const F = files({ t1: "One.\n" }), store = new Map();

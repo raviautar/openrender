@@ -14,12 +14,6 @@
 import { parseDoc, serializeDoc, hashText, plainOf } from "./doc-md.js";
 import { merge3 } from "./doc-merge.js";
 
-// A tab: {tab, baseMd: the editor's text when it last was the server's, baseHash, sent: the texts sent with no word that
-// they were saved, which the server is asked about (had) before anything is merged, sending: the one on its way now,
-// own: its own draft, taken: drafts to drop once it keeps their words itself, parts: the drafts in its text that other
-// windows have too}, and while another is shown {blocks, history, text, clash: what a merge kept twice in it since}.
-// A part, and own: {id, from, md: what was typed is the change between these two, has: the ids of the parts in from, sent}.
-
 const DAY = 864e5;
 // The drafts of one doc in a browser's storage (localStorage), for the window client. all(): {tab, key, raw, d} of each,
 // the oldest first; set(tab, d): this window's own (null: none), false when there is no room; drop(x): one of all(),
@@ -37,11 +31,13 @@ export function browserDrafts({ storage, doc, client, title = () => undefined, n
     } catch {}
     return out;
   }
+  const recent = (f) => Object.entries(f.d || {}).filter(([, x]) => now() - x.at < 30 * DAY);
   const remove = (key) => { try { storage().removeItem(key); } catch {} };
   return {
     all() {
       const l = read(DRAFT);
       for (const f of l) if (f.d?.went && !(now() - f.d.at < DAY)) remove(f.key);          // (an older version's note)
+      for (const f of read(NOTES)) if (!recent(f).length) remove(f.key);
       return l.filter(({ d }) => typeof d?.md === "string" && typeof d.baseMd === "string").sort((a, b) => (a.d.at || 0) - (b.d.at || 0));
     },
     set(tab, d) {
@@ -65,14 +61,18 @@ export function browserDrafts({ storage, doc, client, title = () => undefined, n
     notes(tab) {
       const all = {};
       for (const f of read(`${NOTES}${tab}~`)) {
-        const l = Object.entries(f.d || {}).filter(([, x]) => now() - x.at < 30 * DAY);
-        if (!l.length) remove(f.key);
-        for (const [id, x] of l) { const o = all[id] ||= { out: [] }; o.taken ||= x.taken; o.saved ||= x.saved; o.out.push(...(x.out || [])); }
+        for (const [id, x] of recent(f)) { const o = all[id] ||= { out: [] }; o.taken ||= x.taken; o.saved ||= x.saved; o.out.push(...(x.out || [])); }
       }
       return all;
     },
   };
 }
+
+// A tab: {tab, baseMd: the editor's text when it last was the server's, baseHash, sent: the texts sent with no word that
+// they were saved, which the server is asked about (had) before anything is merged, sending: the one on its way now,
+// own: its own draft, taken: drafts to drop once it keeps their words itself, parts: the drafts in its text that other
+// windows have too}, and while another is shown {blocks, history, text, clash: what a merge kept twice in it since}.
+// A part, and own: {id, from, md: what was typed is the change between these two, has: the ids of the parts in from, sent}.
 export function createSync({
   E, withIds, get, put, status = () => {}, failed = () => {}, merged = () => {}, gone = () => {},
   drafts = {}, delay = 600, most = 2000, retries = [2000, 4000, 8000, 15000, 30000, 60000], tabsKept = 20,
@@ -172,14 +172,15 @@ export function createSync({
   // are in what the server has}.
   // The server says of a list of texts which was saved last, so it is asked until nothing is left to ask about.
   async function heard(tab, { baseHash: base, sent = [], ids = [] }, r = null, asked = [], known = new Set()) {
+    const noted = () => (ids.length ? drafts.notes(tab) : {});
     let got = null;
     for (let n = 0; ; n++) {
-      let notes = drafts.notes(tab);
+      let notes = noted();
       if (r) {
         const is = (h) => h === r.hash || h === r.had;
         got ??= sent.find((t) => hashText(t) === r.hash) ?? sent.find((t) => hashText(t) === r.had) ?? null;
         for (const id of ids) if (notes[id]?.out.some(is)) known.add(id);
-        notes = drafts.notes(tab);
+        notes = noted();
       }
       const open = ids.filter((id) => !known.has(id)), out = open.flatMap((id) => notes[id]?.out || []);
       const list = [...new Set([...(got == null ? sent.map(hashText) : []), ...out])].slice(0, 40);
@@ -189,7 +190,7 @@ export function createSync({
       asked = list;
       r = await get(tab, list.length ? { base, sent: list } : {});
     }
-    const notes = drafts.notes(tab), its = new Set(got == null ? [] : ids.filter((id) => notes[id]?.out.includes(hashText(got))));
+    const notes = noted(), its = new Set(got == null ? [] : ids.filter((id) => notes[id]?.out.includes(hashText(got))));
     for (const id of its) known.add(id);
     if (known.size) drafts.note(tab, [...known], { saved: true });
     return { r, got, its, known };
@@ -214,9 +215,11 @@ export function createSync({
         return null;
       } catch (e) {
         if (e.status === 409 && e.data?.markdown != null) {
+          let h;
+          try { h = await heard(s.tab, about(s), e.data, [...asked, hashText(md)], known); } catch (e) { draft(s, textOf(s)); return e; }
           // Letters being composed would break off: it goes on once they are done (composed).
           if (s === cur && E.composing) { waiting ||= {}; held = true; return null; }
-          try { bring(s, await heard(s.tab, about(s), e.data, [...asked, hashText(md)], known)); } catch (e) { draft(s, textOf(s)); return e; }
+          bring(s, h);
           continue;
         }
         // It may have been saved all the same. The first sent is the likeliest, then the last ones.
@@ -276,7 +279,8 @@ export function createSync({
     s.text = serializeDoc(s.blocks);
     cur = null;
     left.delete(s.tab);
-    if (!(s.gone || s.leaving) || unsaved(s)) left.set(s.tab, s);
+    // (One being deleted stays until it is gone: it may not be deleted after all, and its words are here only.)
+    if (!s.gone || unsaved(s)) left.set(s.tab, s);
     // The longest ago left goes first; never one with words still to save.
     for (const [id, x] of left) { if (left.size <= tabsKept) break; if (!unsaved(x)) left.delete(id); }
   }
@@ -393,6 +397,8 @@ export function createSync({
         }
       });
     },
+    // A tab's text here, on screen or left; null when this page hasn't got it.
+    text(tab) { const s = all().find((x) => x.tab === tab); return s ? textOf(s) : null; },
     // The person deletes a tab: its words go with it. (false: it wasn't deleted after all.) -> the tab, whose baseHash is
     // the text it was seen with, also once another is on screen.
     deleting(tab, yes = true) { const s = all().find((x) => x.tab === tab); if (s) s.leaving = yes; return s; },
