@@ -31,6 +31,8 @@ import { TRASH_DAYS } from "../trash-days.mjs";
 import { openDefaults } from "./host-defaults.mjs";
 import { appIconOf, appManifestOf, cantTurnHere, openPageHead } from "./host-page.mjs";
 import { firstLook } from "./first-look.mjs";
+import { copiesScript } from "./copies.mjs";
+import { whoOf } from "./who.mjs";
 import { viewerVersion } from "../../../lib/viewer-version.mjs";
 import { madeSince, MADE_MAX } from "../../../lib/made.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -2000,7 +2002,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const mods = [...new Set([...moduleGraph("artifact.js"), ...(KIND_MODULE[kind] ? moduleGraph(KIND_MODULE[kind]) : [])])];
     // (a dashboard's own page is put together from scripts read as text, dash.js libs: asked for with the others, not after them)
     const texts = kind === "data" ? DASH_TEXTS : [];
-    const links = mods.map((m) => `<link rel="modulepreload" href="${fromKept(m)}">`).join("") + texts.map((f) => `<link rel="preload" as="fetch" crossorigin href="${fromKept(`/viewer/${f}.js`)}">`).join("") + `<meta name="oa-later" content="${laterThan(mods)}">`;
+    const links = mods.map((m) => `<link rel="modulepreload" href="${fromKept(m)}">`).join("") + texts.map((f) => `<link rel="preload" as="fetch" crossorigin href="${fromKept(`/viewer/${f}.js`)}">`).join("") + `<script>${copiesScript(head.who)}</script>` + `<meta name="oa-later" content="${laterThan(mods)}">`;
     if (KIND_MODULE[kind]) html = laterStyles(html, kind);
     const at = html.indexOf("</head>");
     if (at < 0) return r;
@@ -2292,7 +2294,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
           const head = await fetchHead(supabase, user, id, `id, rev, kind, title, updated_at${ICON}, look:card->preview, cover:card->thumbnail->>url`);
           if (!head) return jsonOut(404, { error: `no artifact ${id}` });
           const r = await titled(await runApp((await personOf(user)).app, method, pathAndQuery, h, body), head, url);
-          return method === "GET" && r.status === 200 ? withHeadStart(r, head, u.searchParams, () => firstAnswers({ supabase, user }, id, head, h)) : r;
+          return method === "GET" && r.status === 200 ? withHeadStart(r, { ...head, who: whoOf(user.id) }, u.searchParams, () => firstAnswers({ supabase, user }, id, head, h)) : r;
         }
         if (p.startsWith("/api/") && m[2] === "/opened") return await opened(supabase, user, id, method, body);
         if (p.startsWith("/api/") && m[2] === "/activity" && method === "GET") {
