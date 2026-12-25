@@ -223,7 +223,7 @@ export function openExport({ kind, m, name, scene, picture, sound, show = () => 
     bar.hidden = false;
     // One scene by itself starts with its own first frame, not with the end of the one before.
     const seen = frames && form.ground.value === "clear" ? clearOf(m) : m;
-    show(one ? { ...seen, scenes: seen.scenes.map((s) => (s.id === scene.id ? { ...s, transition: undefined } : s)) } : seen);
+    await show(one ? { ...seen, scenes: seen.scenes.map((s) => (s.id === scene.id ? { ...s, transition: undefined } : s)) } : seen);
     const t0 = performance.now(), onProgress = (p, words) => { bar.value = p; const left = p > 0.04 && p < 1 ? ((performance.now() - t0) / p) * (1 - p) / 1000 : 0; say.textContent = left > 3 ? `${words}, about ${left > 90 ? `${Math.round(left / 60)} minutes` : `${Math.ceil(left / 5) * 5} seconds`} left` : words; };
     try {
       const o = { m, from, to, w, h, picture, sound, onProgress, signal: ctl.signal }, title = safeName(one ? `${name} - ${scene.name}` : name), r = gif ? await makeGif({ ...o, fps: Number(form.fps.value) }) : frames ? await makeFrames({ ...o, name: title }) : await makeMp4({ ...o, mov });
