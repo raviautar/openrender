@@ -6,7 +6,8 @@
 // somebody else wrote: an agent, or the same person in another window.
 //
 //   const known = knowing();
-//   known.answered("41-42")   an answer to this page's own request -> whether it saved something
+//   known.answered("41-42", url)   an answer to this page's own request -> null: it saved nothing; "drawn": it saved
+//                                  what the page shows already; "to read": a save whose outcome is still to be read
 //   known.has(42)             nothing at revision 42 is news here
 //   known.read(42)            everything was read, after the site said 42
 //
@@ -14,18 +15,23 @@
 //
 //   const news = newsOf();
 //   news({a: "…", b: "…"})    -> {changed: [ids changed since the last time], made: one may be new}
+// The saves whose outcome the page draws itself: what is typed, moved, set or said in it. After any other (a version put
+// back, a file brought in, an agent's change undone) it shows what was there before until it has read the render again.
+const DRAWN = /\/(((canvas|board|deck|sheet)\/ops)|doc\/tabs\/[^/]+|dash\/(write|rows|pencil|report)|ds\/(files|upload)|files\/assets\/.+|comments(\/.*)?|timer|viewing|selected|opened)$/;
+
 export function knowing() {
   let at = null;
   const steps = new Map();        // revisions this page's own saves went from and to, not yet joined to what it knows
   const join = () => { while (steps.has(at)) { const to = steps.get(at); steps.delete(at); at = to; } };
   return {
-    answered(says) {
+    answered(says, url) {
       const m = /^(\d+)-(\d+)$/.exec(says || "");
-      if (!m || Number(m[2]) <= Number(m[1])) return false;
+      if (!m || Number(m[2]) <= Number(m[1])) return null;
+      if (!DRAWN.test(String(url).replace(/[?#].*/, ""))) return "to read";
       steps.set(Number(m[1]), Number(m[2]));
       if (steps.size > 500) steps.delete(steps.keys().next().value);
       join();
-      return true;
+      return "drawn";
     },
     has: (rev) => at != null && Number.isInteger(rev) && rev <= at,
     read(rev) {

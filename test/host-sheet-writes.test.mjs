@@ -46,6 +46,27 @@ test("a page reads just the cells an agent changed through another server", asyn
   assert.notEqual((await read(`?since=${was.seq}&sheets=${was.book.sheets[0].id}&cells=1`)).delta, true);
 });
 
+test("a sheet's file written whole, or put back, is read whole by the page that had it open", async (t) => {
+  const { A, B, ann, id, ops, read } = await setup(t);
+  await ops(cells("A1", [["Item", "Cost"], ["Seeds", 1100]]), { client: "page" });
+  const was = await read(""), sid = was.book.sheets[0].id, file = `/api/artifacts/${id}/files/project/sheets/${sid}.json`;
+  const since = (d, host) => read(`?since=${d.seq}&sheets=${sid}&cells=1`, host);
+  const text = JSON.stringify({ ...was.sheets[sid], cells: { ...was.sheets[sid].cells, B2: { v: 5555 } } });
+  assert.equal((await ann.call("PUT", `${file}?as=agent&name=Claude`, Buffer.from(text), B)).status, 200);
+  for (const host of [A, B]) {
+    const now = await since(was, host);
+    assert.notEqual(now.delta, true, JSON.stringify(now).slice(0, 200));
+    assert.equal(now.sheets[sid].cells.B2.v, 5555);
+    assert.equal(now.seq, was.seq + 1);
+  }
+  // the edits after it are told as cells again
+  const then = await read("");
+  await ops(cells("B2", [[6000]]), { host: B, as: "agent", name: "Claude" });
+  const last = await since(then);
+  assert.equal(last.delta, true);
+  assert.equal(last.cells[sid].B2.v, 6000);
+});
+
 test("a person is told that they wrote over a cell their agent had just filled through another server", async (t) => {
   const { B, ops, read } = await setup(t);
   await ops(cells("A1", [["Item", "Cost"], ["Seeds", 4]]), { client: "page" });

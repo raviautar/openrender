@@ -215,12 +215,19 @@ test("the page: asked says working at once, until it reads, writes or is done", 
   t += 2000;
   assert.equal(L.view().reading, null, "done: gone");
   assert.equal(L.view().card?.id, "c1", "done: now its card");
-  // asked and never done (its Stop hook didn't run): gone after ten minutes
+  // asked and never done (its Stop hook didn't run, or he stopped it by hand): gone once it has said nothing for two
+  // minutes, and after ten minutes however much it says
   L.event({ type: "agent", state: "asked", agent: claude });
-  t += 9 * 60000;
-  assert.ok(L.view().reading);
-  t += 2 * 60000;
-  assert.equal(L.view().reading, null);
+  t += 110000;
+  assert.ok(L.view().reading, "quiet a little under two minutes: still working");
+  t += 15000;
+  assert.equal(L.view().reading, null, "quiet two minutes: gone");
+  L.event({ type: "agent", state: "asked", agent: claude });
+  for (let i = 0; i < 9; i++) { t += 60000; L.event({ type: "agent", state: "reading", agent: claude }); }
+  t += 5000;
+  assert.ok(L.view().reading, "heard every minute: at work for nine");
+  t += 60000;
+  assert.equal(L.view().reading, null, "ten minutes: gone");
 });
 
 test("Claude Code runs the hooks: UserPromptSubmit says asked, Stop says done", () => {
