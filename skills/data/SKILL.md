@@ -13,7 +13,7 @@ Follow the openrender skill's loop; read with `get_dashboard`, write with `edit_
 
 1. `create_artifact {type: "data", title}` and give the link.
 2. `upload_dashboard_file {id, from}` for a file they gave you (`from`: its path on this computer), then a `datasets/<id>` per source. Look at the columns and a few rows with `query_source {id, dataset}` before you draw.
-3. Write `files/index.html`, with the datasets, the filters' defaults, the title and `dash/look` (this business's colours, below) in the same batch: first the headline numbers and the most telling chart, which the user then has in front of them, and the rest with `edit_file` after. A page you drafted in a file on this computer goes in with `write_file {id, path: "project/files/index.html", from}`, not typed a second time.
+3. Write `files/index.html`, with the datasets, the filters' defaults, the title and `dash/look` (this business's colours, below) in the same batch. The first time only its top: the sentence, the headline numbers and the chart that leads, some 3,000 characters straight into `edit_dashboard`, so the user has it in front of them within a minute; then the rest with `edit_file`, a part at a time. A page drafted whole in a file leaves them with an empty one until it is finished (one you have in a file anyway goes in with `write_file {id, path: "project/files/index.html", from}`, not typed a second time).
 4. `get_dashboard {id, report: true}` runs the page (on the user's open page, or OpenRender's own browser) and says what threw or looks wrong. Fix it until the check passes, also with other filters: `params: {region: "EMEA"}`.
 5. `look_at {id}` and `width: 390` for a phone, with `params` once if there are filters, all in one go. A check says nothing of how it looks.
 
