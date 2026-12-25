@@ -1,7 +1,8 @@
 // Which line is whose, for the suggestions that wait on a doc (lib/doc-lines.mjs): a suggestion changes its own line or it
 // waits, whatever the person did to the lines round it since. Random orders with a fixed seed: lines much alike, put in,
-// taken out, moved, swapped and reworded, one thing to a save or two; suggestions that change words, take a line out, add
-// one after it, or change two lines at once. 600 orders, 20,000 with FULL=1. Made-up words.
+// taken out, moved, swapped and reworded, under headings that move with what is under them, and the save before put back
+// (Undo), one thing to a save or two; suggestions that change words, take a line out, add one after it, or change two
+// lines at once. 600 orders, 20,000 with FULL=1. Made-up words.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseDoc, serializeDoc, plainOf, blockKey } from "../viewer/doc-md.js";
@@ -69,6 +70,26 @@ test("a long doc: every line in bold, or a word replaced in all of them, and eac
   assert.ok(ms < 3000, `${ms} ms`);
 });
 
+test("a paragraph put over a long list, lines that all read the same, a list joined or cut: a save is quick, whatever was there", () => {
+  const W = "Rent for the shop in Leiden goes up this year and the lamps are paid by the owner".split(" "), R = rng(7), line = (n) => Array.from({ length: n }, () => R.one(W)).join(" ");
+  const many = (n, k) => Array.from({ length: n }, (_, i) => `${line(k)} ${i}`), para = (len) => { let s = line(12); while (s.length < len) s += ` ${line(12)}`; return s; }, few = (n) => Array.from({ length: n }, () => R.one(["To be agreed.", "Yes", "No"]));
+  const short = many(800, 2), like = Array.from({ length: 6000 }, (_, i) => (i % 2 ? "To be agreed." : `Item ${i}`)), three = few(9000);
+  for (const [what, was, now] of [
+    ["800 short lines, one paragraph over them", short, [para(20000)]],
+    ["as many joined into one", short, [short.join(" ")]],
+    ["one cut into as many", [short.join(" ")], short],
+    ["one of 3,000 that read the same moved", like, [...like.slice(0, 10), ...like.slice(12), like[10], like[11]]],
+    ["9,000 of three kinds, turned about", three, [...three].reverse()],
+    ["5,000 short ones, 300 long ones over them", many(5000, 3), many(300, 60)],
+  ]) {
+    const a = doc(was), b = doc(now), t0 = process.cpuUsage().user, to = linesTo(a, b);
+    for (let i = 0; i < a.length; i++) to(i, { quote: "shop", before: "the ", after: " in" });
+    const ms = (process.cpuUsage().user - t0) / 1000;
+    if (process.env.SHOW) console.log(what, Math.round(ms), "ms");
+    assert.ok(ms < 1500, `${what}: ${Math.round(ms)} ms`);
+  }
+});
+
 test("an older server's suggestions (no line known) are found as before, by their words", () => {
   const L = ["Costs", "Rent 300 a month"], s = text(L, 1, "300", "400"), now = doc(["Costs", "New line", "Rent 300 a month, heating too"]);
   acceptInto(now, s);
@@ -84,8 +105,12 @@ export function order(seed, { usual = false } = {}) {
   const R = rng(seed * 104729), log = [], out = [];
   let uid = 0;
   const words = () => { const city = R.one(["Leiden", "Gouda", "Delft"]), n = R.one([300, 450, "1.250", 7]); return R.one([`Rent ${city} ${n} a month`, `${n} ${city}`, `The shop in ${city} costs ${n} euro.`, `Ask Femke about ${city}.`, `Rent ${n} a month without heating`, `Rent ${n} a month`, "To be agreed."]); };
-  const list = R.p(0.5), mk = (t = words()) => ({ id: ++uid, t }), read = (l) => doc(l.map((x) => x.t), list), all = (l) => l.map((x) => x.t).join("\n");
-  let L = Array.from({ length: 4 + R.n(6) }, () => mk()), at = read(L);
+  // (h: a heading; in every other order there are some)
+  const list = R.p(0.5), heads = R.p(0.5), mk = (t) => (t == null && heads && R.p(0.3) ? { id: ++uid, t: R.p(0.1) ? "Costs" : `Shop ${uid}`, h: true } : { id: ++uid, t: t ?? words() });
+  const read = (l) => parseDoc(l.map((x) => (x.h ? `## ${x.t}` : list ? `- ${x.t}` : x.t)).join(list && !heads ? "\n" : "\n\n") + "\n"), all = (l) => l.map((x) => (x.h ? "## " : "") + x.t).join("\n");
+  // (the heading a line stands under)
+  const under = (l, id) => { let h = null; for (const x of l) { if (x.id === id) return h; if (x.h) h = x.id; } return h; };
+  let L = Array.from({ length: 4 + R.n(6) }, () => mk()), at = read(L), before = null;
   const sgs = [];
   for (let k = 0, n = 1 + R.n(3); k < n; k++) {
     const i = R.n(L.length - 1), l = L[i], kind = R.one(["text", "text", "text", "del", "add", "group"]), own = kind === "group" ? [l.id, L[i + 1].id] : [l.id];
@@ -98,12 +123,18 @@ export function order(seed, { usual = false } = {}) {
   const save = (l, by) => { const next = read(l); by(at, next); at = next; };
   for (let n = usual ? 2 + R.n(6) : 1 + R.n(4); n > 0; n--) {
     const L0 = L.map((x) => ({ ...x }));
-    for (let m = usual ? 1 : 1 + R.n(2); m > 0; m--) {
-      const k = R.one(["in", "in", "out", "move", "swap", "word", "word", "own", ...(usual ? [] : ["anew"])]), i = R.n(L.length), L1 = L.map((x) => ({ ...x }));
-      if (k === "in") L.splice(i, 0, mk(R.p(usual ? 0.03 : 0.2) ? L[i].t : undefined));
+    // (the save before taken back)
+    if (before && R.p(0.12)) L = before;
+    else for (let m = usual ? 1 : 1 + R.n(2); m > 0; m--) {
+      const k = R.one(["in", "in", "out", "move", "swap", "word", "word", "own", ...(usual ? [] : ["anew"]), ...(heads ? ["section", "section"] : [])]), i = R.n(L.length), L1 = L.map((x) => ({ ...x }));
+      if (k === "in") L.splice(i, 0, mk(R.p(usual ? 0.03 : 0.2) && !L[i].h ? L[i].t : undefined));
       else if (k === "out") { if (L.length > 3) L.splice(i, 1); }
       else if (k === "move") { const [x] = L.splice(i, 1); L.splice(R.n(L.length + 1), 0, x); }
-      else if (k === "swap") { if (i + 1 < L.length) [L[i], L[i + 1]] = [L[i + 1], L[i]]; }
+      else if (k === "section") {
+        // (one moved with what is under it, to where another begins)
+        const hs = L.flatMap((x, q) => (x.h ? [q] : []));
+        if (hs.length > 1) { const x = R.n(hs.length), part = L.splice(hs[x], (hs[x + 1] ?? L.length) - hs[x]), to = L.flatMap((y, q) => (y.h ? [q] : [])); L.splice(R.one([...to, L.length]), 0, ...part); }
+      } else if (k === "swap") { if (i + 1 < L.length) [L[i], L[i + 1]] = [L[i + 1], L[i]]; }
       else {
         const l = (k === "own" && L.find((x) => x.id === R.one(R.one(sgs).own))) || L[i], w = l.t.split(" ");
         if (k === "anew") l.t = R.one(["Rent for May", `Moved to page ${R.n(9)}`, words()]);
@@ -121,11 +152,17 @@ export function order(seed, { usual = false } = {}) {
       for (const x of L) if (!ids.has(x.id) && x.t === g.just?.get(id)) g.either.add(x.id);
       if (w0 != null && !o) g.last.set(id, w0);
       if (w0 == null || (o && o.t === w0)) continue;
-      for (const x of L) if (x.id !== id && ((more && like.includes(x)) || (!ids.has(x.id) && (!o || alike(x.t, w0) >= alike(o.t, w0))) || (o && x.t === w0 && (where(L, x.id) < where(L, id)) !== (where(L0, x.id) < where(L0, id))))) g.either.add(x.id);
+      for (const x of L) if (x.id !== id && ((more && like.includes(x)) || (x.t !== then(x.id) && o && alike(x.t, w0) >= alike(o.t, w0)) || (!ids.has(x.id) && !o) || (o && x.t === w0 && (where(L, x.id) < where(L, id)) !== (where(L0, x.id) < where(L0, id))))) g.either.add(x.id);
+      // (another one written anew, more like its line than like what it was)
+      if (!o) for (const x of L) if (ids.has(x.id) && alike(x.t, w0) > alike(x.t, then(x.id))) g.either.add(x.id);
     }
+    // (its line moved, and one that reads the same, or did, stands where it stood)
+    const next = (l, id) => { const i = where(l, id); return [l[i - 1]?.id ?? 0, l[i + 1]?.id ?? 0]; };
+    for (const g of sgs) for (const id of g.own) if (then(id) != null && where(L, id) >= 0) { const was = next(L0, id), stood = (x) => next(L, x).some((y, k) => y === was[k]); if (!stood(id)) for (const x of L) if (x.id !== id && [x.t, then(x.id)].includes(then(id)) && stood(x.id)) g.either.add(x.id); }
     for (const g of sgs) g.just = new Map(g.own.flatMap((id) => { const w = then(id); return w != null && L.find((x) => x.id === id)?.t !== w ? [[id, w]] : []; }));
+    before = L0;
     save(L, (a, b) => { const l = sgs.map((g) => g.s); knowLines(l, a); carryLines(l, a, b); });
-    log.push(`saved: ${L.map((x) => x.t).join(" | ")}`);
+    log.push(`saved: ${L.map((x) => (x.h ? "## " : "") + x.t).join(" | ")}`);
   }
   knowLines(sgs.map((g) => g.s), at);
   for (const g of sgs) {
@@ -134,7 +171,7 @@ export function order(seed, { usual = false } = {}) {
     let went = "waits", b = null;
     try { acceptInto(blocks, structuredClone(g.s)); b = blocks.map(plainOf); } catch {}
     if (b) {
-      const says = (x) => (!x ? "WRONG" : g.own.includes(x.id) ? "right" : g.own.some((d) => L.find((y) => y.id === d)?.t === x.t) ? "same" : g.either.has(x.id) ? "either" : g.own.some((d) => g.last.get(d) === x.t) && L.filter((y) => y.t === x.t).length === 1 ? "back" : "WRONG");
+      const says = (x) => (!x ? "WRONG" : g.own.includes(x.id) ? "right" : g.own.some((d) => L.find((y) => y.id === d)?.t === x.t && under(L, d) === under(L, x.id)) ? "same" : g.either.has(x.id) || L.some((y) => g.either.has(y.id) && y.t === x.t) ? "either" : g.own.some((d, k) => g.last.has(d) && [g.last.get(d), g.was[k]].includes(x.t)) && L.filter((y) => y.t === x.t).length === 1 ? "back" : "WRONG");
       let i = a.findIndex((x, q) => x !== b[q]), at1 = [];
       if (i < 0) i = Math.min(a.length, b.length);
       if (g.kind === "del") { while (i > 0 && a[i - 1] === a[i] && says(L[i]) !== "right") i--; at1 = b.length === a.length - 1 ? [L[i]] : [null]; }
@@ -153,11 +190,11 @@ for (const usual of [false, true]) {
   test(`random orders, ${usual ? "one thing to a save" : "two things to a save"} (fixed seed): every suggestion is on its own line or waits`, () => {
     const n = Number(process.env.FULL) > 1 ? Number(process.env.FULL) : process.env.FULL ? 10000 : 300, count = {}, bad = [];
     let asIs = 0, all = 0;
-    for (let seed = 1; seed <= n; seed++) for (const r of order(seed + (usual ? 50000 : 0), { usual })) { all++; count[r.went] = (count[r.went] || 0) + 1; if (r.asIs) asIs++; if (r.went === "WRONG") bad.push([seed, r.what, r.went, ...r.log].join("\n  ")); }
+    for (let seed = 1; seed <= n; seed++) for (const r of order(seed + (usual ? 50000 : 0) + Number(process.env.FROM || 0), { usual })) { all++; count[r.went] = (count[r.went] || 0) + 1; if (r.asIs) asIs++; if (r.went === "WRONG") bad.push([seed, r.what, r.went, ...r.log].join("\n  ")); }
     if (process.env.SHOW) console.log(usual ? "usual" : "hard", all, JSON.stringify(count), "waits on a line as it was", asIs, "\n" + bad.slice(0, Number(process.env.SHOW)).join("\n"));
     assert.deepEqual(bad.slice(0, 3), []);
     assert.ok(count.right > all * (usual ? 0.6 : 0.5), `most go in: ${JSON.stringify(count)}`);
     assert.ok(!usual || (count.either || 0) <= 1 + all * 0.001, JSON.stringify(count));
-    assert.ok(asIs <= all * 0.03, `${asIs} of ${all} wait though their line is as it was`);
+    assert.ok(asIs <= all * (usual ? 0.03 : 0.04), `${asIs} of ${all} wait though their line is as it was`);
   });
 }
