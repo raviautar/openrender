@@ -432,7 +432,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     const put = (p: boolean) => setItems((list) => list.map((x) => (x.id === r.id ? { ...x, pinned: p } : x)));
     put(pinned);
     backTo(r.id);
-    if ((await patch(r.id, { pinned }))?.ok) return;
+    if ((await patch(r.id, { pinned }))?.ok) { flash({ r, at: 0, note: pinned ? "Pinned. It stays at the top." : "Unpinned." }); return; }
     put(!pinned);
     flash({ r, at: 0, error: `Couldn't ${pinned ? "pin" : "unpin"} it just now. Try again.` });
   }
@@ -536,7 +536,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
         <h1 className="app-head-title">Your renders</h1>
         <label className="app-search">
           <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" /></svg>
-          <input type="search" placeholder="Search your renders…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search your renders" enterKeyHint="search" />
+          <input type="search" placeholder="Search names, words, colours, a day…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search your renders" enterKeyHint="search" />
         </label>
         <button type="button" ref={optsButton} className="app-opts-btn" aria-expanded={opts} aria-controls="app-opts" aria-label={on ? `Filter and sort, ${on} on` : "Filter and sort"} onClick={() => setOpts(!opts)}>
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h14M5.5 10h9M8 14h4" /></svg>
@@ -607,6 +607,8 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
       })()}
       {/* Nothing had the words as typed: what came are names close to them, and that is said above them. */}
       {answered && !found.day && found.near && shown.length > 0 && <p className="app-trash-foot app-found-day">Nothing has “{term}”. Names close to it:</p>}
+      {/* How many a search found, as the headings go while it is on. */}
+      {answered && !found.day && !found.near && term.length > 1 && shown.length > 0 && <p className="app-trash-foot app-found-day" role="status">{many(shown.length, "render", "renders")} with “{term}”:</p>}
       {/* Offline: what's here is the list as it was, and it says when. */}
       {offline && items.length > 0 && <p className="app-trash-foot app-offline" role="status">Offline. This is your list as it was at {local ? new Date(asOf).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "the last look"}.</p>}
       {/* New or changed while he was at work in the list: one quiet button; nothing moved meanwhile. */}
