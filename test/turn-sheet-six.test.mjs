@@ -247,3 +247,48 @@ test("how many and how much are never on one axis; the sheet's own chart of both
   const three = p.charts.filter((c) => /Pie/.test(c) && /Cake/.test(c) && /Rolls/.test(c) && !/Rye|White|Spelt|Buns|Tart|Scone/.test(c));
   assert.equal(three.length, 1, p.charts.join(" | "));
 });
+
+test("a budget with names over its groups, a Totaal, and under it what comes in and an offer: the budget is its own lines", async () => {
+  const p = await read({ title: "Festival", rows: [["Post", "Begroot", "Uitgegeven", "Verschil"], ["Podium"], ["Huur", 8000, 8200, "=B3-C3"], ["Licht", 6000, 7100, "=B4-C4"], ["Subtotaal Podium", "=SUM(B3:B4)", "=SUM(C3:C4)", "=B5-C5"], ["Terrein", null, null, "=B6-C6"], ["Toiletten", 1800, 1800, "=B7-C7"], ["Beveiliging", 4200, 5600, "=B8-C8"], ["Subtotaal Terrein", "=SUM(B7:B8)", "=SUM(C7:C8)", "=B9-C9"], ["Totaal", "=B5+B9", "=C5+C9", "=B10-C10"], [], ["Verwachte inkomsten", 41500], ["Extra tent (offerte)", 2350]], f: { "B2:D13": "€#,##0" } });
+  // by hand: 8,000 + 6,000 + 1,800 + 4,200 = 20,000 and 8,200 + 7,100 + 1,800 + 5,600 = 22,700
+  assert.equal(p.lede, "Uitgegeven comes to €22,700, €2,700 over the begroot of €20,000. Most over: Beveiliging, by €1,400.");
+  assert.ok(p.notes.some((n) => n.startsWith("4 rows counted; left out as totals: “Subtotaal Podium”, “Subtotaal Terrein” and “Totaal”.")), p.notes.join(" | "));
+  assert.ok(!p.charts.some((c) => /Terrein|inkomsten/.test(c)), p.charts.join(" | "));
+  // the same with one plain Total and no groups; more of the same under an empty row stays more of the same
+  const q = await read({ title: "Costs", rows: [["Item", "Cost"], ["Rent", 900], ["Power", 100], ["Total", 1000], [], ["Income", 5000], ["Offer", 300]], f: { "B2:B7": "€#,##0" } });
+  assert.match(q.lede, /^Cost comes to €1,000 in all\./);
+  const m = await read({ title: "Costs", rows: [["Item", "Cost"], ["Rent", 900], ["Power", 100], ["Total", 1000], [], ["Rent", 950], ["Power", 80]], f: { "B2:B7": "€#,##0" } });
+  assert.match(m.lede, /^Cost comes to €2,030 in all\./);
+});
+
+test("a count a month with an empty row between, one of them not counted, a note at the end: all of it, and the level to order at is no figure", async () => {
+  const items = [["Oil", 85, 40], ["Flour", 55, 25], ["Beans", 131, 60], ["Rice", 46, 20]], day0 = day("2026-01-30"), rows = [["Counted on", "Item", "In stock", "Order below", "Note"]];
+  for (let m = 0; m < 4; m++) { if (m) rows.push([]); items.forEach(([n, k, o], i) => rows.push([day0 + 30 * m, n, m === 2 && i === 3 ? "not counted" : k - 10 * m, o, m === 2 && i === 3 ? "Eva was ill" : null])); }
+  const p = await read({ title: "Stock", rows, f: { "A2:A20": "dd/mm/yyyy" } });
+  // by hand, 30 April: 85 + 55 + 131 + 46 - 4 × 30 = 197
+  assert.equal(p.lede, "The latest In stock is 197. The highest is 30/01/2026, with 317.");
+  assert.equal(p.tiles.length, 1, p.tiles.join(" | "));
+  assert.ok(p.notes.some((n) => /^16 rows counted\. 1 amount isn't a number, so it isn't counted: “not counted”/.test(n)), p.notes.join(" | "));
+});
+
+test("a week's total over one closed day is a total like the others, not a day of 0; one name that comes back is said once", async () => {
+  const D = (d) => day(`2026-02-0${d}`), rows = [["Day", "Takings"], [D(1), "closed"], ["Week total", "=SUM(B2:B2)"], [D(2), 500], [D(3), 480], [D(4), 510], ["Week total", "=SUM(B4:B6)"], [D(5), 470], [D(6), 520], [D(7), 940], ["Week total", "=SUM(B8:B10)"]];
+  const p = await read({ title: "Takings", rows, f: { "A2:A11": "d mmm yyyy", "B2:B11": "€#,##0" } });
+  // by hand: 500 + 480 + 510 + 470 + 520 + 940 = 3,420
+  assert.match(p.lede, /^Takings comes to €3,420 in all\./);
+  assert.ok(p.notes.some((n) => n.startsWith("7 rows counted; left out as totals: “Week total” (3 times).")), p.notes.join(" | "));
+  assert.doesNotMatch(p.charts.join(" | "), /Week total|lowest €0/);
+});
+
+test("invoices in three moneys: a total for each and never one of all; an invoice that is there twice is said", async () => {
+  const rows = [["Invoice no", "Client", "Currency", "Amount"], ["F-1", "Hartman", "EUR", 1000], ["F-2", "Bluebird", "GBP", 500], ["F-3", "Kaya", "EUR", 1440], ["F-3", "Kaya", "EUR", 1440], ["F-4", "Pine", "USD", 700], ["F-5", "Kaya", "EUR", 60], ["F-6", "Pine", "USD", 50], ["F-7", "Omar", "EUR", 100], ["F-8", "Omar", "EUR", 200], ["F-9", "Omar", "EUR", 300], ["F-10", "Omar", "EUR", 400]];
+  const p = await read({ title: "Invoices", rows, f: { "D2:D12": "#,##0.00" } });
+  // by hand: EUR 1,000 + 1,440 + 1,440 + 60 + 100 + 200 + 300 + 400 = 4,940; USD 750; GBP 500
+  assert.equal(p.lede, "Amount comes to €4,940.00, $750.00 and £500.00.");
+  assert.deepEqual(p.tiles.map((t) => t.split(" Highest")[0]), ["Amount in EUR €4,940.00", "Amount in USD $750.00", "Amount in GBP £500.00"]);
+  assert.ok(p.notes.includes("11 rows counted. “F-3” is there twice, the same in every column, and counts twice."), p.notes.join(" | "));
+  // a fourth money typed later isn't in the totals, and that is said
+  const q = await read({ title: "Invoices", rows, f: { "D2:D12": "#,##0.00" }, later: [{ op: "cells.set", at: "A13", values: [["F-11", "Nordlys", "SEK", 9000]] }] });
+  assert.equal(q.lede, "Amount comes to €4,940.00, $750.00 and £500.00.");
+  assert.match(q.notes.join(" | "), /“Currency” has SEK now as well: what is in it isn't in the totals here\./);
+});

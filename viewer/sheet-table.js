@@ -9,7 +9,7 @@
 //   tableFrom(engine, sid, sheet, r, c) -> the whole table around the cell, from its names row: {r1, c1, r2, c2}
 //   dataRows(engine, sid, sheet, g, from) -> the rows of g from `from` on that are data: no empty row, no row of totals
 //   textDay(v, locale, dmy) -> a date typed as text ("28-03-2026", "2026-03-28") as the day it is (a serial), or null
-//   sameName(t) -> one key for names that differ only in capitals and spaces ("north", " North ")
+//   sameName(t) -> one key for names that differ only in capitals and spaces ("north", " North ", "65+" and "65 +")
 //   spellings(values) -> Map(sameName -> the way to show it) for the names written in more than one way
 //   dayFormat(fmts) -> {fmt, mixed}               the one format for a column of dates that has several
 //   tidyColumn(values, dayFmt, locale, isDay, days) -> a column as a dashboard reads it, numbers kept as text read as numbers (dayFmt: the format its dates show in,
@@ -59,7 +59,7 @@ function markOf(texts, locale) {
   try { own = (1.5).toLocaleString(locale || "en-US").includes(",") ? "," : "."; } catch {}
   return own;
 }
-export const sameName = (t) => String(t ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+export const sameName = (t) => String(t ?? "").trim().replace(/\s+/g, " ").replace(/ ?([+/&-]) ?/g, "$1").toLowerCase();
 // Of names written in more than one way, the one to show: the way most write it; on a tie "West" over "WEST" and "west".
 // -> Map(sameName -> that way), only for the names written in more than one way
 export function spellings(values) {
@@ -115,17 +115,39 @@ export function goesOn(engine, sid, g, r, { again = false } = {}) {
   // many rows a few cells of another kind don't make another table, unless the first row is its names
   const like = (x, c) => x === kinds[c] || (kinds[c] === "*" && x === "w") || also[c]?.has(x);
   const long = used.length >= 20, names = () => { let w = 0, n = 0; for (let c = g.c1; c <= g.c2; c++) { const x = kind(r + 1, c); if (x === "w") { if (!like(x, c - g.c1)) w++; } else if (x) n++; } return w > 0 && !n; };
-  let rows = 0, odd = 0, cells = 0, bare = 0, holes = 0;
+  // under a few rows one cell of another kind in four rows is let through (a word where a count is missing: "not counted"),
+  // not in the first row under, nor where cells the rows above all have are empty; a named column with nothing in it yet
+  // (Note) takes anything
+  // the row above the empty one adds up all there is ("Total" under four subtotals, or under rows with other names than the
+  // ones that follow): what stands under it is no more of it (the income under a list of costs, an offer not taken yet)
+  const grand = () => {
+    let mark = "."; try { mark = (1.5).toLocaleString(locale).includes(",") ? "," : "."; } catch {}
+    const above = [...Array(r - g.r1 - 2)].map((_, i) => g.r1 + 1 + i).filter((k) => !empty(k)), plain = above.filter((k) => !sums(k)), under = [...Array(e - r - 1)].map((_, i) => r + 1 + i);
+    const num = (k, c) => { const v = engine.value(sid, k, c); return typeof v === "number" ? v : typeof v === "string" ? textNumber(v, mark) ?? 0 : 0; };
+    // the row k has the sum of the rows ks in column c, amounts kept as text counted in or not (a SUM leaves them out)
+    const adds = (k, ks, c) => { const v = num(k, c), is = (x) => Math.abs(x - v) <= 1e-6 * Math.max(1, Math.abs(v)); return v !== 0 && (is(ks.reduce((x, q) => x + num(q, c), 0)) || is(ks.reduce((x, q) => x + (typeof engine.value(sid, q, c) === "number" ? num(q, c) : 0), 0))); };
+    const cols = [...Array(g.c2 - g.c1 + 1)].map((_, i) => g.c1 + i), said = cols.filter((c) => num(r - 1, c) && kind(r - 1, c) !== "%" && plain.some((k) => num(k, c)));
+    if (!said.length || !plain.length || !adds(r - 1, plain, said[0])) return false;
+    // a group with a total of its own, whatever its name ("H1", "All"), is more of them
+    if (under.length && cols.some((c) => adds(e, under, c))) return false;
+    if (above.length - plain.length > 1) return true;
+    const name = (k) => sameName(engine.value(sid, k, g.c1)), had = new Set(plain.map(name));
+    return /^(grand |overall |eind)?(totals?|totaal|totalen|sum|summe|gesamt|som|insgesamt)\W*$/.test(name(r - 1)) && kind(r + 1, g.c1) === "w" && ![...under, e].some((k) => had.has(name(k)));
+  };
+  const free = (c) => kinds[c - g.c1] == null && kind(g.r1, c) != null;
+  let rows = 0, odd = 0, cells = 0, bare = 0, holes = 0, own = false;
   if (long && names()) return -1;
   for (let k = r + 1; k <= e; k++) {
     if (long && k === r + 251 && e - k > 100) k = e - 100;
-    if (sums(k)) continue;
+    if (sums(k)) { own = true; continue; }
     let numbers = 0;
-    for (let c = g.c1; c <= g.c2; c++) { const x = kind(k, c); if (!x) { if (filled[c - g.c1]) holes++; continue; } cells++; if (!like(x, c - g.c1)) { if (!long) return -1; odd++; } if (x !== "w") numbers++; }
-    if (!numbers) { if (!long) return -1; bare++; }
+    for (let c = g.c1; c <= g.c2; c++) { const x = kind(k, c); if (!x) { if (filled[c - g.c1]) holes++; continue; } cells++; if (!like(x, c - g.c1) && !(!long && free(c))) { if (!long && k === r + 1) return -1; odd++; } if (x !== "w") numbers++; }
+    if (!numbers) { if (!long && (k === r + 1 || !odd)) return -1; bare++; }
     rows++;
   }
   if (long && rows && (odd > (rows < 20 ? 0.1 : 0.03) * cells || bare > 0.05 * rows || holes > 0.2 * rows * Math.max(1, filled.filter(Boolean).length))) return -1;
+  if (!long && odd && (rows < 4 || odd * 4 > rows || bare * 4 > rows || holes)) return -1;
+  if (rows && !own && sums(r - 1) && r - g.r1 < 2000 && grand()) return -1;
   if (!rows) return e === r + 1 ? e : -1;          // a total alone under the table, past an empty row
   if (e > r + 1) return e;
   return TOTAL.test(said(r + 1)) || (again && filled.every((f, i) => !f || kind(r + 1, g.c1 + i))) ? e : -1;

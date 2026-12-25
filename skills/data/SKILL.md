@@ -118,7 +118,7 @@ Some people read the page by ear, by keyboard or without its colours. The report
 
 ## The shape of a dashboard
 
-Under the title, one sentence from the rows ("Run volume is up 12% on last month"), its number marked. Then three to five headline figures, each with a comparison worked out in a calc and marked, then the charts, then the detail table. Filters go at the top.
+Under the title, one sentence from the rows ("Run volume is up 12% on last month"), its number marked. When they asked something, that sentence is the answer: who or what, by name with its amount (six clients to chase, not only the total and the first two); for a choice, what each option brings, and what it rests on beside it, not at the foot (your own estimate, a cost the sheet doesn't have). Under it, in a line, what was counted and what was left out: totals, rows that are there twice, other currencies, months without a count. Then three to five headline figures, each with a comparison worked out in a calc and marked, then the charts, then the detail table. Filters go at the top. Compare like with like: not today's members beside everybody who left since 2021, nor a sum that comes once beside one a year.
 
 So that a person can put it in front of their boss:
 

@@ -126,3 +126,22 @@ test("passes asked for first and sent later: the eleventh send waits, counted wh
   assert.match(eleventh.text, /10 files sent wait to come in/);
   assert.equal((await curl(passes[10], Buffer.from("# x\n"), { waiting: async () => null })).status, 503, "fails closed");
 });
+
+test("eleven sent side by side, each slowly: all counted before any landed, and still only ten stay", async (t) => {
+  const { curl, agent, w, ann } = setup(t);
+  const service = w.db.client(null).storage.from("render-assets");
+  const waiting = async (folder) => { const { data, error } = await service.list(folder, { limit: 100 }); return error ? null : data.filter((f) => f.id).map((f) => ({ name: f.name, size: Number(f.metadata?.size ?? 1) })); };
+  const remove = (key) => service.remove([key]);
+  const passes = [];
+  for (let k = 0; k < 11; k++) passes.push(addressIn((await agent("import_file", { name: `s${k}.md` })).text));
+  let go; const gate = new Promise((r) => { go = r; });
+  async function* slow() { await gate; yield Buffer.from("# x\n"); }
+  const sends = passes.map((p) => curl(p, Buffer.from("# x\n"), { waiting, remove, chunks: slow() }));
+  await new Promise((r) => setTimeout(r, 50));   // every one has counted, none has landed
+  go();
+  const got = await Promise.all(sends);
+  assert.equal(got.filter((x) => x.status === 200).length, 10, got.map((x) => x.status).join(","));
+  assert.equal(got.filter((x) => x.status === 429).length, 1);
+  const kept = (await waiting(`${ann.ctx.user.id}/.incoming`)).filter((f) => f.size > 0);
+  assert.equal(kept.length, 10, "the one past ten was taken back out");
+});
