@@ -10,6 +10,7 @@
 - Sheets: Try other numbers, in the same menu: a slider for a number, or for the numbers behind a result, and what comes of it, before and after. The whole sheet works with them; nothing in it changes until Keep these numbers, which is one Undo.
 - Dashboards: a fifth format, Letter: the numbers told in a page of words, with a small chart or two, and as a plain page in print.
 - Animations: Export, Frames for a video editor: a PNG for each frame with a clear background, in a .zip with the sound beside them, for DaVinci Resolve, Premiere or After Effects. All of it or one scene.
+- Animations: Add, Record: your voice, talked while the animation plays from where you are; your camera, round in the corner over every scene; or your screen, as a scene of its own. One Undo takes it out. The browser asks first, and the recording stays on this OpenRender.
 - Notify me when my agent is done, under Details in the ··· menu: when an agent finishes or answers while you're in another window, your computer says so. Off until you turn it on; the browser asks then.
 - Slides: Export, Web page (.html): the deck as one file that plays in any browser, offline too, with its transitions and links, without your notes and skipped slides. Made without a browser on the server, so the hosted site has it too. Agents: export_artifact with format html.
 - Agents: export_artifact saves a sheet as PDF. Ask agent under a dashboard starts with the part you picked.

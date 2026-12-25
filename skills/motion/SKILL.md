@@ -231,7 +231,7 @@ The names and numbers are invented: take the timing and the layout, and put the 
 
 ## What it can't do
 
-- Make a voice, music or a sound effect. Use files the user gives you, or leave it silent and let captions carry it.
+- Make a voice, music or a sound effect. Use files the user gives you, or leave it silent and let captions carry it. The user can talk over it themselves: Add, Record, Your voice.
 - Make video with a model. It animates words, shapes, pictures and the user's own videos.
 - 3D, motion blur, or a video with a see-through background.
 - Run on the hosted site. Animations work in OpenRender on the user's own computer.
