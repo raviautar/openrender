@@ -231,7 +231,7 @@ test("hosted search: a search the page dropped stops, and reads no render", asyn
   assert.equal((await ask(gone.signal)).status, 499);
   // dropped while the database answers the list of renders
   const going = new AbortController();
-  db.H.wait = async (i) => { if (i.cols === "id, rev, kind, title, pinned, updated_at, opened_at") going.abort(); };
+  db.H.wait = async (i) => { if (i.cols?.startsWith("id, rev, kind, title, pinned, updated_at, opened_at")) going.abort(); };
   try { assert.equal((await ask(going.signal)).status, 499); } finally { db.H.wait = async () => {}; }
   assert.equal(reads(), 0);
   const kept = new AbortController();
