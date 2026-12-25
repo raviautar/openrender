@@ -185,3 +185,17 @@ test("the row of names again in the middle of a list is no row", async () => {
   assert.equal(p.counted, undefined);
   assert.equal(p.rows[0].split(" / ").length, 4);
 });
+
+// ---------- months
+
+test("months without an order stand on the axis as 0, and the last month is held against the one before it", async () => {
+  const p = await turned("Date|Amount / 2026-01-05|100 / 2026-01-20|200 / 2026-02-03|50 / 2026-02-17|60 / 2026-05-04|80 / 2026-05-09|90");
+  assert.equal(p.charts[0], "Column chart: Amount by month. Jan 2026: 300; Feb 2026: 110; Mar 2026: 0; Apr 2026: 0; May 2026: 170.");
+  assert.deepEqual(p.tiles, ["Amount, total 580 May 2026, up to 2026-05-09: 170, after 0 in Apr 2026"]);
+  // over New Year, split by region
+  const q = await turned("Date|Region|Amount / 2025-11-05|N|100 / 2025-11-20|S|200 / 2025-12-03|N|50 / 2025-12-17|S|60 / 2026-02-04|N|80 / 2026-02-09|S|90");
+  assert.match(q.charts[0], /Jan 2026: N 0 and S 0/);
+  // a year typed wrong makes no forty empty years
+  const w = await turned("Date|Amount / 2026-01-05|100 / 2026-01-20|200 / 2026-02-03|50 / 2026-02-17|60 / 2026-03-04|80 / 2066-03-09|90");
+  assert.equal(w.charts[0], "Column chart: Amount by month. Jan 2026: 300; Feb 2026: 110; Mar 2026: 80; Mar 2066: 90.");
+});
