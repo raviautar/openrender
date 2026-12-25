@@ -47,7 +47,7 @@
 - A new sheet takes the name of the file you bring into it, and a new deck its first heading, as on your computer.
 - An empty Your renders lets you choose a file. It only said to drop one, which a phone can't.
 - An artboard cut off in the wrong place (a tag or a style that is never closed) no longer holds the server when the list of changes is asked for: 6 seconds at 120 KB, minutes at a megabyte, for everybody on it. The same for searching and exporting such a page, and for a page that shows one picture thousands of times: up to half a minute, now about a second.
-- A long run of one sign in a text (spaces or tabs pasted from a file, a line of dots) no longer holds the server when that doc, whiteboard or sheet is saved, exported or turned into something else: 5 to 40 seconds for 30,000 of them, now a moment.
+- A long run of one sign in a text (spaces or tabs pasted from a file, a line of dots) no longer holds the server when that doc, whiteboard or sheet is saved, exported or turned into something else, or when a CSV file with it comes in: up to 40 seconds for 30,000 of them, now a moment.
 - A dashboard you only open stays where it is in Your renders, with its date and the agent's name. It said it was edited just now and went to the top, each time.
 - Connect your agent says when your agent has come in, with something to ask it first right there, and what to do when a line doesn't work; Cursor is named, and where each agent keeps its file. An empty Your renders starts with connecting your agent, and takes a file you drop on it.
 - A chat on a render says when no agent is connected to your account yet, with the way to connect one. It said it was waiting for one.
@@ -104,6 +104,7 @@
 
 ### Sheets
 
+- Something you typed without a line, in a row that somebody deleted before you were back: the page now says it isn't saved, and where you had typed it, also when it opens while the server is away for a moment. Then it said nothing.
 - A tab for each month: a copy of January's tab adds up its own cells. Its pivot table and its named ranges went on reading January, without a word. A list you empty and fill with more rows than it had is counted to its last row, and a line says which totals, with an Undo; the rows past the old end were left out.
 - A column for each month: one put in before the Total is counted by it, and by the average, the chart, the colours, a named range and other tabs that read the months. They stopped at the month before. Typing Mar beside Feb takes the chart, the colours and the totals under the months along too. A line says what changed, with an Undo.
 - A file dropped on a sheet, or next month's rows, goes to the list on the tab you have open first, also when you emptied it: each column under its own name, told by the same list on another tab. It was offered to the first tab's list.

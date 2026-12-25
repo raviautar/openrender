@@ -38,6 +38,23 @@ test("a page opens with edits an earlier visit left, also when the server still 
   await done();
 });
 
+test("what an earlier visit left for a row deleted since is said not to be saved, also when the server can't take the rest yet", async () => {
+  const before = async (a, post) => {
+    const at = `/api/artifacts/${a.id}/sheet`, d = await (await fetch(at)).json(), on = { seq: d.seq, run: d.run, by: ["old"] };
+    localStorage.setItem(`oa-unsaved:${a.id}:old`, JSON.stringify({ at: 1, batches: [{ id: "left-0001", on, ops: [{ op: "cells.set", sheet: "s1", at: "B2", values: [["for b"]] }] }, { id: "left-0002", on, ops: [{ op: "cells.set", sheet: "s1", at: "B3", values: [["for c"]] }] }] }));
+    await post(`${at}/ops`, { ops: [{ op: "rows.delete", at: 2 }] });
+    net.gate = (url, o, go) => (isPost(o) ? refusing() : go());
+  };
+  net.gate = null;
+  p = await openSheet([{ op: "cells.set", at: "A1", values: [["a"], ["b"], ["c"]] }], { before });
+  await until(() => document.querySelectorAll(".toast").some((t) => /Not saved: what you put in B2\. Someone deleted the rows/.test(t.textContent)));
+  net.gate = null;
+  fire("online");
+  await until(async () => (await p.cells()).B2 === "for c");
+  assert.deepEqual(await p.cells(), { A1: "a", A2: "c", B2: "for c" });
+  await done();
+});
+
 test("an edit saved while the sheet is being read stays on the screen", async () => {
   await open([{ op: "cells.set", at: "A1", values: [["x"]] }]);
   let release, held = 0;
