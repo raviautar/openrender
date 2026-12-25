@@ -84,7 +84,21 @@ test("search: a name with a day's word in it is still found when something of th
     ];
     const store = { list: () => items, rootOf: () => { throw new Error("no folder"); }, get: () => ({}), artifactsDir: path.join(dir, "artifacts") };
     const r = await openSearch({ store, dataDir: dir }).search(`${name} delivery`);
-    assert.deepEqual(r.results.map((x) => x.id), ["y1", "x1"], "that day's first, then the name as typed");
-    assert.equal(r.day.split(",")[0], name);
+    assert.deepEqual(r.results.map((x) => x.id), ["x1", "y1"], "the one called that, then that day's");
+    assert.deepEqual([r.day.split(",")[0], r.named], [name, 1]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("search: a render called what was typed comes first, however much was made that day", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-search-day-many-"));
+  try {
+    const at = (back, h = 12) => new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate() - back, h).toISOString();
+    const name = new Date(at(3)).toLocaleDateString("en-US", { weekday: "long" }), doc = (id, title, back) => ({ id, type: "doc", title, updatedAt: at(back), createdAt: at(back), openedAt: at(back) });
+    const items = [doc("m0", `${name} menu`, 40), doc("d0", name, 41), doc("r0", `Rota for ${name}`, 42), ...Array.from({ length: 60 }, (_, i) => doc(`n${i}`, `Menu notes ${i}`, 3))];
+    const store = { list: () => items, rootOf: () => { throw new Error("no folder"); }, get: () => ({}), artifactsDir: path.join(dir, "artifacts") }, s = openSearch({ store, dataDir: dir });
+    const menu = await s.search(`${name.toLowerCase()} menu`);
+    assert.deepEqual([menu.results[0].id, menu.named, menu.total], ["m0", 1, 61]);
+    const day = await s.search(name.toLowerCase(), { limit: 100 });
+    assert.deepEqual([day.results[0].id, day.named, day.total, day.results[1].day, day.results.slice(-2).map((x) => x.id)], ["d0", 1, 63, day.day, ["m0", "r0"]], "the day itself: the one called just that, that day's, then names with the word in them");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

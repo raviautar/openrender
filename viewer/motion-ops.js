@@ -509,7 +509,7 @@ function patched(m, o) {
     const path = p.split("/"), last = path.at(-1);
     if (path.some(badKey) || !["doc", "scene", "el", "caption", "sound", "place"].includes(path[0]) || path.length < 2) no("a patch names something that isn't in an animation");
     // What somebody took out meanwhile stays out.
-    if (path.length > 2 && !own(t[path[0]], path[1]) && !made.has(path.slice(0, 2).join("/"))) continue;
+    if (path[0] !== "doc" && path.length > 2 && !own(t[path[0]], path[1]) && !made.has(path.slice(0, 2).join("/"))) continue;
     const up = [t];
     for (const k of path.slice(0, -1)) { const x = up.at(-1); if (!isObj(own(x, k))) { if (v === null) break; x[k] = {}; } up.push(x[k]); }
     if (up.length < path.length) continue;

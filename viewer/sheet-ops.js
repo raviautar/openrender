@@ -260,7 +260,7 @@ function wrongPart(kind, k, x) {
     case "cols": case "rows":
       if (kind === "cols" ? !(colIndex(k) >= 0 && colIndex(k) < MAX_COLS) : !(/^\d{1,7}$/.test(k) && Number(k) >= 1 && Number(k) <= MAX_ROWS)) return `${JSON.stringify(k)} is not one of the ${kind}`;
       return obj(x) && num(x.w) && num(x.h) ? null : `${k}'s size is a number`;
-    case "frozen": return (k === "rows" || k === "cols") && Number.isInteger(x) && x >= 0 && x < MAX_ROWS ? null : "frozen is {rows, cols}, whole numbers";
+    case "frozen": return k === "colsSet" ? (x === true ? null : "colsSet is true or left out") : (k === "rows" || k === "cols") && Number.isInteger(x) && x >= 0 && x < MAX_ROWS ? null : "frozen is {rows, cols}, whole numbers";
     case "merges": case "protectedRanges": return x === true && range(k) ? null : `${JSON.stringify(k)} is not a range like A1:C3`;
     case "cf": return obj(x) && range(x.range) && obj(x.rule) ? null : "a conditional format has a range like A1:C3 and a rule";
     case "tables":
