@@ -1,0 +1,116 @@
+// A sheet's Excel file come back after both of them went on working: whatever order they each typed, renamed, put lines
+// in, took them out, sorted and moved in, all of hers taken puts no figure on another row or in another column than she
+// meant, and changes or loses nothing of his, unless it was said first (clash) or set apart as a question (apart).
+// Seeded, so a failure comes back by its number: node -e and orders(seed).story() (test/fixtures/sheet-orders.mjs).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { orders } from "./fixtures/sheet-orders.mjs";
+import { takeOps, apartLine } from "../viewer/sheet-back.js";
+import { compareValues } from "../viewer/sheet-compare.js";
+import { applySheetOps, normalizeBook, normalizeSheet } from "../viewer/sheet-ops.js";
+
+function many(from, n, opts) {
+  let taken = 0, asked = 0;
+  for (let seed = from; seed < from + n; seed++) {
+    const r = orders(seed, opts);
+    assert.deepEqual(r.wrong, [], `order ${seed} ${JSON.stringify(opts || {})}\n${r.wrong.length ? r.story() : ""}`);
+    taken += r.taken; if (r.apart) asked++;
+  }
+  return { taken, asked };
+}
+test("random orders of the two of them, rows and columns of every kind", () => {
+  const { taken, asked } = many(1, 500);
+  assert.ok(taken > 2000, "and most of hers goes in by itself");
+  assert.ok(asked < 200, "with a question in fewer than two in five");
+});
+test("random orders in small tables, where a row more or less is much of it", () => { many(1000, 300, { rows: 4 }); });
+test("random orders among rows with the same words and amounts", () => { many(2000, 300, { rows: 12, dup: true }); });
+test("random orders of the usual kind in 40 rows: few questions", () => {
+  const { asked } = many(3000, 150, { rows: 40, dup: false, kinds: ["edit", "insert", "delete", "sort"] });
+  assert.ok(asked < 15);
+});
+test("orders that went wrong once", () => {
+  for (const [rows, dup, ...seeds] of [[0, undefined, 24786, 25288, 1020204, 1020765, 2027349], [4, undefined, 84473, 85896, 1084769], [7, undefined, 1041102, 3042084, 3044183, 3044618], [9, undefined, 306533, 4301505], [12, true, 103281, 104658], [5, true, 111918, 113659, 1113489, 4112259]])
+    for (const seed of seeds) many(seed, 1, { ...(rows ? { rows } : {}), ...(dup ? { dup } : {}) });
+});
+
+// ---------- the cases by themselves, each in words
+
+const book = (rows, sid = "s1") => { const cells = {}; rows.forEach((row, r) => row.forEach((v, c) => { if (v != null) cells[String.fromCharCode(65 + c) + (r + 1)] = typeof v === "string" && v[0] === "=" ? { f: v } : { v }; })); return { book: normalizeBook({ sheets: [{ id: sid, name: "Costs" }] }), sheets: { [sid]: normalizeSheet({ cells }) } }; };
+const read = (m) => { const S = m.sheets.s1.cells, out = []; for (const [a, c] of Object.entries(S)) { const [, col, r] = /^([A-Z]+)(\d+)$/.exec(a); (out[r - 1] ||= [])[col.charCodeAt(0) - 65] = c.f ?? c.v; } return out.map((r) => r.join(" ")); };
+const take = (sent, file, live) => { const r = takeOps(compareValues(sent, file), file, live, undefined, sent); applySheetOps(live, r.ops); return r; };
+const HEAD = ["Item", "Amount"], ROWS = [["Rent", 1000], ["Power", 200], ["Coffee", 300], ["Bread", 400], ["Milk", 50]];
+
+test("he sorted since it went out, she corrects a figure and puts a row in: the figure is on its own row", () => {
+  const sorted = [ROWS[4], ROWS[1], ROWS[2], ROWS[3], ROWS[0]], hers = ROWS.map((r) => (r[0] === "Coffee" ? ["Coffee", 333] : r));
+  const live = book([HEAD, ...sorted]);
+  const r = take(book([HEAD, ...ROWS]), book([HEAD, ...hers, ["Tea", 77]]), live);
+  assert.deepEqual([r.clash, r.apart], [[], []]);
+  assert.deepEqual(read(live), ["Item Amount", "Milk 50", "Tea 77", "Power 200", "Coffee 333", "Bread 400", "Rent 1000"]);
+});
+test("she sorted in Excel and put a row in: the order here stays, the figure is on its own row", () => {
+  const live = book([HEAD, ...ROWS]);
+  const r = take(book([HEAD, ...ROWS]), book([HEAD, ROWS[4], ROWS[1], ["Coffee", 333], ROWS[3], ROWS[0], ["Tea", 77]]), live);
+  assert.deepEqual(read(live), ["Item Amount", "Rent 1000", "Tea 77", "Power 200", "Coffee 333", "Bread 400", "Milk 50"]);
+  assert.match(r.kept.join(), /sorted the rows on “Costs”: the order here stays/);
+});
+test("two rows with the same words, he changed one and she changed one: a question, not a guess", () => {
+  const twins = [["Rent", 1000], ["Milk", 50], ["Milk", 50], ["Tea", 77]];
+  const live = book([HEAD, twins[0], ["Milk", 52], twins[2], twins[3]]);
+  const r = take(book([HEAD, ...twins]), book([HEAD, twins[3], ["Milk", 55], twins[1], twins[0]]), live);
+  assert.deepEqual(r.ops, []);
+  assert.deepEqual(read(live), ["Item Amount", "Rent 1000", "Milk 52", "Milk 50", "Tea 77"]);
+  assert.equal(r.apart.length, 1);
+  assert.match(apartLine(r.apart[0]), /^On “Costs”: Row 3 in their file \(Milk, 55\): not certain which row here it is, row 3 \(Milk, 52\) or row 4 \(Milk, 50\)$/);
+});
+test("a row she took out and he wrote in since stays, and is a question; so is a column", () => {
+  const wide = [["Guest", "Nights", "Paid"], ["Ana", 2, "no"], ["Ben", 2, "no"], ["Cleo", 1, "no"]];
+  const live = book([wide[0], wide[1], ["Ben", 2, "paid in cash"], wide[3]]);
+  const r = take(book(wide), book([wide[0], wide[1], wide[3]]), live);
+  assert.deepEqual(r.ops, []);
+  assert.match(apartLine(r.apart[0]), /They took out the row Ben, 2, no: it was changed here since, row 3 \(Ben, 2, paid in cash\)/);
+  const live2 = book([wide[0], ["Ana", 2, "yes"], ["Ben", 2, "yes"], wide[3]]), q = take(book(wide), book(wide.map((x) => x.slice(0, 2))), live2);
+  assert.deepEqual(q.ops, []);
+  assert.match(apartLine(q.apart[0]), /They took out the column Paid: it was changed here since/);
+});
+test("a row he took out that she changed is said, not dropped", () => {
+  const live = book([HEAD, ROWS[0], ROWS[1], ROWS[3], ROWS[4]]);
+  const r = take(book([HEAD, ...ROWS]), book([HEAD, ...ROWS.map((x) => (x[0] === "Coffee" ? ["Coffee", 333] : x))]), live);
+  assert.deepEqual(r.ops, []);
+  assert.equal(apartLine(r.apart[0]), "On “Costs”: Row 4 in their file (Coffee, 333): that row isn't here any more");
+});
+test("both put a row in over the total: it counts both, and that is nobody's change over the other's", () => {
+  const sent = [HEAD, ...ROWS, ["Total", "=SUM(B2:B6)"]], live = book([HEAD, ...ROWS, ["Paint", 60], ["Total", "=SUM(B2:B7)"]]);
+  const r = take(book(sent), book([HEAD, ...ROWS, ["Tea", 77], ["Total", "=SUM(B2:B7)"]]), live);
+  assert.deepEqual([r.clash, r.apart], [[], []]);
+  assert.deepEqual(read(live).slice(-3), ["Tea 77", "Paint 60", "Total =SUM(B2:B8)"]);
+});
+test("a formula of hers is written for where its cells are here", () => {
+  const live = book([["Costs of March", null], [null, null], HEAD, ...ROWS]);
+  const r = take(book([HEAD, ...ROWS]), book([[...HEAD, "With VAT"], ...ROWS.map((x, i) => [...x, `=B${i + 2}*1.21`])]), live);
+  assert.deepEqual([r.clash, r.apart], [[], []]);
+  assert.equal(live.sheets.s1.cells.C4.f, "=B4*1.21");
+  assert.equal(live.sheets.s1.cells.C8.f, "=B8*1.21");
+});
+test("taken in part, then all: what is in already isn't put in again", () => {
+  const sent = book([HEAD, ...ROWS]), file = book([HEAD, ROWS[0], ["Tea", 77], ...ROWS.slice(1, 4)]), live = book([HEAD, ...ROWS]), cmp = compareValues(sent, file);
+  applySheetOps(live, takeOps(cmp, file, live, (sid, r, c) => r === 2 && c === 1, sent).ops);
+  assert.deepEqual(read(live)[2], " 77");
+  applySheetOps(live, takeOps(cmp, file, live, undefined, sent).ops);
+  assert.deepEqual(read(live), ["Item Amount", "Rent 1000", "Tea 77", "Power 200", "Coffee 300", "Bread 400"]);
+  const done = takeOps(cmp, file, live, undefined, sent);
+  assert.deepEqual([done.ops, done.apart], [[], []]);
+});
+test("a note or a link on a cell counts as part of it, and a cell without one is none the worse", () => {
+  const sent = book([HEAD, ...ROWS]), file = structuredClone(sent), live = structuredClone(sent);
+  file.sheets.s1.cells.B3 = { v: 200, note: "Check the meter" };
+  const r = take(sent, file, live);
+  assert.equal(r.cells, 1);
+  assert.equal(live.sheets.s1.cells.B3.note, "Check the meter");
+});
+test("a row with nothing but a note in a column she put in isn't an empty row: it comes along, also when the rows are in another order", () => {
+  const live = book([HEAD, ROWS[4], ROWS[0], ROWS[1], ROWS[2], ROWS[3]]);
+  const r = take(book([HEAD, ...ROWS]), book([[...HEAD, "Notes"], ...ROWS.map((x) => [...x, "seen"]), [null, null, "All checked by Mira"]]), live);
+  assert.deepEqual(r.apart, []);
+  assert.ok(read(live).some((x) => x.trim() === "All checked by Mira"), read(live).join(" | "));
+});

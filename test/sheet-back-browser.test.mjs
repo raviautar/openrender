@@ -6,6 +6,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { journey, skip } from "./journey-kit.mjs";
 import { bookkeeper } from "./fixtures/bookkeeper.mjs";
+import { readXlsx, xlsx } from "../lib/xlsx.mjs";
+import { readBack } from "../lib/xlsx-back.mjs";
 
 const CSV = "Date,Counterparty,Amount,Category\n2026-01-02,CardPay BV,512.40,Sales\n2026-01-02,Bakkerij Korenaar,-164.20,Bakery\n2026-01-05,Energie Samen,-612.40,Energy\n2026-01-08,Koffiebranderij Noord,-268.14,Coffee\n";
 
@@ -55,6 +57,49 @@ test("her Excel file comes back onto the open sheet: said without moving it, loo
     await J.toast(/^Left Mira Smit’s file\. Nothing in the sheet changed/, "said");
     await J.until(`document.querySelector(".sx-back-chip").hidden && !document.body.classList.contains("sx-viewing")`, "gone");
     assert.equal((await cells()).C3.v, -164.2);
+  });
+});
+
+test("a change that could be on either of two rows is listed under Changes and left out by Take all; the file waits until it is in; a row only taken out has the button too", { skip, timeout: 180000 }, async () => {
+  await journey(async (J) => {
+    const id = (await J.reimport("costs.csv", Buffer.from("Item,Amount\nMilk,50\nMilk,50\nRent,1000\nTea,77\n"), "Costs")).body.id;
+    const state = async () => { const s = await J.call(`/api/artifacts/${id}/sheet`), c = s.sheets[s.book.sheets[0].id].cells; return ["2", "3", "4", "5"].map((r) => (c[`A${r}`] ? `${c[`A${r}`].v} ${c[`B${r}`].v}` : "")).join(", "); };
+    const op = (at, v) => J.call(`/api/artifacts/${id}/sheet/ops`, { ops: [{ op: "cells.set", at, values: [[v]] }] });
+    const excel = async (change) => { const sent = Buffer.from(await (await fetch(`${J.s.url}/api/artifacts/${id}/sheet/export?format=xlsx`)).arrayBuffer()), m = readXlsx(sent), b = readBack(sent); change(m.sheets[m.book.sheets[0].id].cells); return xlsx(m, { source: { id: b.source, sent: b.sent } }); };
+    const back = async (buf) => { const r = await fetch(`${J.s.url}/api/artifacts/import?file=costs.xlsx`, { method: "POST", body: buf }).then((x) => x.json()); assert.equal(r.id, id); };
+    // hers: sorted, one of the two Milks 55, Rent 1100; his, since: the first Milk 52
+    const hers = await excel((c) => { Object.assign(c, { A2: { v: "Rent" }, B2: { v: 1100 }, A4: { v: "Milk" }, B4: { v: 55 } }); });
+    await J.open(`/a/${id}`);
+    await J.until(`document.querySelector(".sx-name")?.value === "A1"`, "the sheet is open");
+    await op("B2", 52);
+    await back(hers);
+    await J.until(`!document.querySelector(".sx-back-chip").hidden`, "a button over the sheet");
+    await J.click(`document.querySelector(".sx-back-chip")`, "the changes");
+    await J.until(`document.querySelector(".sx-version .vb-chg-btn")?.textContent === "Changes, 1 to decide"`, "one to decide");
+    await J.click(`document.querySelector(".sx-version .vb-chg-btn")`, "Changes");
+    assert.match(await J.run(`document.querySelector(".sx-version .vb-chg-pop").textContent`), /not certain which row here it is, row 2 \(Milk, 52\) or row 3 \(Milk, 50\)/);
+    await J.shot("back-to-decide");
+    await J.click(`document.querySelector(".sx-take-all")`, "Take all");
+    await J.toast(/^Took 1 cell from their file\. 1 change waits for you to decide/, "said");
+    await J.until(`!document.querySelector(".sx-back-chip").hidden && !document.body.classList.contains("sx-viewing")`, "the file still waits");
+    await J.server(state, (s) => s === "Milk 52, Milk 50, Rent 1100, Tea 77", "the rest is in, the Milks as they were");
+    await J.click(`document.querySelector(".sx-back-chip")`, "again");
+    await J.click(`document.querySelector(".sx-take-all")`, "Take all again");
+    await J.toast(/^Not certain where this goes in the sheet: see Changes/, "nothing guessed");
+    // put where it belongs by hand: done with
+    await op("B2", 55);
+    await J.open(`/a/${id}`);
+    await J.until(`document.querySelector(".sx-name")?.value === "A1"`, "open again");
+    await J.wait(400);
+    assert.equal(await J.run(`document.querySelector(".sx-back-chip").hidden`), true, "nothing waits any more");
+
+    // one row taken out, and nothing else
+    await back(await excel((c) => { Object.assign(c, { A3: c.A4, B3: c.B4, A4: c.A5, B4: c.B5 }); delete c.A5; delete c.B5; }));
+    await J.until(`!document.querySelector(".sx-back-chip").hidden`, "a button for it too");
+    await J.click(`document.querySelector(".sx-back-chip")`, "the changes");
+    await J.click(`document.querySelector(".sx-take-all")`, "Take all");
+    await J.server(state, (s) => s === "Milk 55, Rent 1100, Tea 77, ", "the row is out");
+    await J.until(`document.querySelector(".sx-back-chip").hidden`, "and it is done with");
   });
 });
 

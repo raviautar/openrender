@@ -6,6 +6,8 @@ import assert from "node:assert/strict";
 import { hosted as setup } from "./fake-supabase.mjs";
 import { inWord, MD } from "./fixtures/in-word.mjs";
 import { bookkeeper } from "./fixtures/bookkeeper.mjs";
+import { readXlsx, xlsx } from "../lib/xlsx.mjs";
+import { readBack } from "../lib/xlsx-back.mjs";
 
 test("hosted: a doc's Word file come back, brought in on another instance, lands on the doc and is kept in its row", async (t) => {
   const w = setup(t), ann = w.person("ann");
@@ -36,6 +38,40 @@ test("hosted: a sheet's Excel file come back, brought in on another instance, wa
   assert.ok(r.body.back);
   assert.ok(w.row(id).rev > rev, "saved in its row");
   assert.equal((await ann.call("GET", `/api/artifacts/${id}/sheet/back`, null, w.newHost())).body.length, 1, "a third instance has it waiting");
+});
+
+test("hosted: a sheet sent as Excel keeps one copy of itself as it went out, also when something else is saved in the same moment; many go to the bucket and come down only for what reads them", async (t) => {
+  const w = setup(t), ann = w.person("ann");
+  const id = (await ann.call("POST", "/api/artifacts/import?file=bank.csv&title=Bank", Buffer.from("Date,Counterparty,Amount\n2026-01-02,CardPay BV,512.40\n2026-01-02,Bakkerij Korenaar,-164.20\n"))).body.id;
+  const A = w.newHost(), B = w.newHost(), sheet = `/api/artifacts/${id}/sheet`, set = (at, v, host) => ann.call("POST", `${sheet}/ops`, { ops: [{ op: "cells.set", at, values: [[v]] }] }, host);
+  const out = (host) => ann.call("GET", `${sheet}/export?format=xlsx`, null, host), kept = () => ["files", "blobs"].map((k) => Object.keys(w.row(id).content[k]).filter((f) => f.startsWith(".sheet-sent/")).length);
+  await ann.call("GET", sheet, null, A);
+  // a save at another instance between this one's read of the row and its write
+  let once = true;
+  w.db.H.before = async (q) => { if (once && q.op === "update" && q.values?.content) { once = false; assert.equal((await set("D1", "note", B)).status, 200); } return null; };
+  const sent = (await out(A)).body;
+  w.db.H.before = null;
+  assert.ok(!once, "it did happen");
+  assert.deepEqual(kept(), [1, 0], "the copy is in the row");
+  const rev = w.row(id).rev;
+  await out(A); await out(B);
+  assert.equal(w.row(id).rev, rev, "sent again as it was: nothing written");
+  await set("C2", 515.4, B);
+  const f = readXlsx(sent), b = readBack(sent);
+  f.sheets[f.book.sheets[0].id].cells.C3 = { v: -146.2 };
+  const r = await ann.call("POST", "/api/artifacts/import?file=bank.xlsx", xlsx(f, { source: { id: b.source, sent: b.sent } }), B);
+  assert.deepEqual(r.body.cells, [{ tab: "Sheet1", at: "C3", was: "-164.2", now: "-146.2" }], "hers, and not his since");
+
+  // copies past what a row carries: in the bucket, and there for the page that looks at the file come back
+  await ann.call("POST", `${sheet}/ops`, { ops: [{ op: "cells.set", at: "F1", values: Array.from({ length: 60 }, (_, i) => [`${i} ${"long text ".repeat(1500)}`]) }] }, B);
+  for (let k = 0; k < 3; k++) { await set("C2", 600 + k, B); assert.equal((await out(B)).status, 200); }
+  assert.deepEqual(kept().map((n) => n > 0), [false, true], "in the bucket");
+  const C = w.newHost();
+  const [one] = (await ann.call("GET", `${sheet}/back`, null, C)).body;
+  assert.equal((await ann.call("GET", `${sheet}/back/${one.id}`, null, C)).body.base.sheets[f.book.sheets[0].id].cells.C2.v, 512.4, "as it went out");
+  const before = w.row(id).rev;
+  await out(C);
+  assert.equal(w.row(id).rev, before, "and an instance that never had it knows the last copy is the same");
 });
 
 test("hosted: a file naming somebody else's render comes in as a new one of the person's own", async (t) => {

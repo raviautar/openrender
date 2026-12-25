@@ -36,7 +36,7 @@ import { orderOf, shiftSegments, keepSegments } from "./sheet-order.js";
 import { createSaveQueue, bindSaveQueue, saveNotice } from "./save-queue.js";
 import { shown } from "./threads.js";
 import { compareBooks, compareValues, tabChanged, marksFor, cellText } from "./sheet-compare.js";
-import { takeOps } from "./sheet-back.js";
+import { takeOps, writtenIn, apartLine } from "./sheet-back.js";
 import { compareSelect, changesButton, setChanges, wireChanges, legend } from "./versions.js";
 
 const enc = encodeURIComponent;
@@ -2661,7 +2661,9 @@ export async function startSheet(A, ctx) {
     const V = G.viewing;
     V.v = { id: bid, at: d.at }; V.list = []; V.against = "";
     V.data = { book: d.book, sheets: d.sheets };
-    V.back = { id: bid, by: d.by, base: d.base, cmp: compareValues(d.base || V.liveModel, V.data) };
+    // against what was written in the file; where the sheet as it went out isn't kept any more, nothing is called theirs
+    V.back = { id: bid, by: d.by, base: d.base, cmp: compareValues(d.base ? writtenIn(d.base, d.out) : V.data, V.data) };
+    const all = takeOps(V.back.cmp, V.data, V.liveModel, undefined, d.base), asks = all.apart.length;
     G.model = { book: d.book, sheets: d.sheets };
     G.engine = createEngine(G.model);
     if (!G.model.sheets[G.sid] || !V.back.cmp.tabs.some((t) => t.sid === G.sid && tabChanged(t))) G.sid = V.back.cmp.tabs.find(tabChanged)?.sid || G.model.book.sheets[0].id;
@@ -2672,10 +2674,12 @@ export async function startSheet(A, ctx) {
     G.versionMarks = new Map(V.back.cmp.tabs.filter((t) => t.rows).map((t) => [t.sid, marksFor(t, "newer")]));
     const bar = stage.querySelector(".sx-version");
     bar.hidden = false;
-    const said = `${V.back.cmp.said[0].toUpperCase()}${V.back.cmp.said.slice(1)}, from the sheet as it went out`;
+    const said = d.base ? `${V.back.cmp.said[0].toUpperCase()}${V.back.cmp.said.slice(1)}, from the sheet as it went out` : "The sheet as it went out isn’t kept any more, so what they changed can’t be told apart";
     bar.innerHTML = `<span class="sx-vwhat" title="${esc(d.file || "")}">${esc(who)} Excel file · ${esc(relTime(d.at))}</span><span class="grow"></span>${changesButton()}<button type="button" class="btn sx-take-these" title="The selected cells as they are in this file, in today's sheet">Take these cells</button><button type="button" class="btn sx-take-all">Take all</button><button type="button" class="btn sx-back-leave">Leave it</button><button type="button" class="btn sx-back">Back to current</button>`;
     wireChanges(bar);
-    setChanges(bar, `${legend([["chg", "changed"], ["add", "put in"], ["del", "taken out"]])}<p class="vb-said">${esc(said)}</p>`);
+    setChanges(bar, `${d.base ? legend([["chg", "changed"], ["add", "put in"], ["del", "taken out"]]) : ""}<p class="vb-said">${esc(said)}</p>${asks ? `<p class="vb-said"><b>Not certain where ${asks === 1 ? "this goes" : "these go"}</b>, so Take all leaves ${asks === 1 ? "it" : "them"} out. Copy what you want and paste it where it belongs:</p><ul class="vb-asks">${all.apart.slice(0, 40).map((x) => `<li>${esc(apartLine(x))}</li>`).join("")}${asks > 40 ? `<li>and ${asks - 40} more</li>` : ""}</ul>` : ""}${all.kept.length ? `<p class="vb-said">${all.kept.slice(0, 12).map((x) => esc(x)).join("<br>")}</p>` : ""}`);
+    if (asks) bar.querySelector(".vb-chg-btn").textContent = `Changes, ${asks} to decide`;
+    if (!d.base) for (const x of [".sx-take-these", ".sx-take-all"]) bar.querySelector(x).hidden = true;
     bar.querySelector(".sx-back").addEventListener("click", () => { closeVersion(); renderBackBar(); });
     bar.querySelector(".sx-take-these").addEventListener("click", () => takeBack(false));
     bar.querySelector(".sx-take-all").addEventListener("click", () => takeBack(true));
@@ -2691,19 +2695,24 @@ export async function startSheet(A, ctx) {
     const ranges = G.sel.ranges.map(X.clip), sid = G.sid;
     const pick = all ? () => true : (s, r, c) => s === sid && r != null && ranges.some((g) => r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2);
     const r = takeOps(V.back.cmp, V.data, V.liveModel, pick, V.back.base);
-    if (!r.ops.length) { toast(all ? "Nothing in this file differs from the sheet as it went out." : "None of these cells were changed in the file. Select cells marked as changed, or Take all."); return; }
+    if (!r.ops.length) {
+      toast(r.apart.length ? `Not certain where ${r.apart.length === 1 ? "this goes" : "these go"} in the sheet: see Changes` : r.there ? "What they changed is in the sheet already" : all ? "Nothing in this file differs from the sheet as it went out" : "None of these cells were changed in the file. Select cells marked as changed, or Take all.");
+      return;
+    }
     if (r.clash.length) {
       const ok = await confirmDialog({ title: "Take theirs over yours?", body: `${r.clash.slice(0, 3).join(", ")}${r.clash.length > 3 ? ` and ${r.clash.length - 3} more` : ""} changed here too since the file went out. Theirs goes over ${r.clash.length === 1 ? "it" : "them"}.`, confirm: "Take theirs" });
       if (!ok || G.viewing !== V) return;
     }
-    const { id: bid, by } = V.back;
+    const { id: bid, by, cmp, base: went } = V.back;
     closeVersion();
     const n = (k, one, more) => (k === 1 ? `1 ${one}` : `${k} ${more}`);
     const what = [r.cells && n(r.cells, "cell", "cells"), r.lines && n(r.lines, "row or column", "rows and columns"), r.tabs && n(r.tabs, "tab", "tabs")].filter(Boolean).join(", ");
     if (!apply(r.ops)) { renderBackBar(); return; }
-    undoToast(`Took ${what} from ${by ? `${by}’s` : "their"} file.`);
-    // all of it taken: the file is done with (Undo takes the cells back; the file can be brought in again)
-    if (all) { try { await req("DELETE", `${base}/back/${enc(bid)}`); } catch {} await loadBacks(); } else renderBackBar();
+    undoToast(`Took ${what} from ${by ? `${by}’s` : "their"} file.${all && r.apart.length ? ` ${r.apart.length === 1 ? "1 change waits" : `${r.apart.length} changes wait`} for you to decide.` : ""}`);
+    // all of it in, at once or bit by bit: the file is done with (Undo takes the cells back; the file can be brought in
+    // again). What isn't certain where it goes keeps it waiting.
+    const left = takeOps(cmp, V.data, G.model, undefined, went);
+    if (!left.ops.length && !left.apart.length) { try { await req("DELETE", `${base}/back/${enc(bid)}`); } catch {} await loadBacks(); } else renderBackBar();
   }
   async function leaveBack(bid) {
     const b = backs.find((x) => x.id === bid) || G.viewing?.back;
