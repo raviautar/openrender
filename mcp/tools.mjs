@@ -683,9 +683,11 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       const { hash, ...rest } = r;
       // A board or a slide is in project/: it names a picture one folder up.
       const kind = /^assets\//.test(path) ? (await getArtifact(aid).catch(() => null))?.type : null;
-      const use = kind === "design" ? { in_a_board: `<img src="../${path}">` } : kind === "slides" ? { in_a_slide: `<img src="../${path}">` } : {};
+      const use = kind === "design" ? { in_a_board: `<img src="../${path}">` } : kind === "slides" ? { in_a_slide: `<img src="../${path}">` } : kind === "motion" ? { in_the_animation: `"src": "${path}"` } : {};
       const ground = theme ? await slides.deck.groundOf(aid, old?.toString("utf8") || "", body.toString("utf8")) : {};
-      return pretty({ ...rest, ...use, base: seen.wrote(aid, path, hash || contentHash(body)), ...ground, ...(await unshown(aid, path)), url: artifactLink(aid) });
+      // (an animation has a base of its own, and this file's was taken for it)
+      const now = seen.wrote(aid, path, hash || contentHash(body));
+      return pretty({ ...rest, ...use, ...(kind === "motion" ? {} : { base: now }), ...ground, ...(await unshown(aid, path)), url: artifactLink(aid) });
     },
 
     async edit_file({ id: aid, path, edits }) {

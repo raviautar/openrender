@@ -137,7 +137,7 @@ test("the file isn't written as a file; what it names is", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openrender-motion-"));
   try {
     fs.writeFileSync(path.join(dir, "mark.svg"), '<svg viewBox="0 0 10 10"><circle r="4"/></svg>');
-    await ok("write_file", { id, path: "assets/mark.svg", from: path.join(dir, "mark.svg") });
+    const put = await ok("write_file", { id, path: "assets/mark.svg", from: path.join(dir, "mark.svg") }); assert.equal(put.base, undefined, "no base to take for the animation's"); assert.equal(put.in_the_animation, '"src": "assets/mark.svg"');
     const r = await ok("edit_motion", { id, ops: [{ op: "el.add", scene: "hook", el: { id: "mark", type: "image", src: "assets/mark.svg", w: 100 } }] });
     assert.ok(!r.warnings.some((w) => /mark\.svg/.test(w)), JSON.stringify(r.warnings));
 
