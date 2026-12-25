@@ -52,7 +52,7 @@ test("a part by its words: a paragraph over the line it became, a list whole; wo
 
   await assert.rejects(T.call("restore_version", { id: a.id, version: first, part: "rye" }), /2 parts have those words: paragraph “Rye is 3\.50 a loaf\.”, table/);
   await assert.rejects(T.call("restore_version", { id: a.id, version: first, part: "croissant" }), /no part of that version not in today's doc has those words/);
-  await T.call("restore_version", { id: a.id, version: first, part: "Rye is 3.50" });
+  assert.match(await T.call("restore_version", { id: a.id, version: first, part: "Rye is 3.50" }), /The paragraph is back in place of “Rye is [^”]+”, which it became since/, "with the words that went");
   assert.equal((await j("GET", tab)).body.markdown, "## Prices\n\nRye is 3.50 a loaf.\n\nWe bake on:\n\nThe end.\n");
   const r = JSON.parse(await T.call("restore_version", { id: a.id, version: first, part: "Thursday" }));
   assert.match(r.put, /The list is back/);

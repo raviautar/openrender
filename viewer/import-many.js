@@ -57,9 +57,9 @@ export const asNewLabel = (r) => (r.type === "sheet" || r.type === "doc" ? "Open
 // suggestions, its comments) goes again. (What was there from an earlier time stays.)
 export async function notOnto(r) {
   if (r?.type !== "sheet" && r?.type !== "doc") return;
-  const at = `/api/artifacts/${enc(r.id)}`, send = (u, method) => fetch(u, { method, headers: { "content-type": "application/json" }, body: "{}" }).catch(() => {});
+  const at = `/api/artifacts/${enc(r.id)}`, send = (u, method, body = {}) => fetch(u, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => {});
   const away = [...(r.type === "sheet" && r.back && !r.again ? [`${at}/sheet/back/${enc(r.back)}`] : []), ...(r.threads || []).map((t) => `${at}/comments/${enc(t)}`)];
-  await Promise.all([...away.map((u) => send(u, "DELETE")), ...(r.type === "doc" ? (r.sgIds || []).map((s) => send(`${at}/doc/suggestions/${enc(s)}/reject`, "POST")) : [])]);
+  await Promise.all([...away.map((u) => send(u, "DELETE")), ...(r.type === "doc" && r.sgIds?.length ? [send(`${at}/doc/suggestions/unbring`, "POST", { ids: r.sgIds })] : [])]);
 }
 // A line at the bottom (how far it is, or what was done with an Undo): {text(t), remove()}.
 function line(text, { ms = 0, action = null, also = null, error = false } = {}) {

@@ -30,7 +30,7 @@
 
 ### Dashboards
 
-- You and somebody else add a word at the same place in the same moment, and theirs starts with the letters of yours (car, carpet): you are asked which stays. Yours went without a word.
+- You and somebody else add a word at the same place in the same moment, and one starts with the letters of the other (car, carpet): you are asked which stays. The shorter one went without a word.
 - ⌘Z pressed right after ⇧⌘Z, just as the dashboard is drawn again, counts. It sometimes did nothing.
 
 ### Designs
