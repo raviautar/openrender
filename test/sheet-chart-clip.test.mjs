@@ -1,7 +1,11 @@
 // A chart scrolls under the column letters and the frozen rows and columns, and never covers them.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { paneClip, HH, HW } from "../viewer/sheet-grid.js";
+import { HH, HW } from "../viewer/sheet-grid.js";
+import { makeWindow } from "./fake-dom.mjs";
+
+globalThis.document ??= makeWindow().document;
+const { paneClip } = await import("../viewer/sheet-side.js");
 
 const L = { fr: 1, frH: 23, fc: 0, fcW: 0 };
 
