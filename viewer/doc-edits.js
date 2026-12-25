@@ -836,7 +836,7 @@ function delAt(blocks, s, plains = null) {
   return now === key || (key.length === 20000 && now.startsWith(key)) ? bi : -1;
 }
 
-const LOST = "the line this suggestion is on was taken out, or changed so much that it can't be told which line it is now";
+const LOST = "it can't be told any more which line this suggestion is for: that line was taken out, or changed along with one like it";
 
 // Apply a suggestion to blocks (changed in place). Throws EditError when its words are gone.
 // others: the doc's other suggestions, those on the same table kept with what they are on (doc-table-edits.js).
@@ -844,7 +844,7 @@ export function acceptInto(blocks, s, others = []) {
   if (ofTable(s)) return acceptTable(blocks, s, spliceRuns, (m) => new EditError(m), others);
   if (s.kind === "text") {
     const at = locateSg(blocks, s);
-    if (!at) throw new EditError(lineLost(s) ? LOST : "the words this suggestion changes are no longer there");
+    if (!at) throw new EditError(lostLine(s) != null ? LOST : "the words this suggestion changes are no longer there");
     const b = blocks[at.bi];
     const whole = at.start === 0 && at.end === plainOf(b).length && !s.text && s.quote;
     if (whole && s.block) blocks.splice(at.bi, 1);
@@ -856,13 +856,13 @@ export function acceptInto(blocks, s, others = []) {
   }
   if (s.kind === "del") {
     const bi = delAt(blocks, s);
-    if (bi < 0) throw new EditError(lineLost(s) ? LOST : "the block this suggestion removes is no longer there");
+    if (bi < 0) throw new EditError(lostLine(s) != null ? LOST : "the block this suggestion removes is no longer there");
     blocks.splice(bi, 1);
     return blocks;
   }
   if (s.kind === "add") {
     const p = placeOf(blocks, s);
-    if (!p) throw new EditError(lineLost(s) ? LOST : "the block this suggestion adds after is no longer there");
+    if (!p) throw new EditError(lostLine(s) != null ? LOST : "the block this suggestion adds after is no longer there");
     blocks.splice(p.afterBi + 1, 0, ...parseDoc(s.markdown || "").map((b) => ({ ...b, raw: null, dirty: true })));
     return blocks;
   }
@@ -881,7 +881,7 @@ export function acceptInto(blocks, s, others = []) {
     }
     const placed = parts.filter((p) => !done.has(p)).map((p) => ({ p, at: placeOf(blocks, p) }));
     if (!placed.length && swaps.size) { for (const [bi, b] of swaps) blocks[bi] = b; return blocks; }
-    if (!placed.length || placed.some((x) => !x.at)) throw new EditError(lineLost(s) ? LOST : "some of the words this suggestion changes are no longer there");
+    if (!placed.length || placed.some((x) => !x.at)) throw new EditError(lostLine(s) != null ? LOST : "some of the words this suggestion changes are no longer there");
     const dels = new Set(), texts = new Map(), adds = new Map();
     const list = (m, k) => { if (!m.has(k)) m.set(k, []); return m.get(k); };
     for (const { p, at } of placed) {
@@ -932,11 +932,18 @@ export function ownLine(blocks, o, plains = null) {
   // (a page not saved yet: lines put in over it, or its words being changed)
   let best = -1;
   for (let bi = 0; bi < blocks.length; bi++) if (w(bi) === o.line && (best < 0 || Math.abs(bi - h) < Math.abs(best - h))) best = bi;
-  if (best >= 0) return best;
-  return blocks[h] && alike(w(h), o.line) >= 0.5 ? h : null;
+  if (best >= 0 || h < 0) return best >= 0 ? best : null;
+  // (the empty lines a page has and the file doesn't put it a few further down)
+  let top = 0, next = 0;
+  for (let bi = Math.max(0, h - 20); bi < Math.min(blocks.length, h + 21); bi++) { const k = alike(w(bi), o.line); if (k > top) { next = top; top = k; best = bi; } else if (k > next) next = k; }
+  return top >= 0.5 && top - next >= 0.15 ? best : null;
 }
-// Whether a suggestion waits because its line, or one of its lines, can't be told any more.
-export const lineLost = (s) => (s?.kind === "group" ? (s.parts || []).some(lineLost) : s?.kind === "add" ? !s.end && typeof s.after?.lost === "string" : typeof s?.lost === "string");
+// The words of the line a suggestion was for, where that line (one of them, for a group) can't be told any more; else null.
+export function lostLine(s) {
+  if (s?.kind === "group") { for (const p of s.parts || []) { const l = lostLine(p); if (l != null) return l; } return null; }
+  const o = s?.kind === "add" ? (s.end ? null : s.after) : s;
+  return typeof o?.lost === "string" ? o.lost : null;
+}
 
 function locateSg(blocks, s, plains = null) {
   const own = ownLine(blocks, s, plains);
