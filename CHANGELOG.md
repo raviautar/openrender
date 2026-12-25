@@ -162,7 +162,7 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 - What you type while the server is away or the connection is down is kept in the browser and saved when it is back.
 - Easier to read and to use by keyboard: enough contrast, less motion for who asked for it, a list of shortcuts that is true for each kind.
 - A .txt your agent or the command line brings in is a doc of its words, as on the home page; it became a sheet of one column. One whose lines are plainly a table (tabs, or the same commas or semicolons in every line) is a sheet, on the home page too.
-- A render opens when Google's font server is slow or blocked; it waited for the fonts, however long that took.
+- A render and the home page open when Google's font server is slow or blocked; they waited for the fonts, however long that took.
 
 ### The hosted site
 
