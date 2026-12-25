@@ -221,6 +221,18 @@ test("hosted: a dashboard made from a sheet by an older OpenRender knows its she
   assert.equal(r.status, 200, JSON.stringify(r.body));
 });
 
+test("hosted: a dashboard of a sheet by month says the next month is in the sheet, and is made again with it, each on another server", async (t) => {
+  const w = hosted(t), ann = w.person("ann");
+  const sheet = (await ann.call("POST", "/api/artifacts", { type: "sheet", title: "Budget" })).body.id, ops = (list, on) => ann.call("POST", `/api/artifacts/${sheet}/sheet/ops`, { ops: list }, on);
+  await ops([{ op: "cells.set", at: "A1", values: [["Post", "Jan", "Feb", "Mar"], ["Rent", 900, 940, 940], ["Gas", 60, 72, 70], ["Bus", 45, 30, 41]] }]);
+  const id = (await ann.call("POST", `/api/artifacts/${sheet}/turn-into`, { to: "data" })).body.id, at = `/api/artifacts/${id}/dash`;
+  assert.equal((await ann.call("GET", at, null, w.newHost())).body.old, undefined);
+  await ops([{ op: "cells.set", at: "E1", values: [["Apr"], [950], [51], [38]] }], w.newHost());
+  assert.deepEqual((await ann.call("GET", at, null, w.newHost())).body.old, { sheet, title: "Budget", months: ["Apr"] });
+  const r = await ann.call("POST", `${at}/remake`, {}, w.newHost()); assert.equal(r.status, 200, JSON.stringify(r.body));
+  const now = (await ann.call("GET", at, null, w.newHost())).body; assert.equal(now.old, undefined); assert.ok(Object.values(now.datasets).some((x) => x.source.columns?.includes("Apr")));
+});
+
 test("hosted: an empty dashboard is drawn from a sheet, on a server that opened neither", async (t) => {
   const w = hosted(t), ann = w.person("ann");
   const sheet = (await ann.call("POST", "/api/artifacts", { type: "sheet", title: "Costs" })).body.id;

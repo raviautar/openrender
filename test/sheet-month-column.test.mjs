@@ -113,7 +113,7 @@ async function late(work) {
   try {
     const app = S.app, id = app.store.create({ type: "sheet", title: "Late" }).id;
     const start = budget(); app.sheets.ops(id, [{ op: "sheet.rename", sheet: "s1", name: "Budget" }, { op: "sheet.add", id: "s2", name: "Overview" }, ...["s1", "s2"].map((sheet) => ({ op: "cells.put", sheet, cells: start.sheets[sheet].cells }))]);
-    const r0 = app.sheets.read(id), on = (by) => ({ seq: r0.seq, run: r0.run, by: [by] }), page = structuredClone({ book: r0.book, sheets: r0.sheets });
+    const r0 = app.sheets.read(id), on = (by) => ({ seq: r0.seq, run: r0.run, by: [by], sums: 1 }), page = structuredClone({ book: r0.book, sheets: r0.sheets });
     app.sheets.ops(id, [{ op: "cols.insert", sheet: "s1", at: "D", count: 1, widen: true }], { client: "page2", batch: "c1", on: on("page2") });
     let n = 0;
     const send = (ops) => { app.sheets.ops(id, ops, { client: "page", batch: `b${++n}`, on: on("page") }); return applySheetOps(page, ops).undo; };
@@ -230,10 +230,49 @@ test("a line taken out of a total written with plus signs: the total goes on wit
   const feb = applySheetOps(m, [{ op: "cols.delete", at: "C" }]); assert.deepEqual(f(m, "D2", "D3"), ["=B2+C2", "=B3+C3"]); applySheetOps(m, feb.undo); assert.deepEqual(m, was);
 });
 
+test("the total dragged right under the names isn't a row to add up: it doesn't count itself, nor does the mean under the rows", () => {
+  for (const total of ["=SUM(B2:B4)", "=B2+B3+B4"]) {
+    const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+    applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["Item", "Amount"], ["Chairs", 100], ["Tables", 90], ["Lamps", 30], ["Total", total], ["Mean", "=AVERAGE(B2:B4)"]] }]);
+    const was = structuredClone(m), { undo } = applySheetOps(m, [{ op: "rows.move", at: 5, count: 1, to: 2, widen: true }]);
+    assert.deepEqual([val(m, "s1", 1, 1), Math.round(val(m, "s1", 5, 1))], [220, 73], f(m, "B2", "B6").join(" "));
+    applySheetOps(m, undo); assert.deepEqual(m, was);
+  }
+  // a row of the list, sums in it and all, is one
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["Item", "Qty", "Amount"], ["Chairs", 1, "=B2*2"], ["Tables", 3, "=B3*2"], ["", "", ""], ["Lamps", 5, "=B5*2"], ["Total", null, "=SUM(C2:C3)"]] }]);
+  applySheetOps(m, [{ op: "rows.move", at: 5, count: 1, to: 2, widen: true }]); assert.equal(val(m, "s1", 5, 2), 18);
+});
+
+test("a page open since before: its edit is done as it shows it, on the server too, so its Undo gives back what was there", async () => {
+  const S = await startServer({ watch: false, browser: null });
+  try {
+    const app = S.app, id = app.store.create({ type: "sheet", title: "Open since" }).id, text = (m) => JSON.stringify(Object.entries(m.sheets.s1.cells).filter(([, x]) => x.f).map(([a, x]) => [a, x.f]).sort());
+    app.sheets.ops(id, [{ op: "cells.set", sheet: "s1", at: "A1", values: [["Cost", "Jan", "Feb", "Total"], ["Rent", 900, 910, "=SUM(B2:C2)"], ["Food", 300, 280, "=SUM(B3:C3)"], ["Total", "=B2+B3", "=C2+C3", "=D2+D3"]] }]);
+    const now = () => app.sheets.read(id), page = structuredClone({ book: now().book, sheets: now().sheets }), was = text(page);
+    let n = 0;
+    const send = (ops, on = {}) => { const { seq, run } = now(); app.sheets.ops(id, structuredClone(ops), { client: "old", batch: `o${++n}`, on: { seq, run, by: ["old"], ...on } }); return applySheetOps(page, ops, { plain: true }).undo; };
+    const back = [[{ op: "cols.insert", sheet: "s1", at: "D", count: 1, widen: true }], [{ op: "cells.set", sheet: "s1", at: "D2", values: [[7]] }], [{ op: "rows.insert", sheet: "s1", at: 3, count: 1, widen: true }], [{ op: "rows.delete", sheet: "s1", at: 4, count: 1 }]].map((ops) => { const u = send(ops); assert.equal(text(now()), text(page), ops[0].op); return u; });
+    for (const u of back.reverse()) send(u);
+    assert.equal(text(now()), was);
+    // and one of today's counts it
+    send([{ op: "rows.insert", sheet: "s1", at: 3, count: 1, widen: true }], { sums: 1 }); assert.equal(now().sheets.s1.cells.B5.f, "=B2+B3+B4");
+  } finally { await S.stop(); }
+});
+
 test("an Undo of the line put in, by a page that doesn't know a plus total counted it (opened before it did): no #REF!", () => {
   const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
   applySheetOps(m, [{ op: "cells.set", at: "A2", values: [["Rent", 900], ["Food", 300], ["Total", "=B2+B3"]] }]);
   const was = structuredClone(m);
   applySheetOps(m, [{ op: "rows.insert", at: 3, widen: true }]); assert.deepEqual(f(m, "B5"), ["=B2+B3+B4"]);
   applySheetOps(m, [{ op: "undo.shift", sheet: "s1", axis: "rows", at: 2, count: -1 }]); assert.deepEqual(m, was);
+});
+
+test("a row put in under the names and typed by a page open since before today: as that page shows it, and its Undo takes the row out", () => {
+  const make = () => { const m = { book: emptyBook(), sheets: { s1: emptySheet() } }; applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["Customer", "Qty", "Price", "Amount"], ["Ada", 2, 12, "=B2*C2"], ["Ben", 1, 45, "=B3*C3"], ["Eva", 3, 7, "=B4*C4"], ["Total", null, null, "=SUM(D2:D4)"]] }]); return m; };
+  for (const plain of [true, false]) {
+    const m = make(), was = structuredClone(m), a = applySheetOps(m, [{ op: "rows.insert", at: 2, widen: true }], { plain }), b = applySheetOps(m, [{ op: "cells.set", at: "A2", values: [["Cleo"]] }], { plain });
+    assert.equal(m.sheets.s1.cells.D2?.f, plain ? undefined : "=B2*C2");
+    applySheetOps(m, plain ? [{ op: "cells.clear", range: "A2" }] : b.undo, { plain }); applySheetOps(m, a.undo, { plain }); assert.deepEqual(m, was);
+  }
 });

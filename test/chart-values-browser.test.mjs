@@ -26,7 +26,9 @@ test("ticked in a doc, on a slide and in a sheet: the values stand on the chart,
     const until = async (f, what) => { let last = null; for (const end = Date.now() + 25000; Date.now() < end; await wait(120)) { try { const v = await f(); if (v) return v; } catch (e) { last = e; } } throw new Error(`never: ${what}${last ? ` (${last.message})` : ""}`); };
     const open = async (id) => { await b.send("Page.navigate", { url: `${s.url}/a/${id}` }, sessionId); await wait(800); };
     const click = async (sel, n = 1) => {
-      const at = await until(() => run(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return r.width ? [r.x + r.width / 2, r.y + r.height / 2] : null; })()`), sel);
+      const place = () => run(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return r.width ? [r.x + r.width / 2, r.y + r.height / 2] : null; })()`);
+      // where it stays: a panel is placed a moment after it opens
+      const at = await until(async () => { const a = await place(); await wait(80); const b = await place(); return a && b && a[0] === b[0] && a[1] === b[1] ? b : null; }, sel);
       for (let i = 1; i <= n; i++) for (const type of ["mousePressed", "mouseReleased"]) await b.send("Input.dispatchMouseEvent", { type, x: at[0], y: at[1], button: "left", clickCount: i }, sessionId);
     };
 
@@ -42,6 +44,10 @@ test("ticked in a doc, on a slide and in a sheet: the values stand on the chart,
     await click('.art-panel [data-check="values"]');
     await until(async () => /121\|93/.test(await page()), "the values on the doc's chart");
     await until(async () => /values: yes/.test(await text()), "kept in the doc");
+    // a click on a number picks it whole: what is typed takes its place (8 on 93 made 893, or 938)
+    await click('.art-panel input[data-r="2"][data-c="1"]');
+    await b.send("Input.insertText", { text: "88" }, sessionId);
+    await until(async () => /Feb,88\n/.test(await text()), "93 is 88 now");
 
     // a slide: Edit chart, tick, Done
     const deck = await post("/api/artifacts", { type: "slides", title: "Path" });
@@ -54,6 +60,10 @@ test("ticked in a doc, on a slide and in a sheet: the values stand on the chart,
     await until(async () => { if (await run(`!!document.querySelector("dialog.chart-edit")`)) return true; for (const type of ["mousePressed", "mouseReleased"]) await b.send("Input.dispatchMouseEvent", { type, x: frame[0], y: frame[1], button: "left", clickCount: 2 }, sessionId); await wait(500); return false; }, "the chart editor");
     await click('dialog.chart-edit input[name="values"]');
     await until(() => run(`[...document.querySelectorAll("dialog.chart-edit .ce-look text")].some((t) => t.textContent === "640")`), "seen in the editor");
+    assert.equal(await run(`document.querySelectorAll("dialog.chart-edit").length`), 1, "one editor, however often it was pressed for");
+    await click('dialog.chart-edit input[data-r="1"][data-c="1"]');
+    await b.send("Input.insertText", { text: "655" }, sessionId);
+    await until(() => run(`document.querySelector('dialog.chart-edit input[data-r="1"][data-c="1"]').value === "655"`), "655 takes the number's place");
     await click('dialog.chart-edit [data-a="done"]');
     await until(async () => (await slide()).values === true, "kept on the slide");
 
