@@ -82,7 +82,7 @@
 //                                                  or tables: {<table id>: ...} as a view holds them;
 //   view.update {sheet, view, ...}, view.remove {sheet, view}; view.apply {sheet, view, sort?: false}   shows it to everyone: its filters
 //                                                  become the tables' and its sort moves the rows
-//   chart.add {sheet, type, range, at?, dx?, dy?, w?, h?, title?, legend?, stacked?, head?, labels?, byRows?, hidden?, id?},
+//   chart.add {sheet, type, range, at?, dx?, dy?, w?, h?, title?, legend?, stacked?, head?, labels?, byRows?, hidden?, group?, top?, id?},
 //   chart.update {sheet, chart, ...}   a new range reads its names, labels and direction afresh
 //   chart.remove {sheet, chart}; a chart's range may name another sheet
 //   source.add {sheet, at, kind, url | name, format?, values: [[...]], raw?, time?, over?, id?}   fills the cells from at on, and
@@ -1337,6 +1337,8 @@ function chartFlags(ch, op, parts = null) {
   if (op.byRows === null) delete ch.byRows; else if (op.byRows !== undefined) ch.byRows = !!op.byRows;
   // group: thousands of rows drawn as their sums, one per label ("label": a region) or per month ("month")
   if (op.group !== undefined) { if (op.group === "label" || op.group === "month") ch.group = op.group; else if (op.group === null || op.group === false) delete ch.group; else fail('group is "label", "month" or null'); }
+  // top: the largest ones only (10), or the smallest (-10)
+  if (op.top !== undefined) { if (op.top === null || op.top === false || op.top === 0) delete ch.top; else if (Number.isInteger(op.top) && Math.abs(op.top) <= 1000) ch.top = op.top; else fail("top is a whole number: 10 for the ten largest, -10 for the ten smallest, null for all"); }
   // auto: the title follows the data ("Amount by Region"); a title someone types ends that
   if (op.auto !== undefined) { if (op.auto) ch.auto = true; else delete ch.auto; }
 }
