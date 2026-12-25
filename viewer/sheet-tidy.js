@@ -155,7 +155,9 @@ export function* issueSteps(model, sid, value, { locale = model.book?.locale } =
       if (typeof cell.v === "number") { numbers++; if (isDateFormat(cell.fmt)) dates++; continue; }
       if (typeof cell.v !== "string" || totalRows.has(r)) continue;
       const t = cell.v.trim();
-      if (either(t) || /^[+(]|^-?0\d/.test(t) || /\d\s+\d/.test(t)) { if (!either(t) && /^[+(]|^-?0\d+$|^0\d[\d\s]*$/.test(t)) { ids = true; break; } continue; }      // one id with a leading zero: the column is ids
+      // (27.96) is an amount below nothing, not a phone's (020)
+      const below = /^\((?!0\d)[€$£]?\s?\d[\d.,]*\)$/.test(t);
+      if (!below && (either(t) || /^[+(]|^-?0\d/.test(t) || /\d\s+\d/.test(t))) { if (!either(t) && /^[+(]|^-?0\d+$|^0\d[\d\s]*$/.test(t)) { ids = true; break; } continue; }      // one id with a leading zero: the column is ids
       const b = bare(t), p = NUMBER.test(b) ? proof(b) : null;
       if (p) dec[p]++;
       seen.push({ a: addr(r, c), t, p, shaped: NUMBER.test(b), was: cell.v });

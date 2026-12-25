@@ -235,3 +235,14 @@ test("a date kept as text in a column of dates is read as its column writes days
   applySheetOps(m, x.ops);
   assert.equal(createEngine(m).show("s1", 14, 0).text, "3/28/2026");
 });
+
+test("amounts kept as text among numbers, with a currency or in brackets as negative ones, are all offered; a phone in brackets still isn't", () => {
+  const text = { B3: "€ 9.00", B4: "(27.96)", B5: "EUR 12.50", B6: "€ -2,835.00", B7: "77.70" };
+  const { m } = book([["Item", "Amount", "Desk"], ...["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m"].map((x, i) => [x, 10 + i, i])]);
+  for (const [a, v] of Object.entries(text)) m.sheets.s1.cells[a] = { v };
+  m.sheets.s1.cells.C4 = { v: "(020) 1234567" }; m.sheets.s1.cells.C5 = { v: "12" };
+  const e = createEngine(m), said = findIssues(m, "s1", (r, c) => e.value("s1", r, c));
+  assert.deepEqual(said.map((x) => [x.kind, x.cells]), [["text", Object.keys(text)]]);
+  fix(m, said[0].ops);
+  assert.deepEqual(Object.keys(text).map((a) => m.sheets.s1.cells[a].v), [9, -27.96, 12.5, -2835, 77.7]);
+});
