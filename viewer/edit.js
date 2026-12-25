@@ -9,13 +9,14 @@
 // click on anything in a group then selects the whole group (⌘-click picks one thing in it). ⌥A ⌥H ⌥D, ⌥W ⌥V ⌥S
 // line up a selection, ⇧⌥H ⇧⌥V space it out, and the bar above several things aligns, spaces out evenly and groups them.
 
-import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle, placeUnder, barLeft, onPanels, keyboardUp, shownBottom, touchOnly } from "./ui.js";
+import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle, placeUnder, barLeft, onPanels, keyboardUp, shownBottom, touchOnly, use } from "./ui.js";
+import { later } from "./later.js";
 import { randomId, BLANK_BOARD, relinkNames, retype, BOX_KINDS } from "./canvas-ops.js";
 import { textHash } from "./board-source.js";
 import { drawNote, noteBox, kindOf, penPoints, strokeWidth, textStyle, boxStyle, isBox, FILL, FILL_NAMES, stickyFill, PEN_STROKE, PEN_WIDTH, LABEL_PAD } from "./notes.js";
 import { pressed as keysOf, modOf, bracketOf } from "./keys.js";
 import { inRows } from "./walk.js";
-import { duplicateSpot, distributeMoves } from "./board-edits.js";
+import { duplicateSpot } from "./board-edits.js";
 import { panGesture, rightPress } from "./pan.js";
 import { keepTouchFocus, touchKeyboard } from "./pinch.js";
 import { isLine, rebind, shownEnds } from "./connectors.js";
@@ -25,6 +26,7 @@ import { nameHint, nameMoved } from "./name-hint.js";
 
 
 const $ = (s) => document.querySelector(s);
+const ARRANGE = later("./arrange.js", { next: true });
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const mod = modOf;
 const K = (s) => (IS_MAC ? s : s.replace(/⇧/g, "Shift+").replace(/⌥/g, "Alt+").replace(/⌘/g, "Ctrl+").replace("⌫", "Del"));
@@ -1617,27 +1619,7 @@ export function initEdit(D) {
   }
 
   // step: past the next one on this page only (Bring forward, Send backward), not all the way.
-  function reorder(front, step = false) {
-    const ids = [...E.sel].filter((k) => keyType(k) === "note").map(keyName);
-    if (!ids.length) { if (E.sel.size) toast("Artboards always sit behind stickies and shapes"); return; }
-    const c = S.data;
-    const all = c.noteOrder.filter((k) => c.notes[k]).concat(Object.keys(c.notes).filter((k) => !c.noteOrder.includes(k)));
-    let order;
-    if (step) {
-      const slots = [], sub = [];
-      all.forEach((k, i) => { if (D.pageOf(c.notes[k]) === S.pageId) { slots.push(i); sub.push(k); } });
-      const picked = (k) => ids.includes(k);
-      if (front) { for (let i = sub.length - 2; i >= 0; i--) if (picked(sub[i]) && !picked(sub[i + 1])) [sub[i], sub[i + 1]] = [sub[i + 1], sub[i]]; }
-      else { for (let i = 1; i < sub.length; i++) if (picked(sub[i]) && !picked(sub[i - 1])) [sub[i], sub[i - 1]] = [sub[i - 1], sub[i]]; }
-      order = all.slice();
-      slots.forEach((at, j) => { order[at] = sub[j]; });
-    } else {
-      const picked = all.filter((k) => ids.includes(k)), rest = all.filter((k) => !ids.includes(k));
-      order = front ? rest.concat(picked) : picked.concat(rest);
-    }
-    if (order.every((k, i) => k === all[i]) && c.noteOrder.length === all.length) return;
-    D.commit([{ op: "order.set", noteOrder: order }], { label: step ? (front ? "Bring forward" : "Send backward") : front ? "Bring to front" : "Send to back" });
-  }
+  const reorder = (front, step = false) => arrange("reorder")(front, step);
 
   // first: ops before the move (a new page, from "New page").
   function moveToPage(pageId, first = []) {
@@ -2180,65 +2162,9 @@ export function initEdit(D) {
   });
   window.addEventListener("blur", () => { E.space = false; E.zoomKey = false; stage.classList.remove("space", "zooming"); });
 
-  // Line up the selected boards and notes by their boxes.
-  // Lining things up leaves the lines stuck to them out: they follow their ends (followOps), not a box of their own.
-  const unstuckLines = (keys) => keys.filter((k) => {
-    const n = keyType(k) === "note" ? S.data.notes[keyName(k)] : null;
-    return !(n && isLine(n) && [n.from, n.to].some((e) => e && keys.includes(e)));
-  });
-  // A group selected with other things moves as one (its bounds), so aligning or spacing out keeps its layout; with
-  // only the group selected, its members line up among themselves.
-  function unitsOf(keys) {
-    const by = new Map(), out = [];
-    for (const k of keys) {
-      const g = groupOf(k);
-      if (g) { if (!by.has(g)) { by.set(g, []); out.push({ g }); } by.get(g).push(k); } else out.push({ keys: [k] });
-    }
-    let units = out.map((u) => (u.g ? { keys: by.get(u.g) } : u));
-    if (units.length < 2) units = keys.map((k) => ({ keys: [k] }));
-    return units.map((u) => ({ ...u, b: union(u.keys) })).filter((u) => u.b);
-  }
-
-  function alignSel(which) {
-    const keys = unstuckLines([...E.sel].filter((k) => !isLocked(k)));
-    const u = union(keys);
-    if (!u || keys.length < 2) { if (E.sel.size < 2) toast("Select two or more to line them up"); else if ([...E.sel].some(isLocked)) toast("Locked ones stay where they are"); return; }
-    const ops = [];
-    for (const { keys: ks, b } of unitsOf(keys)) {
-      let dx = 0, dy = 0;
-      if (which === "left") dx = u.x - b.x;
-      if (which === "center") dx = u.x + u.w / 2 - (b.x + b.w / 2);
-      if (which === "right") dx = u.x + u.w - (b.x + b.w);
-      if (which === "top") dy = u.y - b.y;
-      if (which === "middle") dy = u.y + u.h / 2 - (b.y + b.h / 2);
-      if (which === "bottom") dy = u.y + u.h - (b.y + b.h);
-      if (Math.round(dx) || Math.round(dy)) ops.push(...moveOps(ks, dx, dy));
-    }
-    if (ops.length) D.commit(ops, { label: "Align" });
-  }
-
-  // Space the selected boards and notes out evenly along an axis: the first and the last stay, the gaps between
-  // them become equal.
-  function distributeSel(axis) {
-    const keys = unstuckLines([...E.sel].filter((k) => !isLocked(k)));
-    // What sits on another selected item (a sticky on a board) goes with it, not spaced out on its own.
-    const units = unitsOf(keys);
-    const items = units.map((u, i) => ({ k: i, b: u.b }));
-    const inside = (a, c) => a.x >= c.x && a.y >= c.y && a.x + a.w <= c.x + c.w && a.y + a.h <= c.y + c.h && (a.w < c.w || a.h < c.h);
-    const holder = new Map();
-    // On one of a unit's members, not merely within a group's overall box.
-    const on = (x, y) => units[y.k].keys.some((k) => { const b = boundsOf(k); return b && inside(x.b, b); });
-    for (const x of items) {
-      const c = items.filter((y) => y !== x && on(x, y)).sort((p, q) => p.b.w * p.b.h - q.b.w * q.b.h)[0];
-      if (c) holder.set(x.k, c.k);
-    }
-    const topOf = (k) => { let t = k; while (holder.has(t)) t = holder.get(t); return t; };
-    const tops = items.filter((x) => !holder.has(x.k));
-    if (tops.length < 3) { toast("Select three or more to space them out"); return; }
-    const ops = distributeMoves(tops, axis)
-      .flatMap(({ k, d }) => moveOps(items.filter((x) => topOf(x.k) === k).flatMap((x) => units[x.k].keys), axis === "x" ? d : 0, axis === "y" ? d : 0));
-    if (ops.length) D.commit(ops, { label: "Space out" });
-  }
+  // Line up, space out, and the order (arrange.js).
+  const arrange = (fn) => (...how) => use(ARRANGE, (m) => m[fn]({ E, D, S, keyType, keyName, isLocked, isLine, groupOf, union, boundsOf, moveOps }, ...how));
+  const alignSel = arrange("lineUp"), distributeSel = arrange("spaceOut");
 
   // ---------- along the artboards, notes and shapes by keyboard (keyboard.js)
 
