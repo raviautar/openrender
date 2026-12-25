@@ -123,6 +123,13 @@ const ABSENT = {
   CUBEVALUE: "it reads a data model, which a sheet here hasn't", CUBEMEMBER: "it reads a data model, which a sheet here hasn't", RTD: "it reads a program on your computer", CALL: "it runs a program on your computer",
 };
 const SAME_AS = { AVG: "AVERAGE", MEAN: "AVERAGE", STDDEV: "STDEV", LENGTH: "LEN", SUBSTR: "MID", SUBSTRING: "MID", UCASE: "UPPER", LCASE: "LOWER", CEIL: "CEILING", DATEADD: "EDATE", ISNULL: "ISBLANK", COUNTDISTINCT: "COUNTUNIQUE", REPLACEALL: "SUBSTITUTE", NVL: "IFNA" };
+// what Excel calls them in Dutch, German and French
+const ABROAD = {
+  IF: "ALS WENN SI", SUM: "SOM SUMME SOMME", AVERAGE: "GEMIDDELDE MITTELWERT MOYENNE", COUNT: "AANTAL ANZAHL NB", COUNTA: "AANTALARG ANZAHL2 NBVAL", SUMIF: "SOM.ALS SUMMEWENN SOMME.SI", SUMIFS: "SOMMEN.ALS SUMMEWENNS SOMME.SI.ENS",
+  COUNTIF: "AANTAL.ALS ZÄHLENWENN NB.SI", COUNTIFS: "AANTALLEN.ALS ZÄHLENWENNS NB.SI.ENS", VLOOKUP: "VERT.ZOEKEN SVERWEIS RECHERCHEV", XLOOKUP: "X.ZOEKEN XVERWEIS RECHERCHEX", MATCH: "VERGELIJKEN VERGLEICH EQUIV", IFERROR: "ALS.FOUT WENNFEHLER SIERREUR",
+  ROUND: "AFRONDEN RUNDEN ARRONDI", TODAY: "VANDAAG HEUTE AUJOURDHUI", DATE: "DATUM", YEAR: "JAAR JAHR ANNEE", MONTH: "MAAND MONAT MOIS", DAY: "DAG TAG JOUR", AND: "EN UND ET", OR: "OF ODER OU", NOT: "NIET NICHT NON", TEXT: "TEKST TEXTE", LEFT: "LINKS GAUCHE", RIGHT: "RECHTS DROITE", LEN: "LENGTE LÄNGE NBCAR",
+};
+for (const [name, words] of Object.entries(ABROAD)) for (const w of words.split(" ")) SAME_AS[w] = name;
 // How many letters to change, put in or take out to make one word of the other.
 function apart(a, b) {
   let row = Array.from({ length: b.length + 1 }, (_, i) => i);

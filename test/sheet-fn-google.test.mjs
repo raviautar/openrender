@@ -84,6 +84,6 @@ test("they go to Excel as their values", () => {
 test("a function that isn't here says why, or which one was meant", () => {
   assert.equal(noFunction("importrange"), "IMPORTRANGE isn't here: it reads another Google Sheet. Bring that file in, or copy its cells to a tab here.");
   assert.match(noFunction("GOOGLEFINANCE"), /no live prices\. Ask your agent to fetch them/); assert.match(noFunction("IMAGE"), /a cell here holds no picture\.$/); assert.match(noFunction("IMPORTDATA"), /“Fill from the web or a file”\.$/);
-  for (const [typed, meant] of [["VLOKUP", "VLOOKUP"], ["AVG", "AVERAGE"], ["SUMIFF", "SUMIF"], ["CONCATINATE", "CONCATENATE"], ["AVERAG", "AVERAGE"], ["ISNULL", "ISBLANK"], ["COUNTUNIQUEIF", "COUNTUNIQUE"], ["XLOKUP", "XLOOKUP"]]) assert.match(noFunction(typed), new RegExp(`^There's no function called ${typed}\\. Did you mean ${meant}`), typed);
+  for (const [typed, meant] of [["VLOKUP", "VLOOKUP"], ["AVG", "AVERAGE"], ["SUMIFF", "SUMIF"], ["CONCATINATE", "CONCATENATE"], ["AVERAG", "AVERAGE"], ["ISNULL", "ISBLANK"], ["COUNTUNIQUEIF", "COUNTUNIQUEIFS"], ["XLOKUP", "XLOOKUP"], ["ALS", "IF"], ["SOM.ALS", "SUMIF"], ["SVERWEIS", "VLOOKUP"]]) assert.match(noFunction(typed), new RegExp(`^There's no function called ${typed.replace(".", "\\.")}\\. Did you mean ${meant}\\?$`), typed);
   assert.equal(noFunction("BLORPTAX"), "There's no function called BLORPTAX.");
 });

@@ -1773,7 +1773,7 @@ export async function startSheet(A, ctx) {
     if (code === "#ERROR!") { const f = X.cell(h.r, h.c)?.f; try { if (f) { parse(f); say = "It takes too long to work out."; } } catch {} }
     if (code === "#NAME?") {
       const f = String(X.cell(h.r, h.c)?.f || "");
-      const unknown = [...f.matchAll(/([A-Za-z][A-Za-z0-9_.]*)\s*\(/g)].map((m) => m[1].toUpperCase()).find((n) => !FUNCS[n] && !Object.keys(G.model.book.names).some((x) => x.toUpperCase() === n));
+      const unknown = [...f.matchAll(/(\p{L}[\p{L}\p{N}_.]*)\s*\(/gu)].map((m) => m[1].toUpperCase()).find((n) => !FUNCS[n] && !Object.keys(G.model.book.names).some((x) => x.toUpperCase() === n));
       if (unknown) say = noFunction(unknown);
     }
     if (!errTipEl) { errTipEl = document.createElement("div"); errTipEl.className = "sx-errtip"; document.body.append(errTipEl); }
