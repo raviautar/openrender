@@ -2,7 +2,8 @@
 // random slides (test/fixtures/deck-fuzz.mjs: the same words all over them, her changes at random, from PowerPoint, from
 // another app, and onto an export from before places were kept): what waits is in the row, the same as on a computer;
 // each slide taken on a third instance (the page's way: the slide's file, then what couldn't be put in); and on a fourth,
-// what isn't sure still waits apart, and nothing taken is in the wrong paragraph. Made-up content (test/fake-supabase.mjs).
+// what isn't sure still waits apart, and nothing taken is in the wrong paragraph. 30 slides in a normal run, all 300 with
+// FULL=1 (three minutes). Made-up content (test/fake-supabase.mjs).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { hosted as setup } from "./fake-supabase.mjs";
@@ -13,10 +14,12 @@ import * as B from "../viewer/board-source.js";
 
 const clean = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 
-test("hosted: a PowerPoint of 300 random slides come back on another instance: what waits is in the row, taken on a third, what isn't sure still there on a fourth", { timeout: 600000 }, async (t) => {
+const PART = process.env.FULL === "1" ? 50 : 5;      // a sixth of the slides
+
+test(`hosted: a PowerPoint of ${6 * PART} random slides come back on another instance: what waits is in the row, taken on a third, what isn't sure still there on a fourth`, { timeout: 600000 }, async (t) => {
   const w = setup(t), ann = w.person("ann");
   const id = await ann.make("slides", "Three hundred slides");
-  const rand = rng(2519), modes = [...Array(200).fill("keyed"), ...Array(50).fill("ids lost"), ...Array(50).fill("old")];
+  const rand = rng(2519), modes = [...Array(4 * PART).fill("keyed"), ...Array(PART).fill("ids lost"), ...Array(PART).fill("old")];
   const cases = modes.map((m) => makeCase(rand, m));
   for (let i = 0; i < cases.length; i += 50) {
     const r = await ann.call("POST", `/api/artifacts/${id}/deck/ops`, { ops: cases.slice(i, i + 50).map((c, k) => ({ op: "slide.add", id: `s${i + k}`, html: c.section })) });
@@ -46,7 +49,7 @@ test("hosted: a PowerPoint of 300 random slides come back on another instance: w
   for (const x of waiting) assert.deepEqual(x.edits, want[+x.slide.slice(1)], `slide ${x.slide}`);
   const seen = new Set(waiting.map((x) => x.slide));
   for (const [n, ch] of want.entries()) if (ch.length && !seen.has(`s${n}`)) assert.ok(there(await wordsOf(`s${n}`, three), ch), `s${n}: changed in her copy, and nothing waits`);
-  assert.ok(waiting.length > 200, `${waiting.length} slides wait`);
+  assert.ok(waiting.length > 4 * PART, `${waiting.length} slides wait`);
 
   // Take it on each (the page's way): the slide's file with what is sure, then what couldn't be put in stays
   const left = new Map(), bad = [];

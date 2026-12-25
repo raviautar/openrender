@@ -9,11 +9,12 @@ import { detailsItems } from "./details.js";
 import { parseRange, parseAddr, addr, rangeText, colName, colIndex, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { FORMATS, formatValue, changeDecimals, isDateFormat, toSerial, fromSerial, todayIn, LOCALES, englishCode } from "./sheet-format.js";
 import { headedBlock } from "./sheet-lines.js";
+import { filterColumn as openFilter } from "./sheet-filter.js";
 import { tableFrom } from "./sheet-table.js";
 import { PASTES } from "./sheet-paste.js";
 import { planSort, dryRun, valueChanges, sayChanges } from "./sheet-sort.js";
 import { repeatsIn, deleteRows, splitPlan } from "./sheet-tidy.js";
-import { tableAt, mergeAt, regionAround, lastDataRow, ruleLook, totalRowsIn } from "./sheet-ops.js";
+import { tableAt, mergeAt, regionAround, ruleLook } from "./sheet-ops.js";
 import { avatarColor, initial, face, shown } from "./threads.js";
 
 const FULL_R = MAX_ROWS - 1, FULL_C = MAX_COLS - 1;
@@ -344,10 +345,10 @@ export function createMenus(X) {
     const still = X.still();
     if (filled.length) confirmDialog({ title: "Merge cells?", body: "Merging keeps only the top left cell's value.", confirm: "Merge" }).then((y) => y && still() && go()); else go();
   }
-  function askAgent(extra = "") {
+  function askAgent(extra = "", end = ": ") {
     const g = X.clip(sel());
     const where = g.r1 === g.r2 && g.c1 === g.c2 ? `cell ${addr(g.r1, g.c1)}` : `range ${rangeText(g)}`;
-    X.ctx.chat()?.open(`In the sheet “${X.sheetName()}”, ${where}${extra}: `);
+    X.ctx.chat()?.open(`In the sheet “${X.sheetName()}”, ${where}${extra}${end}`);
   }
   X.askAgent = askAgent;
 
@@ -699,14 +700,20 @@ export function createMenus(X) {
       if (whole) { const fr = S.frozen?.rows || 0; return { range: rangeText({ ...x, r1: fr }), header: false }; }
       return { range: rangeText(x), header: false };
     }
-    return { rows: regionAround(S, G.sel.r, G.sel.c) };
+    return listHere();
+  }
+  // The block around the cell (rows), and the whole list it is part of when that goes on past empty rows, as in an export (all).
+  function listHere() {
+    const S = G.sheet(), rows = regionAround(S, G.sel.r, G.sel.c), all = tableFrom(G.engine, G.sid, S, G.sel.r, G.sel.c);
+    return { rows, all: all && (all.r2 > rows.r2 || all.r1 < rows.r1 - 1) ? all : null };
   }
   // ---------- Remove duplicates and Split into columns: the selection, or the block around the cell; the change is
   // tried first, and one that would change what a formula shows says so before it is made (sheet-sort.js valueChanges)
   function cleanBlock() {
     const g = sel();
     if (g.r1 !== g.r2 || g.c1 !== g.c2) return { g: X.clip(g), rows: g.c1 === 0 && g.c2 >= FULL_C };
-    return { g: regionAround(G.sheet(), G.sel.r, G.sel.c), rows: false };
+    const { rows, all } = listHere();
+    return { g: all || rows, rows: false };
   }
   // " from € 584,220 to € 540,060": as the cells show them
   const fromTo = (x) => (x.was != null && x.was !== "" ? ` from ${x.wasText || x.was} to ${x.nowText || x.now}` : "");
@@ -718,7 +725,15 @@ export function createMenus(X) {
     if (!reps.length) { toast(`No row here repeats one above it${cols.length > 1 ? "" : ` in column ${colName(g.c1)}`}`); return; }
     // the rows go whole: not when they hold more beside this block, unless whole rows were selected
     const region = regionAround(S, g.r1, g.c1), c1 = Math.min(g.c1, region.c1), c2 = Math.max(g.c2, region.c2);
-    const beside = !whole && reps.find(({ r }) => Object.keys(S.cells).some((a) => { const m = /^([A-Z]+)(\d+)$/.exec(a); return m && Number(m[2]) - 1 === r && (colIndex(m[1]) < c1 || colIndex(m[1]) > c2) && S.cells[a] && (S.cells[a].f || (S.cells[a].v != null && S.cells[a].v !== "")); }));
+    let beside = null;
+    if (!whole) {
+      const rows = new Set(reps.map((x) => x.r));
+      for (const [a, x] of Object.entries(S.cells)) {
+        if (!x || (!x.f && (x.v == null || x.v === ""))) continue;
+        const p = parseAddr(a);
+        if (p && rows.has(p.r) && (p.c < c1 || p.c > c2) && (!beside || p.r < beside.r)) beside = p;
+      }
+    }
     if (beside) { toast(`Row ${beside.r + 1} has more beside this block, so nothing was removed. Select whole rows to remove them with all they hold`, { error: true, ms: 9000 }); return; }
     const ops = deleteRows(G.sid, reps.map((x) => x.r)), still = X.still(), n = reps.length;
     const list = reps.slice(0, 6).map((x) => x.r + 1).join(", ") + (n > 6 ? ` and ${n - 6} more` : "");
@@ -738,13 +753,27 @@ export function createMenus(X) {
   function sortBy(desc, col = colName(G.sel.c)) {
     const b = sortBlock();
     if (b.table) { X.mine.set(b.table, { sort: [{ col, desc }] }); return; }
-    if (b.rows) { sortRows(b.rows, [{ col, desc }]); return; }
+    if (b.rows) { sortList(b, [{ col, desc }]); return; }
     sortRange(b.range, b.header, [{ col, desc }]);
   }
   // The rows of g sorted by `by`, so that nothing is damaged (viewer/sheet-sort.js): rows that formulas tell apart stay,
   // no row goes into or out of a range a formula reads, and the sort is tried on a copy first: when a value anywhere
   // would change, it isn't sorted. Rows that stay on a guess (the names, a total in words, a heading) are named, and one
   // click sorts them too. One step that one undo takes back.
+  async function sortList({ rows, all }, by) {
+    const plan = all && planSort(G.model, G.sid, all, by, false, { value: (r, cc) => G.engine.value(G.sid, r, cc), engine: G.engine, follow: true, over: true });
+    // (totals or headings between the empty rows: groups, each sorted on its own as before)
+    if (!plan?.gaps || plan.unsure || plan.blocked || plan.danger) { sortRows(rows, by); return; }
+    const still = X.still(), n = plan.runs[0][1] - plan.runs[0][0] + 1 - plan.gaps, count = (x) => x.toLocaleString("en-US");
+    const a = await confirmDialog({
+      title: `Sort all ${count(n)} rows?`,
+      body: `The list goes on past ${plan.gaps === 1 ? "an empty row, which then goes" : `${count(plan.gaps)} empty rows, which then go`} to its end.`,
+      confirm: "Sort all", other: all === rows ? "Each group on its own" : `Only rows ${rows.r1 + 1} to ${rows.r2 + 1}`,
+    });
+    if (a === false || !still()) return;
+    if (a === "other") { sortRows(rows, by); return; }
+    if (apply(plan.ops)) X.undoToast(`Sorted ${count(n)} rows`);
+  }
   async function sortRows(g, by, { force = false } = {}) {
     const value = (r, cc) => G.engine.value(G.sid, r, cc), opt = { value, engine: G.engine, follow: true, force };
     let plan = planSort(G.model, G.sid, g, by, false, opt);
@@ -810,7 +839,6 @@ export function createMenus(X) {
       { label: "Comment", icon: "comment", hint: K("⌥⌘M"), onSelect: () => X.side.commentOn(G.sel.r, G.sel.c) },
       ...X.notes.items(G.sel.r, G.sel.c),
       { label: "Ask agent", icon: "sparkle", onSelect: () => askAgent() },
-      ...(G.readOnly || G.viewing ? [] : X.fix.items(G.sel.r, G.sel.c)),
       "-",
       { label: "Cut", hint: K("⌘X"), onSelect: () => X.cutSel() },
       { label: "Copy", icon: "copy", hint: K("⌘C"), onSelect: () => X.copySel() },
@@ -841,10 +869,11 @@ export function createMenus(X) {
       ] },
       { label: "Filter", icon: "filter", items: t ? [
         { label: `Show only “${G.engine.show(G.sid, G.sel.r, G.sel.c).text || "(empty)"}” in this column`, onSelect: () => X.mine.set(t, { col: colName(G.sel.c), filter: { values: [G.engine.show(G.sid, G.sel.r, G.sel.c).text] } }) },
+        { label: "Say which rows…", icon: "sparkle", onSelect: () => X.said.pop(besideCell(), "filter", openPop, closePop) },
         { label: "Filter by this column", onSelect: () => filterColumn(t, G.sel.c - parseRange(t.range).c1) },
         { label: "Clear filters", disabled: !Object.keys(X.mine.seen(t).filters || {}).length && !X.mine.seen(t).query, onSelect: () => X.mine.set(t, { clear: true }) },
         { head: "Sort and filter" }, ...X.mine.whoItems(t),
-      ] : [{ label: "Make a table to filter it", onSelect: () => makeTable() }] },
+      ] : [{ label: "Say which rows…", icon: "sparkle", onSelect: () => X.said.pop(besideCell(), "filter", openPop, closePop) }, { label: "Make a table to filter it", onSelect: () => makeTable() }] },
       { label: "Freeze", iconHtml: si("freeze"), items: freezeItems() },
       { label: "Remove duplicates", disabled: G.readOnly, onSelect: () => removeDuplicates() },
       { label: "Split into columns", disabled: G.readOnly, items: [
@@ -932,7 +961,8 @@ export function createMenus(X) {
     let c1 = c, c2 = c;
     while (c1 > 0 && filled.has(c1 - 1)) c1--;
     while (c2 < b.cols - 1 && filled.has(c2 + 1)) c2++;
-    sortRows({ r1: fr, c1, r2: b.rows - 1, c2 }, [{ col: colName(c), desc }]);
+    const g = { r1: fr, c1, r2: b.rows - 1, c2 };
+    sortList({ rows: g, all: g }, [{ col: colName(c), desc }]);
   }
 
   // ---------- tables
@@ -941,6 +971,10 @@ export function createMenus(X) {
     const g = sel();
     const S = G.sheet();
     let range = g.r1 === g.r2 && g.c1 === g.c2 ? headedBlock(S, regionAround(S, g.r1, g.c1), (r, c) => G.engine.value(G.sid, r, c)) : X.clip(g);
+    // from one cell, past an empty row to the rows of the same kind under it, as sort, a chart and a dashboard read it: a
+    // filter on the first thousand rows of an export would leave the others standing
+    const all = g.r1 === g.r2 && g.c1 === g.c2 ? tableFrom(G.engine, G.sid, S, g.r1, g.c1) : null;
+    if (all && all.r1 <= range.r2 && all.r2 > range.r2 && all.c1 === range.c1 && all.c2 >= range.c2) range = { ...all, r1: range.r1 };
     if (range.r1 === range.r2 && range.c1 === range.c2 && !G.engine.value(G.sid, range.r1, range.c1)) range = { r1: g.r1, c1: g.c1, r2: g.r1 + 3, c2: g.c1 + 2 };
     if ((S.tables || []).some((t) => { const x = parseRange(t.range); return x && x.r2 >= range.r1 && x.r1 <= range.r2 && x.c2 >= range.c1 && x.c1 <= range.c2; })) { toast("These cells are in a table already"); return; }
     apply([{ op: "table.add", range: rangeText(range), own: true }]);
@@ -964,7 +998,7 @@ export function createMenus(X) {
     const col = Math.max(g.c1, Math.min(g.c2, G.sel.c));
     const head = (c) => (t.header !== false ? G.engine.show(G.sid, g.r1, c).text : "") || `Column ${colName(c)}`;
     const now = X.mine.seen(t);
-    P.el.innerHTML = `${X.mine.switchHtml(X.mine.who(t))}<input type="search" class="sx-search" placeholder="Which rows to show" value="${esc(now.query || "")}" aria-label="Which rows to show"><div class="sx-list"></div>`;
+    P.el.innerHTML = `${X.mine.switchHtml(X.mine.who(t))}<input type="search" class="sx-search" placeholder="Which rows to show: a word, or paid over 100" value="${esc(now.query || "")}" aria-label="Which rows to show"><div class="sx-list"></div>`;
     const list = P.el.querySelector(".sx-list");
     const input = P.el.querySelector("input");
     X.mine.bindSwitch(P.el.querySelector(".sx-who"), (w) => { closePop(); X.mine.turn(t, w); tableMenu(anchor, t, at); });
@@ -986,81 +1020,23 @@ export function createMenus(X) {
     if (G.readOnly) { P.place(); input.addEventListener("input", () => X.mine.set(t, { query: input.value.trim() || null })); return; }
     add(row({ label: t.header !== false ? "First row is not a header" : "First row is a header" }), () => { closePop(); apply([{ op: "table.update", table: t.id, header: t.header === false }]); });
     add(row({ label: "Remove table", icon: "trash", danger: true }), () => { closePop(); apply([{ op: "table.remove", table: t.id }]); });
+    // one word is looked for in every column as it is typed; "paid, over 100" is said back, and Enter shows those rows
     let qt = null;
-    input.addEventListener("input", () => { clearTimeout(qt); qt = setTimeout(() => X.mine.set(t, { query: input.value.trim() || null }), 250); });
-    input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.isComposing || e.keyCode === 229) return; if (e.key === "Enter" || e.key === "Escape") { closePop(); X.focusSink(); } });
+    const S = X.said.field(input, "filter", { close: () => { clearTimeout(qt); closePop(); }, plain: (x, text) => !x || !/\s|[<>=]/.test(text) });
+    input.addEventListener("input", () => { clearTimeout(qt); P.place(); if (!list.previousElementSibling?.hidden && list.previousElementSibling?.classList.contains("sx-said")) return; qt = setTimeout(() => X.mine.set(t, { query: input.value.trim() || null }), 250); });
+    input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.isComposing || e.keyCode === 229) return; if (e.key === "Enter" && P.el.querySelector(".sx-said:not([hidden])")) { S.go(); X.focusSink(); return; } if (e.key === "Enter" || e.key === "Escape") { closePop(); X.focusSink(); } });
     P.place();
     input.focus();
   }
   function headEl(t) { return head(t); }
   X.tableMenu = tableMenu;
 
-  // Filter by a column: its values with ticks, or a condition.
-  function filterColumn(t, k) {
-    const g = parseRange(t.range);
-    const c = g.c1 + k;
-    const r0 = g.r1 + (t.header !== false ? 1 : 0);
-    const counts = new Map();
-    // a total row isn't one of the values (sheet-ops.js totalRowsIn)
-    const last = lastDataRow(G.sheet(), g, r0), totals = totalRowsIn(G.sheet(), G.sid, g, r0, last, (sid, r, cc) => G.engine.show(sid, r, cc));
-    for (let r = r0; r <= last; r++) { if (totals.has(r)) continue; const tx = G.engine.show(G.sid, r, c).text; counts.set(tx, (counts.get(tx) || 0) + 1); }
-    const values = [...counts.keys()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-    const f = X.mine.seen(t).filters?.[colName(c)] || {};
-    const shown = new Set(f.values || values);
-    const d = document.createElement("dialog");
-    d.className = "oa-dialog sx-filter";
-    const still = X.still();
-    d.setAttribute("aria-label", "Filter");
-    const title = (t.header !== false ? G.engine.show(G.sid, g.r1, c).text : "") || `Column ${colName(c)}`;
-    // sorting by it, first, as from a column's menu in Sheets and Excel
-    let nums = 0;
-    for (let r = r0; r <= Math.min(last, r0 + 200); r++) { const v = G.engine.value(G.sid, r, c); if (typeof v === "number") nums++; else if (v != null && v !== "") nums--; }
-    const [up, down] = nums > 0 ? ["Smallest first", "Largest first"] : ["A to Z", "Z to A"];
-    d.innerHTML = `<h2>Filter by ${esc(title)}</h2>${X.mine.switchHtml(X.mine.who(t))}
-      <div class="sx-fsort"><button type="button" class="btn" data-sort="a">${si("sortUp")}Sort ${up}</button><button type="button" class="btn" data-sort="d">${si("sortDown")}Sort ${down}</button></div>
-      <div class="dp-tabs" role="tablist"><button type="button" role="tab" data-t="values" aria-selected="${!f.op}">Values</button><button type="button" role="tab" data-t="cond" aria-selected="${!!f.op}">Condition</button></div>
-      <div class="sx-fv" ${f.op ? "hidden" : ""}><div class="sx-fbtns"><button type="button" class="link-btn" data-all="1">Select all</button> · <button type="button" class="link-btn" data-all="0">Clear</button></div>
-        <div class="sx-vals">${values.map((v, i) => `<label><input type="checkbox" data-i="${i}" ${shown.has(v) ? "checked" : ""}><span>${esc(v || "(empty)")}</span><span class="n">${counts.get(v)}</span></label>`).join("")}</div></div>
-      <div class="sx-fc" ${f.op ? "" : "hidden"}><select aria-label="Condition">${[["gt", "Is greater than"], ["gte", "Is at least"], ["lt", "Is less than"], ["lte", "Is at most"], ["eq", "Is equal to"], ["ne", "Is not equal to"], ["between", "Is between"], ["contains", "Text contains"], ["empty", "Is empty"], ["notEmpty", "Is not empty"]].map(([v, l]) => `<option value="${v}" ${f.op === v ? "selected" : ""}>${l}</option>`).join("")}</select>
-        <input class="v1" aria-label="Value" value="${esc(f.value ?? "")}"><input class="v2" aria-label="And" placeholder="and" value="${esc(f.value2 ?? "")}"></div>
-      <div class="actions"><button type="button" class="btn" value="clear">Clear filter</button><span class="grow"></span><button type="button" class="btn" value="no">Cancel</button><button type="button" class="btn primary" value="yes">Apply</button></div>`;
-    document.body.append(d);
-    X.mine.bindSwitch(d.querySelector(".sx-who"));
-    const sync = () => { const op = d.querySelector("select").value; d.querySelector(".v2").hidden = op !== "between"; d.querySelector(".v1").hidden = op === "empty" || op === "notEmpty"; };
-    sync();
-    d.querySelector("select").addEventListener("change", sync);
-    d.addEventListener("keydown", (e) => e.stopPropagation());
-    d.addEventListener("click", (e) => {
-      const tab = e.target.closest("[data-t]");
-      if (tab) { d.querySelectorAll("[data-t]").forEach((x) => x.setAttribute("aria-selected", String(x === tab))); d.querySelector(".sx-fv").hidden = tab.dataset.t !== "values"; d.querySelector(".sx-fc").hidden = tab.dataset.t !== "cond"; return; }
-      const so = e.target.closest("[data-sort]");
-      if (so) { const w = X.mine.readSwitch(d); d.close(); if (still()) X.mine.set(t, { sort: [{ col: colName(c), ...(so.dataset.sort === "d" ? { desc: true } : {}) }] }, w); return; }
-      const all = e.target.closest("[data-all]");
-      if (all) { d.querySelectorAll(".sx-vals input").forEach((x) => { x.checked = all.dataset.all === "1"; }); return; }
-      const b = e.target.closest(".actions button");
-      if (!b) return;
-      const w = X.mine.readSwitch(d), set = (filter) => X.mine.set(t, { col: colName(c), filter }, w);
-      d.close();
-      if (b.value === "no" || !still()) return;
-      if (b.value === "clear") { set(null); return; }
-      if (b.value !== "yes") return;
-      if (!d.querySelector(".sx-fc").hidden) {
-        const op = d.querySelector("select").value;
-        const num = (s) => (s !== "" && !isNaN(Number(s)) ? Number(s) : s);
-        set({ op, value: num(d.querySelector(".v1").value), ...(op === "between" ? { value2: num(d.querySelector(".v2").value) } : {}) });
-      } else {
-        const keep = [...d.querySelectorAll(".sx-vals input")].filter((x) => x.checked).map((x) => values[Number(x.dataset.i)]);
-        set(keep.length === values.length ? null : { values: keep });
-      }
-    });
-    d.addEventListener("close", () => { d.remove(); X.focusSink(); });
-    d.showModal();
-  }
+  const filterColumn = (t, k) => openFilter(X, t, k, { si });
 
   // Sort by several columns.
   function customSort(t = tableAt(G.sheet(), G.sel.r, G.sel.c)) {
     const b = t ? { table: t } : sortBlock();
-    const g = t ? parseRange(t.range) : b.rows || parseRange(b.range);
+    const g = t ? parseRange(t.range) : b.all || b.rows || parseRange(b.range);
     // the names row: the table's, the one the sort keeps on top (under any title), or the selection's first
     const top = t ? (t.header !== false ? g.r1 : null) : b.rows ? planSort(G.model, G.sid, g, g.c1, false, { value: (r, c) => G.engine.value(G.sid, r, c), engine: G.engine }).stays.find((x) => x.why === "names")?.r ?? null : b.header ? g.r1 : null;
     const header = top != null;
@@ -1089,7 +1065,7 @@ export function createMenus(X) {
       read(); d.close();
       if (bt.value !== "yes" || !still()) return;
       if (t) X.mine.set(t, { sort: by.map((s) => ({ col: colName(s.col), desc: s.desc })) }, w);
-      else if (b.rows) sortRows(b.rows, by.map((s) => ({ col: colName(s.col), desc: s.desc })));
+      else if (b.rows) sortList(b, by.map((s) => ({ col: colName(s.col), desc: s.desc })));
       else sortRange(b.range, header, by.map((s) => ({ col: colName(s.col), desc: s.desc })));
     });
     d.addEventListener("close", () => { d.remove(); X.focusSink(); });
@@ -1098,6 +1074,11 @@ export function createMenus(X) {
 
   // ---------- conditional formats and named ranges
 
+  // where a small menu for the selected cell opens
+  function besideCell() {
+    const b = grid.boxOf(X.clip({ r1: G.sel.r, c1: G.sel.c, r2: G.sel.r, c2: G.sel.c })), rect = grid.canvas.getBoundingClientRect();
+    return { x: rect.left + b.x, y: rect.top + b.y + b.h + 4 };
+  }
   function cfItems() {
     const g = X.clip(sel());
     const S = G.sheet();
@@ -1108,6 +1089,7 @@ export function createMenus(X) {
     const at = addr(g.r1, g.c1), all = `$${colName(g.c1)}$${g.r1 + 1}:$${colName(g.c2)}$${g.r2 + 1}`, own = (label, test, fill = "#dcf3e4") => add(label, { kind: "formula", value: `=${test}`, at, name: label.toLowerCase(), fill });
     const number = (test) => `AND(ISNUMBER(${at}),${at}${test})`, RED = "#f8696b", YELLOW = "#ffeb84", GREEN = "#63be7b", PINK = "#fde2e1";
     return [
+      { label: "Say which cells…", icon: "sparkle", onSelect: () => X.said.pop(besideCell(), "rule", openPop, closePop) },
       { label: "Colour scale", iconHtml: si("scale"), items: [
         add("White to blue", { kind: "scale" }), add("White to green", { kind: "scale", colors: ["#ffffff", GREEN] }), add("White to red", { kind: "scale", colors: ["#ffffff", RED] }),
         add("Red to green, high is good", { kind: "scale", colors: [RED, YELLOW, GREEN] }), add("Green to red, high is bad", { kind: "scale", colors: [GREEN, YELLOW, RED] }),
@@ -1205,7 +1187,7 @@ export function createMenus(X) {
   }
   function chartMenu(anchor) {
     const P = openPop(anchor, { cls: "sx-chartmenu", above: true, width: 260 });
-    P.el.innerHTML = `<input type="text" class="sx-search" placeholder="Ask your agent to make a chart" aria-label="Ask your agent to make a chart"><div class="sx-list"></div>`;
+    P.el.innerHTML = `<input type="text" class="sx-search" placeholder="Say it: amount by month" aria-label="Say which chart"><div class="sx-list"></div>`;
     const list = P.el.querySelector(".sx-list");
     const add = (el, fn) => { if (fn) el.addEventListener("click", fn); list.append(el); return el; };
     list.append(head("Suggested"));
@@ -1217,8 +1199,9 @@ export function createMenus(X) {
     more.addEventListener("pointerenter", () => subBeside(more, moreItems));
     more.addEventListener("click", () => subBeside(more, moreItems));
     add(row({ label: "Quick chart", icon: "sparkle" }), () => { closePop(); addChart(null); });
-    const input = P.el.querySelector("input");
-    input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.isComposing || e.keyCode === 229) return; if (e.key === "Enter" && input.value.trim()) { const v = input.value.trim(); closePop(); askAgent(`: make a chart. ${v}`); } if (e.key === "Escape") { closePop(); X.focusSink(); } });
+    const input = P.el.querySelector("input"), S = X.said.field(input, "chart", { close: closePop });
+    input.addEventListener("input", () => P.place());
+    input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.isComposing || e.keyCode === 229) return; if (e.key === "Enter") S.go(); if (e.key === "Escape") { closePop(); X.focusSink(); } });
     P.place();
   }
   function addChart(type) {
