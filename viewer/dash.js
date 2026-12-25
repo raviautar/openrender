@@ -1004,7 +1004,7 @@ export async function startDash(A, ctx = {}) {
     rebuild();
     S.undo = undo; S.redo = redo;
     showUndo();
-    toast(said);
+    if (said) toast(said);
   }
   async function takeBack() {
     const u = S.undo.at(-1);
@@ -1070,12 +1070,15 @@ export async function startDash(A, ctx = {}) {
     if (!m) return null;
     try { const o = JSON.parse(m[2]); return o && typeof o === "object" && typeof o.type === "string" ? { o, at: m.index + m[1].length, len: m[2].length } : null; } catch { return null; }
   }
-  // what Show as offers for a chart, or null when it isn't one the page draws in that way
+  // what Show as offers for a chart, or for a card with one chart in it (as an added one is picked); null when it isn't
+  // one the page draws in that way
   function kindItems(info, f) {
-    const c = info.kind === "chart" ? chartCall(S.docs.files?.["index.html"] || "", info.draw) : null;
+    const text = S.docs.files?.["index.html"] || "", card = info.kind === "chart" ? null : cardTag(text, info.elId);
+    const draws = card ? [...text.slice(card.at, card.end).matchAll(/data-draw="([\w-]+)"/g)].map((m) => m[1]).filter((d) => chartCall(text, d)) : [info.draw];
+    const c = (card || info.kind === "chart") && draws.length === 1 ? chartCall(text, draws[0]) : null;
     if (!c) return null;
     const can = !A.readOnly && !bare && f === live() && !S.draftFrame;
-    return KINDS.map(([k, label]) => ({ label, checked: c.o.type === k, disabled: !can, onSelect: () => setKind(info.draw, k, label) }));
+    return KINDS.map(([k, label]) => ({ label, checked: c.o.type === k, disabled: !can, onSelect: () => setKind(draws[0], k, label) }));
   }
   const atOf = (info, below = false) => { const r = (S.frame?.el || stage).getBoundingClientRect(), p = info.at && !below ? info.at : { x: info.rect.x + info.rect.w / 2, y: info.rect.y + info.rect.h }; return { x: r.left + p.x, y: r.top + p.y + (info.at && !below ? 0 : 8) }; };
   function kindMenu(info, f) {
@@ -1233,7 +1236,7 @@ export async function startDash(A, ctx = {}) {
     const id = info.part || info.elId, now = S.docs.files?.["index.html"] || "", p = partAt(now, id);
     if (!p) { cantArrange(info, "deleted"); return; }
     const { text } = without(now, id);
-    if (await writePage(now, text, "delete", "Deleted")) toast("Deleted", { action: { label: "Undo", onClick: () => takeBack() } });
+    if (await writePage(now, text, "delete")) toast("Deleted", { action: { label: "Undo", onClick: () => takeBack() } });
   }
   // While a part is held, what an agent writes waits: the page isn't drawn again under the pointer. Let go, the move is
   // made on the page as it is by then (by its ids), and what the agent wrote shows with it.
