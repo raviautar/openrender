@@ -8,7 +8,7 @@
 import { icon, esc, toast, openMenu, store, whenUsed } from "./ui.js";
 import * as B from "./board-source.js";
 import * as T from "./board-edits.js";
-import { serverInfo } from "./share.js";
+import { serverInfo } from "./server-info.js";
 import { typedHref } from "./links.js";
 import { K, pressed, guidesOn } from "./keys.js";
 

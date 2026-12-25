@@ -21,14 +21,14 @@ import { own } from "./own.js";
 import { saveDraft as saveAsking, startDraft } from "./dash-drafts.js";
 import { partAt, cutOf, lastPart, without, withFilter, handPlan, firstFilter, isWide, widened, sized, WIDE } from "./dash-hand.js";
 import { saveOn, savePencil as sendPencil, pageView, placeEdits, saveFile } from "./dash-saves.js";
-import { keepAside } from "./design-files.js";
-import { save as saveBlob } from "./share.js";
+import { keepAside } from "./file-parts.js";
+import { save as saveBlob } from "./save-file.js";
 import { cellsHtml } from "./dash-cells.js";
 import { decodeText, freeId, withFonts, pageErrors, sourceNote, cutRows, docsToSend, frameScript } from "./dash-page.js";
 import { initAreas, keepFocus, alongChoices, frameKeys } from "./dash-keys.js";
 import { keepTrying, isLater, checkFile, jsonFrom } from "./save-wait.js";
 import { draftStore, keepTyping, leftOver } from "./comment-drafts.js";
-import { detailsItems, handoffItem, hideToolbar, toolbarHidden } from "./details.js";
+import { hideToolbar, toolbarHidden } from "./page-first.js";
 import { keepFresh, minutesOf, everyText, INTERVALS } from "./dash-refresh.js";
 
 const $ = (s) => document.querySelector(s);
@@ -59,9 +59,11 @@ const ask = async (method, url, body, type, limit) => jsonFrom(url, {
   limit: /\/dash\/source\/[^/]+$/.test(url) ? 0 : limit,
 });
 
+// What the page's frame runs, read as text. (site/lib/supabase/host.mjs reads their names here and asks for them ahead.)
+const FRAME_TEXTS = ["dash-d3", "dash-runtime", "dash-formats", "render-bridge", "chart-say", "dash-read", "dash-trace"];
 let LIBS = null;
 function libs() {
-  if (!LIBS) LIBS = Promise.all(["dash-d3", "dash-runtime", "dash-formats", "render-bridge", "chart-say", "dash-read", "dash-trace"].map((f) => new URL(`./${f}.js`, import.meta.url).href).map((u) => fetch(u).then((r) => { if (!r.ok) throw new Error(`${u} didn't load`); return r.text(); })))
+  if (!LIBS) LIBS = Promise.all(FRAME_TEXTS.map((f) => new URL(`./${f}.js`, import.meta.url).href).map((u) => fetch(u).then((r) => { if (!r.ok) throw new Error(`${u} didn't load`); return r.text(); })))
     .then(([d3, runtime, formats, bridge, say, read, trace]) => [d3, frameScript(say, runtime, read, trace), formats, bridge]);
   return LIBS;
 }
@@ -2320,7 +2322,7 @@ export async function startDash(A, ctx = {}) {
       ...(Hh.agentChanges ? [{ label: "What agents changed", icon: "sparkle", onSelect: () => Hh.agentChanges() }] : []),
       "-",
       { label: "Export", icon: "download", items: exportItems() },
-      handoffItem(A),
+      Hh.handoffItem(A),
       "-",
       ...(A.readOnly ? [] : [{ label: "Edit", icon: "undo", items: [
         { label: "Undo", hint: K("⌘Z"), disabled: !S.undo.length, onSelect: () => undoPencil() },
@@ -2336,7 +2338,7 @@ export async function startDash(A, ctx = {}) {
       ...(Hh.fullItem ? [Hh.fullItem] : []),
       { label: "Refresh", icon: "refresh", items: refreshItems() },
       { label: "Reload the page", icon: "refresh", onSelect: () => refresh().then(() => toast("Reloaded")) },
-      { label: "Details", icon: "layers", items: detailsItems(A, { pins: { hidden: () => !!S.pinsHidden, set: (on) => { S.pinsHidden = on; sendPins(); } }, toolbar: true, extra: [
+      { label: "Details", icon: "layers", items: Hh.detailsItems(A, { pins: { hidden: () => !!S.pinsHidden, set: (on) => { S.pinsHidden = on; sendPins(); } }, toolbar: true, extra: [
         { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${location.origin}/a/${enc(A.id)}`).then(() => toast("Link copied")) },
         { label: "Open chat", icon: "chat", onSelect: () => ctx.chat?.()?.open("") },
         { label: "Find", icon: "search", hint: K("⌘F"), onSelect: () => Hh.find?.() },

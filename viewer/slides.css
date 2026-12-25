@@ -24,8 +24,6 @@ body.slides-mode .toolbar {
 }
 body.slides-mode.slides-grid .toolbar, body.slides-mode.slides-grid #stage, body.slides-mode.slides-grid #pins { display: none; }
 body.slides-mode .stage-empty { left: var(--strip-w); right: var(--right-w); }
-#play-split { display: inline-flex; align-items: center; }
-#play-split .caret { width: 18px; margin-left: -3px; }
 #view-btn, #add-slide-btn { gap: 4px; padding: 0 8px; font-size: 13.5px; color: var(--ink); }
 
 /* ---------- the slide */

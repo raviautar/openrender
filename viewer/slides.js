@@ -7,38 +7,32 @@
 // agent's operations arrive on the event stream. Editing on a slide is the design editor's (inspect.js and
 // inspect-more.js): the slide is a board to it, and its writes go as slide.html. Presenting is present.js.
 
-import { icon, typeMark, esc, decoded, openMenu, toast, promptDialog, SHOWN_VERSION, artifactFileUrl, artifactReadUrl, shownBottom, addToolsToggle, touchOnly } from "./ui.js";
+import { icon, typeMark, esc, decoded, openMenu, toast, promptDialog, use, whenUsed, SHOWN_VERSION, artifactFileUrl, artifactReadUrl, shownBottom, addToolsToggle, touchOnly } from "./ui.js";
 import { wheelZoom, recentred } from "./view.js";
 import { initInspect } from "./inspect.js";
 import * as B from "./board-source.js";
 import { said as here } from "./said.js";
 import { applyDeckOps, undoOf, normalizeDeck, sectionRuns, MAX_NOTES } from "./deck-ops.js";
 import { withoutOwn, systemUsed } from "./system-use.js";
-import { systemLook } from "./chart-system.js";
 import { LAYOUTS, layoutOf, FIRST_LAYOUTS, SWITCH_LAYOUTS, TEXT_STYLES, styleOfClass, withStyleClass, SIZES, sizeOf, untouched, decorOf, themeCss } from "./slide-layouts.js";
-import { LOOKS, withLook, lookOf as deckLookOf, chartsInLook, chartsOnSystem } from "./deck-looks.js";
+import { LOOKS, withLook, lookOf as deckLookOf } from "./deck-looks.js";
 import { randomId } from "./canvas-ops.js";
 import { pressed, K } from "./keys.js";
 import { isPaletteKey } from "./palette-key.js";
 import { initKeyboard } from "./keyboard.js";
 import { cutTo } from "./comment-area.js";
-import { openPlayer, composing, canFullScreen, canPresenterView, presentingAfterReload } from "./present.js";
-import { talkLink, phoneRemote } from "./talk.js";
+import { composing, canFullScreen, canPresenterView, presentingAfterReload } from "./present-parts.js";
 import { pinchGesture, noPageZoom, touchKeyboard } from "./pinch.js";
 import { createSaveQueue, bindSaveQueue, saveNotice } from "./save-queue.js";
 import { checkFile } from "./save-wait.js";
-import { importedLine } from "./slides-imported.js";
-import { docLine } from "./deck-follow.js";
-import { chartLine, sheetRows } from "./chart-line.js";
-import { backLine } from "./deck-back.js";
-import { readFrom } from "./chart-from.js";
-import { chartHtml, specOf, lookOf, openChartEditor, START_ROWS } from "./slide-chart.js";
-import { keepAside } from "./design-files.js";
-import { webPicture } from "./doc-pictures.js";
 import { mostFor, fitsHere } from "./import-kinds.js";
 import { notesChanged, takeNewWords, keepNotes } from "./slide-said.js";
-import { initDeckCompare } from "./deck-versions.js";
 import { notesOp, notesAgain, unseenChange } from "./deck-notes.js";
+import { later } from "./later.js";
+
+// What of the page comes after its first look (viewer/later.js).
+export const parts = { comments: later("./comments.js"), panel: later("./panel.js"), versions: later("./versions.js") };
+const MORE = later("./slides-more.js", { next: true });       // presenting, charts, files in, and the lines about a doc, a sheet or a file
 
 const $ = (s) => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -51,13 +45,14 @@ const SLOW = 4000;               // a write the server has not answered by then 
 const READ_MS = 8000;            // a slide's text is read in that time, or not now
 const READ_AGAIN_MS = 2500;      // the same, when this page knows the text from before
 
-export const hooks = {};
+export const hooks = { parts: MORE };
 
 export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   // Reloaded while it presented: black over the page until the slides are back, so the room never sees the editor.
   const cover = presentingAfterReload(A.id) ? document.body.appendChild(Object.assign(document.createElement("div"), { className: "player pl-cover" })) : null;
   if (cover) setTimeout(() => cover.remove(), 8000);
   noPageZoom();   // first, so a pinch while it loads doesn't zoom the page (pinch.js)
+  const older = SHOWN_VERSION ? await import("./deck-versions.js") : null;
   const stage = $("#stage"), world = $("#world"), overlay = $("#overlay");
   document.body.classList.add("slides-mode");
   const S = {
@@ -245,12 +240,6 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   stage.before(strip);
   stage.after(grid, notesBox);
   stage.append(layoutBar);
-  // what differs from the PowerPoint file it came from, in one line, until its ×
-  // A deck made from a doc says when the doc changed since, with one click to take it in (deck-follow.js).
-  const fromDoc = docLine({ stage, id: A.id, docId: A.basedOn?.id || A.origin?.duplicatedFrom || null, readOnly, run: (ops, label) => run(ops, label), shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); } });
-  // A PowerPoint of this deck come back from someone: what they changed in the slide in view's words, to take or leave.
-  const fromPptx = backLine({ stage, id: A.id, readOnly, slide: () => (S.view === "grid" || !current() ? null : current()), slides: () => slides(), commit: (file, fn, label) => inside.commitEdits(file, fn, label), go: (i) => go(i), undo: () => undo(), shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); } });
-  fromPptx.check();
   // Which slide he has in view, and what he did last, told to the server (/viewing): an agent asked "too much text" or "more
   // like this" then knows where he is. Said when the slide changes, after each of his steps, and once a minute while the page
   // is in front.
@@ -273,10 +262,22 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       did(label) { if (label) { clearTimeout(timer); send(label); } },
     };
   })();
-  // A chart or a number from a sheet says when the sheet no longer has it, with one click to take it in; slides other than
-  // the shown one too: once for the whole deck, one click takes them all (chart-line.js).
-  const behind = chartLine({ stage, id: A.id, readOnly, slide: () => (S.view === "grid" || !current() ? null : { ...current(), hash: S.hashes?.[current().file] ?? null }), slides: () => slides().map((x) => { const hash = S.hashes?.[x.file] ?? null; return { ...x, hash, plain: hash != null && S.plain?.get(x.file) === hash }; }), run: (ops, label) => run(ops, label), look: () => chartLook(), slideW: () => S.w, shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); } });
-  const imported = importedLine({ stage, id: A.id, deck: () => S.deck, shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); }, go: (sid) => { const i = indexOf(sid); if (i < 0) return; if (S.view === "grid") setView_("one"); go(i); } });
+  // The lines over the slide come with MORE, which looks for what they say then.
+  const none = () => {};
+  let fromDoc = { onOther: none }, fromPptx = { check: none, paint: none, onChange: none }, behind = { check: none, onOther: none }, imported = { update: none, el: null };
+  function startLines(m) {
+    // A deck made from a doc says when the doc changed since, with one click to take it in (deck-follow.js).
+    fromDoc = m.docLine({ stage, id: A.id, docId: A.basedOn?.id || A.origin?.duplicatedFrom || null, readOnly, run: (ops, label) => run(ops, label), shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); } });
+    // A PowerPoint of this deck come back from someone: what they changed in the slide in view's words, to take or leave.
+    fromPptx = m.backLine({ stage, id: A.id, readOnly, slide: () => (S.view === "grid" || !current() ? null : current()), slides: () => slides(), commit: (file, fn, label) => inside.commitEdits(file, fn, label), go: (i) => go(i), undo: () => undo(), shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); } });
+    // A chart or a number from a sheet says when the sheet no longer has it, with one click to take it in; slides other than
+    // the shown one too: once for the whole deck, one click takes them all (chart-line.js).
+    behind = m.chartLine({ stage, id: A.id, readOnly, slide: () => (S.view === "grid" || !current() ? null : { ...current(), hash: S.hashes?.[current().file] ?? null }), slides: () => slides().map((x) => { const hash = S.hashes?.[x.file] ?? null; return { ...x, hash, plain: hash != null && S.plain?.get(x.file) === hash }; }), run: (ops, label) => run(ops, label), look: () => chartLook(), slideW: () => S.w, shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); } });
+    // what differs from the PowerPoint file it came from, in one line, until its ×
+    imported = m.importedLine({ stage, id: A.id, deck: () => S.deck, shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); }, go: (sid) => { const i = indexOf(sid); if (i < 0) return; if (S.view === "grid") setView_("one"); go(i); } });
+    fromPptx.check();
+    render();
+  }
   const box = el("div", { class: "slide-box board" });
   world.append(box);
   if (readOnly) notesTa.readOnly = true;
@@ -406,7 +407,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   };
   const inside = initInspect(D, { readOnly });
   // An older version in the version history: marked against the one before, now, or another (deck-versions.js).
-  compared = SHOWN_VERSION ? initDeckCompare({ A, slides, current, overlay, toScreen: (x, y) => D.toScreen(x, y), zoom: () => S.z, layers: (f) => inside.layers(f), rects: (f, paths) => inside.ask(f, "rects", { paths }), render: () => render() }) : null;
+  compared = older ? older.initDeckCompare({ A, slides, current, overlay, toScreen: (x, y) => D.toScreen(x, y), zoom: () => S.z, layers: (f) => inside.layers(f), rects: (f, paths) => inside.ask(f, "rects", { paths }), render: () => render() }) : null;
   if (compared) { on("view", () => compared.draw()); on("frame", (file) => { if (file === curFile()) compared.shown(); }); }
   D.inside = inside;
 
@@ -542,7 +543,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     // Little height (a phone held sideways): the slide takes nearly all of it, with the toolbar just under it.
     const pad = H < 320 ? 8 : PAD, bar = S.toolbarPad || 56;
     // the line about the PowerPoint file it came from takes its room above the slide
-    const top = imported && !imported.el.hidden ? imported.el.offsetHeight + 4 : 0;
+    const top = imported.el && !imported.el.hidden ? imported.el.offsetHeight + 4 : 0;
     const z = Math.max(0.05, Math.min((W - 2 * pad) / S.w, (H - 2 * pad - bar - top) / S.h));
     S.fit = true;
     setView(z, (W - S.w * z) / 2, top + Math.max(pad, (H - top - bar - S.h * z) / 2));
@@ -1672,7 +1673,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       // The numbers first: Cancel leaves nothing on the slide.
       const w = Math.min(1200, Math.max(480, r?.w || 1100)), h = Math.min(S.h - 40, Math.max(300, r?.h || Math.round(w * 0.55)));
       const p = pos(w, h, true);
-      chartLook().then((look) => openChartEditor({ rows: START_ROWS, look, sheets: chartSheets, done: (spec) => addToSlide(file, chartHtml({ ...spec, deck: true }, { x: Math.min(p.x, S.w - w), y: Math.min(p.y, S.h - h), w, h }, look), "Add chart").then(() => spec.from && behind.check(true)) }));
+      use(MORE, (m) => chartLook().then((look) => m.openChartEditor({ rows: m.START_ROWS, look, sheets: chartSheets, done: (spec) => addToSlide(file, m.chartHtml({ ...spec, deck: true }, { x: Math.min(p.x, S.w - w), y: Math.min(p.y, S.h - h), w, h }, look), "Add chart").then(() => spec.from && behind.check(true)) })));
       return;
     }
     if (tool === "text") {
@@ -1695,22 +1696,23 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   }
   // The deck's colours and font for a chart (theme.css), on this deck's background.
   async function chartLook(sy = null) {
+    const { systemLook, lookOf } = await whenUsed(MORE());
     let css = "";
     try { const r = await fetch(fileUrl("theme.css")); if (r.ok) css = await r.text(); } catch {}
     return systemLook({ ...lookOf(css, S.deck.background), slideW: S.w }, sy || { kit: systemUsed() });
   }
-  // The charts that don't follow the deck's design system (deck-looks.js chartsOnSystem). chartsOff() -> how many, or null
+  // The charts that don't follow the deck's design system (deck-look-charts.js). chartsOff() -> how many, or null
   // while that isn't known yet. recolour(sy) draws them in the colours the system has now, one Undo; sy: what the server
   // says of the system, when it was just asked -> {n, undo()}, n 0 when there were none, or null when it wasn't saved.
   async function chartsOff(ms = 700) {
     if (readOnly || !systemUsed() || systemUsed().before) return 0;
-    const look = await chartLook(), all = Promise.all(slides().map(async (s) => chartsOnSystem(await textOf(s.file), look).n)).then((n) => n.reduce((x, y) => x + y, 0), () => null);
+    const look = await chartLook(), { chartsOnSystem } = MORE.now(), all = Promise.all(slides().map(async (s) => chartsOnSystem(await textOf(s.file), look).n)).then((n) => n.reduce((x, y) => x + y, 0), () => null);
     return Promise.race([all, new Promise((r) => setTimeout(r, ms, null))]);
   }
   async function recolour(sy = null) {
     let n = 0;
     const j = await run(async () => {
-      const look = await chartLook(sy), list = slides(), texts = await Promise.all(list.map((s) => textOf(s.file))), ops = [];
+      const look = await chartLook(sy), { chartsOnSystem } = MORE.now(), list = slides(), texts = await Promise.all(list.map((s) => textOf(s.file))), ops = [];
       for (const [i, s] of list.entries()) if (/data-oa-chart/.test(texts[i])) {
         const t = await textNow(s.file), r = chartsOnSystem(t, look);
         if (r.n) { ops.push({ op: "slide.html", slide: s.id, html: r.html, base: B.textHash(t) }); n += r.n; }
@@ -1724,9 +1726,10 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   const chartSheets = readOnly ? null : {
     list: async () => (await (await fetch("/api/artifacts")).json()).filter((x) => x.type === "sheet").map((x) => ({ id: x.id, title: x.title || x.name || "Sheet" })),
     tabs: async (sid) => (await (await fetch(`/api/artifacts/${encodeURIComponent(sid)}/sheet/info`)).json()).sheets || [],
-    link: (sheet, tab, range) => readFrom({ sheet, ...(tab ? { tab } : {}), range }, (t, r, at) => sheetRows(sheet, t, r, at)),
+    link: (sheet, tab, range) => MORE().then((m) => m.readFrom({ sheet, ...(tab ? { tab } : {}), range }, (t, r, at) => m.sheetRows(sheet, t, r, at))),
   };
-  async function editChart() {
+  const editChart = () => use(MORE, editChartWith);
+  async function editChartWith({ specOf, openChartEditor, chartHtml }) {
     const st = inside.state, file = st.file, at = st.src, attrs = st.info?.attrs || {};
     if (readOnly || !file || !at || attrs["data-oa-chart"] == null) return;
     const now = specOf(attrs["data-oa-chart"]);
@@ -1775,7 +1778,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const busy = toast("Adding…", { ms: 30000 });
     let name;
     try {
-      f = await webPicture(f, { most: await mostFor(f) });
+      f = await (await whenUsed(MORE())).webPicture(f, { most: await mostFor(f) });
       await fitsHere(f);
       name = `${kind}-${randomId(8)}.${(/\.([a-z0-9]{1,5})$/i.exec(f.name)?.[1] || (kind === "image" ? "png" : "mp4")).toLowerCase()}`;
       const res = await fetch(`/api/artifacts/${enc(A.id)}/files/assets/${enc(name)}`, { method: "PUT", body: f, headers: { "content-type": f.type || "application/octet-stream" } });
@@ -1867,7 +1870,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const on = at && at.x >= 0 && at.y >= 0 && at.x <= S.w && at.y <= S.h ? at : null;
     let first = true;
     for (const f of files) {
-      if (!isMedia(f) || readOnly) { await keepAside(f); continue; }
+      if (!isMedia(f) || readOnly) { try { await (await whenUsed(MORE())).keepAside(f); } catch (e) { toast(e.message, { error: true }); } continue; }
       if (!current()) { toast("Add a slide first, then drop the picture on it"); return; }
       const image = /^image\//.test(f.type) || !/\.(mp4|webm|mov|m4v)$/i.test(f.name);
       // Let go on a picture (or a layout's empty one): the new one takes its place, its size and look, as Replace picture.
@@ -2142,6 +2145,10 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   let room = null;                 // the show, while there is one: told which slides were written meanwhile
   function present({ mode = "full", from = S.cur, rejoin = false, rehearse = false } = {}) {
     if (!slides().length) { toast("Add a slide first"); return; }
+    return use(MORE, (m) => show(m, { mode, from, rejoin, rehearse }));
+  }
+  function show({ openPlayer, talkLink }, { mode, from, rejoin, rehearse }) {
+    if (S.presenting) return;
     // The words just typed on a slide are written first; the show opens at once (full screen needs the click).
     const saved = finishTyping();
     saveNotes();
@@ -2293,15 +2300,15 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     if (back.saved) toast("Saved what was left from your last visit");
     // This tab was presenting when it reloaded: back to the slides, not the editor (full screen needs a press: the pill has it).
     const was = presentingAfterReload(A.id);
-    if (was && indexOf(was.slide) >= 0) setTimeout(() => { present({ mode: was.mode === "presenter" ? "presenter" : "window", from: indexOf(was.slide), rejoin: was.mode === "presenter" }); cover?.remove(); }, 0);
+    if (was && indexOf(was.slide) >= 0) setTimeout(() => Promise.resolve(present({ mode: was.mode === "presenter" ? "presenter" : "window", from: indexOf(was.slide), rejoin: was.mode === "presenter" })).finally(() => cover?.remove()), 0);
     // A link that presents (?present, from Copy link to present from here): the show opens at its slide, in the window
     // (full screen needs a press: the pill has it); the link stays the slide's
     else if (new URLSearchParams(location.search).has("present")) {
       history.replaceState(null, "", location.pathname + location.hash);
-      setTimeout(() => { present({ mode: "window", from: S.cur }); cover?.remove(); }, 0);
+      setTimeout(() => Promise.resolve(present({ mode: "window", from: S.cur })).finally(() => cover?.remove()), 0);
     } else cover?.remove();
     // A phone (or a tablet) in a deck that is being presented on another screen: it can be the talk's notes and clicker.
-    if (typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches) talkLink(A.id).then((l) => { if (l) phoneRemote({ deck: () => S.deck, link: l, title: async (s) => { const [{ slideTitle }, t] = await Promise.all([import("./deck-compare.js"), textOf(s.file)]); return slideTitle(t) || null; } }); });
+    if (typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches) MORE.when(({ talkLink, phoneRemote }) => talkLink(A.id).then((l) => { if (l) phoneRemote({ deck: () => S.deck, link: l, title: async (s) => { const [{ slideTitle }, t] = await Promise.all([import("./deck-compare.js"), textOf(s.file)]); return slideTitle(t) || null; } }); }));
     lose(refusedOps);
     saysLost(refusedOps, back.refused.at(-1));
   }
@@ -2315,6 +2322,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   render();
   fit();
   loadThumbs();
+  MORE.when(startLines);
   // (a version in the history's frame: not from under a name being typed in the page around it)
   if (!(SHOWN_VERSION && parent !== window && (() => { try { return parent.document.querySelector("dialog[open]"); } catch { return null; } })())) stage.focus({ preventScroll: true });
 
@@ -2435,12 +2443,12 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
           try { const r = await fetch(fileUrl("theme.css"), { cache: "no-store" }); if (r.ok) css = await r.text(); } catch {}
           const next = withLook(css || themeCss(), look), ops = [{ op: "deck.theme", css: next }, { op: "deck.update", background: look.bg }];
           // The charts too: their words and lines are drawn in the old colours.
-          const inLook = { ...lookOf(next, look.bg), slideW: S.w };
+          const m = await whenUsed(MORE()), inLook = { ...m.lookOf(next, look.bg), slideW: S.w };
           for (const x of slides()) {
             let t = "";
             try { t = await textNow(x.file); } catch { continue; }
             if (!/data-oa-chart/.test(t)) continue;
-            const now = chartsInLook(t, inLook);
+            const now = m.chartsInLook(t, inLook);
             if (now !== t) ops.push({ op: "slide.html", slide: x.id, html: now });
           }
           run(ops, `Look: ${look.name}`);

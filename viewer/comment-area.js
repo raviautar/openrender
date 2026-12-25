@@ -6,16 +6,14 @@
 //   areaOn(rect, boxes)        what a rectangle sits on and moves with: {board} | {note} | {item} | null (the canvas)
 //   areaSpot(r, card, area)    where a thread's card goes: beside the rectangle, or else over it by its pin
 //   insideWords(nodes, area)   what is inside an area of an artboard, in words, for the agent
-//   insideBoard(board, page, area), insideCanvas(canvas, page, area)   the items, or the boards and notes, inside it
+//   insideCanvas(canvas, page, area)   the boards and notes inside it; a whiteboard's items: board-area.js
 //   overOf(canvas, page, area, noteBox)   what an area on a design's canvas lies over, to stay on: [{board | note, title, x, y}]
 //   overNow(anchor, find)      where such an area is now: on the first of them still there; {x, y, on, gone}
 //
 //   cutTo(r, box)              the part of a rectangle that is on a box (a slide), or null where hardly any is
 //   tapOnly(e, onTap)          a finger's tap, on a page whose own panning doesn't tell of one
 //
-// insideBoard and insideCanvas run on the server (lib/comments.mjs); the rest in the page.
-
-import { boxOf } from "./board-geom.js";
+// insideCanvas runs on the server (lib/comments.mjs); the rest in the page.
 
 export const HOLD = 350;         // ms a finger holds still before it draws
 const SLOP = 5, TOUCH_SLOP = 8, LEAST = 10;       // px: what still counts as a click, as a tap, and the smallest rectangle
@@ -122,7 +120,7 @@ export function areaSpot(r, { w, h }, { W, H, Y0 = 0 }, gap = 10) {
 // ---------- what is inside
 
 const HOLDS = new Set(["Column", "Row", "Rows", "Frame", "List"]);
-const most = (box, area) => size(box) > 0 && shared(box, area) >= size(box) * 0.5;
+export const most = (box, area) => size(box) > 0 && shared(box, area) >= size(box) * 0.5;
 
 // nodes: an artboard's elements, {path, role, words, kids, rect}. Each is named once: a button, not also its words.
 export function insideWords(nodes, area, max = 24) {
@@ -183,29 +181,12 @@ function outerOf(el, nodes) {
   return el;
 }
 
-const cut = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);
+export const cut = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);
 const read = (a, b) => (Math.abs(a.box.y - b.box.y) > Math.min(a.box.h, b.box.h) / 2 ? a.box.y - b.box.y : a.box.x - b.box.x);
-const said = (list, name, max) => {
+export const said = (list, name, max) => {
   const all = list.sort(read);
   return { inside: all.slice(0, max).map(name), ...(all.length > max ? { more: all.length - max } : {}) };
 };
-
-// A whiteboard's: the items most of which is in the area, and the arrows with both ends on them. area in board pixels.
-export function insideBoard(board, page, area, { except = null, max = 60 } = {}) {
-  const first = board.pages?.[0]?.id ?? null, items = Object.entries(board.items || {});
-  const here = items.filter(([, it]) => it && (it.page || first) === (page || first));
-  const list = here.filter(([id, it]) => it.kind !== "connector" && id !== except).map(([id, it]) => ({ id, it, box: boxOf(it, id) })).filter((x) => x.box && most(x.box, area));
-  const ids = new Set(list.map((x) => x.id));
-  const out = said(list, ({ id, it }) => {
-    const words = String(it.text || it.title || (it.kind === "table" ? (it.rows || []).map((r) => (Array.isArray(r) ? r.join(", ") : "")).join("; ") : it.kind === "sticker" ? it.name : it.alt) || "").replace(/\s+/g, " ").trim();
-    return { item: id, kind: it.kind, ...(words ? { text: cut(words, 160) } : {}) };
-  }, max);
-  for (const [id, it] of here) {
-    if (it.kind !== "connector" || !ids.has(it.from?.item) || !ids.has(it.to?.item) || out.inside.length >= max) continue;
-    out.inside.push({ item: id, kind: "connector", from: it.from.item, to: it.to.item, ...(it.label ? { text: cut(String(it.label), 160) } : {}) });
-  }
-  return out;
-}
 
 // A design's canvas: the artboards and notes in the area.
 export function insideCanvas(canvas, page, area, { noteBox, max = 60 }) {

@@ -130,6 +130,8 @@ const { initDocSide } = await import("../viewer/doc-side.js");
 const { initDocBars } = await import("../viewer/doc-bars.js");
 const { initDocArt } = await import("../viewer/doc-art-panel.js");
 const { initDocAt } = await import("../viewer/doc-at.js");
+const { later } = await import("../viewer/later.js");
+await Promise.all(["./doc-panels.js", "./emoji.js"].map((f) => later(f)()));      // what comes after the page's first look
 const { initDocKeys } = await import("../viewer/doc-keys.js");
 const { parseDoc, plainOf } = await import("../viewer/doc-md.js");
 

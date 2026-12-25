@@ -11,8 +11,8 @@ test("another account signed in in another tab: the page says whose, not that th
   const said = [], gone = { hidden: true };
   let who = { id: "ann", email: "ann@example.com" }, there = true;
   const api = { get: async () => { if (who?.id === "ann" && there) return { title: "Plan" }; throw new Error(who ? "no artifact x1" : "You're signed out."); } };
-  const make = (OPENED_AS) => new Function("A", "id", "api", "$", "renderBar", "showGone", "fetch", "HOSTED", "deleting", "OPENED_AS", "nameAt", "withName", `${text}\nreturn reloadMeta;`)(
-    {}, "x1", api, () => gone, () => {}, (...a) => { said.push(a); gone.hidden = false; }, async () => new Response(JSON.stringify(who ? { hosted: true, user: who } : { error: "signed out" }), { status: who ? 200 : 401 }), true, false, OPENED_AS, "", (_url, x) => x);
+  const make = (OPENED_AS) => new Function("A", "id", "api", "$", "renderBar", "showGone", "fetch", "HOSTED", "page", "OPENED_AS", "nameAt", "withName", `${text}\nreturn reloadMeta;`)(
+    {}, "x1", api, () => gone, () => {}, (...a) => { said.push(a); gone.hidden = false; }, async () => new Response(JSON.stringify(who ? { hosted: true, user: who } : { error: "signed out" }), { status: who ? 200 : 401 }), true, { deleting: false }, OPENED_AS, "", (_url, x) => x);
   const read = make(who);
   who = null;
   await read();

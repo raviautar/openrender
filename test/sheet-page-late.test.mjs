@@ -157,7 +157,7 @@ test("an address still being read when rows go in above fills the cell it was as
 test("what was found, and where to look, go along with their cells", () => open([{ op: "cells.set", at: "A1", values: [["x"], ["x"], ["x"], ["x"]] }], async ({ p, X, G, others, saved }) => {
   const opts = { scope: "sel" };
   X.setSel(1, 0, { range: { r1: 1, r2: 2, c1: 0, c2: 0 } });
-  const hits = p.page.findIn("x", opts);
+  const hits = await p.page.findIn("x", opts);
   assert.deepEqual(hits.map((h) => h.a), ["A2", "A3"]);
   await others([{ op: "rows.insert", at: 1 }], () => held("A5") === "x");
   hits[1].go();
@@ -172,9 +172,9 @@ test("what was found, and where to look, go along with their cells", () => open(
 test("Selection in find means the cells selected when the bar opened, also after going to a match in all of the sheet", () => open([{ op: "cells.set", at: "A1", values: [["x"], ["x"], ["x"], ["x"]] }, { op: "cells.set", at: "C1", values: [["x"]] }], async ({ p, X }) => {
   X.setSel(1, 0, { range: { r1: 1, r2: 2, c1: 0, c2: 0 } });
   p.page.findOpened();
-  const all = p.page.findIn("x", { scope: "all" });
+  const all = await p.page.findIn("x", { scope: "all" });
   all.at(-1).go();                                   // the last match is selected now: C1
-  assert.deepEqual(p.page.findIn("x", { scope: "sel" }).map((h) => h.a), ["A2", "A3"]);
+  assert.deepEqual((await p.page.findIn("x", { scope: "sel" })).map((h) => h.a), ["A2", "A3"]);
 }));
 
 test("a filter is just for you unless the table is already filtered for everyone, and the switch's focus is on what's picked", () => open(TABLE, async ({ X, G, others }) => {

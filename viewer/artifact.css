@@ -453,6 +453,8 @@ body.dx-printing .broken-layer, body.presenting .broken-layer, body.play-open .b
 .play-holder.fill { width: 100%; }
 .play-holder.fit iframe { max-width: none; }
 .play-holder iframe { display: block; width: 100%; height: 100%; border: 0; }
+#play-split { display: inline-flex; align-items: center; }
+#play-split .caret { width: 18px; margin-left: -3px; }
 body.play-open .subbar .left > :not(.play-left), body.play-open #play-split { display: none !important; }
 body.play-open #zoom, body.play-open #labels, body.play-open #overlay { display: none !important; }
 body.play-open #pins > .pin, body.play-open #pins > .c-hover { display: none !important; }   /* a thread opened from the list still shows */

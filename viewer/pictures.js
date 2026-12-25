@@ -6,12 +6,12 @@
 // browser can show but OpenRender doesn't keep (HEIC in Safari), and one that is too big, is made into a JPEG that fits.
 
 import { icon, toast } from "./ui.js";
-import { serverInfo } from "./share.js";
+import { serverInfo } from "./server-info.js";
 import { insertAt, topParent } from "./board-edits.js";
 import { randomId } from "./canvas-ops.js";
-import { keepAside } from "./design-files.js";
+import { keepAside } from "./file-parts.js";
 import { isPictureFile } from "./import-kinds.js";
-import { clearSpot } from "./board-geom.js";
+import { clearSpot } from "./clear-spot.js";
 
 export const ACCEPT = "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,image/avif,.png,.jpg,.jpeg,.gif,.webp,.svg,.avif";
 const MAX = 20 << 20, MAX_HOSTED = 4 << 20;     // the hosted site takes requests of 4.5 MB at most

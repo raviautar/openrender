@@ -10,7 +10,7 @@
 //   unseenChange(shown, now)         -> what changed on a slide since the page showed it ({text, notes} each), or null
 
 import { textHash } from "./board-source.js";
-import { mergeText } from "./doc-merge.js";
+import { mergeText } from "./word-merge.js";
 
 export const notesOp = (id, base, mine) => ({ op: "slide.update", slide: id, notes: mine, ...(base != null ? { notesBase: textHash(base) } : {}) });
 

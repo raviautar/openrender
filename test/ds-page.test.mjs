@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { makeWindow } from "./fake-dom.mjs";
 import { startServer } from "./helpers.mjs";
+import { menu } from "./title-menu.mjs";
 import { hashText } from "../viewer/doc-md.js";
 
 const realFetch = globalThis.fetch, realTimeout = globalThis.setTimeout;
@@ -237,7 +238,7 @@ test("a usage note, an Undo and the page after an old version keep what the agen
   p.click(p.$(".toast-action"));
   await p.saved("ink #111111 (Body copy on sea), sea #222222, foam #EEFFFF, sand #DDCCAA");
 
-  p.page.moreMenu(p.$("#more-btn"), {});
+  p.page.moreMenu(p.$("#more-btn"), await menu());
   p.click(p.$$(".menu button").find((x) => /Version history/.test(x.textContent)));
   p.click((await until(() => p.$$(".dp-item.ver").length && p.$$(".dp-item.ver"), "the versions")).at(-1));
   p.S.viewing ||= { id: "old" };

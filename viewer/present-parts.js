@@ -74,3 +74,12 @@ export function linkGoal(href, list) {
   if (s) { const i = list.findIndex((x) => x.id === s[1] || x.file === `slide-${s[1]}.html`); return i >= 0 ? { slide: i } : null; }
   try { const u = new URL(String(href)); return /^(https?|mailto|tel):$/.test(u.protocol) ? { open: u.href } : null; } catch { return null; }
 }
+
+// Keys of a word being composed (Japanese, Chinese, Korean) are the keyboard's: its Enter ends the word and nothing else.
+export const composing = (e) => !!e.isComposing || e.keyCode === 229;
+
+// While the room's window presents, its tab keeps the slide it is at: a reload goes back to the slides (viewer/present.js).
+export const PRESENTING = (id) => `oa-presenting-${id}`;
+export function presentingAfterReload(id) {
+  try { const v = JSON.parse(sessionStorage.getItem(PRESENTING(id)) || "null"); return v && typeof v.slide === "string" ? v : null; } catch { return null; }
+}

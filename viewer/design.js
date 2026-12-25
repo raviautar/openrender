@@ -42,6 +42,10 @@ import { initPlay, playTarget as playTargetOf, playMenuItems, boardNamed, readin
 import { initLinkArrows } from "./link-arrows.js";
 import { tellWhere, boardsInView } from "./design-where.js";
 import { initMinimap } from "./minimap.js";
+import { later } from "./later.js";
+
+// What of the page comes after its first look (viewer/later.js).
+export const parts = { comments: later("./comments.js"), panel: later("./panel.js"), versions: later("./versions.js"), find: later("./find-design.js") };
 
 const $ = (s) => document.querySelector(s);
 const stage = $("#stage"), world = $("#world"), labelsEl = $("#labels");
@@ -1610,11 +1614,12 @@ function firstRow() {
 }
 
 // What waits for him, the first time this tab opens the design: the comments and, if he opened it before, what agents
-// changed. At most a second and a half; null when a view is kept or nothing came.
+// changed. At most a second and a half; null when a view is kept or nothing came. (opening: the hosted page brings this
+// answer along, host.mjs FIRST; who is at work now is asked without it.)
 async function waitsFor(a) {
   try { if (sessionStorage.getItem(viewKey())) return null; } catch {}
   const get = (p) => fetch(`/api/artifacts/${encodeURIComponent(a.id)}/${p}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  const both = Promise.all([get("comments"), a.openedAt ? get("agent") : null]).then(([c, g]) => ({ threads: c?.threads || [], changes: g?.changes || [] }));
+  const both = Promise.all([get("comments"), a.openedAt ? get("agent?opening=1") : null]).then(([c, g]) => ({ threads: c?.threads || [], changes: g?.changes || [] }));
   return Promise.race([both, new Promise((r) => setTimeout(() => r(null), 1500))]);
 }
 // -> {page, rect, minW}: an agent's newest question on this design, else the boards of the newest change that added

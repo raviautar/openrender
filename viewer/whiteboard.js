@@ -23,6 +23,11 @@ import { inRows } from "./walk.js";
 import { webPicture } from "./doc-pictures.js";
 import { mostFor, fitsHere } from "./import-kinds.js";
 import { votesOn, voteItems, initTotals, totalText, stickersOn } from "./votes.js";
+import { later } from "./later.js";
+export { initTimer } from "./timer.js";
+
+// What of the page comes after its first look (viewer/later.js).
+export const parts = { comments: later("./comments.js"), panel: later("./panel.js"), versions: later("./versions.js") };
 
 const $ = (s) => document.querySelector(s);
 const stage = $("#stage"), world = $("#world");

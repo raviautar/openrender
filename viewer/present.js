@@ -7,15 +7,13 @@
 // in a window of its own and drives this one, over a BroadcastChannel named for the deck.
 
 import { icon, esc } from "./ui.js";
-import { pairUp, walker, onSwipe, linkGoal, canFullScreen, canPresenterView } from "./present-parts.js";
+import { pairUp, walker, onSwipe, linkGoal, canFullScreen, canPresenterView, composing, PRESENTING, presentingAfterReload } from "./present-parts.js";
 import { rehearsal, plan, fmt, overBy, keep, lastRuns, savedLength, overruns } from "./rehearse.js";
 
-export { pairUp, walker, onSwipe, linkGoal, canFullScreen, canPresenterView };
+export { pairUp, walker, onSwipe, linkGoal, canFullScreen, canPresenterView, composing, PRESENTING, presentingAfterReload };
 
 const enc = encodeURIComponent;
 const MS = 520;
-// Keys of a word being composed (Japanese, Chinese, Korean) are the keyboard's: its Enter ends the word and nothing else.
-export const composing = (e) => !!e.isComposing || e.keyCode === 229;
 
 // A slide's frame, loaded ?present (placeholders hidden), and a promise that it is drawn.
 function slideFrame(id, file, w, h, after = null) {
@@ -101,10 +99,6 @@ const shownOf = (deck) => deck.slides.filter((s) => !s.skip);
 // While the room's window presents, this tab keeps that (sessionStorage): a reload of it, by mistake or a hiccup, goes back
 // to the slides (presentingAfterReload), not to the editor and its notes in front of the room. rejoin: such a return, in
 // "presenter" mode: no new presenter window, the one that is there is told and drives this one again.
-export const PRESENTING = (id) => `oa-presenting-${id}`;
-export function presentingAfterReload(id) {
-  try { const v = JSON.parse(sessionStorage.getItem(PRESENTING(id)) || "null"); return v && typeof v.slide === "string" ? v : null; } catch { return null; }
-}
 export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false, saved = null, onExit = () => {}, rejoin = false, talk = null, rehearse = false }) {
   const after = saved && Promise.race([saved.catch(() => {}), new Promise((r) => setTimeout(r, 2000))]);
   const list = shownOf(deck).length ? shownOf(deck) : deck.slides;

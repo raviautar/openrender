@@ -4,24 +4,10 @@
 import { icon, esc, toast } from "./ui.js";
 import { K } from "./keys.js";
 import { designFileItems, tellLeft } from "./design-files.js";
+import { serverInfo } from "./server-info.js";
+import { save } from "./save-file.js";
 
-let info = null;
-export async function serverInfo() {
-  if (info) return info;
-  try { info = await (await fetch("/api/info")).json(); } catch { info = { export: false, local: true, publicUrl: null }; }
-  return info;
-}
-
-export function save(blob, name) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
-}
+export { serverInfo, save };
 
 export const fileName = (res, fallback) => {
   const cd = res.headers.get("content-disposition") || "";

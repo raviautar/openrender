@@ -110,6 +110,10 @@ test("a slide whose master shapes changed here goes out with its own and the lay
   assert.equal(ownMaster(s1.html, e.starts[s1.pptxLayout]?.decor || ""), true, "the second hides it in the file");
   assert.equal(ownMaster(s0.html.replace(/(data-oa-master="[^"]*"[^>]*?)>/, '$1 style="background:#00aa55">'), decor), true, "one changed");
   assert.equal(ownMaster(s0.html.split("\n").filter((l) => !/data-oa-master/.test(l)).join("\n"), decor), true, "taken off");
+  // a box of the master with its words on the lines after its tag: a word changed there is its own too
+  const box = (y) => `<body>\n  <div data-oa-master="master" data-oa-locked style="left:0">\n    <p>Annual report</p>\n    <p>${y}</p>\n  </div>\n  <h1>Words</h1>\n</body>`;
+  assert.equal(ownMaster(box(2025), box(2025).replace("<h1>Words</h1>", "<h1>Other words</h1>")), false);
+  assert.equal(ownMaster(box(2026), box(2025)), true, "2025 made 2026 in the master's box");
   const t = templateOut(d.template.manifest, (f) => kept.get(f) || null);
   const band = { kind: "shape", geom: "rect", x: 0, y: 0, w: 300, h: 47, fill: "#00aa55", master: "master-1" };
   const words = { kind: "text", style: "t-h2", x: 100, y: 300, w: 1200, h: 120, size: 48, paras: [{ runs: [{ text: "Words", size: 48 }] }] };
