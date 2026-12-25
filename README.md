@@ -27,7 +27,7 @@
 - **Comments reach the agent.** Pin a comment, ask your agent to read them, and it makes the change and answers in the thread.
 - **Versions.** Every type keeps its history, with who changed what. A restore becomes a new version, so nothing is lost.
 - **Small and local.** One Node process on 127.0.0.1. Node 20 or later, no npm packages, no account, no API key.
-- **Or hosted.** The public website and its signed-in renders area live in [site/](site/), a Next.js app.
+- **Or hosted.** The public website and its signed-in renders area live in [site/](site/), a Next.js app. It keeps designs, whiteboards, docs, slides, sheets, dashboards and design systems; code renders, animations, folders and the archive are local only.
 
 ## Quick start
 
@@ -120,7 +120,7 @@ claude plugin update openrender@openrender
     </td>
     <td width="50%" valign="top">
       <img src="docs/media/ds.webp" alt="A design system's overview page with its name, colours and brand rules." width="100%"><br>
-      <b>Design systems.</b> Tokens, components with live previews, fonts and assets, used by every other kind.
+      <b>Design systems.</b> Tokens, components with live previews, fonts and assets, used by designs, slides, docs, sheets, dashboards, whiteboards, animations and web pages.
     </td>
   </tr>
 </table>
@@ -130,6 +130,8 @@ claude plugin update openrender@openrender
 **Code** runs live in a sandbox: a web page, a React component (Tailwind, shadcn/ui, charts and more, all offline), an SVG, a Mermaid diagram, or a 3D part you turn, measure and take out as STL, 3MF or STEP. A file in any language is shown with its colours. Edit it beside the agent, compare versions, and hand an error back to it.
 
 **Motion** is short animations made from a file, not filmed: scenes with moving words, shapes, pictures, counters, captions and sounds, drawn the same every time. An agent writes it and looks at its frames, you change it beside it, record your voice, camera or screen into it, and your browser makes the MP4, the MOV, the GIF, or PNG frames with a clear background to lay over a film; an agent makes them too. Paste what is said and it becomes captions, timed to your voice. Music and effects can be made by code, so a sound file isn't needed.
+
+**Files in and out.** PowerPoint, Word, Markdown, Excel, CSV, TSV and text files, pictures, a design's .zip and Figma tokens come in: drop them on the home page, or give an agent the path. An Excel, PowerPoint or Word file you sent out and somebody changed comes back onto the render it was made from. PDF, PNG, PowerPoint and the pictures an agent checks its work by need Google Chrome or Chromium on the computer, which OpenRender finds by itself. Word, Excel, Markdown, a whiteboard's SVG and a design or a deck as a web page don't.
 
 ## How it works
 
@@ -180,7 +182,7 @@ flowchart LR
 | `PORT` | `4321` | The server's port. The MCP server looks for OpenRender there too. |
 | `OPENRENDER_DATA` | `~/.openrender/data` (a clone whose `data/` already holds renders keeps that) | Where renders live. |
 | `OPENRENDER_URL` | `http://127.0.0.1:4321` | The server the CLI and the MCP server talk to. Set, the MCP server uses it whatever folder it keeps, and when it doesn't answer the agent says so and writes nowhere else (with `OPENRENDER_DATA` set too, it starts one on that folder). Not set, it uses the one on 4321 when that keeps the MCP server's own folder, or when its own folder holds no renders; otherwise another OpenRender there is left alone. The agent is told which folder is which. |
-| `OPENRENDER_PUBLIC_URL` | | The base of every link handed out, when people open OpenRender through a proxy. |
+| `OPENRENDER_PUBLIC_URL` | | The base of the links handed out, when people open OpenRender through a proxy. Give the MCP server and the CLI the same variable, or their links stay local. |
 | `OPENRENDER_USER` | `You` | Your name on comments, chat and versions; its first letter is your avatar. |
 | `OPENRENDER_USER_AVATAR` | none | An `https` address of your photo, shown instead of the letter. |
 | `OPENRENDER_AGENT` | the MCP client's name, else `Agent` | The name on the agent's replies. |
@@ -190,6 +192,8 @@ flowchart LR
 | `OPENRENDER_RUNTIME_PUBLIC` | | `1` lets renders ask Claude and use tools at the public address too. Anyone who can open it then spends your usage. |
 | `OPENRENDER_DISK_FREE_MB` | 2 GB, or 5% of a small disk | How much room on the disk the files renders keep must leave alone. |
 | `OPENRENDER_ALLOWED_HOSTS` | | More names the server answers to, split by commas (`box.local, box.local:8080`). Otherwise only localhost, 127.0.0.1 and the host of `OPENRENDER_PUBLIC_URL`. |
+| `OPENRENDER_TOKEN` | | A token from the hosted site's Connect page. With `OPENRENDER_URL` set to the site, the CLI works on your account there. |
+| `OPENRENDER_AT_WORK` | on | `off` turns the plugin's hooks off. |
 | `OPENRENDER_ACCESS_TOKEN` | | A token (16 characters or more) everyone has to show. Browsers ask for it once; give the MCP server and the CLI the same variable. |
 | `OPENRENDER_DATA_HOSTS`, `OPENRENDER_DATA_SQL_DIR` | | Private hosts and the SQLite folder dashboard sources may read. Anything else is refused. |
 

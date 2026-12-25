@@ -13,7 +13,7 @@ import { icon } from "./ui.js";
 import { K } from "./keys.js";
 
 export function initFind(source) {
-  const F = { el: null, hits: [], i: -1, q: "", seq: 0, opts: { scope: source.setup?.scopes[0][0] } };
+  const F = { el: null, hits: [], i: -1, q: "", seq: 0, opts: { scope: source.setup?.scopes?.[0]?.[0] } };
 
   // A phone's keyboard stays down until the box is tapped, when the words came with the link.
   const quiet = () => F.led && matchMedia("(hover: none) and (pointer: coarse)").matches;
@@ -59,6 +59,8 @@ export function initFind(source) {
       if (e.key === "Enter") { e.preventDefault(); if (F.q !== input.value) run(input.value, true); else step(e.shiftKey ? -1 : 1); }
       if (e.key === "Escape") { e.preventDefault(); close(); }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") { e.preventDefault(); input.select(); }
+      // ⌘G and ⇧⌘G step through the matches, as Enter and ⇧Enter do (Google Docs, Word, every Mac app).
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "g") { e.preventDefault(); if (F.q !== input.value) run(input.value, true); else step(e.shiftKey ? -1 : 1); }
       // With Replace open, Tab goes from what to find to what to put instead, as in every find and replace.
       const with_ = F.el?.classList.contains("with-replace") && F.el.querySelector(".rrow input");
       if (e.key === "Tab" && !e.shiftKey && with_) { e.preventDefault(); with_.focus(); with_.select(); }
@@ -75,11 +77,12 @@ export function initFind(source) {
     if (source.setup) {
       const row = document.createElement("div");
       row.className = "orow";
-      row.innerHTML = `<select aria-label="Where to look">${source.setup.scopes.map(([k, t]) => `<option value="${k}"${k === F.opts.scope ? " selected" : ""}>${t}</option>`).join("")}</select>`
-        + source.setup.toggles.map(([k, t]) => `<button type="button" class="otog" data-o="${k}" aria-pressed="${!!F.opts[k]}">${t}</button>`).join("");
+      // (no choice of where to look when there's one place: only the toggles)
+      row.innerHTML = (source.setup.scopes?.length ? `<select aria-label="Where to look">${source.setup.scopes.map(([k, t]) => `<option value="${k}"${k === F.opts.scope ? " selected" : ""}>${t}</option>`).join("")}</select>` : "")
+        + (source.setup.toggles || []).map(([k, t]) => `<button type="button" class="otog" data-o="${k}" aria-pressed="${!!F.opts[k]}">${t}</button>`).join("");
       el.append(row);
       const again = () => run(input.value);
-      row.querySelector("select").addEventListener("change", (e) => { F.opts.scope = e.target.value; again(); });
+      row.querySelector("select")?.addEventListener("change", (e) => { F.opts.scope = e.target.value; again(); });
       row.addEventListener("click", (e) => { const b = e.target.closest("[data-o]"); if (!b) return; F.opts[b.dataset.o] = !F.opts[b.dataset.o]; b.setAttribute("aria-pressed", String(F.opts[b.dataset.o])); again(); });
       row.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Escape") { e.preventDefault(); close(); } });
       el.classList.add("with-options");

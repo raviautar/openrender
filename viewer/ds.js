@@ -118,7 +118,7 @@ export async function startDs(A, ctx = {}) {
   const left = $(".subbar .left"), right = $(".subbar .right");
   left.insertAdjacentHTML("afterbegin", `<button type="button" class="text-btn ds-sections-btn" aria-haspopup="menu">${DI.book}<span>Sections</span>${icon("down", 12)}</button>`);
   right.insertAdjacentHTML("afterbegin", `<span class="split" id="ds-comments-split"><button type="button" class="icon-btn" id="ds-comments" aria-pressed="false" aria-label="Comments" data-tip="Comments" data-tip-pos="left">${icon("comment", 16)}</button><button type="button" class="icon-btn caret" id="ds-comments-more" aria-label="Comment options" aria-haspopup="menu">${icon("down", 12)}</button></span>`);
-  if (!A.readOnly) right.insertAdjacentHTML("afterbegin", `<button type="button" class="icon-btn ds-back1" id="ds-undo" aria-label="Undo" data-tip="Undo  ${K("⌘Z")}" data-tip-pos="left" disabled>${icon("undo", 16)}</button><button type="button" class="icon-btn ds-back1" id="ds-redo" aria-label="Redo" data-tip="Redo  ${K("⇧⌘Z")}" data-tip-pos="left" disabled>${icon("redo", 16)}</button>`);
+  if (!A.readOnly) right.insertAdjacentHTML("afterbegin", `<button type="button" class="icon-btn ds-back1" id="ds-undo" aria-label="Undo" data-tip="Undo  ${K("⌘Z")}" data-tip-pos="left" disabled hidden>${icon("undo", 16)}</button><button type="button" class="icon-btn ds-back1" id="ds-redo" aria-label="Redo" data-tip="Redo  ${K("⇧⌘Z")}" data-tip-pos="left" disabled hidden>${icon("redo", 16)}</button>`);
   $("#more-btn").insertAdjacentHTML("afterend", `<button type="button" class="icon-btn" id="ds-new-btn" aria-label="New" aria-haspopup="menu" data-tip="New">${icon("plus", 16)}</button>`);
   $("#ds-new-btn").addEventListener("click", (e) => openNewMenu(e.currentTarget));
   $(".ds-sections-btn").addEventListener("click", (e) => openMenu(e.currentTarget, navItems().map((s) => ({ label: s.label, onSelect: () => go(s.id) }))));
@@ -147,7 +147,7 @@ export async function startDs(A, ctx = {}) {
     changed: () => drawUndo(),
   });
   function drawUndo() {
-    for (const [sel, on] of [["#ds-undo", canStep(true)], ["#ds-redo", canStep(false)]]) { const b = $(sel); if (b) b.disabled = !on; }
+    for (const [sel, on] of [["#ds-undo", canStep(true)], ["#ds-redo", canStep(false)]]) { const b = $(sel); if (b) { b.disabled = !on; b.hidden = !canStep(true) && !canStep(false); } }      // there once there is something to take back
   }
   const canStep = (back) => !ro() && (back ? U.canUndo : U.canRedo);
   // data: the system as it is now, shown with the person's unsaved changes on it; or an old version, as it was.

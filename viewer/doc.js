@@ -11,7 +11,7 @@ import { api, icon, esc, toast, say, openMenu, relTime, TYPES, openNewMenu, glid
 import { compareSelect, changesButton, setChanges, wireChanges, legend } from "./versions.js";
 import { parseDoc, headings, readText, plainOf, plainRuns, slug, hashText, TEXT_TYPES } from "./doc-md.js";
 import { spliceRuns } from "./doc-edits.js";
-import { createEditor, withIds } from "./doc-editor.js";
+import { createEditor, withIds, onMac } from "./doc-editor.js";
 import { createSync } from "./doc-sync.js";
 import { webPicture, isMedia } from "./doc-pictures.js";
 import { mostFor, fitsHere } from "./import-kinds.js";
@@ -116,7 +116,7 @@ export async function startDoc(A, ctx) {
     onTyped: (sel, e) => { bars.slashTyped(sel); at.typed(sel, /^insert/.test(e.inputType || "")); },
     onKey: (e) => {
       if (bars.slashKey(e) || at.key(e) || art.key(e) || keys.key(e)) return true;
-      const mod = e.metaKey || e.ctrlKey;
+      const mod = onMac() ? e.metaKey : e.metaKey || e.ctrlKey;          // (on a Mac, Ctrl+K deletes to the line's end)
       if (mod && !e.shiftKey && e.key.toLowerCase() === "k") { e.preventDefault(); if (D.mode === "suggest") toast("Switch to Editing to add or change a link"); else bars.bar.querySelector('[data-a="link"]').click(); return true; }
       if (mod && e.altKey && !e.shiftKey && e.code === "KeyM") { e.preventDefault(); comment(); return true; }
       if (e.key === "Escape") { bars.hideBar(); return false; }
@@ -1240,14 +1240,14 @@ export async function startDoc(A, ctx) {
     // Find closed with nothing to land on (no match left after Replace all): the caret goes back into the doc, so
     // typing and Undo carry on there.
     refocus() { if (E.readOnly) return; E.root.focus({ preventScroll: true }); E.restoreSel?.(); },
-    async replaceIn(q, w, all, hit) {
+    async replaceIn(q, w, all, hit, o = {}) {
       if (E.readOnly) { if (D.version) toast("Go back to the current version to replace words"); else if (D.mode === "view") viewingSaid(); return null; }
       if (!q) return 0;
       if (D.mode === "suggest") {
         // Suggested, not changed: the match stays in the doc, so Replace goes on to the next one.
         const list = [];
         if (!all) { if (hit && hit.tab === D.tab && E.blocks[hit.bi]?.inl) list.push({ bi: hit.bi, at: hit.at, len: hit.len }); }
-        else E.blocks.forEach((b, bi) => { if (b.inl) for (const [at, len] of matchesIn(plainOf(b), q)) list.push({ bi, at, len }); });
+        else E.blocks.forEach((b, bi) => { if (b.inl) for (const [at, len] of matchesIn(plainOf(b), q, o)) list.push({ bi, at, len }); });
         const n = side.suggestReplace(list, w);
         toast(n ? `Suggested ${n === 1 ? "a change" : `${n} changes`}` : list.length ? "Already suggested" : "Suggestions work on words in paragraphs, headings and lists");
         return all ? null : 0;
@@ -1285,7 +1285,7 @@ export async function startDoc(A, ctx) {
       if (!all) {
         if (!hit || hit.tab !== D.tab) return 0;
         const b = E.blocks[hit.bi];
-        const m = b && matchesIn(words(b) ?? "", q).find(([at]) => at === hit.at);
+        const m = b && matchesIn(words(b) ?? "", q, o).find(([at]) => at === hit.at);
         if (!m) return 0;
         if (b.type === "table" && !cellAt(b, m[0], m[1])) return 0;
         E.updateBlock(b.id, (x) => swapAny(x, m[0], m[1]));
@@ -1296,13 +1296,13 @@ export async function startDoc(A, ctx) {
       for (const b of E.blocks) {
         const p = words(b);
         if (p == null) continue;
-        const at = matchesIn(p, q);
+        const at = matchesIn(p, q, o);
         for (const [k, n] of at.reverse()) if (swapAny(b, k, n)) count++;
       }
       if (count) { E.setBlocks(E.blocks, { keepHistory: true }); E.changed("shape"); }
       return count;
     },
-    async findIn(q) {
+    async findIn(q, o = {}) {
       const out = [];
       const many = D.info.tabs.length > 1;
       for (const t of [D.info.tabs.find((x) => x.id === D.tab), ...D.info.tabs.filter((x) => x.id !== D.tab)]) {
@@ -1314,7 +1314,7 @@ export async function startDoc(A, ctx) {
         }
         blocks.forEach((b, bi) => {
           const p = plainOf(b);
-          for (const [at, len] of matchesIn(p, q)) {
+          for (const [at, len] of matchesIn(p, q, o)) {
             out.push({
               tab: t.id, bi, at, len,
               label: p.slice(Math.max(0, at - 24), at + len + 40).replace(/￼/g, "·"), pageName: many ? t.title : null,
@@ -1442,10 +1442,12 @@ function textRange(el, start, end) {
   return null;
 }
 // Where q is in p, any case: [start, length] in p itself (lower-casing first can change a string's length: İ, ẞ).
-function matchesIn(p, q) {
+// o.case: only in the same case; o.whole: only as a whole word (not "cat" in "concatenate").
+export function matchesIn(p, q, o = {}) {
   const out = [];
   if (!q) return out;
-  const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+  const lit = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(o.whole ? `(?<![\\p{L}\\p{N}_])${lit}(?![\\p{L}\\p{N}_])` : lit, `g${o.case ? "" : "i"}u`);
   for (let m; (m = re.exec(p)); ) { if (!m[0].length) { re.lastIndex++; continue; } out.push([m.index, m[0].length]); }
   return out;
 }

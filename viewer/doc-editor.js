@@ -33,6 +33,7 @@ let seq = 1;
 export const newId = () => "b" + (seq++).toString(36);
 export function withIds(blocks) { for (const b of blocks) if (!b.id) b.id = newId(); return blocks; }
 const isText = (b) => b && TEXT_TYPES.includes(b.type);
+export const onMac = () => /Mac|iPhone|iPad/.test(globalThis.navigator?.platform || globalThis.navigator?.userAgent || "");
 const CHEV = '<svg class="i" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
 const INFO = '<svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.8v.2"/></svg>';
 // Each kind of callout has its own mark, as in GitHub's alerts: note an i, tip a bulb, important a speech bubble,
@@ -419,8 +420,11 @@ export function createEditor(root, opts = {}) {
       if (toggleAt >= 0 && (b.indent || 0) > toggleAt) hide = true;
       else if (toggleAt >= 0) toggleAt = -1;
       el.classList.toggle("hidden", hide);
+      // (Hidden only by a folded heading: printed all the same, as in Google Docs and Word. A closed toggle stays closed.)
+      el.classList.toggle("by-fold", hide && !(toggleAt >= 0 && (b.indent || 0) > toggleAt));
       if (!hide && h && E.folded.has(b.id)) foldLevel = h;
-      if (!hide && b.type === "toggle" && !isOpen(b) && toggleAt < 0) toggleAt = b.indent || 0;
+      // (A closed toggle under a folded heading still holds what is in it closed: on paper too.)
+      if (b.type === "toggle" && !isOpen(b) && toggleAt < 0) toggleAt = b.indent || 0;
     }
   }
 
@@ -785,7 +789,9 @@ export function createEditor(root, opts = {}) {
         E.addedRow = null;
         b.rows.splice(r, 1); dirty(b); draw(b);
         let nx = E.blocks[i + 1];
-        if (!nx || !isText(nx)) { nx = { type: "p", inl: [], indent: b.indent || 0, attrs: {} }; replaceBlocks(i + 1, 0, [nx]); reconcile(); }
+        // (A line with words under the table stays as it is: the caret gets a new empty line before it, so what is
+        // typed next doesn't join that line.)
+        if (!nx || !isText(nx) || nx.type !== "p" || textOf(nx).length) { nx = { type: "p", inl: [], indent: b.indent || 0, attrs: {} }; replaceBlocks(i + 1, 0, [nx]); reconcile(); }
         caret(nx.id, 0);
         return;
       }
@@ -879,7 +885,12 @@ export function createEditor(root, opts = {}) {
 
   function backspaceAtStart(b) {
     const i = indexOf(b.id);
-    if (b.type !== "p") {
+    // A heading under a line of words joins it, as in Google Docs and Word (its words take that line's kind); at the
+    // top, or under a table or a picture, it becomes normal text first.
+    let up = i - 1;
+    while (up >= 0 && E.els.get(E.blocks[up].id)?.classList.contains("hidden")) up--;
+    const joins = /^h[1-6]$/.test(b.type) && E.blocks[up] && isText(E.blocks[up]) && E.blocks[up].type !== "toggle";
+    if (b.type !== "p" && !joins) {
       if (b.type === "code") {
         if (!(b.text || "").length) { Object.assign(b, { type: "p", inl: [], attrs: {} }); delete b.text; delete b.lang; dirty(b); draw(b); caret(b.id, 0); return; }
         // At the start of code with words in it: an empty line above goes; otherwise nothing joins the code to the
@@ -998,6 +1009,16 @@ export function createEditor(root, opts = {}) {
         const [r, c] = a.cell;
         b.rows[r][c] = spliceRuns(b.rows[r][c], Math.min(a.off, f.off), Math.max(a.off, f.off), "");
         dirty(b); draw(b); caret(b.id, Math.min(a.off, f.off), a.cell);
+        return true;
+      }
+      if (a.bid === f.bid && a.cell && f.cell) {
+        // Across cells of one table: the words in them go and the cells stay, as in Google Docs (a row goes from the
+        // table's menu). A total row follows its cells and keeps its sums.
+        const b = byId(a.bid), last = b.total && b.rows.length > 1 ? b.rows.length - 1 : -1;
+        const r0 = Math.min(a.cell[0], f.cell[0]), r1 = Math.max(a.cell[0], f.cell[0]), c0 = Math.min(a.cell[1], f.cell[1]), c1 = Math.max(a.cell[1], f.cell[1]);
+        for (let r = r0; r <= r1; r++) if (r !== last) for (let c = c0; c <= c1; c++) b.rows[r][c] = [];
+        dirty(b); draw(b); caret(b.id, 0, [r0, c0]);
+        return true;
       }
       return false;
     }
@@ -1078,7 +1099,8 @@ export function createEditor(root, opts = {}) {
       if (b.type !== "p" && !(LIST_TYPES.includes(b.type) && LIST_TYPES.includes(type))) return false;
       const rest = sliceRuns(b.inl, off);
       const i = indexOf(b.id);
-      remember(true);
+      // A step of its own, after the typing: one Undo right after gives the typed "1. " back as words, as in Google Docs and Word.
+      sealTyping(); remember(true);
       if (type === "divider") {
         b.type = "divider"; delete b.inl; dirty(b);
         const p = { type: "p", inl: rest, indent: 0, attrs: {} };
@@ -1140,6 +1162,29 @@ export function createEditor(root, opts = {}) {
     dirty(b); draw(b); caret(b.id, off);
     remember(true);
     return true;
+  }
+
+  // As a word ends, what Google Docs and Word change as you type: -- to a dash (word -- word, word--word), (c) to ©,
+  // (r) ®, (tm) ™, 1/2 ½, 1/4 ¼, 3/4 ¾, -> →. Each stands on its own (not 11/2). Not in code. ⌘Z right after gives
+  // the typed letters back, as there.
+  const SUBS = [["(tm)", "\u2122"], ["(c)", "\u00a9"], ["(r)", "\u00ae"], ["1/2", "\u00bd"], ["1/4", "\u00bc"], ["3/4", "\u00be"], ["->", "\u2192"], ["--", "\u2014"]];
+  function substitute(b, end) {
+    if (!isText(b) || !b.inl) return false;
+    const t = textOf(b).slice(0, end);
+    const joined = /[\p{L}\p{N}]--([\p{L}\p{N}]+)$/u.exec(t);          // word--word: the dash between them
+    for (const [k, v] of SUBS) {
+      const tail = k === "--" && joined ? joined[1].length : 0, start = end - tail - k.length;
+      if (t.slice(start, end - tail).toLowerCase() !== k) continue;
+      if (!tail && start > 0 && !/\s/.test(t[start - 1])) continue;
+      if (k === "--" && !tail && start === 0) continue;          // (a line's own -- is the start of a rule: ---)
+      if (hasMark(b.inl, start, end, "code")) return false;
+      remember(true);
+      b.inl = spliceRuns(b.inl, start, start + k.length, v);
+      dirty(b); draw(b); caret(b.id, end + 1 - k.length + v.length);
+      remember(true);
+      return true;
+    }
+    return false;
   }
 
   // A web address typed into the words becomes a link when the space or Return after it is typed (www. ones too).
@@ -1260,6 +1305,7 @@ export function createEditor(root, opts = {}) {
       case "deleteContentBackward":
       case "deleteWordBackward":
       case "deleteSoftLineBackward":
+      case "deleteHardLineBackward":
         if (sel.collapsed && sel.a.off === 0 && !sel.a.cell) {
           e.preventDefault(); remember(true); backspaceAtStart(b); changed("shape");
         } else if (sel.collapsed && t === "deleteContentBackward" && isText(b) && b.inl && textOf(b)[sel.a.off - 1] === ATOM) {
@@ -1268,6 +1314,9 @@ export function createEditor(root, opts = {}) {
         return;
       case "deleteContentForward":
       case "deleteWordForward":
+      // (⌘Fn⌫ and ⌃K at a line's end: the line under it joins, as Fn⌫ does, not by the browser around the model)
+      case "deleteSoftLineForward":
+      case "deleteHardLineForward":
         if (sel.collapsed && !sel.a.cell && b.type !== "code" && isText(b) && sel.a.off >= textOf(b).length) {
           e.preventDefault(); remember(true); deleteAtEnd(b); changed("shape");
         } else remember();
@@ -1422,6 +1471,7 @@ export function createEditor(root, opts = {}) {
     if (e.inputType === "insertText" && !sel.a.cell && shortcut(b, sel.a.off)) return;
     if (e.inputType === "insertText" && /[*_`~]$/.test(e.data || "") && !sel.a.cell && inlineShortcut(b, sel.a.off)) { changed("type"); return; }
     if (e.inputType === "insertText" && e.data === " " && !sel.a.cell && autoLink(b, sel.a.off - 1, sel.a.off)) { changed("type"); return; }
+    if (e.inputType === "insertText" && e.data === " " && !sel.a.cell && substitute(b, sel.a.off - 1)) { changed("type"); return; }
     if (e.inputType === "insertText" && (e.data === '"' || e.data === "'") && !sel.a.cell && smartQuote(b, sel.a.off)) { changed("type"); return; }
     emptyState();
     if (e.inputType === "insertText" && e.data === "/" && isText(b)) {
@@ -1442,7 +1492,9 @@ export function createEditor(root, opts = {}) {
     if (E.readOnly) { if (!opts.onReadingKey?.(e)) readingKey(e); return; }
     if (e.target.closest?.(".pd-x") && pendingKey(e)) return;
     if (opts.onKey?.(e)) return;
-    const mod = e.metaKey || e.ctrlKey;
+    // On a Mac only Cmd: Ctrl+A, E, B, F, K, Y, H and D are the system's text keys (line start and end, a letter back and
+    // on, delete to the end, put back), as in every Mac app and Google Docs.
+    const mod = onMac() ? e.metaKey : e.metaKey || e.ctrlKey;
     const k = e.key.toLowerCase();
     // While suggesting, only typing and deleting make suggestions: the shortcuts that would change the doc as it is
     // (undo, bold, lists, headings, indent, ticking) say so instead of doing it.
@@ -1479,8 +1531,9 @@ export function createEditor(root, opts = {}) {
       (getSel() && E.els.get(getSel().a.bid))?.scrollIntoView({ block: "nearest" });
       return;
     }
-    // Cmd+Shift+Up or Down (Ctrl+Shift elsewhere): the line or block one place up or down; in a table, the row.
-    if ((e.key === "ArrowUp" || e.key === "ArrowDown") && e.shiftKey && (e.metaKey || e.ctrlKey) && !e.altKey) {
+    // Ctrl+Shift+Up or Down: the line or block one place up or down; in a table, the row. (Cmd+Shift+Up and Down are
+    // the Mac's keys to select to the doc's start and end, as in Google Docs and Word: they stay the browser's.)
+    if ((e.key === "ArrowUp" || e.key === "ArrowDown") && e.shiftKey && e.ctrlKey && !e.metaKey && !e.altKey) {
       const s = getSel();
       if (s) {
         e.preventDefault();
@@ -1493,16 +1546,20 @@ export function createEditor(root, opts = {}) {
     // the table from its first or last row.
     if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && !e.isComposing && e.keyCode !== 229) {
       const s = getSel();
+      // The column a run of Up and Down keeps, as anywhere else in the doc: where it started, through a shorter cell.
+      const keep = s?.collapsed && vgoal && samePoint(vgoal.at, s.a) ? vgoal : null;
       if (s?.collapsed && s.a.cell) {
         const b = byId(s.a.bid), [r, c] = s.a.cell, up = e.key === "ArrowUp";
         const el = txOf(E.els.get(b.id), [r, c]), cr = caretRect(), box = el?.getBoundingClientRect();
+        const want = keep ? keep.off : s.a.off, wx = keep ? keep.x : cr?.left;
         const lh = parseFloat(getComputedStyle(el).lineHeight) || 20;
         // Only from the cell's first line going up, or its last line going down.
         if (cr && box && (up ? cr.top - box.top < lh * 0.9 : box.bottom - cr.bottom < lh * 0.9)) {
           const nr = r + (up ? -1 : 1);
           if (nr >= 0 && nr < b.rows.length) {
             e.preventDefault();
-            caret(b.id, Math.min(s.a.off, plainRuns(b.rows[nr][c]).length), [nr, c]);
+            const to = txOf(E.els.get(b.id), [nr, c]);
+            goTo(b.id, atX(to, wx, !up) ?? Math.min(want, plainRuns(b.rows[nr][c]).length), [nr, c], want, wx);
             return;
           }
           const i = indexOf(b.id);
@@ -1513,7 +1570,8 @@ export function createEditor(root, opts = {}) {
           if (!x && !up && !E.readOnly && !opts.suggesting?.()) { e.preventDefault(); toEnd(); return; }
           if (x && (isText(x) || x.type === "code")) {
             e.preventDefault();
-            caret(x.id, up ? (x.type === "code" ? (x.text || "").length : textOf(x).length) : 0);
+            const len = x.type === "code" ? (x.text || "").length : textOf(x).length, to = E.els.get(x.id)?.querySelector(":scope > .tx");
+            goTo(x.id, atX(to, wx, !up) ?? (up ? len : Math.min(want, len)), null, want, wx);
             return;
           }
         }
@@ -1525,7 +1583,10 @@ export function createEditor(root, opts = {}) {
         const t = E.blocks[j], el = E.els.get(s.a.bid)?.querySelector(".tx"), cr = caretRect();
         if (t?.type === "table" && el && cr && cr.top - el.getBoundingClientRect().top < (parseFloat(getComputedStyle(el).lineHeight) || 20) * 0.9) {
           e.preventDefault();
-          caret(t.id, 0, [t.rows.length - 1, 0]);
+          // The cell under the caret's x in the last row, and the place in it under that x.
+          const lr = t.rows.length - 1, tel = E.els.get(t.id), want = keep ? keep.off : s.a.off, wx = keep ? keep.x : cr.left;
+          const c = Math.max(0, t.rows[lr].findIndex((_, k) => { const bx = txOf(tel, [lr, k])?.closest("td, th")?.getBoundingClientRect(); return bx && wx >= bx.left && wx < bx.right; }));
+          goTo(t.id, atX(txOf(tel, [lr, c]), wx, false) ?? Math.min(want, plainRuns(t.rows[lr][c]).length), [lr, c], want, wx);
           return;
         }
       }
@@ -1561,6 +1622,22 @@ export function createEditor(root, opts = {}) {
     const id = t.closest(".blk").dataset.bid;
     t.click();
     E.els.get(id)?.querySelector(what)?.focus();
+  }
+
+  // A run of Up and Down keeps the column it started at (vgoal: that place, as letters and as x, and where the run is
+  // now); any other move ends the run, since the caret is then somewhere else.
+  let vgoal = null;
+  const samePoint = (p, q) => p.bid === q.bid && p.off === q.off && String(p.cell || "") === String(q.cell || "");
+  function goTo(bid, off, cell, want, x) { caret(bid, off, cell); vgoal = { off: want, x, at: { bid, off, cell } }; }
+  // The place in tx under x, on its first line (top) or its last, as the browser finds it; null without one.
+  function atX(tx, x, top) {
+    if (!tx || x == null) return null;
+    // (in the middle of that line, past the padding: at the padding's edge the browser finds the start)
+    const box = tx.getBoundingClientRect(), cs = getComputedStyle(tx), lh = parseFloat(cs.lineHeight) || 20;
+    const y = top ? box.top + (parseFloat(cs.paddingTop) || 0) + lh / 2 : box.bottom - (parseFloat(cs.paddingBottom) || 0) - lh / 2;
+    const pos = document.caretPositionFromPoint?.(x, y) || document.caretRangeFromPoint?.(x, y);
+    const node = pos && (pos.offsetNode || pos.startContainer), o = pos && (pos.offset ?? pos.startOffset);
+    return node && tx.contains(node) ? offsetIn(tx, node, o) : null;
   }
 
   // The next block that shows, from block i (dir: 1 down, -1 up).
@@ -2054,13 +2131,23 @@ export function createEditor(root, opts = {}) {
     }
   }
 
+  // ⌘⇧V (and Word's ⌘⌥⇧V): paste without the look, the words exactly as written (no Markdown read into them).
+  let bareAt = 0;
+  root.addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key || "").toLowerCase() === "v") bareAt = Date.now(); }, true);
   root.addEventListener("paste", (e) => {
     if (E.readOnly) return;
     e.preventDefault();
+    const bare = Date.now() - bareAt < 1500;
+    bareAt = 0;
     const cd = e.clipboardData;
     const sel = getSel();
     if (!sel) return;
-    if (opts.suggesting?.()) { opts.onToast?.("Switch to Editing to paste"); return; }
+    if (opts.suggesting?.()) {
+      // Words on one line (no Markdown read into them) become a suggestion, as typed ones do; more than that says so.
+      const words = cd.getData("text/plain").replace(/\r?\n$/, "");
+      if (words && !/[\r\n]/.test(words) && opts.onSuggestInput) { opts.onSuggestInput({ inputType: "insertFromPaste", data: words, preventDefault() {} }, suggestSel({ inputType: "insertFromPaste" }, sel), api); return; }
+      opts.onToast?.("Switch to Editing to paste more than a line"); return;
+    }
     const files = [...(cd.files || [])].filter(isMedia);
     if (files.length && opts.uploadFile && !wordsBeside(cd)) { insertMediaAll(files); return; }
     const b = byId(sel.a.bid);
@@ -2091,7 +2178,7 @@ export function createEditor(root, opts = {}) {
       else insertInline([{ text: url, link: url }]);
       return;
     }
-    let md = cd.getData("application/x-oa-doc"), away = 0;
+    let md = bare ? plainBlocks(plain) : cd.getData("application/x-oa-doc"), away = 0;
     const html = md ? "" : cd.getData("text/html") || "", text = md || html || plain;
     const go = (sel) => {
       if (!md && html && !/^\s*$/.test(html)) {
@@ -2701,11 +2788,12 @@ export function htmlToMarkdown(html) {
         if (script && !c.querySelector("a, img, br")) { const t = c.textContent.replace(/\s+/g, " "); if (t) out.push({ ...k, text: scriptText(t, script) }); continue; }
         // A paragraph, a line or an item after words (in a table's cell): a line of its own, not glued on.
         if (BLOCKY.test(tag) && out.length && !/\n\s*$/.test(out[out.length - 1].text || "")) out.push({ ...mk, text: "\n" });
-        // Google Docs wraps what it copies in <b style="font-weight:normal">, and marks plain words weight 400.
-        if (/font-weight:\s*(normal|[1-5]00)\b/.test(st)) delete k.b;
-        else if (tag === "B" || tag === "STRONG" || /font-weight:\s*(bold|[6-9]00)/.test(st)) k.b = true;
-        if (/font-style:\s*normal/.test(st)) delete k.i;
-        else if (tag === "I" || tag === "EM" || /font-style:\s*italic/.test(st)) k.i = true;
+        // Google Docs wraps what it copies in <b style="font-weight:normal">, and marks plain words weight 400. (Word's
+        // mso-bidi-font-weight:normal on its own bold is about other scripts: the property's own name, not the end of one.)
+        if (/(?:^|;)\s*font-weight:\s*(normal|[1-5]00)\b/.test(st)) delete k.b;
+        else if (tag === "B" || tag === "STRONG" || /(?:^|;)\s*font-weight:\s*(bold|[6-9]00)/.test(st)) k.b = true;
+        if (/(?:^|;)\s*font-style:\s*normal/.test(st)) delete k.i;
+        else if (tag === "I" || tag === "EM" || /(?:^|;)\s*font-style:\s*italic/.test(st)) k.i = true;
         if (tag === "U" || /text-decoration[^;]*underline/.test(st)) k.u = true;
         if (tag === "S" || tag === "DEL" || tag === "STRIKE" || /line-through/.test(st)) k.s = true;
         if (tag === "CODE") k.code = true;

@@ -35,6 +35,8 @@ export default function Local() {
           },
           { type: "compare", title: "Hosted or local", cols: ["Hosted", "Local"], rows: [
             ["Setup", "Sign in", "Node 20 or later and a clone"],
+            ["What you can make", "Designs, whiteboards, docs, slides, sheets, dashboards, design systems", "Those, code renders and animations"],
+            ["Folders and an archive", "No", "Yes"],
             ["Where renders live", "Your account, private to you", "~/.openrender/data on your disk"],
             ["Open from anywhere", "Yes", "Where OpenRender runs"],
             ["Works offline", "No", "Yes"],

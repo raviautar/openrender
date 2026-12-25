@@ -256,7 +256,8 @@ dialog.ds-choose { width: min(420px, calc(100vw - 32px)); }
 .dsc-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsc-def { display: flex; align-items: center; gap: 8px; margin: 0 2px 18px; color: var(--muted); cursor: pointer; }
 @media (pointer: coarse) { .dsc-row { min-height: 44px; } .dsc-kinds span { height: 40px; } }
-dialog.oa-dialog .actions { display: flex; justify-content: flex-end; gap: 8px; }
+dialog.oa-dialog .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+dialog.oa-dialog .actions .btn { flex: none; }
 
 /* a question a render's code raised (render-host.js) */
 dialog.oa-ask { width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; overflow-wrap: anywhere; }

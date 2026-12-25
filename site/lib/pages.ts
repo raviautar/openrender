@@ -176,7 +176,7 @@ export const pages: Record<string, Page> = {
     hero: { title: "Data controls", sub: "Export your renders, or delete them or your whole account, yourself and at once.", primary: { label: "Open your renders", href: "/renders" } },
     blocks: [
       { type: "grid", cols: 3, title: "What you can do", items: [
-        { title: "Export", body: "Every render exports to its own formats: HTML, JSON, Markdown, PDF and more.", href: "/renders" },
+        { title: "Export", body: "Every render exports to its own formats: HTML, PDF, Word, Excel, Markdown and more.", href: "/renders" },
         { title: "Delete a render", body: `It goes to the Trash for ${TRASH_DAYS} days, then it's gone for good.`, href: "/trash" },
         { title: "Delete your account", body: "Your account, renders, files and agent tokens are deleted together.", href: "/account/delete" },
       ] },

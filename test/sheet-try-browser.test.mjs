@@ -12,7 +12,9 @@ const made = async (J) => { const id = (await J.call("/api/artifacts", { type: "
 const kept = async (J, id) => Object.values((await J.call(`/api/artifacts/${id}/sheet`)).sheets)[0].cells;
 const out = `[...document.querySelectorAll(".sx-try .ty-out")].map((x) => [x.querySelector("b").textContent, x.querySelector(".tr-val").textContent, x.querySelector("small").textContent])`;
 const slide = async (J, i, to) => { const b = await J.run(`(() => { const r = document.querySelectorAll(".sx-try input[type=range]")[${i}].getBoundingClientRect(); return [r.left, r.right, r.top + r.height / 2]; })()`), x = (k) => b[0] + 8 + (b[1] - b[0] - 16) * k; await J.drag([x(0.5), b[2]], [x(to), b[2]]); };
-const tried = async (J, a) => { await J.clickAt(await cell(J, a), { button: "right" }); await J.click(row("Try other numbers"), "Try other numbers"); await J.until(`!!document.querySelector(".sx-try input[type=range]")`, "the sliders"); };
+// (its row stands under Follow the numbers where the cell has another one)
+const follow = async (J) => { await J.until(`!!${row("Follow the numbers")} || !!${row("Try other numbers")}`, "the cell's menu"); if (await J.run(`!!${row("Follow the numbers")}`)) await J.click(row("Follow the numbers"), "Follow the numbers"); };
+const tried = async (J, a) => { await J.clickAt(await cell(J, a), { button: "right" }); await follow(J); await J.click(row("Try other numbers"), "Try other numbers"); await J.until(`!!document.querySelector(".sx-try input[type=range]")`, "the sliders"); };
 
 // Which of these cells have the colour of a change on the grid: the shade at their right end, away from the words and lines.
 const marked = async (J, at) => { await J.wait(150); return J.run(`(() => { const out = {}; for (const [a, [x, y]] of Object.entries(${JSON.stringify(at)})) { const c = document.elementsFromPoint(x, y).find((e) => e.tagName === "CANVAS"), b = c.getBoundingClientRect(), k = c.width / b.width; const [r, g, bl] = c.getContext("2d").getImageData((x - 8 - b.left) * k, (y - 7 - b.top) * k, 1, 1).data; out[a] = r - bl > 25; } return out; })()`); };
