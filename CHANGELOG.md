@@ -79,6 +79,7 @@
 - A comment on a screen that went to another page is listed there, not on the page it was made on.
 - On an artboard that still shows its picture, the first double-click on its words opens them for typing, as on any other.
 - An agent can name an artboard as you would a screen ("Wrong code"): the name stays its title, and links to it work. A space in a name refused every screen sent with it.
+- On a slow line, words typed right after a double-click on an artboard that is still loading go into it. They went nowhere.
 
 ### Slides
 
