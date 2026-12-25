@@ -901,16 +901,18 @@ export function initEdit(D) {
 
   // An empty design's first artboard, picked from its empty card (design.js): a heading on white, in view, and the
   // heading open for typing at once, its word selected so the first key replaces it.
-  async function firstBoard(size) {
+  async function firstBoard(size, e) {
     if (D.readOnly || !size) return;
+    const keys = touchOnly();
     const file = newBoardFile("Artboard");
     const fs = Math.round(Math.min(64, Math.max(28, size.w / 22))), pad = Math.round(Math.min(96, Math.max(24, size.w / 16)));
     const html = BLANK_BOARD.replace("</helmet>", `</helmet><h1 style="margin:0;padding:${pad}px ${pad}px 0;font-size:${fs}px;line-height:1.15;font-weight:700">Heading</h1>`);
     const entry = { page: S.pageId, x: 0, y: 0, w: size.w, h: size.h, title: size.title, handmade: true };
     if (!D.commit([{ op: "board.add", file, entry, html }], { label: "New artboard" })) return;
+    if (keys) touchKeyboard.raise(e.clientX, e.clientY);
     D.zoomToBox({ x: 0, y: 0, w: size.w, h: size.h }, 80, 1);
     await D.inside?.enter(file, { x: pad + 4, y: pad + fs / 2 });
-    if (D.inside?.active && D.inside.state.file === file && !D.inside.state.editing) D.inside.editText();
+    if (D.inside?.active && D.inside.state.file === file && !D.inside.state.editing) { D.inside.editText(); if (keys) wordsInSight(); } else touchKeyboard.drop();
   }
 
   // A click with the artboard tool: the size the newest artboard made by hand has now (drawn, or picked in Properties),

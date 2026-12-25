@@ -120,3 +120,18 @@ test("on a phone: a button's fill in its bar with a palette that fits, a delete 
   for (let i = 0; i < 60 && !/Pick up at eight/.test(await file(made.file)); i++) await wait(100);
   assert.match(await file(made.file), />Pick up at eight</);
 }));
+
+test("an empty design's first artboard on a phone: the keyboard comes with the tap, and the first letters replace the word there", { skip, timeout: 120000 }, () => phone("", async ({ s, b, S, wait, run, until, tap, middle }) => {
+  const { id } = await (await fetch(`${s.url}/api/artifacts`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "design" }) })).json();
+  await b.load(S, `${s.url}/a/${id}`, { settle: 1200 });
+  await tap(await until(middle('.first-boards button[data-i="2"]'), "the first artboards"));
+  assert.equal(await run("document.activeElement?.className"), "kb-catcher", "the keyboard, from that tap");
+  await until(`!!document.querySelector(".inspect-softkeys")`, "typing in its heading");
+  await wait(300);
+  await run(`document.execCommand("insertText", false, "Garden lunch")`);
+  await wait(300);
+  await run("document.activeElement.blur()");      // the keyboard's Done
+  const words = async () => { const { boards } = (await (await fetch(`${s.url}/api/artifacts/${id}/canvas`)).json()).canvas || {}; const f = Object.keys(boards || {})[0]; return f ? (await fetch(`${s.url}/api/artifacts/${id}/files/project/${f}`)).text() : ""; };
+  for (let i = 0; i < 60 && !/Garden lunch/.test(await words()); i++) await wait(100);
+  assert.match(await words(), /<h1[^>]*>Garden lunch<\/h1>/);
+}));

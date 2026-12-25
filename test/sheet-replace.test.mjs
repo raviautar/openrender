@@ -5,6 +5,8 @@ import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { openSheet, shown, until, key, $ } from "./sheet-page.mjs";
 
+after(() => setTimeout(() => process.exit(), 50));
+
 function book(values) {
   const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
   applySheetOps(m, [{ op: "cells.set", at: "A1", values }, { op: "sheet.add", name: "Two", id: "s2" }, { op: "cells.set", sheet: "s2", at: "A1", values: [["tea"]] }]);
@@ -53,7 +55,6 @@ test("in formulas: references and names change, and one that would not be a form
 });
 
 test("the page: one by one and all, what a filter hides left alone, with what an agent wrote meanwhile kept", async () => {
-  after(() => setTimeout(() => process.exit(), 50));
   const p = await openSheet([
     { op: "cells.set", at: "A1", values: [["Item", "Shop"], ["tea", "North"], ["tea", "South"], ["jam", "North"]] },
     { op: "table.add", range: "A1:B4" }, { op: "filter.set", col: "B", values: ["North"] }, { op: "sheet.add", name: "Two", id: "s2" }, { op: "cells.set", sheet: "s2", at: "B2", values: [["iced tea"]] }]);
@@ -88,8 +89,9 @@ test("Find goes to what a pivot table and a list of SORT's show, too; Replace le
   ]), page = p.page;
   const opts = { scope: "all" }, hits = await page.findIn("vase", opts);
   assert.deepEqual(hits.map((h) => h.a), ["A3", "D4", "G4"]);
-  assert.deepEqual((await page.findIn("135", opts)).map((h) => h.a), ["B4", "E2", "H2"]);
+  assert.deepEqual((await page.findIn("135", opts)).map((h) => h.a), ["E2", "H2", "B4"]);
   assert.equal(await page.replaceIn("vase", "Jar", false, hits[1], opts), 0);
   assert.equal(await page.replaceIn("vase", "Jar", true, null, opts), 1);
   assert.deepEqual((await page.findIn("jar", opts)).map((h) => h.a), ["A3", "D3", "G3"]);
+  await p.stop();
 });

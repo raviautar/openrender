@@ -250,7 +250,7 @@ async function start() {
   } else if (A.type === "slides") {
     const mod = await import("./slides.js");
     parts = mod.parts;
-    design = await mod.startSlides(A, {});
+    design = await mod.startSlides(A, { renamed: (title) => onEvent({ type: "renamed", id, title }) });
     const host = design.commentHost();
     startTalk(host);
     design.hooks.commentElement = (file, x, y, element) => talked().then((c) => c.commentOnElement(file, x, y, element));
