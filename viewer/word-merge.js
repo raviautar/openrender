@@ -101,8 +101,8 @@ export const textSame = (x, y) => x.length === y.length && x.every((k, i) => k.t
 // the shared part goes in once.
 //
 // Both go in where that is certain: they changed other words, or one of the two only took words out or pressed Enter.
-// Where both wrote in the same words, or in two next to each other, it is one sentence written two ways: null, and who
-// asked keeps both.
+// Where both wrote in the same words, or one after words the other took out, it is one sentence written two ways: null,
+// and who asked keeps both.
 export function mergeTokens(a, c, p, chars = false) {
   const mc = chars ? new Map(shared(a, c)) : anchored(a, c), mp = chars ? new Map(shared(a, p)) : anchored(a, p);
   const out = [];
