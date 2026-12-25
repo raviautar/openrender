@@ -26,7 +26,7 @@
 // go DEPTH deep, then #NUM!. Counting steps, not time, the page and the server give up at the same formula.
 
 import { parse, parseAddr, parseRange, parseOpen, addr, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
-import { FUNCS, Ref, isRef, isErr, E, err, toNum, toStr, scalar, compareValues, pick, longest, argRange, Lambda, OMITTED } from "./sheet-funcs.js";
+import { FUNCS, PIVOT_VALUE_KINDS, Ref, isRef, isErr, E, err, toNum, toStr, scalar, compareValues, pick, longest, argRange, Lambda, OMITTED } from "./sheet-funcs.js";
 import { criterion } from "./sheet-values.js";
 import { filteredRows, foldedLines, totalsRow } from "./sheet-ops.js";
 import { formatValue, nowIn, toSerial, dateKind, elapsedFormat, finer, readAs, isPercentFormat, loc } from "./sheet-format.js";
@@ -496,6 +496,13 @@ export function createEngine(model, opts = {}) {
     // a cell's own format
     fmtOf: (sid, r, c) => fmtOf(sid, r, c),
     formulaAt: (sid, r, c) => sheets.get(sid)?.cells.get(KEY(r, c))?.f || null,
+    // two values by an operator, as a formula has them: + - * / ^ = <> < > <= >=
+    op: (o, x, y) => op(o, x, y),
+    // the formula that fills a cell, with all it fills: {f, r1, c1, r2, c2, v: its rows}, or null
+    filledBy(ref) {
+      const S = sheets.get(ref.sheet), k = KEY(ref.r1, ref.c1), own = S?.cells.get(k), rec = own?.f ? own : S?.spills.get(k);
+      return rec ? { f: rec.f, r1: rec.r, c1: rec.c, r2: rec.area?.r2 ?? rec.r, c2: rec.area?.c2 ?? rec.c, v: rec.arr || [[rec.v]] } : null;
+    },
     // a reference worked out, not written: what is in it is read from now on
     uses(ref) { if (reading) reading.push({ sid: ref.sheet, r1: ref.r1, c1: ref.c1, r2: ref.r2, c2: ref.c2 }); return ref; },
     sheets: () => (model.book?.sheets || []).map((s) => ({ id: s.id, name: s.name })),
@@ -1085,13 +1092,20 @@ export function createEngine(model, opts = {}) {
     if (n.t === "ref" || n.t === "range" || n.t === "name") { const g = areaOf(n, rec); return g ? fmtAtDep(g, depth) : null; }
     if (n.t === "bin" && (n.op === "+" || n.op === "-")) return sumFmt(n.op, of(n.a), of(n.b));
     if (n.t === "fn") {
-      const shows = FUNCS[n.name]?.shows;
+      const { shows, is } = FUNCS[n.name] || {};
+      if (is) return nodeFmt({ t: "bin", op: is, a: n.args[0], b: n.args[1] }, rec, depth);      // ADD(A1,B1) shows as A1+B1 does
+      if (shows === "money") return `${loc(X.locale).cur}#,##0.00`;
+      if (n.name === "GETPIVOTDATA") {
+        // the look of its figures, when it has one kind of them
+        const g = n.args[1] && areaOf(n.args[1], rec), p = g && X.filledBy({ sheet: g.sid, r1: g.r1, c1: g.c1 });
+        return p?.v.meta?.colFmt && parsed(p.f).args.filter((x, i) => i % 2 && x.t === "str" && PIVOT_VALUE_KINDS.includes(x.v.toLowerCase())).length === 1 ? p.v.meta.colFmt.at(-1) : null;
+      }
       if (shows === "currency") {
         // as the money among its arguments, never as its rate; with no format to go by, an amount is written as one
         const list = (FMT_ARGS[n.name] || ((a) => a))(n.args).map(of), f = list.find(isMoney) || blend(list);
         return f && !isPercentFormat(f) && !dateKind(f) ? (/0\.0/.test(f) ? f : f.replace("#,##0", "#,##0.00")) : "#,##0.00";      // cents, as in Excel, also on a loan of $80,000
       }
-      if (typeof shows === "string") return shows === "percent" ? "0.00%" : shows === "time" ? "h:mm AM/PM" : shows === "datetime" ? `${bookDate()} h:mm AM/PM` : bookDate();
+      if (typeof shows === "string") return shows === "percent" ? "0.00%" : shows === "time" ? "h:mm AM/PM" : shows === "datetime" || (shows === "moment" && typeof rec.v === "number" && rec.v % 1) ? `${bookDate()} h:mm AM/PM` : bookDate();
       if (shows) return blend(shows.map((i) => of(n.args[i])));
       if (DATE_FNS.has(n.name)) return dateIn(n, rec, depth) || bookDate();
       if (n.name === "NOW") return `${bookDate()} h:mm AM/PM`;

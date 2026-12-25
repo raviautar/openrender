@@ -13,7 +13,7 @@ import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast
 import { K } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, parse, ownForm, refRange, shiftFormula, moveFormula, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { editText, displayGeneral, formatValue, isDateFormat, todayIn, LOCALES } from "./sheet-format.js";
-import { FUNCS, FUNC_NAMES } from "./sheet-funcs.js";
+import { FUNCS, FUNC_NAMES, noFunction } from "./sheet-funcs.js";
 import { createEngine } from "./sheet-engine.js";
 import { applySheetOps, totalsRow, shiftSteps, moveBack, shiftRangeText, shiftIndex, shiftView, filteredRows, viewOrder, tableAt, mergeAt, regionAround, looksLikeTable, widthOf, foldedLines, DEFAULT_W, DEFAULT_H } from "./sheet-ops.js";
 import { copiedCell, pastedCell } from "./sheet-io.js";
@@ -1703,10 +1703,7 @@ export async function startSheet(A, ctx) {
     if (code === "#NAME?") {
       const f = String(X.cell(h.r, h.c)?.f || "");
       const unknown = [...f.matchAll(/([A-Za-z][A-Za-z0-9_.]*)\s*\(/g)].map((m) => m[1].toUpperCase()).find((n) => !FUNCS[n] && !Object.keys(G.model.book.names).some((x) => x.toUpperCase() === n));
-      if (unknown) {
-        const like = { AVG: "AVERAGE", MEAN: "AVERAGE", CONCATENATE: "CONCAT", LEN: "LEN", COUNTA: "COUNTA", AVERAGEA: "AVERAGE" }[unknown] || FUNC_NAMES.find((n) => n.startsWith(unknown.slice(0, 3)));
-        say = `There's no function called ${unknown}.` + (like ? ` Did you mean ${like}?` : "");
-      }
+      if (unknown) say = noFunction(unknown);
     }
     if (!errTipEl) { errTipEl = document.createElement("div"); errTipEl.className = "sx-errtip"; document.body.append(errTipEl); }
     errTipEl.innerHTML = `<b>${esc(code)}</b> ${esc(say)}`;
