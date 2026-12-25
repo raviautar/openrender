@@ -166,7 +166,7 @@ test("a rate every row works out from the same two columns is one sum over the o
   assert.match((await turned("Product|Pieces|Pack size|Packs / Pen|100|10|=B2/C2 / Ink|60|6|=B3/C3")).tiles[2], /^Packs, total 20 /);
 });
 
-// ---------- hours
+// ---------- hours, and names written twice
 
 test("hours kept as times are a number of hours, and the page says so; times of the day stay times", async () => {
   const p = await turned([["Who", "Hours"], ["Ann", { v: 7.5 / 24, fmt: "hh:mm" }], ["Bo", { v: 8.25 / 24, fmt: "hh:mm" }], ["Cy", { v: 31.75 / 24, fmt: "[h]:mm" }], ["Total", "=SUM(B2:B4)"]], { f: { B5: "[h]:mm" } });
@@ -177,4 +177,11 @@ test("hours kept as times are a number of hours, and the page says so; times of 
   const q = await turned([["Start", "End", "Who", "Break"], [9 / 24, 17 / 24, "Ann", 0.5 / 24], [8 / 24, 17.5 / 24, "Bo", 1 / 24]], { f: { "A2:B3": "h:mm", "D2:D3": "h:mm" } });
   assert.equal(q.lede, "Break comes to 1.5 in all. The highest is Bo, with 1.");
   assert.equal(q.rows[0], "9:00|17:00|Ann|0.5 / 8:00|17:30|Bo|1");
+});
+
+test("the row of names again in the middle of a list is no row", async () => {
+  const p = await turned("Date|Region|Amount / 2026-11-02|N|10 / 2026-11-03|S|20 / Date|Region|Amount / 2026-11-04|N|30 / 2026-11-05|S|40");
+  assert.equal(p.lede, "Amount comes to 100 in all. The highest is 2026-11-05, with 40.");
+  assert.equal(p.counted, undefined);
+  assert.equal(p.rows[0].split(" / ").length, 4);
 });
