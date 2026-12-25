@@ -135,3 +135,19 @@ test("a list that grows by thousands is counted to its end, also by a dashboard 
   assert.equal(read("B2:C2005"), 2503);
   assert.equal(read("B2:C5"), 3, "a short range somebody chose stays as it is");
 });
+
+// ---------- when a row is
+
+test("the number of a week, a month, a quarter or a day is never added up", async () => {
+  const p = await turned("Week|Who|Hours / 48|Ann|38 / 48|Bo|20 / 49|Ann|40 / 49|Bo|16 / 50|Ann|36 / 50|Bo|24");
+  assert.equal(p.lede, "Hours comes to 174 in all. The highest is Ann, with 114.");
+  assert.equal(p.tiles.length, 1);
+  assert.match(p.rows[0], /^48\|Ann\|38 /);
+  assert.equal((await turned("Week|Hours / 51|38 / 52|40 / 1|36 / 2|25")).lede, "Hours comes to 139 in all. The highest is 52, with 40.");
+  for (const [name, n] of [["Month", 12], ["Maand", 3], ["Quarter", 4], ["Kwartaal", 2], ["Day", 31], ["Fiscal month", 9]]) {
+    assert.deepEqual((await turned(`Region|${name}|Sales / N|1|100 / S|${n}|200 / N|2|50`)).tiles, ["Sales, total 350 Highest: S, 57% of it"], name);
+  }
+  // days taken, a target a month and what is more than a year has: numbers like the others
+  const q = await turned("Who|Days|Month|Sales week / Ann|3|40|100 / Bo|2|20|300");
+  assert.deepEqual(q.tiles.map((t) => t.split(" Highest")[0]), ["Days, total 5", "Month, total 60", "Sales week, total 400"]);
+});
