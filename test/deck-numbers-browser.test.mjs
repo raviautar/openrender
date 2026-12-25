@@ -66,3 +66,49 @@ test("numbers behind their sheet on several slides: said once for the deck, one 
     assert.deepEqual(await texts(id), before, "one Undo takes all of it back");
   } finally { b.close(); await s.stop(); fs.rm(dir, { recursive: true, force: true }, () => {}); }
 });
+
+// Before the deck goes out (here: Present), numbers older than their sheet are said, with one press to take them first;
+// Go on as it is changes nothing, Cancel doesn't go on (25 Dec 2026: a talk or a file went out with old figures silently).
+test("before Present: numbers behind their sheet are said, Take them, then go on, or Go on as it is", { skip, timeout: 90000 }, async () => {
+  const s = await startServer({ watch: false, browser: null });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-deck-numbers-"));
+  const b = openCdp(chrome, launchArgs(["--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", `--user-data-dir=${dir}`]));
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const call = async (method, p, body) => (await fetch(s.url + p, { method, headers: body == null ? {} : { "content-type": "application/json" }, body: body == null ? undefined : JSON.stringify(body) })).json();
+  const text = async (deck) => { const d = (await call("GET", `/api/artifacts/${deck}/deck`)).deck; return (await fetch(`${s.url}/api/artifacts/${deck}/files/project/${d.slides[0].file}`)).text(); };
+  try {
+    const sheet = await call("POST", "/api/artifacts", { type: "sheet", title: "Made-up shed numbers" });
+    await call("POST", `/api/artifacts/${sheet.id}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["Month", "Waiting"], ["Jan", 58], ["Feb", 79]] }] });
+    const deck = await call("POST", "/api/artifacts", { type: "slides", title: "Shed talk" });
+    await call("POST", `/api/artifacts/${deck.id}/deck/ops`, { ops: [{ op: "slide.add", id: "one", html: `<p class="t-display" data-oa-from='{"sheet": "${sheet.id}", "cell": "B3"}'>79</p>` }] });
+    await call("POST", `/api/artifacts/${sheet.id}/sheet/ops`, { ops: [{ op: "cells.set", at: "B3", values: [[91]] }] });
+    const { sessionId } = await b.page(1280, 800);
+    const run = async (expression) => (await b.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, sessionId)).result?.value;
+    const until = async (expr, what) => { for (let i = 0; i < 100; i++) { if (await run(expr)) return; await wait(100); } assert.fail(what); };
+    await b.load(sessionId, `${s.url}/a/${deck.id}`, { settle: 800 });
+    await until("document.querySelectorAll('.strip-item').length === 1", "the deck");
+    const press = (label) => run(`[...document.querySelectorAll("dialog.oa-dialog button")].find((x) => x.textContent.trim() === ${JSON.stringify(label)}).click()`);
+    // Cancel: no show
+    await run(`document.querySelector("#play-btn").click()`);
+    await until(`!!document.querySelector("dialog.oa-dialog[open]")`, "the question before it goes out");
+    assert.match(await run(`document.querySelector("dialog.oa-dialog").innerText`), /A number on slide 1 no longer matches its sheet[\s\S]*79 \(B3\) is 91 in the sheet now/);
+    await press("Cancel");
+    await wait(500);
+    assert.equal(await run(`!!document.querySelector(".player")`), false, "no show");
+    // Go on as it is: the show, nothing changed
+    await run(`document.querySelector("#play-btn").click()`);
+    await until(`!!document.querySelector("dialog.oa-dialog[open]")`, "asked again");
+    await press("Go on as it is");
+    await until(`!!document.querySelector(".player")`, "the show");
+    assert.match(await text(deck.id), />79</);
+    await run(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+    await until(`!document.querySelector(".player")`, "the show stops");
+    // Take them, then go on: the sheet's number on the slide, and the show
+    await run(`document.querySelector("#play-btn").click()`);
+    await until(`!!document.querySelector("dialog.oa-dialog[open]")`, "asked a third time");
+    await press("Take them, then go on");
+    await until(`!!document.querySelector(".player")`, "the show after taking them");
+    for (let i = 0; i < 50 && !/>91</.test(await text(deck.id)); i++) await wait(100);
+    assert.match(await text(deck.id), />91</);
+  } finally { b.close(); await s.stop(); fs.rm(dir, { recursive: true, force: true }, () => {}); }
+});
