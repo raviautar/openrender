@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { sheet, calc, table } from "./sheet-fn.mjs";
-import { F, argRange } from "../viewer/sheet-funcs.js";
+import { F, argRange } from "../viewer/sheet-fns.js";
 
 const D0 = "#DIV/0!", NUM = "#NUM!", NA = "#N/A", VAL = "#VALUE!";
 const col = (...v) => v.map((x) => [x]);

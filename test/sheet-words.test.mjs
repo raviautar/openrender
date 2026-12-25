@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { table } from "./sheet-fn.mjs";
 import { parseInput, formatValue } from "../viewer/sheet-format.js";
+import "../viewer/sheet-fns.js";
 
 table("a number in text with a zero in front is that number in a formula", [["20260503","05","007","0612345678",5],["2026-05-03","08:05","INV-0042"]], [
   ["=VALUE(\"05\")", 5], ["=VALUE(C1)", 7], ["=B1+1", 6], ["=--B1", 5], ["=B1*1", 5], ["=E1=VALUE(B1)", true], ["=DATE(LEFT(A1,4),MID(A1,5,2),RIGHT(A1,2))", 46145], ["=DATE(2026,\"05\",1)", 46143], ["=VALUE(MID(A2,6,2))", 5],

@@ -5,6 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
+import "../viewer/sheet-fns.js";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { planSort, valueChanges } from "../viewer/sheet-sort.js";
 import { parseAddr } from "../viewer/sheet-formula.js";

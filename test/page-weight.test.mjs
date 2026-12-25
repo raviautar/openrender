@@ -27,7 +27,7 @@ const KINDS = { design: "design.js", whiteboard: "whiteboard.js", doc: "doc.js",
 // than the hosted build sends). On a slow phone 18 KB is a tenth of a second. More than this: is it needed to read and to type the first
 // word? If not, viewer/later.js loads it after that; if so, raise the number with what it buys.
 // (slides, 213 to 214: a save or a read that went out on a dead line is noticed and goes again, save-queue.js, save-wait.js)
-const MOST = { design: 238, whiteboard: 200, doc: 314, slides: 214, sheet: 385, data: 167, "design-system": 290 };
+const MOST = { design: 238, whiteboard: 200, doc: 314, slides: 214, sheet: 322, data: 167, "design-system": 290 };
 const weight = (f) => zlib.gzipSync(fs.readFileSync(path.join(V, f), "utf8").replace(/^[ \t]*\/\/.*\n/gm, "").replace(/^[ \t]+/gm, ""), { level: 6 }).length / 1024;
 // file -> what it serves; no kind needs it at once
 const LATER = {
@@ -38,7 +38,7 @@ const LATER = {
   "artifact-more.js": "the ··· menu", "details.js": "the ··· menu", "share.js": "sharing and export", "design-files.js": "files brought in", "import-many.js": "files brought in", "agent-live.js": "what an agent did",
   "tell-selected.js": "telling the agent what is selected", "comments.js": "comments", "panel.js": "the side panel", "chat.js": "the chat", "find.js": "Find", "versions.js": "the version history", "broken.js": "what doesn't work in an artboard",
   "sheet-menus.js": "a sheet's menus", "sheet-side.js": "a sheet's comments and side panels", "sheet-chart.js": "a sheet's charts", "sheet-sort.js": "sorting", "sheet-try.js": "trying values out", "sheet-trace.js": "where a number comes from",
-  "sheet-check-window.js": "the Data validation window", "sheet-autosum.js": "a sum by its key", "sheet-f4.js": "F4 in a formula", "sheet-paste.js": "Paste special", "dash-cells.js": "the cells a dashboard's number comes from",
+  "sheet-check-window.js": "the Data validation window", "sheet-autosum.js": "a sum by its key", "sheet-f4.js": "F4 in a formula", "sheet-fns.js": "the rarer functions", "sheet-fn-math.js": "the rarer functions", "sheet-fn-stats.js": "the rarer functions", "sheet-paste.js": "Paste special", "dash-cells.js": "the cells a dashboard's number comes from",
   "present.js": "presenting", "slides-more.js": "presenting and charts on a slide", "slide-chart.js": "charts on a slide", "doc-panels.js": "a doc's comment list, versions and export", "doc-beside.js": "two docs side by side", "emoji.js": "emoji",
 };
 
@@ -54,6 +54,15 @@ test("a dashboard asks for nothing of a doc's editor, slides nothing of a sheet'
   const dash = atOnce(...ALL, "dash.js"), deck = atOnce(...ALL, "slides.js");
   assert.deepEqual([...dash.keys()].filter((f) => /^doc-(edits|table-edits|editor|merge)\.js$/.test(f)), []);
   assert.deepEqual([...deck.keys()].filter((f) => /^sheet-/.test(f)), []);
+});
+
+// The first look of a sheet has the common functions alone (sheet-funcs.js); with those the server would answer #NAME? to
+// =XIRR(…), save it so and say so to an agent. What the server is made of takes every function.
+test("the server has every function of a sheet, not the page's first ones", () => {
+  const root = path.join(V, ".."), files = ["lib", "mcp"].flatMap((d) => fs.readdirSync(path.join(root, d)).filter((f) => f.endsWith(".mjs")).map((f) => `${d}/${f}`));
+  const bad = files.filter((f) => { const s = fs.readFileSync(path.join(root, f), "utf8"); return /viewer\/sheet-funcs\.js/.test(s) || (/viewer\/sheet-engine\.js";/.test(s) && !/viewer\/sheet-fns\.js";/.test(s)); });
+  assert.deepEqual(bad, []);
+  assert.ok(files.some((f) => /viewer\/sheet-fns\.js/.test(fs.readFileSync(path.join(root, f), "utf8"))));
 });
 
 // A name in a render's page that no file has would be asked for and never come (viewer/later.js later("./x.js")).

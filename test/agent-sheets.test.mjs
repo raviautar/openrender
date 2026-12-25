@@ -6,7 +6,7 @@ import { applySheetOps, emptyBook, emptySheet, SheetOpError, opNames } from "../
 import { createEngine } from "../viewer/sheet-engine.js";
 import { chartData, chartSvg, chartWords } from "../viewer/sheet-chart.js";
 import { blocksOf } from "../viewer/sheet-formula.js";
-import { FUNCS, FUNC_NAMES } from "../viewer/sheet-funcs.js";
+import { FUNCS, FUNC_NAMES } from "../viewer/sheet-fns.js";
 import { textWidth } from "../viewer/sheet-fit.js";
 import { xlsx, readXlsx } from "../lib/xlsx.mjs";
 import { zip, unzip } from "../lib/zip.mjs";

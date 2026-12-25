@@ -11,11 +11,11 @@
 // over the grid, comments on cells, version history, import and export.
 
 import { whenUsed, use, icon, esc, openMenu, closeMenu, confirmDialog, toast, say, relTime, touchOnly, keyboardUp, keyboardBar, shownTop, shownBottom } from "./ui.js";
-import { later } from "./later.js";
+import { later, whenIn } from "./later.js";
 import { K, pressed } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, parse, ownForm, editForm, refRange, shiftFormula, moveFormula, bookHere, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { editText as plainEdit, typedDay, displayGeneral, formatValue, isDateFormat, todayIn, nowIn, LOCALES } from "./sheet-format.js";
-import { FUNCS, FUNC_NAMES } from "./sheet-funcs.js";
+import { FUNCS, asksMore } from "./sheet-funcs.js";
 import { sheetSystem } from "./sheet-system.js";
 import { createEngine } from "./sheet-engine.js";
 import { applySheetOps, putCell, percentTyped, shiftSteps, moveBack, shiftRangeText, shiftIndex, shiftView, filteredRows, viewOrder, tableAt, mergeAt, regionAround, looksLikeTable, quietTable, widthOf, foldedLines, usedBy } from "./sheet-ops.js";
@@ -73,6 +73,8 @@ export const hooks = {};
 // table's hold lines of the other parts, so those two wait for all of it.
 const MENUS = later("./sheet-menus.js", { first: true, plain: true });
 const LATE = hooks.parts = later("./sheet-parts.js", { next: true, plain: true });
+// Every function but the common ones: before the first look of a sheet that asks for one of them, else after it.
+const FNS = later("./sheet-fns.js", { next: true, plain: true });
 const SUM = later("./sheet-autosum.js", { next: true, plain: true }), F4 = later("./sheet-f4.js", { next: true, plain: true }), PASTE = later("./sheet-paste.js", { next: true, plain: true }), ADD = later("./sheet-add-box.js", { next: true, plain: true }), PUT = later("./sheet-put-back.js", { next: true, plain: true });
 function standIn(X) {
   const here = () => JSON.stringify([X.G.sid, X.G.sel]);
@@ -169,6 +171,7 @@ export async function startSheet(A, ctx) {
   // What an earlier visit could not send goes first, so the sheet read now has it.
   const back = A.readOnly ? { saved: 0, refused: [], waiting: [] } : await Q.recover();
   const first = await req("GET", base);
+  if (!FNS.now() && asksMore(first)) await whenIn(FNS);
   const G = {
     A, model: { book: first.book, sheets: first.sheets }, engine: null, sid: null,
     sel: { r: 0, c: 0, ranges: [{ r1: 0, c1: 0, r2: 0, c2: 0 }], end: { r: 0, c: 0 } },
@@ -1327,6 +1330,7 @@ export async function startSheet(A, ctx) {
     const E = G.editing;
     const el = E?.from === "bar" ? inputEl : edText;
     if (!E || !E.formula) { sugg.hidden = true; return; }
+    if (!FNS.now()) FNS().then(() => { if (G.editing === E) suggest(); }, () => {});
     const pos = el.selectionStart, text = el.value;
     const word = /[A-Za-z][A-Za-z0-9_.]*$/.exec(text.slice(0, pos));
     const before = word ? text.slice(0, pos - word[0].length) : "";
@@ -1340,7 +1344,7 @@ export async function startSheet(A, ctx) {
       sugg.classList.add("list");
     } else if (fnPos && word[0].length >= 1) {
       const w = word[0].toUpperCase();
-      const list = FUNC_NAMES.filter((n) => n.startsWith(w)).slice(0, 8);
+      const list = Object.keys(FUNCS).filter((n) => n.startsWith(w)).sort().slice(0, 8);
       if (list.length && !(list.length === 1 && list[0] === w && text[pos] === "(")) {
         suggestIndex = Math.min(suggestIndex, list.length - (inWords ? 0 : 1));
         sugg.dataset.word = word[0];
@@ -2834,6 +2838,13 @@ export async function startSheet(A, ctx) {
     updateBars();
     grid.schedule();
     if (G.editing) suggest();
+  });
+  // a formula written before they were in, here or by somebody else
+  if (!FNS.now()) FNS.when(() => {
+    if (![G.model, G.viewing?.liveModel].some((m) => m && asksMore(m))) return;
+    for (const e of [G.engine, G.viewing?.liveEngine]) e?.rebuild();
+    redrawAll();
+    X.side.changed({ cells: new Map(), sheets: new Set(), structure: new Set([G.sid]), book: true });
   });
   // (asked for again once the page is quiet: viewer/later.js). A tab with charts is read with them: they don't wait.
   const menus = MENUS();

@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applySheetOps, emptyBook, emptySheet, filteredRows } from "../viewer/sheet-ops.js";
+import "../viewer/sheet-fns.js";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { chartData } from "../viewer/sheet-chart.js";
 import { totalRow } from "../viewer/sheet-totals.js";

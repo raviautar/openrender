@@ -4,7 +4,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
 import { createEngine } from "../viewer/sheet-engine.js";
-import { FUNCS } from "../viewer/sheet-funcs.js";
+import { FUNCS } from "../viewer/sheet-fns.js";
 import { prepareRules, lookOf } from "../viewer/sheet-cf.js";
 import { printPage } from "../lib/sheet-print.mjs";
 import { openSheet, $, net, until, sleep, fire } from "./sheet-page.mjs";

@@ -7,7 +7,7 @@
 import { parse, addr, rangeText, sheetRef, moveFormula, rewriteRefs, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
 import { createEngine } from "./sheet-engine.js";
 import { applySheetOps } from "./sheet-ops.js";
-import { FUNCS, FUNC_NAMES, noFunction } from "./sheet-funcs.js";
+import { FUNCS, FUNC_NAMES, noFunction } from "./sheet-fns.js";
 import { amountIn } from "./sheet-read.js";
 import { parseInput, isDateFormat } from "./sheet-format.js";
 
