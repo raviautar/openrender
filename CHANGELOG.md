@@ -33,6 +33,7 @@
 
 ### The hosted site
 
+- An artboard cut off in the wrong place (a tag or a style that is never closed) no longer holds the server when the list of changes is asked for: 6 seconds at 120 KB, minutes at a megabyte, for everybody on it.
 - A dashboard you only open stays where it is in Your renders, with its date and the agent's name. It said it was edited just now and went to the top, each time.
 - Connect your agent says when your agent has come in, with something to ask it first right there, and what to do when a line doesn't work; Cursor is named, and where each agent keeps its file. An empty Your renders starts with connecting your agent, and takes a file you drop on it.
 - A chat on a render says when no agent is connected to your account yet, with the way to connect one. It said it was waiting for one.
