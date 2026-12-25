@@ -853,7 +853,11 @@ export async function startCode(A, ctx = {}) {
       return { x: 0, y: b.top, box: { x: 0, y: b.top, w: cm().contentDOM.clientWidth, h: b.height }, kind: "line", text: l.text.trim(), page: "code" };
     },
     hit(w) {
-      if (onPage()) { const n = sheet.lineAt(w.y - S.scroll.y + rect().top); return n ? { item: nameOf(n) } : { board: "preview" }; }
+      // On the page: the sentence pressed, which holds on any screen; the line, where a block shows no words.
+      if (onPage()) {
+        const r = rect(), y = w.y - S.scroll.y + r.top, p = sheet.sentenceAt(w.x - S.scroll.x + r.left, y), n = p?.line || sheet.lineAt(y);
+        return n ? { item: nameOf(n), ...(p ? { words: p.words, box: p.box } : {}) } : { board: "preview" };
+      }
       if (!inCode()) return { board: "preview" };
       const v = cm();
       if (!v) return null;
@@ -881,8 +885,8 @@ export async function startCode(A, ctx = {}) {
       return [...out].map(([id, title]) => ({ id, title }));
     },
     marks(list) { S.marks = list; drawMarks(); },
-    // Where a comment's pin stands when it was made on words: by the last of them, on a Markdown file's page.
-    spot: (a) => (onPage() ? S.spots?.get(`${a.item}\n${a.words}`) || null : null),
+    // Where a comment's pin stands on a Markdown file's page: beside the last of its words, or its line.
+    spot: (a) => (onPage() ? S.spots?.get(`${a.item}\n${a.words || ""}`) || null : null),
     said: (words) => (onPage() ? said(words) : words), margin: () => onPage(),
   };
   // While commenting, the shield over the frame takes the clicks; the wheel still scrolls what is under it.
@@ -960,6 +964,7 @@ export async function startCode(A, ctx = {}) {
 
   // Where a comment's words are now: in its line, else the nearest place they are.
   function wordsAt(m) {
+    if (!m.words) return null;
     const l = lineFor(m.item), v = cm();
     if (!l || !v) return null;
     const doc = v.state.doc.toString(), at = doc.indexOf(m.words, l.from);
@@ -975,7 +980,7 @@ export async function startCode(A, ctx = {}) {
     const text = S.c.text || "", lines = linesNow();
     for (const m of S.marks || []) {
       const n = pageLine(m.item), at = n ? lines.slice(0, n - 1).reduce((a, l) => a + l.length + 1, 0) : 0, near = (() => { let i = text.indexOf(m.words, at); if (n && i >= 0 && i <= at + lines[n - 1].length) return i; let best = -1; for (i = text.indexOf(m.words); i >= 0; i = text.indexOf(m.words, i + 1)) if (best < 0 || Math.abs(i - at) < Math.abs(best - at)) best = i; return best; })();
-      const rs = near >= 0 ? sheet.rects(near, near + m.words.length) : [], end = rs.at(-1);
+      const rs = m.words && near >= 0 ? sheet.rects(near, near + m.words.length) : [], b = !rs.length && n ? sheet.box(n) : null, end = rs.at(-1) || (b && { y: b.y, h: Math.min(b.h, 28) });
       if (end) {
         // Its pin in the margin beside them, a second one next to the first, as its card hangs under it; where the margin
         // is as wide as one pin (a phone), under it.
@@ -983,7 +988,7 @@ export async function startCode(A, ctx = {}) {
         let x = left, y = end.y + end.h;
         while (there(x, y)) { if (x + 64 < art.clientWidth) x += 32; else { x = left; y += 30; } }
         S.spots.set(`${m.item}\n${m.words}`, { x, y });
-        if (m.id) S.marked.push({ id: m.id, rs });
+        if (m.id && rs.length) S.marked.push({ id: m.id, rs });
       }
       for (const r of rs) html.push(`<i class="${m.open ? "on" : ""}" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px"></i>`);
     }

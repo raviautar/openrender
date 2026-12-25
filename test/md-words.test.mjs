@@ -2,7 +2,7 @@
 // (viewer/md-words.js); and each block of the page says the line of the file it starts on (viewer/doc-md.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { align, inFile, onPage, said } from "../viewer/md-words.js";
+import { align, inFile, onPage, said, sentences } from "../viewer/md-words.js";
 import { parseDoc, docHtml } from "../viewer/doc-md.js";
 
 const TEXT = `---
@@ -79,4 +79,13 @@ test("a list's mark, a table's bars, a quote's and a fence are not words", () =>
   const t = Date.now();
   align("[".repeat(20000) + "x", "x"); align("<".repeat(20000) + "x", "x"); align("> ".repeat(20000) + "x", "x");
   assert.ok(Date.now() - t < 3000, `${Date.now() - t} ms`);
+});
+
+test("the sentences of a block: over the file's own line ends, and none cut at a number or a short form", () => {
+  const cut = (t) => sentences(t).map(([a, b]) => t.slice(a, b));
+  assert.deepEqual(cut("We meet on Tuesday evenings\nin the shed. Bring gloves."), ["We meet on Tuesday evenings\nin the shed.", "Bring gloves."]);
+  assert.deepEqual(cut("It costs 4.50 a day, e.g. for one bed. Ask first!"), ["It costs 4.50 a day, e.g. for one bed.", "Ask first!"]);
+  assert.deepEqual(cut("  no full stop  "), ["no full stop"]);
+  assert.deepEqual(cut("我们周二见面。请带手套。"), ["我们周二见面。", "请带手套。"]);
+  assert.deepEqual(cut(" "), []);
 });
