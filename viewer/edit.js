@@ -17,7 +17,7 @@ import { drawNote, noteBox, kindOf, penPoints, strokeWidth, textStyle, boxStyle,
 import { pressed as keysOf, modOf, bracketOf } from "./keys.js";
 import { inRows } from "./walk.js";
 import { duplicateSpot } from "./board-edits.js";
-import { panGesture, pressesIt, rightPress } from "./pan.js";
+import { actMoves, panGesture, pressesIt, rightPress } from "./pan.js";
 import { keepTouchFocus, touchKeyboard } from "./pinch.js";
 import { isLine, rebind, shownEnds } from "./connectors.js";
 import { claimClipboard, initPictures } from "./pictures.js";
@@ -359,7 +359,7 @@ export function initEdit(D) {
     else startDraw(e, w);
   });
 
-  stage.addEventListener("pointermove", (e) => { if (E.act && e.pointerId === E.act.id) E.act.move(e); });
+  const viewMoved = actMoves({ stage, act: () => E.act, panBy: (x, y) => D.setView(S.z, S.tx + x, S.ty + y) });
   const endAct = (e, cancel) => {
     const a = E.act;
     if (!a || e.pointerId !== a.id) return;
@@ -744,6 +744,7 @@ export function initEdit(D) {
     // Option held when it is let go: a copy lands there and the originals stay (as in other design tools).
     let clipP = null;
     begin(e, {
+      goes: true,
       move(ev) {
         const p = D.toWorld(ev.clientX, ev.clientY);
         let dx = p.x - w.x, dy = p.y - w.y;
@@ -791,12 +792,13 @@ export function initEdit(D) {
     const r0 = stage.getBoundingClientRect();
     let box = null, moved = false, last = null;
     begin(e, {
+      goes: true,
       move(ev) {
         if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 3) return;
         moved = true;
         if (!box) { box = document.createElement("div"); box.className = "marquee"; overlay.append(box); }
-        const x = Math.min(sx, ev.clientX) - r0.left, y = Math.min(sy, ev.clientY) - r0.top;
-        Object.assign(box.style, { left: x + "px", top: y + "px", width: Math.abs(ev.clientX - sx) + "px", height: Math.abs(ev.clientY - sy) + "px" });
+        const c = D.toScreen(w.x, w.y), x = ev.clientX - r0.left, y = ev.clientY - r0.top;      // (its first corner stays where it is on the canvas)
+        Object.assign(box.style, { left: Math.min(c.x, x) + "px", top: Math.min(c.y, y) + "px", width: Math.abs(x - c.x) + "px", height: Math.abs(y - c.y) + "px" });
         const p = D.toWorld(ev.clientX, ev.clientY);
         const r = { x: Math.min(w.x, p.x), y: Math.min(w.y, p.y), w: Math.abs(p.x - w.x), h: Math.abs(p.y - w.y) };
         last = r;
@@ -840,6 +842,7 @@ export function initEdit(D) {
     const min = kind === "board" ? 40 : 8;
     let ops = [], moved = false;
     begin(e, {
+      goes: true,
       move(ev) {
         moved = true;
         const p = D.toWorld(ev.clientX, ev.clientY);
@@ -995,6 +998,7 @@ export function initEdit(D) {
       ? { kind, ...gg, css: { "stroke-width": "2" }, page: S.pageId }
       : { kind, ...gg, page: S.pageId };
     begin(e, {
+      goes: true,
       move(ev) {
         const p = D.toWorld(ev.clientX, ev.clientY);
         if (!moved && Math.hypot(p.x - w.x, p.y - w.y) * S.z < 3) return;
@@ -2354,7 +2358,7 @@ export function initEdit(D) {
     contextMenu: (e, opts) => panner.menu(e, opts),
     framePointer,
     // The wheel moved the view: a right press held meanwhile (a two-finger press on a trackpad) has panned.
-    scrolled: () => panner.scrolled(),
+    scrolled() { panner.scrolled(); viewMoved(); },
     // What is under a canvas point: {board} (its edge or inside), {note}, or null.
     hit(w) {
       const h = hitTest(w);

@@ -2113,6 +2113,7 @@ export function commentHost() {
     // A comment moved: a step of this page's undo list. step: {undo(), redo()}, each resolving false when it couldn't.
     recordUndo: (step, label) => record(step, label),
     endPan: () => E?.cancel(),
+    panBy: (dx, dy) => setView(S.z, S.tx + dx, S.ty + dy),
     onView: (fn) => on("view", fn),
     onRender: (fn) => on("render", fn),
     focusOpen: () => !!P?.file,

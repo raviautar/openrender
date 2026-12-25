@@ -9,6 +9,10 @@
 // On a Mac a Ctrl+click is a right-click, so a Ctrl+press pans and opens the menu the same way. A two-finger press on
 // a trackpad that scrolls while it is held has panned by the scroll (the wheel), so it opens no menu either.
 
+import { later } from "./later.js";
+
+const EDGE = later("./edge-pan.js", { next: true });
+
 export const RIGHT_SLOP = 4;
 const LATE_MENU_MS = 1000;
 
@@ -79,3 +83,18 @@ export function panGesture({ stage, view, setView, openMenu, now = () => perform
 // by keys or lies in something open over the canvas. After a mere click on one Space is the canvas's: held, a drag pans.
 export const pressesIt = (e) => !!e.target.closest?.("button, a[href], [role=option], [role=menuitem]")
   && (e.key === "Enter" || (e.key === " " && !!(document.body.classList.contains("by-keys") || e.target.closest(".pop, .wb-pop, .layout-pop, #zoom-menu, .menu, .c-card, aside"))));
+
+// The moves of what a press started on a canvas (act(): it, or null). One that drags things (goes) and is held at the
+// window's edge moves the view on (edge-pan.js), and what is dragged stays under the pointer then. -> scrolled(): the same
+// when the wheel moved the view under it.
+export function actMoves({ stage, act, panBy }) {
+  let of = null, last = null;
+  stage.addEventListener("pointermove", (e) => {
+    const a = act();
+    if (!a || e.pointerId !== a.id) return;
+    of = a;
+    a.move(last = e);
+    if (a.goes && act() === a) EDGE.now()?.edgePan(e, a, { stage, on: () => act() === a, pan: panBy, again: () => a.move(last) });
+  });
+  return () => { const a = act(); if (a?.goes && a === of) a.move(last); };
+}

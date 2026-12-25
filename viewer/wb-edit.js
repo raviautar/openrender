@@ -21,7 +21,7 @@ import { drawItem, shapeIcon, TEXT_SIZES, PEN, SHAPE_LABELS, fillOf, inkOf, svgE
 import { searchStickers, stickerSvg, stickerLabel } from "./stickers.js";
 import { initBoardMore } from "./wb-more.js";
 import { fillRich, readRich, atMenu, pagesForAt, hasRefs, composing } from "./wb-refs.js";
-import { panGesture, pressesIt, rightPress } from "./pan.js";
+import { actMoves, panGesture, pressesIt, rightPress } from "./pan.js";
 import { keepTouchFocus } from "./pinch.js";
 import { keepAboveKeyboard } from "./wb-keyboard.js";
 import { pressed } from "./keys.js";
@@ -309,7 +309,7 @@ export function initBoardEdit(D) {
       default: selectDown(e, w);
     }
   });
-  stage.addEventListener("pointermove", (e) => { if (E.act && e.pointerId === E.act.id) E.act.move(e); });
+  const viewMoved = actMoves({ stage, act: () => E.act, panBy: (x, y) => D.setView(S.z, S.tx + x, S.ty + y) });
   const endAct = (e, cancel) => {
     const a = E.act;
     if (!a || e.pointerId !== a.id) return;
@@ -565,6 +565,7 @@ export function initBoardEdit(D) {
     let clip = null, copy = null;
     const fresh = [], idOf = (n) => fresh[n] || (fresh[n] = newId());
     begin(e, {
+      goes: true,
       move(ev) {
         const p = D.toWorld(ev.clientX, ev.clientY);
         let dx = p.x - w.x, dy = p.y - w.y;
@@ -618,11 +619,13 @@ export function initBoardEdit(D) {
     const r0 = stage.getBoundingClientRect();
     let box = null, moved = false;
     begin(e, {
+      goes: true,
       move(ev) {
         if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 3) return;
         moved = true;
         if (!box) { box = document.createElement("div"); box.className = "marquee"; overlay.append(box); }
-        Object.assign(box.style, { left: Math.min(sx, ev.clientX) - r0.left + "px", top: Math.min(sy, ev.clientY) - r0.top + "px", width: Math.abs(ev.clientX - sx) + "px", height: Math.abs(ev.clientY - sy) + "px" });
+        const c = D.toScreen(w.x, w.y), x = ev.clientX - r0.left, y = ev.clientY - r0.top;      // (its first corner stays where it is on the board)
+        Object.assign(box.style, { left: Math.min(c.x, x) + "px", top: Math.min(c.y, y) + "px", width: Math.abs(x - c.x) + "px", height: Math.abs(y - c.y) + "px" });
         const p = D.toWorld(ev.clientX, ev.clientY);
         const r = { x: Math.min(w.x, p.x), y: Math.min(w.y, p.y), w: Math.abs(p.x - w.x), h: Math.abs(p.y - w.y) };
         E.sel = new Set(base);
@@ -655,6 +658,7 @@ export function initBoardEdit(D) {
     const b0 = boxOf(id);
     let ops = [], moved = false;
     begin(e, {
+      goes: true,
       move(ev) {
         moved = true;
         const p = D.toWorld(ev.clientX, ev.clientY);
@@ -802,6 +806,7 @@ export function initBoardEdit(D) {
     let g = null, draft = null;
     const base = kind === "section" ? { kind } : { kind, shape: E.shape };
     begin(e, {
+      goes: true,
       move(ev) {
         const p = D.toWorld(ev.clientX, ev.clientY);
         if (!g && Math.hypot(p.x - w.x, p.y - w.y) * S.z < 4) return;
@@ -974,6 +979,7 @@ export function initBoardEdit(D) {
     const skip = new Set([src, DRAFT]), touch = e.pointerType === "touch";
     let to = null, moved = false;
     begin(e, {
+      goes: true,
       hideMarks: true,
       move(ev) {
         if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < (touch ? 8 : 3)) return;
@@ -1084,6 +1090,7 @@ export function initBoardEdit(D) {
     const skip = new Set([id, DRAFT, ...(other ? [other] : [])]);
     let end = null;
     begin(e, {
+      goes: true,
       move(ev) {
         end = endAt(D.toWorld(ev.clientX, ev.clientY), skip);
         D.preview([{ op: "item.update", id, set: { [which]: end } }]);
@@ -1104,6 +1111,7 @@ export function initBoardEdit(D) {
     const from = start.item ? { item: start.item } : start;
     let to = null;
     begin(e, {
+      goes: true,
       move(ev) {
         const p = D.toWorld(ev.clientX, ev.clientY);
         to = endAt(p, new Set([DRAFT, ...(from.item ? [from.item] : [])]));
@@ -2447,7 +2455,7 @@ export function initBoardEdit(D) {
   return {
     more,
     // The wheel moved the view: a right press held meanwhile (a two-finger press on a trackpad) has panned.
-    scrolled: () => panner.scrolled(),
+    scrolled() { panner.scrolled(); viewMoved(); },
     hit(w) { const id = hitTest(w); return id ? { item: id } : null; },
     // A finger in comment mode: it pans when it moves, and onTap() runs when it lifts where it was.
     panTap(e, onTap) { touchPan(e, onTap); },

@@ -11,6 +11,7 @@
 //   item(id) -> {x, y, box, kind, text, page} | null        a whiteboard's item
 //   areas() -> [{board | note | item, box, in?}] what an area can sit on (a design's, a whiteboard's and a deck's: comment-area.js),
 //   cutArea(r) -> r | null: the part of a drawn rectangle that counts (a deck's: what is on the slide),
+//   panBy(dx, dy): moves the view by screen pixels, for a pin held at the window's edge (left out: it doesn't),
 //   describeArea(file, {x, y, w, h}) -> [what is in it, in words], panTap(e, onTap) and endPan() for a finger
 //   hit({x, y}) -> {board} | {note} | {item} | null, onView(fn), onRender(fn), focusOpen() -> bool, leaveFocus(), clearSelection()
 // }
@@ -22,6 +23,7 @@ import { draftStore } from "./comment-drafts.js";
 import { isMac } from "./pan.js";
 import { sendBox, sendsOnEnter, leftOver } from "./send-box.js";
 import { keepTouchFocus } from "./pinch.js";
+import { edgePan } from "./edge-pan.js";
 import { areaPress, areaOn, areaSpot, tapOnly, overNow } from "./comment-area.js";
 
 const PIN = 28;
@@ -174,11 +176,15 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
   });
   document.addEventListener("pointermove", (e) => {
     if (C.moving) {
-      if (e.pointerId !== C.moving.pointer) return;
-      const w = host.toWorld(e.clientX, e.clientY);
-      C.moving.w = { x: w.x - C.moving.off.x, y: w.y - C.moving.off.y };
-      place();
-      hoverWhileMoving();
+      const m = C.moving, carry = () => {
+        const w = host.toWorld(e.clientX, e.clientY);
+        m.w = { x: w.x - m.off.x, y: w.y - m.off.y };
+        place();
+        hoverWhileMoving();
+      };
+      if (e.pointerId !== m.pointer) return;
+      carry();
+      if (host.panBy) edgePan(e, m, { stage, on: () => C.moving === m, pan: host.panBy, again: carry });
       return;
     }
     const p = pinPress;
