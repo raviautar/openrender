@@ -266,7 +266,8 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   still.current = () => picks.size > 0 || !!menu || !!renamingNow.current || opts || scrollY > STILL_BELOW;
   const showNew = () => { const p = pendingNow.current; setPending(null); if (p) { setItems((list) => freshList(list, keepPlaces(p, held.current), gone.current)); setAsOf(Date.now()); } scrollTo({ top: 0, behavior: "smooth" }); };
   const news = useMemo(() => (pending ? newsOf(items, pending, gone.current) : null), [pending, items]);
-  const heads = useMemo(() => headingsOf(shown, choice.sort, clock, term.length > 1), [shown, choice.sort, clock, term]);
+  // (UTC's days until the page runs here, as the server drew it, then this browser's: "4h ago" isn't under Yesterday)
+  const heads = useMemo(() => headingsOf(shown, choice.sort, clock, term.length > 1, !local), [shown, choice.sort, clock, term, local]);
   const [busy, setBusy] = useState(false);
   // What a batch did, with Undo for the renders it moved to the Trash.
   const [bulk, setBulk] = useState<{ text: string; error?: boolean; undo?: Render[]; back?: () => void } | null>(null);
