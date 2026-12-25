@@ -839,6 +839,8 @@ export function createSide(X) {
     input.click();
   }
   // A file into this sheet: a CSV fills it when it is empty, else comes in as a new tab; an Excel file adds its tabs.
+  // This sheet's own Excel file, come back with nothing in it to take: why.
+  const backNothing = (r) => `${r.kept?.length ? `Nothing to take from this file. ${r.kept[0]}` : r.said ? "What they changed in this file is in the sheet already" : "Nothing in this file differs from the sheet as it went out"}.${r.comments ? " Its comments are on the sheet now." : ""}`;
   async function importHere(f) {
     const fmt = /\.xlsx$/i.test(f.name) ? "xlsx" : /\.tsv$/i.test(f.name) ? "tsv" : "csv";
     let busy = toast("Importing…", { ms: 60000 });
@@ -860,7 +862,7 @@ export function createSide(X) {
       }
       busy.remove();
       // this sheet's own Excel file, come back: its changes wait beside it (said by the sheet-back event, with Look at it)
-      if (r.backTo) { if (!r.back) toast(r.comments ? "Nothing in its cells differs from the sheet. Its comments are on the sheet now." : "Nothing in this file differs from the sheet."); return; }
+      if (r.backTo) { if (!r.back) toast(backNothing(r)); return; }
       await X.settled();      // the sheet is read once our own edits are in
       await X.refetch();
       const target = r.sheet || r.sheets?.[0]?.id;
@@ -903,13 +905,15 @@ export function createSide(X) {
     if (G.readOnly) { keepAside(f); return; }
     if (emptyBook()) { importHere(f); return; }
     // this sheet's own Excel file, come back: its changes beside it, nothing to ask
+    let why = "";
     if (/\.xlsx$/i.test(f.name)) {
       try {
         const res = await fetch(`${X.base}/import?format=xlsx&name=${enc(f.name)}&back=1`, { method: "POST", body: await f.arrayBuffer() }), r = await res.json();
-        if (res.ok && r.backTo) { if (!r.back) toast(r.comments ? "Nothing in its cells differs from the sheet. Its comments are on the sheet now." : "Nothing in this file differs from the sheet."); else X.cameBack?.(r.back); return; }
+        if (res.ok && r.backTo) { if (r.back) X.cameBack?.(r.back); else toast(backNothing(r)); return; }
+        why = (res.ok && r.why) || "";
       } catch {}
     }
-    const a = await confirmDialog({ title: `Import ${f.name}`, body: "This sheet has something in it already. Put the file in a new tab here, or in a sheet of its own?", confirm: "New tab here", other: "Sheet of its own" });
+    const a = await confirmDialog({ title: `Import ${f.name}`, body: `${why ? `${why}.` : "This sheet has something in it already."} Put the file in a new tab here, or in a sheet of its own?`, confirm: "New tab here", other: "Sheet of its own" });
     if (a === true) importHere(f); else if (a === "other") keepAside(f);
   });
   // The rows as they are on this screen: the view's own, or what the filters everyone has leave. null when every row shows
