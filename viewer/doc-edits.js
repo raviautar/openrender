@@ -11,10 +11,10 @@
 import { parseDoc, serializeDoc, blockKey, plainOf, plainRuns, normRuns, runMarks, readText, bareUrl, urlHref, ATOM, TEXT_TYPES } from "./doc-md.js";
 import { lcs, merge3, mergeText, alike } from "./doc-merge.js";
 import { isArt, isWhole, artName, artAsCode } from "./doc-art.js";
-import { anchorArt, anchorTable, anchorCell, locateArt, artSwap, acceptSwap, swapText, swapParts, rowWords } from "./doc-art-edits.js";
+import { anchorArt, anchorTable, anchorCell, locateArt, artSwap, acceptSwap, swapText, swapParts } from "./doc-art-edits.js";
 export { lcs, merge3, mergeText };
 import { fillPending } from "./doc-pending.js";
-import { tableParts, tablePlace, acceptTable, tableCard, describeTable, ofTable } from "./doc-table-edits.js";
+import { tableParts, tablePlace, wordsAt, acceptTable, tableCard, describeTable, ofTable } from "./doc-table-edits.js";
 export { ofTable };
 import { nearText } from "./near-text.js";
 
@@ -811,8 +811,9 @@ function delAt(blocks, s, plains = null) {
 }
 
 // Apply a suggestion to blocks (changed in place). Throws EditError when its words are gone.
-export function acceptInto(blocks, s) {
-  if (ofTable(s)) return acceptTable(blocks, s, spliceRuns, (m) => new EditError(m));
+// others: the doc's other suggestions, those on the same table kept with what they are on (doc-table-edits.js).
+export function acceptInto(blocks, s, others = []) {
+  if (ofTable(s)) return acceptTable(blocks, s, spliceRuns, (m) => new EditError(m), others);
   if (s.kind === "text") {
     const at = locateSg(blocks, s);
     if (!at) throw new EditError("the words this suggestion changes are no longer there");
@@ -956,8 +957,9 @@ function locateSg(blocks, s, plains = null) {
 // for its 900): the words there now, else null. Put in over those only when the person asks it so (Accept on its card,
 // which says what is there now); never by Accept all, and the server refuses it otherwise.
 export function overWords(blocks, s, plains = null) {
+  if (ofTable(s)) { const at = placeOf(blocks, s, plains); return at?.moved ? wordsAt(blocks, at) : null; }
   if (s.kind === "group") { for (const p of s.parts || []) { const w = overWords(blocks, p, plains); if (w != null) return w; } return null; }
-  if (s.kind !== "text" || ofTable(s)) return null;
+  if (s.kind !== "text") return null;
   const at = locateSg(blocks, s, plains);
   if (!at || !blocks[at.bi]) return null;
   const p = plains ? plains[at.bi] ?? plainOf(blocks[at.bi]) : plainOf(blocks[at.bi]);
@@ -997,7 +999,7 @@ export function twiceIn(blocks, s) {
 }
 
 export function placeOf(blocks, s, plains = null) {
-  if (ofTable(s)) return tablePlace(blocks, s);
+  if (ofTable(s)) return tablePlace(blocks, s, plains ? (plains.tables ||= new Map()) : undefined);
   if (s.kind === "text") return locateSg(blocks, s, plains);
   if (s.kind === "del") {
     const was = s.swap && locateArt(blocks, s.swap);
@@ -1023,13 +1025,12 @@ export function placeOf(blocks, s, plains = null) {
 // own Markdown, a table's cell or row by its words. False when it was found only by its likeness, or not at all (lib/
 // docx-in.mjs marks such a one from a Word file unsure: shown with what is there now and what came, left by Accept all).
 export function surePlace(blocks, s) {
+  if (ofTable(s)) return (s.kind === "group" ? s.parts : [s]).every((p) => { const at = placeOf(blocks, p); return !!at && !at.moved && !at.loose; });
   if (s.kind === "group") return (s.parts || []).every((p) => surePlace(blocks, p));
   const at = placeOf(blocks, s);
   if (!at) return false;
   const exact = (p, start, end) => { const b = s.before || "", a = s.after || ""; return start >= b.length && p.slice(start - b.length, start) === b && p.slice(start, end) === (s.quote || "") && p.slice(end, end + a.length) === a; };
-  if (s.kind === "text") return at.cell ? exact(plainRuns(blocks[at.bi].rows?.[at.cell[0]]?.[at.cell[1]] || []), at.start, at.end) : exact(plainOf(blocks[at.bi]), at.start, at.end);
-  if (s.kind === "row") return s.del ? rowWords(blocks[at.bi], at.row) === s.quote : !s.after || rowWords(blocks[at.bi], at.afterRow) === s.after.quote;
-  if (s.kind === "col") return true;
+  if (s.kind === "text") return exact(plainOf(blocks[at.bi]), at.start, at.end);
   if (s.kind === "del") return !!at.swap || keyFor(blocks[at.bi]) === s.key;
   if (s.kind === "add") return !s.after || !!s.end || (at.afterBi >= 0 && keyFor(blocks[at.afterBi]) === s.after.key);
   return true;
@@ -1084,7 +1085,7 @@ export function sgParts(s) {
 // A suggestion in words, for the agent: replace “a” with “b”, add blocks, delete a block; a group's parts in turn.
 export function describeSuggestion(s) {
   if (s.unsure || s.untracked) return `${s.unsure ? `(from Word; ${s.why ? s.why.replace(/[.:].*$/, "").toLowerCase() : "its words changed here since it went"}: the user looks first) ` : "(changed in Word without tracking) "}${describeSuggestion({ ...s, unsure: false, untracked: false })}`;
-  if (s.kind === "group") return (s.parts || []).filter((p) => !p.swapped).map((p) => (p.swap ? swapText(p.swap) : describeSuggestion(p))).join("; ");
+  if (s.kind === "group" && !ofTable(s)) return (s.parts || []).filter((p) => !p.swapped).map((p) => (p.swap ? swapText(p.swap) : describeSuggestion(p))).join("; ");
   if (ofTable(s)) return describeTable(s);
   if (s.kind === "text") return s.quote && s.text ? `replace “${s.quote}” with “${s.text}”` : s.quote ? `delete “${s.quote}”` : `add “${s.text}”`;
   if (s.kind === "add") return `add blocks:\n${s.markdown}`;

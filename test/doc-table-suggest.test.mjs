@@ -24,8 +24,8 @@ test("three edits on three rows are three suggestions, each kept in any order, t
   assert.deepEqual(sgParts(three[0]), [["Add a row", "Q4 · 33 · 14"]]);
   const want = "| Quarter | Sales | Cost |\n| --- | --- | --- |\n| Q1 | 24 | 10 |\n| Q2 | 30 | 15 |\n| Q3 | 28 | 11 |\n| Q4 | 33 | 14 |";
   for (const order of [[0, 1, 2], [2, 1, 0], [1, 2, 0]]) {
-    const blocks = parseDoc(MD), all = [one[0], two[0], three[0]];
-    for (const k of order) { assert.ok(placeOf(blocks, all[k]), "each still has its place after the others"); acceptInto(blocks, all[k]); }
+    const blocks = parseDoc(MD), all = structuredClone([one[0], two[0], three[0]]);
+    for (const [i, k] of order.entries()) { assert.ok(placeOf(blocks, all[k]), "each still has its place after the others"); acceptInto(blocks, all[k], order.slice(i + 1).map((x) => all[x])); }
     assert.equal(tableOf(serializeDoc(blocks)), want, `order ${order}`);
   }
   // Only the second kept: the others leave the table as it was.
@@ -52,14 +52,15 @@ test("a row and a column taken out, a column put in, and his own change to a cel
   assert.ok(!look.some(ofTable));
 });
 
-// What the person has once every suggestion is accepted, in the order given.
-const taken = (md, list) => { const blocks = parseDoc(md); for (const s of list) acceptInto(blocks, JSON.parse(JSON.stringify(s))); return serializeDoc(blocks.map((b) => ({ ...b, raw: null }))); };
+// What the person has once every suggestion is accepted, in the order given (as the server does it: the ones still open
+// go along with what each changes).
+const taken = (md, list) => { const blocks = parseDoc(md), left = structuredClone(list); while (left.length) acceptInto(blocks, left.shift(), left); return serializeDoc(blocks.map((b) => ({ ...b, raw: null }))); };
 const said = (md) => taken(md, []);
 
 test("a table's changes that only make the new table together are one suggestion, and nothing of it is lost", () => {
   const cases = {
     "a row and a column at once: the new row's figure in the new column": TABLE.replace("Cost |", "Cost | Margin |").replace("| --- |", "| --- | --- |").replace("| 10 |", "| 10 | 11 |").replace("| 12 |", "| 12 | 18 |").replace("| 11 |", "| 11 | 17 |") + "\n| Q4 | 33 | 14 | 19 |",
-    "a column put in and a row renamed": TABLE.replace("Cost |", "Cost | Margin |").replace("| --- |", "| --- | --- |").replace("| 10 |", "| 10 | 11 |").replace("| Q2 | 30 | 12 |", "| Spring | 30 | 12 | 18 |").replace("| 11 |\n", "| 11 | 17 |\n").replace(/\| 11 \|$/, "| 11 | 17 |"),
+    "a column put in with a row, and another renamed": `${TABLE.replace("Cost |", "Cost | Margin |").replace("| --- |", "| --- | --- |").replace("| 10 |", "| 10 | 11 |").replace("| Q2 | 30 | 12 |", "| Spring | 30 | 12 | 18 |").replace(/\| 11 \|$/, "| 11 | 17 |")}\n| Q4 | 33 | 14 | 19 |`,
     "a word that becomes a link": TABLE.replace("| 12 |", "| [the bill](https://example.com/bill) |"),
   };
   for (const [name, want] of Object.entries(cases)) {
@@ -67,10 +68,15 @@ test("a table's changes that only make the new table together are one suggestion
     assert.deepEqual(list.map((s) => s.kind), ["group"], name);
     assert.equal(taken(MD, list), said(MD.replace(TABLE, want)), name);
   }
-  // A row that is another row now: that one out and this one in, each a card, in either order.
-  const other = TABLE.replace("| Q2 | 30 | 12 |", "| Summer | 41 | 9 |"), two = suggestionsForEdits(MD, swap(TABLE, other));
-  assert.deepEqual(two.map((s) => [s.kind, !!s.del]), [["row", true], ["row", false]]);
-  for (const list of [two, [two[1], two[0]]]) assert.equal(taken(MD, list), said(MD.replace(TABLE, other)));
+  // A column put in and a row renamed stand each on their own, in either order.
+  const spring = TABLE.replace("Cost |", "Cost | Margin |").replace("| --- |", "| --- | --- |").replace("| 10 |", "| 10 | 11 |").replace("| Q2 | 30 | 12 |", "| Spring | 30 | 12 | 18 |").replace(/\| 11 \|$/, "| 11 | 17 |"), each = suggestionsForEdits(MD, swap(TABLE, spring));
+  assert.deepEqual(each.map((s) => s.kind), ["text", "col"]);
+  for (const list of [each, [each[1], each[0]]]) assert.equal(taken(MD, list), said(MD.replace(TABLE, spring)));
+  // A row that is another row now: that one out and this one in, one card.
+  const other = TABLE.replace("| Q2 | 30 | 12 |", "| Summer | 41 | 9 |"), one = suggestionsForEdits(MD, swap(TABLE, other));
+  assert.deepEqual(one.map((s) => [s.kind, s.parts?.map((p) => [p.kind, !!p.del])]), [["group", [["row", true], ["row", false]]]]);
+  assert.equal(describeSuggestion(one[0]), "delete the table's row “Q2 · 30 · 12”; add a row to the table after “Q2 · 30 · 12”: “Summer · 41 · 9”");
+  assert.equal(taken(MD, one), said(MD.replace(TABLE, other)));
   // A figure in every row of a long table is one card to say yes to, not a hundred; thirty stand each on its own.
   const long = (n, k) => "| Item | Budget |\n| --- | --- |\n" + Array.from({ length: n }, (_, r) => `| Item ${r} | ${(r + 1) * k} |`).join("\n");
   assert.deepEqual(suggestionsForEdits(`${long(100, 1)}\n`, swap(long(100, 1), long(100, 3))).map((s) => s.kind), ["group"]);
@@ -78,7 +84,7 @@ test("a table's changes that only make the new table together are one suggestion
 });
 
 test("a suggestion for a whole table never puts back a figure he changed since, however long the table", () => {
-  const rows = (n, last, left) => `| Item | Budget |${left ? " Left |" : ""}\n| --- | --- |${left ? " --- |" : ""}\n` + Array.from({ length: n }, (_, r) => `| ${left && !r ? "Barn" : `Item ${r}`} | ${r === n - 1 ? last : 100 + r} |${left ? ` ${r} |` : ""}`).join("\n");
+  const rows = (n, last, left) => `| Item | Budget |${left ? " Left |" : ""}\n| --- | --- |${left ? " --- |" : ""}\n` + Array.from({ length: n }, (_, r) => `| ${left && !r ? "Barn" : `Item ${r}`} | ${r === n - 1 ? last : 100 + r} |${left ? ` ${r} |` : ""}`).join("\n") + (left ? "\n| Shed | 5 | 6 |" : "");
   for (const n of [4, 40]) {
     const list = suggestionsForEdits(rows(n, 900), swap(rows(n, 900), rows(n, 900, true)));
     assert.deepEqual(list.map((s) => s.kind), ["group"]);
@@ -177,7 +183,7 @@ test("a Word file back with changes in a table: each cell a suggestion by who ma
   assert.equal(tableOf((await j("GET", `/api/artifacts/${id}/doc/tabs/t1`)).markdown), TABLE.replace("| 12 |", "| 15 |"));
 });
 
-test("a Word file back whose table only comes right whole: one suggestion, by all who changed it, the lines by theirs", async () => {
+test("a Word file back with a row renamed by one and its figure changed by another: each their own card, the lines too", async () => {
   const { id } = await j("POST", "/api/artifacts", { type: "doc", title: "Year whole" });
   await j("PUT", `/api/artifacts/${id}/doc/tabs/t1`, { markdown: MD });
   const files = readZip(Buffer.from(await (await fetch(`${S.url}/api/artifacts/${id}/doc/export?format=docx`)).arrayBuffer())), doc = files.find((f) => f.name === "word/document.xml");
@@ -191,7 +197,7 @@ test("a Word file back whose table only comes right whole: one suggestion, by al
   const r = await (await fetch(`${S.url}/api/artifacts/${id}/doc/word?back=1`, { method: "POST", body: zip(files) })).json();
   assert.ok(!(r.notes || []).some((v) => /by hand/.test(v)), "nothing left to do by hand");
   const items = (await j("GET", `/api/artifacts/${id}/doc/suggestions`)).items;
-  assert.deepEqual(items.map((s) => [s.kind, s.author.name]), [["group", "Ana Ruiz"], ["group", "Mila Okafor, Tom Reyes"], ["text", "Ben Cole"]]);
+  assert.deepEqual(items.map((s) => [s.kind, s.author.name]), [["group", "Ana Ruiz"], ["text", "Mila Okafor"], ["text", "Tom Reyes"], ["text", "Ben Cole"]]);
   for (const s of items) await j("POST", `/api/artifacts/${id}/doc/suggestions/${s.id}/accept`, {});
   assert.equal(said((await j("GET", `/api/artifacts/${id}/doc/tabs/t1`)).markdown), said(MD.replace("The year so far.", "Numbers up to now, by quarter.").replace("| Q2 | 30 |", "| April, May and June, the whole quarter | 1,450 pounds |").replace("More below", "More is below")));
 });
