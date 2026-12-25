@@ -170,3 +170,32 @@ test("where a cell leads: its own link, HYPERLINK's address whatever its name sa
   assert.equal(m.sheets.s1.cells.B4.link, "#Two!C3");
   assert.match(printPage(m, createEngine(m), "s1").html, /<a href="https:\/\/example\.com\/12">Order 12<\/a>/);
 });
+
+test("a tab's colour, how it prints, the height Excel fitted a row to, and small charts in cells come in and go out", () => {
+  const f = changed(book({ op: "cells.set", at: "A1", values: [["Title"], ["a long line that is wrapped over more than one"], ["x"]] }, { op: "cells.format", range: "A1", size: 20 }, { op: "cells.format", range: "A2", wrap: "wrap" }, { op: "cells.set", at: "C1", values: [[3, 5, 2, null, null, "taken"]] }), {
+    "xl/worksheets/sheet1.xml": (x) => x.replace(/<worksheet [^>]*>/, (m) => `${m}<sheetPr><tabColor rgb="FF2F9E5B"/></sheetPr>`).replace('<row r="3"', '<row r="3" ht="45"').replace(/<pageMargins[^>]*\/>/, '$&<pageSetup orientation="landscape"/>')
+      .replace("</worksheet>", '<extLst><ext xmlns:x14="x" uri="{05C60535-1F16-4fd2-B633-F4F36F0B64E0}"><x14:sparklineGroups xmlns:xm="y"><x14:sparklineGroup type="column" minAxisType="custom" manualMin="0"><x14:colorSeries rgb="FF00AA00"/><x14:sparklines><x14:sparkline><xm:f>Sheet1!C1:E1</xm:f><xm:sqref>F1</xm:sqref></x14:sparkline><x14:sparkline><xm:f>Sheet1!C1:E1</xm:f><xm:sqref>H1</xm:sqref></x14:sparkline></x14:sparklines></x14:sparklineGroup></x14:sparklineGroups></ext></extLst></worksheet>'),
+  });
+  const m = readXlsx(f), S = m.sheets.s1;
+  assert.deepEqual([m.book.sheets[0].color, m.book.sheets[0].print], ["#2f9e5b", { side: "landscape" }]);
+  assert.deepEqual([S.rows["1"].h > 35, S.rows["2"].h > 40, S.rows["3"].h], [true, true, 60]);
+  assert.deepEqual([S.cells.F1, S.cells.H1.v], [{ f: '=SPARKLINE(C1:E1,{"charttype","column";"ymin",0})', s: { color: "#00aa00" } }, "taken"]);
+  assert.equal(createEngine(m).show("s1", 0, 5).text.length, 3);
+  assert.deepEqual(m.left.map((l) => l.what), ["The small chart on “Sheet1” (H1)"]);
+  const left = [], out = write(m, left), xml = text(out, "xl/worksheets/sheet1.xml");
+  assert.match(xml, /<sheetPr><tabColor rgb="FF2F9E5B"\/><\/sheetPr>/);
+  assert.match(xml, /type="column"[^>]*minAxisType="custom"[\s\S]*<xm:f>'?Sheet1'?!C1:E1<\/xm:f><xm:sqref>F1<\/xm:sqref>/);
+  assert.deepEqual(left, []);
+  const again = readXlsx(out);
+  assert.deepEqual([again.sheets.s1.cells.F1, again.book.sheets[0].color, again.sheets.s1.rows["3"]], [S.cells.F1, "#2f9e5b", { h: 60 }]);
+});
+
+test("a tab takes a colour and gives it up, and a copy of it has it", () => {
+  const m = book({ op: "sheet.color", color: "#E5484D" }), one = () => m.book.sheets.map((s) => s.color ?? null);
+  assert.deepEqual(one(), ["#e5484d"]);
+  const { undo } = applySheetOps(m, [{ op: "sheet.duplicate", sheet: "s1" }, { op: "sheet.color", sheet: "s1", color: null }]);
+  assert.deepEqual(one(), [null, "#e5484d"]);
+  applySheetOps(m, undo);
+  assert.deepEqual(one(), ["#e5484d"]);
+  assert.throws(() => applySheetOps(m, [{ op: "sheet.color", sheet: "s1", color: "red" }]), /color is like/);
+});

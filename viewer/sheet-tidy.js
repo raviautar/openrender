@@ -84,12 +84,12 @@ export function findIssues(model, sid, value, { locale = model.book?.locale } = 
   // North and West, "N." for North when it is the one name that starts so. The way most cells write it stays; spaces
   // around a word are the spaces fix's.
   const same = (t) => t.trim().replace(/\s+/g, " ").toLowerCase(), looks = (t) => (/^\p{Lu}/u.test(t) && t !== t.toUpperCase() ? 1 : 0);
-  const renamed = [];
+  const renamed = [], totalRows = new Set(L.totals || []), into = (list, more) => { for (const x of more) list.push(x); };
   for (let c = g.c1; c <= g.c2; c++) {
     const cells = [];
-    for (let r = from; r <= g.r2; r++) { if (L.totals?.includes(r)) continue; const cell = S.cells[addr(r, c)]; if (cell && !cell.f && typeof cell.v === "string" && cell.v.trim()) cells.push({ a: addr(r, c), v: cell.v }); }
+    for (let r = from; r <= g.r2; r++) { if (totalRows.has(r)) continue; const cell = S.cells[addr(r, c)]; if (cell && !cell.f && typeof cell.v === "string" && cell.v.trim()) cells.push({ a: addr(r, c), v: cell.v }); }
     const by = new Map();
-    for (const x of cells) { const k = same(x.v); by.set(k, [...(by.get(k) || []), x]); }
+    for (const x of cells) { const k = same(x.v), was = by.get(k); if (was) was.push(x); else by.set(k, [x]); }
     if (cells.length < 4 || by.size * 2 > cells.length || by.size > 40) continue;       // free text, not names that come back
     const main = new Map();
     for (const [k, xs] of by) { const n = new Map(); for (const x of xs) n.set(x.v.trim(), (n.get(x.v.trim()) || 0) + 1); main.set(k, [...n].sort((a, b) => b[1] - a[1] || looks(b[0]) - looks(a[0]))[0][0]); }
@@ -111,13 +111,13 @@ export function findIssues(model, sid, value, { locale = model.book?.locale } = 
   // a typed total: a row that says total, with a plain number under a column of numbers (what it reads and adds up to)
   const show = (v, fmt) => formatValue(v, fmt, locale).text;
   const typed = [];
-  for (const r of L.totals || []) {
+  for (const r of totalRows) {
     if (r <= from) continue;
     for (let c = g.c1; c <= g.c2; c++) {
       const cell = S.cells[addr(r, c)];
       if (!cell || cell.f || typeof cell.v !== "number") continue;
       let top = r - 1, n = 0, sum = 0;
-      while (top >= from && !L.totals.includes(top)) { const v = value(top, c); if (typeof v === "number") { n++; sum += v; } top--; }
+      while (top >= from && !totalRows.has(top)) { const v = value(top, c); if (typeof v === "number") { n++; sum += v; } top--; }
       if (n >= 2) typed.push({ r, c, a: addr(r, c), says: cell.v, sum, top: top + 1, fmt: cell.fmt, label: String(value(r, g.c1) ?? "").trim() || "Total" });
     }
   }
@@ -142,7 +142,7 @@ export function findIssues(model, sid, value, { locale = model.book?.locale } = 
       const cell = S.cells[addr(r, c)];
       if (!cell || cell.f || empty(cell.v)) continue;
       if (typeof cell.v === "number") { numbers++; if (isDateFormat(cell.fmt)) dates++; continue; }
-      if (typeof cell.v !== "string" || L.totals?.includes(r)) continue;
+      if (typeof cell.v !== "string" || totalRows.has(r)) continue;
       const t = cell.v.trim();
       if (either(t) || /^[+(]|^-?0\d/.test(t) || /\d\s+\d/.test(t)) { if (!either(t) && /^[+(]|^-?0\d+$|^0\d[\d\s]*$/.test(t)) { ids = true; break; } continue; }      // one id with a leading zero: the column is ids
       const b = bare(t), p = NUMBER.test(b) ? proof(b) : null;
@@ -161,9 +161,9 @@ export function findIssues(model, sid, value, { locale = model.book?.locale } = 
       if (typeof p.v === "number" && !p.text && (!isDateFormat(p.fmt) || dates * 2 > numbers)) words.push({ ...x, p });
     }
     const all = numbers + words.length + unsure.length;
-    if (words.length && all >= 2 && words.length < all && (numbers >= words.length || words.length >= 2)) asText.push(...words);
-    else if (words.length >= 2 && !numbers) asText.push(...words);
-    if (unsure.length && all >= 2) twoWays.push(...unsure);
+    if (words.length && all >= 2 && words.length < all && (numbers >= words.length || words.length >= 2)) into(asText, words);
+    else if (words.length >= 2 && !numbers) into(asText, words);
+    if (unsure.length && all >= 2) into(twoWays, unsure);
   }
   const put = (list) => list.map((x) => ({ op: "cells.set", sheet: sid, at: x.a, values: [[x.p.v]] })).concat(list.filter((x) => x.p.fmt).map((x) => ({ op: "cells.format", sheet: sid, range: x.a, fmt: x.p.fmt })));
   if (asText.length) out.push({ kind: "text", text: `${asText.length === 1 ? "A number is" : `${asText.length} numbers are`} kept as text (“${asText[0].was}”), so sums and charts leave ${asText.length === 1 ? "it" : "them"} out`, label: asText.length === 1 ? "Make it a number" : "Make them numbers", cells: asText.map((x) => x.a), ops: put(asText) });

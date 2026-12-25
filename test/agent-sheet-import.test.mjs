@@ -258,3 +258,18 @@ test("from the shell: import with --into, --sheet and --text, and export of one 
   await refused("export_artifact", { id, format: "csv", sheet: "Nope" }, /Nope/);
   await refused("export_artifact", { id, format: "xlsx", sheet: "Plan" }, /every tab/);
 });
+
+test("notes, links, a tab's colour and how it prints come along, and an agent reads the notes and links", async () => {
+  const f = workbook({ Data: {
+    xml: `${rows(["Rent", 950])}<hyperlinks><hyperlink ref="A1" r:id="l1"/></hyperlinks><pageSetup orientation="landscape"/>`.replace(/^/, ""),
+    rels: { comments: ["../comments1.xml", `<comments ${NS}><commentList><comment ref="B1" authorId="0"><text><t>Up from May.\nAsk Mia</t></text></comment></commentList></comments>`] },
+  } });
+  const id = idIn(await ok("import_sheet", { path: put("notes.xlsx", f) }));
+  await ok("edit_sheet", { id, ops: [{ op: "cells.format", range: "A1", link: "example.com" }, { op: "sheet.color", color: "#2f9e5b" }] });
+  const { book } = await client.call("GET", `/api/artifacts/${id}/sheet`);
+  assert.deepEqual([book.sheets[0].print, book.sheets[0].color], [{ side: "landscape" }, "#2f9e5b"]);
+  const said = await ok("get_sheet", { id });
+  assert.match(said, /Notes: B1 “Up from May\. ⏎ Ask Mia”/);
+  assert.match(said, /Links: A1 https:\/\/example\.com/);
+  assert.doesNotMatch(await ok("get_sheet", { id, range: "C1:D4" }), /Notes:|Links:/);
+});

@@ -221,6 +221,7 @@ export async function startSheet(A, ctx) {
       b.setAttribute("role", "tab");
       b.setAttribute("aria-selected", String(s.id === G.sid));
       b.dataset.sid = s.id;
+      if (s.color) { b.classList.add("tinted"); b.style.setProperty("--tab", s.color); }
       b.innerHTML = `<span class="nm">${esc(s.name)}</span>${s.protected ? icon("lock", 12) : ""}<button type="button" class="caret" aria-label="Sheet menu" aria-haspopup="menu">${icon("down", 12)}</button>`;
       box.append(b);
     }

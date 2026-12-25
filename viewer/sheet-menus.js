@@ -65,6 +65,7 @@ export const SI = {
 };
 const si = (n, size = 16) => svg(SI[n] || "", size);
 
+const TAB_COLOURS = [["Red", "#e5484d"], ["Orange", "#f2811d"], ["Yellow", "#f2b01e"], ["Green", "#2f9e5b"], ["Teal", "#12a594"], ["Blue", "#3b5bdb"], ["Purple", "#7b61ff"], ["Pink", "#d6409f"], ["Grey", "#8a94a6"]];
 const PALETTE = [
   ["Grey", "#6b7280", "#e9ebef"], ["Red", "#c0392b", "#fde2e1"], ["Orange", "#c2620a", "#fde9d4"], ["Yellow", "#a17c00", "#fff3b0"],
   ["Green", "#1e8a4c", "#dcf3e4"], ["Blue", "#2a5bd7", "#dfe9ff"], ["Purple", "#7a3fd1", "#ece2fd"], ["Pink", "#c03a83", "#fbe0ef"],
@@ -1196,6 +1197,8 @@ export function createMenus(X) {
       { label: "Duplicate tab", icon: "copy", disabled: G.readOnly, onSelect: () => { const id = X.nextSheetId(); if (apply([{ op: "sheet.duplicate", sheet: sid, id }])) X.switchSheet(id); } },
       { label: "Copy link to tab", icon: "link", hint: K("⌥⌘L"), onSelect: () => navigator.clipboard?.writeText(`${location.origin}/a/${encodeURIComponent(X.A.id)}#sheet=${encodeURIComponent(sid)}`).then(() => toast("Link to the tab copied")) },
       "-",
+      { label: "Colour", iconHtml: si("fill"), disabled: G.readOnly, items: [{ label: "None", checked: !s.color, onSelect: () => apply([{ op: "sheet.color", sheet: sid, color: null }]) },
+        ...TAB_COLOURS.map(([label, color]) => ({ label, iconHtml: `<svg viewBox="0 0 24 24" width="16" height="16"><circle cx="12" cy="12" r="7" fill="${color}"/></svg>`, checked: s.color === color, onSelect: () => apply([{ op: "sheet.color", sheet: sid, color }]) }))] },
       { label: s.protected ? "Unprotect tab" : "Protect tab", icon: s.protected ? "unlock" : "lock", disabled: G.readOnly, onSelect: () => apply([{ op: "sheet.protect", sheet: sid, on: !s.protected }]) },
       { label: "Hide tab", icon: "eyeOff", disabled: shown < 2 || G.readOnly, onSelect: () => apply([{ op: "sheet.hide", sheet: sid, hidden: true }]) },
       { label: "Delete tab", icon: "trash", danger: true, disabled: G.model.book.sheets.length < 2 || G.readOnly, onSelect: async () => { if (await confirmDialog({ title: `Delete “${s.name}”?`, body: "Formulas that use it show #REF!. You can undo this.", confirm: "Delete", danger: true })) apply([{ op: "sheet.delete", sheet: sid }]); } },

@@ -108,6 +108,8 @@ body.sx-panel-open .sx-tabs, body.chat-open .sx-tabs { right: 360px; }
 .sx-tab.on { background: var(--surface); color: var(--ink); font-weight: 600; border-color: var(--line); margin-top: -1px; }
 .sx-tab .caret { width: 18px; height: 20px; border: 0; background: none; color: var(--faint); display: grid; place-items: center; border-radius: 5px; padding: 0; }
 .sx-tab:not(.on) .caret { visibility: hidden; }
+.sx-tab.tinted { position: relative; }
+.sx-tab.tinted::before { content: ""; position: absolute; left: 6px; right: 6px; bottom: 0; height: 3px; border-radius: 2px; background: var(--tab); pointer-events: none; }
 .sx-tab .caret:hover { color: var(--ink); background: var(--hover); }
 .sx-tab.dragging { opacity: 0.5; }
 .sx-tab.drop-before { box-shadow: inset 2px 0 0 var(--accent); }

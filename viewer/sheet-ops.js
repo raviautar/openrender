@@ -64,6 +64,7 @@
 //                                                  lines touch, or with neither every one
 //   sheet.add {name?, at?, id?}, sheet.rename {sheet, name}, sheet.move {sheet, to}, sheet.duplicate {sheet, name?, id?},
 //   sheet.hide {sheet, hidden}, sheet.protect {sheet, on}, sheet.delete {sheet}
+//   sheet.color {sheet, color: "#e5484d" | null}   the colour of its tab
 //   sheet.print {sheet, landscape?: true | false | null, fit?: "page" | "width" | null}   how its PDF and print go (null: as
 //                                       fits best): on its side or upright, on one page or as wide as the page; kept as
 //                                       the sheet's entry's print: {side?, fit?}, and in Excel's page setup
@@ -206,14 +207,15 @@ export function printOf(p) {
   const out = { ...(["landscape", "portrait"].includes(p.side) ? { side: p.side } : {}), ...(["page", "width"].includes(p.fit) ? { fit: p.fit } : {}) };
   return Object.keys(out).length ? out : null;
 }
+const tabColour = (v) => (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : null);
 export function normalizeBook(b) {
   const out = { v: 1, sheets: [], locale: typeof b?.locale === "string" ? b.locale : "en-US", timeZone: typeof b?.timeZone === "string" ? b.timeZone : null, names: {} };
   const seen = new Set();
   for (const s of Array.isArray(b?.sheets) ? b.sheets : []) {
     if (!s || !isSheetId(s.id) || seen.has(s.id)) continue;
     seen.add(s.id);
-    const pr = printOf(s.print);
-    out.sheets.push({ id: s.id, name: String(typeof s.name === "object" ? s.id : s.name || s.id).slice(0, 100), ...(s.hidden ? { hidden: true } : {}), ...(s.protected ? { protected: true } : {}), ...(pr ? { print: pr } : {}) });
+    const pr = printOf(s.print), color = tabColour(s.color);
+    out.sheets.push({ id: s.id, name: String(typeof s.name === "object" ? s.id : s.name || s.id).slice(0, 100), ...(s.hidden ? { hidden: true } : {}), ...(s.protected ? { protected: true } : {}), ...(pr ? { print: pr } : {}), ...(color ? { color } : {}) });
   }
   if (!out.sheets.length) out.sheets.push({ id: "s1", name: "Sheet1" });
   if (out.sheets.every((s) => s.hidden)) delete out.sheets[0].hidden;      // a workbook keeps at least one sheet shown
@@ -2019,7 +2021,7 @@ const OPS = {
     const at = op.at == null ? model.book.sheets.length : Math.max(0, Math.min(model.book.sheets.length, Number(op.at) || 0));
     R.sheet(id);
     model.sheets[id] = op.data ? normalizeSheet(op.data) : emptySheet();
-    model.book.sheets.splice(at, 0, { id, name });
+    model.book.sheets.splice(at, 0, { id, name, ...(printOf(op.print) ? { print: printOf(op.print) } : {}), ...(tabColour(op.color) ? { color: tabColour(op.color) } : {}) });
     R.undoWith({ op: "undo.added", sheet: id });
     return { id, name };
   },
@@ -2067,7 +2069,7 @@ const OPS = {
     const own = (x) => `${x}-${id}`.slice(0, 40);
     for (const v of data.views || []) v.tables = Object.fromEntries(Object.entries(v.tables).map(([t, x]) => [own(t), x]));
     for (const t of [...(data.tables || []), ...(data.sources || [])]) t.id = own(t.id);
-    const made = OPS["sheet.add"](model, { name: op.name || `${s.name} copy`, at, data, id }, R);
+    const made = OPS["sheet.add"](model, { name: op.name || `${s.name} copy`, at, data, id, print: s.print, color: s.color }, R);
     R.moved({ sheet: id, of: s.id });
     return made;
   },
@@ -2087,6 +2089,12 @@ const OPS = {
     if (op.fit !== undefined) { if (op.fit == null) delete pr.fit; else pr.fit = op.fit; }
     if (Object.keys(pr).length) s.print = pr; else delete s.print;
     return { sheet: s.id, print: s.print || null };
+  },
+  "sheet.color"(model, op, R) {
+    const s = sheetOf(model, op.sheet), color = tabColour(op.color);
+    if (op.color != null && !color) fail('color is like "#e5484d", or null for none');
+    R.book();
+    if (color) s.color = color; else delete s.color;
   },
   "sheet.protect"(model, op, R) {
     const s = sheetOf(model, op.sheet);
@@ -2602,7 +2610,7 @@ const OPS = {
     const prev = model.book.sheets.findIndex((x) => x.id === op.after);
     const at = prev >= 0 ? prev + 1 : Math.max(0, Math.min(model.book.sheets.length, Number(op.at) || 0));
     model.sheets[id] = normalizeSheet(clone(op.data));
-    model.book.sheets.splice(at, 0, { id, name: uniqueName(model, cleanName(entry?.name)), ...(entry?.hidden ? { hidden: true } : {}), ...(entry?.protected ? { protected: true } : {}), ...(printOf(entry?.print) ? { print: printOf(entry.print) } : {}) });
+    model.book.sheets.splice(at, 0, { id, name: uniqueName(model, cleanName(entry?.name)), ...(entry?.hidden ? { hidden: true } : {}), ...(entry?.protected ? { protected: true } : {}), ...(printOf(entry?.print) ? { print: printOf(entry.print) } : {}), ...(tabColour(entry?.color) ? { color: tabColour(entry.color) } : {}) });
     R.moved({ sheet: id, back: true });
     R.undoWith({ op: "undo.added", sheet: id });
     return { id, name: model.book.sheets[at].name };
