@@ -2079,17 +2079,20 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   let reloadTimer = null;
   // The hosted site reconnects every few seconds to catch edits made elsewhere: only the slides whose file changed load
   // again, and nothing while something of ours is on its way. Pictures still being taken are asked for.
-  let backAt = A.updatedAt ?? null;
+  // at: the render's updatedAt (artifact.js), when known: the deck isn't read again while that is the one it was read for.
+  let backAt = A.updatedAt ?? null, seenAt = null;
   async function refreshIfChanged(at) {
     // a PowerPoint come back elsewhere (Your renders, an agent): no event says so here, the render's time moving does
     if (at != null && at !== backAt) { backAt = at; fromPptx.check(); }
     if (Q.pending.length) return;
+    if (at != null && at === seenAt) { if (S.dirty.size) loadThumbs(); return; }
     const n = S.answers;
     let d;
     try { d = await readDeck(); } catch { return; }
     if (n !== S.answers || Q.pending.length) return;       // ours went in meanwhile: the next time
     const all = S.theme !== undefined && (d.theme ?? null) !== S.theme, was = S.hashes || {}, known = new Set(slides().map((s) => s.file));
     const files = normalizeDeck(d.deck).slides.map((s) => s.file).filter((f) => known.has(f) && (all || was[f] !== d.hashes?.[f]));
+    seenAt = at ?? null;
     if (!files.length && !all && d.rev === S.deckRev) { if (S.dirty.size) loadThumbs(); return; }
     if (all) forget();
     for (const file of files) {

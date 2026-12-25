@@ -11,7 +11,7 @@ import {
 import type { HostFound, HostSearch } from "@/lib/supabase/host.mjs";
 import { usePicks, PickBox, PickBar, SureButton } from "./pick-bar";
 import { eachOf, many, postFor, said } from "./picks.mjs";
-import { AFTER_CHANGE, freshList, keepPlaces, LOOK_EVERY, newsOf, STILL_BELOW, type Held } from "./fresh.mjs";
+import { AFTER_CHANGE, freshList, keepPlaces, lookIn, newsOf, STILL_BELOW, type Held } from "./fresh.mjs";
 import { searchOn } from "./search-on.mjs";
 import { DropToImport, ImportFile } from "../import-file";
 import { NewRender } from "../new-render";
@@ -212,9 +212,11 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => setItems(initial), [initial]);
   // A render an agent made, or changed, shows here without a reload: a look when the page is shown again or gets the
-  // focus back (back from the terminal), and every little while it stays shown.
+  // focus back (back from the terminal), when another window of theirs saved something, and every little while it stays
+  // shown, less often the longer nothing changes. The line about an agent's new ones asks only when something did.
+  const [moves, setMoves] = useState(0);
   useEffect(() => {
-    let stop = false, last = 0, seen: string | null = null;
+    let stop = false, last = 0, seen: string | null = null, moved = Date.now(), was: string | null = null;
     const look = async () => {
       if (stop || document.hidden || Date.now() - last < AFTER_CHANGE || Date.now() - changed.current.at < AFTER_CHANGE) return;
       last = Date.now();
@@ -222,7 +224,9 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
       // First how many there are and the newest change (well under a KB); the whole list (some 50 KB for 200) only when
       // that is another.
       const stamp = await fetch("/api/renders?stamp=1").then((x) => (x.ok ? x.text() : null)).catch(() => null);
-      if (stop || stamp == null || stamp === seen) return;
+      if (stop || stamp == null) return;
+      if (stamp !== was) { if (was != null) setMoves((n) => n + 1); was = stamp; moved = Date.now(); }
+      if (stamp === seen) return;
       const fresh = await fetch("/api/renders").then((x) => (x.ok ? x.json() : null)).catch(() => null);
       if (stop || !Array.isArray(fresh) || n !== changed.current.n) return;
       seen = stamp;
@@ -231,17 +235,21 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
       else { setPending(null); setItemsNow((list) => freshList(list, next, gone.current)); setAsOf(Date.now()); }
     };
     const shown = () => { if (!document.hidden) look(); };
+    let every: ReturnType<typeof setTimeout>;
+    const again = () => { every = setTimeout(async () => { await look(); if (!stop) again(); }, lookIn(Date.now() - moved)); };
+    again();
+    const windows = typeof BroadcastChannel === "function" ? new BroadcastChannel("or-saved") : null;
+    if (windows) windows.onmessage = () => { if (Date.now() - last > 5000) look(); };
     // Back at the top with nothing in hand: what waited comes in.
     const scrolled = () => { const p = pendingNow.current; if (p && !still.current()) { setPending(null); setItemsNow((list) => freshList(list, keepPlaces(p, held.current), gone.current)); setAsOf(Date.now()); } };
     const net = () => setOffline(!navigator.onLine);
     net();
-    const every = setInterval(look, LOOK_EVERY);
     addEventListener("focus", look);
     addEventListener("scroll", scrolled, { passive: true });
     addEventListener("online", net);
     addEventListener("offline", net);
     document.addEventListener("visibilitychange", shown);
-    return () => { stop = true; clearInterval(every); removeEventListener("focus", look); removeEventListener("scroll", scrolled); removeEventListener("online", net); removeEventListener("offline", net); document.removeEventListener("visibilitychange", shown); };
+    return () => { stop = true; clearTimeout(every); windows?.close(); removeEventListener("focus", look); removeEventListener("scroll", scrolled); removeEventListener("online", net); removeEventListener("offline", net); document.removeEventListener("visibilitychange", shown); };
   }, []);
 
   const kinds = useMemo(() => kindsOf(items), [items]);
@@ -367,6 +375,32 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     return () => removeEventListener("keydown", key);
   }, []);
 
+  // Along the list with the keys, as on the laptop's home: arrows to the next card (in a grid, up and down a row), Home
+  // and End to the first and last. Not while renaming or in a menu.
+  function moveAlong(e: React.KeyboardEvent<HTMLUListElement>) {
+    if (e.altKey || e.metaKey || e.ctrlKey || !/^(Arrow(Up|Down|Left|Right)|Home|End)$/.test(e.key)) return;
+    const at = (e.target as HTMLElement).closest?.(".app-open") as HTMLElement | null;
+    if (!at || renaming) return;
+    const links = [...e.currentTarget.querySelectorAll<HTMLElement>(":scope > .app-row > .app-open")], i = links.indexOf(at);
+    if (i < 0) return;
+    const box = (x: HTMLElement) => x.getBoundingClientRect(), here = box(at);
+    const grid = links.length > 1 && Math.abs(box(links[0]).top - box(links[1]).top) < 4;
+    let to: HTMLElement | undefined;
+    if (e.key === "Home") to = links[0];
+    else if (e.key === "End") to = links.at(-1);
+    else if (!grid || e.key === "ArrowLeft" || e.key === "ArrowRight") to = links[i + (/Down|Right/.test(e.key) ? 1 : -1)];
+    else {
+      // the card above or below: the nearest one in the next row, by how far its middle is from this one's
+      const down = e.key === "ArrowDown", row = links.filter((x) => (down ? box(x).top > here.top + 4 : box(x).top < here.top - 4));
+      const near = down ? Math.min(...row.map((x) => box(x).top)) : Math.max(...row.map((x) => box(x).top));
+      to = row.filter((x) => Math.abs(box(x).top - near) < 4).sort((a, b) => Math.abs(box(a).left - here.left) - Math.abs(box(b).left - here.left))[0];
+    }
+    if (!to) return;
+    e.preventDefault();
+    to.focus();
+    to.scrollIntoView({ block: "nearest" });
+  }
+
   // Back to a card's ··· button, once what its menu started is done.
   const backTo = (id: string) => requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-menu="${CSS.escape(id)}"]`)?.focus({ preventScroll: true }));
 
@@ -460,7 +494,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     <>
       <DropToImport />
       {/* What his agents start while this page is open: one quiet line, at the bottom. */}
-      <MadeLine onMade={() => { changed.current = { ...changed.current, at: 0 }; dispatchEvent(new Event("focus")); }} />
+      <MadeLine moves={moves} onMade={() => { changed.current = { ...changed.current, at: 0 }; dispatchEvent(new Event("focus")); }} />
       {/* His renders first: the name of the page, the search, one button for filters and order, and New. Nothing to find
           or filter until there are renders. */}
       {items.length > 0 && <div className="app-tools" ref={tools}>
@@ -554,7 +588,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
           {items.length > 0 && <button type="button" className="app-chip" onClick={on ? clearFilters : () => setQ("")}>{on ? "Clear filters" : "Clear search"}</button>}
         </div>
       ) : (
-        <ul className={`app-list app-renders ${choice.view === "list" ? "app-rows" : "app-cards"}${choice.view === "grid" ? " app-grid" : ""}${picks.size ? " app-picking" : ""}`}>
+        <ul className={`app-list app-renders ${choice.view === "list" ? "app-rows" : "app-cards"}${choice.view === "grid" ? " app-grid" : ""}${picks.size ? " app-picking" : ""}`} onKeyDown={moveAlong}>
           {shown.map((r, i) => {
             const prev = CardPreview({ type: r.type, card: r.card ?? null });
             const hit = found.hits.get(r.id);
