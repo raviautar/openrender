@@ -30,6 +30,7 @@ import { pathToFileURL } from "node:url";
 import { TRASH_DAYS } from "../trash-days.mjs";
 import { openDefaults } from "./host-defaults.mjs";
 import { appIconOf, appManifestOf, cantTurnHere, openPageHead } from "./host-page.mjs";
+import { firstLook } from "./first-look.mjs";
 import { viewerVersion } from "../../../lib/viewer-version.mjs";
 import { madeSince, MADE_MAX } from "../../../lib/made.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -642,8 +643,9 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   async function fetchHead(supabase, user, id, cols = "id, rev, kind, updated_at") {
     if (user[HEAD]?.id === id) return user[HEAD];
     const read = (c) => supabase.from("renders").select(c).eq("id", id).eq("owner_id", user.id).is("deleted_at", null).maybeSingle();
-    let { data, error } = await read(cardsOff ? cols.replace(ICON, "") : cols);
-    if (error && cols.includes(ICON) && noCards(error)) { cardsOff = true; ({ data, error } = await read(cols.replace(ICON, ""))); }
+    const bare = cols.replace(/, \w+:card->[^,]+/g, "");
+    let { data, error } = await read(cardsOff ? bare : cols);
+    if (error && cols !== bare && noCards(error)) { cardsOff = true; ({ data, error } = await read(bare)); }
     if (error) throw new HostError(502, `could not read the render: ${error.message}`);
     return data;
   }
@@ -1924,7 +1926,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   }
   const KIND_MODULE = { design: "design.js", whiteboard: "whiteboard.js", slides: "slides.js", doc: "doc.js", sheet: "sheet.js", data: "dash.js", "design-system": "ds.js" };
 
-  function withHeadStart(r, kind, q, more) {
+  function withHeadStart(r, head, q, more) {
+    const kind = head.kind;
     if (q.has("version") || q.has("export") || q.has("embed")) return r;
     const mods = [...new Set([...moduleGraph("artifact.js"), ...(KIND_MODULE[kind] ? moduleGraph(KIND_MODULE[kind]) : [])])];
     let kept = null;
@@ -1935,7 +1938,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (kept) html = html.replace(/(<script\b[^>]*?\ssrc="|<link rel="stylesheet" href=")\/viewer\//g, `$1${kept}`);
     const at = html.indexOf("</head>");
     if (at < 0) return r;
-    html = html.slice(0, at) + links + html.slice(at);
+    html = firstLook(html.slice(0, at) + links + html.slice(at), head);
     const headers = { ...r.headers };
     delete headers.etag;
     delete headers["content-length"];
@@ -2210,10 +2213,10 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         // The page itself is the same for every render: say it's there and send it, the render loads while its
         // scripts do.
         if (p.startsWith("/a/") && (!m[2] || m[2] === "/") && (method === "GET" || method === "HEAD")) {
-          const head = await fetchHead(supabase, user, id, `id, rev, kind, title, updated_at${ICON}`);
+          const head = await fetchHead(supabase, user, id, `id, rev, kind, title, updated_at${ICON}, look:card->preview, cover:card->thumbnail->>url`);
           if (!head) return jsonOut(404, { error: `no artifact ${id}` });
           const r = await titled(await runApp((await personOf(user)).app, method, pathAndQuery, h, body), head, url);
-          return method === "GET" && r.status === 200 ? withHeadStart(r, head.kind, u.searchParams, () => firstAnswers({ supabase, user }, id, head, h)) : r;
+          return method === "GET" && r.status === 200 ? withHeadStart(r, head, u.searchParams, () => firstAnswers({ supabase, user }, id, head, h)) : r;
         }
         if (p.startsWith("/api/") && m[2] === "/opened") return await opened(supabase, user, id, method, body);
         if (p.startsWith("/api/") && m[2] === "/activity" && method === "GET") {
