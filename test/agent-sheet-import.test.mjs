@@ -202,8 +202,7 @@ test("what an Excel file held that didn't come in is all said, with where it was
     /The icons by value on “Data” \(A2:A3\)/, /Some conditional formats on “Data” \(A2:A3\)/, /The check on what a cell may hold on “Data” \(B2:B3\)/, /The link on “Data” \(A2\)/,
     /The picture on “Data”/, /The shape on “Data”/, /The macros/]) assert.match(said, re);
   const { left, sheets } = readXlsx(FULL);
-  assert.equal(left.length, 10, JSON.stringify(left, null, 1));      // and nothing that did come in: the colour rule, the bars, the dropdown, the comment, the table with its filter, words in their own style
-  assert.ok(Object.values(sheets.s1.cells).some((c) => c.rt?.some((x) => x.b || x.i || x.color)), "the words in their own style");
+  assert.equal(left.length, 10, JSON.stringify(left, null, 1));      // and nothing that did come in: the colour rule, the bars, the dropdown, the comment, the table with its filter, words in their own style (test/sheet-looks.test.mjs)
   assert.deepEqual([sheets.s1.cf.map((f) => f.rule.show || f.rule.kind), sheets.s1.cells.A2.note], [["gt", "bars"], "hi"]);
   assert.deepEqual(sheets.s1.tables, [{ id: "t1", range: "A1:B3", header: true, name: "Stock" }]);
   assert.equal(sheets.s1.cells.C2.type, "dropdown");
