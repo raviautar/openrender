@@ -14,7 +14,7 @@ import { seeds, wordsOf, same } from "./random-world.mjs";
 import { retype } from "./board-random.test.mjs";
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
-const LAYOUTS = ["title", "title-body", "statement", "blank"];
+const LAYOUTS = ["title", "title-body", "quote", "blank"];
 const slide = (h, p) => `<h1 class="t-h1">${h}</h1><p class="t-body" style="position: absolute; left: 100px; top: 400px">${p}</p>`;
 // The things with words on a slide.
 const texts = (html) => { const out = []; const walk = (n) => { for (const k of B.kids(n)) if (/^(h1|h2|h3|p|li|div)$/.test(k.tag) && !B.kids(k).length) out.push(k); else walk(k); }; walk(B.bodyOf(B.parse(html))); return out; };
@@ -127,7 +127,7 @@ export const DECK = {
       let say = null, need = true;
       const j = await run(async () => {
         const s = slides()[indexOf(ref)];
-        const now = s ? await textOf(s.file, { fresh: true }).catch((e) => { if (e.status === 404) return null; throw e; }) : null;
+        const now = s ? await textOf(s.file, { fresh: true, there: true }).catch((e) => { if (e.status === 404) return null; throw e; }) : null;
         if (now == null) { say = "The slide you wrote on was deleted meanwhile. Your words are on a new slide."; return [{ op: "slide.add", html }]; }
         if (now === html) { need = false; return null; }
         reloadFrame(s.file);
@@ -136,7 +136,7 @@ export const DECK = {
         say = "Someone changed this slide while you wrote. Your words are on the slide after it.";
         return [{ op: "slide.add", html, after: s.id }];
       }, { label: "puts its words back", copies: wordsOf(html) }, { refused: "Your words aren't on the slide yet" });
-      if (j) { if (say) p.toast(say); return; }
+      if (j) { if (say) p.toast(say); for (const b of w.batchesOf(p, "")) if (b.status === "refused" && b.text.includes('"slide.html"') && b.text.includes(JSON.stringify(ref))) b.told = true; return; }      // (they are on it, with the other's)
       if (!need || lost.has(ref)) return;
       lost.set(ref, { html, from });
       todo.push(() => { if (lost.has(ref)) return rescue(ref, tries + 1); });
@@ -162,6 +162,7 @@ export const DECK = {
 
     // ---------- notes
     const typedNotes = new Map(), myNotes = new Map();
+    let removing = 0;
     function typeNotes(id, value, edit) {
       const t = typedNotes.get(id) || {}, s = slides().find((x) => x.id === id);
       typedNotes.set(id, { ...t, base: "base" in t ? t.base : s?.notes || "", value, timer: 1, edit: { ...t.edit, adds: [...(t.edit?.adds || []), ...edit.adds].filter((x) => value.includes(x)), removes: [...(t.edit?.removes || []), ...edit.removes] } });
@@ -202,10 +203,10 @@ export const DECK = {
     }
 
     // ---------- a slide's text
-    async function textOf(file, { fresh = false } = {}) {
+    async function textOf(file, { fresh = false, there = false } = {}) {
       if (onTheWay.has(file)) return onTheWay.get(file).meta.html;
       if (!fresh && S.texts.has(file)) return S.texts.get(file);
-      if (Q.state.state === "waiting" && S.known.has(file)) return S.known.get(file);
+      if (!there && Q.state.state === "waiting" && S.known.has(file)) return S.known.get(file);
       const k = S.reads;
       let t, status = 0;
       try { const r = await p.fetch(`/a/${w.id}/files/project/${file}`); if (!r.ok) throw Object.assign(new Error(String(r.status)), { status: r.status }); t = await r.text(); } catch (e) { status = e.status || 0; }
@@ -222,6 +223,7 @@ export const DECK = {
     const slowly = (q) => { busy++; return Promise.resolve(q).catch((e) => { if (!stopped) throw e; }).finally(() => { busy--; }); };
     function run(ops, edit, { refused = "Not saved" } = {}) {
       return slowly(inOrder(async () => {
+        await editedChain;          // (slides.js finishTyping)
         saveNotes();
         let list = ops;
         if (typeof ops === "function") try { list = await ops(); } catch (e) { p.toast(`${refused}: ${e.message}`); return null; }
@@ -285,7 +287,7 @@ export const DECK = {
         while (readAgain && !stopped) {
           readAgain = false;
           const k = S.answers;
-          try { const d = await p.get("deck"); if (stopped) return; if (k !== S.answers) { readAgain = true; continue; } took(d); } catch { reloadTimer = true; break; }
+          try { const d = await p.get("deck"); if (stopped) return; if (k !== S.answers) { readAgain = true; continue; } newHashes(d, []); took(d); } catch { reloadTimer = true; break; }
           if (!S.loaded) opened();
         }
       })().finally(() => { reading = null; if (!stopped) render(); });
@@ -297,6 +299,7 @@ export const DECK = {
       const e0 = S[from].at(-1);
       if (!e0) return null;
       slowly(inOrder(async () => {
+        await editedChain;
         saveNotes();
         const e = S[from].at(-1);
         if (!e) return;
@@ -380,6 +383,9 @@ export const DECK = {
       // Each element typed in waits until it is written; one typed in again has the newest words (inspect.js unwritten).
       const key = `${file}|${path}`, prev = unwritten.get(key), mine = { file, path, tag, text: t.text, owed: [...(prev?.owed || []).filter((o) => t.text.includes(o.x)), ...owed], edit: { ...t, adds: [...(prev?.edit.adds || []).filter((x) => t.text.includes(x)), ...t.adds], label: `types “${t.text}” on ${file} (was “${before}”), leaving` } };
       unwritten.set(key, mine);
+      return (editedChain = editedChain.then(async () => {          // (one typing after the other: inspect.js editedChain)
+      if (stopped) return;
+      if (!unwritten.has(key)) unwritten.set(key, mine);
       let was = before;
       try { was = B.inverseChange(models.get(file) ?? shown, { path, tag, text: "" }).text; } catch {}
       const loads = asked.get(file), e = await write(file, Object.assign((text) => {
@@ -392,7 +398,9 @@ export const DECK = {
       if (unwritten.get(key) === mine) unwritten.delete(key);
       if (!e && S.frames.has(file)) loadFrameNow(file); else if (asked.get(file) !== loads) reloadFrame(file);          // (inspect.js shownWhile)
       if (e?.before && e.next !== e.text) { S.undo.push({ file, undo: e.before, redo: e.checked, label: `types “${t.text}” on ${file}` }); S.redo = []; }
+      }));
     }
+    let editedChain = Promise.resolve();
 
     // Words not written yet when the page goes (inspect.js saveDraftNow).
     function saveDraftNow() {
@@ -418,7 +426,7 @@ export const DECK = {
       move(R) { const id = R.pick(on()), by = R.pick([-1, 1, 2]); return [() => (at(id) ? [{ op: "slide.move", slide: id, index: Math.max(0, indexOf(id) + by) }] : null), { label: `moves slide ${id} by ${by}` }]; },
       drag(R) { const [a, b] = R.some(on(), 2); return a && b && a !== b ? [[{ op: "slide.move", slide: a, before: b }], { label: `moves slide ${a} before ${b}` }] : null; },
       look(R) { const id = R.pick(on()), set = R.pick([{ skip: true }, { skip: false }, { transition: "fade" }, { transition: "none" }]); return [[{ op: "slide.update", slide: id, ...set }], { label: `${JSON.stringify(set)} on slide ${id}` }]; },
-      relayout(R) { const id = R.pick(on()), layout = R.pick(LAYOUTS); return [[{ op: "slide.layout", slide: id, layout }], { label: `makes slide ${id} a ${layout}` }]; },
+      relayout(R) { const id = R.pick(on()), layout = R.pick(LAYOUTS); return !S.known.has(at(id).file) ? null : [[{ op: "slide.layout", slide: id, layout }], { label: `makes slide ${id} a ${layout}` }]; },
       background(R) { const v = R.pick(["#ffffff", "#101010", "#ffeecc"]); return [[{ op: "deck.update", background: v }], { label: `background ${v}` }]; },
       size(R) { const v = R.pick(["16:9", "4:3"]); return [[{ op: "deck.update", size: v }], { label: `size ${v}` }]; },
       section(R) { const id = newId(), some = R.some(on()); return [[{ op: "section.add", id, name: w.name(), slides: some }], { label: `a section ${id} of ${some}` }]; },
@@ -473,7 +481,7 @@ export const DECK = {
       shown: () => ({ deck: S.deck, files: Object.fromEntries([...S.frames].filter(([, t]) => t != null)) }),
       busy: () => Q.size > 0 || busy > 0 || !!reading || reloadTimer || todo.length > 0 || !S.loaded || [...typedNotes.values()].some((t) => t.timer != null) || [...S.frames.values()].some((t) => t == null) || wantFrame.size > 0,
       edit(R) {
-        if (!S.loaded || !slides().length) return null;
+        if (!S.loaded || !slides().length || (w.alone && removing)) return null;          // (alone, nobody types on a slide they have just deleted)
         if (R() < 0.15) { S.cur = R.int(slides().length); finishNotes(); render(); return `looks at slide ${current().id}`; }
         const s = current();
         if (R() < 0.25) {
@@ -488,7 +496,7 @@ export const DECK = {
         if (R() < 0.3 && s) { const shown = S.frames.get(s.file); if (shown == null) return null; const k = R.int(Math.max(1, texts(shown).length)); slowly(type(s.file, k, R)); return `types on ${s.id}`; }
         const how = R.of([[5, "add"], [2, "layout"], [4, "move"], [3, "drag"], [3, "look"], [1, "relayout"], [1, "background"], [0.5, "size"], [2, "section"], [1, "name"], [1, "unsection"], [2, "duplicate"], [5, "remove"]]);
         if (how === "duplicate") { slowly(duplicate(R)); return "copies a slide"; }
-        if (how === "remove") { slowly(remove(R)); return "deletes"; }
+        if (how === "remove") { removing++; slowly(remove(R)).finally(() => { removing--; }); return "deletes"; }
         const e = EDITS[how](R);
         if (!e) return null;
         run(...e);
@@ -558,6 +566,11 @@ export const DECK = {
 
 if (process.argv[1]?.endsWith("deck-random.test.mjs")) {
   after(() => setTimeout(() => process.exit(), 100));       // (what a closed page still waits for)
+  // (before the hosted ones: a hosted server keeps this whole process to its own folders)
+  test("a deck with one page at a time and nobody else: nothing is refused, put beside or said to have changed", async () => {
+    const { runs, bad } = await seeds(DECK, { count: 4, alone: true });
+    assert.equal(bad.length, 0, `${bad.length} of ${runs} went wrong\n${bad[0]}`);
+  });
   for (const hosted of [false, true]) test(`a deck${hosted ? " on the hosted site, two instances" : ""}: everybody ends up with the same, and nothing typed is gone unsaid`, async () => {
     const { runs, edits, bad } = await seeds(DECK, { count: hosted ? 3 : 12, hosted });
     assert.ok(edits > runs * 5, `${edits} edits`);

@@ -74,9 +74,10 @@ export const DESIGN = {
     // models: an artboard's file as the inspector holds it; unwritten: what was typed in one and isn't written yet.
     const models = new Map(), unwritten = new Map();
     const frames = new Map(), asked = new Map(), hist = `oa-undo:${w.id}`;
-    let n = 0, typing = null, seenAt = null, hashes = null, ownSeq = 0, notRead = false, behind = false, busy = 0, stopped = false;
+    let n = 0, typing = null, seenAt = null, hashes = null, ownSeq = 0, notRead = false, behind = false, busy = 0, removing = 0, stopped = false;
     const newId = () => `${p.name}-${++n}`;
     const fetchCanvas = () => p.get("canvas");
+    const loadData = async () => { let j = await fetchCanvas(); for (let i = 0; i < 5 && j.seq < S.ackSeq; i++) j = await fetchCanvas(); take(j); };
     const readFile = async (f) => { const r = await p.fetch(`/a/${w.id}/files/project/${f}`); if (r.status === 404) return null; if (!r.ok) throw Object.assign(new Error(String(r.status)), { status: r.status }); return r.text(); };
     // The artboard as its frame shows it: the last reload counts.
     async function reloadFrame(f) {
@@ -191,8 +192,8 @@ export const DESIGN = {
       const shown = build.typed ? null : frames.get(file);
       if (shown != null) try { frames.set(file, B.applyEdits(shown, typeof build === "function" ? build(shown) : build).text); } catch {}
     }
-    const retypeIn = (file, i, R) => shownWhile(file, () => retypeNow(file, i, R));
-    async function retypeNow(file, i, R) {
+    let editedChain = Promise.resolve();
+    async function retypeIn(file, i, R) {
       const shown = frames.get(file), el = shown && words(shown)[i];
       if (!el || asked.get(file) !== loaded.get(file)) return;          // (nobody types in one that is loading)
       const path = B.pathOf(el), tag = el.tag, before = B.textOf(el, shown), t = retype(R, before, w);
@@ -201,6 +202,9 @@ export const DESIGN = {
       // (What was typed away before that is typed away in them too.)
       const key = `${file}|${path}`, prev = unwritten.get(key), mine = { file, path, tag, text: t.text, edit: { ...t, adds: [...(prev?.edit.adds || []).filter((x) => t.text.includes(x)), ...t.adds], removes: [...(prev?.edit.removes || []).filter((x) => !t.text.includes(x)), ...t.removes], label: `types “${t.text}” in ${file} (was “${before}”), leaving` } };
       unwritten.set(key, mine);
+      return (editedChain = editedChain.then(() => shownWhile(file, async () => {          // (one typing after the other: inspect.js editedChain)
+      if (stopped) return;
+      if (!unwritten.has(key)) unwritten.set(key, mine);
       let was = before;
       try { was = B.inverseChange(models.get(file) ?? shown, { path, tag, text: "" }).text; } catch {}
       for (const o of w.owed) if (o.p === p && t.removes.includes(o.x)) o.sent = true;
@@ -216,6 +220,7 @@ export const DESIGN = {
       if (unwritten.get(key) === mine) unwritten.delete(key);
       if (!res && frames.has(file)) reloadFrame(file);
       if (res && res.before) { S.undo.push({ custom: { file, undo: res.before, redo: res.checked }, label: `types in ${file}` }); S.redo.length = 0; }
+      })));
     }
 
     // Words not written yet when the page goes (inspect.js saveDraftNow).
@@ -300,7 +305,7 @@ export const DESIGN = {
       async board() { const x = w.word(), f = `${newId()}.dc.html`; make({ ops: [{ op: "board.add", file: f, entry: { page: S.pageId, x: 0, y: 1200, w: 390, h: 300, title: w.name() }, html: page(x, "") }], adds: [x], label: `adds artboard ${f}` }); },
       async type(R) { const f = R.pick(Object.keys(S.data.boards)); if (f && !S.data.boards[f].locked) await retypeIn(f, R.int(2), R); },
     };
-    async function htmls(files) { const out = {}; try { for (const f of files) { const t = await readFile(f); if (t == null) throw new Error("gone"); out[f] = save.unsent(f) ?? t; } } catch (e) { p.toast(`Couldn't: ${e.message}`); return null; } return out; }
+    async function htmls(files) { const out = {}; try { for (const f of files) { let t = null; for (let i = 0; i < 2 && t == null; i++) t = await readFile(f).catch((e) => { const mine = save.unsent(f); if (mine == null) throw e; return mine; }) ?? save.unsent(f); if (t == null) throw new Error("gone"); out[f] = save.unsent(f) ?? t; } } catch (e) { p.toast(`Couldn't: ${e.message}`); return null; } return out; }
     const all = (b) => [...Object.keys(b.notes).filter((k) => pageOfItem(b, b.notes[k]) === S.pageId).map((k) => "n:" + k), ...Object.keys(b.boards).filter((k) => pageOfItem(b, b.boards[k]) === S.pageId).map((k) => "b:" + k)];
     const slowly = (label, f) => { busy++; f.catch((e) => { if (!stopped) p.toast(e.message); if (process.env.TRACE) w.say(`      ${p.name} ${label}: ${e.stack}`); }).finally(() => { busy--; }); return label; };
 
@@ -330,7 +335,7 @@ export const DESIGN = {
         const back = await save.start();
         await w.K.opened?.(save, back);
         if (w.hosted) written();          // (before any artboard is asked for)
-        try { take(await fetchCanvas()); } catch (e) { save.say(back); throw e; }
+        try { await loadData(); } catch (e) { save.say(back); throw e; }
         try { const h = JSON.parse(p.session.getItem(hist) || "null"); if (h?.rev === S.rev) { S.undo = h.undo; S.redo = h.redo; } } catch {}
         save.say(back);
       },
@@ -338,7 +343,7 @@ export const DESIGN = {
       shown: () => ({ canvas: S.data, files: Object.fromEntries(frames) }),
       busy: () => save.Q.size > 0 || busy > 0 || reloading,
       edit(R) {
-        if (!S.data) return null;
+        if (!S.data || (w.alone && removing)) return null;          // (alone, nobody changes what they have just deleted)
         if (typing) { if (R() < 0.4) { const t = retype(R, typing.text, w); typing.text = t.text; typing.adds = [...typing.adds, ...t.adds].filter((x) => t.text.includes(x)); typing.removes.push(...t.removes); return null; } return finish(); }
         const b = S.data, on = all(b);
         if (R() < 0.3) {
@@ -348,7 +353,7 @@ export const DESIGN = {
           typing = { id, note, ...retype(R, note.text, w) };
           return R() < 0.6 ? finish() : null;
         }
-        if (R() < 0.35) { const k = R.of([[5, "type"], [4, "remove"], [1, "pageaway"], [1, "copy"], [2, "board"]]); return slowly(`${k}s`, SLOW[k](R)); }
+        if (R() < 0.35) { const k = R.of([[5, "type"], [4, "remove"], [1, "pageaway"], [1, "copy"], [2, "board"]]); removing++; return slowly(`${k}s`, SLOW[k](R).finally(() => { removing--; })); }
         const e = on.length || R() < 0.5 ? EDITS[on.length ? R.of([[5, "add"], [3, "connect"], [7, "move"], [2, "resize"], [3, "look"], [1, "rename"], [2, "turn"], [2, "order"], [2, "page"], [1, "topage"]]) : R.pick(["add", "page"])](R, b, on) : null;
         return e && e.ops.length ? make(e) : null;
       },
@@ -368,12 +373,12 @@ export const DESIGN = {
         let j;
         try { j = await fetchCanvas(); } catch { return; }
         if (is()) return;
-        if (j.rev !== S.rev) { S.ackSeq = 0; take(await fetchCanvas()); }
+        if (j.rev !== S.rev) { S.ackSeq = 0; await loadData(); }
         const all = await written();
         for (const f of later) boardChanged(f);
         if (all !== false) seenAt = at ?? null;
       },
-      async refresh() { S.ackSeq = 0; try { take(await fetchCanvas()); } catch { behind = true; } for (const f of Object.keys(S.data?.boards || {})) boardChanged(f); },
+      async refresh() { S.ackSeq = 0; try { await loadData(); } catch { behind = true; } for (const f of Object.keys(S.data?.boards || {})) boardChanged(f); },
       finish, leave() { saveDraftNow(); finish(); save.Q.leave(); if (!S.undo.length && !S.redo.length) return; try { const pack = (l) => l.filter((e) => !e.custom).map((e) => ({ ops: e.ops, inverse: e.inverse, label: e.label })); p.session.setItem(hist, JSON.stringify({ rev: S.rev, undo: pack(S.undo), redo: pack(S.redo) })); } catch {} },
       kill() { for (const o of w.owed) if (o.p === p) o.sent = true; const ed = typing, ops = ed && S.data.notes[ed.id] && ed.text !== ed.note.text && ed.text.trim() ? [w.K.typedOp(ed)] : null; p.keep(save.Q, ops, { adds: ed?.adds, removes: ed?.removes, label: `types “${ed?.text}” in ${ed?.id}` }); },
       stop() { stopped = true; save.Q.stop(); },
@@ -431,6 +436,11 @@ export const DESIGN = {
 
 if (process.argv[1]?.endsWith("design-random.test.mjs")) {
   after(() => setTimeout(() => process.exit(), 100));       // (what a closed page still waits for)
+  // (before the hosted ones: a hosted server keeps this whole process to its own folders)
+  test("a design with one page at a time and nobody else: nothing is refused, put beside or said to have changed", async () => {
+    const { runs, bad } = await seeds(DESIGN, { count: 4, alone: true });
+    assert.equal(bad.length, 0, `${bad.length} of ${runs} went wrong\n${bad[0]}`);
+  });
   for (const hosted of [false, true]) test(`a design${hosted ? " on the hosted site, two instances" : ""}: everybody ends up with the same, and nothing typed is gone unsaid`, async () => {
     const { runs, edits, bad } = await seeds(DESIGN, { count: hosted ? 3 : 12, hosted });
     assert.ok(edits > runs * 5, `${edits} edits`);

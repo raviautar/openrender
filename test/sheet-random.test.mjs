@@ -397,6 +397,11 @@ export const SHEET = {
 
 if (process.argv[1]?.endsWith("sheet-random.test.mjs")) {
   after(() => setTimeout(() => process.exit(), 100));       // (what a closed page still waits for)
+  // (before the hosted ones: a hosted server keeps this whole process to its own folders)
+  test("a sheet with one page at a time and nobody else: nothing is refused, put beside or said to have changed", async () => {
+    const { runs, bad } = await seeds(SHEET, { count: 4, alone: true });
+    assert.equal(bad.length, 0, `${bad.length} of ${runs} went wrong\n${bad[0]}`);
+  });
   for (const hosted of [false, true]) test(`a sheet${hosted ? " on the hosted site, two instances" : ""}: everybody ends up with the same, and nothing typed is gone unsaid`, async () => {
     const { runs, edits, bad } = await seeds(SHEET, { count: hosted ? 3 : 12, hosted });
     assert.ok(edits > runs * 5, `${edits} edits`);

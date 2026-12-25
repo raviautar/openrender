@@ -90,6 +90,7 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 - On a phone: typing brings the words up close, and the whole slide comes back when you are done.
 - Slides from PowerPoint: a doughnut chart comes in as a doughnut (it was a pie) and a radar chart as a radar (it was a marked place with its numbers); an area chart's areas are filled as PowerPoint draws them; a link has the theme's link colour, not its first accent.
 - Replace keeps a sign written as a code (€, —, é in a slide's file) as it was, and leaves the words drawn in a chart alone, as Find does. A slide number from PowerPoint says the number the slide has now: after a move, in a copy.
+- Words you typed on a slide somebody else changed meanwhile are kept beside it, also when the connection goes right then; they could be dropped without a word.
 
 ### Designs
 
