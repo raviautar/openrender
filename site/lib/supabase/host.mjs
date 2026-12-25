@@ -1950,6 +1950,38 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     graphs.set(entry, out);
     return out;
   }
+  // What the page loads once it is quiet (viewer/later.js: later("./x.js", { first: true })), part by part in the page's
+  // order, each with every file it brings beyond the first look: "a.js b.js | c.js || d.js", those with first before the "||".
+  const lates = new Map();
+  function laterThan(mods) {
+    const key = mods.join(" ");
+    if (lates.has(key)) return lates.get(key);
+    const at = new Set(mods), parts = new Map(), left = [...mods];
+    while (left.length) {
+      let src;
+      try { src = fs.readFileSync(path.join(repoRoot, left.shift()), "utf8"); } catch { continue; }
+      for (const [line] of src.matchAll(/^(?!\s*\/\/).*$/gm)) for (const [, f, how = ""] of line.matchAll(/\blater\("\.\/([\w-]+\.js)"(?:, \{([^}]*)\})?\)/g)) {
+        if (parts.has(f) || /\brare: true/.test(how)) continue;
+        const files = moduleGraph(f).filter((g) => !at.has(g));
+        parts.set(f, { turn: /\bfirst: true/.test(how) ? 0 : /\bnext: true/.test(how) ? 1 : /\blast: true/.test(how) ? 3 : 2, files });
+        left.push(...files);
+      }
+    }
+    const said = (turns) => [...parts.values()].filter((p) => turns.includes(p.turn) && p.files.length).sort((x, y) => x.turn - y.turn).map((p) => p.files.map((g) => g.slice("/viewer/".length)).join(" ")).join(" | ");
+    const names = `${said([0])} || ${said([1, 2, 3])}`;
+    lates.set(key, names);
+    return names;
+  }
+  // The styles a kind's first look takes, beside its own: those of every page. The page names the others where they stand,
+  // without an address (data-href), and gives them one later (viewer/later.js): those its own later parts are drawn with
+  // (NEAR_STYLES: data-near) with the first of those, the rest at the end. It ends with all of them, in the order
+  // viewer/artifact.html has.
+  const STYLES = ["theme", "artifact", "comments", "phone-bar", "tabs"];
+  const KIND_STYLES = { whiteboard: ["whiteboard"], slides: ["slides"], doc: ["doc", "doc-art"], sheet: ["sheet"], data: ["dash"], "design-system": ["ds", "doc"] };
+  const NEAR_STYLES = { design: ["panel"], whiteboard: ["panel"], slides: ["panel"], doc: ["dash"], sheet: ["doc", "dash"], data: ["doc", "sheet"], "design-system": ["dash", "sheet"] };
+  const laterStyles = (html, kind) => html.replace(/<link rel="stylesheet" href="([^"]*\/viewer\/([\w-]+)\.css)"/g, (link, url, name) => (STYLES.includes(name) || KIND_STYLES[kind]?.includes(name) ? link
+    : `<link rel="stylesheet"${name === "agent-live" || NEAR_STYLES[kind]?.includes(name) ? " data-near" : ""} data-href="${url}"`));
+  const DASH_TEXTS = [...fs.readFileSync(path.join(repoRoot, "viewer/dash.js"), "utf8").matchAll(/^const FRAME_TEXTS = \[([^\]]*)\]/gm)].flatMap((m) => m[1].match(/[\w-]+/g) || []);
   const KIND_MODULE = { design: "design.js", whiteboard: "whiteboard.js", slides: "slides.js", doc: "doc.js", sheet: "sheet.js", data: "dash.js", "design-system": "ds.js" };
 
   function withHeadStart(r, head, q, more) {
@@ -1966,7 +1998,10 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     // are of one version all the same, also in the minutes two versions of the site answer.
     if (q.has("version") || q.has("export") || q.has("embed")) return { ...r, headers, body: Buffer.from(html) };
     const mods = [...new Set([...moduleGraph("artifact.js"), ...(KIND_MODULE[kind] ? moduleGraph(KIND_MODULE[kind]) : [])])];
-    const links = mods.map((m) => `<link rel="modulepreload" href="${fromKept(m)}">`).join("");
+    // (a dashboard's own page is put together from scripts read as text, dash.js libs: asked for with the others, not after them)
+    const texts = kind === "data" ? DASH_TEXTS : [];
+    const links = mods.map((m) => `<link rel="modulepreload" href="${fromKept(m)}">`).join("") + texts.map((f) => `<link rel="preload" as="fetch" crossorigin href="${fromKept(`/viewer/${f}.js`)}">`).join("") + `<meta name="oa-later" content="${laterThan(mods)}">`;
+    if (KIND_MODULE[kind]) html = laterStyles(html, kind);
     const at = html.indexOf("</head>");
     if (at < 0) return r;
     html = firstLook(html.slice(0, at) + links + html.slice(at), head);
@@ -1979,8 +2014,9 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // along at the page's end (viewer/first-answers.js hands it out): one request in place of a dozen, and on a phone's
   // line a trip less for each that waited for another. The page itself doesn't wait for it: it goes ahead, and this when
   // it is there, at most FIRST_MS later. What isn't in it (too big, too late, not found) the page asks for as anywhere, and
-  // what says the server's time or who is at work (a whiteboard's timer, agent) always: this is read a while later.
-  const FIRST = { design: ["/canvas", "/canvas/backgrounds", "/files?times=1", "/tweaks"], whiteboard: ["/board"], doc: ["/doc", "/doc/suggestions"], slides: ["/deck", "/deck/doc", "/pptx-back", "/thumbs"], sheet: ["/sheet", "/sheet/back"], data: ["/dash"], "design-system": ["/ds"] };
+  // what says the server's time or who is at work (a whiteboard's timer, agent) always: this is read a while later. (What
+  // agents changed before a design is opened is asked by itself, as agent?opening=1: design.js waitsFor.)
+  const FIRST = { design: ["/canvas", "/canvas/backgrounds", "/files?times=1", "/tweaks", "/agent?opening=1"], whiteboard: ["/board"], doc: ["/doc", "/doc/suggestions"], slides: ["/deck", "/deck/doc", "/pptx-back", "/thumbs"], sheet: ["/sheet", "/sheet/back"], data: ["/dash"], "design-system": ["/ds"] };
   const FIRST_MS = 1200, FIRST_EACH = 3e5, FIRST_ALL = 8e5, BIG = 1e6;
   async function firstAnswers(ctx, id, head, headers) {
     const base = `/api/artifacts/${encodeURIComponent(id)}`, answers = {}, end = Date.now() + FIRST_MS;

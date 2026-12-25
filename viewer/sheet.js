@@ -6,17 +6,20 @@
 // event stream's `changed`), the page reads the sheets it names and takes in what differs, keeping the cell being
 // typed. Undo and redo are ops too: each change keeps the ops that put back what it changed.
 //
-// The parts: sheet-grid.js draws; sheet-menus.js holds the bottom toolbar and the menus; sheet-side.js the charts over
-// the grid, comments on cells, version history, import and export.
+// The parts: sheet-grid.js draws; sheet-dock.js is the bottom toolbar; sheet-acts.js does what a key or the toolbar does to
+// the selected cells; and after the first look (sheet-parts.js) sheet-menus.js holds the menus, sheet-side.js the charts
+// over the grid, comments on cells, version history, import and export.
 
-import { api, whenUsed, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, say, relTime, touchOnly, keyboardUp, keyboardBar, shownTop, shownBottom } from "./ui.js";
+import { whenUsed, use, icon, esc, openMenu, closeMenu, confirmDialog, toast, say, relTime, touchOnly, keyboardUp, keyboardBar, shownTop, shownBottom } from "./ui.js";
+import { later } from "./later.js";
 import { K, pressed } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, parse, ownForm, editForm, refRange, shiftFormula, moveFormula, bookHere, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { editText as plainEdit, typedDay, displayGeneral, formatValue, isDateFormat, parseInput, todayIn, nowIn, LOCALES } from "./sheet-format.js";
 import { FUNCS, FUNC_NAMES } from "./sheet-funcs.js";
 import { sheetSystem } from "./sheet-system.js";
 import { createEngine } from "./sheet-engine.js";
-import { applySheetOps, putCell, percentTyped, totalsRow, shiftSteps, moveBack, shiftRangeText, shiftIndex, shiftView, filteredRows, viewOrder, tableAt, mergeAt, regionAround, looksLikeTable, quietTable, widthOf, foldedLines, usedBy, DEFAULT_W, DEFAULT_H } from "./sheet-ops.js";
+import { applySheetOps, putCell, percentTyped, shiftSteps, moveBack, shiftRangeText, shiftIndex, shiftView, filteredRows, viewOrder, tableAt, mergeAt, regionAround, looksLikeTable, quietTable, widthOf, foldedLines, usedBy } from "./sheet-ops.js";
+import { linkOf } from "./sheet-shape.js";
 import { importUndo } from "./sheet-undo.js";
 import { copiedCell, pastedCell } from "./sheet-io.js";
 import { specialOps, COUNTS } from "./sheet-paste.js";
@@ -24,30 +27,24 @@ import { sumFor, sumsFor } from "./sheet-autosum.js";
 import { fillCrosses, headedBlock } from "./sheet-lines.js";
 import { othersSince, rebase, stillToSend, never, sortSteps, rowAfter, Lost } from "./sheet-follow.js";
 import { createGrid, REF_COLORS, openingZoom } from "./sheet-grid.js";
-import { createMenus, SI } from "./sheet-menus.js";
-import { createSide } from "./sheet-side.js";
-import { createNotes } from "./sheet-notes.js";
+import { createActs } from "./sheet-acts.js";
+import { createDock } from "./sheet-dock.js";
 import { createChecks } from "./sheet-checks.js";
 import { totalRow } from "./sheet-totals.js";
-import { createSaid } from "./sheet-saidbox.js";
-import { createPivotPanel } from "./sheet-pivot-panel.js";
-import { createWhose } from "./sheet-whose.js";
-import { createFix, plainWords } from "./sheet-fix.js";
-import { createTrace } from "./sheet-trace.js";
-import { createTryout } from "./sheet-try.js";
+import { plainWords } from "./sheet-plain-words.js";
 import { createMine } from "./sheet-mine.js";
 import { createGroups } from "./sheet-groups.js";
-import { createSources } from "./sheet-source.js";
 import { orderOf, shiftSegments, keepSegments } from "./sheet-order.js";
 import { createSaveQueue, bindSaveQueue, saveNotice } from "./save-queue.js";
 import { shown } from "./threads.js";
-import { compareSelect, startWith, changesButton, setChanges, wireChanges, legend } from "./versions.js";
 import { askName, nameButton, verLabel as called } from "./version-name.js";
 
 // Two versions compared, and an Excel file that came back taken in: read when one is looked at.
 let compareBooks, compareValues, tabChanged, marksFor, cellText, takeOps, writtenIn, apartLine, comparing = null;
-const loadCompare = () => (comparing ||= whenUsed(Promise.all([import("./sheet-compare.js"), import("./sheet-back.js")])).then(([c, b]) => {
+let compareSelect, startWith, changesButton, setChanges, wireChanges, legend;
+const loadCompare = () => (comparing ||= whenUsed(Promise.all([import("./sheet-compare.js"), import("./sheet-back.js"), import("./versions.js")])).then(([c, b, v]) => {
   ({ compareBooks, compareValues, tabChanged, marksFor, cellText } = c); ({ takeOps, writtenIn, apartLine } = b);
+  ({ compareSelect, startWith, changesButton, setChanges, wireChanges, legend } = v);
 }, (e) => { comparing = null; throw e; }));
 
 const enc = encodeURIComponent;
@@ -85,8 +82,48 @@ export function cycleRef(v, p) {
   return null;
 }
 
-// The page's controller, for the tests.
+// The page's controller, and what comes after its first look, for the tests.
 export const hooks = {};
+
+// What comes after the first look: the menus first, then the charts and the rest. Until it is in, X has these in their
+// places. A press waits for its part (use: the last press counts), unless another cell is selected by then; a call that
+// only tells a part of a change is left out, as each draws the sheet as it is when it is made. A cell's own menu and a
+// table's hold lines of the other parts, so those two wait for all of it.
+const MENUS = later("./sheet-menus.js", { first: true, plain: true });
+const LATE = hooks.parts = later("./sheet-parts.js", { next: true, plain: true });
+function standIn(X) {
+  const here = () => JSON.stringify([X.G.sid, X.G.sel]);
+  const pressed = (part, what, from = LATE) => { const f = (...a) => { const at = here(); use(from, () => { if (here() === at && X[part][what] !== f) X[part][what](...a); }); }; return f; };
+  const then = (part, what) => { const f = (...a) => { const at = here(); LATE.when(() => { if (here() === at && X[part][what] !== f) X[part][what](...a); }); }; return f; };
+  const all = (part, how, names) => Object.fromEntries(names.split(" ").map((n) => [n, how(part, n)])), told = () => () => {}, menu = (part, what) => pressed(part, what, MENUS);
+  X.menus = { ...all("menus", told, "place closePop"), ...all("menus", menu, "dockAct sheetList nameMenu newMenu titleMenu headerMenu atMenu pickOption datePicker filterColumn splitColumn tabMenu"), ...all("menus", pressed, "cellMenu tableMenu") };
+  X.side = { ...all("side", told, "changed moved sheetShown selChanged place escape historySoon loadHistory versionClosed closePanel copySelected"), ...all("side", then, "cellClicked"), ...all("side", pressed, "openPanel openThread commentOn openHistory openExport importFile printTab dropped addChart") };
+  X.pivot = { ...all("pivot", told, "changed sheetShown"), ...all("pivot", then, "clicked") };
+  X.notes = {
+    two: () => null, ready() {}, ...all("notes", told, "hover leave close"), ...all("notes", then, "tap"),
+    // the keys of a note and a link (viewer/sheet-notes.js key)
+    key(e) {
+      const mod = (e.metaKey || e.ctrlKey) && !e.altKey, { r, c } = X.G.sel;
+      if (!(e.key === "F2" && e.shiftKey && !mod) && !(mod && !e.shiftKey && e.key.toLowerCase() === "k") && !(e.key === "Enter" && e.altKey && !mod && linkOf(X.cell(r, c)))) return false;
+      e.preventDefault();
+      pressed("notes", "key")(e);
+      return true;
+    },
+  };
+  X.trace = { refs: () => [], on: () => false, place() {}, close() {} };
+  X.tryout = { on: () => false, place() {}, close() {} };
+  X.fix = { place() {}, wanted: pressed("fix", "wanted") };
+  X.whose = { update() {} };
+  X.said = {
+    formula: () => null, waiting: () => true, load: () => LATE().then(() => X.said.load(), () => {}), pop: pressed("said", "pop"),
+    field(input, ...a) {
+      let real = null;
+      LATE.when(() => { if (input.isConnected) real = X.said.field(input, ...a); });
+      return { go: () => use(LATE, () => real?.go()) };
+    },
+  };
+  X.sources = { kept: (...a) => LATE.when(() => X.sources.kept(...a)) };
+}
 
 export async function startSheet(A, ctx) {
   const base = `/api/artifacts/${enc(A.id)}/sheet`;
@@ -181,7 +218,7 @@ export async function startSheet(A, ctx) {
     if (!d || !g || !d.height || !(d.top > g.top && d.top < g.bottom)) return 0;
     return g.bottom - d.top;
   };
-  G.system = sheetSystem({ redraw: () => { X.grid?.schedule(); X.side?.changed(); X.menus?.updateDock(); } });
+  G.system = sheetSystem({ redraw: () => { X.grid?.schedule(); X.side?.changed(); X.dock?.update(); } });
   const grid = createGrid(G, stage.querySelector(".sx-grid"));
 
   // the controller the menus and side parts use
@@ -211,10 +248,11 @@ export async function startSheet(A, ctx) {
   X.hiddenForAll = () => (G.sheet() ? filteredRows(G.sheet(), G.sid, (sid, r, c) => G.engine.show(sid, r, c), null) : new Set());
   // What this person sees of the tables for themselves (sheet-mine.js): read back before anything is drawn.
   const mine = X.mine = createMine(X, { button: foot.querySelector(".sx-views"), redraw: ({ sort }) => { seeRows({ sort }); grid.layout(); updateBars(); } });
-  X.whose = createWhose(X);
-  X.fix = createFix(X);
-  X.trace = createTrace(X);
-  X.tryout = createTryout(X);
+  const redrawAll = () => { seeRows({ sort: true }); grid.layout(); updateBars(); };
+  standIn(X);
+  X.acts = createActs(X);
+  X.askAgent = X.acts.askAgent;
+  X.dock = createDock(X);
   mine.load(h0.get("view"));
   seeRows({ sort: true });
   grid.layout();
@@ -225,17 +263,11 @@ export async function startSheet(A, ctx) {
     if (z < 1) grid.zoomTo(z, 0, 0);
   }
   const groups = createGroups(X);
-  X.sources = createSources(X, { redraw: () => { seeRows({ sort: true }); grid.layout(); updateBars(); } });
-  const menus = createMenus(X);
-  const side = createSide(X);
-  const pivot = createPivotPanel(X);
   X.checks = createChecks(X);
-  const notes = X.notes = createNotes(X);
-  X.said = createSaid(X);
   // The rows of a tab its filters hide, for an op that leaves them alone.
   X.hiddenRows = (sid) => { const S = G.model.sheets[sid], set = sid === G.sid ? G.hiddenRows : S ? filteredRows(S, sid, (id, r, c) => G.engine.show(id, r, c)) : new Set(); return set.size ? { skip: [...set].map((r) => r + 1) } : {}; };
   hooks.X = X;
-  X.menus = menus; X.groups = groups; X.side = side; X.pivot = pivot;
+  X.groups = groups;
 
   // ---------- the sheets as tabs
 
@@ -313,13 +345,13 @@ export async function startSheet(A, ctx) {
   });
   foot.querySelector(".sx-tablist").addEventListener("click", (e) => {
     const c = e.target.closest(".caret");
-    if (c) { const tab = c.closest(".sx-tab"); if (tab.dataset.sid !== G.sid) switchSheet(tab.dataset.sid); menus.tabMenu(c, tab.dataset.sid); }
+    if (c) { const tab = c.closest(".sx-tab"); if (tab.dataset.sid !== G.sid) switchSheet(tab.dataset.sid); X.menus.tabMenu(c, tab.dataset.sid); }
   });
   foot.querySelector(".sx-tablist").addEventListener("dblclick", (e) => { const tab = e.target.closest(".sx-tab"); if (tab && !G.readOnly) renameTab(tab.dataset.sid); });
   foot.querySelector(".sx-tablist").addEventListener("contextmenu", (e) => { const tab = e.target.closest(".sx-tab"); if (!tab) return; e.preventDefault(); const sid = tab.dataset.sid; if (sid !== G.sid) switchSheet(sid);
     // Switching draws the tabs again: the menu hangs from the tab as it is now, else it lands in the corner.
     const now = [...foot.querySelectorAll(".sx-tab")].find((t) => t.dataset.sid === sid);
-    menus.tabMenu(now?.querySelector(".caret") || now || null, sid); });
+    X.menus.tabMenu(now?.querySelector(".caret") || now || null, sid); });
   function renameTab(sid) {
     const tab = foot.querySelector(`.sx-tab[data-sid="${sid}"]`);
     if (!tab) return;
@@ -346,7 +378,7 @@ export async function startSheet(A, ctx) {
     // The new sheet takes the keyboard, so what is typed next goes in its A1 (not another click on +).
     if (apply([{ op: "sheet.add", id }])) { switchSheet(id); focusSink(); }
   });
-  foot.querySelector(".sx-list").addEventListener("click", (e) => menus.sheetList(e.currentTarget));
+  foot.querySelector(".sx-list").addEventListener("click", (e) => X.menus.sheetList(e.currentTarget));
   function nextSheetId() { let n = G.model.book.sheets.length + 1, id; do id = `s${n++}`; while (G.model.book.sheets.some((s) => s.id === id) || G.model.sheets[id]); return id + Math.random().toString(36).slice(2, 5); }
   X.nextSheetId = nextSheetId;
 
@@ -364,8 +396,8 @@ export async function startSheet(A, ctx) {
     renderTabs();
     updateBars();
     mine.draw();
-    side.sheetShown();
-    pivot.sheetShown(sid);
+    X.side.sheetShown();
+    X.pivot.sheetShown(sid);
   }
 
   // ---------- applying changes: here at once, then on the server
@@ -398,7 +430,7 @@ export async function startSheet(A, ctx) {
     if (!changes(out)) return out;
     for (const sh of out.changed.shifts) { shiftClip(sh); followOrder(sh); }
     ownMoved(out.changed.moves);
-    side.moved(out.changed.moves);
+    X.side.moved(out.changed.moves);
     afterLocal(out.changed);
     let entry = null;
     if (record && out.undo.length) { entry = { undo: out.undo, sid: G.sid, sel: sel || snapSel() }; U.undo.push(entry); if (U.undo.length > 200) U.undo.shift(); U.redo = []; }
@@ -445,7 +477,7 @@ export async function startSheet(A, ctx) {
     try { out = applySheetOps(G.model, ops, { engine: G.engine }); } catch (e) { toast(e.message, { error: true }); return null; }
     for (const sh of out.changed.shifts) { shiftClip(sh); followOrder(sh); }
     ownMoved(out.changed.moves);
-    side.moved(out.changed.moves);
+    X.side.moved(out.changed.moves);
     afterLocal(out.changed);
     if (lastStep && U.undo.at(-1) === lastStep) lastStep.undo = [...out.undo, ...lastStep.undo];
     else if (out.undo.length) { U.undo.push((lastStep = { undo: out.undo, sid: G.sid, sel: snapSel() })); U.redo = []; send(sortedOps(ops, out.results), lastStep); return out; }
@@ -494,8 +526,8 @@ export async function startSheet(A, ctx) {
     mine.draw();
     if (changed.book) renderTabs();
     updateBars();
-    side.changed(changed);
-    pivot.changed();
+    X.side.changed(changed);
+    X.pivot.changed();
   }
   // The rows on the screen: without the ones a filter hides, and in this person's own order. sort: as the values are now;
   // else the order stays the one there was, with the rows there are now.
@@ -579,7 +611,7 @@ export async function startSheet(A, ctx) {
       // Someone else's write came before ours: what ours did (a copy of a tab, say) may be other than what it did here.
       if (r.seq !== SY.seq + 1) SY.stale = { all: true };
       SY.seq = Math.max(SY.seq, r.seq);
-      side.historySoon();
+      X.side.historySoon();
     }
     if (!Q.size && !SY.stale && !SY.reading) { SY.base = SY.seq; SY.also = null; }      // nobody else wrote, and all of ours is in
     if (!Q.size) refetch();
@@ -664,7 +696,7 @@ export async function startSheet(A, ctx) {
       // Two writes right after each other, on two tabs: the second one's event asks for its tab whole, as the cells changed
       // "since" this read leave its own out.
       if (want.all || want.every || want.seq >= Math.max(SY.ahead, d.seq)) SY.ahead = 0; else SY.ahead = Math.max(SY.ahead, d.seq);
-      side.historySoon();
+      X.side.historySoon();
     }
   }
   // What others moved since the last read: our steps back and forward, the selection and what was copied go to where
@@ -711,11 +743,11 @@ export async function startSheet(A, ctx) {
     if (G.sid === m.sheet) {
       timesMoved++;
       closeMenu();
-      menus.closePop();
+      X.menus.closePop();
       if (drag && drag.kind !== "cells") { drag = null; G.fillTo = null; }
       for (const fn of [...X.onMoved]) fn();
     }
-    side.moved([m], false);
+    X.side.moved([m], false);
   }
   // Rows or columns someone else put in or took out: the cell being typed in, the cells its formula reads, the selection
   // and what was copied go along with their cells.
@@ -819,8 +851,8 @@ export async function startSheet(A, ctx) {
     mine.save();
     mine.draw();
     updateBars({ keepField: true });
-    side.changed({ cells: touched, sheets: new Set(Object.keys(d.sheets)), structure: new Set(), layout: new Set(structure ? Object.keys(d.sheets) : []), book: bookChanged });
-    pivot.changed();
+    X.side.changed({ cells: touched, sheets: new Set(Object.keys(d.sheets)), structure: new Set(), layout: new Set(structure ? Object.keys(d.sheets) : []), book: bookChanged });
+    X.pivot.changed();
   }
 
   // ---------- undo and redo
@@ -1259,7 +1291,7 @@ export async function startSheet(A, ctx) {
     if (src === inputEl) edText.value = inputEl.value; else inputEl.value = edText.value;
     E.point = null;
     // "@" typed into an empty cell opens the insert menu
-    if (edText.value === "@" && E.origin !== "edit") { cancelEdit(); menus.atMenu(); return; }
+    if (edText.value === "@" && E.origin !== "edit") { cancelEdit(); X.menus.atMenu(); return; }
     paintEdit();
   }
   edText.addEventListener("input", () => onEditInput(edText));
@@ -1607,8 +1639,8 @@ export async function startSheet(A, ctx) {
       inputEl.readOnly = G.readOnly;
     }
     updateSum();
-    menus.updateDock();
-    side.selChanged();
+    X.dock.update();
+    X.side.selChanged();
     updateEmpty();
   }
   function refsOfStatic(text, sid = G.sid) {
@@ -1667,7 +1699,7 @@ export async function startSheet(A, ctx) {
     focusSink();
   }
   X.goTo = goTo;
-  $(".sx-name-more").addEventListener("click", (e) => menus.nameMenu(e.currentTarget));
+  $(".sx-name-more").addEventListener("click", (e) => X.menus.nameMenu(e.currentTarget));
 
   const sumEl = foot.querySelector(".sx-sum");
   let sumKind = "sum";
@@ -1734,7 +1766,7 @@ export async function startSheet(A, ctx) {
   function updateEmpty() {
     const S = G.sheet();
     const empty = !G.readOnly && S && !Object.keys(S.cells).length && !(S.charts || []).length && !G.editing;
-    menus.showStrip(empty);
+    X.dock.strip(empty);
   }
 
   // ---------- the pointer on the grid
@@ -1797,7 +1829,7 @@ export async function startSheet(A, ctx) {
         if (u.timeStamp - t0 > 500 || Math.hypot(u.clientX - x0, u.clientY - y0) > 8 || G.editing) return;
         // Tapping the one cell that's selected opens it (a phone's double tap is slow, and zooms).
         const one = G.sel.ranges.length === 1 && G.sel.ranges[0].r1 === G.sel.ranges[0].r2 && G.sel.ranges[0].c1 === G.sel.ranges[0].c2;
-        if (one && G.sel.r === h.r && G.sel.c === h.c && !G.readOnly && X.cell(h.r, h.c)?.type !== "checkbox") { if (!side.filterClicked(h.r, h.c, h)) tapCell(h.r, h.c); }
+        if (one && G.sel.r === h.r && G.sel.c === h.c && !G.readOnly && X.cell(h.r, h.c)?.type !== "checkbox") { if (!filterClicked(h.r, h.c, h)) tapCell(h.r, h.c); }
         else pressCell(h, e);
       }, { once: true, signal: done.signal });
       return;
@@ -1816,24 +1848,35 @@ export async function startSheet(A, ctx) {
     const cell = X.cell(h.r, h.c);
     if (!e.shiftKey && !add && cell?.type === "checkbox" && onCheckbox(h)) { toggleCheck(h.r, h.c); return; }
     // a dropdown's arrow (the right of the cell): its list at once; elsewhere in it, one click selects and a second opens
-    if (!e.shiftKey && !add && cell?.type === "dropdown" && !dbl && e.pointerType !== "touch" && !G.readOnly) { const b = grid.cellBox(h.r, h.c); if (h.vx > b.x + b.w - 22) { menus.pickOption(h.r, h.c); return; } }
+    if (!e.shiftKey && !add && cell?.type === "dropdown" && !dbl && e.pointerType !== "touch" && !G.readOnly) { const b = grid.cellBox(h.r, h.c); if (h.vx > b.x + b.w - 22) { X.menus.pickOption(h.r, h.c); return; } }
     if (dbl) {
-      if (cell?.type === "dropdown" || cell?.type === "person") { menus.pickOption(h.r, h.c); return; }
-      if (cell?.type === "date") { menus.datePicker(h.r, h.c); return; }
+      if (cell?.type === "dropdown" || cell?.type === "person") { X.menus.pickOption(h.r, h.c); return; }
+      if (cell?.type === "date") { X.menus.datePicker(h.r, h.c); return; }
       startEdit();
       return;
     }
     if (e.pointerType === "touch") tapTip(h, e);
-    side.cellClicked(h.r, h.c, h);
-    if (!e.shiftKey && !add) pivot.clicked(h.r, h.c);
+    if (!filterClicked(h.r, h.c, h)) X.side.cellClicked(h.r, h.c);
+    if (!e.shiftKey && !add) X.pivot.clicked(h.r, h.c);
     drag = e.pointerType === "touch" ? null : { kind: "cells", add };   // a finger moving scrolls; it doesn't stretch the selection
+  }
+  // The filter button at the end of a table's header cell, pressed: its column's filter opens.
+  function filterClicked(r, c, h) {
+    const S = G.sheet();
+    for (const t of S.tables || []) {
+      const g = parseRange(t.range);
+      if (!g || t.header === false || r !== g.r1 || c < g.c1 || c > g.c2 || quietTable(t, S)) continue;
+      const b = grid.cellBox(r, c);
+      if (h?.vx > b.x + b.w - 22) { X.menus.filterColumn(t, c - g.c1); return true; }
+    }
+    return false;
   }
   // A finger's tap on a cell: one that isn't selected is selected, the selected one opens.
   function tapCell(r, c) {
     if (G.sel.r !== r || G.sel.c !== c) { setSel(r, c); focusSink(); return; }
     const type = X.cell(r, c)?.type;
-    if (type === "dropdown" || type === "person") menus.pickOption(r, c);
-    else if (type === "date") menus.datePicker(r, c);
+    if (type === "dropdown" || type === "person") X.menus.pickOption(r, c);
+    else if (type === "date") X.menus.datePicker(r, c);
     else if (type !== "checkbox") startEdit();
   }
   function onCheckbox(h) { const b = grid.cellBox(h.r, h.c); const st = X.cell(h.r, h.c)?.s || {}; const x0 = st.al === "left" ? b.x + 5 : st.al === "right" ? b.x + b.w - 18 : b.x + (b.w - 13) / 2; return h.vx >= x0 - 4 && h.vx <= x0 + 17; }
@@ -1843,13 +1886,12 @@ export async function startSheet(A, ctx) {
     const h = grid.hit(e.clientX, e.clientY);
     if (!drag) {
       sc.style.cursor = h.area === "colEdge" ? "col-resize" : h.area === "rowEdge" ? "row-resize" : h.area === "fill" ? "crosshair" : h.area === "cell" && h.edge && !G.readOnly ? "move" : h.area === "leftout" ? "pointer" : (h.area === "rowhead" || h.area === "colhead") && !G.readOnly && G.sel.ranges.length === 1 && (h.area === "rowhead" ? selRange().c2 >= FULL_C && h.r >= selRange().r1 && h.r <= selRange().r2 : selRange().r2 >= FULL_R && h.c >= selRange().c1 && h.c <= selRange().c2) ? "grab" : (h.area === "cell" && X.cell(h.r, h.c)?.type === "checkbox" && onCheckbox(h)) ? "pointer" : "cell";
-      side.hover(h);
       errTip(h, e);
-      notes.hover(h);
+      X.notes.hover(h);
       return;
     }
     errTip(null);
-    notes.close();
+    X.notes.close();
     dragTo(e.clientX, e.clientY);
     // scroll when the pointer leaves the grid
     const b = sc.getBoundingClientRect();
@@ -1901,13 +1943,13 @@ export async function startSheet(A, ctx) {
       errTipEl.style.top = (e.clientY + 18) + "px";
       return;
     }
-    // (an error says what is wrong in a card one can press: viewer/sheet-notes.js)
+    // (an error says what is wrong in a card one can press: viewer/sheet-X.notes.js)
     errTipEl?.remove(); errTipEl = null;
   }
-  sc.addEventListener("pointerleave", (e) => { if (e.pointerType !== "touch") { errTip(null); notes.leave(); } });
+  sc.addEventListener("pointerleave", (e) => { if (e.pointerType !== "touch") { errTip(null); X.notes.leave(); } });
   // A finger has no hover: a tap on the cell (it has lifted by now) shows its note, its link and what its error means,
   // until the next tap, a scroll or typing.
-  function tapTip(h, e) { errTip(null); errTip(h, e); notes.tap(h); }
+  function tapTip(h, e) { errTip(null); errTip(h, e); X.notes.tap(h); }
   function dragTo(x, y) {
     const h = grid.hit(x, y);
     if (!drag) return;
@@ -1957,7 +1999,7 @@ export async function startSheet(A, ctx) {
       const t = G.fillTo;
       G.fillTo = null;
       // For a finger the handle reaches over a good part of its cell: one that lifts where it landed was a tap on the cell.
-      if (!t && d.tap && e.timeStamp - d.tap.t < 500 && Math.hypot(e.clientX - d.tap.x, e.clientY - d.tap.y) <= 8) { if (!side.filterClicked(d.tap.r, d.tap.c, d.tap.h)) tapCell(d.tap.r, d.tap.c); return; }
+      if (!t && d.tap && e.timeStamp - d.tap.t < 500 && Math.hypot(e.clientX - d.tap.x, e.clientY - d.tap.y) <= 8) { if (!filterClicked(d.tap.r, d.tap.c, d.tap.h)) tapCell(d.tap.r, d.tap.c); return; }
       if (t) fill(d.src, t);
       grid.schedule();
     }
@@ -2059,9 +2101,9 @@ export async function startSheet(A, ctx) {
     if (G.editing?.formula && h.area === "cell" && (e.held || e.pointerType === "touch")) return;
     if (G.editing) commitEdit();
     const inSel = (r, c) => G.sel.ranges.some((g) => r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2);
-    if (h.area === "colhead") { if (!inSel(0, h.c) || selRange().r2 < FULL_R) setSel(0, h.c, { range: { r1: 0, c1: h.c, r2: FULL_R, c2: h.c } }); menus.headerMenu("col", e.clientX, e.clientY); return; }
-    if (h.area === "rowhead") { if (!inSel(h.r, 0) || selRange().c2 < FULL_C) setSel(h.r, 0, { range: { r1: h.r, c1: 0, r2: h.r, c2: FULL_C } }); menus.headerMenu("row", e.clientX, e.clientY); return; }
-    if (h.area === "cell") { if (!inSel(h.r, h.c)) setSel(h.r, h.c); menus.cellMenu(e.clientX, e.clientY); }
+    if (h.area === "colhead") { if (!inSel(0, h.c) || selRange().r2 < FULL_R) setSel(0, h.c, { range: { r1: 0, c1: h.c, r2: FULL_R, c2: h.c } }); X.menus.headerMenu("col", e.clientX, e.clientY); return; }
+    if (h.area === "rowhead") { if (!inSel(h.r, 0) || selRange().c2 < FULL_C) setSel(h.r, 0, { range: { r1: h.r, c1: 0, r2: h.r, c2: FULL_C } }); X.menus.headerMenu("row", e.clientX, e.clientY); return; }
+    if (h.area === "cell") { if (!inSel(h.r, h.c)) setSel(h.r, h.c); X.menus.cellMenu(e.clientX, e.clientY); }
   });
 
   // pointing at cells while typing a formula puts in their reference
@@ -2158,11 +2200,11 @@ export async function startSheet(A, ctx) {
   // when the cell has nothing to open.
   function choose() {
     const { r, c } = G.sel, type = G.readOnly ? null : X.cell(r, c)?.type;
-    if (type === "dropdown" || type === "person") { atCell(() => menus.pickOption(r, c, true)); return true; }
-    if (type === "date") { atCell(() => menus.datePicker(r, c, true)); return true; }
+    if (type === "dropdown" || type === "person") { atCell(() => X.menus.pickOption(r, c, true)); return true; }
+    if (type === "date") { atCell(() => X.menus.datePicker(r, c, true)); return true; }
     const S = G.sheet(), t = tableAt(S, r, c), g = t && parseRange(t.range);
     if (!t || t.header === false || r !== g.r1 || quietTable(t, S)) return false;
-    menus.filterColumn(t, c - g.c1);
+    X.menus.filterColumn(t, c - g.c1);
     return true;
   }
   // The tab next to this one, without the hidden ones; the first and the last are the ends.
@@ -2195,20 +2237,20 @@ export async function startSheet(A, ctx) {
     for (const { r, c } of puts) widen(G.sheet(), r, c);
     if (taken.length) toast(`${taken.slice(0, 3).join(", ")}${taken.length > 3 ? ` and ${taken.length - 3} more` : ""} ${taken.length > 1 ? "hold" : "holds"} something already and stayed`);
   }
-  const locale = () => LOCALES[G.model.book.locale] || LOCALES["en-US"], shows = (fmt) => () => menus.setFormat(fmt());
+  const locale = () => LOCALES[G.model.book.locale] || LOCALES["en-US"], shows = (fmt) => () => X.acts.format({ fmt: fmt() });
   // the keys of the list that work only here, not while typing in a cell (the rest are below)
   const KEYS = {
-    choose: () => choose() || stepTab(1), tabNext: () => stepTab(1), tabPrev: () => stepTab(-1), menu: () => atCell(() => { const b = grid.cellBox(G.sel.r, G.sel.c), at = grid.canvas.getBoundingClientRect(); menus.cellMenu(at.left + b.x + Math.min(b.w, 40), at.top + b.y + b.h, false, true); }),
+    choose: () => choose() || stepTab(1), tabNext: () => stepTab(1), tabPrev: () => stepTab(-1), menu: () => atCell(() => { const b = grid.cellBox(G.sel.r, G.sel.c), at = grid.canvas.getBoundingClientRect(); X.menus.cellMenu(at.left + b.x + Math.min(b.w, 40), at.top + b.y + b.h, false, true); }),
     toCell: () => { grid.reveal(G.sel.r, G.sel.c); grid.schedule(); },
     today: () => startEdit({ text: today(), origin: "type" }), now: () => startEdit({ text: timeNow(), origin: "type" }),
-    sum: autoSum, strike: () => menus.toggleStyle("st"), insert: () => menus.insertLines(), remove: () => menus.deleteLines(),
-    pasteFormats: () => pasteFromClipboard("formats"), formulas: () => menus.toggleFormulas(),
+    sum: autoSum, strike: () => X.acts.toggleStyle("st"), insert: () => X.acts.insertLines(), remove: () => X.acts.deleteLines(),
+    pasteFormats: () => pasteFromClipboard("formats"), formulas: () => X.acts.toggleFormulas(),
     asNumber: shows(() => "#,##0.00"), asTime: shows(timeFmt), asDate: shows(() => locale().date), asMoney: shows(() => `${locale().cur}#,##0.00`), asPercent: shows(() => "0%"), asScience: shows(() => "0.00E+00"),
   };
   sink.addEventListener("keydown", (e) => {
     const mod = e.metaKey || e.ctrlKey, k = e.key;
     if (G.editing || e.isComposing || e.keyCode === 229) return;
-    if (notes.key(e)) return;
+    if (X.notes.key(e)) return;
     // the ones the list of shortcuts says, by the key itself where Option types another sign (viewer/keys.js)
     // (AltGr on a Windows keyboard says Ctrl+Alt, and types)
     const is = e.getModifierState?.("AltGraph") ? new Set() : pressed("sheet", e), act = is.has("choose") ? KEYS.choose : [...is].map((id) => KEYS[id]).find(Boolean);
@@ -2232,7 +2274,7 @@ export async function startSheet(A, ctx) {
       return;
     }
     if (k === "F2") { e.preventDefault(); startEdit(); return; }
-    if (k === "Escape") { if (G.copied) { G.copied = null; grid.schedule(); } else if (X.tryout.on()) X.tryout.close(); else if (X.trace.on()) X.trace.close(); else if (X.tour.on()) X.tour.stop(); side.escape(); return; }
+    if (k === "Escape") { if (G.copied) { G.copied = null; grid.schedule(); } else if (X.tryout.on()) X.tryout.close(); else if (X.trace.on()) X.trace.close(); else if (X.tour.on()) X.tour.stop(); X.side.escape(); return; }
     // with Shift the selection reaches to there from the cell it began at
     if (e.shiftKey && (k === "Home" || k === "End")) {
       e.preventDefault();
@@ -2250,7 +2292,7 @@ export async function startSheet(A, ctx) {
       if (key === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
       if (key === "y") { e.preventDefault(); redo(); return; }
       if (key === "a") { e.preventDefault(); selectAll(); return; }
-      if (key === "b" || key === "i" || key === "u") { e.preventDefault(); menus.toggleStyle({ b: "b", i: "i", u: "u" }[key]); return; }
+      if (key === "b" || key === "i" || key === "u") { e.preventDefault(); X.acts.toggleStyle({ b: "b", i: "i", u: "u" }[key]); return; }
       if (key === "v" && e.shiftKey) { pasteHow = "values"; return; }   // the paste event follows
       // Fill down and right: the first row (column) of the selection over the rest; one cell takes the one above
       // (left of) it. Formulas move with it, as the fill handle does.
@@ -2269,14 +2311,14 @@ export async function startSheet(A, ctx) {
         return;
       }
     }
-    if (mod && e.altKey && e.code === "KeyM") { e.preventDefault(); side.commentOn(G.sel.r, G.sel.c); return; }
+    if (mod && e.altKey && e.code === "KeyM") { e.preventDefault(); X.side.commentOn(G.sel.r, G.sel.c); return; }
     // Shift+Space: the whole row; Ctrl+Space: the whole column (as in Excel and Google Sheets).
     if (k === " " && e.shiftKey && !mod && !e.altKey) { e.preventDefault(); setSel(G.sel.r, 0, { ranges: blockRuns().map((g) => ({ ...g, c1: 0, c2: FULL_C })) }); return; }
     if (k === " " && e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); const g = selRange(); setSel(0, g.c1, { range: { r1: 0, c1: g.c1, r2: FULL_R, c2: g.c2 } }); return; }
     if (k === " " && X.cell(G.sel.r, G.sel.c)?.type === "checkbox") { e.preventDefault(); toggleCheck(G.sel.r, G.sel.c); return; }
     if (!mod && !e.altKey && k.length === 1) {
       e.preventDefault();
-      if (k === "@" && !G.readOnly) { menus.atMenu(); return; }
+      if (k === "@" && !G.readOnly) { X.menus.atMenu(); return; }
       const cell = X.cell(G.sel.r, G.sel.c);
       if (cell?.type === "checkbox") return;
       if (isProtected(G.sel.r, G.sel.c)) { guard([{ r1: G.sel.r, c1: G.sel.c, r2: G.sel.r, c2: G.sel.c }]).then((y) => y && startEdit({ text: k, origin: "type" })); return; }
@@ -2363,7 +2405,7 @@ export async function startSheet(A, ctx) {
     tickCopy();
   }
   function tickCopy() { if (!G.copied) return; grid.schedule(); setTimeout(tickCopy, 120); }
-  document.addEventListener("copy", (e) => { if (document.activeElement !== sink || G.editing) return; e.preventDefault(); if (side.copySelected?.(e)) return; copySelection(false, e); });
+  document.addEventListener("copy", (e) => { if (document.activeElement !== sink || G.editing) return; e.preventDefault(); if (X.side.copySelected?.(e)) return; copySelection(false, e); });
   document.addEventListener("cut", (e) => { if (document.activeElement !== sink || G.editing || G.readOnly) return; e.preventDefault(); copySelection(true, e); });
   document.addEventListener("paste", (e) => {
     if (document.activeElement !== sink || G.editing) return;
@@ -2464,7 +2506,7 @@ export async function startSheet(A, ctx) {
         toast(`Pasted in one column. Split it at the ${sep === "," ? "commas" : "semicolons"}?`, { ms: 12000, action: { label: "Split into columns", onClick: () => {
           if (G.sid !== sid || U.undo.at(-1) !== top) return;
           setSel(at.r, at.c, { ranges: to.gs });
-          menus.splitColumn(sep);
+          X.menus.splitColumn(sep);
         } } });
       }
     }
@@ -2588,22 +2630,24 @@ export async function startSheet(A, ctx) {
   };
   G.filteredTables = () => (G.sheet().tables || []).filter((t) => { const x = mine.seen(t); return x.query || Object.keys(x.filters || {}).length; }).map((t) => parseRange(t.range)).filter(Boolean);
   const drawn = [];
-  // A guided tour of the sheet that the agent gave in the chat (sheet-tour.js): read when there is one to show.
+  // A guided tour of the sheet that the agent gave in the chat (sheet-tour.js): read when there is one to show, with the
+  // charts it can lead to.
   // (toured: the ones that were there when the comments were first read; a later one starts by itself)
   let touring = null, counted = false;
   const toured = new Set(), count = () => { if (!counted && ctx.threads.state?.loaded) { counted = true; for (const m of tours()) toured.add(m); } return counted; };
   const tours = () => ctx.threads.chats().flatMap((t) => t.messages.filter((m) => m.tour).map((m) => m.id));
   X.tour = { on: () => false, last: () => ctx.threads.chats().flatMap((t) => t.messages.filter((m) => m.tour).map((m) => ({ thread: t.id, id: m.id, at: m.at }))).sort((a, b) => String(a.at).localeCompare(b.at)).at(-1), start: (m) => tour((T) => T.start(m.thread, m.id)) };
-  const tour = (fn) => (touring ||= whenUsed(import("./sheet-tour.js")).then(
-    (m) => m.createTour(X, { threads: ctx.threads, chat: ctx.chat, onDraw: (f) => drawn.push(f), chart: (id) => ({ box: () => side.chartBox(id), bring: () => side.bringChart(id) }), known: toured }),
+  const tour = (fn) => (touring ||= whenUsed(Promise.all([import("./sheet-tour.js"), LATE()])).then(
+    ([m]) => m.createTour(X, { threads: ctx.threads, chat: ctx.chat, onDraw: (f) => drawn.push(f), chart: (id) => ({ box: () => X.side.chartBox(id), bring: () => X.side.bringChart(id) }), known: toured }),
     (e) => { touring = null; throw e; })).then(fn).catch((e) => toast(e.message, { error: true }));
-  G.afterDraw = () => { if (G.editing) placeEditor(); side.place(); X.fix.place(); X.trace.place(); X.tryout.place(); menus.place(); groups.place(); for (const fn of drawn) fn(); };
+  G.afterDraw = () => { if (G.editing) placeEditor(); X.side.place(); X.fix.place(); X.trace.place(); X.tryout.place(); X.menus.place(); groups.place(); for (const fn of drawn) fn(); };
   G.onScroll = () => { closeMenu(); errTip(null); };
 
   // ---------- versions: an older one shown read-only
 
   // list: the versions, newest first, so it can be compared with the one before, now, or another.
   async function showVersion(v, data, list = []) {
+    try { await loadCompare(); } catch (e) { toast(e.message, { error: true }); return; }
     if (G.editing) commitEdit();
     X.tryout.close();
     if (!G.viewing) G.viewing = { liveModel: G.model, liveEngine: G.engine, cache: new Map() };
@@ -2629,17 +2673,17 @@ export async function startSheet(A, ctx) {
       if (!await askName(A.id, v)) return;
       b.textContent = v.name ? "Rename" : "Name";
       bar.querySelector(".sx-vwhat").textContent = `${called(v, () => when)} · ${who}`;
-      side.loadHistory();
+      X.side.loadHistory();
     });
     bar.querySelector(".sx-back").addEventListener("click", () => closeVersion());
     bar.querySelector(".sx-putback").addEventListener("click", () => putBack());
     bar.querySelector(".sx-restore").addEventListener("click", async () => {
       if (!(await settled())) { toast("Some of your changes aren't saved yet. Restore once they are.", { error: true }); return; }
-      try { await req("POST", `${base}/versions/${enc(v.id)}/restore`, {}); clearUndo(); closeVersion(); await refetch(true); toast("Restored. The sheet before is kept as a version too."); side.loadHistory(); } catch (e) { toast(e.message, { error: true }); }
+      try { await req("POST", `${base}/versions/${enc(v.id)}/restore`, {}); clearUndo(); closeVersion(); await refetch(true); toast("Restored. The sheet before is kept as a version too."); X.side.loadHistory(); } catch (e) { toast(e.message, { error: true }); }
     });
     seeRows({ sort: true });
     grid.layout(); renderTabs(); updateBars(); mine.draw();
-    side.changed({ cells: new Map(), sheets: new Set(), structure: new Set([G.sid]), book: true });
+    X.side.changed({ cells: new Map(), sheets: new Set(), structure: new Set([G.sid]), book: true });
     compareWith(startWith(list, v));
   }
   const verLabel = (x) => (x.current ? "Now" : called(x, (at) => new Date(at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })));
@@ -2708,8 +2752,8 @@ export async function startSheet(A, ctx) {
     if (!G.model.sheets[G.sid]) G.sid = G.model.book.sheets[0].id;
     seeRows({ sort: true });
     grid.layout(); renderTabs(); updateBars(); mine.draw();
-    side.changed({ cells: new Map(), sheets: new Set(), structure: new Set([G.sid]), book: true });
-    side.versionClosed?.();
+    X.side.changed({ cells: new Map(), sheets: new Set(), structure: new Set([G.sid]), book: true });
+    X.side.versionClosed?.();
     renderBackBar();
   }
   // In an older version: the selected cells as they are in it put in today's sheet (values, formulas, formats), and
@@ -2761,7 +2805,7 @@ export async function startSheet(A, ctx) {
     renderBackBar();
     seeRows({ sort: true });
     grid.layout(); renderTabs(); updateBars(); mine.draw();
-    side.changed({ cells: new Map(), sheets: new Set(), structure: new Set([G.sid]), book: true });
+    X.side.changed({ cells: new Map(), sheets: new Set(), structure: new Set([G.sid]), book: true });
   };
   X.swapBack = closeVersion;
   X.putBack = putBack;
@@ -2834,7 +2878,7 @@ export async function startSheet(A, ctx) {
     if (document.activeElement === document.body) focusSink();      // the button pressed for it has gone
     seeRows({ sort: true });
     grid.layout(); renderTabs(); updateBars(); mine.draw();
-    side.changed({ cells: new Map(), sheets: new Set(), structure: new Set([G.sid]), book: true });
+    X.side.changed({ cells: new Map(), sheets: new Set(), structure: new Set([G.sid]), book: true });
   }
   async function takeBack(all) {
     const V = G.viewing;
@@ -2872,8 +2916,8 @@ export async function startSheet(A, ctx) {
 
   // ---------- the top bar's +, and the title menu
 
-  $("#sx-new-btn").addEventListener("click", (e) => menus.newMenu(e.currentTarget));
-  $("#sx-comments").addEventListener("click", () => side.openPanel());
+  $("#sx-new-btn").addEventListener("click", (e) => X.menus.newMenu(e.currentTarget));
+  $("#sx-comments").addEventListener("click", () => X.side.openPanel());
 
   // volatile formulas (TODAY, NOW) once a minute
   setInterval(() => { if (!G.viewing && G.engine.formulaCount()) { G.engine.tick(); grid.schedule(); } }, 60000);
@@ -2887,9 +2931,37 @@ export async function startSheet(A, ctx) {
   });
   addEventListener("beforeunload", (e) => { if (typed() && !savable()) e.preventDefault(); });
 
+  // ⌘P: the tab in the browser's own print dialog (viewer/sheet-side.js)
+  document.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && (e.key === "p" || e.key === "P") && !G.editing) { e.preventDefault(); X.side.printTab(); }
+  });
+  // A file let go here before its part is in: kept from the browser, which would open it in place of the page.
+  const drop = (e) => {
+    if (![...(e.dataTransfer?.types || [])].includes("Files")) return;
+    e.preventDefault();
+    if (e.type === "drop") X.side.dropped([...e.dataTransfer.files]);
+  };
+  for (const t of ["dragover", "drop"]) document.addEventListener(t, drop);
+
   renderTabs();
   updateBars();
   mine.draw();
+  MENUS.when((m) => {
+    if (X.ownMenus) return;
+    X.ownMenus = m.createMenus(X);
+    X.menus = { ...X.ownMenus, cellMenu: X.menus.cellMenu, tableMenu: X.menus.tableMenu };
+  });
+  LATE.when((m) => {
+    for (const t of ["dragover", "drop"]) document.removeEventListener(t, drop);
+    m.createParts(X, { redraw: redrawAll });
+    updateBars();
+    grid.schedule();
+    if (G.editing) suggest();
+  });
+  // (asked for again once the page is quiet: viewer/later.js). A tab with charts is read with them: they don't wait.
+  const menus = MENUS();
+  (G.sheet()?.charts?.length ? LATE() : menus.then(() => LATE())).catch(() => {});
+  menus.catch(() => {});
   // a cell linked from a dashboard by what it shows (#sheet=…&look=85 cash): the first one on the tab, read down the columns
   const look = h0.get("look");
   if (look != null && look !== "") {
@@ -2908,11 +2980,10 @@ export async function startSheet(A, ctx) {
   addEventListener("hashchange", () => { const to = linked(); if (to?.[1] === "tour") tour((T) => T.start(decodeURIComponent(to[2]))); else lit(); });
   lit();
   ctx.threads.load().then(() => {
-    side.threadsLoaded();
+    LATE.when(() => { X.side.threadsLoaded(); if (cm?.[1] === "comment") X.side.openThread(cm[2]); });
     count();
     ctx.threads.subscribe(() => { if (count() && (touring || tours().some((m) => !toured.has(m)))) tour((T) => T.news()); });
-    if (cm?.[1] === "comment") side.openThread(cm[2]);
-    else if (cm) tour((T) => T.start(decodeURIComponent(cm[2])));
+    if (cm?.[1] === "tour") tour((T) => T.start(decodeURIComponent(cm[2])));
   });
   // The grid has the keys, unless a field was pressed while a long sheet was still read and drawn: what is typed next is
   // meant for that one (it would go into A1).
@@ -2937,13 +3008,15 @@ export async function startSheet(A, ctx) {
 
   return {
     onChange,
+    // resolves once the charts are drawn too, however often their part has to be asked for
+    drawn: async () => { while (!LATE.now()) { try { await LATE(); } catch { await new Promise((r) => setTimeout(r, 1000)); } } },
     // the design system it is on, or none: its colours, font and charts (lib/ds.mjs sheetLook)
     systemChanged: (look) => G.system.set(look),
     selectedWords,
     tour: (thread, message) => tour((T) => T.start(thread, message)),
     // an Excel file of it came back, or one was taken or left (lib/http.mjs)
     onBack: (evt) => loadBacks(evt),
-    onVersions: () => side.loadHistory(),
+    onVersions: () => X.side.loadHistory(),
     refresh: () => refetch(true),
     // The hosted site comes by every few seconds (viewer/artifact.js). Once the render's time moved: the cells changed
     // since (the whole tabs when that can't be told), and what came back beside it (an Excel file brought in on Your
@@ -2956,13 +3029,14 @@ export async function startSheet(A, ctx) {
       return refetch().then(() => { if (!SY.stale) readFor = at; });
     },
     history: { get canUndo() { return U.undo.length > 0; }, get canRedo() { return U.redo.length > 0; }, undo, redo },
-    closePanels() { side.closePanel(); },
+    closePanels() { X.side.closePanel(); },
     renamed: () => {},
-    findIn: (q, opts) => side.findIn(q, opts), findOpened: () => side.findOpened(), replaceIn: side.replaceIn, findAfter: side.findAfter,
+    findIn: (q, opts) => LATE().then(() => X.side.findIn(q, opts)), replaceIn: (...a) => LATE().then(() => X.side.replaceIn(...a)), findAfter: (...a) => X.side.findAfter(...a),
+    findOpened: () => { const on = { ranges: selRanges().map(X.clip), sid: G.sid }; LATE.when(() => X.side.findOpened(on)); },
     // the find bar closed (Escape, its ×): the keys go to the grid again, so Cmd+Z takes back a Replace all at once
     refocus: () => X.focusSink(),
-    exportItems: () => side.exportItems(),
-    moreMenu: (anchor, H) => menus.titleMenu(anchor, H),
+    exportItems: () => LATE().then(() => X.side.exportItems()),
+    moreMenu: (anchor, H) => X.menus.titleMenu(anchor, H),
     // What agent-live.js outlines an agent's cells with.
     agentView: {
       over: grid.over, onDraw: (fn) => drawn.push(fn), box: grid.boxOf, reveal: grid.reveal,

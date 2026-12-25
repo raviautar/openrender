@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 
 const V = path.join(path.dirname(fileURLToPath(import.meta.url)), "../viewer");
@@ -20,18 +21,29 @@ function atOnce(...entries) {
   }
   return seen;
 }
-const ALL = ["artifact.js", "comments.js", "panel.js", "agent-live.js"];
+const ALL = ["artifact.js"];
 const KINDS = { design: "design.js", whiteboard: "whiteboard.js", doc: "doc.js", slides: "slides.js", sheet: "sheet.js", data: "dash.js", "design-system": "ds.js" };
-// file -> what it serves; the kinds that do need it at once
+// How much a kind asks for at once, in KB zipped, each script without its comments and indentation (a tenth more
+// than the hosted build sends). On a slow phone 18 KB is a tenth of a second. More than this: is it needed to read and to type the first
+// word? If not, viewer/later.js loads it after that; if so, raise the number with what it buys.
+const MOST = { design: 238, whiteboard: 200, doc: 314, slides: 213, sheet: 385, data: 167, "design-system": 290 };
+const weight = (f) => zlib.gzipSync(fs.readFileSync(path.join(V, f), "utf8").replace(/^[ \t]*\/\/.*\n/gm, "").replace(/^[ \t]+/gm, ""), { level: 6 }).length / 1024;
+// file -> what it serves; no kind needs it at once
 const LATER = {
   "icon-pick.js": "choosing an icon", "code-diff.js": "what an agent changed in code", "same-part.js": "the same piece on other artboards", "zip-long.js": "sending more than a megabyte",
   "sheet-compare.js": "two versions compared", "sheet-back.js": "an Excel file that came back", "sheet-match.js": "an Excel file that came back", "sheet-said.js": "a formula, a rule or a chart in words", "sheet-why.js": "an error's card",
   "deck-take.js": "a PowerPoint file that came back", "sheet-figures.js": "a slide's numbers from a sheet", "slide-replace.js": "Find and replace in a deck",
+  "artifact-more.js": "the ··· menu", "details.js": "the ··· menu", "share.js": "sharing and export", "design-files.js": "files brought in", "import-many.js": "files brought in", "agent-live.js": "what an agent did",
+  "comments.js": "comments", "panel.js": "the side panel", "chat.js": "the chat", "find.js": "Find", "versions.js": "the version history", "broken.js": "what doesn't work in an artboard",
+  "sheet-menus.js": "a sheet's menus", "sheet-side.js": "a sheet's comments and side panels", "sheet-chart.js": "a sheet's charts", "sheet-sort.js": "sorting", "sheet-try.js": "trying values out", "sheet-trace.js": "where a number comes from",
+  "present.js": "presenting", "slides-more.js": "presenting and charts on a slide", "slide-chart.js": "charts on a slide", "doc-panels.js": "a doc's comment list, versions and export", "doc-beside.js": "two docs side by side", "emoji.js": "emoji",
 };
 
 for (const [kind, entry] of Object.entries(KINDS)) test(`${kind}: nothing asked for at once that only a later step needs`, () => {
   const now = atOnce(...ALL, entry), way = (f) => { const p = [f]; while ((f = now.get(f))) p.push(f); return p.join(" < "); };
   for (const [f, what] of Object.entries(LATER)) assert.ok(!now.has(f), `${way(f)}: only for ${what}`);
+  const kb = [...now.keys()].filter((f) => !f.startsWith("vendor/")).reduce((t, f) => t + weight(f), 0);
+  assert.ok(kb <= MOST[kind], `${kb.toFixed(0)} KB asked for at once, at most ${MOST[kind]}; the heaviest: ${[...now.keys()].sort((a, b) => weight(b) - weight(a)).slice(0, 5).join(", ")}`);
   assert.deepEqual([...now.keys()].filter((f) => /vendor\/|three|plotly|^part-/.test(f)).map(way), [], "no library of a chart, a 3D view or an editor");
 });
 
@@ -39,4 +51,11 @@ test("a dashboard asks for nothing of a doc's editor, slides nothing of a sheet'
   const dash = atOnce(...ALL, "dash.js"), deck = atOnce(...ALL, "slides.js");
   assert.deepEqual([...dash.keys()].filter((f) => /^doc-(edits|table-edits|editor|merge)\.js$/.test(f)), []);
   assert.deepEqual([...deck.keys()].filter((f) => /^sheet-/.test(f)), []);
+});
+
+// A name in a render's page that no file has would be asked for and never come (viewer/later.js later("./x.js")).
+test("every later part is a file of the viewer", () => {
+  const names = fs.readdirSync(V).filter((f) => f.endsWith(".js") && f !== "later.js").flatMap((f) => [...fs.readFileSync(path.join(V, f), "utf8").matchAll(/\blater\("\.\/([\w-]+\.js)"/g)].map((m) => m[1]));
+  assert.ok(names.length > 20);
+  assert.deepEqual(names.filter((f) => !fs.existsSync(path.join(V, f))), []);
 });

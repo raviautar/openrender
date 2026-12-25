@@ -28,6 +28,7 @@ test("an import says when not all of the file came in, and lists what", async ()
   await until(() => said().includes("Imported 1 tab, but not all of it"));
   Object.getPrototypeOf(document.body).showModal ||= () => {};
   [...document.querySelectorAll("button")].find((x) => x.textContent === "See what")._listeners.get("click").forEach((fn) => fn({ stopPropagation() {}, preventDefault() {} }));
+  await until(() => said().includes("The protection on"));
   assert.match(said(), /The protection on “Plan”: anyone can change its cells here\./);
   await p.stop();
 });

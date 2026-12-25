@@ -142,5 +142,5 @@ test("with something to undo, Undo is the first row of ···", () => {
 
 test("a render on its way says so until it's there, or can't be opened", () => {
   assert.match(html, /<body class="opening">/);
-  assert.match(fs.readFileSync(new URL("../viewer/artifact.js", import.meta.url), "utf8"), /start\(\)\.catch\(.*\)\.finally\(\(\) => (\{ opened = true; )?document\.body\.classList\.remove\("opening"\)(; \})?\)/);
+  assert.match(fs.readFileSync(new URL("../viewer/artifact.js", import.meta.url), "utf8"), /start\(\)\.catch\(.*\)\.finally\(\(\) => \{[^}]*document\.body\.classList\.remove\("opening"\);/);
 });

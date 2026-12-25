@@ -5,9 +5,10 @@
 // an agent's reads never count): viewers are the distinct names (or share-link visitors), views every open, and a
 // dotted line shows the views per day over the last 30 days. Storage is what the artifact's folder holds.
 
-import { icon, esc, toast, store, confirmDialog } from "./ui.js";
-import { K, pressed } from "./keys.js";
+import { icon, esc, toast, confirmDialog } from "./ui.js";
+import { K } from "./keys.js";
 import { keptCount, many, runtimeInfo } from "./render-call.js";
+import { toolbarHidden, hideToolbar } from "./page-first.js";
 
 const enc = encodeURIComponent;
 
@@ -21,27 +22,6 @@ export function sizeText(n) {
   let v = n, i = -1;
   do { v /= 1000; i++; } while (v >= 1000 && i < u.length - 1);
   return `${v < 10 ? Math.round(v * 10) / 10 : Math.round(v)} ${u[i]}`;
-}
-
-// ---------- the viewer: a name (the person's, or one this browser was given) or this browser as a visitor
-
-function visitorId() {
-  let v = store("oa-visitor");
-  if (!v || !/^[A-Za-z0-9]{8,32}$/.test(v)) {
-    const b = new Uint8Array(12);
-    crypto.getRandomValues(b);
-    v = [...b].map((x) => (x % 36).toString(36)).join("");
-    store("oa-visitor", v);
-  }
-  return v;
-}
-
-// The page was opened: one view, counted by the server.
-export function countView(id) {
-  const body = { visitor: visitorId() };
-  const name = store("oa-viewer-name");
-  if (name) body.viewer = name;
-  return fetch(`/api/artifacts/${enc(id)}/opened`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json()).catch(() => null);
 }
 
 // ---------- Hand off to an agent
@@ -237,25 +217,6 @@ export function hideHeader(on) {
   }
   if (!on) b?.remove();
   window.dispatchEvent(new Event("resize"));
-}
-
-// ---------- the bottom toolbar, hidden per viewer and type (⌥⌘.)
-
-const tbKey = (type) => `oa-hide-toolbar:${type}`;
-export const toolbarHidden = () => document.body.classList.contains("oa-hide-toolbar");
-let tbType = null;
-export function hideToolbar(on, { quiet = false } = {}) {
-  document.body.classList.toggle("oa-hide-toolbar", on);
-  if (tbType) store(tbKey(tbType), on ? "1" : "");
-  if (!quiet) toast(on ? `Bottom toolbar hidden. ${K("⌥⌘.")} shows it` : "Bottom toolbar shown");
-}
-// Types with a bottom toolbar: the shortcut, and the choice read back.
-export function initToolbarToggle(type) {
-  tbType = type;
-  if (store(tbKey(type)) === "1") hideToolbar(true, { quiet: true });
-  addEventListener("keydown", (e) => {
-    if (pressed(type, e).has("toolbar")) { e.preventDefault(); hideToolbar(!toolbarHidden()); }
-  });
 }
 
 // Details ›. opts: {pins: {hidden(), set(on)}, toolbar: true, header: {hidden(), set(on)}, extra: [items]}.

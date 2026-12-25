@@ -14,6 +14,7 @@ document.createElement = (tag) => {
   return el;
 };
 const { startDoc } = await import("../viewer/doc.js");
+const { later } = await import("../viewer/later.js");
 const { hashText } = await import("../viewer/doc-md.js");
 
 const BARS = `<header class="topbar"><div class="title-wrap"></div><button type="button" id="more-btn" aria-label="More actions"></button><div class="spacer"></div></header>
@@ -55,6 +56,8 @@ export async function openPage({ md = { t1: "# One\n" }, names = {}, comments = 
     resolve: async (id, v) => { threads.thread(id).resolved = v; subs.forEach((f) => f()); }, reply: async () => ({}), edit: async () => ({}), moveAnchor: async () => {},
   };
   const page = await startDoc({ id: "x", title, type: "doc", updatedAt: new Date().toISOString(), readOnly }, { threads, onPanel() {}, chat: () => ({ open() {} }), info: {} });
+  // what the page loads once it is quiet: these tests press at once
+  await Promise.all(["./doc-panels.js", "./doc-beside.js", "./emoji.js"].map((f) => later(f)()));
   await tick(60);
   return Object.assign(page, { S, threads });
 }

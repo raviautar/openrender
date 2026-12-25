@@ -11,7 +11,7 @@ import { agentKind, kindSaid } from "../viewer/chart-kinds.js";
 import { fillFigures, staleFigures, sayFigure, valuesGot } from "../viewer/sheet-figures.js";
 import { lookOf } from "../viewer/slide-chart.js";
 import { systemLook } from "../viewer/chart-system.js";
-import { chartsOnSystem } from "../viewer/deck-looks.js";
+import { chartsOnSystem } from "../viewer/deck-look-charts.js";
 import { liftAside } from "../viewer/deck-ops.js";
 export { liftAside };
 import { contentHash, sameBase } from "../lib/base.mjs";
@@ -117,7 +117,7 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
     try { sy = await client.call("GET", `${base(aid)}/system`); } catch {}
     return systemLook({ ...lookOf(css, d.deck.background), slideW: sizeOf(d.deck.size).w }, sy);
   }
-  // The deck's charts from before it had its design system's colours (viewer/deck-looks.js chartsOnSystem), drawn in them
+  // The deck's charts from before it had its design system's colours (viewer/deck-look-charts.js), drawn in them
   // when draw is true: what the answer of use_design_system says of them, "" when there are none.
   async function olderCharts(aid, draw) {
     const { d } = await deckOf(aid), look = await chartLook(aid, d), found = [];
