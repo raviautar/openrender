@@ -19,7 +19,7 @@ export const IMPORT_SHEET = {
   name: "import_sheet", also: "import_file",
   description: "Bring an Excel, CSV or TSV file into a new sheet, or with id into that one as new tabs (never over one that holds something). Tell the user what the answer says didn't come in.",
   inputSchema: { type: "object", properties: {
-    path: { type: "string" }, ...SENT, id: { type: "string" }, sheet: str("CSV: the empty tab to fill, or whose list gets its rows."), title: { type: "string" },
+    path: { type: "string" }, ...SENT, id: { type: "string" }, sheet: str("The tab whose list gets the file's new rows, or an empty one a CSV fills."), title: { type: "string" },
     text: { type: "boolean", description: "CSV: keep 7.50 and =1+2 as text." },
   }, additionalProperties: false },
 };
@@ -48,7 +48,7 @@ export async function importSheet({ call, name, path: from, sent = null, id = nu
   const buf = sent ? sent.buf : localFile(from, { kind: "sheet", arg: "path", ToolError: Err });
   const file = sent ? sent.file : path.basename(String(from).trim()), ext = path.extname(file).slice(1).toLowerCase(), format = ext === "txt" ? "csv" : ext;
   if (!buf.length) throw new Err(`${file} is empty`);
-  if (format === "xlsx" && (sheet || text)) throw new Err(`${sheet ? "sheet" : "text"} is for a CSV or TSV file: an Excel file brings its own tabs, each value as it is stored`);
+  if (format === "xlsx" && text) throw new Err("text is for a CSV or TSV file: an Excel file brings each value as it is stored");
   if (!id && sheet) throw new Err("sheet is a tab of the sheet that id names; leave it out for a new sheet");
   if (id && title) throw new Err("title names a new sheet; with id the file goes into that one, and organize_artifact renames it");
   // An Excel file of a sheet here, come back: onto that sheet as the changes made in it, not a new one (lib/xlsx-back.mjs),
@@ -90,7 +90,7 @@ export function sheetImported(r, link, { undo = "To take it back: undo_change" }
     // (In a sheet that was there, the rows of its other tabs may have moved since they were read: get_sheet says.)
     ...(r.why ? [`${r.why}. ${r.made ? "So it is a sheet of its own now" : "So its tabs are beside the sheet's own now"}: tell the user.`] : []),
     ...(r.made && r.run ? [`base: ${r.seq}.${r.run}`] : []),
-    ...(r.near ? [`Its columns are those of the list on “${r.near.tab}” (${r.near.range}). When these are that list's next rows: undo_change, then import_file again with sheet ${JSON.stringify(r.near.sheet)}: its new rows go under the list, each column in its place, without the ones already there.`] : []),
+    ...(r.near ? [`${r.near.from ? `The columns of its “${r.near.from}”` : "Its columns"} are those of the list on “${r.near.tab}” (${r.near.range}). When these are that list's next rows: undo_change, then import_file again with sheet ${JSON.stringify(r.near.sheet)}: its new rows go under the list, each column in its place, without the ones already there.`] : []),
     ...(r.notEmpty ? [`“${r.notEmpty}” holds something, so the file has a tab of its own.`] : []),
     ...(r.renamed?.length ? [`Taken already, so named differently here: ${r.renamed.map((x) => `${x.tab ? "tab" : "name"} “${x.tab || x.name}” is now “${x.now}”`).join(", ")}.`] : []),
     ...(r.odd ? [`Stayed text in a column of numbers or dates, so a sum leaves ${r.odd.length + (r.oddMore || 0) === 1 ? "it" : "them"} out: ${r.odd.map((x) => `${x.at} “${x.says}”`).join(", ")}${r.oddMore ? ` and ${r.oddMore} more` : ""}.`] : []),
@@ -107,6 +107,7 @@ function addedLines(r, link, undo) {
   return [
     x.add ? `Added ${n(x.add)} of ${r.file} to the list on “${x.tab}” of "${r.title}" (${r.id}), rows ${x.at} to ${x.at + x.add - 1}, each column under its own name.` : `Nothing in ${r.file} is new to the list on “${x.tab}” of "${r.title}" (${r.id}).`,
     link,
+    ...(x.others ? [`Only its tab “${x.from}” was read: ${x.others.map((t) => `“${t}”`).join(", ")} stayed out.`] : []),
     ...(there ? [`${n(there)} of it ${there === 1 ? "was" : "were"} in the list already and went in no second time.`] : []),
     ...(x.differ.length ? [`${n(x.differ.length)} of it ${x.differ.length === 1 ? "is" : "are"} in the list too but read otherwise. The list kept its own; ask the user:`, ...listed(x.differ.map((d) => `row ${d.r + 1}${d.key ? ` (${d.key})` : ""}: ${d.cells.map((c) => `${c.name} is ${c.was}, ${c.now} in the file`).join("; ")}`))] : []),
     ...x.cols.map((c) => (c.how === "like" ? `Its column “${c.name}” went in “${c.to}”, by what is in it: say so.` : c.how === "new" ? `“${c.name}” is a new column, after the list's own.` : c.how === "sum" ? `“${c.name}” is worked out by the list's own formula, not taken from the file.` : `“${c.name}” isn't in the list and was left out: say so.`)),
