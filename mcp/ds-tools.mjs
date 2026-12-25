@@ -8,6 +8,7 @@ import { makeSeen, isStale, staleText, goneText, unreadText } from "./seen.mjs";
 import { syncFolder, syncLines } from "./ds-sync.mjs";
 import { allIn, isMedia, localFile } from "./local-file.mjs";
 import { shown } from "./show-file.mjs";
+import { screenLines } from "../lib/picture-read.mjs";
 
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
@@ -32,7 +33,7 @@ export const DS_TOOLS = [
   },
   {
     name: "write_design_system",
-    description: "Write a design system's files, all or none: {path: text | {\"from\"|\"base64\": \"...\"} | null}: tokens.json, README.md, components/<Comp>/..., fonts/, assets/<Group>/; what each holds: create_artifact's answer, the design-system skill. Fix what the answer says it refused.",
+    description: "Write a design system's files, all or none: {path: text | {\"from\"|\"base64\": \"...\"} | null}: tokens.json, README.md, components/<Comp>/..., fonts/, assets/<Group>/; what each holds: create_artifact's answer, the design-system skill.",
     inputSchema: obj({
       id, files: { type: "object" },
       note: str("What changed, in a line."),
@@ -77,6 +78,8 @@ function untouchedIndex(text) {
   try { const j = JSON.parse(text); return !j.libraries?.length && !j.groups?.length && !Object.keys(j.assetGroups || {}).length && Object.keys(j).every((k) => ["v", "layout", "title", "namespace", "libraries", "groups", "assetGroups", "lastChange"].includes(k)); } catch { return false; }
 }
 
+// A screenshot put in a system: what it is made of, for the tokens written next. Not a logo or an icon.
+const screens = (list) => { try { return screenLines(list.filter(([p, b]) => /\.png$/i.test(p) && !/^assets\/(logos?|icons?)\//i.test(p) && Buffer.isBuffer(b)).map(([p, b]) => [p.split("/").pop(), b])); } catch { return []; } };
 // What a dashboard on a system has of it.
 export const DASH_ON = "its page takes the system's colours, fonts and corners, and the system's own names work in it: write var(--name), never a value copied from it, and its type styles' and components' classes, so the page follows the system. The names: get_design_system with path api/tokens.md.";
 // What an agent needs of the system a sheet is on: its colours as the sheet takes them. "" when it is on none.
@@ -194,6 +197,7 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       for (const d of r.drops || []) out.push(`- ${dropLine(d)}`);
       for (const n of r.notes || []) out.push(`- note: ${n}`);
       if (fonts) out.push(`- note: tokens.json keeps the fonts put in before (type.fonts: ${[...new Set(fonts)].join(", ")}); name them in type.families`);
+      out.push(...screens((r.wrote || []).map((p) => { const v = Object.entries(files).find(([k]) => rel(k) === p)?.[1]; return [p, v?.base64 != null ? bytesOf(v.base64) : null]; })));
       if (r.noFont?.length) out.push(`- note: ${noFontLine(r.noFont)}`);
       const tall = typeof files["components/Cover/preview.html"] === "string" ? Number(/height\s*=\s*"?(\d+)/.exec(files["components/Cover/preview.html"].split("\n", 1)[0])?.[1]) : 0;
       if (tall > 360 || (tall && tall < 240)) out.push(`- note: the cover is shown 240 to 360 high: its ${tall} became ${tall > 360 ? 360 : 240}, so ${tall > 360 ? "what is below that is cut off" : "there is empty space under it"}`);
@@ -220,7 +224,7 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
         throw e;
       }
       if (r.hashes?.[p]) seen.wrote(aid, `project/${p}`, r.hashes[p]);
-      const lines = [`Stored ${r.path} (${r.size} bytes) · ${artifactLink(aid)}`];
+      const lines = [`Stored ${r.path} (${r.size} bytes) · ${artifactLink(aid)}`, ...screens([[p, buf]])];
       if (r.wrote.includes("tokens.json")) lines.push("Added to tokens.json type.fonts; name its family in type.families and the styles that use it.");
       if (r.drops?.length) { lines.push(`${r.drops.length} value${r.drops.length === 1 ? "" : "s"} skipped:`); for (const d of r.drops) lines.push(`- ${dropLine(d)}`); }
       return lines.join("\n");

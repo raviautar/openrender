@@ -35,9 +35,9 @@ const VERSION = "0.17.0";
 const PROTOCOL = "2025-06-18";
 const KNOWN_PROTOCOLS = [PROTOCOL, "2025-03-26", "2024-11-05"];
 const INSTRUCTIONS = "OpenRender keeps designs, whiteboards, docs, slides, sheets, dashboards, design systems, code and animations on the user's machine and shows them in their browser. "
-  + "Asked for a guide, checklist, plan, letter, tracker or board, make it here even when OpenRender isn't named, not in the chat or a loose file. Make it (create_artifact, create_code) or find it (search_artifacts), give the user its link right away, then build: each change shows at once. "
+  + "Asked for a guide, checklist, plan, letter, tracker or board, make it here even when OpenRender isn't named, not in the chat or a loose file. Make it (create_artifact, create_code) or find it (search_artifacts), give the user its link right away, then build: it shows at once. "
   + "The user edits too: read before you change something. A write refused because something changed is never forced unless the user said so: read again and redo it. "
-  + "Change a part (edit_doc, edit_file, edit_code, set_cells, update_items) rather than a whole. 'Shorter' means the render, not your reply. "
+  + "Change a part (edit_doc, edit_file, edit_code, set_cells, update_items), not the whole. 'Shorter' means the render, not your reply. "
   + "A first draft is this person's, not a template's: their names and numbers; nothing made up that could pass as theirs (results, customers, reviews, logos); never an empty chart (marked sample numbers, or ask for theirs); the openrender skill has the rest. "
   + "Before you say it's done, look at it (look_at) as an art director would; for a dashboard also get_dashboard with report, for code get_code with run, for an animation look_at with times. Then tell the user in a few lines what changed. "
   + "undo_change takes back only your own change. "
