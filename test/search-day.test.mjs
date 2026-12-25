@@ -109,6 +109,11 @@ test("search: 3 weeks ago and a month's name find what was made, changed or open
     const m = await s.search(`in ${month}`);
     assert.ok(m.results.some((x) => x.id === "b2") && m.results.every((x) => x.day), month);
     assert.equal(m.day.split(" ")[0], month);
+    // a month nothing was made, changed or opened in, but a name has the word: found by it, and no month said over it
+    const other = new Date(today.getFullYear(), today.getMonth() - 6, 15).toLocaleDateString("en-US", { month: "long" });
+    items.push({ id: "b4", type: "doc", title: `Harvest plan for ${other}`, updatedAt: at(1), createdAt: at(1), openedAt: null });
+    const word = await s.search(other.toLowerCase());
+    assert.deepEqual([word.results.map((x) => x.id), word.day], [["b4"], undefined]);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

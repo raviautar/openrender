@@ -1177,7 +1177,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       ...touched.map((r) => ({ id: r.id, type: r.kind, title: r.title || "", updatedAt: r.updated_at, openedAt: r.opened_at ?? null, pinned: !!r.pinned, url: `/a/${encodeURIComponent(r.id)}`, titleMarks: [], hits: [], more: 0, ...(namedSo(r.title, q) ? marks.get(r.id) : null), day: day.said, then: true })),
       ...words.results.filter((x) => !had.has(x.id)),
     ];
-    return { q, total: touched.length + words.results.filter((x) => !had.has(x.id)).length, ...(words.unread ? { unread: words.unread } : {}), day: day.said, ...namedFirst(both) };
+    return { q, total: touched.length + words.results.filter((x) => !had.has(x.id)).length, ...(words.unread ? { unread: words.unread } : {}), ...(touched.length || !both.length ? { day: day.said } : {}), ...namedFirst(both) };
   }
 
   // then: {ids, q}: those renders (a day's) need only the words q, and come first, each marked then; within says how
