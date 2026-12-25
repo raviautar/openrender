@@ -9,6 +9,7 @@
 import { KINDS, KIND_ORDER, MAX_TEXT, kindOf, guessKind } from "../viewer/code-kinds.js";
 import { languageOf } from "../viewer/code-langs.js";
 import { say } from "./say.mjs";
+import { giveLink } from "./kinds.mjs";
 
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
@@ -143,7 +144,7 @@ export function makeCodeTools({ client, artifactLink, agent, ToolError }) {
         try { await client.call("PATCH", `/api/artifacts/${enc(page)}`, { loads: { [String(a.title).trim()]: a.id } }); linked = `${page} loads it as ${String(a.title).trim()}.`; }
         catch (e) { linked = `Not linked to ${page}: ${e.message}`; }
       }
-      return pretty({ title: a.title, ...JSON.parse(written(a.id, r)), ...(linked ? { page: linked } : {}), tell: "Give the user this link now; the page updates live while you work." });
+      return pretty({ title: a.title, ...JSON.parse(written(a.id, r)), ...(linked ? { page: linked } : {}), tell: `${giveLink(artifactLink(a.id))} now; the page updates live while you work.` });
     },
 
     async get_code({ id: aid, version, from, to, run, wait }) {

@@ -1,6 +1,6 @@
 ---
 name: docs
-description: Write and edit OpenRender docs while the user writes in the same doc. Use when the user asks for a doc, a letter, a guide, a plan, notes or a report, or wants suggestions they can accept or reject.
+description: Write and edit OpenRender docs while the user writes in the same doc. Use for a doc, letter, guide, plan, checklist, notes or report, or suggestions the user can accept or reject.
 ---
 
 # Docs in OpenRender

@@ -13,7 +13,7 @@ const call = async (method, p, body, { raw, type } = {}) => {
   if (!res.ok) { const data = await res.json().catch(() => ({})); throw Object.assign(new ToolError(data.error || String(res.status)), { status: res.status, data }); }
   return raw ? Buffer.from(await res.arrayBuffer()) : res.json();
 };
-const chat = () => makeTools({ client: { call }, link: (p) => p, agent: () => "Agent" });
+const chat = (link = (p) => p) => makeTools({ client: { call }, link, agent: () => "Agent" });
 const make = async (T, type) => JSON.parse(await T.call("create_artifact", { type, title: `A ${type}` })).id;
 before(async () => { S = await startServer({ watch: false, browser: null }); });
 after(() => S.stop());
@@ -43,4 +43,11 @@ test("an id on a whiteboard item is what a connector finds it by", async () => {
   const [a] = r.added, again = JSON.parse(await T.call("add_items", { id, items: [{ id: a.id, kind: "sticky", text: "A copy" }, { kind: "connector", from: a.id, to: r.added[1].id }] }));
   const board = JSON.parse(await T.call("get_whiteboard", { id }));
   assert.ok(again.added.every((x) => x.id !== a.id) && JSON.stringify(board).includes("Order"), "an id that is on the board stays that item's");
+});
+
+test("a new render's link is said to be http where it is, so nobody gets https://localhost", async () => {
+  const here = chat((p) => `http://localhost:4321${p}`), site = chat((p) => `https://site.example${p}`);
+  const tell = async (T, tool, args) => JSON.parse(await T.call(tool, args)).tell;
+  for (const [tool, args] of [["create_artifact", { type: "doc", title: "A" }], ["create_code", { kind: "html", code: "<p>Hi</p>", title: "B" }]]) assert.match(await tell(here, tool, args), /^Give the user this link as it stands \(http:\/\/, not https:\/\/\)/);
+  assert.match(await tell(site, "create_artifact", { type: "doc", title: "C" }), /^Give the user this link; /);
 });
