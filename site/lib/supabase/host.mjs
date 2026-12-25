@@ -168,7 +168,9 @@ const SENDS_WORD = /^\/api\/artifacts\/[^/?]+\/doc\/export\?(.*&)?format=docx(&|
 const SHEET_PULL = /^\/api\/artifacts\/[^/?]+\/sheet\/pull(\?|$)/;
 const SHEET_FILL = /^\/api\/artifacts\/[^/?]+\/sheet\/sources(\/[^/?]+\/refresh)?(\?|$)/;
 const DASH_SOURCE = /^\/api\/artifacts\/[^/?]+\/dash\/source\/([^/?]+)(\?|$)/;
-const READS_ASIDE = /\/(versions|v|history|changes)(\/|$|\?)|[?&](kept|restore|version|from)=/;
+// (how many versions there are, versions?count=1, is in their index, which is always here: COUNTS)
+const COUNTS = /^\/api\/artifacts\/[^/?]+\/versions\?count=1$/;
+const READS_ASIDE = /\/(versions(?!\?count=1$)|v|history|changes)(\/|$|\?)|[?&](kept|restore|version|from)=/;
 // What a render is made of, big or small: without one of these the app would take it for empty and save that.
 const WRITTEN = /\.(json|md|html|css|js)$/;
 const isLive = (rel) => WRITTEN.test(rel) && (!rel.split("/").some((x) => x.startsWith(".")) || (/\/(index|moves)\.json$/.test(rel) && !rel.startsWith(".kept/")));
@@ -178,6 +180,7 @@ const isLive = (rel) => WRITTEN.test(rel) && (!rel.split("/").some((x) => x.star
 const LIGHT_READS = /^\/(?:api\/artifacts|a)\/[^/]+(?:\/(?:canvas(?:\/backgrounds)?|tweaks|board|comments|agent|activity|storage|files\/.+))?\/?$/;
 const lightRead = (method, url) => {
   if (method !== "GET" && method !== "HEAD") return false;
+  if (COUNTS.test(url)) return true;
   const u = new URL(url, "http://localhost");
   return LIGHT_READS.test(u.pathname) || (/^\/api\/artifacts\/[^/]+\/thumbs$/.test(u.pathname) && u.searchParams.has("peek")) || (/^\/api\/artifacts\/[^/]+\/files$/.test(u.pathname) && u.searchParams.has("times"));
 };

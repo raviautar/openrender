@@ -1,6 +1,7 @@
 // Two people and an agent in one doc, saves that are late, fail, lose their answer or arrive twice, pages that are closed
 // and opened again (doc-sim.mjs): nobody's words are lost, doubled or put somewhere else. `node test/doc-sim.mjs 1 20000`
 // runs as many as you like; about 1 in 1,500 still has a word twice, when a line is joined, moved and changed at once.
+// WINDOWS=1 with more windows of each of them, whose lines drop.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseDoc, serializeDoc, plainOf, blockKey } from "../viewer/doc-md.js";
@@ -10,6 +11,10 @@ import { run } from "./doc-sim.mjs";
 
 test("500 runs of two people and an agent writing at once over a bad network", async () => {
   for (let seed = 601; seed <= 1100; seed++) assert.deepEqual(await run(seed), [], `seed ${seed}: node test/doc-sim.mjs ${seed}`);
+});
+
+test("400 runs with several windows of each, lines that drop and windows closed without one: what they kept goes in once", async () => {
+  for (let seed = 1; seed <= 400; seed++) assert.deepEqual(await run(seed, { windows: true }), [], `seed ${seed}: WINDOWS=1 node test/doc-sim.mjs ${seed}`);
 });
 
 // ---------- words that go to another block while someone else writes there
