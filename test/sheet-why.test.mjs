@@ -98,9 +98,27 @@ test("on the page: the card names the cell, one press mends it, and Undo brings 
   hooks.X.notes.why(0, 4);
   assert.match($(".sx-ncard").textContent, /“Cofee” isn.{1,5}t in A1:A2\. “Coffee” is, in A1\./);
   $('.sx-ncard [data-a="fix"]').click();
-  await until(() => shown("E1") === "3");
+  const val = () => hooks.X.G.engine.show(hooks.X.G.sid, 0, 4).text;
+  await until(() => val() === "3");
   assert.equal($(".sx-ncard"), null);
   hooks.X.undo();
-  await until(() => shown("E1") === "#N/A");
+  await until(() => val() === "#N/A");
+  fire("online"); await sleep(100); await p.stop();
+});
+
+test("words after an = are offered as the formula they mean while typing, and in the card when they went in as they are", async () => {
+  const p = await openSheet([{ op: "cells.set", at: "A1", values: [["Item", "Cost", "Status"], ["Tea", 4, "Paid"], ["Mug", 9, "Open"], ["Jam", 5, "Paid"]] }]);
+  const X = hooks.X, G = X.G;
+  X.setSel(1, 4); X.startEdit({ text: "=total of cost where status is paid", origin: "type" });
+  const b = $(".sx-suggest [data-said]");
+  assert.match(b.textContent, /Total of Cost where Status is Paid.*=SUMIFS\(B2:B4,C2:C4,"Paid"\)/);
+  X.G.editing && fire("keydown");
+  b.dispatchEvent({ type: "mousedown", target: b, bubbles: true });
+  X.commitEdit(); await until(() => G.engine.value(G.sid, 1, 4) === 9);
+  X.apply([{ op: "cells.set", at: "E3", values: [["=average cost for open"]] }]);
+  X.notes.why(2, 4);
+  assert.match($(".sx-ncard").textContent, /These are words\. As a formula it is average of Cost where Status is Open\./);
+  $('.sx-ncard [data-a="fix"]').click();
+  await until(() => G.engine.value(G.sid, 2, 4) === 9);
   fire("online"); await sleep(100); await p.stop();
 });

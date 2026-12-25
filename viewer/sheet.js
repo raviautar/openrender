@@ -12,7 +12,7 @@
 import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, say, relTime, touchOnly, keyboardUp, keyboardBar, shownTop, shownBottom } from "./ui.js";
 import { K, pressed } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, parse, refRange, shiftFormula, moveFormula, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
-import { editText, displayGeneral, formatValue, isDateFormat, parseInput, todayIn, nowIn, LOCALES } from "./sheet-format.js";
+import { editText, typedDay, displayGeneral, formatValue, isDateFormat, parseInput, todayIn, nowIn, LOCALES } from "./sheet-format.js";
 import { FUNCS, FUNC_NAMES } from "./sheet-funcs.js";
 import { sheetSystem } from "./sheet-system.js";
 import { createEngine } from "./sheet-engine.js";
@@ -1368,7 +1368,7 @@ export async function startSheet(A, ctx) {
     }
     const put = () => {
       if (E.gone) { toast(`Not saved: the row or column you were typing in was deleted meanwhile. You had typed: ${text}`, { error: true, ms: 15000 }); return true; }
-      const cell = G.model.sheets[E.sid]?.cells[addr(E.r, E.c)], val = cell?.fmt === "@" && !text.startsWith("=") ? { v: text } : text;
+      const cell = G.model.sheets[E.sid]?.cells[addr(E.r, E.c)], val = cell?.fmt === "@" && !text.startsWith("=") ? { v: text } : dayIn(text, cell) || text;
       // someone else's words that arrived in this cell while it was open here: said, with a way back, not lost unseen
       const now = cell ? editText(cell, G.model.book.locale) : "", theirs = now !== "" && now !== E.orig && now !== text && cell ? { ...cell } : null;
       const shownWas = theirs && G.engine.show(E.sid, E.r, E.c).text;
@@ -1385,6 +1385,8 @@ export async function startSheet(A, ctx) {
     focusSink();
     return ok;
   }
+  // "3 Mar" typed in a cell without a format of its own, or one of dates, is that day
+  const dayIn = (text, cell) => { const d = cell?.type || (cell?.fmt && !isDateFormat(cell.fmt)) ? null : typedDay(text, G.model.book.locale); return d && { v: d.v, fmt: cell?.fmt || d.fmt }; };
   // Today as the sheet's language writes a date (3/12/2027), where the sheet is.
   function today() {
     const locale = G.model.book.locale || "en-US";
@@ -1400,7 +1402,7 @@ export async function startSheet(A, ctx) {
     cancelEdit();
     if (runs.reduce((n, g) => n + (g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1), 0) > 100000) { toast("That's more than 100,000 cells: pick fewer, or fill with the handle", { error: true }); return; }
     if (!(await guard(runs))) return;
-    const one = (r, c) => (text.startsWith("=") ? moveFormula(text, r - E.r, c - E.c) : text);
+    const one = (r, c) => (text.startsWith("=") ? moveFormula(text, r - E.r, c - E.c) : dayIn(text, X.cell(r, c)) || text);
     apply(runs.map((g) => ({ op: "cells.set", at: addr(g.r1, g.c1), values: Array.from({ length: g.r2 - g.r1 + 1 }, (_, i) => Array.from({ length: g.c2 - g.c1 + 1 }, (_, j) => one(g.r1 + i, g.c1 + j))) })));
     focusSink();
   }
