@@ -91,7 +91,7 @@ test("an import says what it could not be sure of, and a filled range reads its 
     assert.match(S.app.sheets.importFile(id, Buffer.from("a,b\n1,1.234\n2,2.500\n"), { format: "csv", name: "b.csv" }).note, /“b”: the point in 1\.234/);
   } finally { await S.stop(); }
   const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
-  const { results } = applySheetOps(m, [{ op: "source.add", at: "B2", kind: "file", name: "p.csv", values: [["Price", "Day"], ["12,50", "01/02/2026"], ["3,125", "03/04/2026"]] }]);
+  const { results } = applySheetOps(m, [{ op: "source.add", at: "B2", kind: "file", name: "p.csv", values: [["Price", "Day"], ["12.50", "01/02/2026"], ["3.125", "03/04/2026"]] }]);
   const e = createEngine(m);
   assert.deepEqual([e.value("s1", 2, 1), e.value("s1", 3, 1)], [12.5, 3.125]);
   assert.match(saidOf(results[0].said), /Column B: 01\/02\/2026 was read with the month first/);

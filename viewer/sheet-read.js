@@ -8,7 +8,8 @@
 //          as {v, fmt?}, every other one as it was, for the cell to read by itself.
 // said     what a person should know: ["Column B: 1.234 was read as 1.234, not as 1,234", ...]
 // unsure   [{column: "Column A", example: "03-04-2026"}]: dates no cell of their column says the order of; read as order
-//          says ("dmy" or "mdy") when it is given, else as the sheet's language does
+//          says ("dmy" or "mdy") when it is given, else as the sheet's language does. None where the file proves a decimal
+//          comma: there the day comes first
 // lang     the language the file writes numbers in, when every number that proves a mark proves a decimal comma: fr-FR
 //          with 1 234,50, de-DE with dates like 03.01.2026, else nl-NL (1.234,50). Not there for a decimal point.
 // A date keeps the file's way of writing it: 03-01-2026 read with the day first shows and goes out as 03-01-2026.
@@ -196,6 +197,7 @@ export function readColumns(rows, locale = "en-US", { order: asked = null, place
     else if (order == null && day[""]) {
       const example = day[""].split(/[T\s]/)[0];
       if (asked === "dmy" || asked === "mdy") order = asked === "dmy";
+      else if (lang) order = true;      // who writes a decimal comma writes the day first
       else { unsure.push({ column: name, example }); said.push(`${name}: ${example} was read with the ${L.dmy ? "day" : "month"} first. No date in the column says which it is`); }
     }
     const dated = order === true || order === false ? order : day[""] ? L.dmy : null;

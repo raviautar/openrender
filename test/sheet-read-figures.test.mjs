@@ -7,6 +7,7 @@ import { readColumns } from "../viewer/sheet-read.js";
 import { parseDelimited, importCell } from "../viewer/sheet-io.js";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
+import { toSerial } from "../viewer/sheet-format.js";
 
 // into: the language of a sheet that has cells already; none: a new one, which takes the file's
 export function brought(csv, into = null) {
@@ -67,4 +68,16 @@ test("phone numbers and ids written with spaces stay as they are", () => {
   for (const list of [["612 345 678", "911 234 567", "698 765 432"], ["+34 612 345 678", "911 234 567", "12 345"], ["020 123 456", "12 345 678", "070 654 321"]]) {
     assert.deepEqual(brought(`Naam;Nummer\n${list.map((x, i) => `${i};${x}`).join("\n")}\n`, "nl-NL").col(1), list);
   }
+});
+
+test("a file that writes a decimal comma writes the day first: 03-02-2026 is 3 February, with nothing to ask", () => {
+  const csv = "Datum;Bedrag\n03-02-2026;12,50\n04-02-2026;1.250,00\n", feb3 = toSerial(2026, 2, 3);
+  for (const into of [null, "en-US", "nl-NL"]) {
+    const x = brought(csv, into);
+    assert.deepEqual([x.col(0), x.unsure, x.shown(1, 0)], [[feb3, feb3 + 1], [], "03-02-2026"], String(into));
+    assert.doesNotMatch(x.said.join(), /first/);
+  }
+  // what is asked for still goes before it, and a file that proves no comma still asks
+  assert.equal(readColumns([["Datum", "Bedrag"], ["03-02-2026", "12,50"]], "en-US", { order: "mdy" }).rows[1][0].v, toSerial(2026, 3, 2));
+  assert.equal(brought("Date,Amount\n03/02/2026,12.50\n").unsure.length, 1);
 });
