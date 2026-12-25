@@ -12,7 +12,7 @@
 import { parseRange, parseAddr, addr, colName, commaMeant, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
 import { DEFAULT_W, DEFAULT_H, mergeAt, tableAt, foldedLines, quietTable } from "./sheet-ops.js";
 import { prepareRules, lookOf } from "./sheet-cf.js";
-import { checksIn, fits } from "./sheet-check.js";
+import { checkAt, checksIn, fits } from "./sheet-check.js";
 import { isLinkFormula, INDENT, STACKED } from "./sheet-shape.js";
 import { webHref } from "./links.js";
 import { fitNumber, letterRows } from "./sheet-fit.js";
@@ -437,11 +437,14 @@ export function createGrid(G, stage) {
       if (checks.length) for (let p = p1; p <= p2; p++) for (let c = c1, r = rowAt(p); c <= c2; c++) {
         if (!colW(c) || !heightAt(p)) continue;
         const k = checks.findLast(({ g }) => r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2);
-        if (!k || fits(k.rule, G.engine.value(G.sid, r, c), r, c, (t, rr, cc) => onePaint(cfs, t, rr, cc))) continue;
+        if (!k || fits(k.rule, G.engine.value(G.sid, r, c), r, c, (t, rr, cc, all) => onePaint(cfs, t, rr, cc, all))) continue;
         const g = mergeAt(S, r, c), x = X(g ? g.c2 : c) + colW(g ? g.c2 : c) - (talked.has(`${r} ${c}`) ? 9 : 0) - (cells[addr(r, c)]?.note ? 8 : 0), y = Y(p);
         ctx.fillStyle = theme.danger;
         ctx.beginPath(); ctx.moveTo(x - 7, y); ctx.lineTo(x, y); ctx.lineTo(x, y + 7); ctx.closePath(); ctx.fill();
       }
+      // the chosen cell under a list, still empty: its arrow, as a dropdown's
+      const at = checks.length && !G.readOnly && !cells[addr(G.sel.r, G.sel.c)] && placeOf(G.sel.r);
+      if (at !== false && at >= p1 && at <= p2 && G.sel.c >= c1 && G.sel.c <= c2 && colW(G.sel.c) && heightAt(at) && checkAt(S, G.sel.r, G.sel.c)?.rule.kind === "list") arrow(X(G.sel.c), Y(at), colW(G.sel.c), heightAt(at));
       for (let p = p1; p <= p2; p++) for (let c = c1, r = rowAt(p); c <= c2; c++) {
         if (!cells[addr(r, c)]?.note || !colW(c) || !heightAt(p)) continue;
         const g = mergeAt(S, r, c), x = X(g ? g.c2 : c) + colW(g ? g.c2 : c) - (talked.has(`${r} ${c}`) ? 9 : 0), y = Y(p);
@@ -516,12 +519,17 @@ export function createGrid(G, stage) {
   // A rule's formula for a cell, worked out once a paint: the fill and the words' colour both asked for it, so a formula
   // of one's own reading a whole column (=COUNTIF($B$1:$B$100000,$B1)>1 over 200,000 cells) took twice its time, a second
   // a scroll.
-  function onePaint(cfs, t, r, c) {
-    const memo = cfs.memo || (cfs.memo = new Map()), k = `${r},${c}\u0000${t}`;
+  function onePaint(cfs, t, r, c, all = false) {
+    const memo = cfs.memo || (cfs.memo = new Map()), k = `${r},${c}${all ? "," : ""}\u0000${t}`;
     if (memo.has(k)) return memo.get(k);
-    const v = G.engine.evalText(t, G.sid, r, c);
+    const v = G.engine.evalText(t, G.sid, r, c, all);
     memo.set(k, v);
     return v;
+  }
+  function arrow(x, y, w, h) {
+    const ax = x + w - 12, ay = y + h / 2;
+    ctx.strokeStyle = theme.faint; ctx.lineWidth = 1.3;
+    ctx.beginPath(); ctx.moveTo(ax - 3.5, ay - 1.75); ctx.lineTo(ax, ay + 1.75); ctx.lineTo(ax + 3.5, ay - 1.75); ctx.stroke();
   }
   function cfOf(cfs, r, c) {
     const memo = cfs.looks || (cfs.looks = new Map()), k = r * MAX_COLS + c;
@@ -601,7 +609,7 @@ export function createGrid(G, stage) {
     ctx.fillStyle = theme.dark ? inkOn(given, plain, under, theme.bg) : given || plain;
     if (type === "dropdown" || type === "person") {
       // an empty one: its arrow, so it shows it has a list (a click on it opens the list)
-      if (!text && type === "dropdown") { const ax = x + w - 12, ay = y + h / 2; ctx.strokeStyle = theme.faint; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.moveTo(ax - 3.5, ay - 1.75); ctx.lineTo(ax, ay + 1.75); ctx.lineTo(ax + 3.5, ay - 1.75); ctx.stroke(); return; }
+      if (!text && type === "dropdown") { arrow(x, y, w, h); return; }
       const opt = (cell.options || []).find((o) => o.label === text);
       const color = type === "person" ? null : opt?.color || null;
       const tw = Math.min(w - 2 * pad - 4, ctx.measureText(text).width + (type === "person" ? 26 : 16));

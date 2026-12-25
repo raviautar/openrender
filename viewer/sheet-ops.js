@@ -129,7 +129,7 @@ import { linesOf } from "./sheet-lines.js";
 import { readPivot, pivotFormula, PIVOT_VALUE_KINDS, PIVOT_GROUPS } from "./sheet-pivot.js";
 import { diffSheet, diffBook, undoSheet, undoBook, sheetSum } from "./sheet-undo.js";
 import { own } from "./own.js";
-import { cleanCheck } from "./sheet-check.js";
+import { cleanCheck, isCheck, optionValue } from "./sheet-check.js";
 import { CELL_TYPES, CHART_TYPES, chartSaved, fitCell, fitOptions, fitSizes, fitFrozen, fitTable, fitChart, fitRule, fitLink, MAX_NOTE, MAX_INDENT, isTurn } from "./sheet-shape.js";
 
 export class SheetOpError extends Error {}
@@ -667,7 +667,7 @@ function cellFromValue(old, val, { raw, locale }) {
   if (raw || c.fmt === "@") { c.v = val; return c; }
   if (c.type === "checkbox") { c.v = /^(true|1|yes|x|✓)$/i.test(val.trim()); return c; }
   // an option typed in other letters ("yes" for Yes) is that option, so its colour, filters and counts know it
-  if (c.type === "dropdown") { const t = val.trim().toLowerCase(), o = (c.options || []).find((x) => String(x.label).toLowerCase() === t); c.v = o ? o.label : val; return c; }
+  if (c.type === "dropdown") { const t = val.trim().toLowerCase(), o = (c.options || []).find((x) => String(x.label).toLowerCase() === t), { v, fmt } = optionValue(o ? o.label : val); c.v = v; if (fmt && !c.fmt) c.fmt = fmt; return c; }
   if (c.type === "person") { c.v = val; return c; }
   const p = parseInput(val, locale);
   if (p.f) { c.f = p.f; return c; }
@@ -1177,6 +1177,8 @@ function shiftRest(model, sid, axis, at, count, to, R) {
   });
   // the cells each chart plots, on any sheet: a chart with none left says so ("#REF!") and stays
   eachChart(model, R, (ch, s) => shiftChart(ch, (x) => (x ?? s.name).toLowerCase() === name.toLowerCase(), axis, at, count, (t) => shiftRangeText(t, axis, at, count, to), to));
+  // what the rules of the other sheets read here
+  eachRule(model, R, (f, s) => (s.id === sid ? f : inRule(f, (t) => shiftFormula(t, { sheet: name, axis, at, count, to, here: s.name }))));
   // the cells that print, and the rows and columns on every page
   const tab = model.book.sheets.find((s) => s.id === sid), pr = tab.print && { ...tab.print };
   if (pr) for (const k of ["area", "rows", "cols"]) if (pr[k]) { const x = pr[k].split(",").map((t) => shiftRangeText(t, axis, at, count, to)).filter(Boolean).join(); if (x) pr[k] = x; else delete pr[k]; }
@@ -1393,6 +1395,40 @@ function eachChart(model, R, fn) {
     R.meta(s.id);
     model.sheets[s.id].charts = next;
   }
+}
+// The same for the rules of its sheets, colours and checks alike: fn(rule as kept, its sheet) -> the rule as it is now.
+function eachRule(model, R, fn) {
+  for (const s of model.book.sheets) {
+    const S = model.sheets[s.id];
+    if (!S?.cf?.length) continue;
+    const next = S.cf.map((f) => fn(f, s));
+    if (next.every((f, i) => f === S.cf[i])) continue;
+    R.meta(s.id);
+    model.sheets[s.id].cf = next;
+  }
+}
+// A rule with each of its formulas as fn(text) has it.
+function inRule(f, fn) {
+  if (!ruleFormula(f.rule)) return f;
+  const out = {};
+  for (const k of BOUNDS) if (isFormula(f.rule[k])) { const t = fn(f.rule[k]); if (t !== f.rule[k]) out[k] = t; }
+  return Object.keys(out).length ? { ...f, rule: { ...f.rule, ...out } } : f;
+}
+// The dropdowns of these cells are their own from now on, or gone: the lists that stood over them end there.
+// labels: the options they get instead, which a list that has its own takes over, still refusing what it did.
+function leaveLists(model, sid, g, R, labels = null) {
+  const S = model.sheets[sid], meets = (f) => { const x = f.rule?.kind === "list" && parseRange(f.range); return x && x.r1 <= g.r2 && x.r2 >= g.r1 && x.c1 <= g.c2 && x.c2 >= g.c1 ? x : null; };
+  const same = (f) => labels && JSON.stringify(f.rule.options) === JSON.stringify(labels);
+  if (!(S.cf || []).some((f) => meets(f) && !same(f))) return;
+  R.meta(sid);
+  const all = S.cf.slice();
+  model.sheets[sid].cf = S.cf.flatMap((f) => {
+    const x = meets(f);
+    if (!x || same(f)) return [f];
+    const parts = rangesWithout([x], g).map((p) => ({ ...f, range: rangeText(p) }));
+    if (labels && f.rule.options) parts.push({ ...f, range: rangeText({ r1: Math.max(x.r1, g.r1), c1: Math.max(x.c1, g.c1), r2: Math.min(x.r2, g.r2), c2: Math.min(x.c2, g.c2) }), rule: { ...f.rule, options: labels } });
+    return parts.map((p, i) => { const n = i ? { ...p, id: freeId(all, `${f.id}-${i + 1}`) } : p; if (i) all.push(n); return n; });
+  });
 }
 // The range given for a chart on the sheet own, written out: a block without a sheet's name is on the sheet of the one
 // before it, and the chart's own sheet goes unnamed.
@@ -1886,6 +1922,7 @@ const OPS = {
     const g = rangeOf(op.range);
     const what = op.what || "contents";
     if (!["all", "contents", "formats"].includes(what)) fail("what is all, contents or formats");
+    if (what === "all") leaveLists(model, s.id, g, R);
     const S = model.sheets[s.id];
     forUsed(S, g, (r, c, a) => {
       const old = S.cells[a];
@@ -1951,6 +1988,8 @@ const OPS = {
       if (op.protected !== undefined) { if (op.protected) nc.protected = true; else delete nc.protected; }
       setCell(model, s.id, a, nc, R);
     };
+    // its options given, or another type: a list from cells that stood over them ends there
+    if (op.options !== undefined || (op.type !== undefined && op.type !== "dropdown")) leaveLists(model, s.id, g, R, Array.isArray(op.options) && (op.type ?? "dropdown") === "dropdown" ? fitOptions(op.options, fail).map((o) => o.label) : null);
     // A whole column or row formats the cells there are; a whole column keeps it as its look too, which a cell written
     // there later takes, however far down (colLook)
     if (op.type !== undefined || (g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1) <= 200000) forRange(g, each);
@@ -2083,7 +2122,8 @@ const OPS = {
     if (op.cut) forRange(f, (r, c, a) => setCell(model, from.id, a, null, R));
     // Cut and pasted, the cells take the references to them along (as a spreadsheet does): a reference that lies
     // wholly inside the cut block, from anywhere in the book, now points where the block went.
-    const follow = (text, here, where) => rewriteRefs(text, (t) => {
+    const follow = (text, here, where, set = false) => rewriteRefs(text, (t) => {
+      if (set && !t.parts.every((q) => q.ar && q.ac)) return undefined;
       const target = t.sheet != null ? t.sheet : here;
       if (String(target).toLowerCase() !== from.name.toLowerCase() || t.kind === "rows" || t.kind === "cols") return undefined;
       const g = refRange(t);
@@ -2104,6 +2144,8 @@ const OPS = {
       }
       for (const row of block) for (let i = 0; i < row.length; i++) if (row[i]?.f) row[i] = { ...row[i], f: follow(row[i].f, from.name, s.name) };
       eachChart(model, R, (ch, own) => moveInChart(ch, own.name, from.name, f, s.name, tg.r1 - f.r1, tg.c1 - f.c1));
+      // (a rule is written for many cells at once: only what it names with $ is one place)
+      eachRule(model, R, (x, own) => inRule(x, (t) => follow(t, own.name, own.name, true)));
     }
     const TH = Math.max(H, (tg.r2 - tg.r1 + 1) - ((tg.r2 - tg.r1 + 1) % H)), TW = Math.max(W, (tg.c2 - tg.c1 + 1) - ((tg.c2 - tg.c1 + 1) % W));
     // copied (not cut) under the data: as if typed there
@@ -2219,6 +2261,7 @@ const OPS = {
       if (f !== cell.f || link !== cell.link) setCell(model, x.id, a, { ...cell, ...(f ? { f } : {}), ...(link ? { link } : {}) }, R);
     }
     eachChart(model, R, (ch) => renameInChart(ch, from, name));
+    eachRule(model, R, (f) => inRule(f, (t) => renameSheetIn(t, from, name)));
     for (const [n, ref] of Object.entries(model.book.names)) model.book.names[n] = renameInName(ref, from, name);
     return { id: s.id, name };
   },
@@ -2592,13 +2635,19 @@ const OPS = {
     // said short: {kind: "bars", color} and {kind: "icons", icons: "3Arrows"} are scales that show so
     if (rule && typeof rule === "object" && (rule.kind === "bars" || rule.kind === "icons")) rule = { ...rule, kind: "scale", show: rule.kind };
     // what the cells may hold, no colour (sheet-check.js)
-    if (rule && rule.kind === "check") {
+    if (isCheck(rule)) {
       const id = idOr(op.id, "f"), first = addr(g.r1, g.c1);
       if (model.sheets[s.id].cf.some((x) => x.id === id)) fail(`there is a rule ${id} already`);
       const clean = cleanCheck(rule, { at: first, fail, number: (t) => parseInput(t, model.book.locale).v,
         formula: (t) => { const f = ownForm(t, loc(model.book.locale).dec); try { parse(f); } catch (e) { fail(`the check's formula ${t} can't be read: ${e.message}`); } return f; } });
       fitRule(clean, fail);
       R.meta(s.id);
+      // a list over cells makes the filled ones dropdowns; an empty one becomes one when it is filled in
+      if (clean.kind === "list") {
+        leaveLists(model, s.id, g, R);
+        const S = model.sheets[s.id];
+        forUsed(S, g, (r, c, a) => { const cell = S.cells[a]; if (cell && (cell.v != null || cell.f) && cell.type !== "dropdown") { const { options, ...rest } = cell; setCell(model, s.id, a, { ...rest, type: "dropdown" }, R); } });
+      }
       model.sheets[s.id].cf.push({ id, range: rangeText(g), rule: clean });
       return { id, sheet: s.id, range: rangeText(g) };
     }
@@ -2653,6 +2702,9 @@ const OPS = {
     const S = model.sheets[s.id];
     if (!S.cf.some((f) => f.id === op.id)) fail(notHere(model, s, "conditional format", "cf", op.id, S.cf.map((f) => `${f.id} (${f.range})`)));
     R.meta(s.id);
+    // a list taken off: the cells under it are plain again
+    const gone = S.cf.find((f) => f.id === op.id), g = gone.rule?.kind === "list" && parseRange(gone.range);
+    if (g) forUsed(S, g, (r, c, a) => { if (S.cells[a]?.type === "dropdown") { const { type, options, ...cell } = S.cells[a]; setCell(model, s.id, a, cell, R); } });
     S.cf = S.cf.filter((f) => f.id !== op.id);
   },
 
@@ -2828,6 +2880,7 @@ function deleteSheet(model, s, R, keep = new Set()) {
     if (f !== cell.f) setCell(model, x.id, a, { ...cell, f }, R);
   }
   if (keep) eachChart(model, R, (ch, x) => (keep.has(x.id) ? ch : dropFromChart(ch, s.name)));
+  if (keep) eachRule(model, R, (f, x) => (keep.has(x.id) ? f : inRule(f, (t) => dropSheetIn(t, s.name))));
   const gone = [];
   for (const [n, ref] of Object.entries(model.book.names)) { const r = dropName(ref, s.name); if (r) model.book.names[n] = r; else { delete model.book.names[n]; gone.push(n); } }
   leaveNames(model, gone, R);

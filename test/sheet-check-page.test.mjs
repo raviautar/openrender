@@ -40,3 +40,25 @@ test("hours from 0 to 60: set in the window, 99 refused, 45 taken, 140 marked, o
     assert.equal((await p.cells()).B3, 40);
   } finally { await p.stop(); }
 });
+
+test("a dropdown over cells of another tab: typed in the window, picked, refused with its options, another tab's new row offered", async () => {
+  const p = await openSheet([{ op: "sheet.add", name: "Lists", id: "l" }, { op: "cells.set", sheet: "l", at: "A1", values: [["Kind"], ["Food"], ["Rent"], ["2026"]] }, { op: "cells.set", at: "A1", values: [["Kind"], ["Food"]] }]);
+  try {
+    X().setSel(1, 0, { range: { r1: 1, c1: 0, r2: 9, c2: 0 } });
+    X().checks.open("list"); await sleep(10);
+    const d = $("dialog.sx-check");
+    d.querySelector(".holds").value = "list"; d.querySelector(".no").checked = true; d.querySelector(".v1").value = "Lists!A2:A4";
+    press([...d.querySelectorAll("button")].find((b) => b.textContent === "Save")); await sleep(20);
+    assert.deepEqual(X().checks.options(4, 0).map((o) => [o.label, o.v]), [["Food", "Food"], ["Rent", "Rent"], ["2026", 2026]]);
+    X().setSel(4, 0); X().menus.pickOption(4, 0); await sleep(10); press(item("2026"));
+    await until(async () => (await p.cells()).A5 === 2026);
+    assert.equal((await p.model()).sheets.s1.cells.A5.type, "dropdown");
+    X().setSel(5, 0); type("A6", "Party"); await sleep(20);
+    assert.match(toasts(), /A6 takes Food, Rent or 2026\./);
+    key($(".sx-editor textarea"), "Escape"); await sleep(10);
+    X().setSel(5, 0); type("A6", "rent");
+    await until(async () => (await p.cells()).A6 === "Rent");
+    X().apply([{ op: "rows.insert", sheet: "l", at: 3, count: 1 }, { op: "cells.set", sheet: "l", at: "A3", values: [["Tax"]] }]);
+    assert.deepEqual(X().checks.options(7, 0).map((o) => o.label), ["Food", "Tax", "Rent", "2026"]);
+  } finally { await p.stop(); }
+});
