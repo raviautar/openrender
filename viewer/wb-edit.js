@@ -1978,6 +1978,11 @@ export function initBoardEdit(D) {
     return list.map((it) => ({ ...it, x: round(it.x + p.x - u.x), y: round(it.y + p.y - u.y) }));
   }
 
+  // A picture or a video as large as it is, at most 480, and whole in view (a phone shows 390 of the board).
+  function sizeIn({ w, h }) {
+    const room = (px) => Math.max(120, px / S.z - 48), k = Math.min(1, 480 / Math.max(w, h), room(stage.clientWidth) / w, room(stage.clientHeight) / h);
+    return { w: round(w * k), h: round(h * k) };
+  }
   async function addImages(files, at = null) {
     const imgs = [...files].filter((f) => /^image\//.test(f.type));
     if (!imgs.length || D.readOnly) return false;
@@ -1988,8 +1993,7 @@ export function initBoardEdit(D) {
       let src;
       try { src = await D.upload(f); } catch (e) { toast(e.message, { error: true }); continue; }
       const size = await imageSize(f).catch(() => ({ w: 320, h: 240 }));
-      const scale = Math.min(1, 480 / Math.max(size.w, size.h));
-      const w = round(size.w * scale), h = round(size.h * scale);
+      const { w, h } = sizeIn(size);
       const id = newId();
       const box = { ...clearFor(w, h, near, taken), w, h }, parent = page === S.pageId && parentAt({ x: box.x + w / 2 - 20, y: box.y + h / 2 - 12, w: 40, h: 24 });
       delete box.out;
@@ -2435,7 +2439,7 @@ export function initBoardEdit(D) {
     else if (E.tray?.kind === "draw") closeTrays(false);
   }
 
-  more = initBoardMore({ D, S, E, stage, marks, item, setSel, renderOverlay, mark, pop, popItem, swatchPop, closePop, newId, setAll, addPageCard, backWith, aboveKeyboard, clearFor });
+  more = initBoardMore({ D, S, E, stage, marks, item, setSel, renderOverlay, mark, pop, popItem, swatchPop, closePop, newId, setAll, addPageCard, backWith, aboveKeyboard, clearFor, sizeIn });
 
   buildToolbar();
 

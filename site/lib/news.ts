@@ -6,6 +6,11 @@ export const news: News[] = [
   {
     date: "25 December 2026",
     items: [
+      "In a sheet, Return after a tab's new name emptied the cell you had picked. It no longer does. A cell that went that way is in the version history: open an older version, select it, then Put these cells back.",
+      "Totals in a sheet count what you add: a row right under the names, a column for a new month, a line in a total written as =B2+B3+B4. Some left it out without a word.",
+      "Words you type while an agent or somebody else changes the same text, or while the connection is gone, are kept in designs, slides and dashboards. They could get lost.",
+      "On a phone, a double tap on a design's words brings the keyboard, as one tap does on a new slide's title, and Return in a sheet goes on to the next cell. The keyboard didn't come, or it closed after every cell.",
+      "New: a dashboard starts from a file or a sheet without an agent, and next month's file, pasted under a list or dropped on it, goes in under the right names after one question.",
       "Renders open faster. On a slow phone you see the title after 0.7 seconds, with a doc's first lines or a sheet's first rows under it. It was a white page for 3.6 to 5 seconds. (Measured on a copy of this site.)",
       "If Google's font server is slow or blocked, a render opens without its fonts after about 2 seconds and takes them when they come. It didn't open at all before.",
       "Big sheets stay quick. In a sheet of 40,000 rows, a cell you type is saved in 1 to 1.4 seconds; it took 5 to 14 (on the same copy). Sorting and filling no longer stop the page. A CSV can have 500,000 cells, an Excel file 200,000.",

@@ -117,6 +117,13 @@ export function createDesignSave({ S, id, client, toast, read, reload, commit, d
     known.set(file, t);
     return t;
   }
+  // One artboard is selected (keys): its text is read, so its words can be typed in without a line too.
+  let soon = 0;
+  function selected(keys) {
+    clearTimeout(soon);
+    const file = keys.length === 1 && /^b:(.+)/.exec(keys[0])?.[1];
+    if (file) soon = setTimeout(() => { if (!known.has(file)) boardText(file).catch(() => {}); }, 300);
+  }
   // -> {ok, status, json()}, as fetch answers. keepalive: the page is going, and these are the words being typed.
   async function writeBoard(file, html, base, { keepalive = false, typed = null } = {}) {
     const ok = (j) => ({ ok: true, status: 200, json: async () => j });
@@ -198,5 +205,5 @@ export function createDesignSave({ S, id, client, toast, read, reload, commit, d
     const added = (ops) => ops.reduce((html, o) => (o.op === "board.add" && o.file === file ? o.html ?? html : Array.isArray(o.ops) ? added(o.ops) ?? html : html), null);
     return Q.pending.reduce((html, b) => added(b.ops) ?? html, null);
   };
-  return { Q, start, say, writeBoard, boardText, keepWords, unsent };
+  return { Q, start, say, writeBoard, boardText, selected, keepWords, unsent };
 }
