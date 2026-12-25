@@ -284,8 +284,9 @@ export function createGrid(G, stage) {
   const fontOf = (s) => `${s?.i ? "italic " : ""}${s?.b ? "600" : "400"} ${Math.round(((Number(s?.size) || 10) * 4) / 3 * 10) / 10}px ${G.system?.font || '"Public Sans", system-ui, sans-serif'}`;
   const hue = (c) => G.system?.hue(c) || c;      // a colour of the design system the sheet is on, as it is now
 
-  function draw() {
-    if (!L || !theme) return;
+  // what the colour rules of the cells in view all read is worked out once for a paint
+  function draw() { if (L && theme) G.engine.together(paint); }
+  function paint() {
     if (L.sid !== G.sid || G.engine.bigIn(G.sid) !== bigSeen) layout();
     const S = G.sheet();
     const sid = G.sid;

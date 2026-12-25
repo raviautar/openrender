@@ -9,6 +9,7 @@
 //   e.rebuild()                         after rows, columns, sheets or names changed
 //   e.spillAt(sid, r, c) -> {r, c} | null   the formula a spilled value comes from
 //   e.apart(of) -> [{sid, r, c, v, on}]   the totals that count other rows than someone sees
+//   e.together(fn)                      many e.evalText in a row, as for a colour rule: what they all read, once
 //   e.errors() -> [{sid, r, c, error, f, from?}]   the cells that show an error
 //   e.readers(sid, r, c) -> [{sid, r, c}]          the formulas that read a cell
 //   e.bounds(sid) -> {rows, cols}       the used part, spills included
@@ -1468,9 +1469,14 @@ export function createEngine(model, opts = {}) {
     let ast;
     try { ast = ofBook(parse, text.startsWith("=") ? text : "=" + text); } catch { return E.ERROR; }
     all = Math.max(all, STEPS);
-    if (!reads) { folds = new Map(); hides = new Map(); }
-    const out = keeping(() => workOut(ast, { sid, r, c }));
+    const out = together(() => workOut(ast, { sid, r, c }));
     return whole ? out.arr || out.v : out.v;
+  }
+  // Many of them in a row (a colour rule, cell after cell, as a grid or a page draws them): what they all read, a whole
+  // column's average or how often each value is in it, is worked out once for all of them and not again for each.
+  function together(fn) {
+    if (!reads) { folds = new Map(); hides = new Map(); }
+    return keeping(fn);
   }
 
   rebuild();
@@ -1488,7 +1494,7 @@ export function createEngine(model, opts = {}) {
       }
       return out;
     },
-    rebuild, rebuildSheets, newSheets, follow, touch, show, bounds, leftOut: (sid, r, c) => leftOut(sid, r, c), leftOutKnown: (sid, r, c) => (loSeen === settled ? loMemo.get(sid + " " + r + " " + c) : undefined), apart, evalText, evalAll: (text, sid, r, c) => evalText(text, sid, r, c, true), fmtOf,
+    rebuild, rebuildSheets, newSheets, follow, touch, show, bounds, leftOut: (sid, r, c) => leftOut(sid, r, c), leftOutKnown: (sid, r, c) => (loSeen === settled ? loMemo.get(sid + " " + r + " " + c) : undefined), apart, together, evalText, evalAll: (text, sid, r, c) => evalText(text, sid, r, c, true), fmtOf,
     value: valueAt,
     // the cells with letters larger than a row as it comes holds: Map(row -> [[column, size]]), the same Map until they change
     bigIn(sid) {
