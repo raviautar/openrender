@@ -289,16 +289,16 @@ export function runOf(pattern) {
   const words = parts.filter(Boolean);
   return words.length !== 1 ? null : (parts[0] ? "\0" : "") + small(words[0]) + (parts.at(-1) ? "\0" : "");
 }
-// The longest run of letters any text has that fits a pattern (mug *blue?: "\0mug "), to look for it first; "" when it asks for none.
-export function pieceOf(pattern) {
+// The runs of letters any text has that fits a pattern (mug *blue?: "\0mug " and "blue"), to look for them first; none for one with \0.
+export function piecesOf(pattern) {
   const parts = ["\0"];
   for (let i = 0; i < pattern.length; i++) {
     const ch = pattern[i];
-    if (ch === "\0") return "";
+    if (ch === "\0") return [];
     if (ch === "*" || ch === "?") parts.push(""); else parts[parts.length - 1] += small(ch === "~" && /[*?~]/.test(pattern[i + 1] || "") ? pattern[++i] : ch);
   }
   parts[parts.length - 1] += "\0";
-  return parts.reduce((a, b) => (b.length > a.length ? b : a)).replace(/^\0$/, "");
+  return parts.filter((x) => x && x !== "\0");
 }
 // In small letters, as long as it was ("İ" has two).
 export function small(s) { const t = s.toLowerCase(); return t.length === s.length ? t : s.split("").map((c) => (c.toLowerCase().length === 1 ? c.toLowerCase() : c)).join(""); }

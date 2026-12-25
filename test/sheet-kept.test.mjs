@@ -6,6 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createEngine } from "../viewer/sheet-engine.js";
 import "../viewer/sheet-fns.js";
+import { AT } from "../viewer/sheet-kept.js";
 import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
 import { addr, parseAddr } from "../viewer/sheet-formula.js";
 import { NOW } from "./sheet-fn.mjs";
@@ -112,6 +113,11 @@ function formula(R, n, hows) {
     (r) => `=MAXIFS(${at(r, "C")},${at(r, "B")},"<"&B${r},${at(r, "B")},">"&B${r}-9)&"/"&IFERROR(AVERAGEIFS(${at(r, "B")},${at(r, "B")},">="&B${r}),"none")`,
     (r) => `=SUMPRODUCT((${at(r, "B")}>=B${r}-1)*(${at(r, "B")}<B${r}+3)*${at(r, "B")})`,
     (r) => `=SUMPRODUCT((B${r}${R.one(["<", ">=", "<="])}${at(r, "B")})*(${at(r, "A")}=A${r}))+1&"/"&SUMPRODUCT(--(${at(r, "B")}<B${r}),--(${at(r, "B")}>=B${r}-4))`,
+    // a total up to a number, for all or for a group, and a place in an order within one
+    (r) => `=SUMIFS(${at(r, "B")},${at(r, "C")},"${R.one(["<=", "<", ">", ">="])}"&C${r})&"/"&SUMIF(${at(r, "B")},"<="&B${r},${at(r, "C")})&"/"&IFERROR(AVERAGEIF(${at(r, "B")},">"&B${r},${at(r, "C")}),"none")`,
+    (r) => `=SUMIFS(${at(r, "B")},${at(r, "A")},${when(r)},${at(r, "B")},"<="&B${r})&"/"&SUMIFS(${at(r, "C")},${at(r, "B")},">=1",${at(r, "A")},"<>north",${at(r, "B")},"<"&B${r})`,
+    (r) => `=COUNTIFS(${at(r, "A")},A${r},${at(r, "B")},">"&B${r})+1&"/"&COUNTIFS(${at(r, "A")},${like(r)},${at(r, "B")},"<="&B${r})&"/"&SUMIFS(${at(r, "B")},${at(r, "B")},">-2",${at(r, "C")},"<="&C${r})`,
+    (r) => `=SUMPRODUCT((${at(r, "A")}=A${r})*(${at(r, "B")}>B${r}))+1&"/"&SUMPRODUCT((${at(r, "A")}<>"north")*(B${r}>=${at(r, "B")})*2)&"/"&SUMPRODUCT(--(${at(r, "C")}<=C${r}),--(${at(r, "A")}=${key(r)}))`,
     // by several conditions
     (r) => `=IFERROR(MATCH(1,(${at(r, "A")}=${key(r)})*(${at(r, "C")}${R.one(["=", "<>", ">"])}C${r}),0),"none")&"/"&IFERROR(MATCH(TRUE,${at(r, "B")}>B${r},0),"none")&"/"&IFERROR(MATCH(1,--(${at(r, "A")}=A${r}),0),"none")`,
     (r) => `=XLOOKUP(1,(${at(r, "A")}=A${r})*(${at(r, "B")}=B${r}),${at(r, "C")},"none")&"/"&COUNTA(XLOOKUP(TRUE,${at(r, "A")}=${key(r)},${at(r, "A", "C")},7))`,
@@ -180,9 +186,12 @@ function round(seed) {
   }
 }
 
-test("kept with the cells, everything is what going through them gives", () => {
-  const from = Number(process.env.KEPT_SEED || 1), rounds = Number(process.env.KEPT_ROUNDS || 25);
-  for (let i = 0; i < rounds; i++) round(from + i);
+const from = Number(process.env.KEPT_SEED || 1), rounds = Number(process.env.KEPT_ROUNDS || 25);
+test("kept with the cells, everything is what going through them gives", () => { for (let i = 0; i < rounds; i++) round(from + i); });
+test("and so it is when what takes many rows to be worth it is done from two on", () => {
+  const was = { ...AT };
+  Object.assign(AT, { few: 1, held: 150, asked: 1, long: 0 });
+  try { for (let i = 0; i < rounds; i++) round(from + 5000 + i); } finally { Object.assign(AT, was); }
 });
 
 // ---------- the corners a random sheet seldom comes by

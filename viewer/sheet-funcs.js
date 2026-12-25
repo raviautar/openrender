@@ -78,16 +78,20 @@ def("PI", "", "The number π.", () => Math.PI);
 // Conditional sums and counts
 // Here and in the lookups a range that is an error itself (its tab or column deleted: =Gone!A:A is #REF!, or its name
 // misspelt: #NAME?) is the answer, never 0 or "not found".
-// fn(number) for each number in cells whose place meets the conditions, up to the first error among them, which it gives.
-const added = (cells, args, X, from, fn) => { const s = cellsOf(cells, X); return eachMatch(args, X, from, (r, c) => { const v = s[r]?.[c]; if (isErr(v)) return v; if (typeof v === "number") fn(v); }); };
+// The numbers in cells whose place meets the conditions, {n: how many, v: their sum}, or the first error among them.
+function added(cells, args, X, from) {
+  const s = cellsOf(cells, X), t = new Sum(), out = { n: 0, v: null };
+  const wrong = eachMatch(args, X, from, (r, c) => { const v = s[r]?.[c]; if (isErr(v)) return v; if (typeof v === "number") { t.add(v); out.n++; } }, null, isRef(cells) ? { cells, take: (_, n, v) => { out.n = n; out.v = v; } } : null);
+  out.v ??= t.v;
+  return wrong || out;
+}
+const sumOnly = (x) => (isErr(x) ? x : x.v);
 const KEEPS = { keeps: true };
 def("SUMIF", "range, criterion, [sum_range]", "Adds the cells that meet a condition.", spread((i) => i === 1, (a, X) => {
-  const t = new Sum();
-  return firstErr(a[0], a[2]) || added(a[2] != null ? resized(a[2], a[0]) : a[0], a.slice(0, 2), X, 0, (v) => { t.add(v); }) || t.v;
+  return firstErr(a[0], a[2]) || sumOnly(added(a[2] != null ? resized(a[2], a[0]) : a[0], a.slice(0, 2), X, 0));
 }), KEEPS);
 def("SUMIFS", "sum_range, range1, criterion1, [range2, criterion2, …]", "Adds the cells that meet every condition.", spread((i) => i > 0 && i % 2 === 0, (a, X) => {
-  const t = new Sum();
-  return added(a[0], a, X, 1, (v) => { t.add(v); }) || t.v;
+  return sumOnly(added(a[0], a, X, 1));
 }), KEEPS);
 def("COUNTIF", "range, criterion", "Counts the cells that meet a condition.", spread((i) => i === 1, (a, X) => {
   if (isErr(a[0])) return a[0];
@@ -99,11 +103,11 @@ def("COUNTIF", "range, criterion", "Counts the cells that meet a condition.", sp
 }), KEEPS);
 def("COUNTIFS", "range1, criterion1, [range2, criterion2, …]", "Counts the cells that meet every condition.", spread((i) => i % 2 === 1, (a, X) => {
   let k = 0;
-  return eachMatch(a, X, 0, () => { k++; }, ownPart) || k;
+  return eachMatch(a, X, 0, () => { k++; }, ownPart, { take: (n) => { k = n; } }) || k;
 }), KEEPS);
 def("AVERAGEIF", "range, criterion, [average_range]", "The mean of the cells that meet a condition.", spread((i) => i === 1, (a, X) => {
-  const t = new Sum(); let k = 0;
-  return firstErr(a[0], a[2]) || added(a[2] != null ? resized(a[2], a[0]) : a[0], a.slice(0, 2), X, 0, (v) => { t.add(v); k++; }) || (k ? t.v / k : E.DIV0);
+  const gone = firstErr(a[0], a[2]), t = gone || added(a[2] != null ? resized(a[2], a[0]) : a[0], a.slice(0, 2), X, 0);
+  return isErr(t) ? t : t.n ? t.v / t.n : E.DIV0;
 }), KEEPS);
 
 // Logic
