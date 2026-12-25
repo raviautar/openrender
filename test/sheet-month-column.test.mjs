@@ -267,3 +267,12 @@ test("an Undo of the line put in, by a page that doesn't know a plus total count
   applySheetOps(m, [{ op: "rows.insert", at: 3, widen: true }]); assert.deepEqual(f(m, "B5"), ["=B2+B3+B4"]);
   applySheetOps(m, [{ op: "undo.shift", sheet: "s1", axis: "rows", at: 2, count: -1 }]); assert.deepEqual(m, was);
 });
+
+test("a row put in under the names and typed by a page open since before today: as that page shows it, and its Undo takes the row out", () => {
+  const make = () => { const m = { book: emptyBook(), sheets: { s1: emptySheet() } }; applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["Customer", "Qty", "Price", "Amount"], ["Ada", 2, 12, "=B2*C2"], ["Ben", 1, 45, "=B3*C3"], ["Eva", 3, 7, "=B4*C4"], ["Total", null, null, "=SUM(D2:D4)"]] }]); return m; };
+  for (const plain of [true, false]) {
+    const m = make(), was = structuredClone(m), a = applySheetOps(m, [{ op: "rows.insert", at: 2, widen: true }], { plain }), b = applySheetOps(m, [{ op: "cells.set", at: "A2", values: [["Cleo"]] }], { plain });
+    assert.equal(m.sheets.s1.cells.D2?.f, plain ? undefined : "=B2*C2");
+    applySheetOps(m, plain ? [{ op: "cells.clear", range: "A2" }] : b.undo, { plain }); applySheetOps(m, a.undo, { plain }); assert.deepEqual(m, was);
+  }
+});

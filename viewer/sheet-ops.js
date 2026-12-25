@@ -778,7 +778,7 @@ function pastEmptied(model, sid, cells, said) {
 // the nearest rows of the block above them (and under them, for rows put in the middle) have, moved there; a row with
 // its own number or another formula doesn't stop it. lo, hi: the block's rows. plain (a block that is no table): only
 // when the formula runs through to the rows next to the new ones, and the block ends at an empty cell.
-function columnFormula(S, c, r1, r2, lo, hi, plain) {
+function columnFormula(S, c, r1, r2, lo, hi, plain, R) {
   const forms = new Map();
   let n = 0;
   const look = (k) => {
@@ -796,7 +796,7 @@ function columnFormula(S, c, r1, r2, lo, hi, plain) {
   if (plain) {
     const next = (k) => k < lo || k > hi || !hasContent(S.cells[addr(k, c)]) || moveFormula(S.cells[addr(k, c)].f || "", r1 - k, 0) === best.f;
     // (right under the names: as the two rows below have it)
-    const up = S.cells[addr(r1 - 1, c)], top = nameAt(S, r1 - 1, c) && [1, 2].every((i) => S.cells[addr(r2 + i, c)]?.f && next(r2 + i));
+    const up = S.cells[addr(r1 - 1, c)], top = !R.plain && nameAt(S, r1 - 1, c) && [1, 2].every((i) => S.cells[addr(r2 + i, c)]?.f && next(r2 + i));
     if (r1 - 1 < lo || !(top || (up?.f && next(r1 - 1))) || !next(r2 + 1)) return null;
   }
   return best;
@@ -813,7 +813,7 @@ function fillRows(model, sid, rows, c1, c2, lo, hi, plain, R) {
     const a = sorted[i], b = sorted[j];
     for (let c = c1; c <= Math.min(c2, c1 + 200); c++) {
       if (sorted.slice(i, j + 1).every((r) => hasContent(S.cells[addr(r, c)]))) continue;
-      const got = columnFormula(S, c, a, b, lo, hi, plain);
+      const got = columnFormula(S, c, a, b, lo, hi, plain, R);
       if (!got) continue;
       const src = S.cells[addr(got.from, c)];
       for (let r = a; r <= b; r++) {
@@ -843,7 +843,7 @@ export function nameAt(S, r, c) {
   return (typeof v === "string" && !x.f) || (hasContent(x) && isDateFormat(x.fmt)) || (Number.isInteger(v) && ((v >= 1900 && v <= 2100) || [c - 1, c + 1].some((k) => Math.abs(S.cells[addr(r, k)]?.v - v) === 1)));
 }
 // Column b + 1 has nothing in it yet and row k's total after it counts it (a month put in, still empty): one block.
-const overGap = (S, k, b) => refsIn(S.cells[addr(k, b + 2)]?.f || "").some(({ sheet, range: g }) => sheet == null && g?.r1 === k && g.r2 === k && g.c1 <= b && g.c2 > b);
+const overGap = (S, k, b, R) => !R.plain && refsIn(S.cells[addr(k, b + 2)]?.f || "").some(({ sheet, range: g }) => sheet == null && g?.r1 === k && g.r2 === k && g.c1 <= b && g.c2 > b);
 // After a write: a row inside a table that had nothing in it, or a row put in the middle of a block, gets the formula
 // of its columns (a row right under the data gets them with the growing: growUnder).
 function fillWritten(model, sid, before, R) {
@@ -872,7 +872,7 @@ function fillWritten(model, sid, before, R) {
     const both = (c) => has(r - 1, c) && has(r + 1, c);
     let a = Math.min(...mine), b = Math.max(...mine);
     while (a > 0 && both(a - 1)) a--;
-    while (b < a + 200 && (both(b + 1) || (both(b + 2) && (overGap(S, r - 1, b) || overGap(S, r + 1, b))))) b++;
+    while (b < a + 200 && (both(b + 1) || (both(b + 2) && (overGap(S, r - 1, b, R) || overGap(S, r + 1, b, R))))) b++;
     out.push(...fillRows(model, sid, [r], a, b, 0, MAX_ROWS - 1, true, R));
   }
   return out;
@@ -934,7 +934,7 @@ function growUnder(model, sid, rows, R, written = new Set(), reach = null, bare 
     // from the top of its block, or under its names: one line, or two when the lower one isn't words (weeks over days)
     const begins = (g) => { const t = (k) => top(k, g.c1, g.c2), word = (k) => typeof S.cells[addr(k, g.c1)]?.v === "string"; return t(g.r1) || (nameAt(S, g.r1 - 1, g.c1) && (t(g.r1 - 1) || (!word(g.r1 - 1) && !word(g.r1 - 2) && t(g.r1 - 2)))); };
     // the columns of the block a range is in: the run of filled cells on its last row around it
-    const run = (g) => { const at = Math.min(g.r2, r - 1); let a = g.c1, b = g.c2; while (a > 0 && has(at, a - 1)) a--; while (b < g.c2 + 200 && (has(at, b + 1) || overGap(S, at, b))) b++; return [a, b]; };
+    const run = (g) => { const at = Math.min(g.r2, r - 1); let a = g.c1, b = g.c2; while (a > 0 && has(at, a - 1)) a--; while (b < g.c2 + 200 && (has(at, b + 1) || overGap(S, at, b, R))) b++; return [a, b]; };
     // the rows written under it with it, down to a row of totals (a file filled again: all it filled)
     const endOf = (a, b) => { if (reach != null) return reach; let end = r; while (written.has(end + 1) && !summary(end + 1, a, b)) end++; return end; };
     // a range that ends on the row above (a file filled again: anywhere in what it filled), from the top of its block or
@@ -966,7 +966,7 @@ function growUnder(model, sid, rows, R, written = new Set(), reach = null, bare 
       if (c0 != null) {
         let a = c0, b = c0, lo = r - 1;
         while (a > 0 && has(r - 1, a - 1)) a--;
-        while (b < c0 + 200 && (has(r - 1, b + 1) || overGap(S, r - 1, b))) b++;
+        while (b < c0 + 200 && (has(r - 1, b + 1) || overGap(S, r - 1, b, R))) b++;
         while (lo > 0 && cols(a, b).some((c) => has(lo - 1, c))) lo--;
         const g = { r1: lo, c1: a, r2: r - 1, c2: b };
         const names = cols(a, b).every((c) => !has(lo, c) || (typeof S.cells[addr(lo, c)].v === "string" && !S.cells[addr(lo, c)].f));
