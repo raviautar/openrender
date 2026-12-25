@@ -122,7 +122,7 @@ import { readColumns } from "./sheet-read.js";
 import { compareValues, addMonths, FUNCS } from "./sheet-funcs.js";
 import { chartParts, partsText, partsProblem, madeByRows, shiftChart, renameInChart, dropFromChart, moveInChart } from "./sheet-chart-range.js";
 import { fitColumns, quietTable } from "./sheet-fit.js";
-import { rangesWithout, shownCells, headed } from "./sheet-op-parts.js";
+import { rangesWithout, shownCells, headed, emptyBox } from "./sheet-op-parts.js";
 import { hexOf } from "./sheet-ink.js";
 import { totalRow } from "./sheet-totals.js";
 import { linesOf } from "./sheet-lines.js";
@@ -418,6 +418,7 @@ export const widthOf = (rows) => rows.reduce((n, r) => Math.max(n, r.length), 0)
 const idOr = (id, p) => (isSheetId(id) ? id : rid(p));
 const isEmptyCell = (c) => !c || (c.v == null && !c.f && !c.fmt && !c.s && !c.type && !c.options && !c.protected && !c.note && !c.link);
 const hasContent = (c) => !!c && (c.v != null && c.v !== "" || !!c.f);
+const holds = (c) => hasContent(c) && !emptyBox(c);
 
 // ---------- applying
 
@@ -628,9 +629,9 @@ export function putCell(cells, a, cell) {
 }
 // the columns of each of these rows that have something in them, into out (row -> Set, or null for none yet)
 function filledIn(S, out, none = () => new Set()) {
-  if (out.size > 2000) { for (const a in S.cells) { const p = parseAddr(a); if (out.has(p.r) && hasContent(S.cells[a])) (out.get(p.r) || out.set(p.r, none()).get(p.r)).add(p.c); } return out; }
+  if (out.size > 2000) { for (const a in S.cells) { const p = parseAddr(a); if (out.has(p.r) && holds(S.cells[a])) (out.get(p.r) || out.set(p.r, none()).get(p.r)).add(p.c); } return out; }
   const { wide } = knownOf(S.cells);
-  for (const r of out.keys()) for (let c = 0; c <= wide; c++) if (hasContent(S.cells[addr(r, c)])) (out.get(r) || out.set(r, none()).get(r)).add(c);
+  for (const r of out.keys()) for (let c = 0; c <= wide; c++) if (holds(S.cells[addr(r, c)])) (out.get(r) || out.set(r, none()).get(r)).add(c);
   return out;
 }
 
@@ -1008,6 +1009,7 @@ export const totalsRow = (S, r, c1, c2, value = null) => totalRow(S, r, c1, c2, 
 // own) what could grow is said, for ranges.grow. rows: under(); written: the rows written.
 function growOrSay(model, sid, op, rows, written, R) {
   if (!rows) return {};
+  kindsUnder(model, sid, rows, written, R);
   if (op.grow === false) return { grow: { rows: [...rows].map(([r, cols]) => [r, cols ? [...cols] : null]), written: [...written] } };
   const g = growUnder(model, sid, rows, R, written);
   return g.grew.length ? g : g.filled.length ? { filled: g.filled } : {};
@@ -1254,7 +1256,7 @@ function runAt(model, ops, i, n, R) {
   const steps = list.map((o) => (shift ? { at: o.at, count: o.count, id: o.id } : { at: rowOf(o.at), count: -posInt(o.count), id: o.id }));
   if (shift && steps[0].count < 0) {
     const out = new Set(steps.flatMap((st) => Array.from({ length: -st.count }, (_, x) => st.at + x)));
-    for (const [a, cell] of Object.entries(model.sheets[sid].cells)) if (hasContent(cell) && out.has(parseAddr(a).r)) fail("there is something in the added rows now");
+    for (const [a, cell] of Object.entries(model.sheets[sid].cells)) if (holds(cell) && out.has(parseAddr(a).r)) fail("there is something in the added rows now");
   }
   shiftRun(model, sid, "rows", steps, R);
 }
@@ -2847,7 +2849,7 @@ const OPS = {
     if (count < 0) {
       const k = axis === "rows" ? "r" : "c";
       for (const [a, cell] of Object.entries(model.sheets[s.id].cells)) {
-        if (!hasContent(cell)) continue;
+        if (!holds(cell)) continue;
         const i = parseAddr(a)[k];
         if (i >= at && i < at - count) fail(`there is something in the added ${axis === "rows" ? "rows" : "columns"} now`);
       }
@@ -3460,13 +3462,49 @@ function widenTotals(model, s, at, count, R) {
 
 // Rows a person put in take the number formats of the row above, as in any spreadsheet: a number typed in a row put in
 // above a total shows € like the rest of its column. Only where that cell holds a number (so names over the rows give
-// nothing); the row under them when the one above has none.
+// nothing); the row under them when the one above has none. They have the kind of cell of their column too (an empty tick
+// box between two others, a dropdown with its options), and the look the rows above and under them share.
 function formatsAbove(model, s, at, count, R) {
-  const S = model.sheets[s.id];
-  const from = (r) => { const out = []; for (const [a, cell] of Object.entries(S.cells)) { const p = parseAddr(a); if (p.r === r && cell.fmt && (typeof cell.v === "number" || cell.f != null)) out.push([p.c, cell.fmt]); } return out; };
-  let src = at > 0 ? from(at - 1) : [];
-  if (!src.length) src = from(at + count);
-  for (const [c, fmt] of src) for (let r = at; r < at + count; r++) { const a = addr(r, c), was = S.cells[a]; if (!was?.fmt) setCell(model, s.id, a, { ...(was || {}), fmt }, R); }
+  const S = model.sheets[s.id], up = new Map(), down = new Map();
+  for (const [a, cell] of Object.entries(S.cells)) { const p = parseAddr(a); if (p.r === at - 1) up.set(p.c, cell); else if (p.r === at + count) down.set(p.c, cell); }
+  const of = (row) => [...row].filter(([, x]) => x.fmt && (typeof x.v === "number" || x.f != null)).map(([c, x]) => [c, x.fmt]);
+  let src = of(up);
+  if (!src.length) src = of(down);
+  const give = new Map(src.map(([c, fmt]) => [c, { fmt }]));
+  for (const c of new Set([...up.keys(), ...down.keys()])) {
+    const a = up.get(c), b = down.get(c), kind = kindOf(S, a?.type ? a : b, at, c), look = {};
+    if (a?.s && b?.s) for (const k of Object.keys(a.s)) if (JSON.stringify(a.s[k]) === JSON.stringify(b.s[k])) look[k] = a.s[k];
+    if (kind || Object.keys(look).length) give.set(c, { ...give.get(c), ...kind, ...(Object.keys(look).length ? { s: look } : {}) });
+  }
+  for (const [c, x] of give) for (let r = at; r < at + count; r++) { const a = addr(r, c), was = S.cells[a]; if (!was || Object.keys(x).some((k) => was[k] == null)) setCell(model, s.id, a, { ...clone(x), ...(was || {}) }, R); }
+}
+// A row written right under the data, with nothing in it before, has its columns' kinds of cell as well: the next line of a
+// to-do list its tick box. Not a total under them.
+function kindsUnder(model, sid, rows, written, R) {
+  const S = model.sheets[sid], at = (r, c) => S.cells[addr(r, c)], all = [];
+  for (const [r, had] of rows) if (!had?.size) { let k = r; do all.push(k); while (written.has(++k) && !rows.has(k)); }
+  for (const r of all.sort((a, b) => a - b)) {
+    const mine = [...(filledIn(S, new Map([[r, null]])).get(r) || [])], c0 = mine.find((c) => hasContent(at(r - 1, c)));
+    if (c0 == null) continue;
+    let a = c0, b = c0;
+    while (a > 0 && hasContent(at(r - 1, a - 1))) a--;
+    while (b < c0 + 200 && hasContent(at(r - 1, b + 1))) b++;
+    let sum = null;
+    for (let c = a; c <= b; c++) {
+      const now = at(r, c), x = !now?.type && !now?.f && kindOf(S, at(r - 1, c), r, c);
+      if (!x || (sum ??= totalRow(S, r, a, b, { typing: true }))) continue;
+      // (what is there already stays as it is: a word in a column of tick boxes is no tick box)
+      const v = now?.v ?? null, fits = v == null || v === "" || (x.type === "checkbox" ? typeof v === "boolean" : x.type === "dropdown" ? (x.options || []).some((o) => String(o?.label ?? o) === String(v)) : x.type === "person" ? typeof v === "string" : false);
+      if (fits) setCell(model, sid, addr(r, c), { ...x, ...(now || {}), ...(v == null || v === "" ? (x.v == null ? {} : { v: x.v }) : {}) }, R);
+    }
+  }
+}
+// The kind of cell a new row at r has in column c, as the row beside it (like) has there: its type, a dropdown's options,
+// an empty tick box. A list that stands over the cell (sheet-check.js) makes it a dropdown by itself, once filled in.
+function kindOf(S, like, r, c) {
+  if (!like?.type || like.f) return null;
+  if (like.type === "dropdown" && (S.cf || []).some((f) => { const g = f.rule?.kind === "list" && parseRange(f.range); return g && inRange(g, r, c); })) return null;
+  return { type: like.type, ...(like.options ? { options: like.options } : {}), ...(like.type === "checkbox" ? { v: false } : {}) };
 }
 
 // How to sort the rows of g without moving what isn't data: the runs of data rows that sortLines finds (sheet-lines.js).
@@ -3478,7 +3516,9 @@ export function sortPlan(sheet, g, value, names) {
 
 // The block of data around a cell: grown while a row or column next to it holds something.
 export function regionAround(sheet, r, c) {
-  const has = (rr, cc) => hasContent(sheet.cells[addr(rr, cc)]);
+  const has = (rr, cc) => hasContent(sheet.cells[addr(rr, cc)]), at = sheet.cells[addr(r, c)];
+  // (rows of empty tick boxes under a list are no rows of it, unless it is one of those that is asked about)
+  const row = hasContent(at) && emptyBox(at) ? has : (rr, cc) => holds(sheet.cells[addr(rr, cc)]);
   const g = { r1: r, c1: c, r2: r, c2: c };
   // a side: the line looked at and how much of it is known to be empty, so a long block is gone through once
   const side = (cell) => {
@@ -3491,7 +3531,7 @@ export function regionAround(sheet, r, c) {
       return false;
     };
   };
-  const up = side(has), down = side(has), left = side((cc, rr) => has(rr, cc)), right = side((cc, rr) => has(rr, cc));
+  const up = side(row), down = side(row), left = side((cc, rr) => has(rr, cc)), right = side((cc, rr) => has(rr, cc));
   for (let grew = true; grew;) {
     grew = false;
     if (up(g.r1 - 1, Math.max(0, g.c1 - 1), g.c2 + 1)) { g.r1--; grew = true; }

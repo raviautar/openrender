@@ -78,3 +78,18 @@ test("the page: one by one and all, what a filter hides left alone, with what an
   assert.equal((await p.cells()).A2, "cake");
   await p.stop();
 });
+
+test("Find goes to what a pivot table and a list of SORT's show, too; Replace leaves those as they are", async () => {
+  const p = await openSheet([
+    { op: "cells.set", at: "A1", values: [["Product", "Total"], ["Mug", 24], ["Vase", 80], ["Bowl", 135]] },
+    { op: "pivot.add", from: "Sheet1!A1:B4", rows: ["Product"], values: [{ field: "Total", by: "sum" }], at: "D1" },
+    { op: "cells.set", at: "G2", values: [["=SORT(A2:B4)"]] },
+    { op: "cells.format", range: "D4", style: { b: true } },
+  ]), page = p.page;
+  const opts = { scope: "all" }, hits = await page.findIn("vase", opts);
+  assert.deepEqual(hits.map((h) => h.a), ["A3", "D4", "G4"]);
+  assert.deepEqual((await page.findIn("135", opts)).map((h) => h.a), ["B4", "E2", "H2"]);
+  assert.equal(await page.replaceIn("vase", "Jar", false, hits[1], opts), 0);
+  assert.equal(await page.replaceIn("vase", "Jar", true, null, opts), 1);
+  assert.deepEqual((await page.findIn("jar", opts)).map((h) => h.a), ["A3", "D3", "G3"]);
+});

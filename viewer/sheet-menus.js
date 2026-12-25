@@ -12,6 +12,7 @@ import { headedBlock } from "./sheet-lines.js";
 import { DOCK_ICONS, svg } from "./sheet-dock.js";
 import { filterColumn as openFilter } from "./sheet-filter.js";
 import { tableFrom } from "./sheet-table.js";
+import { fillPicked } from "./sheet-chart-pick.js";
 import { PASTES } from "./sheet-paste.js";
 import { planSort, dryRun, valueChanges, sayChanges } from "./sheet-sort.js";
 import { repeatsIn, deleteRows, splitPlan } from "./sheet-tidy.js";
@@ -1113,7 +1114,7 @@ export function createMenus(X) {
     const g = chartRange();
     if (!g || (g.r1 === g.r2 && g.c1 === g.c2 && G.engine.value(G.sid, g.r1, g.c1) == null)) { toast("Select the numbers to chart first"); return; }
     const s0 = sel();
-    X.side.addChart(type, g, { whole: s0.r1 === s0.r2 && s0.c1 === s0.c2 });      // whole: the table around a cell, not columns someone picked
+    X.side.addChart(type, g, { whole: s0.r1 === s0.r2 && s0.c1 === s0.c2, of: fillPicked(G.engine, G.sid, X.clip(s0)) });      // whole: the table around a cell, not columns someone picked
   }
   function quickChart() { addChart(null); }
 
