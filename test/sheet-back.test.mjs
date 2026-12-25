@@ -42,7 +42,7 @@ test("an Excel file of this sheet comes back beside it as the bookkeeper's chang
   assert.deepEqual(r.body.cells.filter((c) => c.at[0] !== "E").map((c) => [c.at, c.was, c.now]).sort(), [["C3", "-164.2", "-146.2"], ["D5", "Coffee", "Coffee beans"]].sort(), "her two figures, not his 515.40 since");
   assert.deepEqual(r.body.cells.filter((c) => c.at[0] === "E").map((c) => c.now), ["VAT code", "H", "L", "H", "L"], "and her column, where it goes");
   // what an agent is handed, to take all of it when the user says so: edit_sheet's own ops
-  assert.deepEqual(r.body.plan.filter((o) => o.at === "C3" || o.at === "E1"), [{ op: "cells.set", sheet: "Sheet1", at: "C3", values: [[-146.2]] }, { op: "cells.set", sheet: "Sheet1", at: "E1", values: [["VAT code"], ["H"], ["L"], ["H"], ["L"]] }], "her column as one write");
+  assert.deepEqual(r.body.plan.filter((o) => o.at === "C3" || o.at === "E1"), [{ op: "cells.set", sheet: "Café bank", at: "C3", values: [[-146.2]] }, { op: "cells.set", sheet: "Café bank", at: "E1", values: [["VAT code"], ["H"], ["L"], ["H"], ["L"]] }], "her column as one write");
   assert.deepEqual(r.body.tabs.map((t) => [t.cells, t.cols, t.colNames]), [[2, 1, ["E"]]], "and a column put in");
   assert.equal(r.body.comments, 2);
   const after = (await call("GET", `/api/artifacts/${id}/sheet`)).body;
@@ -105,7 +105,7 @@ test("an agent given the file (import_file, no id): onto the sheet it was sent f
   const said = sheetImported(r, "link");
   assert.equal((await call("GET", "/api/artifacts")).body.length, list0, "no new sheet");
   assert.match(said, new RegExp(`^It came back onto "Café bank 2" \\(${made.body.id}\\), the sheet it was sent from, as Mira Smit's changes`));
-  assert.match(said, /^- C3 on “Sheet1”: -164\.2 → -146\.2$/m);
+  assert.match(said, /^- C3 on “Café bank 2”: -164\.2 → -146\.2$/m);
   assert.match(said, /^2 comments by Mira Smit/m);
   const edit = JSON.parse(/edit_sheet (\{.*\})$/m.exec(said)[1]);
   assert.equal(edit.id, made.body.id);
@@ -216,7 +216,7 @@ test("what a file has to say otherwise (a formula Excel hasn't got, a long tab n
   const same = await call("POST", `/api/artifacts/${id}/sheet/import?format=xlsx&name=costs.xlsx&back=1`, inExcel(out, () => {}), true);
   assert.deepEqual([same.body.same, same.body.back, same.body.said], [true, undefined, undefined]);
   const change = inExcel(out, (c) => { c.B5 = { v: 444 }; }), r = await onHome(change, "costs.xlsx");
-  assert.deepEqual([r.body.said, r.body.cells], ["a cell changed on “Sheet1”", [{ tab: "Sheet1", at: "B5", was: "400", now: "444" }]]);
+  assert.deepEqual([r.body.said, r.body.cells], ["a cell changed on “Costs with a trend”", [{ tab: "Costs with a trend", at: "B5", was: "400", now: "444" }]]);
   await takeAll(id);
   const now = await sheetOf(id);
   assert.deepEqual(plain(now.sheets[sid]), { ...plain(was.sheets[sid]), B5: 444 });
@@ -232,7 +232,7 @@ test("rows they only took out wait to be taken, and one cell taken leaves the re
   const { id, sid } = await made("Costs less", COSTS);
   const out = await exported(id), without = (cells) => { cells.A4 = cells.A5; cells.B4 = cells.B5; delete cells.A5; delete cells.B5; };
   let r = await onHome(inExcel(out, without), "less.xlsx");
-  assert.deepEqual([r.body.said, r.body.gone], ["a row taken out on “Sheet1”", ["row 4 on “Sheet1” (Coffee, 300)"]]);
+  assert.deepEqual([r.body.said, r.body.gone], ["a row taken out on “Costs less”", ["row 4 on “Costs less” (Coffee, 300)"]]);
   assert.equal((await waiting(id)).length, 1); assert.equal((await waiting(id)).length, 1, "and is there the next time too");
   await call("DELETE", `/api/artifacts/${id}/sheet/back/${r.body.back}`);
   r = await onHome(inExcel(out, (c) => { without(c); c.B2 = { v: 1111 }; }), "less.xlsx");
@@ -266,8 +266,8 @@ test("a change that could be on either of two rows is a question: apart, not in 
   const r = await onHome(inExcel(out, (c) => { [c.A2, c.A4, c.B2, c.B4] = [c.A4, c.A2, { v: 1100 }, { v: 55 }]; }), "twice.xlsx");
   assert.equal(r.body.apart.length, 1, JSON.stringify(r.body));
   assert.match(r.body.apart[0], /not certain which row here it is, row 2 \(Milk, 52\) or row 3 \(Milk, 50\)$/);
-  assert.deepEqual(r.body.plan, [{ op: "cells.set", sheet: "Sheet1", at: "B4", values: [[1100]] }]);
-  assert.match(sheetImported({ ...r.body, file: "twice.xlsx" }, "link"), /^Not certain where this goes, so it isn't in the edit below or in Take all\. Ask the user about it, don't guess:\n- On “Sheet1”: Row 4 in their file/m);
+  assert.deepEqual(r.body.plan, [{ op: "cells.set", sheet: "Costs twice", at: "B4", values: [[1100]] }]);
+  assert.match(sheetImported({ ...r.body, file: "twice.xlsx" }, "link"), /^Not certain where this goes, so it isn't in the edit below or in Take all\. Ask the user about it, don't guess:\n- On “Costs twice”: Row 4 in their file/m);
   await ops(id, r.body.plan);
   assert.equal((await waiting(id)).length, 1, "the question still waits");
   assert.deepEqual(plain((await sheetOf(id)).sheets[sid]), { A1: "Item", B1: "Amount", A2: "Milk", B2: 52, A3: "Milk", B3: 50, A4: "Rent", B4: 1100 });
@@ -276,7 +276,7 @@ test("a change that could be on either of two rows is a question: apart, not in 
 test("a file they only sorted, and one come back to an emptied sheet, don't say that nothing differs", async () => {
   const { id, sid } = await made("Costs sorted", COSTS), out = await exported(id), drop = (buf) => call("POST", `/api/artifacts/${id}/sheet/import?format=xlsx&name=costs.xlsx&back=1`, buf, true);
   const sorted = inExcel(out, (c) => { for (const col of "AB") [c[`${col}2`], c[`${col}3`], c[`${col}4`], c[`${col}5`]] = [c[`${col}5`], c[`${col}4`], c[`${col}2`], c[`${col}3`]]; });
-  assert.deepEqual((await drop(sorted)).body.kept, ["They sorted the rows on “Sheet1”: the order here stays as it is"]);
+  assert.deepEqual((await drop(sorted)).body.kept, ["They sorted the rows on “Costs sorted”: the order here stays as it is"]);
   await ops(id, [{ op: "cells.clear", sheet: sid, range: "A1:B5" }]);
   assert.equal((await drop(out)).body.why, "Nothing was changed in it since it went out from “Costs sorted”, which has been emptied since");
   const back = await call("POST", `/api/artifacts/${id}/sheet/import?format=xlsx&name=costs.xlsx&sheet=${sid}`, out, true);

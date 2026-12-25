@@ -60,7 +60,7 @@ test("hosted: a sheet sent as Excel keeps one copy of itself as it went out, als
   const f = readXlsx(sent), b = readBack(sent);
   f.sheets[f.book.sheets[0].id].cells.C3 = { v: -146.2 };
   const r = await ann.call("POST", "/api/artifacts/import?file=bank.xlsx", xlsx(f, { source: { id: b.source, sent: b.sent } }), B);
-  assert.deepEqual(r.body.cells, [{ tab: "Sheet1", at: "C3", was: "-164.2", now: "-146.2" }], "hers, and not his since");
+  assert.deepEqual(r.body.cells, [{ tab: "Bank", at: "C3", was: "-164.2", now: "-146.2" }], "hers, and not his since");
 
   // copies past what a row carries: in the bucket, and there for the page that looks at the file come back
   await ann.call("POST", `${sheet}/ops`, { ops: [{ op: "cells.set", at: "F1", values: Array.from({ length: 60 }, (_, i) => [`${i} ${"long text ".repeat(1500)}`]) }] }, B);
