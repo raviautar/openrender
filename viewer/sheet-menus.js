@@ -247,7 +247,7 @@ export function createMenus(X) {
         { label: "Overflow", checked: !st.wrap, onSelect: () => fmtRanges({ style: { wrap: null } }) },
         { label: "Wrap", checked: st.wrap === "wrap", onSelect: () => fmtRanges({ style: { wrap: "wrap" } }) },
         { label: "Clip", checked: st.wrap === "clip", onSelect: () => fmtRanges({ style: { wrap: "clip" } }) },
-        { label: "Shrink to fit", checked: curStyle().wrap === "shrink", onSelect: () => fmtRanges({ style: { wrap: "shrink" } }) },
+        { label: "Shrink to fit", checked: st.wrap === "shrink", onSelect: () => fmtRanges({ style: { wrap: "shrink" } }) },
       ] },
     );
     else items.push(
@@ -299,7 +299,8 @@ export function createMenus(X) {
     const v = G.engine.value(G.sid, G.sel.r, G.sel.c);
     const sample = typeof v === "number" ? v : 1234.5;
     const L = X.G.model.book.locale;
-    const show = (f) => formatValue(f.includes("y") || f.includes("h") ? (typeof v === "number" && isDateFormat(fmt || "") ? v : 46366.65625) : f.includes("%") ? (typeof v === "number" ? v : 0.1235) : sample, f, L).text.trim();
+    // (an accounting format has its sign apart from the number)
+    const show = (f) => { const { text, gap } = formatValue(f.includes("y") || f.includes("h") ? (typeof v === "number" && isDateFormat(fmt || "") ? v : 46366.65625) : f.includes("%") ? (typeof v === "number" ? v : 0.1235) : sample, f, L); return (gap ? `${text.slice(0, gap)} ${text.slice(gap)}` : text).trim(); };
     P.el.innerHTML = `<input type="search" class="sx-search" placeholder="Find a type or format, or describe one" aria-label="Find a format"><div class="sx-list"></div>`;
     const list = P.el.querySelector(".sx-list");
     const input = P.el.querySelector("input");
