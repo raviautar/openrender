@@ -1335,7 +1335,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         if (!of.has(r.id)) continue;
         const asks = await asksOf(of.get(r.id));
         const { asks: _, ...rest } = r.card;
-        const card = { ...rest, v: CARD_V, ...(asks ? { asks } : {}) };
+        const card = { ...rest, v: 4, ...(asks ? { asks } : {}) };   // what 4 brings, and only that: a later shape still works out the rest
         const { error: e } = await supabase.from("renders").update({ card }).eq("id", r.id);
         if (e) { console.error("renders: asks", e.message); cardFailed.set(`asks/${r.id}`, Date.now() + CARD_AGAIN_MS); continue; }
         r.card = card;
