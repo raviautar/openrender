@@ -40,12 +40,20 @@ export const uploadUntil = (name) => Number(/^(\d{10})-/.exec(name)?.[1] || 0) *
 
 // What the site does with a file sent with a pass (app/api/files/route.ts): -> {status, text}, the text for the agent.
 // put(key, buf): into the bucket, never over what is there -> {error}. chunks: the body, as it comes.
-export async function receiveUpload({ secret, pass, length = 0, chunks, put, now = Date.now() }) {
+// waiting: (folder) -> the names and sizes of what that person's folder holds ([{name, size}]), or null when it can't be
+// read; counted where the file lands, so passes asked for first and sent later don't go past UPLOAD_LIVE, and a folder
+// that can't be read takes nothing.
+export async function receiveUpload({ secret, pass, length = 0, chunks, put, waiting = null, now = Date.now() }) {
   const u = readUploadPass(secret, pass), mb = (n) => (n / (1 << 20)).toFixed(1);
   const big = `The user brings a bigger one in on the page (drop it on the render, or New, Import).`;
   if (!u) return { status: 404, text: "This isn't a pass OpenRender gave out (it goes in the x-openrender-pass header). Ask import_file for one and send the file with it." };
   if (now > u.until) return { status: 410, text: `This pass was for ${UPLOAD_MINUTES} minutes and has run out. Ask import_file for a new one and send the file again.` };
   if (Number(length) > UPLOAD_MAX) return { status: 413, text: `The file is ${mb(Number(length))} MB; a pass takes at most ${UPLOAD_MAX >> 20} MB. ${big}` };
+  if (waiting) {
+    const here = await Promise.resolve().then(() => waiting(u.key.slice(0, u.key.lastIndexOf("/")))).catch(() => null);
+    if (!Array.isArray(here)) return { status: 503, text: "It couldn't be taken just now. Send it again in a moment." };
+    if (here.filter((f) => f.size > 0 && uploadUntil(f.name) + UPLOAD_KEEP_MS > now).length >= UPLOAD_LIVE) return { status: 429, text: `${UPLOAD_LIVE} files sent wait to come in: bring those in with import_file first, or send this one in an hour.` };
+  }
   const parts = [];
   let size = 0;
   for await (const c of chunks || []) {

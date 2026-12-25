@@ -110,3 +110,17 @@ test("at most 10 files wait at once for a person; a broken pass is a plain no", 
   assert.match(more.text, /10 files sent in the last 10 minutes wait to come in/);
   assert.equal((await ann.call("GET", "/api/uploads/%E0%A4%A")).status, 404);
 });
+
+test("passes asked for first and sent later: the eleventh send waits, counted where the files land; a folder that can't be read takes nothing", async (t) => {
+  const { curl, agent, w } = setup(t);
+  const service = w.db.client(null).storage.from("render-assets");
+  const waiting = async (folder) => { const { data, error } = await service.list(folder, { limit: 100 }); return error ? null : data.filter((f) => f.id).map((f) => ({ name: f.name, size: Number(f.metadata?.size ?? 1) })); };
+  const passes = [];
+  for (let k = 0; k < 11; k++) passes.push(addressIn((await agent("import_file", { name: `n${k}.md` })).text));
+  assert.ok(passes.every(Boolean), "eleven passes, nothing sent yet");
+  for (let k = 0; k < 10; k++) assert.equal((await curl(passes[k], Buffer.from("# x\n"), { waiting })).status, 200);
+  const eleventh = await curl(passes[10], Buffer.from("# x\n"), { waiting });
+  assert.equal(eleventh.status, 429, eleventh.text);
+  assert.match(eleventh.text, /10 files sent wait to come in/);
+  assert.equal((await curl(passes[10], Buffer.from("# x\n"), { waiting: async () => null })).status, 503, "fails closed");
+});

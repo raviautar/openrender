@@ -140,6 +140,18 @@ body.side-open #comments-panel { right: 306px; }
 .pop .pop-note { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.4; }
 .pop.form.list .pop-note { padding: 2px 9px 4px; }
 .pop.form.list .pop-field { margin: 8px 9px 4px; }
+/* Same on the other artboards: which have the piece, which go without, which are left alone and why */
+.pop.same-pop { width: 300px; }
+.same-pop .pop-note { padding: 0 4px 2px; }
+.same-pop .same-list { max-height: 260px; overflow: auto; margin: 4px 0; }
+.same-pop .same-head { margin-top: 6px; }
+.same-pop .same-row { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 2px 4px; border-radius: 6px; font-size: 13px; color: var(--ink); cursor: pointer; }
+.same-pop .same-row:hover { background: var(--hover, rgba(0,0,0,.04)); }
+.same-pop .same-row.off { color: var(--muted); cursor: default; }
+.same-pop .same-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.same-pop .same-why { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.same-pop .same-keep { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 6px; }
+.same-pop .same-go { display: flex; justify-content: flex-end; padding: 8px 0 0; }
 .pop.colors { width: 208px; padding: 8px; }
 .pop .sw-grid { display: grid; grid-template-columns: repeat(7, 22px); gap: 6px; }
 .pop .sw-grid .sw { width: 22px; height: 22px; border-radius: 6px; }
