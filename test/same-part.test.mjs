@@ -159,3 +159,18 @@ test("changed by hand: pieces of one kind not as many here, none the same words,
   // as many: each its own words, in order
   assert.equal(outerOf(applyEdits(s, sameEdits(s, pick(s, { find: "header" }).path, { html: hd(["Home", "3 lanes"]).replace('"bar"', '"bar dark"'), was: others }).edits).text, pick(s, { find: "header" }).path), hd(["Swim", "9 lanes"]).replace('"bar"', '"bar dark"'));
 });
+
+test("a board's own search field or icon button counts as its own: left alone, said why", () => {
+  const home = page(`<header class="bar"><h1 class="t">Home</h1></header>`);
+  const swim = page(`<header class="bar"><h1 class="t">Swim</h1><input type="search" placeholder="Find a lane"><button class="icon" aria-label="Filter"><svg width="9" height="9"></svg></button></header>`);
+  const r = go(home, swim, "header", (h) => h.replace('class="bar"', 'class="bar dark"'));
+  assert.equal(r.why, "its own field (“Find a lane”) and its own button (“Filter”) would go");
+  const bare = page(`<header class="bar"><h1 class="t">Swim</h1><button class="icon"><svg width="9" height="9"></svg></button></header>`);
+  assert.equal(go(home, bare, "header", (h) => h.replace('class="bar"', 'class="bar dark"')).why, "its own icon button would go");
+});
+
+test("an icon's <use/> stays written as it was, and is the new one's; only a link keeps the board's own href", () => {
+  const icon = (to, sym) => `<nav class="tabs"><a class="tab" href="${to}"><svg width="9" height="9"><use href="${sym}"/><path d="M1 1"/></svg><span>Home</span></a></nav>`;
+  const r = go(page(icon("Home.dc.html", "#old")), page(icon("Index.dc.html", "#old")), "nav.tabs", (h) => h.replace("#old", "#home"));
+  assert.equal(r.out, icon("Index.dc.html", "#home"));
+});

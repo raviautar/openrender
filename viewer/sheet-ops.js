@@ -114,13 +114,14 @@
 // changed and nothing else (sheet-undo.js); opts.undo === false leaves it out. opts.engine (sheet-engine.js, on the same
 // model) gives the values a sort or a pivot's headers go by; without it they are the cells' own.
 
-import { inBook, bracketNames, ownForm, tableRefs, parseAddr, parseRange, inRange, shiftIndex, moveSpan, addr, colName, colIndex, rangeText, parse, moveFormula, shiftFormula, shiftFormulaRun, runIndex, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
+import { inBook, bracketNames, ownForm, tableRefs, parseAddr, parseRange, inRange, shiftIndex, moveSpan, addr, colName, colIndex, rangeText, parse, tokenize, moveFormula, shiftFormula, shiftFormulaRun, runIndex, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { parseInput, isDateFormat, isPercentFormat, dateKind, finer, editText, loc, fromSerial, dayAndMonthNames } from "./sheet-format.js";
 import { readColumns } from "./sheet-read.js";
 import { compareValues, addMonths, FUNCS } from "./sheet-funcs.js";
 import { chartParts, partsText, partsProblem, madeByRows, shiftChart, renameInChart, dropFromChart, moveInChart } from "./sheet-chart-range.js";
 import { fitColumns, quietTable } from "./sheet-fit.js";
 import { rangesWithout, shownCells, headed } from "./sheet-op-parts.js";
+import { hexOf } from "./sheet-ink.js";
 import { totalRow } from "./sheet-totals.js";
 import { linesOf } from "./sheet-lines.js";
 import { readPivot, pivotFormula, PIVOT_VALUE_KINDS, PIVOT_GROUPS } from "./sheet-pivot.js";
@@ -221,7 +222,15 @@ export function printOf(p) {
   const out = { ...(["landscape", "portrait"].includes(p.side) ? { side: p.side } : {}), ...(["page", "width"].includes(p.fit) ? { fit: p.fit } : {}) };
   return Object.keys(out).length ? out : null;
 }
-const tabColour = (v) => (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : null);
+// A colour as it is kept, for Excel and the PDF as well as the screen: #rrggbb, also for one said by its name.
+const colourIn = (v, what) => (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(v) ? v : hexOf(v) || fail(`${what} is a colour like "#fde68a", or a name like yellow, not ${JSON.stringify(v)}`));
+// ... in a cell's style, where none takes it off; a border is "thin #1f2937"
+function stylesIn(s) {
+  for (const k of ["color", "fill"]) if (typeof s[k] === "string" && s[k]) s[k] = NONE.test(s[k].trim()) ? null : colourIn(s[k], k);
+  for (const k of ["bt", "bb", "bl", "br"]) { const m = typeof s[k] === "string" && /^(\S+)\s+(.+)$/.exec(s[k].trim()); if (m) s[k] = `${m[1]} ${colourIn(m[2], "a border's")}`; }
+  return s;
+}
+const tabColour = (v) => (typeof v === "string" ? hexOf(v) : null);
 export function normalizeBook(b) {
   const out = { v: 1, sheets: [], locale: typeof b?.locale === "string" ? b.locale : "en-US", timeZone: typeof b?.timeZone === "string" ? b.timeZone : null, names: {}, ...(typeof b?.words === "string" ? { words: b.words.slice(0, 20) } : {}) };
   const seen = new Set();
@@ -559,6 +568,26 @@ function setCell(model, sid, a, cell, R) {
 // doesn't walk them all: a column none is right of, and the cells with a formula. Made at the first look, and kept
 // right by putCell, which every write to a sheet that is in use goes through (a new cells object starts anew).
 const KNOWN = new WeakMap();
+// A short name new to the book that something in it reads as a column so far (=SUM(A2:B) goes down to the end of column B;
+// with a name B it is A2 up to where B is): what reads it, in words, or null. A letter is always a column; two or three
+// are one as far as that sheet is filled, so =SUM(A1:End) can be there before the name End is.
+function readsColumn(model, n) {
+  if (!/^[a-z]{1,3}$/i.test(n) || Object.keys(model.book.names || {}).some((k) => k.toLowerCase() === n.toLowerCase())) return null;
+  const c = colIndex(n), word = new RegExp(`:\\s*\\$?${n}(?![\\w.$(!])`, "i");
+  const filled = (sheet, here) => { const s = sheet == null ? here : model.book.sheets.find((x) => x.name.toLowerCase() === sheet.toLowerCase())?.id, S = model.sheets[s]; return !!S && (n.length === 1 || c <= knownOf(S.cells).wide); };
+  const reads = (f, here) => {
+    if (typeof f !== "string" || f[0] !== "=" || !word.test(f)) return false;
+    try { return tokenize(f).some((t) => t.type === "ref" && t.kind === "open" && !t.trim && t.parts[1].r == null && t.parts[1].c === c && filled(t.sheet, here)); } catch { return false; }
+  };
+  const short = (f) => (f.length > 60 ? `${f.slice(0, 59)}…` : f);
+  for (const { id, name } of model.book.sheets) {
+    const S = model.sheets[id], on = model.book.sheets.length > 1 ? ` on “${name}”` : "";
+    for (const a of S ? knownOf(S.cells).formulas : []) if (reads(S.cells[a]?.f, id)) return `${short(S.cells[a].f)} in ${a}${on}`;
+    for (const x of S?.cf || []) for (const f of [x.rule?.value, x.rule?.value2]) if (reads(f, id)) return `the rule ${short(f)} on ${x.range}${on}`;
+  }
+  for (const [k, f] of Object.entries(model.book.names || {})) if (reads(f, model.book.sheets[0]?.id)) return `the name ${k} (${short(f)})`;
+  return null;
+}
 const knownOf = (cells) => {
   let k = KNOWN.get(cells);
   if (!k) { k = { wide: -1, formulas: new Set() }; for (const a in cells) { const p = parseAddr(a); if (p && p.c > k.wide) k.wide = p.c; if (cells[a]?.f) k.formulas.add(a); } KNOWN.set(cells, k); }
@@ -605,6 +634,7 @@ function cellFromValue(old, val, { raw, locale }) {
       if (!["v", "f", "fmt", "s", "type", "options", "protected", "note", "link"].includes(k)) fail(`a value is 3.5, "Tea" or "=A1*2"; a cell object is {v or f, fmt, s: {b, i, color, fill}, type, options, note, link}, not ${k}`);
       if (k === "fmt") fmtWord(v);
       if (v === null) delete c[k]; else c[k] = clone(v);
+      if (k === "s" && v && typeof v === "object" && !Array.isArray(v)) for (const [x, y] of Object.entries(stylesIn(c.s))) if (y === null) delete c.s[x];
     }
     if (c.f != null) { if (typeof c.f !== "string" || !c.f.startsWith("=")) fail("f is a formula that starts with ="); c.f = ownForm(c.f, loc(locale).dec); delete c.v; }
     if ("v" in val && val.v !== null) delete c.f;
@@ -1858,6 +1888,7 @@ const OPS = {
     for (const k of [...Object.keys(STYLE_WORDS), ...STYLE_KEYS]) if (op[k] !== undefined) style[STYLE_WORDS[k] || k] ??= op[k];
     if (op.fmt !== undefined && op.fmt !== null && typeof op.fmt !== "string") fail("fmt is a number format like 0.00 or yyyy-mm-dd, or null");
     fmtWord(op.fmt);
+    stylesIn(style);
     // meant, though said otherwise; a word that would do nothing is refused
     if (style.wrap === true) style.wrap = "wrap";
     if (style.al === "middle") style.al = "center";
@@ -1926,7 +1957,7 @@ const OPS = {
     const kind = op.kind || "all";
     if (!["all", "outer", "inner", "top", "bottom", "left", "right", "none", "horizontal", "vertical"].includes(kind)) fail("kind is all, outer, inner, top, bottom, left, right, horizontal, vertical or none");
     if (op.color != null && typeof op.color !== "string") fail("color is text");
-    const line = `${["thin", "medium", "thick", "dashed", "dotted"].includes(op.style) ? op.style : "thin"} ${op.color || "#1f2937"}`;
+    const line = `${["thin", "medium", "thick", "dashed", "dotted"].includes(op.style) ? op.style : "thin"} ${op.color ? colourIn(op.color, "color") : "#1f2937"}`;
     forRange(g, (r, c, a) => {
       const old = S.cells[a];
       const st = { ...(old?.s || {}) };
@@ -2213,7 +2244,7 @@ const OPS = {
   },
   "sheet.color"(model, op, R) {
     const s = sheetOf(model, op.sheet), color = tabColour(op.color);
-    if (op.color != null && !color) fail('color is like "#e5484d", or null for none');
+    if (op.color != null && !color) fail('color is like "#e5484d", or a name like red, or null for none');
     R.book();
     if (color) s.color = color; else delete s.color;
   },
@@ -2512,6 +2543,8 @@ const OPS = {
     if (!isName(n) || parseAddr(n) || /^(TRUE|FALSE)$/i.test(n)) fail(parseAddr(n) ? `${n} can't be a name, it is a cell: ${n}_total would do` : `${JSON.stringify(n)} can't be a name: letters, digits, _ and . only, and a letter first`);
     const ref = ownForm(String(op.ref || "").trim(), loc(model.book.locale).dec);
     const low = n.toLowerCase();
+    const column = readsColumn(model, n);
+    if (column) fail(`${n} can't be a name: ${column} reads column ${n.toUpperCase()}, and would go to the name instead: ${n}_total would do`);
     const put = (text) => { R.book(); for (const k in model.book.names) if (k.length === n.length && k.toLowerCase() === low) delete model.book.names[k]; model.book.names[n] = text; };
     if (ref.startsWith("=")) {
       if (Object.hasOwn(FUNCS, n.toUpperCase())) fail(`${n} is a function already`);
@@ -2561,6 +2594,8 @@ const OPS = {
     const clean = { kind: rule.kind };
     for (const k of ["value", "value2", "fill", "color", "min", "max", "mid", "name", "colors", "points", "show", "icons", "reverse", "bare", "stop", ...RULE_FLAGS]) if (rule[k] != null && rule[k] !== false) clean[k] = rule[k];
     for (const [k, w] of [["b", "bold"], ["i", "italic"], ["u", "underline"], ["st", "strike"]]) if (rule[w]) clean[k] = true;
+    for (const k of ["fill", "color"]) if (typeof clean[k] === "string" && clean[k] && !NONE.test(clean[k])) clean[k] = colourIn(clean[k], `the rule's ${k}`);
+    if (Array.isArray(clean.colors)) clean.colors = clean.colors.map((c) => (typeof c === "string" && hexOf(c)) || c);
     if (rule.kind === "scale") {
       if (clean.show === "icons") { clean.icons ||= "3Arrows"; const n = ICON_STEPS(clean.icons); if (!n) fail(`icons is one of ${ICON_NAMES}`); clean.points ||= Array.from({ length: n }, (_, i) => (i ? `${Math.round((100 * i) / n)}%` : "min")); if (clean.points.length !== n) fail(`${clean.icons} has ${n} steps, so points has ${n}`); }
       if (clean.colors && clean.colors.length === 3) clean.points ||= [clean.min ?? "min", clean.mid ?? "p50", clean.max ?? "max"];

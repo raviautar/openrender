@@ -43,7 +43,7 @@ const DESIGN = {
   "board.update": ["{file, set: {x, y, w, h, title, page, interactive, radius, group, locked}}", ["file", "set"]],
   "board.html": ["{file, html, base?}", ["file", "html"], ["base"]],
   "board.remove": ["{file, base?}", ["file"], ["base"]],
-  "board.same": ["{file: the board it is on, find: a selector such as header, nav.tabs or button.primary, text?: its words when find gives more than one; html: one element, in its place on every board where it stands (each keeps its own words where they differ; keep: false: its words as given, each board's own links still its own) or set: {style, attrs}; put?: true also puts html on boards without it, where it stands; page? or boards?: only those}", ["file"], ["find", "text", "path", "html", "set", "put", "boards", "page", "keep"]],
+  "board.same": ["{file: the board it is on, find: a selector such as header, nav.tabs or button.primary, text?: its words when find gives more than one; html: one element, in its place on every board where it stands (each keeps its own words where they differ; keep: false: its words as given, each board's own links still its own) or set: {style, attrs}; put?: true also puts html on boards without it, where it stands; page? or boards?: only those; base?: with html, from your read of that board}", ["file"], ["find", "text", "path", "html", "set", "put", "boards", "page", "keep", "base"]],
   "note.add": ["{note: {kind: sticky, title, arrow, line, rect, oval, pen or image; x, y; and by kind text, w, h, fill, color, size, maxW (where a title wraps), x2, y2, from, to (\"b:<board>\" or \"n:<note id>\"), d, src (assets/<name>), bold, italic}}", ["note"], ["id"]],
   "note.update": ["{id, set: {x, y, text, w, h, fill, color, size... as in note.add, group, locked}}", ["id", "set"]],
   "note.remove": ["{id}", ["id"]],
@@ -272,6 +272,20 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
           if (op.find == null && !Array.isArray(op.path)) fail("find is needed: a selector such as header");
           const read = async (f) => htmls.get(f) ?? (await readBytes(a.id, dir + f))?.toString("utf8") ?? "";
           const baseOf = async (f) => (htmls.has(f) ? sent.findLast((o) => o.op === "board.html" && o.file === f)?.base : contentHash((await readBytes(a.id, dir + f)) ?? ""));
+          // The board it is picked from takes html as given: from the agent's own read of it, as board.html does, so his
+          // newer words there are not written over. Without a read here it is refused on this computer too: the reads
+          // board.same makes itself to find the piece would tell the server it was shown.
+          let srcBase;
+          if (op.html != null && !htmls.has(file)) {
+            const path = dir + file;
+            srcBase = op.base ?? seen.get(a.id, path);
+            if (srcBase == null && blindSame(a.id, path)) throw new ToolError(unreadText(`board ${file}`, `board.same changed it on its newest words, which you haven't read. Read it with read_file (path: ${JSON.stringify(path)})`, "design_ops", ON_OP));
+            if (srcBase == null) {
+              const cur = await readBytes(a.id, path), text = cur?.toString("utf8") ?? "", there = cur?.length && text !== BLANK_BOARD && !isComing(text, boardHtml);
+              if (there) throw new ToolError(unreadText(`board ${file}`, `Read it with read_file (path: ${JSON.stringify(path)})`, "design_ops", ON_OP));
+              srcBase = contentHash(cur ?? "");
+            }
+          }
           const src = await read(file);
           let at;
           try { at = pickPart(src, op); } catch (e) { if (e instanceof ChangeError) fail(e.message); throw e; }
@@ -303,8 +317,9 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
             let next;
             try { next = applyEdits(text, edits).text; } catch (e) { if (e instanceof ChangeError) { left.push(`${f}: ${e.message}`); continue; } throw e; }
             if (next === text) { left.push(`${f}: the same already`); continue; }
-            const base = await baseOf(f);
-            if (!htmls.has(f)) sameOnly.set(f, base);
+            const own = f === file && srcBase !== undefined, base = own ? srcBase : await baseOf(f);
+            if (!htmls.has(f) && !own) sameOnly.set(f, base);
+            if (own) sameOnly.delete(f);
             htmls.set(f, next);
             put({ op: "board.html", file: f, html: next, ...(base != null ? { base } : {}) });
             changed.push(what && what !== "put in" && f !== file ? f : what === "put in" ? `${f} (put in)` : f);

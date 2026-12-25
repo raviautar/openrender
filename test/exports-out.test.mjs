@@ -313,10 +313,12 @@ test("one board as a PDF: one page its own size, words as words, as the screen s
   const r = await fetch(`${S.url}/api/artifacts/${d.id}/export?format=pdf&board=Poster.dc.html`);
   assert.equal(r.status, 200);
   assert.match(r.headers.get("content-disposition"), /Poster A3\.pdf/);
-  const look = pdfLook(Buffer.from(await r.arrayBuffer()));
-  assert.equal(look.pages, 1);
-  // A3 at 96 px an inch is 842.25 by 1190.25 points; Chrome rounds the paper up by under a point.
-  assert.ok(Math.abs(look.box[2] - 842.25) < 1.5 && Math.abs(look.box[3] - 1190.25) < 1.5, String(look.box));
+  const pdf = Buffer.from(await r.arrayBuffer()), look = pdfLook(pdf), last = pdf.toString("latin1").split("/MediaBox").pop();   // the page as it was written last
+  look.box = /^\s*\[([^\]]+)\]/.exec(last)[1].trim().split(/\s+/).map(Number);
+  assert.equal(new Set([...pdf.toString("latin1").matchAll(/(\d+) 0 obj\s*<<\s*\/Type\s*\/Page[^s]/g)].map((m) => m[1])).size, 1);
+  // A3 at 96 px an inch is 842.25 by 1190.25 points. Chrome's paper is up to a point larger, and the page's ground showed
+  // there as a line along the bottom and the right edge.
+  assert.ok(look.box[0] === 0 && look.box[1] === 0 && look.box[2] <= 842.25 && look.box[2] > 842 && look.box[3] <= 1190.25 && look.box[3] > 1190, String(look.box));
   assert.ok(look.fonts >= 1, "the words are words, in their font");
   assert.ok(look.fills.has("255,212,59") && look.fills.has("34,34,34"), [...look.fills].join(" "));
   assert.ok(!look.fills.has("255,0,0"), "the screen's look, not the print styles");

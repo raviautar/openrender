@@ -70,6 +70,17 @@ test("a lookup that finds nothing says what is there: a misspelt word, a space, 
   assert.equal(apart("ab", "ba"), 1);
 });
 
+test("a word that is in the list, which isn't in order: that, and not a space nobody typed; the fix looks for the exact one", () => {
+  const list = { A1: [["pear", 1], ["fig", 2], ["apple", 3]] };
+  const a = why({ ...list, D1: "apple", E1: "=VLOOKUP(D1,A1:B3,2)" }, "E1");
+  assert.equal(a.say, "“apple” is in A3, but the formula goes through A1:A3 as if it were in order.");
+  assert.deepEqual(a.labels, ["Look for the exact one", "Show “Not found” instead"]); assert.equal(a.fix(), "3");
+  const b = why({ ...list, D1: "Apple", E1: "=MATCH(D1,A1:A3)" }, "E1");
+  assert.equal(b.say, "“Apple” is in A3, but the formula goes through A1:A3 as if it were in order."); assert.equal(b.fix(), "3");
+  // one that does have a space is said to, also in such a list
+  assert.equal(why({ ...list, D1: "apple ", E1: "=VLOOKUP(D1,A1:B3,2)" }, "E1").say, "D1 has a space after “apple”, so the two aren't the same.");
+});
+
 test("text where a number goes: the cell, and the number it holds, shown as it was", () => {
   const a = why({ A1: "12 pcs", B1: "=A1*2" }, "B1");
   assert.equal(a.say, "A1 holds “12 pcs”, which is text, so it can't be multiplied.");

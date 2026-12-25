@@ -105,6 +105,23 @@ test("what agents are told is so, and nothing is offered that is always refused"
   assert.match(file.text, /https:\/\/site\.example\/api\/artifacts\//);
 });
 
+// An agent there has only this server, no plugin and no skills: what create_artifact says about a type sent it to "the data
+// skill", which it couldn't read, and it guessed how a dashboard's scripts get their rows.
+test("an agent on the site can read how each type is built, and no answer sends it to a skill it hasn't got", async (t) => {
+  const w = hosted(t), ann = w.person("ann"), mcp = createMcp({ host: w.host(), repoRoot: ROOT, siteUrl: "https://site.example" }), ctx = { ...ann.ctx, agent: { name: "Claude", session: "a".repeat(16) } };
+  const { tools } = (await mcp.handle({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }, ctx)).json.result, guides = tools.find((x) => x.name === "read_skill").inputSchema.properties.name.enum;
+  for (const type of ["design", "whiteboard", "doc", "slides", "sheet", "dashboard", "design-system"]) {
+    const made = await call(mcp, ctx, "create_artifact", { type, title: "One" });
+    assert.ok(!made.error, made.text);
+    const { how } = JSON.parse(made.text), names = [...how.matchAll(/read_skill ([a-z-]+)/g)].map((m) => m[1]);
+    assert.doesNotMatch(how, /\b[a-z-]+ skill\b/i, type);
+    assert.ok(names.includes("openrender") && names.length > 1, `${type}: ${names}`);
+    for (const name of names) assert.ok(guides.includes(name), `${type}: ${name}`);
+  }
+  for (const name of guides) { const r = await call(mcp, ctx, "read_skill", { name }); assert.ok(!r.error && r.text.length > 4000, name); assert.match(r.text, /^On the hosted site: [^]*?\n\n# /); assert.doesNotMatch(r.text, /^description:/m); }
+  assert.match((await call(mcp, ctx, "read_skill", { name: "../package" })).text, /name is one of/);
+});
+
 const agent = (t, opts) => {
   const site = hosted(t), ann = site.person("ann"), mcp = createMcp({ host: site.newHost(opts), repoRoot: ROOT, siteUrl: "https://site.example" });
   const rpc = async (method, params) => (await mcp.handle({ jsonrpc: "2.0", id: 1, method, params }, ann.ctx)).json.result;

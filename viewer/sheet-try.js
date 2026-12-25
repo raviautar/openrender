@@ -5,44 +5,53 @@
 //
 //   inputsOf({engine, model}, sid, r, c, refsIn, most) -> [{sid, r, c}]   the typed numbers behind a formula, nearest first,
 //                                                             those in a longer list of them last; six unless most says so
+//   behind(...the same) -> {list, all, left, more}            and how many there are, for the panel to say what it doesn't list
 //   endsOf(engine, sid, r, c) -> [{sid, r, c}]                the results a number leads to: what no other formula reads
 //   reach(was, fmt) -> {min, max, step}                       a slider's ends and step
 //   createTryout(X) -> {items(r, c): the cell menu's row, open(), close(), on()}
 
 import { addr, parseAddr, sheetRef } from "./sheet-formula.js";
 import { formatValue, isDateFormat, isPercentFormat, parseInput } from "./sheet-format.js";
-import { percentTyped } from "./sheet-ops.js";
+import { percentTyped, shiftView } from "./sheet-ops.js";
 import { isErr } from "./sheet-values.js";
 import { createNames } from "./sheet-trace.js";
 import { confirmDialog, esc, icon, toast } from "./ui.js";
 
-const MOST_IN = 6, MOST_ALL = 40, MOST_OUT = 8, MOST_LOOKED = 4000;
+const MOST_IN = 6, MOST_ALL = 40, MOST_OUT = 8, MOST_LOOKED = 4000, MOST_SEEN = 20000;
+const key = (x) => `${x.sid} ${x.r} ${x.c}`;
 const plain = (engine, model, x) => { const cell = model.sheets[x.sid]?.cells[addr(x.r, x.c)]; return !!cell && !cell.f && typeof cell.v === "number" && !isDateFormat(engine.fmtOf(x.sid, x.r, x.c)); };
 
-export function inputsOf({ engine, model }, sid, r, c, refsIn, most = MOST_IN) {
-  const out = [], listed = [], seen = new Set();
-  let todo = [{ sid, r, c }], n = 0;
-  while (todo.length && out.length < most && n < 200) {
+// all: how many there are, listed or not; more: there may be others still, past the most that is looked at; key(x) of the
+// ones not listed are in left. any: whether there is one at all is enough.
+export function behind({ engine, model }, sid, r, c, refsIn, most = MOST_IN, any = false) {
+  const out = [], listed = [], seen = new Set(), left = new Set();
+  let todo = [{ sid, r, c }], n = 0, looked = 0, more = false;
+  while (todo.length && !more && !(any && out.length + listed.length)) {
     const next = [];
     for (const x of todo) {
       const f = model.sheets[x.sid]?.cells[addr(x.r, x.c)]?.f;
-      if (!f || ++n > 200) continue;
-      for (const p of refsIn(f, x.sid)) {
-        const g = p.g, many = (g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1);
-        if (!p.sid || many > Math.max(MOST_IN, most)) continue;
-        const into = many > MOST_IN ? listed : out;
-        for (let i = g.r1; i <= g.r2; i++) for (let j = g.c1; j <= g.c2; j++) {
-          const y = { sid: p.sid, r: i, c: j }, k = `${y.sid} ${i} ${j}`;
+      if (!f) continue;
+      if (++n > 200) { more = true; break; }
+      for (const { sid: s, g } of refsIn(f, x.sid)) {
+        if (!s || !model.sheets[s]) continue;
+        // (B2:B goes as far down as something is filled)
+        const b = engine.bounds(s), r2 = Math.min(g.r2, b.rows - 1), c2 = Math.min(g.c2, b.cols - 1), into = (r2 - g.r1 + 1) * (c2 - g.c1 + 1) > MOST_IN ? listed : out;
+        for (let i = g.r1; i <= r2 && !more; i++) for (let j = g.c1; j <= c2; j++) {
+          if (++looked > MOST_SEEN) { more = true; break; }
+          const y = { sid: s, r: i, c: j }, k = key(y);
           if (seen.has(k)) continue;
           seen.add(k);
-          if (plain(engine, model, y)) { if (into.length < most) into.push(y); } else next.push(y);
+          if (plain(engine, model, y)) { if (into.length < most) into.push(y); else left.add(k); } else if (model.sheets[s].cells[addr(i, j)]?.f) next.push(y);
         }
       }
     }
     todo = next;
   }
-  return [...out, ...listed].slice(0, most);
+  const list = [...out, ...listed];
+  for (const y of list.splice(most)) left.add(key(y));
+  return { list, left, all: list.length + left.size, more };
 }
+export const inputsOf = (...x) => behind(...x).list;
 
 export function endsOf(engine, sid, r, c) {
   const out = [], seen = new Set([`${sid} ${r} ${c}`]);
@@ -77,6 +86,7 @@ const tidy = (v, step) => { const d = Math.max(0, Math.min(10, -Math.floor(Math.
 export function createTryout(X) {
   const { G, grid } = X;
   let el = null, ins = [], outs = [], rest = [], names = null;      // rest: numbers behind the result that have no slider yet
+  let others = { left: new Set(), n: 0, more: false };              // and those that aren't listed: too many
   // What was tried last and not kept: {ins, outs, rest}, each cell pinned: rows are put in and sorted after it as well. In
   // this tab it is there after a reload too (stored), each number with its name and what it was: one whose cell says
   // something else by then isn't offered.
@@ -87,6 +97,17 @@ export function createTryout(X) {
   addEventListener("pagehide", () => { if (last) store(); });
   const forget = () => { for (const x of last ? [...last.ins, ...last.outs, ...last.rest] : []) X.unpin(x); last = null; stored = null; store(); };
   const keepLast = (had) => { forget(); last = had; for (const x of [...had.ins, ...had.outs, ...had.rest]) X.pin(x); store(); };
+  // A filter, an order or a closed group just for this person, set while trying, is theirs in the sheet too.
+  let began = null;                                                 // S.mine of each sheet as the panel opened
+  function keepMine() {
+    const live = model().sheets;
+    for (const [sid, S] of Object.entries(G.model.sheets)) {
+      if (!live[sid] || S.mine === began?.get(sid)) continue;
+      const mine = S.mine && (G.viewing?.moves || []).reduce((v, m) => (m.axis && m.sheet === sid ? shiftView(v, m) : v), S.mine);
+      if (mine) live[sid].mine = mine; else delete live[sid].mine;
+    }
+    began = null;
+  }
   const on = () => !!el;
   const model = () => G.viewing?.liveModel || G.model;
   const nameOf = (x) => names.of(x.sid, x.r, x.c) || refOf(x);
@@ -99,15 +120,15 @@ export function createTryout(X) {
   function items(r, c) {
     if (G.viewing) return [];
     const x = { sid: G.sid, r, c }, f = X.cell(r, c)?.f;
-    const can = f ? inputsOf(G, x.sid, r, c, X.refsIn, MOST_ALL).length : plain(G.engine, G.model, x) && G.engine.readers(G.sid, r, c).length;
+    const can = f ? behind(G, x.sid, r, c, X.refsIn, MOST_ALL, true).list.length : plain(G.engine, G.model, x) && G.engine.readers(G.sid, r, c).length;
     return can ? [{ label: "Try other numbers", icon: "sliders", onSelect: () => open() }] : [];
   }
   function open() {
-    const x = { sid: G.sid, r: G.sel.r, c: G.sel.c }, f = X.cell(x.r, x.c)?.f, all = f ? inputsOf(G, x.sid, x.r, x.c, X.refsIn, MOST_ALL) : [x];
-    begin(all.slice(0, MOST_IN), f ? [x] : endsOf(G.engine, x.sid, x.r, x.c).slice(0, MOST_OUT), all.slice(MOST_IN));
+    const x = { sid: G.sid, r: G.sel.r, c: G.sel.c }, f = X.cell(x.r, x.c)?.f, all = f ? behind(G, x.sid, x.r, x.c, X.refsIn, MOST_ALL) : { list: [x], left: new Set(), more: false };
+    begin(all.list.slice(0, MOST_IN), f ? [x] : endsOf(G.engine, x.sid, x.r, x.c).slice(0, MOST_OUT), all.list.slice(MOST_IN), { left: all.left, n: all.left.size, more: all.more });
   }
-  // from: the numbers with a slider; to: the results watched; more: the other numbers behind them.
-  function begin(from, to, more) {
+  // from: the numbers with a slider; to: the results watched; more: the other numbers behind them; un: how many aren't listed.
+  function begin(from, to, more, un) {
     if (!from.length) return;
     X.trace?.close(); X.pivot?.close?.();
     offered?.remove(); offered = null;
@@ -119,6 +140,7 @@ export function createTryout(X) {
     }
     const M = G.model, sheets = { ...M.sheets };
     for (const sid of Object.keys(sheets)) sheets[sid] = { ...sheets[sid], cells: { ...sheets[sid].cells } };
+    began = new Map(Object.entries(sheets).map(([sid, S]) => [sid, S.mine]));
     X.swapIn({ book: M.book, sheets }, { trying: true });
     // the cells that show a tried number, or what comes of one, in the colour of a change
     const live = G.viewing.liveEngine, differs = (sid) => (a) => {
@@ -131,6 +153,7 @@ export function createTryout(X) {
     ins = from.map(input);
     outs = to.map(watched);
     rest = more;
+    others = un;
     el = document.createElement("aside");
     el.className = "sx-pivot sx-trace sx-try";
     el.setAttribute("aria-label", "Try other numbers");
@@ -186,9 +209,11 @@ export function createTryout(X) {
   function close(kept = false) {
     if (!el) return;
     const held = (x) => ({ ...X.placeNow(x), own: true });
-    const had = { ins: ins.map((x) => ({ ...held(x), v: x.v, was: x.was, name: x.name, tried: x.v !== x.was })), outs: outs.map(held), rest: rest.map(held) };
+    const had = { ins: ins.map((x) => ({ ...held(x), v: x.v, was: x.was, name: x.name, tried: x.v !== x.was })), outs: outs.map(held), rest: rest.map(held), others: { ...others, left: new Set() } };
     el.remove(); el = null; ins = []; outs = []; rest = [];
+    keepMine();
     X.swapBack();
+    X.mine.save();
     X.focusSink?.();
     if (kept === true) forget(); else if (had.ins.some((x) => x.tried)) keepLast(had);
     if (kept !== true && had.ins.some((x) => x.tried)) offered = toast("The sheet is as it was", { ms: 7000, action: { label: "Try them again", onClick: () => again(had) } });
@@ -198,7 +223,7 @@ export function createTryout(X) {
     if (G.viewing) { toast("Go back to the current version first"); return; }
     const there = had.ins.filter((x) => !x.gone && plain(G.engine, G.model, x)), now = (list) => list.filter((x) => !x.gone && G.model.sheets[x.sid]).map(({ sid, r, c }) => ({ sid, r, c }));
     if (!there.length) { toast("Those numbers aren't in the sheet any more"); return; }
-    begin(now(there), now(had.outs), now(had.rest));
+    begin(now(there), now(had.outs), now(had.rest), had.others);
     there.forEach((x, i) => { if (x.tried && ins[i]) set(ins[i], x.v); });
     figures(true);
   }
@@ -229,7 +254,7 @@ export function createTryout(X) {
     if (d.do === "keep") return keep();
     if (d.do === "reset") { for (const x of ins) set(x, x.was); figures(true); return; }
     if (d.do === "last") { const now = ins.map(X.placeNow); for (const x of last.ins) { const i = x.tried && !x.gone ? now.findIndex((y) => same(y, x)) : -1; if (i >= 0) set(ins[i], x.v); } forget(); render(); return; }
-    if (d.do === "slider") { ins.push(input(at)); rest = rest.filter((x) => !same(x, at)); render(); el.querySelector(`input[type=range][data-i="${ins.length - 1}"]`)?.focus(); return; }
+    if (d.do === "slider") { ins.push(input(at)); rest = rest.filter((x) => !same(x, at)); if (others.left.delete(key(at))) others.n--; render(); el.querySelector(`input[type=range][data-i="${ins.length - 1}"]`)?.focus(); return; }
     if (d.do === "rest") { const at = ins.length; ins.push(...rest.splice(0, MOST_IN).map(input)); render(); el.querySelector(`input[type=range][data-i="${at}"]`)?.focus(); return; }
     if (d.do === "watch") { outs.push(watched(at)); render(); return; }
     if (d.off) { const [l, i] = d.off.split(" "); if (l === "in") { set(ins[+i], ins[+i].was); ins.splice(+i, 1); } else outs.splice(+i, 1); render(); return; }
@@ -260,15 +285,18 @@ export function createTryout(X) {
     const canIn = !isIn && ins.length < MOST_ALL && plain(G.engine, G.model, at), canOut = !isOut && outs.length < 20 && !!X.cell(at.r, at.c)?.f;
     const now = last && ins.every((x) => x.v === x.was) ? ins.map(X.placeNow) : [];
     const tried = now.flatMap((p, i) => (last.ins.some((x) => x.tried && !x.gone && same(x, p) && x.v !== ins[i].was) ? [{ x: ins[i], v: last.ins.find((x) => same(x, p)).v }] : []));       // tried before, and not in here now
+    const all = ins.length + rest.length + others.n, orMore = others.more ? " or more" : "";
+    const unlisted = others.n ? `${others.n.toLocaleString("en-US")}${orMore} ${others.n === 1 && !orMore ? "other isn't" : "others aren't"} listed` : orMore ? "There may be others, further back" : "";
     const drop = (k) => `<button type="button" class="icon-btn sm" data-off="${k}" aria-label="Remove" data-tip="Remove">${icon("x", 13)}</button>`;
     const top = el.querySelector(".tr-body")?.scrollTop || 0;
     el.innerHTML = `<div class="dp-head"><span class="title">Try other numbers</span><span class="grow"></span><button type="button" class="icon-btn" data-do="close" aria-label="Close, the sheet stays as it was">${icon("x", 16)}</button></div>
       <div class="pv-body tr-body" tabindex="-1"><p class="tr-said">The cells they change are marked. The sheet stays as it was${X.A.readOnly ? "" : " until you keep them"}.</p>
       <section class="ty-outs"><h3>${outs.length > 1 ? "Results" : "Result"}</h3>${outs.map((x, i) => `<div class="tr-row ty-out"><button type="button" class="tr-what" data-go="out ${i}"><b>${esc(x.name)}</b><small data-diff="${i}"></small></button><strong class="tr-val" data-now="${i}" role="status"></strong>${drop(`out ${i}`)}</div>`).join("") || `<p class="tr-said">Pick a cell with a formula to watch it here.</p>`}</section>
       ${tried.length ? `<button type="button" class="text-btn ty-more" data-do="last">${icon("undo", 14)}<span>Your last try: ${esc(tried.slice(0, 3).map(({ x, v }) => `${ins.length > 1 ? `${x.name} ` : ""}${written(v, x)}`).join("; "))}${tried.length > 3 ? "; …" : ""}</span></button>` : ""}
-      ${ins.length + rest.length > 1 ? `<h3>${rest.length ? `${ins.length} of the ${ins.length + rest.length} numbers` : `${ins.length} numbers`} behind it</h3>` : ""}
+      ${all > 1 ? `<h3>${all > ins.length || others.more ? `${ins.length} of the ${all.toLocaleString("en-US")}${orMore} numbers` : `${ins.length} numbers`} behind it</h3>` : ""}
       ${ins.map((x, i) => `<div class="ty-in"><div class="ty-line"><button type="button" class="tr-what" data-go="in ${i}"><b>${esc(x.name)}</b><small>${esc(refOf(x))}<span data-was="${i}" hidden></span></small></button><input type="text" inputmode="decimal" data-i="${i}" aria-label="${esc(x.name)}">${ins.length > 1 ? drop(`in ${i}`) : ""}</div><input type="range" data-i="${i}" min="${x.min}" max="${x.max}" step="${x.step}" value="${x.v}" aria-label="${esc(x.name)}"></div>`).join("")}
       ${rest.length ? `<button type="button" class="text-btn ty-more" data-do="rest">${icon("plus", 14)}<span>${rest.length === 1 ? "1 more number" : `${rest.length} more numbers`}: ${esc(rest.slice(0, 3).map(nameOf).join("; "))}${rest.length > 3 ? "; …" : ""}</span></button>` : ""}
+      ${unlisted ? `<p class="tr-said">${unlisted}: click one in the sheet to try it.</p>` : ""}
       ${canIn || canOut ? `<button type="button" class="text-btn ty-more" data-do="${canIn ? "slider" : "watch"}">${icon("plus", 14)}${canIn ? `A slider for ${addr(at.r, at.c)}` : `Watch ${addr(at.r, at.c)}`}</button>` : `<p class="tr-said">Click another number or result in the sheet to add it.</p>`}
       <div class="ty-foot"><button type="button" class="btn" data-do="reset">Reset</button><span class="grow"></span>${X.A.readOnly ? "" : `<button type="button" class="btn primary" data-do="keep">Keep these numbers</button>`}</div></div>`;
     ins.forEach((x, i) => { const w = el.querySelector(`[data-was="${i}"]`); if (w) w.textContent = `, was ${written(x.was, x)}`; });

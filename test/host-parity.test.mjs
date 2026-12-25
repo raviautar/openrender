@@ -304,7 +304,7 @@ test("a render's page is sent with its title and its kind's icon to its owner, a
     assert.match(r, /<title>Pay &lt;b&gt;&quot;review&quot;&lt;\/b&gt; &amp; \$&amp; more · OpenRender<\/title>/);
     assert.match(r, /rel="icon" href="data:image\/svg/);
     assert.doesNotMatch(r.slice(0, r.indexOf("</head>")), /Salaries|og:image/, "nobody else opens it, so no words or picture for a link");
-    assert.match(r.slice(r.indexOf('<div id="first-look"')), /^[^\n]*Salaries\./, "its owner has the first lines at once");
+    assert.match(r, /<div id="first-look"[\s\S]*<p class="p">Salaries\.<\/p>/, "its owner has the first lines at once");
     for (const who of [b.ctx, { supabase: null, user: null }]) for (const [m, u] of [["GET", `/a/${id}`], ["HEAD", `/a/${id}`], ["GET", `/a/${id}?version=x`], ["GET", `/a/${id}/picture.jpg`]]) {
       const x = await (h || w.newHost()).handle({ method: m, url: u, headers: {}, body: null }, who);
       assert.ok([401, 404].includes(x.status), `${m} ${u} ${x.status}`);

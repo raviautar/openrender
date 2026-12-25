@@ -1169,19 +1169,27 @@ export async function startSheet(A, ctx) {
   function refsOf(text) {
     if (!text.startsWith("=")) return [];
     let toks;
-    try { toks = tokenize(text); } catch { return []; }
+    try { toks = tokenize(text).filter((t) => t.type !== "ws"); } catch { return []; }
     const seen = new Map(), out = [];
-    for (const t of toks) {
-      if (t.type !== "ref" && t.type !== "name") continue;
+    const placed = (t) => {
+      if (t?.type !== "ref" && t?.type !== "name") return null;
       let g = null, sid = G.editing?.sid || G.sid;
       if (t.type === "ref") { try { g = refRange(t); } catch {} if (t.sheet) sid = G.engine.sheetId(t.sheet); }
-      else { const ref = G.model.book.names[Object.keys(G.model.book.names).find((k) => k.toLowerCase() === t.name.toLowerCase())]; if (!ref || ref.startsWith("=")) continue; const m = /^(?:'((?:[^']|'')+)'|([^!]+))!(.+)$/.exec(ref); g = parseRange(m ? m[3] : ref); if (m) sid = G.engine.sheetId(m[1] != null ? m[1].replace(/''/g, "'") : m[2]); }
-      if (!g) continue;
-      const key = t.text.toUpperCase().replace(/\$/g, "");
+      else { const ref = G.model.book.names[Object.keys(G.model.book.names).find((k) => k.toLowerCase() === t.name.toLowerCase())]; if (!ref || ref.startsWith("=")) return null; const m = /^(?:'((?:[^']|'')+)'|([^!]+))!(.+)$/.exec(ref); g = parseRange(m ? m[3] : ref); if (m) sid = G.engine.sheetId(m[1] != null ? m[1].replace(/''/g, "'") : m[2]); }
+      return g && { g, sid };
+    };
+    for (let i = 0; i < toks.length; i++) {
+      const t = toks[i], one = placed(t);
+      if (!one) continue;
+      // Costs!B1:End, where End is a name: all the cells from the one to the other
+      const last = toks[i + 1]?.type === "colon" && toks[i + 3]?.type !== "colon" ? placed(toks[i + 2]) : null, to = last?.sid === one.sid ? toks[i + 2] : null;
+      const { sid } = one, g = to ? { r1: Math.min(one.g.r1, last.g.r1), c1: Math.min(one.g.c1, last.g.c1), r2: Math.max(one.g.r2, last.g.r2), c2: Math.max(one.g.c2, last.g.c2) } : one.g, end = (to || t).end;
+      if (to) i += 2;
+      const key = text.slice(t.start, end).toUpperCase().replace(/\$/g, "");
       if (!seen.has(key)) seen.set(key, REF_COLORS[seen.size % REF_COLORS.length]);
       if (g.r2 > FULL_R) g.r2 = FULL_R;
       if (g.c2 > FULL_C) g.c2 = FULL_C;
-      out.push({ start: t.start, end: t.end, color: seen.get(key), g, sid });
+      out.push({ start: t.start, end, color: seen.get(key), g, sid });
     }
     return out;
   }
@@ -1561,7 +1569,23 @@ export async function startSheet(A, ctx) {
     G.editing = { sid };
     try { return refsOf(text); } finally { G.editing = keep; }
   }
-  X.refsIn = refsOfStatic;
+  // All the cells a formula reads, also through a name that stands for a formula (Vat: =0.21*Costs!B2): via says which.
+  X.refsIn = (text, sid = G.sid, been = new Set()) => {
+    const out = refsOfStatic(text, sid), names = G.model.book.names;
+    for (const x of X.namesIn(text)) {
+      if (been.has(x.name)) continue;
+      been.add(x.name);
+      const more = X.refsIn(names[x.name], G.model.book.sheets[0].id, been);
+      for (const y of more) out.push({ ...y, start: x.start, end: x.end, via: x.name, color: REF_COLORS[out.length % REF_COLORS.length] });
+    }
+    return out.sort((a, b) => a.start - b.start);
+  };
+  // The names in a formula that stand for a formula themselves: [{name, f, start, end}].
+  X.namesIn = (text) => {
+    const names = G.model.book.names, own = Object.keys(names).filter((k) => names[k].startsWith("="));
+    if (!own.length || !text.startsWith("=")) return [];
+    try { return tokenize(text).flatMap((t) => { const name = t.type === "name" || t.type === "fn" ? own.find((k) => k.toLowerCase() === t.name.toLowerCase()) : null; return name ? [{ name, f: names[name], start: t.start, end: t.end }] : []; }); } catch { return []; }
+  };
   function rangeName(g) {
     if (g.r1 === 0 && g.r2 >= FULL_R) return g.c1 === g.c2 ? `${colName(g.c1)}:${colName(g.c2)}` : `${colName(g.c1)}:${colName(g.c2)}`;
     if (g.c1 === 0 && g.c2 >= FULL_C) return `${g.r1 + 1}:${g.r2 + 1}`;
