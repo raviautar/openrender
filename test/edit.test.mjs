@@ -211,7 +211,7 @@ fs.writeFileSync(shot, Buffer.from(${JSON.stringify(png.toString("base64"))}, "b
     const pageRun = runs.find((r) => r.some((x) => x.includes("export=")));
     assert.ok(pageRun.includes("--disable-site-isolation-trials"), "or a web page inside an artboard is drawn at half its size");
     assert.ok(pageRun, "the page is taken from the artifact page in export mode");
-    assert.ok(pageRun.includes("--disable-features=IsolateSandboxedIframes"), "with its boards in the same process, or the picture doesn't wait for them");
+    assert.ok(pageRun.some((x) => x.startsWith("--disable-features=") && x.includes("IsolateSandboxedIframes")), "with its boards in the same process, or the picture doesn't wait for them");
     assert.ok(runs.some((r) => r.includes("--force-device-scale-factor=2")), "a board that fits is taken at 2x");
     assert.equal((await post({ board: "Nope.dc.html" })).status, 404);
   } finally {
