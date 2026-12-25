@@ -300,7 +300,7 @@ export const TOOLS = [
   {
     name: "reply_to_comment",
     description: "Answer a comment or chat message: one or two plain lines on what you changed.",
-    inputSchema: obj({ id, thread: { type: "string" }, text: { type: "string" }, resolve: { type: "boolean", description: "Only when the user asks (text optional); false reopens." } }, ["id", "thread"]),
+    inputSchema: obj({ id, thread: { type: "string" }, text: { type: "string" }, resolve: { type: "boolean", description: "only when the user asks you to (text optional); false reopens." } }, ["id", "thread"]),
   },
   {
     name: "resolve_comment", also: "reply_to_comment",
