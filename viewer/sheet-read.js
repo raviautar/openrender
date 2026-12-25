@@ -62,7 +62,34 @@ function ownFormat(t, dmy) {
   return `${part(m[1], a)}${m[2]}${part(m[3], b)}${m[2]}${m[4].length === 4 ? "yyyy" : "yy"}`;
 }
 
-export function readColumns(rows, locale = "en-US", { order: asked = null } = {}) {
+// A column whose every number is written with as many decimals (3.20, 131.20, 12.50) shows them so, not as 3.2 and 131.2.
+const TAIL = /[.,](\d{1,6})$/, WRITTEN = /^[-+]?(?:\d+|\d{1,3}(?:[.,\s\u00a0\u202f']\d{3})+)[.,]\d{1,6}$/;
+function keepPlaces(rows, out, top, width, locale) {
+  for (let c = 0; c < width; c++) {
+    let n = 0, d = 0, nil = false;
+    for (let r = top; r < rows.length; r++) {
+      const v = rows[r][c];
+      if (typeof v === "number") { d = -1; break; }
+      if (typeof v !== "string") continue;
+      const t = v.trim();
+      if (!t || !/\d$/.test(t) || !WRITTEN.test(t)) { if (/^[-+]?\d+$/.test(t)) { d = -1; break; } continue; }      // (words, a code or money between them don't count)
+      const k = TAIL.exec(t)[1].length;
+      if (d && k !== d) { d = -1; break; }
+      d = k; n++; if (t.endsWith("0")) nil = true;
+    }
+    if (d < 1 || n < 2 || !nil) continue;
+    const fmt = "0." + "0".repeat(d);
+    for (let r = top; r < rows.length; r++) {
+      const v = rows[r][c], got = out[r][c];
+      if (typeof v !== "string" || !WRITTEN.test(v.trim()) || got?.fmt) continue;
+      const x = typeof got === "object" && got ? got.v : parseInput(v.trim(), locale).v;
+      // (1,234 may be a thousand and more: only where its last figures were read as decimals)
+      if (typeof x === "number" && Math.round(Math.abs(x) * 10 ** d) === Number(v.replace(/\D/g, "")) && !(typeof got !== "object" && parseInput(v.trim(), locale).fmt)) out[r][c] = { v: x, fmt };
+    }
+  }
+}
+
+export function readColumns(rows, locale = "en-US", { order: asked = null, places = false } = {}) {
   const L = loc(locale), said = [], unsure = [], out = rows.map((r) => r.slice());
   const width = rows.reduce((n, r) => Math.max(n, r.length), 0);
   // the title lines and the row of names over the data, read as sort and Make table read them: a cell that reads as a
@@ -170,5 +197,6 @@ export function readColumns(rows, locale = "en-US", { order: asked = null } = {}
       out[r][c] = typeof x.v === "number" && !isDateFormat(x.fmt) ? { v: x.v, ...(x.fmt ? { fmt: x.fmt } : {}) } : { v };
     }
   }
+  if (places) keepPlaces(rows, out, top, width, locale);
   return { rows: out, said, unsure, ...(lang ? { lang } : {}) };
 }
