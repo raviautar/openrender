@@ -52,7 +52,7 @@ let A = null;            // the artifact
 let HOME = "/", HOSTED = false;
 // What this page has read of the render on the hosted site, told by the site's answers, its own saves' among them.
 const known = knowing(), news = newsOf(), READ_ALL_MS = 10 * 60e3;      // everything is read again this often, whatever the site says
-let events = null, readAll = Date.now();
+let events = null, readAll = Date.now(), readingRev = null;
 // His other windows on the site hear of a save at once, in the browser itself: after a quiet while they ask only rarely.
 const windows = typeof BroadcastChannel === "function" ? new BroadcastChannel("or-saved") : null;
 if (windows) windows.onmessage = () => events?.now(5000);
@@ -156,6 +156,8 @@ async function start() {
     for (const other of changed) onEvent({ type: "changed", id: other });
     if (made) tabs?.check();
     if (known.has(says.rev) && Date.now() - readAll < READ_ALL_MS) return void reread(A.updatedAt);
+    if (HOSTED && says.rev != null && says.rev === readingRev) return;      // on its way already: a sign and the clock came together
+    readingRev = says.rev;
     const was = A.updatedAt;
     const read = Promise.all([reloadMeta().then((ok) => {
       making?.check(A);
@@ -164,7 +166,7 @@ async function start() {
       return Promise.resolve(reread(A.updatedAt)).then(() => ok);
     }), threads.load()]);
     timer?.load();
-    if (HOSTED) read.then(([ok, there]) => { if (ok && there !== false) { known.read(says.rev); readAll = Date.now(); } }, () => {});
+    if (HOSTED) read.then(([ok, there]) => { if (ok && there !== false) { known.read(says.rev); readAll = Date.now(); } }, () => {}).then(() => { if (readingRev === says.rev) readingRev = null; });
     return read;
   }, (there) => { if (!HOSTED) serverState(there); else if (there) lookForNewer(); }, { of: id });
   // Share keeps its place in the bar while the artifact loads, so the buttons beside it don't jump when it shows.
