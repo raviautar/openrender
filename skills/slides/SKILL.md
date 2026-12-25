@@ -98,6 +98,6 @@ A slide is named by its id, its file or its number (`"3"`).
 
 A comment on a deck has `anchor.slide`, `anchor.slideId`, `anchor.file` and `anchor.element` (`Heading "Q3"`, `Ellipse`, `Picture`, `Table cell "1.2M"`). See the comments skill.
 
-`export_artifact` saves a deck as pdf, pptx, png (one slide) or zip (a PNG each), without the skipped slides. It needs Google Chrome or Chromium on the computer that runs OpenRender.
+`export_artifact` saves a deck as pdf, pptx, png (one slide), zip (a PNG each) or html (one web page that plays it), without the skipped slides. All but html need Google Chrome or Chromium on the computer that runs OpenRender.
 
 On disk a deck is `project/deck.json` (order, sections, notes, skip, transitions), `project/theme.css` and one `project/slide-<id>.html` per slide.

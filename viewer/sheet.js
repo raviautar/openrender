@@ -2714,14 +2714,16 @@ export async function startSheet(A, ctx) {
     renderBackBar();
     // evt.news: read again on the hosted site (no event): one that wasn't there before is said as its event would be
     const b = evt?.news ? backs.find((x) => !had.has(x.id)) : evt?.back && backs.find((x) => x.id === evt.back);
-    if (b && !G.viewing && !toldBack.has(b.id)) toldBack.add(b.id), toast(`${whose(b)} Excel file came back: ${saidOf(b).replace(/^./, (c) => c.toLowerCase())}. Nothing in the sheet changed.`, { action: { label: "Look at it", onClick: () => showBack(b.id) } });
+    if (b && !G.viewing && !toldBack.has(b.id)) toldBack.add(b.id), toast(`${whose(b)} Excel file came back: ${saidOf(b).replace(/^./, (c) => c.toLowerCase())}`, { action: { label: "Look", onClick: () => showBack(b.id) } });
   }
   function renderBackBar() {
     const b = backs[0];
     chip.hidden = !b || !!G.viewing;
     if (!b) return;
-    chip.textContent = `${b.by ? `${b.by}’s` : "Excel file’s"} changes${backs.length > 1 ? ` (${backs.length})` : ""}`;
-    chip.title = `${whose(b)} Excel file came back. ${saidOf(b)}. Look at it, take it or leave it.`;
+    const says = `${b.by ? `${b.by}’s` : "Excel file’s"} changes${backs.length > 1 ? ` (${backs.length})` : ""}`;
+    chip.innerHTML = `${icon("sheet", 16)}<span>${esc(says)}</span>`;      // a phone shows the mark alone: the title and ··· need the room
+    chip.setAttribute("aria-label", says);
+    chip.title = `${whose(b)} Excel file came back: ${saidOf(b)}`;
   }
   async function showBack(bid) {
     let d;
