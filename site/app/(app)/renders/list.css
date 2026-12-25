@@ -279,6 +279,8 @@
   box-shadow: 0 20px 25px -5px rgba(16, 24, 40, 0.18), 0 8px 10px -6px rgba(16, 24, 40, 0.14); font-size: 14px;
 }
 .app-pickbar-n { font-weight: 650; white-space: nowrap; }
+/* Room under the last row while the bar floats there, so it never hides the bottom cards or their dates. */
+.app-renders.app-picking { padding-bottom: 96px; }
 .app-pickbar .app-link { white-space: nowrap; }
 .app-pickbar-acts { display: flex; gap: 6px; }
 .app-pickbar .app-chip { height: 34px; white-space: nowrap; }

@@ -585,6 +585,8 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
             const prev = CardPreview({ type: r.type, card: r.card ?? null });
             const hit = found.hits.get(r.id);
             const opened = choice.sort === "opened" && r.openedAt;
+            // Oldest first and Newest made go by when it was made: the card says that date, not another one out of order.
+            const madeAt = (choice.sort === "oldest" || choice.sort === "made") && r.createdAt;
             return (
             <Fragment key={r.id}>
             {heads[i] && <li className="app-day" role="presentation"><h2>{heads[i]}</h2></li>}
@@ -617,7 +619,9 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
                   {!hit?.hits.length && r.summary && r.summary.trim().toLowerCase() !== (r.title || "").trim().toLowerCase()   // a doc's first line is often its title
                     ? <span className="app-summary" title={r.summary}>{r.summary}</span> : null}
                 </span>
-                {opened
+                {madeAt
+                  ? <time className="app-when" dateTime={madeAt} title={local ? `Made ${stamp(madeAt, true)}` : undefined}>{asksYou(r) ? <><span className="app-asks">Asks you</span> · </> : null}Made {when(madeAt, now, local)}</time>
+                  : opened
                   ? <time className="app-when" dateTime={opened} title={local ? `Opened ${stamp(opened, true)}` : undefined}>{asksYou(r) ? <><span className="app-asks">Asks you</span> · </> : null}Opened {when(opened, clock, local)}</time>
                   : <time className="app-when" dateTime={r.updatedAt} title={local ? `${byAgent(r) ? `Changed by ${r.card!.by!.name}` : "Edited"} ${stamp(r.updatedAt, true)}` : undefined}>{asksYou(r) ? <><span className="app-asks">Asks you</span> · </> : byAgent(r) ? <><span className="app-by">{r.card!.by!.name}</span> · </> : null}{when(r.updatedAt, now, local)}</time>}
               </a>

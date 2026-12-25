@@ -33,6 +33,12 @@ test("a snippet marks the words as written, accents and case aside, and keeps to
   const long = snippetOf("word ".repeat(100) + "needle " + "tail ".repeat(100), ["needle"], "needle");
   assert.ok(long.text.length < 170 && long.text.startsWith("…") && long.text.endsWith("…"));
   assert.deepEqual(marked(long), ["needle"]);
+  // A match at the end of a short paragraph, and at the very end of a long one: some 40 characters before it, so the
+  // two lines a card shows have it.
+  const short = snippetOf("The opening hours for the spring, written with the volunteers who run it on Saturdays. The colour of it is plum.", ["plum"], "plum");
+  assert.ok(short.text.startsWith("…") && short.marks[0][0] <= 45, short.text);
+  const end = snippetOf("word ".repeat(100) + "needle", ["needle"], "needle");
+  assert.ok(end.marks[0][0] <= 45, end.text);
   // Two words that overlap are one mark.
   assert.deepEqual(marked(snippetOf("planning", ["plan", "lann"], "plan lann")), ["plann"]);
 });
