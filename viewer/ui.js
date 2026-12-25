@@ -285,14 +285,15 @@ export const artifactReadUrl = (id, part) => (SHOWN_VERSION ? `/api/artifacts/${
 // (lib/events.mjs), so one that said it and then says nothing for QUIET_MS is made anew, as is one after a gap in the
 // page's own clock. And the browser gives up for good on one that was answered with an error (a proxy whose server is
 // being started again): that one is asked for again too.
-const HIDDEN_MS = 10000, LOOK_MS = 10000, QUIET_MS = 70000;
+const HIDDEN_MS = 10000, LOOK_MS = 10000, QUIET_MS = 70000, LATE_MS = 12000;
 // onState(there): the server doesn't answer, or does again.
 //
 // The hosted site has no stream to hold: it says hello, closes, and says after how long to come again, longer the longer
 // nothing changed. of: the render this page shows; its hello then says what there is to read (onReconnect gets it, {} from
-// one that doesn't say). A page he comes back to asks at once, and .now() does (an agent's sign came another way).
+// one that doesn't say). A page he comes back to asks at once, and .now() does (an agent's sign came another way). A
+// visit that isn't answered LATE_MS after it was due (next, in the hello before) went into a dead connection: made anew.
 export function onEvents(handler, onReconnect = () => {}, onState = () => {}, { of = null } = {}) {
-  let es = null, lost = false, stopped = false, hideTimer = null, heard = 0, tells = true, looked = Date.now(), visits = false;
+  let es = null, lost = false, stopped = false, hideTimer = null, heard = 0, tells = true, looked = Date.now(), visits = false, due = 0;
   const open = () => {
     if (es || stopped) return;
     const mine = es = new EventSource(of ? `/api/events?of=${enc(of)}` : "/api/events");
@@ -304,6 +305,7 @@ export function onEvents(handler, onReconnect = () => {}, onState = () => {}, { 
       let says = {};
       try { const j = JSON.parse(m.data); if (j && typeof j === "object") says = j; } catch {}
       visits = "rev" in says;
+      due = says.next > 0 ? says.next + LATE_MS : visits ? QUIET_MS : 0;
       heard = Date.now();
       tells = false;
       onState(true, says);
@@ -315,7 +317,7 @@ export function onEvents(handler, onReconnect = () => {}, onState = () => {}, { 
   const look = () => {
     const t = Date.now(), gap = Math.abs(t - looked);
     looked = t;
-    if (es && document.visibilityState !== "hidden" && (es.readyState === 2 || gap > 4 * LOOK_MS || (tells && t - heard > QUIET_MS))) anew();
+    if (es && document.visibilityState !== "hidden" && (es.readyState === 2 || gap > 4 * LOOK_MS || t - heard > (tells ? QUIET_MS : due || Infinity))) anew();
   };
   const looking = setInterval(look, LOOK_MS);
   // now(gap): once in gap ms at most (a sign comes with every step of an agent's), and the last one is never left out.
