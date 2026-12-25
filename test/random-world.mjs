@@ -200,7 +200,9 @@ export async function randomRun(K, seed, { hosted = false, steps = 70, log = [] 
   };
   const wordsIn = (files) => count(Object.entries(files).filter(([f]) => !/^\.|(^|\/)\.|^comments\.json$/.test(f)).flatMap(([, t]) => wordsOf(t)));
   // An edit the page sent again without what was deleted meanwhile (save-queue.js amend) goes by another id.
-  const amended = () => { for (const m of made) if (m.b.id !== m.id) { const e = batches.get(m.id); if (e.status !== "in") { batches.delete(m.id); batches.set(m.b.id, Object.assign(e, { id: m.b.id, text: JSON.stringify(m.b.ops), status: "sent" })); } m.id = m.b.id; } };
+  // Two windows may hold the same one, kept by an earlier visit: each sends it again under an id of its own.
+  const firstOf = new Map();
+  const amended = () => { for (const m of made) if (m.b.id !== m.id) { const e = batches.get(m.id) || firstOf.get(m.id); firstOf.set(m.id, e); if (e && e.status !== "in") { batches.delete(m.id); batches.set(m.b.id, Object.assign(e, { id: m.b.id, text: JSON.stringify(m.b.ops), status: "sent" })); } m.id = m.b.id; } };
   server.onWrite = (was, now, req) => {
     if (K.whole) { faults.push(...K.check(K.parse(now)).map((m) => `after ${req.method} ${req.url}: ${m}`)); K.wrote?.(w, was, now, req); if (process.env.TRACE) say(`      in: ${req.page || "agent"} ${req.method} ${req.url} ${String(req.body || "").slice(0, 300)}`); return; }
     amended();
