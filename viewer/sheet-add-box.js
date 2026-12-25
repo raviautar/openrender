@@ -22,7 +22,7 @@ export async function offerAdd(X, rows, { at = null, more = [], note = "" } = {}
   const { G } = X, sid = at ? G.sid : null, headed = namesRow(rows[0]);
   if (!headed && !at) return null;
   let list, given = rows;
-  if (headed) list = listFor(G.model, G.engine, rows[0], { sid, at });
+  if (headed) list = listFor(G.model, G.engine, rows[0], { sid, open: G.sid, at });
   else {
     // no names came along: the list right over them, and its names by where the rows were put
     const top = G.sheet().tables?.length || at.r > 0 ? namesOver(G, at) : null;
@@ -45,6 +45,8 @@ export async function offerAdd(X, rows, { at = null, more = [], note = "" } = {}
   if (!plan.rows) return null;
   // the list pasted over itself: as it is, nothing changes
   if (headed && at && !plan.add && !plan.differ.length && at.r === list.g.r1 && at.c === list.g.c1) return null;
+  // (and one emptied, the same columns in the same places: nothing to ask)
+  if (headed && at && !list.rows.length && at.r === list.g.r1 && !plan.spelled.some((x) => !x.sure) && plan.cols.every((x) => x.how === "same" && x.to === at.c + x.i)) return null;
   const still = X.still(), d = document.createElement("dialog");
   d.className = "oa-dialog sx-cf sx-add";
   d.setAttribute("aria-labelledby", "sx-add-title");
@@ -54,14 +56,14 @@ export async function offerAdd(X, rows, { at = null, more = [], note = "" } = {}
   function draw() {
     const p = plan, there = p.there - p.differ.length, odd = p.cols.filter((x) => !x.empty && !["same", "sum"].includes(x.how)), sure = p.spelled.filter((x) => x.sure), ask = p.spelled.filter((x) => !x.sure);
     const focus = d.contains(document.activeElement) ? document.activeElement.dataset?.k : null;
-    d.innerHTML = `<h2 id="sx-add-title">${p.add ? `Add ${rowsOf(p.add)} to the list on “${esc(list.tab)}”?` : p.differ.length ? `These rows are in the list on “${esc(list.tab)}” already` : `All ${rowsOf(p.there)} are in the list already`}</h2>
+    d.innerHTML = `<h2 id="sx-add-title">${p.add ? `Add ${rowsOf(p.add)} to the list on “${esc(list.tab)}”?` : p.differ.length ? `These rows are in the list on “${esc(list.tab)}” already` : `All ${rowsOf(p.there)} are in the list on “${esc(list.tab)}” already`}</h2>
       <ul>${note ? line(esc(note)) : ""}${p.add ? line(`They go in under row ${count(p.at)}${headed ? ", each column under its own name" : ""}.`) : ""}
       ${there ? line(p.add || p.differ.length ? `${rowsOf(there)} ${there > 1 ? "are" : "is"} in the list already, so ${there > 1 ? "they aren't" : "it isn't"} added again.` : "Nothing in them is new.") : ""}
       ${p.differ.length ? line(`${rowsOf(p.differ.length)} ${p.differ.length > 1 ? "are" : "is"} there too, but read${p.differ.length > 1 ? "" : "s"} otherwise. The list keeps its own:
         <ul class="sx-add-odd">${p.differ.slice(0, 4).map((x) => `<li>Row ${x.r + 1}${x.key ? ` (${esc(x.key)})` : ""}: ${x.cells.map((y) => `${esc(y.name)} is <b>${esc(y.was)}</b>, <b>${esc(y.now)}</b> in the new rows`).join("; ")}</li>`).join("")}${p.differ.length > 4 ? `<li>and ${count(p.differ.length - 4)} more</li>` : ""}</ul>
         ${tick("take", take, `Change ${p.differ.length > 1 ? "them" : "it"} to what the new rows say`)}`) : ""}
-      ${ask.map((x) => line(`“${esc(x.from)}” (${rowsOf(x.n)}) isn't in ${esc(x.name)} yet. ${tick(`${x.c}:${x.from}`, !!same[`${x.c}:${x.from}`], `It is “${esc(x.to)}”: write it that way`)}`)).join("")}
-      ${sure.length ? line(`${sure.length > 2 ? `${count(sure.length)} names are` : `${sure.map((x) => `“${esc(x.from.trim())}”`).join(" and ")} ${sure.length > 1 ? "are" : "is"}`} written as the list has ${sure.length > 1 ? "them" : `it: “${esc(sure[0].to)}”`}.`) : ""}
+      ${ask.map((x) => line(`“${esc(x.from)}” (${rowsOf(x.n)}) isn't in ${esc(x.name)}${p.kin ? ` on “${esc(p.kin)}”` : " yet"}. ${tick(`${x.c}:${x.from}`, !!same[`${x.c}:${x.from}`], `It is “${esc(x.to)}”: write it that way`)}`)).join("")}
+      ${sure.length ? line(`${sure.length > 2 ? `${count(sure.length)} names are` : `${sure.map((x) => `“${esc(x.from.trim())}”`).join(" and ")} ${sure.length > 1 ? "are" : "is"}`} written as ${p.kin ? `“${esc(p.kin)}”` : "the list"} has ${sure.length > 1 ? "them" : `it: “${esc(sure[0].to)}”`}.`) : ""}
       ${p.totals ? line(`${p.totals > 1 ? `The last ${p.totals} rows add` : "The last row adds"} up the others, so ${p.totals > 1 ? "they stay" : "it stays"} out.`) : ""}
       ${p.dropped.length ? line(`${rowsOf(p.dropped.length)} of the list ${p.dropped.length > 1 ? "aren't" : "isn't"} in the new rows, though the ones around ${p.dropped.length > 1 ? "them" : "it"} are: ${p.dropped.slice(0, 3).map((x) => `row ${x.r + 1} (${esc(x.key)})`).join(", ")}${p.dropped.length > 3 ? ` and ${count(p.dropped.length - 3)} more` : ""}. ${p.dropped.length > 1 ? "They stay" : "It stays"}.`) : ""}
       ${p.add && p.missing.length ? line(`Nothing came for ${quoted(p.missing.map(esc))}: empty in the new rows.`) : ""}
@@ -84,7 +86,7 @@ export async function offerAdd(X, rows, { at = null, more = [], note = "" } = {}
       let l = []; try { l = valueChanges(G.model, plan.ops).filter((x) => x.at && !own(x)); } catch {}
       if (!l.length) return;
       // (a word on the list's own rows is one of its values, no name for a total beside it)
-      const named = (y) => y.label && !(y.sheet === list.tab && (parseAddr(y.at)?.r ?? 0) <= list.g.r2), x = l.find((y) => named(y) && /\d/.test(y.nowText || "")) || l[0], where = `${x.sheet === X.sheetName() ? "" : `${x.sheet}!`}${x.at}`;
+      const named = (y) => y.label && !(y.sheet === list.tab && (parseAddr(y.at)?.r ?? 0) <= Math.max(list.g.r2, plan.at + plan.add - 1)), x = l.find((y) => named(y) && /\d/.test(y.nowText || "")) || l[0], where = `${x.sheet === X.sheetName() ? "" : `${x.sheet}!`}${x.at}`;
       li.innerHTML = `${named(x) ? `“${esc(x.label)}” (${esc(where)})` : esc(where)} goes from <b>${esc(x.wasText || "nothing")}</b> to <b>${esc(x.nowText || "nothing")}</b>${l.length > 1 ? `, and ${count(l.length - 1)} more formula${l.length > 2 ? "s" : ""} change${l.length > 2 ? "" : "s"}` : ""}.`;
       li.hidden = false;
     }, 30);
@@ -133,7 +135,7 @@ export async function asked(X, rows, { r, c }, was) {
 export async function offerFile(X, tabs, { name = "", more = [] } = {}) {
   const { G } = X;
   for (const t of tabs) for (let i = 0; i < Math.min(30, t.rows.length - 1); i++) {
-    if (!namesRow(t.rows[i]) || !listFor(G.model, G.engine, t.rows[i])) continue;
+    if (!namesRow(t.rows[i]) || !listFor(G.model, G.engine, t.rows[i], { open: G.sid })) continue;
     const rows = t.rows.slice(i), rest = tabs.filter((x) => x !== t).map((x) => x.name);
     return offerAdd(X, rows, { more, note: rest.length ? `From the tab “${t.name}” of ${name}. ${quoted(rest)} ${rest.length > 1 ? "stay" : "stays"} out.` : "" });
   }
