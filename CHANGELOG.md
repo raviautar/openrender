@@ -94,6 +94,7 @@
 
 ### Designs
 
+- A picture added with nothing selected goes on the artboard when it is the only one in view, as on a phone, and so into its PNG and PDF. It went under the artboard.
 - Picking an empty design's first artboard on a phone brings the keyboard, and what you type replaces its heading.
 - On a phone or a tablet, an artboard's own buttons (···, open full window) can be pressed again. The artboard's name lay over them.
 - On a phone, a double tap on an artboard's words brings the keyboard, one tap when they are picked already, and a tap in them moves the caret; the text tool brings it too. The words looked open for typing and no keyboard came. Deleting something says so, with an Undo.

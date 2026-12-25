@@ -114,11 +114,15 @@ export function initPictures(D, { boardAt, select, boxes = () => [] }) {
   }
 
   const middle = () => { const r = D.stage.getBoundingClientRect(); return D.toWorld(r.left + r.width / 2, r.top + r.height / 2); };
-  // The artboard it goes into: the one being edited inside, the one under the point, or the one selected.
+  // (toScreen: from the stage's corner)
+  const inSight = (b) => { const r = D.stage.getBoundingClientRect(), p = D.toScreen(b.x, b.y); return p.x < r.width && p.y < r.height && p.x + b.w * D.z > 0 && p.y + b.h * D.z > 0; };
+  // The artboard it goes into: the one being edited inside, the one under the point, the one selected, or with nothing
+  // selected the only one in view (a phone).
   function target(at) {
     if (D.inside?.active) return D.inside.state.file;
     if (at) return boardAt(at);
-    const sel = D.E.selection();
+    const sel = D.E.selection(), [one, more] = sel.length ? [] : D.S.boardsOnPage.filter((i) => inSight(i.b));
+    if (one && !more) return one.b.locked ? null : one.file;
     return sel.length === 1 && sel[0].startsWith("b:") && !D.canvas.boards[sel[0].slice(2)]?.locked ? sel[0].slice(2) : null;
   }
 
@@ -148,8 +152,7 @@ export function initPictures(D, { boardAt, select, boxes = () => [] }) {
       const was = D.E.selection();
       if (res && D.pageId === page && was.some((k) => k !== "b:" + file)) D.E.select(["b:" + file]);
       // Said when it may not be seen: nothing inside it was selected, or the artboard is out of sight.
-      const r0 = D.stage.getBoundingClientRect(), tl = D.toScreen(b.x, b.y), seen = tl.x < r0.width && tl.y < r0.height && tl.x + b.w * D.z > 0 && tl.y + b.h * D.z > 0;     // (toScreen: from the stage's corner)
-      if (res && (!D.inside.active || !seen)) toast(pics.length === 1 ? `Added to ${b.title || "the artboard"}` : `${pics.length} pictures added to ${b.title || "the artboard"}`, { action: { label: "Undo", onClick: () => D.undo() } });
+      if (res && (!D.inside.active || !inSight(b))) toast(pics.length === 1 ? `Added to ${b.title || "the artboard"}` : `${pics.length} pictures added to ${b.title || "the artboard"}`, { action: { label: "Undo", onClick: () => D.undo() } });
       return;
     }
     // On the design between the artboards: the clear spot nearest where it was let go (else the middle of the view), on
