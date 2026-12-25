@@ -7,6 +7,8 @@ import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { moveFormula, shiftFormula, shiftFormulaRun, parseAddr } from "../viewer/sheet-formula.js";
 import { fileFormula } from "../lib/xlsx-formulas.mjs";
+import { readXlsx } from "../lib/xlsx.mjs";
+import { zip } from "../lib/zip.mjs";
 import { sheet, calc, table } from "./sheet-fn.mjs";
 
 const N = "#N/A", V = "#VALUE!", D = "#DIV/0!", R = "#REF!", U = "#NUM!";
@@ -137,4 +139,53 @@ test("Excel gets them in its own words", () => {
 test("XLOOKUP into a whole column of a shorter tab finds an empty cell there, not an error", () => {
   const m = book([["Ann", 1], ["Bob", 2], ["Cas", 3]], [{ op: "sheet.add", id: "s2", name: "Pay" }, { op: "cells.set", sheet: "s2", at: "A1", values: [[10]] }, { op: "cells.set", sheet: "s1", at: "D1", values: [["=XLOOKUP(\"Cas\",A:A,Pay!A:A)"], ["=XLOOKUP(\"Ann\",A:A,Pay!A:A)"]] }]);
   assert.equal(shown(m, "D1"), 0); assert.equal(shown(m, "D2"), 10);
+});
+
+// ---------- what a file holds that isn't here
+
+const MAIN = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"', RELS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const xml = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+// {A1: 5, B1: ["the formula", its last value], …} as an Excel file, read
+function file(cells) {
+  const rows = new Map();
+  for (const [a, x] of Object.entries(cells)) {
+    const [f, v] = Array.isArray(x) ? x : [null, x], t = typeof v === "string" ? (/^#/.test(v) ? ' t="e"' : ' t="str"') : typeof v === "boolean" ? ' t="b"' : "", r = parseAddr(a).r + 1;
+    rows.set(r, (rows.get(r) || "") + `<c r="${a}"${t}>${f ? `<f>${xml(f)}</f>` : ""}${v == null ? "" : `<v>${xml(typeof v === "boolean" ? Number(v) : v)}</v>`}</c>`);
+  }
+  return readXlsx(zip([
+    { name: "[Content_Types].xml", data: "<Types/>" }, { name: "_rels/.rels", data: `<Relationships><Relationship Id="r1" Type="${RELS}/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
+    { name: "xl/workbook.xml", data: `<workbook ${MAIN}><sheets><sheet name="Sheet1" sheetId="1" r:id="r1"/></sheets></workbook>` }, { name: "xl/_rels/workbook.xml.rels", data: `<Relationships><Relationship Id="r1" Type="${RELS}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>` },
+    { name: "xl/worksheets/sheet1.xml", data: `<worksheet ${MAIN}><sheetData>${[...rows].sort((a, b) => a[0] - b[0]).map(([r, c]) => `<row r="${r}">${c}</row>`).join("")}</sheetData></worksheet>` },
+  ]));
+}
+const cellsOf = (m) => Object.values(m.sheets)[0].cells;
+const google = (f, v) => [`IFERROR(__xludf.DUMMYFUNCTION("${f.replace(/"/g, '""')}"),${typeof v === "string" ? `"${v}"` : typeof v === "boolean" ? String(v).toUpperCase() : v})`, v], filled = (v) => google('"COMPUTED_VALUE"', v);
+
+test("an Excel file with a function that isn't here: its last value stays, sums go on it, and it is said which", () => {
+  const m = file({ A1: 100, B1: ["MyTax(A1)", 21], C1: ["A1+B1", 121], D1: ["_xlfn.STOCKHISTORY(\"MSFT\",45000)", 280], E1: ["SUM(B1:D1)", 422], F1: ["_xludf.PIVOTZ(A1)", "#NAME?"], G1: ["[1]Sheet1!A1*2", 7], H1: ["_xlfn.LET(_xlpm.x,A1,_xlpm.x*2)", 200] });
+  const c = cellsOf(m);
+  assert.deepEqual([c.B1, c.D1, c.G1], [{ v: 21 }, { v: 280 }, { v: 7 }]);
+  assert.equal(c.F1.f, "=PIVOTZ(A1)", "no value to keep: the formula says what is missing"); assert.equal(c.H1.f, "=LET(x,A1,x*2)");
+  assert.deepEqual(["C1", "E1", "H1"].map((a) => shown(m, a, m.book.sheets[0].id)), [121, 422, 200]);
+  const left = m.left.map((x) => `${x.what}: ${x.why}`).join("\n");
+  assert.match(left, /The 2 formulas on “Sheet1” \(B1, D1\): only the last value came in: they use MYTAX and STOCKHISTORY, which aren't functions here/);
+  assert.match(left, /The formula on “Sheet1” \(G1\): only the last value came in: it uses something that isn't here, like another file/);
+});
+
+test("a download from Google Sheets: its own formulas come in when they give the same here, else their values", () => {
+  const m = file({
+    A1: "Ann 12 km", A2: "Bob 8 km", A3: 5, A4: 6,
+    B1: google("ARRAYFORMULA(A3:A4*2)", 10), B2: filled(12), C1: google("REGEXEXTRACT(A1,\"(\\d+) km\")", "12"), D1: google("IMPORTRANGE(\"abc\",\"Sheet1!A1\")", 77), E1: google("ISBETWEENZ(A3,1,9)", true),
+    F1: google("COUNTUNIQUE(A1:A4)", 9), G1: google("SORT(A3:A4,1,FALSE)", 6), G2: filled(5), H1: ["SUM(B1:B2)", 22], I1: google("REGEXMATCH(A1,\"Ann\")", true), J1: google("SPLIT(A2,\" \")", "Bob"), K1: filled(8), L1: filled("km"), M1: google("UNIQUE(A3:A3)", 5), M2: filled(6),
+  }), c = cellsOf(m), sid = m.book.sheets[0].id;
+  assert.equal(c.B1.f, "=ARRAYFORMULA(A3:A4*2)"); assert.equal(c.B2, undefined); assert.equal(shown(m, "B2", sid), 12); assert.equal(shown(m, "H1", sid), 22);
+  assert.equal(c.C1.f, "=REGEXEXTRACT(A1,\"(\\d+) km\",2)"); assert.equal(shown(m, "C1", sid), "12");
+  assert.deepEqual([c.D1, c.E1, c.F1], [{ v: 77 }, { v: true }, { v: 9 }]);
+  assert.equal(c.G1.f, "=SORT(A3:A4,1,FALSE)"); assert.equal(shown(m, "G2", sid), 5);
+  assert.equal(c.I1.f, "=REGEXMATCH(A1,\"Ann\")"); assert.equal(c.J1.f, "=SPLIT(A2,\" \")"); assert.deepEqual([c.K1, c.L1], [undefined, undefined]);
+  assert.deepEqual([c.M1, c.M2], [{ v: 5 }, { v: 6 }], "it filled more there than here");
+  const left = m.left.map((x) => `${x.what}: ${x.why}`).join("\n");
+  assert.match(left, /The 2 formulas on “Sheet1” \(D1:E1\): only the last value came in: they use IMPORTRANGE and ISBETWEENZ, which aren't functions here/);
+  assert.match(left, /The 2 formulas from Google Sheets on “Sheet1” \(F1, M1\): only the last value came in: here they give another one/);
+  assert.doesNotMatch(JSON.stringify(c), /DUMMY|COMPUTED/);
 });
