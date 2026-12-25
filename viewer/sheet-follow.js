@@ -21,7 +21,7 @@
 // for one that was still on its way can come in with the old page's name on it.
 
 import { inBook, parseAddr, parseRange, addr, colName, colIndex, rangeText, shiftFormula, moveFormula, renameSheetIn, rewriteRefs, refTokenText, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
-import { shiftIndex, shiftRangeText, shiftSteps, carryShift, carrySort, carryHeld, isOrder, widthOf, carryRuns, movedPieces, moveBack, shiftView, takeInRows } from "./sheet-ops.js";
+import { shiftIndex, shiftRangeText, shiftSteps, carryShift, carrySort, carryHeld, isOrder, widthOf, carryRuns, movedPieces, moveBack, shiftView, takeInRows, grewPast } from "./sheet-ops.js";
 import { partsOf } from "./save-queue.js";
 
 export class Lost extends Error {}      // the edit can't be placed; its message says why, for the person
@@ -31,7 +31,7 @@ const MEANWHILE = { rows: "rows", cols: "columns" };
 const isShift = (m) => m.axis != null;
 const isSort = (m) => m.order != null;
 const isRename = (m) => m.axis == null && m.order == null && m.to != null;
-const one = (m) => (m.back ? { sheet: m.sheet, back: true } : m.of != null ? { sheet: m.sheet, of: m.of } : isSort(m) ? { sheet: m.sheet, at: m.at, count: m.count, c1: m.c1, c2: m.c2, order: m.order, ...(m.follow ? { follow: true } : {}) } : m.axis != null ? { sheet: m.sheet, axis: m.axis, at: m.at, count: m.count, ...(m.to != null ? { to: m.to } : {}), ...(m.undo ? { undo: true } : {}), ...(m.grew ? { grew: true } : {}) } : { sheet: m.sheet, from: m.from, to: m.to });
+const one = (m) => (m.back ? { sheet: m.sheet, back: true } : m.of != null ? { sheet: m.sheet, of: m.of } : isSort(m) ? { sheet: m.sheet, at: m.at, count: m.count, c1: m.c1, c2: m.c2, order: m.order, ...(m.follow ? { follow: true } : {}) } : m.axis != null ? { sheet: m.sheet, axis: m.axis, at: m.at, count: m.count, ...(m.to != null ? { to: m.to } : {}), ...(m.undo ? { undo: true } : {}), ...(m.grew ? { grew: m.grew } : {}) } : { sheet: m.sheet, from: m.from, to: m.to });
 
 const inverse = (order) => { const to = []; order.forEach((from, i) => { to[from] = i; }); return to; };
 // What takes these moves back.
@@ -69,7 +69,8 @@ function pair(m, o) {
   if (m.sheet === o.sheet && isSort(m) && isSort(o) && m.at < o.at + o.count && o.at < m.at + m.count && m.c1 <= o.c2 && o.c1 <= m.c2) lost("its rows were sorted another way meanwhile");
   if (m.sheet === o.sheet && isSort(m) && isShift(o)) { const r = carrySort(o, asUndo(m)); return { own: r.moves, moves: r.ops.map(asSort) }; }
   if (m.sheet === o.sheet && isShift(m) && isSort(o)) { const r = carrySort(m, asUndo(o)); return { own: r.ops.map(asSort), moves: r.moves }; }
-  if (!isShift(m) || !isShift(o) || m.sheet !== o.sheet || m.axis !== o.axis) return { own: [o], moves: [m] };
+  if (!isShift(m) || !isShift(o) || m.sheet !== o.sheet) return { own: [o], moves: [m] };
+  if (m.axis !== o.axis) return { own: [grewPast(o, m)], moves: [grewPast(m, o)] };
   const r = m.to == null && o.to == null ? carryShift(m, o) : carryRuns(m, o.undo ? { ...o, op: "undo.move" } : o);          // (as followOps places the op itself)
   return { own: r.ops.map((x) => one({ ...o, to: null, ...x })), moves: r.moves };
 }
@@ -250,8 +251,8 @@ function followOp(op, { m, names, idOf, gone }) {
     return step.undo;
   }
   const sid = op.sheet != null ? idOf(op.sheet) : [...names.keys()][0], here = names.get(sid) ?? "";
-  // (rows put in over a total that counted them: a range that ends right over them takes them in, takeInRows)
-  const formula = (f, at = here) => (isRename(m) ? renameSheetIn(f, name, m.to) : m.grew && m.axis === "rows" && m.count > 0 && m.to == null ? takeInRows(shiftFormula(f, { sheet: name, axis: m.axis, at: m.at, count: m.count, here: at }), name, at, m.at, m.count) : shiftFormula(f, { sheet: name, axis: m.axis, at: m.at, count: m.count, to: m.to, here: at }));
+  // (rows put in over a total that counted them, or columns before one: a range that ends right there takes them in, takeInRows)
+  const formula = (f, at = here) => (isRename(m) ? renameSheetIn(f, name, m.to) : m.grew && isShift(m) && m.count > 0 && m.to == null ? takeInRows(shiftFormula(f, { sheet: name, axis: m.axis, at: m.at, count: m.count, here: at }), name, at, m.at, m.count, false, m.grew) : shiftFormula(f, { sheet: name, axis: m.axis, at: m.at, count: m.count, to: m.to, here: at }));
   // Cells named in an op, as in "A1:B4" or "Data!A1:A9,Data!C1:C9": what a formula with them would become.
   const refs = (t, at = here) => { const r = formula(`=${t}`, at).slice(1); if (r.includes("#REF!") && !String(t).includes("#REF!")) lost(`the cells it was about were deleted meanwhile`); return r; };
   const value = (v) => (typeof v === "string" && v.startsWith("=") && v.length > 1 ? formula(v) : v && typeof v === "object" && typeof v.f === "string" ? { ...v, f: formula(v.f) } : v);
@@ -349,7 +350,7 @@ function followOp(op, { m, names, idOf, gone }) {
     case "cells.clear": case "cells.format": return pieces(op.range).map((range) => ({ ...op, range }));
     case "cells.borders": case "merge": case "unmerge": case "cf.add": case "protect.range": {
       const r = shiftRangeText(String(op.range), axis, at, count, goal);
-      return r == null ? [] : [{ ...op, range: r }];
+      return r == null ? [] : [{ ...op, range: op.op === "cf.add" && m.grew && count > 0 && goal == null ? takeInRows(r, name, name, at, count, true, m.grew) : r }];
     }
     case "cells.fill": {
       // With its rows named one by one, the rows in from and to only say which way it goes.
