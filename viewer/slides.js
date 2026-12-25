@@ -2279,7 +2279,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       setTimeout(() => { present({ mode: "window", from: S.cur }); cover?.remove(); }, 0);
     } else cover?.remove();
     // A phone (or a tablet) in a deck that is being presented on another screen: it can be the talk's notes and clicker.
-    if (typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches) talkLink(A.id).then((l) => { if (l) phoneRemote({ deck: () => S.deck, link: l }); });
+    if (typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches) talkLink(A.id).then((l) => { if (l) phoneRemote({ deck: () => S.deck, link: l, title: async (s) => { const [{ slideTitle }, t] = await Promise.all([import("./deck-compare.js"), textOf(s.file)]); return slideTitle(t) || null; } }); });
     lose(refusedOps);
     saysLost(refusedOps, back.refused.at(-1));
   }
