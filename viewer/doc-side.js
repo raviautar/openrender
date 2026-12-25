@@ -1539,12 +1539,15 @@ export function initDocSide(ctx) {
       const els = [...box.children];
       // A part not in today's doc as it is shown (a paragraph, a list, a table, a picture): Put back, there.
       const today = tab.id === ctx.tab() && ctx.canName?.() !== false ? new Set(E.blocks.map(blockKey)) : null;
-      const putBtn = (el, b, k, was) => { if (today && !today.has(blockKey(b)) && b.type !== "pending" && b.type !== "toc") el.insertAdjacentHTML("beforeend", `<button type="button" class="vb-put" data-vk="${k}"${was ? ' data-was="1"' : ""} title="Put this back in today's doc, where it was">Put back</button>`); };
+      const putBtn = (el, b, k, was) => { if (!today || today.has(blockKey(b)) || b.type === "pending" || b.type === "toc") return false; el.insertAdjacentHTML("beforeend", `<button type="button" class="vb-put" data-vk="${k}"${was ? ' data-was="1"' : ""} title="Put this back in today's doc, where it was">Put back</button>`); return true; };
       if (els.length === blocks.length) {
         ops.forEach((o, k) => {
-          putBtn(els[k], o.block, k, false);
+          const put = putBtn(els[k], o.block, k, false);
           if (o.op !== "chg") return;
-          if (!markWords(els[k], o.words)) {
+          if (markWords(els[k], o.words)) {
+            // Compared with a later one (the first version opens against now): its words are the ones marked out, and they go back.
+            if (!vNewer && !put) putBtn(els[k], o.was, k, true);
+          } else {
             const was = document.createElement("div");
             was.innerHTML = E.renderStatic([o.was], () => "v-del");
             els[k].classList.replace("v-chg", "v-add");
@@ -1558,7 +1561,8 @@ export function initDocSide(ctx) {
       const summary = !older ? "The first version" : other ? `From ${verLabel(from)} to ${verLabel(to)}: ${saidOf(n).toLowerCase()}` : `${saidOf(n)} since the version before`;
       ctx.openVersion({
         v, tab, html, summary, label: verLabel(v),
-        putBack: (k, was) => putBack(blocks, was ? ops[k].was : blocks[k]),
+        // (from this version's own lines where the part is one of them: shown against a later one, today's lines stand between)
+        putBack: (k, was) => { const b = was ? ops[k].was : blocks[k], mine = vNewer ? now : before; putBack(mine.includes(b) ? mine : blocks, b); },
         compare: { value: against || "", list: P.versions, labelOf: verLabel, pick: (to) => showVersion(v, to) },
         name: !ctx.canName?.() ? null : async () => { const r = await nameVersion(v); if (r) showVersion(v, against); },
         restore: v.current ? null : async () => {
