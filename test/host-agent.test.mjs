@@ -182,9 +182,8 @@ test("hosted: an agent's own words stay its own when its next call reaches anoth
   // A sheet's cells too.
   const sid = (await ann.call("POST", "/api/artifacts", { type: "sheet", title: "Numbers" })).body.id;
   for (const [mcp, v] of [[one, "a"], [two, "b"], [one, "c"]]) { r = await call(mcp, ctx, "edit_sheet", { id: sid, ops: [{ op: "cells.set", sheet: "s1", at: "A1", values: [[v]] }] }); assert.ok(!r.error, r.text); }
-  // What it wrote over is said, and not that it hadn't read it. There is nothing a confirm would answer.
-  assert.match(r.text, /This wrote over: A1 \(“b”\)/);
-  assert.doesNotMatch(r.text, /hadn't read/);
+  // Its own words aren't said as written over, nor as something it hadn't read. There is nothing a confirm would answer.
+  assert.doesNotMatch(r.text, /wrote over|hadn't read/);
   const { tools } = (await one.handle({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }, ctx)).json.result;
   assert.deepEqual(tools.filter((x) => x.inputSchema.properties.confirm).map((x) => x.name), []);
 });
