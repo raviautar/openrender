@@ -8,7 +8,8 @@ import { lastDataRow, filteredRows, foldedLines, totalsRow } from "./sheet-ops.j
 import { textDay, sameName, spellings } from "./sheet-table.js";
 import { isDateFormat, isPercentFormat, dateKind, fromSerial } from "./sheet-format.js";
 import { textWidth } from "./sheet-fit.js";
-import { chartParts, rowSeries, GONE } from "./sheet-chart-range.js";
+import { chartParts, partsText, rowSeries, GONE } from "./sheet-chart-range.js";
+import { readPivot } from "./sheet-pivot.js";
 import { chartSvg as drawChart, histogramBins, monthName, PALETTE, LEGEND_AROUND, legendAround } from "./chart-draw.js";
 
 // The drawing itself is shared with docs.
@@ -37,6 +38,42 @@ function vectorsOf(engine, sid, parts, byRows) {
   return { out: out.map(({ segs, ...v }) => ({ ...v, at: segs.flatMap((s) => Array.from({ length: s.to - s.from + 1 }, (_, i) => s.from + i)) })) };
 }
 
+// A chart over a pivot table, or over what another formula fills (SORT, UNIQUE), from its names on: next month's data
+// brings a product more, and the table has a row more. A chart made over all of it goes with it: chart.whole, "r" its rows
+// as they are now ("R": its total too), then "c" its columns, when the pivot has one per month, say, and the chart all of
+// those. false: over a part of it, as somebody picked it. None: made before this, so one that stops short says it (left).
+//   wholeOf(engine, sid, range) -> "r" | "R" | "rc" | ... | false | null (over no such table)
+function fillUnder(engine, sid, parts) {
+  let f = null;
+  for (const { sheet, g } of parts) {
+    const psid = sheet == null ? sid : engine.sheetId(sheet), o = psid && g.r2 > g.r1 ? engine.spillAt(psid, g.r1 + 1, g.c1) : null;
+    if (!o?.area || o.r !== g.r1 || (f && (f.sid !== psid || f.c1 !== o.c))) return null;
+    f ||= { sid: psid, r1: o.r, c1: o.c, r2: o.area.r2, c2: o.area.c2, f: o.f };
+  }
+  if (!f) return null;
+  const p = readPivot(f.f), total = /^(grand )?total$/i.test(String(engine.value(f.sid, f.r2, f.c1) ?? "").trim());
+  // wide: where its columns by month begin, after the labels and the sums over all of them
+  return { ...f, row: total ? f.r2 - 1 : f.r2, wide: p?.col ? f.c1 + p.rows.length + p.values.length : null, what: p ? "pivot table" : "list" };
+}
+export function wholeOf(engine, sid, range) {
+  const parts = chartParts(range), f = parts && fillUnder(engine, sid, parts), g = f && parts.at(-1).g;
+  if (!f) return null;
+  const end = Math.min(...parts.map((p) => p.g.r2));
+  if (end < f.row) return false;
+  return (end > f.row ? "R" : "r") + (f.wide != null && g.c1 <= f.wide && g.c2 === f.c2 ? "c" : "");
+}
+// -> the chart's parts as they are now; left: {n: rows of the table under the chart's last, range: with them}
+function partsNow(engine, sid, chart, parts) {
+  const f = chart.whole === false || chart.byRows ? null : fillUnder(engine, sid, parts), w = chart.whole;
+  if (!f) return { parts };
+  const to = (r2, wide) => parts.map((p, i) => ({ ...p, g: { ...p.g, r2, c2: wide && i === parts.length - 1 ? f.c2 : p.g.c2 } }));
+  if (w) return { parts: to(w[0] === "R" ? f.r2 : f.row, w[1]) };
+  const end = Math.max(...parts.map((p) => p.g.r2));
+  return { parts, ...(end < f.row ? { left: { n: f.row - end, range: partsText(to(f.row)), of: f.what } } : {}) };
+}
+
+export const rangeNow = (engine, sid, chart) => { const made = chartParts(chart.range); return made && chart.whole ? partsText(partsNow(engine, sid, chart, made).parts) : chart.range; };
+
 // Years in order, at least two: 2024, 2025, 2026.
 const YEAR = /(^|[^\p{L}])(years?|yr|fy|jaar|jaartal|boekjaar|jahr|geschäftsjahr|années?|exercice)($|[^\p{L}])/iu;
 const runs = (list) => list.length > 1 && list.every((x, i) => Number.isInteger(x) && x >= 1900 && x <= 2100 && (!i || (x - list[i - 1]) * (list[1] - list[0]) > 0));
@@ -50,9 +87,9 @@ const runs = (list) => list.length > 1 && list.every((x, i) => Number.isInteger(
 // sees of it (its `mine`), not by the filters everyone sees.
 export function chartData(engine, sid, range, hidden = null, sheet = null, sheets = null, own = false) {
   const chart = range && typeof range === "object" ? range : { range };
-  const parts = chartParts(chart.range);
-  if (!parts) return { labels: [], series: [] };
-  const byRows = chart.byRows ?? rowSeries(parts);
+  const made = chartParts(chart.range);
+  if (!made) return { labels: [], series: [] };
+  const { parts, left } = partsNow(engine, sid, chart, made), byRows = chart.byRows ?? rowSeries(parts);
   const { out: vecs, missing } = vectorsOf(engine, sid, parts, byRows);
   if (!vecs.length) return { labels: [], series: [], ...(missing != null ? { missing } : {}) };
   const rc = (v, i) => (byRows ? [v.k, v.at[i]] : [v.at[i], v.k]);
@@ -157,7 +194,7 @@ export function chartData(engine, sid, range, hidden = null, sheet = null, sheet
   }
   const ys = xNumbers ? series.slice(1) : series;
   const unit = ys.length && ys.every((s) => s.unit && s.unit === ys[0].unit) ? ys[0].unit : "";
-  const out = { labels, series, head, labelCol, vecs, byRows, corner: head ? txt(first, 0) : "", xNumbers, ...(xDays ? { xDays } : {}), unit, locale: engine.locale || "en-US" };
+  const out = { labels, series, ...(left ? { left } : {}), head, labelCol, vecs, byRows, corner: head ? txt(first, 0) : "", xNumbers, ...(xDays ? { xDays } : {}), unit, locale: engine.locale || "en-US" };
   if (!(chart.group && labelCol && !byRows)) return topOf(chart, out);
   // a date typed as text among the label's dates counts as that day, read the way the column writes its dates
   const dayFmt = rowsIn.map((i) => isDate(first, i) && engine.show(first.sid, ...rc(first, i)).fmt).find(Boolean) || "";
