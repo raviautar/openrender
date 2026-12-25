@@ -264,7 +264,7 @@ test("code-write with nothing on stdin empties nothing; an agent that came back 
   const D = await make("doc");
   await ok("PUT", `${D.at}/doc/tabs/t1`, { markdown: "One.\n" });
   await mcp("one").call("edit_doc", { id: D.id, edits: [{ find: "One.", replace: "Two." }] });
-  await assert.rejects(mcp("two").call("undo_change", { id: D.id }), /since it connected; the changes from before that are in the list/);
+  await assert.rejects(mcp("two").call("undo_change", { id: D.id }), /since (it|you) connected\. (Its|Your|The) last .*: .*undo_change with change: "/);
 
   const B = await make("sheet");
   await ok("POST", `${B.at}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["Month", "Sales"], ["Jan", 10], ["Feb", 20]] }] });

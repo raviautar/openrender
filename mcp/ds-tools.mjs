@@ -27,7 +27,7 @@ export const DS_TOOLS = [
   },
   {
     name: "write_design_system",
-    description: "Write a design system's files, all or none: {path: text | {\"base64\": \"...\"} | null}: tokens.json, README.md, components/<Comp>/..., fonts/, assets/<Group>/; what each holds: with create_artifact's answer, and the design-system skill. Fix what the answer says it refused.",
+    description: "Write a design system's files, all or none: {path: text | {\"from\"|\"base64\": \"...\"} | null}: tokens.json, README.md, components/<Comp>/..., fonts/, assets/<Group>/; what each holds: create_artifact's answer, the design-system skill. Fix what the answer says it refused.",
     inputSchema: obj({
       id, files: { type: "object" },
       note: str("What changed, in a line."),
@@ -61,6 +61,13 @@ export const DS_TOOLS = [
 ];
 
 // design-system.json as a new system starts with it: nobody's work is in it, so a first cut may replace it unread.
+// A tokens.json with no token and no type style in it (the one a new system has, or that and the fonts put in): nothing to lose.
+function bareTokens(text) {
+  try {
+    const j = JSON.parse(text), any = (x) => Array.isArray(x?.tokens) && x.tokens.length > 0;
+    return !Object.values(j).some(any) && !(j.type?.groups || []).some((g) => g?.styles?.length) && !Object.keys(j.type?.families || {}).length;
+  } catch { return false; }
+}
 function untouchedIndex(text) {
   try { const j = JSON.parse(text); return !j.libraries?.length && !j.groups?.length && !Object.keys(j.assetGroups || {}).length && Object.keys(j).every((k) => ["v", "layout", "title", "namespace", "libraries", "groups", "assetGroups", "lastChange"].includes(k)); } catch { return false; }
 }
@@ -116,6 +123,14 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       if (!files || typeof files !== "object" || Array.isArray(files)) throw new ToolError("files is {path: text | {base64} | null}");
       if (!given || typeof given !== "object" || Array.isArray(given)) throw new ToolError("bases is {path: the base get_design_system printed for it}");
       const rel = (p) => String(p).replace(/^\.\//, "").replace(/^project\//, "");
+      // {from}: files on this computer, all in the one call
+      files = Object.fromEntries(Object.entries(files).map(([p, v]) => {
+        if (!v || typeof v !== "object" || v.from == null) return [p, v];
+        let buf;
+        try { buf = localFile(v.from, { hosted: platform === "hosted", kind: TEXT_EXT.test(rel(p)) ? "file" : "media", ToolError }); } catch (e) { throw new ToolError(`Nothing was written: ${rel(p)}: ${e.message}`); }
+        return [p, TEXT_EXT.test(rel(p)) ? buf.toString("utf8") : { base64: buf.toString("base64") }];
+      }));
+      let fonts = null;
       const bases = Object.fromEntries(Object.entries(given).map(([p, b]) => [rel(p), b]));
       for (const p of Object.keys(files).map(rel)) bases[p] ??= seen.get(aid, `project/${p}`) ?? undefined;
       // Text files replaced with no base: fine when they aren't there, or nobody has written in this system yet.
@@ -124,9 +139,15 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       if (unknown.length) {
         const now = await client.call("GET", base(aid));
         const there = new Map(now.files.filter((f) => f.text != null).map((f) => [f.path, f.text]));
-        const unread = unknown.filter((p) => there.get(p)?.trim() && files[p] !== there.get(p) && !(p === "design-system.json" && untouchedIndex(there.get(p))) && !(p === "README.md" && unwritten(there.get(p))));
+        const unread = unknown.filter((p) => there.get(p)?.trim() && files[p] !== there.get(p) && !(p === "design-system.json" && untouchedIndex(there.get(p))) && !(p === "README.md" && unwritten(there.get(p))) && !(p === "tokens.json" && bareTokens(there.get(p))));
         if (unread.length && now.version) throw new ToolError(unreadText(unread.join(", "), how, "write_design_system", "None of the files were written."));
         for (const p of unknown) bases[p] = contentHash(there.has(p) ? there.get(p) : null);
+        // the fonts put in before stay listed when the tokens written now don't say anything of fonts
+        const key = Object.keys(files).find((p) => rel(p) === "tokens.json");
+        if (unknown.includes("tokens.json") && typeof files[key] === "string") try {
+          const had = JSON.parse(there.get("tokens.json") || "{}").type?.fonts, now = JSON.parse(files[key]);
+          if (had?.length && now && typeof now === "object" && now.type?.fonts === undefined) { now.type = { ...now.type, fonts: had }; files[key] = JSON.stringify(now, null, 2) + "\n"; fonts = had.map((f) => f.family); }
+        } catch {}
       }
       // A font or a picture replaced or removed with no base: the same, by its bytes.
       const blind = Object.keys(files).filter((p) => bases[rel(p)] == null && !TEXT_EXT.test(rel(p)));
@@ -157,6 +178,7 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       out.push(r.drops?.length ? `${r.drops.length} value${r.drops.length === 1 ? "" : "s"} skipped (fix them in tokens.json):` : "Nothing skipped: every value in tokens.json is used.");
       for (const d of r.drops || []) out.push(`- ${dropLine(d)}`);
       for (const n of r.notes || []) out.push(`- note: ${n}`);
+      if (fonts) out.push(`- note: tokens.json keeps the fonts put in before (type.fonts: ${[...new Set(fonts)].join(", ")}); name them in type.families`);
       if (r.noFont?.length) out.push(`- note: ${noFontLine(r.noFont)}`);
       const tall = typeof files["components/Cover/preview.html"] === "string" ? Number(/height\s*=\s*"?(\d+)/.exec(files["components/Cover/preview.html"].split("\n", 1)[0])?.[1]) : 0;
       if (tall > 360 || (tall && tall < 240)) out.push(`- note: the cover is shown 240 to 360 high: its ${tall} became ${tall > 360 ? 360 : 240}, so ${tall > 360 ? "what is below that is cut off" : "there is empty space under it"}`);
