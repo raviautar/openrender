@@ -33,6 +33,16 @@ test("a column put in before the totals is counted, in the chart, the colours, a
   applySheetOps(m, typed.undo); applySheetOps(m, undo); assert.deepEqual(m, was);
 });
 
+test("a total written with plus signs takes the new month in too", () => {
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["Category", "Jan", "Feb", "Total", "Change"], ["Rent", 900, 910, "=B2+C2", "=C2-B2"], ["Food", 300, 280, "=B3+C3", "=C3-B3"], ["Total", "=B2+B3", "=C2+C3", "=B4+C4", null]] }, { op: "chart.add", type: "column", range: "A1:C3", at: "H1" }]);
+  const was = structuredClone(m), { undo } = applySheetOps(m, [{ op: "cols.insert", at: "D", widen: true }]);
+  assert.deepEqual(f(m, "D4", "E2", "E3", "E4", "F2"), ["=D2+D3", "=B2+C2+D2", "=B3+C3+D3", "=B4+C4+D4", "=C2-B2"]); assert.equal(m.sheets.s1.charts[0].range, "A1:D3");
+  applySheetOps(m, undo); assert.deepEqual(m, was);
+  // cells that are no run up to there: as they are
+  for (const g of ["=A2+C2", "=B2+C2+1", "=B2+C3", "=C2+B2", "=B2-C2"]) { const n = { book: emptyBook(), sheets: { s1: emptySheet() } }; applySheetOps(n, [{ op: "cells.set", at: "A2", values: [[1, 2, 3, g]] }]); applySheetOps(n, [{ op: "cols.insert", at: "D", widen: true }]); assert.equal(n.sheets.s1.cells.E2.f, g); }
+});
+
 test("two at once, and again next month", () => {
   const m = budget();
   applySheetOps(m, [{ op: "cols.insert", sheet: "s1", at: "D", count: 2, widen: true }]);
@@ -124,4 +134,17 @@ test("and an Undo waiting in the window that hears of the column", () => {
   assert.deepEqual(changed.shifts[0].grew, [0, 5]);
   shiftSteps(m, steps, changed.shifts[0]);
   applySheetOps(m, steps[0].undo); assert.equal(m.sheets.s1.cells.F3.f, "=AVERAGE(B3:D3)");
+});
+
+test("a row put in over a total written with plus signs is counted, and one in between, each in its place", () => {
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["Cost", "Paid"], ["Rent", 900], ["Food", 300], ["Gas", 60], ["Total", "=B2+B3+B4"], ["Twice", "=B4+B4"]] }]);
+  const was = structuredClone(m), { undo } = applySheetOps(m, [{ op: "rows.insert", at: 5, count: 1, widen: true }, { op: "cells.set", at: "A5", values: [["Water", 40]] }]);
+  assert.deepEqual(f(m, "B6", "B7"), ["=B2+B3+B4+B5", "=B4+B4"]); assert.equal(val(m, "s1", 5, 1), 1300);
+  applySheetOps(m, undo); assert.deepEqual(m, was);
+  applySheetOps(m, [{ op: "rows.insert", at: 3, count: 1, widen: true }]); assert.deepEqual(f(m, "B6", "B7"), ["=B2+B3+B4+B5", "=B5+B5"]);
+  // another two over the first, one with its total a row lower down, one under the total
+  const n = structuredClone(was); applySheetOps(n, [{ op: "rows.insert", at: 2, count: 2, widen: true }]); assert.deepEqual(f(n, "B7"), ["=B4+B5+B6"]);
+  applySheetOps(n, [{ op: "rows.insert", at: 8, count: 1, widen: true }]); assert.deepEqual(f(n, "B7", "B9"), ["=B4+B5+B6", "=B6+B6"]);
+  const c = { book: emptyBook(), sheets: { s1: emptySheet() } }; applySheetOps(c, [{ op: "cells.set", at: "B2", values: [[1, 2, "=B2+C2"]] }, { op: "cols.insert", at: "C", count: 2, widen: true }]); assert.equal(c.sheets.s1.cells.F2.f, "=B2+C2+D2+E2");
 });
