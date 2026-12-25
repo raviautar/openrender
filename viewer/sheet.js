@@ -2569,7 +2569,9 @@ export async function startSheet(A, ctx) {
   G.filteredTables = () => (G.sheet().tables || []).filter((t) => { const x = mine.seen(t); return x.query || Object.keys(x.filters || {}).length; }).map((t) => parseRange(t.range)).filter(Boolean);
   const drawn = [];
   // A guided tour of the sheet that the agent gave in the chat (sheet-tour.js): read when there is one to show.
-  let touring = null, toured = new Set();
+  // (toured: the ones that were there when the comments were first read; a later one starts by itself)
+  let touring = null, counted = false;
+  const toured = new Set(), count = () => { if (!counted && ctx.threads.state?.loaded) { counted = true; for (const m of tours()) toured.add(m); } return counted; };
   const tours = () => ctx.threads.chats().flatMap((t) => t.messages.filter((m) => m.tour).map((m) => m.id));
   X.tour = { on: () => false, last: () => ctx.threads.chats().flatMap((t) => t.messages.filter((m) => m.tour).map((m) => ({ thread: t.id, id: m.id, at: m.at }))).sort((a, b) => String(a.at).localeCompare(b.at)).at(-1), start: (m) => tour((T) => T.start(m.thread, m.id)) };
   const tour = (fn) => (touring ||= whenUsed(import("./sheet-tour.js")).then(
@@ -2884,8 +2886,8 @@ export async function startSheet(A, ctx) {
   addEventListener("hashchange", () => { const to = linked(); if (to?.[1] === "tour") tour((T) => T.start(decodeURIComponent(to[2]))); });
   ctx.threads.load().then(() => {
     side.threadsLoaded();
-    toured = new Set(tours());
-    ctx.threads.subscribe(() => { if (touring || tours().some((m) => !toured.has(m))) tour((T) => T.news()); });
+    count();
+    ctx.threads.subscribe(() => { if (count() && (touring || tours().some((m) => !toured.has(m)))) tour((T) => T.news()); });
     if (cm?.[1] === "comment") side.openThread(cm[2]);
     else if (cm) tour((T) => T.start(decodeURIComponent(cm[2])));
   });

@@ -101,6 +101,16 @@ test("while a cell is being typed in it waits for a press; its cells go along wh
     await J.call(`/api/artifacts/${id}/sheet/ops`, { ops: [{ op: "rows.delete", sheet: "s1", at: 1, count: 7 }] });
     await J.until(`/The cells of this step were deleted\\./.test(${says})`, "it says that they went");
     assert.equal(await J.run(`document.querySelectorAll(".sx-tour-lit > *").length`), 0);
+    // opened while the comments can't be read: the old tour is no news once they can
+    await J.b.send("Network.enable", {}, J.S); await J.b.send("Network.setBlockedURLs", { urls: [`*/api/artifacts/${id}/comments*`] }, J.S);
+    await J.open(`/a/${id}`, 1500);
+    await J.b.send("Network.setBlockedURLs", { urls: [] }, J.S);
+    await J.call(`/api/artifacts/${id}/comments`, { kind: "chat", text: "Thanks" });
+    await J.click(`document.querySelector("#chat-btn")`, "Chat");
+    await J.until(`document.querySelectorAll(".chat-msg").length === 2`, "the chat came in");
+    assert.equal(await J.run(`!!${T}`), false, "an old tour doesn't start by itself");
+    await J.click(`document.querySelector(".chat-tour")`, "Start the tour");
+    await J.until(`/^Tour · 1 of 4/.test(${says} || "")`, "it starts on a press");
     // its link, followed where the sheet is open, twice
     for (let i = 0; i < 2; i++) {
       await J.click(b("close"), "×");
