@@ -647,8 +647,28 @@ function fmtWord(v) {
   const w = typeof v === "string" ? v.trim().toLowerCase() : "";
   if (Object.hasOwn(FMT_WORDS, w)) fail(`fmt is a pattern, not a word: for ${v} give ${JSON.stringify(FMT_WORDS[w])}`);
 }
+// A dropdown's option that is a number goes in as one, but 0.17 and older kept it as text: in a column that holds such texts
+// the next one is text as well, or its sum would count some of them and its formulas (=IF(B2="3",…)) see the others. Once
+// one of them is a number the rest go in as numbers too. -> (r, c) => (cell) => is it text there; the column read once.
+function optionTexts(S) {
+  const cols = new Map(), lists = new Map(), isNumber = (t) => typeof optionValue(t).v === "number";
+  // the options that are numbers, one Set for every cell with the same ones
+  const nums = (o) => { const k = Array.isArray(o) ? o.map((x) => x?.label).join("\n") : ""; if (!lists.has(k)) lists.set(k, new Set(k.split("\n").filter(isNumber))); return lists.get(k); };
+  const read = (c) => {
+    const rows = new Map(), by = new Map();       // row -> its cell; a list -> how many hold a text, how many a number
+    forUsed(S, { r1: 0, r2: MAX_ROWS - 1, c1: c, c2: c }, (r, _, a) => { const x = S.cells[a]; if (x?.type !== "dropdown" || x.f || !isNumber(x.v)) return; const list = nums(x.options), text = typeof x.v === "string", n = by.get(list) || { text: 0, number: 0 }; n[text ? "text" : "number"]++; by.set(list, n); rows.set(r, { list, text }); });
+    return { rows, by };
+  };
+  return (r, c) => (cell) => {
+    if (!cols.has(c)) cols.set(c, read(c));
+    const { rows, by } = cols.get(c), mine = nums(cell.options), own = rows.get(r);
+    let text = 0, number = 0;
+    for (const [list, n] of by) if (list === mine || [...mine].some((l) => list.has(l))) { text += n.text - (own?.list === list && own.text ? 1 : 0); number += n.number - (own?.list === list && !own.text ? 1 : 0); }
+    return text > 0 && number === 0;
+  };
+}
 // A value given for a cell -> the cell's new fields.
-function cellFromValue(old, val, { raw, locale }) {
+function cellFromValue(old, val, { raw, locale, held }) {
   const c = { ...(old || {}) };
   if (val === undefined) return old;
   if (val === null || val === "") { delete c.v; delete c.f; return c; }
@@ -671,7 +691,7 @@ function cellFromValue(old, val, { raw, locale }) {
   if (raw || c.fmt === "@") { c.v = val; return c; }
   if (c.type === "checkbox") { c.v = /^(true|1|yes|x|✓)$/i.test(val.trim()); return c; }
   // an option typed in other letters ("yes" for Yes) is that option, so its colour, filters and counts know it
-  if (c.type === "dropdown") { const t = val.trim().toLowerCase(), o = (c.options || []).find((x) => String(x.label).toLowerCase() === t), { v, fmt } = optionValue(o ? o.label : val); c.v = v; if (fmt && !c.fmt) c.fmt = fmt; return c; }
+  if (c.type === "dropdown") { const t = val.trim().toLowerCase(), o = (c.options || []).find((x) => String(x.label).toLowerCase() === t), text = o ? o.label : val, { v, fmt } = optionValue(text); if (typeof v === "number" && held?.(c)) { c.v = text; return c; } c.v = v; if (fmt && !c.fmt) c.fmt = fmt; return c; }
   if (c.type === "person") { c.v = val; return c; }
   const p = parseInput(val, locale);
   if (p.f) { c.f = p.f; return c; }
@@ -1882,7 +1902,7 @@ const OPS = {
     if (op.values.length * widthOf(op.values) > 500000) fail("at most 500,000 cells at once");
     // file: a file's rows brought in: as the file has them, nothing taken from the cells around them (a 7 under 12%, 5% and
     // 3% is 7, not 700%; a cell the file leaves empty stays so)
-    const S = model.sheets[s.id], rows = rowList(op.rows, "rows"), file = op.file === true;
+    const S = model.sheets[s.id], rows = rowList(op.rows, "rows"), file = op.file === true, held = optionTexts(S);
     if (rows && rows.length !== op.values.length) fail("rows names one row for each row of values");
     // (cells of this write whose words say their own format: 12%. One under them that says none is as it stands: a pasted
     // 7 under 12%, 5% and 3% is 7, not 700%)
@@ -1896,7 +1916,7 @@ const OPS = {
       if (r >= MAX_ROWS || c >= MAX_COLS) fail("the values run off the sheet");
       const a = addr(r, c);
       if (val === undefined) return;
-      let nc = cellFromValue(S.cells[a], val, { raw: !!op.raw, locale: model.book.locale });
+      let nc = cellFromValue(S.cells[a], val, { raw: !!op.raw, locale: model.book.locale, held: held(r, c) });
       const words = typeof val === "string";
       if (words && !S.cells[a] && nc?.fmt) said.add(`${i} ${j}`);
       if (nc?.f?.includes("[") && nc.f !== S.cells[a]?.f) nc = { ...nc, f: tableNames(model, s, r, c, nc.f) };
@@ -2175,9 +2195,10 @@ const OPS = {
   "cells.replace"(model, op, R) {
     const { list, kept } = replacements(model, op);
     let count = 0;
+    const held = {};
     for (const x of list) {
-      const old = model.sheets[x.sid].cells[x.a];
-      const nc = x.f != null ? { ...old, f: x.f } : cellFromValue(old, x.text, { raw: x.raw, locale: model.book.locale });
+      const old = model.sheets[x.sid].cells[x.a], p = parseAddr(x.a);
+      const nc = x.f != null ? { ...old, f: x.f } : cellFromValue(old, x.text, { raw: x.raw, locale: model.book.locale, held: (held[x.sid] ||= optionTexts(model.sheets[x.sid]))(p.r, p.c) });
       count += x.n;
       setCell(model, x.sid, x.a, nc, R);
     }

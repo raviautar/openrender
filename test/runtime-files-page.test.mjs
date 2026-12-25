@@ -486,7 +486,7 @@ test("a list that didn't load says so, and an error on a delete stays on the scr
 });
 
 test("what this render may do has a row for files, taken back there; the files stay", async (t) => {
-  const { openRuntimePermissions } = await import("../viewer/render-host.js");
+  const { openRuntimePermissions } = await import("../viewer/render-permissions.js");
   const s = useServer(new FakeServer(`d${++n}`));
   s.put("a"); s.put("b", { shared: true });
   await openRuntimePermissions({ id: s.id, title: "T" });

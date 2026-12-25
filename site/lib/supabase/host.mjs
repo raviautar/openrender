@@ -69,6 +69,10 @@ const ASKS_AT_ONCE = 10;               // old cards whose comments are read in o
 const CARD_AGAIN_MS = 60 * 60 * 1000;  // a card that couldn't be made is tried again after this
 // The file a card of these kinds is drawn from (lib/store.mjs preview).
 const INDEX_OF = { design: "project/canvas.json", whiteboard: "whiteboard.json" };
+// What an open dashboard's page found (lib/dash.mjs report). No edit, so not in the row: a change of its content moves a
+// render up the list, takes the agent's name off its card and has its other pages read it again. The latest one is a file
+// of its own in the bucket (keepReport), for an agent that another instance answers.
+const REPORT = /^project\/report\/(?:check|runs|page)\.json$/, REPORT_KEPT = ".dash-report.json", REPORTS = /\/dash\/report(\?|$)/;
 const BATCHES = ".batches.json";       // which edits are in (lib/batches.mjs)
 // The agent a request comes from, by the name its connector sends (site/lib/supabase/agent.mjs); a person's page sends none.
 const savedBy = new AsyncLocalStorage();
@@ -503,7 +507,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       const app = createApp({ root: repoRoot, dataDir, secret, uploads: UPLOADS, codeRenders: false, remembers: false, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: browser?.path || null, keep: keepOf(user.id), user: { name: (knows(user) && user.name) || user.email || "You", avatar: (knows(user) && user.avatar) || null } });
       secrets.set(app, secret);
       if (browser) await new Promise((resolve, reject) => { app.server.once("error", reject); app.server.listen(0, "127.0.0.1", resolve); });
-      const made = { id: user.id, app, dataDir, loaded: new Map(), loading: new Set(), memos: new Map(), thumbsSeen: null, thumbsSent: new Set(), picturesDue: new Map(), signs: [], taken: new Set(), takenOf: new Map(), cardsSeen: new Set() };
+      const made = { id: user.id, app, dataDir, loaded: new Map(), loading: new Set(), memos: new Map(), reports: new Map(), thumbsSeen: null, thumbsSent: new Set(), picturesDue: new Map(), signs: [], taken: new Set(), takenOf: new Map(), cardsSeen: new Set() };
       // What the app says to its own pages of an agent at work (lib/http.mjs readSign): kept for the route to send (signs)
       // A picture taken here (lib/thumbs.mjs): the render it is of, so its card can name it once it is in the bucket (settle).
       const tell = app.hub.emit;
@@ -791,6 +795,9 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const dir = path.join(p.dataDir, "artifacts", row.id);
     p.loaded.delete(row.id);
     const content = row.content || {};
+    // A row from before has a report in it, or a site of before put one there since: the later one counts.
+    const said = reportHere(dir), stays = said && said >= saidAt(content.files?.["project/report/check.json"]), sent = (rel) => stays && REPORT.test(rel);
+    if (said && !stays) { p.reports.delete(row.id); fs.rmSync(path.join(dir, "project/report"), { recursive: true, force: true }); }
     // Files from the bucket that are here already, byte for byte, stay: someone else's small edit brings none of them again.
     const here = fs.existsSync(dir) ? snapshot(p, row.id) : new Map();
     for (const [rel, h] of here) if (!content.blobs?.[rel]?.hash || content.blobs[rel].hash !== h) { fs.rmSync(path.join(dir, rel), { force: true }); here.delete(rel); }
@@ -799,13 +806,14 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     for (const [rel, text] of Object.entries(content.files || {})) {
       if (!safePath(rel) || typeof text !== "string") continue;
       const f = path.join(dir, rel);
+      if (sent(rel)) continue;
       fs.mkdirSync(path.dirname(f), { recursive: true });
       fs.writeFileSync(f, text);
     }
     const skipped = new Map(), later = new Set();
     const now = [];
     for (const [rel, info] of Object.entries(content.blobs || {})) {
-      if (!safePath(rel) || here.has(rel)) continue;
+      if (!safePath(rel) || here.has(rel) || sent(rel)) continue;
       if ((!full && ASIDE.test(rel)) || SENT_WORD.test(rel)) skipped.set(rel, info);
       else if (!full && light && waits(rel)) { skipped.set(rel, info); later.add(rel); }
       else now.push([rel, info]);
@@ -831,7 +839,34 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
 
   function snapshot(p, id) {
     if (!p.memos.has(id)) p.memos.set(id, new Map());
-    return hashFolder(path.join(p.dataDir, "artifacts", id), p.memos.get(id));
+    const all = hashFolder(path.join(p.dataDir, "artifacts", id), p.memos.get(id));
+    for (const rel of all.keys()) if (REPORT.test(rel)) all.delete(rel);
+    return all;
+  }
+
+  // When the report in this folder was made, by its page's clock; 0: there is none.
+  const saidAt = (text) => { try { return Date.parse(JSON.parse(text).at) || 1; } catch { return 0; } };
+  const reportHere = (dir) => { try { return saidAt(fs.readFileSync(path.join(dir, "project/report/check.json"), "utf8")); } catch { return 0; } };
+  // The report the page just sent this instance, for the others. (One that only says a check is on its way stays here.)
+  async function keepReport(supabase, user, p, id, body) {
+    try { if (JSON.parse(body?.toString() || "{}").check?.state === "checking") return; } catch { return; }
+    const dir = path.join(p.dataDir, "artifacts", id), out = { kept: Date.now() };
+    for (const k of ["check", "runs", "page"]) try { out[k] = JSON.parse(fs.readFileSync(path.join(dir, `project/report/${k}.json`), "utf8")); } catch {}
+    if (!out.check) return;
+    p.reports.set(id, out.kept);
+    const { error } = await ownBucket(supabase, user.id).upload(`${user.id}/${id}/${REPORT_KEPT}`, Buffer.from(JSON.stringify(out)), { upsert: true, contentType: "application/json" }).then((r) => r, (e) => ({ error: e }));
+    if (error) console.error(`renders: what the page of ${id} found stayed here`, error.message);
+  }
+  // Before an agent reads it: the one another instance was sent later than what is here.
+  async function takeReport(supabase, user, p, id) {
+    let got = null;
+    try { const { data } = await ownBucket(supabase, user.id).download(`${user.id}/${id}/${REPORT_KEPT}`); got = data && JSON.parse(Buffer.from(await data.arrayBuffer()).toString("utf8")); } catch {}
+    // (one that came with the row, from a site of before, has no time but its page's)
+    const at = path.join(p.dataDir, "artifacts", id), dir = path.join(at, "project/report"), known = p.reports.get(id);
+    if (!got?.check || !(known ? got.kept > known : (Date.parse(got.check.at) || 1) > reportHere(at))) return;
+    fs.mkdirSync(dir, { recursive: true });
+    for (const k of ["check", "runs", "page"]) { const f = path.join(dir, `${k}.json`); if (got[k]) fs.writeFileSync(f, JSON.stringify(got[k])); else fs.rmSync(f, { force: true }); }
+    p.reports.set(id, got.kept);
   }
 
   // The folder as a row's content; binary and big files uploaded to the bucket, and old versions once there is much of
@@ -1026,7 +1061,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
 
   // A doc's first line as it reads, without its Markdown ("**10:00 to 14:00**"): from its card, else the row's own line.
   const firstWords = (r) => (r.summary && r.card?.preview?.lines?.find((l) => l.t)?.t)
-    || (r.summary || "").replace(/\[([^\]]*)\](?:\([^)]*\)|\{[^}]*\})/g, "$1").replace(/\*\*|__|~~|==|`/g, "");
+    || (r.summary || "").replace(/(?: ?\{(?:(?:align|spacing|indent|style)=[\w.]+ ?)+\})+\s*$/, "").replace(/\[([^\]]*)\](?:\([^)]*\)|\{[^}]*\})/g, "$1").replace(/\*\*|__|~~|==|`/g, "");
 
   // The renders list in the shape the viewer's /api/artifacts gives.
   // The live renders, newest first. Renders in the trash for more than TRASH_DAYS go for good on the way.
@@ -1527,6 +1562,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     as(p, () => fs.rmSync(path.join(p.dataDir, "artifacts", id), { recursive: true, force: true }));   // trim drops other people's too
     p.loaded.delete(id);
     p.memos.delete(id);
+    p.reports.delete(id);
   };
 
   // The temp folder has an end: past TMP_MAX, the renders used longest ago leave it (never one being worked on) and
@@ -1898,11 +1934,14 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         if (READS_SENT.test(url)) await fetchAside(supabase, user, p, id, SENT);
         if (SENDS_WORD.test(url) || BACK_WORD.test(url)) await fetchAside(supabase, user, p, id, SENT_LIST);
         if (BACK_WORD.test(url)) await fetchAside(supabase, user, p, id, SENT_WORD);
+        const reported = REPORTS.test(url);
+        if (method === "GET" && (reported || (agentOf(headers) && /\/dash(\?|$)/.test(url)))) await takeReport(supabase, user, p, id);
         if (goBack && alsoFor(p, id, url, body).some((x) => !seen.has(x) || (seen.get(x) && !p.loaded.has(x)))) return null;
         const before = p.loaded.get(id)?.rev, r = rowTime(later(await runApp(p.app, method, url, headers, body, ahead)), method, url, row);
         let ok;
         // Said to have failed, so it must not be saved after all by a later request: this copy goes, the row is read again.
         try { ok = await flush(supabase, user, p, id); } catch (e) { drop(p, id); throw e; }
+        if (ok && reported && method === "POST" && r.status === 200) await keepReport(supabase, user, p, id, body);
         await adoptNew(supabase, user, p, r);
         const after = p.loaded.get(id)?.rev;
         if (ok) return before && after ? { ...r, headers: { ...r.headers, "x-openrender-rev": `${before}-${after}` } } : r;
