@@ -108,8 +108,9 @@ export async function startSheet(A, ctx) {
   // lose pinch zoom with it, the fields a sheet types in are 16px instead.
   if (/iPhone|iPod/.test(navigator.userAgent) && !/maximum-scale/.test($('meta[name="viewport"]')?.content || "")) document.body.classList.add("sx-bigtype");
   // seq and run: how far this page has read (lib/sheets.mjs); stale: what to read again, once our own edits are sent;
-  // base: the last write that is in what is on the screen, which our next edit is made on; ready: the page is drawn.
-  const SY = { ready: false, reading: false, seq: 0, run: null, stale: null, retry: null, base: 0, also: null };
+  // base: the last write that is in what is on the screen, which our next edit is made on; ready: the page is drawn;
+  // ahead: a read of some tabs was of after this write, and what it did to another tab hasn't been read (or heard of).
+  const SY = { ready: false, reading: false, seq: 0, run: null, stale: null, retry: null, base: 0, also: null, ahead: 0 };
   const U = { undo: [], redo: [] };
   let savingTimer = null;
   const notice = saveNotice(toast, () => Q);
@@ -578,7 +579,7 @@ export async function startSheet(A, ctx) {
       SY.stale = null;
       const later = () => { SY.stale = both(SY.stale, want); };
       let d;
-      try { d = await req("GET", `${base}?since=${SY.base}${want.all ? "" : `&sheets=${want.sheets.map(enc).join(",")}&cells=1`}`); } catch { later(); SY.retry = setTimeout(() => refetch(), 4000); return; }
+      try { d = await req("GET", `${base}?since=${SY.base}${want.all ? "" : `&sheets=${want.sheets.map(enc).join(",")}${SY.ahead ? "" : "&cells=1"}`}`); } catch { later(); SY.retry = setTimeout(() => refetch(), 4000); return; }
       if (Q.size) { later(); return; }   // we wrote meanwhile: read again after
       if (d.run !== SY.run) { newRun(d.run); if (!want.all) continue; SY.stale = null; }
       if (d.seq < SY.seq) { later(); continue; }   // read before an edit of ours that is in by now
@@ -597,6 +598,9 @@ export async function startSheet(A, ctx) {
       takeIn(d, want);
       // A read of some sheets says nothing of a write to another one: that one's own event does.
       SY.seq = Math.max(SY.seq, want.all ? d.seq || 0 : want.seq);
+      // Two writes right after each other, on two tabs: the second one's event asks for its tab whole, as the cells changed
+      // "since" this read leave its own out.
+      if (want.all || want.seq >= Math.max(SY.ahead, d.seq)) SY.ahead = 0; else SY.ahead = Math.max(SY.ahead, d.seq);
     }
   }
   // What others moved since the last read: our steps back and forward, the selection and what was copied go to where
