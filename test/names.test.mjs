@@ -67,6 +67,12 @@ test("a name that still waits when the page is closed is there at the next visit
     await names.nameLeft("/a/9", (x) => { left.push(x); });
     await names.nameLeft("/a/9", (x) => { left.push(x); });
     assert.deepEqual(left, [{ title: "Autumn", was: "Summer" }], "for its own render, once");
+    answers = ["away", "away"];
+    names.saveName("/a/6", { title: "Autumn" }, { was: "Summer" });
+    await tick();
+    names.saveName("/a/6", { title: "Winter" }, { was: "Autumn" });
+    await tick();
+    assert.deepEqual([...kept].filter(([k]) => /a\/6/.test(k)).map(([, v]) => JSON.parse(v).value).pop(), { title: "Winter", was: "Summer" }, "named twice meanwhile: the server still has the first");
     answers = ["away", "ok"];
     const saving = names.saveName("/a/7", { title: "Spring" }, { was: "Summer" });
     await tick();
