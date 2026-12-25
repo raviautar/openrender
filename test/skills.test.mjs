@@ -178,3 +178,12 @@ test("a whole product: the plan stands on the canvas first, what screens share i
   assert.match(design, /leaves no hole/);
   assert.match(read("comments"), /two lines in the chat, 40 words at most.*isn't said again/);
 });
+
+// A price page headed "Which course is for you?", a chart whose bars didn't show the number in its heading, and pale grey under all of it: the older version was liked better in 9 of 10.
+test("the general guide: the heading is the answer and the chart shows its number; no pale grey ground; the file for others is offered once", () => {
+  const guide = fs.readFileSync(path.join(ROOT, "skills/openrender/SKILL.md"), "utf8");
+  assert.match(guide, /\*\*The heading is the answer\*\*, true and whole when somebody reads only that/);
+  assert.match(guide, /the chart shows the very number the heading names/);
+  assert.match(guide, /a pale grey, grey-green or grey-blue ground .* One colour on it is full and bright/);
+  assert.match(guide, /not again after every change, unless they ask/);
+});
