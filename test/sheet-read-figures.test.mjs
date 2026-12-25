@@ -53,3 +53,18 @@ test("a price a gallon or a litre keeps its three decimals: a dollar's point, an
   // bare numbers prove nothing still
   assert.deepEqual(brought("Artikel;Voorraad\nA;1.234\nB;980\n").col(1), [1.234, 980]);
 });
+
+test("thousands apart with a space are numbers beside the others, whichever space it is and whatever the sheet's language", () => {
+  for (const [name, sp] of [["a plain space", " "], ["U+00A0", "\u00a0"], ["U+202F", "\u202f"]]) for (const into of [null, "nl-NL", "en-US", "fr-FR"]) {
+    const x = brought(`Produit;Quantité;Prix\nA;1${sp}234;1${sp}012,50 €\nB;12${sp}500;3,00 €\nC;980;4,25 €\n`, into);
+    assert.deepEqual([x.sum("=SUM(B2:B4)"), x.sum("=SUM(C2:C4)")], [14714, 1019.75], `${name} into ${into}`);
+    if (!into) assert.equal(x.locale, "fr-FR", name);
+  }
+  assert.deepEqual(brought("a,b\nx,1 234.50\ny,980.25\n", "nl-NL").col(1), [1234.5, 980.25]);
+  assert.deepEqual(brought("a;b\nx;-1 234\ny;12 500\n", "en-US").col(1), [-1234, 12500]);
+});
+test("phone numbers and ids written with spaces stay as they are", () => {
+  for (const list of [["612 345 678", "911 234 567", "698 765 432"], ["+34 612 345 678", "911 234 567", "12 345"], ["020 123 456", "12 345 678", "070 654 321"]]) {
+    assert.deepEqual(brought(`Naam;Nummer\n${list.map((x, i) => `${i};${x}`).join("\n")}\n`, "nl-NL").col(1), list);
+  }
+});

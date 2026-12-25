@@ -54,6 +54,10 @@ const SIGNED = new RegExp(`[$€£¥]|${CODE}`), POINTED = /[$£]|USD|GBP|CAD|AU
 const cash = (t, b) => (SIGNED.test(t) ? (!b.includes(".") ? "." : POINTED.test(t) ? null : ",") : null);
 // What a cell of an amounts column says when there is no amount: it counts neither for nor against numbers.
 const NOTHING = /^(?:[-\u2010-\u2015\u2212.?/]+|n\/[abvdr]|n\.\s?[abdr]\.?|n\.?v\.?t\.?|k\.\s?a\.?|s\.\s?o\.?|n[ab]|none|null|nil|nan|nihil|geen|keine?|aucune?|unknown|onbekend|unbekannt|tb[ac]|n\.?t\.?b\.?|#n\/?[abv]|#nv)$/i;
+// 1 234 and 12 500,75: thousands apart with a space (a plain one, or one of the two no line breaks at), written as the
+// language l writes them, for it to read.
+const APART = /^[-+\u2212($€£¥\sA-Za-z\u0142]*[1-9]\d{0,2}(?:\s\d{3})+(?![\d\s])/;
+const together = (t, l) => { const g = loc(l).group; return t.replace(/(\d)\s(?=\d{3}(?:\D|$))/g, `$1${g}`); };
 const DAY = /^(\d{1,2})([/-])(\d{1,2})\2(\d{4}|\d{2})(?=$|[T\s])/;
 // (1) and (20) are notes and (020) an area code, unless the column is one of numbers
 const SMALL = /^\(\d{1,2}\)$/;
@@ -122,13 +126,15 @@ export function readColumns(rows, locale = "en-US", { order: asked = null, place
   if (fileMark === ",") {
     const seps = { ".": 0, "/": 0, "-": 0 };
     let spaced = 0;
-    for (let r = top; r < rows.length; r++) for (const v of rows[r]) { if (typeof v !== "string") continue; const m = /^\d{1,2}([/.-])\d{1,2}\1(?:\d{4}|\d\d)(?=$|[T\s])/.exec(v.trim()); if (m) seps[m[1]] = (seps[m[1]] || 0) + 1; else if (/\d \d{3},\d/.test(v)) spaced++; }
+    for (let r = top; r < rows.length; r++) for (const v of rows[r]) { if (typeof v !== "string") continue; const m = /^\d{1,2}([/.-])\d{1,2}\1(?:\d{4}|\d\d)(?=$|[T\s])/.exec(v.trim()); if (m) seps[m[1]] = (seps[m[1]] || 0) + 1; else if (/\d\s\d{3},\d/.test(v)) spaced++; }
     lang = spaced ? "fr-FR" : seps["."] > seps["/"] + seps["-"] ? "de-DE" : "nl-NL";
   }
   for (let c = 0; c < width; c++) {
     const named = head != null && typeof rows[head][c] === "string" && rows[head][c].trim();
     const name = named ? `“${rows[head][c].trim()}”` : `Column ${colName(c)}`, dec = { ",": 0, ".": 0, "": null }, day = { dmy: 0, mdy: 0, "": null };
     const coins = new Map();      // what its € 1.250 say -> the first of them
+    const lengths = new Set();      // how many digits its numbers have, where one is apart with spaces
+    let apart = 0, tel = false;
     let texts = 0, figures = 0, dates = 0, plain = 0, digits = 0, minus = null, zeros = null, zeroed = 0, whole = 0, long = new Map();
     for (let r = 0; r < rows.length; r++) {
       const v = rows[r][c];
@@ -139,6 +145,7 @@ export function readColumns(rows, locale = "en-US", { order: asked = null, place
       if (r < top) continue;                           // a title over the table, the names
       if (NOTHING.test(t)) continue;
       texts++;
+      if (/^\(?(?:0\d|\+\s?\d[\d\s]{8,}$)/.test(t)) tel = true;
       if (m) {
         const a = +m[1], b = +m[3];
         if (a > 12 && b >= 1 && b <= 12 && a <= 31) day.dmy++; else if (b > 12 && a >= 1 && a <= 12 && b <= 31) day.mdy++; else if (a !== b && a && b && a <= 12 && b <= 12) day[""] ??= t;
@@ -150,12 +157,17 @@ export function readColumns(rows, locale = "en-US", { order: asked = null, place
       if (!NUMBER.test(b)) continue;
       if (LATE.test(t)) minus ??= t;
       figures++;
+      if (APART.test(t)) apart++;
+      lengths.add(/[.,]/.test(b) ? 0 : b.length);
       if (!/^\(/.test(t)) plain++;
       const p = proof(b);
       if (p === "") { dec[""] ??= b; const k = cash(t, b); if (k && !coins.has(k)) coins.set(k, t); } else if (p) dec[p]++;
     }
     const mostly = (n) => n > 0 && n * 5 >= texts * 4;       // a list of notes with "2,5" in it proves nothing
     const enough = mostly(figures) || (figures > 1 && figures * 2 >= texts);      // (amounts with "on request" between them are still amounts)
+    // digits apart with spaces are thousands, but not phone numbers (one starts with a 0 or a +) nor ids (nine digits or
+    // more and all as long: 552 100 554)
+    const spaces = enough && apart > 0 && !tel && (lengths.size > 1 || Math.max(...lengths) < 9);
     // whole numbers as long as each other, and one that starts with a 0: codes (a postcode, an item), all of them kept as
     // written, or 07773 is a word and 89232 a number, and they sort and match apart (89232 may be a number here already)
     const codes = digits + whole;
@@ -188,7 +200,7 @@ export function readColumns(rows, locale = "en-US", { order: asked = null, place
     }
     const dated = order === true || order === false ? order : day[""] ? L.dmy : null;
 
-    if (!other && !stray && mark !== "both" && dated == null && !plain) continue;
+    if (!other && !stray && !spaces && mark !== "both" && dated == null && !plain) continue;
     for (let r = top; r < rows.length; r++) {
       const v = rows[r][c];
       if (typeof v !== "string" || !v.trim()) continue;
@@ -203,10 +215,10 @@ export function readColumns(rows, locale = "en-US", { order: asked = null, place
       if (!NUMBER.test(b)) continue;
       const p = proof(b), by = mark === "both" ? (p === "" ? "text" : writes(p)) : p === "" ? other || stray : other;
       if (by === "text") { out[r][c] = { v }; continue; }
-      const money = mostly(figures) ? amountIn(t, by || locale) : null;
+      const l = by || locale, one = (by || spaces) && APART.test(t) ? together(t, l) : t, money = mostly(figures) ? amountIn(one, l) : null;
       if (money) { out[r][c] = money; continue; }
-      if (!by) continue;
-      const x = parseInput(t, loc(by).dec === "," && /\d\s\d{3}/.test(t) ? "fr-FR" : by);
+      if (!by && one === t) continue;
+      const x = parseInput(one, l);
       out[r][c] = typeof x.v === "number" && !isDateFormat(x.fmt) ? { v: x.v, ...(x.fmt ? { fmt: x.fmt } : {}) } : { v };
     }
   }
