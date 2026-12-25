@@ -43,6 +43,8 @@ test("from a sheet, in its own place: the same id, the sheet's name when it had 
   const now = await d.get(), src = Object.values(now.datasets);
   assert.ok(src.some((x) => x.source.kind === "sheet" && x.source.artifact === s));
   assert.ok(now.files["parts.js"] && !isStarterPage(now.files["index.html"].text ?? now.files["index.html"]));
+  const dated = await empty({ title: "Dashboard, 25 Dec 15:06" });
+  assert.equal((await dated.start({ artifact: s })).title, "Costs (dashboard)", "the hosted site's name for a new one is nobody's either");
   assert.equal((await named.start({ artifact: s })).title, undefined);
   assert.equal(await titleOf(named), "Household");
   assert.match(JSON.stringify((await named.get()).files["index.html"]), /Household/);

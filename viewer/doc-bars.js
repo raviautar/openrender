@@ -752,6 +752,13 @@ export function initDocBars(ctx) {
   // A touch screen gets the handle beside the block with the caret, not under the pointer: Safari sends a tap's
   // mousemove first, and a handle shown then makes it drop the tap (the first tap on a paragraph put no caret there).
   const touchOnly = matchMedia("(hover: none)"), touch = touchOnly;
+  // Deleted from its menu: on a phone, which has no keys for it, with an Undo in reach, as on a whiteboard.
+  function goes(id) {
+    E.removeBlock(id);
+    if (!touch.matches) return;
+    const back = E.undoOnly();
+    toast("Deleted", { action: { label: "Undo", onClick: () => { if (!back()) toast("Couldn't undo that: something changed since. Undo is in the ··· menu"); } } });
+  }
   stage.addEventListener("mousemove", (e) => {
     if (ro() || dragging || touchOnly.matches || page.suggesting?.()) return;
     placeHandle(e.target.closest?.(".blk"), e.target);
@@ -906,7 +913,7 @@ export function initDocBars(ctx) {
         { label: cell ? "Delete this row" : "Delete the last row", icon: "minus", disabled: b.rows.length < 2, onSelect: () => E.tableAct(id, "rowDel", cell) },
         { label: cell ? "Delete this column" : "Delete the last column", icon: "minus", disabled: b.rows[0].length < 2, onSelect: () => E.tableAct(id, "colDel", cell) },
         "-",
-        { label: "Delete table", icon: "trash", danger: true, onSelect: () => E.removeBlock(id) });
+        { label: "Delete table", icon: "trash", danger: true, onSelect: () => goes(id) });
     } else {
       if (TEXT_TYPES.includes(b.type) && b.type !== "footnote") {
         items.push({ label: "Turn into", icon: "refresh", items: [["p", "Body"], ["h1", "Heading 1"], ["h2", "Heading 2"], ["h3", "Heading 3"], ["h4", "Heading 4"], ["h5", "Heading 5"], ["h6", "Heading 6"], ["bullet", "Bulleted list"], ["number", "Numbered list"], ["check", "Checklist"], ["toggle", "Toggle list"], ["quote", "Quote"], ["callout", "Callout"]].map(([t, l]) => ({ label: l, checked: b.type === t, onSelect: () => { E.caret(id, 0); E.setType(t, { force: true }); } })) });
@@ -947,7 +954,7 @@ export function initDocBars(ctx) {
       // Move up and down, as Cmd+Shift+Up and Down do (art moves by its own panel)
       if (!art) { const i = E.indexOf(id); items.push("-", { label: "Move up", icon: "up", hint: "⌃⇧↑", disabled: i <= 0, onSelect: () => E.moveBy(id, -1) }, { label: "Move down", icon: "down", hint: "⌃⇧↓", disabled: i >= E.blocks.length - 1, onSelect: () => E.moveBy(id, 1) }); }
       items.push("-", { label: "Duplicate", icon: "copy", onSelect: () => { if (art) { art.duplicate(id); return; } if (E.held("duplicate it")) return; const i = E.indexOf(id); const c = JSON.parse(JSON.stringify({ ...b, id: undefined, fromSrc: undefined })); c.raw = null; E.remember(true); E.blocks.splice(i + 1, 0, ...[c].map((x) => { delete x.id; return x; })); E.setBlocks(E.blocks, { keepHistory: true }); E.changed("shape"); } },
-        { label: "Delete", icon: "trash", danger: true, onSelect: () => E.removeBlock(id) });
+        { label: "Delete", icon: "trash", danger: true, onSelect: () => goes(id) });
     }
     const r = hr;
     while (items[0] === "-") items.shift();

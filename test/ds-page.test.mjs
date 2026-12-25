@@ -168,6 +168,20 @@ test("a colour changed while the last one is being saved is saved too, and stays
   assert.deepEqual(p.toasts(), []);
 });
 
+test("a name typed with a space or an accent becomes one a token can have; one with nothing in it is said", async () => {
+  const p = await open();
+  p.enter(p.name("ink"), "Moss green");
+  await until(() => p.list().startsWith("Moss-green "), "the name with a hyphen");
+  assert.deepEqual(p.toasts(), []);
+  p.enter(p.name("sea"), "Café crème");
+  await until(() => p.list().includes("Cafe-creme "), "without its accents");
+  p.enter(p.name("Cafe-creme"), "!!");
+  await until(() => p.toasts().some((t) => /needs a letter/.test(t)), "word of a name that is none");
+  assert.ok(p.list().includes("Cafe-creme "));
+  p.enter(p.name("Cafe-creme"), "Moss green");
+  await until(() => p.toasts().some((t) => /Moss-green is used already/.test(t)), "word that it is taken");
+});
+
 test("after a save that failed the next ones go out, with what it held; it is said once", async () => {
   const p = await open();
   p.net.fault = posting(OUT);

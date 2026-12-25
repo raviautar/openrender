@@ -554,7 +554,21 @@ export function initInspect(D, { readOnly = false } = {}) {
 
   const alignIcon = (a) => ({ center: "alignCenter", right: "alignRight", end: "alignRight", justify: "alignJustify" }[a] || "alignLeft");
 
+  // On a line of a list these menus start with the way to every line of it (Shift-click has no thumb): all of them
+  // picked, and the same menu again.
+  const FOR_LINES = new Set(["textstyle", "color", "align", "decoration"]);
   function barAction(what, anchor) {
+    showBar(what, anchor);
+    const el = I.pop?.el;
+    if (el && FOR_LINES.has(what)) more.lines().then((all) => {
+      if (all.length < 2 || I.pop?.el !== el) return;
+      const b = popItem(`All ${all.length} lines`, false, async () => { await more.pickLines(); const again = I.bar?.querySelector(`[data-b="${what}"]`); if (again && I.also?.length) showBar(what, again); });
+      b.classList.add("all-lines");
+      el.prepend(b);
+      placePop();
+    });
+  }
+  function showBar(what, anchor) {
     const c = cs();
     switch (what) {
       case "textstyle": if (D.textStylePop) { pop(anchor, (el) => D.textStylePop(el, { info: I.info, commit, closePop, ownStyles })); break; } pop(anchor, (el) => {
@@ -799,6 +813,9 @@ export function initInspect(D, { readOnly = false } = {}) {
       const r = await ask(file, "apply", { path: t.run, change: patch });
       if (pathKey(t.run) === pathKey(run)) info = r;
     }
+    // (several picked: each one's box is where it is now)
+    const also = I.also;
+    if (also?.length && targets.length > 1) (await ask(file, "rects", { paths: also.map((o) => o.run) }) || []).forEach((r, i) => { if (r) also[i].rect = r; });
     if (info && I.active && I.file === file && pathKey(I.run) === pathKey(run)) {
       I.info = info;
       if (patch.attrs && "data-oa-locked" in patch.attrs && I.node) I.node.locked = patch.attrs["data-oa-locked"] != null;

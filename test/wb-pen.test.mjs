@@ -79,3 +79,17 @@ test("a page switch puts the pen down", () => {
   assert.equal(stage.dataset.tool, "select");
   assert.equal(tray(), null);
 });
+
+test("a picture put on the board puts the pen down, so a drag on it moves it", async () => {
+  globalThis.Image = class { set src(v) { setTimeout(() => this.onload()); } };
+  URL.createObjectURL = () => "blob:x"; URL.revokeObjectURL = () => {};
+  D.upload = async () => "assets/a.png";
+  key("p");
+  assert.equal(stage.dataset.tool, "draw");
+  const n = commits.length;
+  fire(stage, "drop", { clientX: 50, clientY: 50, dataTransfer: { files: [{ type: "image/png" }], types: ["Files"] } });
+  for (let i = 0; i < 100 && commits.length === n; i++) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(commits.at(-1)[0].item.kind, "image");
+  assert.equal(stage.dataset.tool, "select");
+  assert.equal(tray(), null);
+});

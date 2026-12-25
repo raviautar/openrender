@@ -644,15 +644,18 @@ export function openMenu(anchor, items, { align = "left", x, y, keys = false, la
   if (label) el.setAttribute("aria-label", label);
   document.body.append(el);
   // Place it below the anchor (or at x, y), inside the window.
-  const r = anchor ? anchor.getBoundingClientRect() : { left: x, right: x, top: y, bottom: y };
-  const w = el.offsetWidth, h = el.offsetHeight;
-  let left = align === "right" ? r.right - w : r.left;
-  left = Math.max(8, Math.min(left, innerWidth - w - 8));
-  let top = anchor ? r.bottom + 6 : r.bottom;
-  const bottom = shownBottom();
-  if (top + h > bottom - 8) top = Math.max(8, (anchor ? r.top - 6 : r.top) - h);
-  el.style.left = left + "px";
-  el.style.top = top + "px";
+  const place = () => {
+    const r = anchor ? anchor.getBoundingClientRect() : { left: x, right: x, top: y, bottom: y };
+    const w = el.offsetWidth, h = el.offsetHeight;
+    let left = align === "right" ? r.right - w : r.left;
+    left = Math.max(8, Math.min(left, innerWidth - w - 8));
+    let top = anchor ? r.bottom + 6 : r.bottom;
+    const bottom = shownBottom();
+    if (top + h > bottom - 8) top = Math.max(8, (anchor ? r.top - 6 : r.top) - h);
+    el.style.left = left + "px";
+    el.style.top = top + "px";
+  };
+  place();
   anchor?.setAttribute("aria-expanded", "true");
 
   const inMenus = (t) => el.contains(t) || [...document.querySelectorAll(".menu.sub")].some((s) => s.contains(t));
@@ -686,10 +689,13 @@ export function openMenu(anchor, items, { align = "left", x, y, keys = false, la
       back?.querySelector("[aria-haspopup='menu']")?.focus();
     }
   };
-  const onScroll = (e) => { if (!inMenus(e.target)) closeMenu(); };
+  // Opened while a phone's keyboard was up: it goes as the menu comes, and makes the window higher and the page scroll
+  // back. The menu stays (the first press on ··· only closed the keyboard).
+  const wide = innerWidth, keysGoUntil = keyboardUp() && touchOnly() ? performance.now() + 1000 : 0;
+  const onScroll = (e) => { if (inMenus(e.target)) return; if (performance.now() < keysGoUntil) place(); else closeMenu(); };
   document.addEventListener("pointerdown", onDown, true);
   document.addEventListener("keydown", onKey, true);
-  const onSize = () => closeMenu();
+  const onSize = () => { if (innerWidth === wide && performance.now() < keysGoUntil) place(); else closeMenu(); };
   window.addEventListener("resize", onSize);
   // Opened from inside a frame (a right click on a dashboard's page): its keys and presses never reach this page. The menu
   // takes the focus, so Escape and the arrows are its own, and a press in the frame, which takes the focus back, closes it.

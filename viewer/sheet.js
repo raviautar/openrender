@@ -1116,12 +1116,13 @@ export async function startSheet(A, ctx) {
   const numKeys = document.createElement("div");
   numKeys.className = "sx-numkeys";
   numKeys.hidden = true;
-  numKeys.innerHTML = `<button type="button" data-k="-" aria-label="Minus">−</button><button type="button" data-k="=" aria-label="Start a formula">=</button><button type="button" data-k="abc" aria-label="Letters">abc</button>`;
+  numKeys.innerHTML = `<button type="button" data-k="-" aria-label="Minus">−</button><button type="button" data-k="=" aria-label="Start a formula">=</button><button type="button" data-k="abc" aria-label="Letters">abc</button><button type="button" data-k="next" aria-label="Save and go one cell down">↓</button>`;
   ed.append(numKeys);
   for (const t of ["pointerdown", "mousedown", "touchstart"]) numKeys.addEventListener(t, (e) => e.preventDefault(), { passive: false });
   numKeys.addEventListener("click", (e) => {
     const k = e.target.closest?.("button")?.dataset.k;
     if (!k || !G.editing) return;
+    if (k === "next") { entered(); return; }      // (the number pad has no Return)
     let v = edText.value;
     if (k === "-") v = v.startsWith("-") ? v.slice(1) : `-${v}`;
     if (k === "=" && !v.startsWith("=")) v = `=${v}`;
@@ -1408,6 +1409,16 @@ export async function startSheet(A, ctx) {
     suggestIndex = 0;
   }
 
+  // Return in a cell: saved, and one down (back under the first of a row typed with Tab). On a phone the next cell opens
+  // too, so its keyboard stays for a whole column: a filled one with all of it picked, to type over or leave as it is.
+  function entered(up = false) {
+    const run = G.run;
+    if (!commitEdit(true)) return;
+    if (!moveInside(up ? -1 : 1, 0)) { if (run && !up) { setSel(G.sel.r, run.c); move(1, 0); } else move(up ? -1 : 1, 0); }
+    if (!touchOnly() || G.readOnly || kindAt(G.sel.r, G.sel.c)) return;
+    startEdit({ origin: "type" });
+    edText.select();
+  }
   function editKey(e, el) {
     const E = G.editing;
     if (!E) return;
@@ -1437,7 +1448,7 @@ export async function startSheet(A, ctx) {
     // ⌘Enter with a range picked: what was typed goes into each of its cells in one step, a formula moved for each as a
     // copy is (as in Sheets and Excel; Ctrl+Enter elsewhere stays a new line)
     if (e.key === "Enter" && e.metaKey && MAC && E.sid === G.sid && (G.sel.ranges.length > 1 || G.sel.ranges.some((g) => g.r1 !== g.r2 || g.c1 !== g.c2))) { e.preventDefault(); fillTyped(); return; }
-    if (e.key === "Enter") { e.preventDefault(); const run = G.run; if (commitEdit(true) && !moveInside(e.shiftKey ? -1 : 1, 0)) { if (run && !e.shiftKey) { setSel(G.sel.r, run.c); move(1, 0); } else move(e.shiftKey ? -1 : 1, 0); } return; }
+    if (e.key === "Enter") { e.preventDefault(); entered(e.shiftKey); return; }
     if (e.key === "Tab") { e.preventDefault(); const run = G.run || { c: G.sel.c }; if (commitEdit(true) && !moveInside(0, e.shiftKey ? -1 : 1)) { move(0, e.shiftKey ? -1 : 1); if (!e.shiftKey) G.run = run; } return; }
     // F4 in a formula: the reference at the caret goes A1, $A$1, A$1, $A1 and back.
     if ((e.metaKey || e.ctrlKey) && e.key === ";" && !e.shiftKey && !e.altKey) {

@@ -119,15 +119,19 @@ export async function openShare({ title, link, exportCtx }) {
   d.className = "oa-dialog share-dialog";
   d.setAttribute("aria-labelledby", "share-title");
   const where = i.hosted
-    ? `<span class="sh-ic">${icon("lock", 16)}</span><span><strong>Private to you.</strong> Anyone else who opens this link is told it isn't theirs. Sharing with teammates isn't here yet: to show someone, send them an export.</span>`
+    ? `<span class="sh-ic">${icon("lock", 16)}</span><span><strong>Private to you.</strong> To show someone, send them an export. Sharing with teammates isn't here yet.</span>`
     : i.local
     ? `<span class="sh-ic">${icon("computer", 16)}</span><span><strong>Only this computer.</strong> The link opens in a browser here. To open it on your phone or send it to someone, start OpenRender with a public address (OPENRENDER_PUBLIC_URL).</span>`
     : `<span class="sh-ic">${icon("globe", 16)}</span><span><strong>Through ${esc(i.publicUrl)}.</strong> Whoever can reach that address can open the link.</span>`;
+  // On the hosted site the link is of use only to the person: what shows it to someone else comes first, its choices open.
+  const linkRow = `<div class="sh-link"><input type="text" readonly value="${esc(link)}" aria-label="Link"><button type="button" class="btn ${i.hosted ? "" : "primary "}sh-copy">${icon(native ? "share" : "link", 15)}${native ? "Send link" : "Copy link"}</button></div>`;
+  const exportRow = `<button type="button" class="sh-export" aria-haspopup="menu">${icon("download", 16)}<span>Export</span>${icon("right", 15)}</button>`;
   d.innerHTML = `<div class="sh-head"><h2 id="share-title">${esc(title)}</h2><button type="button" class="icon-btn sh-close" aria-label="Close">${icon("x", 16)}</button></div>
     ${i.hosted || i.local ? "" : `<p class="sh-lead">Anyone who can reach this OpenRender can open this link.</p>`}
     <div class="sh-where">${where}</div>
-    <div class="sh-link"><input type="text" readonly value="${esc(link)}" aria-label="Link"><button type="button" class="btn primary sh-copy">${icon(native ? "share" : "link", 15)}${native ? "Send link" : "Copy link"}</button></div>
-    <button type="button" class="sh-export" aria-haspopup="menu">${icon("download", 16)}<span>Export</span>${icon("right", 15)}</button>`;
+${i.hosted ? `${exportRow}
+    <p class="sh-own">The link opens it for you alone, where you are signed in.</p>${linkRow}` : `${linkRow}
+    ${exportRow}`}`;
   document.body.append(d);
   d.querySelector(".sh-close").addEventListener("click", () => d.close());
   d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
@@ -172,5 +176,5 @@ export async function openShare({ title, link, exportCtx }) {
     ex.after(list);
   });
   d.showModal();
-  d.querySelector(".sh-copy").focus();
+  if (i.hosted) { ex.click(); ex.focus(); } else d.querySelector(".sh-copy").focus();
 }

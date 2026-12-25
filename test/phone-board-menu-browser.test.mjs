@@ -36,10 +36,7 @@ test("an artboard's buttons take the press on a touch screen, and its background
     // each button of the name's row is what is under its own middle
     const under = JSON.parse(await until(`(() => { const all = [...document.querySelectorAll(".board-label button")].filter((x) => x.getBoundingClientRect().width); return all.length && JSON.stringify(all.map((x) => { const r = x.getBoundingClientRect(), at = [r.left + r.width / 2, r.top + r.height / 2]; return { name: x.getAttribute("aria-label") || x.className, at, hit: x.contains(document.elementFromPoint(...at)) }; })); })()`, "its buttons"));
     assert.deepEqual(under.filter((x) => !x.hit).map((x) => x.name), [], "covered by the name's larger place to press");
-    for (const x of under) {
-      if (await run(`[...document.querySelectorAll("[role=menuitem]")].some((x) => /Size and background/.test(x.textContent))`)) break;
-      await tap(x.at);
-    }
+    await tap(under.find((x) => x.name === "Artboard options").at);
     const row = await until(`(() => { const x = [...document.querySelectorAll("[role=menuitem]")].find((x) => /Size and background/.test(x.textContent)); if (!x) return null; const r = x.getBoundingClientRect(); return [r.left + 30, r.top + r.height / 2]; })()`, "the menu's row");
     await tap(row);
     await until(`/Background/.test(document.querySelector(".doc-panel, #panel, .panel:not([hidden])")?.textContent || document.body.innerText)`, "the artboard's background in its properties");

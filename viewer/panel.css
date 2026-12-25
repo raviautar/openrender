@@ -133,6 +133,7 @@ body.side-open #comments-panel { right: 306px; }
 #el-bar .icon-btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
 #el-bar .sep { width: 1px; height: 18px; margin: 0 3px; background: var(--line); }
 #el-bar .size-btn { gap: 5px; padding: 0 6px 0 8px; font-size: 13px; color: var(--ink); }
+.pop > .all-lines { width: 100%; margin-bottom: 4px; border-bottom: 1px solid var(--line); border-radius: 8px 8px 0 0; }
 .pop .size-row { display: flex; align-items: center; gap: 4px; padding: 4px 6px 6px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
 .pop .size-row input { flex: 1; min-width: 0; width: 64px; height: 32px; text-align: center; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: inherit; font: inherit; font-variant-numeric: tabular-nums; }
 @media (pointer: coarse) { .pop .size-row .icon-btn, .pop .size-row input { height: 40px; } .pop .size-row .icon-btn { width: 44px; } .pop .size-row input { font-size: 16px; } }
@@ -221,6 +222,10 @@ dialog.share-dialog { width: min(440px, calc(100vw - 32px)); padding: 16px 18px 
 .share-dialog .sh-link { display: flex; gap: 8px; margin: 12px 0; }
 .share-dialog .sh-link input { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--ink); font-size: 12.5px; }
 .share-dialog .sh-copy { gap: 6px; white-space: nowrap; }
+.share-dialog .sh-own { margin: 0; padding-top: 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12.5px; }
+.share-dialog .sh-own + .sh-link { margin: 8px 0 14px; }
+.share-dialog .sh-where + .sh-export { margin-top: 12px; }
+@media (pointer: coarse) { .share-dialog .sh-export-list button { min-height: 42px; } }
 .share-dialog .sh-export {
   display: flex; align-items: center; gap: 10px; width: calc(100% + 36px); margin: 0 -18px; padding: 12px 18px; border: 0; border-top: 1px solid var(--line);
   background: none; color: var(--ink); text-align: left; font: inherit;

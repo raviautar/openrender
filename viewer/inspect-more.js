@@ -813,6 +813,21 @@ export function initInspectMore(X) {
     });
   }
 
+  // The lines of the list the picked one is in, itself first: what the bar's menus offer to change at once. A list's
+  // own (li), or the bullets that stand under each other on a slide.
+  const isLine = (n) => n.tag === "li" || n.display === "list-item";
+  async function lines() {
+    if (!I.active || I.also?.length || !I.node || !isLine(I.node)) return [];
+    const m = await X.model(I.file).catch(() => null), all = (I.run.length > 1 ? m?.byRun.get(key(I.run.slice(0, -1)))?.kids : m?.nodes) || [];
+    let a = all.findIndex((n) => key(n.run) === key(I.run)), b = a;
+    if (a < 0) return [];
+    while (a > 0 && isLine(all[a - 1])) a--;
+    while (b < all.length - 1 && isLine(all[b + 1])) b++;
+    const run = all.slice(a, b + 1).filter((n) => n.src);
+    return [...run.filter((n) => key(n.run) === key(I.run)), ...run.filter((n) => key(n.run) !== key(I.run))];
+  }
+  const pickLines = async () => pickAlso(I.file, (await lines()).slice(1).map((n) => n.src));
+
   // After the move: the others picked with the first again, by where they are in the file now.
   async function pickAlso(file, srcs) {
     if (!I.active || I.file !== file) return;
@@ -1104,5 +1119,5 @@ export function initInspectMore(X) {
     pasteEvent(e);
   });
 
-  return { linkPop, selected, left, draw, targets, tab, menu, addTable, addDrawn, pasteEvent, onKey, typingKey, menuHere, step, down, resizeDown, align, cancelDrag: () => M.drag?.cancel() };
+  return { lines, pickLines, linkPop, selected, left, draw, targets, tab, menu, addTable, addDrawn, pasteEvent, onKey, typingKey, menuHere, step, down, resizeDown, align, cancelDrag: () => M.drag?.cancel() };
 }

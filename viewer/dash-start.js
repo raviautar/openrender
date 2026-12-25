@@ -21,7 +21,7 @@ export function dashStart({ id, now, post, catchUp }) {
       const cur = now(), gone = (k, a, b) => Object.keys(a || {}).filter((x) => !(x in b)).map((x) => ({ op: "delete", path: `${k}/${x}` }));
       await post("write", { writes: [...Object.entries(was.files).map(([k, t]) => ({ op: "set", path: `files/${k}`, data: { text: t?.text ?? t } })), ...gone("files", cur.files, was.files),
         ...(drop ? [{ op: "set", path: `datasets/${drop}`, data: was.datasets[drop] }] : []), ...gone("datasets", cur.datasets, was.datasets), { op: "set", path: "dash/params", data: {} }] });
-      if (r.title) await api.patch(id, { title: "Untitled dashboard" });
+      if (r.title) await api.patch(id, { title: r.was });
       await catchUp();
     });
     toast(`Drawn from “${r.sheet}”${made ? ", now a sheet in your files" : ""}. Change the sheet and this page follows.`, { ms: 12000, action: { label: "Undo", onClick: undo } });
