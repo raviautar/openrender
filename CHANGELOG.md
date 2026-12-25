@@ -6,6 +6,7 @@
 
 - What an agent makes shows its title and a line on what it will show from the first second, dashboards, design systems and web pages too, in place of "No data yet" or an empty page.
 - Your agent's closing message is short: the link, and what you have to check first.
+- What your agent makes takes its colours and the way it is drawn from the subject. Much of it came out deep green, with a flat drawing under the heading.
 
 ### Whiteboards
 
