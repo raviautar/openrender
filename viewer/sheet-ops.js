@@ -451,7 +451,7 @@ function recorder(model, changed) {
     undoWith(op) { R.back.unshift(op); },
     putBack() {
       for (const [sid, S] of snaps) { if (!S) delete model.sheets[sid]; else if (S.cells) model.sheets[sid] = S; else Object.assign(model.sheets[sid], S); }
-      for (const [sid, m] of cells) for (const [a, c] of m) { if (c == null) delete model.sheets[sid].cells[a]; else model.sheets[sid].cells[a] = c; }
+      for (const [sid, m] of cells) for (const [a, c] of m) putCell(model.sheets[sid].cells, a, c);
       if (R.book0) model.book = R.book0;
     },
   };
@@ -497,9 +497,31 @@ const entryOf = (model, sid) => { const { id, ...entry } = model.book.sheets.fin
 function setCell(model, sid, a, cell, R) {
   if (cell) cell = fitCell(cell, (why) => fail(`${a}: ${why}`));
   R.cell(sid, a);
-  const cells = model.sheets[sid].cells;
-  if (cell == null || isEmptyCell(cell)) delete cells[a];
-  else cells[a] = cell;
+  putCell(model.sheets[sid].cells, a, cell == null || isEmptyCell(cell) ? null : cell);
+}
+
+// What is looked up for every cell written, kept beside a sheet's cells so that a cell typed in a sheet of 40,000 rows
+// doesn't walk them all: a column none is right of, and the cells with a formula. Made at the first look, and kept
+// right by putCell, which every write to a sheet that is in use goes through (a new cells object starts anew).
+const KNOWN = new WeakMap();
+const knownOf = (cells) => {
+  let k = KNOWN.get(cells);
+  if (!k) { k = { wide: -1, formulas: new Set() }; for (const a in cells) { const p = parseAddr(a); if (p && p.c > k.wide) k.wide = p.c; if (cells[a]?.f) k.formulas.add(a); } KNOWN.set(cells, k); }
+  return k;
+};
+export function putCell(cells, a, cell) {
+  if (cell == null) delete cells[a]; else cells[a] = cell;
+  const k = KNOWN.get(cells);
+  if (!k) return;
+  if (cell?.f) k.formulas.add(a); else k.formulas.delete(a);
+  if (cell) { const p = parseAddr(a); if (p.c > k.wide) k.wide = p.c; }
+}
+// the columns of each of these rows that have something in them, into out (row -> Set, or null for none yet)
+function filledIn(S, out, none = () => new Set()) {
+  if (out.size > 2000) { for (const a in S.cells) { const p = parseAddr(a); if (out.has(p.r) && hasContent(S.cells[a])) (out.get(p.r) || out.set(p.r, none()).get(p.r)).add(p.c); } return out; }
+  const { wide } = knownOf(S.cells);
+  for (const r of out.keys()) for (let c = 0; c <= wide; c++) if (hasContent(S.cells[addr(r, c)])) (out.get(r) || out.set(r, none()).get(r)).add(c);
+  return out;
 }
 
 function forRange(g, fn, limit = 2000000) {
@@ -583,8 +605,7 @@ function underData(S, cells) {
   const totals = new Map(), overTotals = (r) => (totals.has(r) ? totals.get(r) : totals.set(r, totalsRow(S, r, 0, 200)).get(r));
   for (const [r, c] of cells) if (r >= 1 && has(r - 1, c) && (!has(r + 1, c) || overTotals(r + 1))) rows.set(r, null);
   if (!rows.size) return null;
-  for (const a of Object.keys(S.cells)) { const p = parseAddr(a); if (rows.has(p.r) && hasContent(S.cells[a])) (rows.get(p.r) || rows.set(p.r, new Set()).get(p.r)).add(p.c); }
-  return rows;
+  return filledIn(S, rows);
 }
 // ---------- a column's formula in a new row
 // The formula of column c that rows r1 to r2 (new ones) take, as a spreadsheet fills a table's column: the one most of
@@ -645,9 +666,7 @@ function fillRows(model, sid, rows, c1, c2, lo, hi, plain, R) {
 // Before a write: for each row it writes, the columns that had something then.
 function rowsBefore(S, rows) {
   const out = new Map(rows.map((r) => [r, new Set()]));
-  if (!out.size) return out;
-  for (const a of Object.keys(S.cells)) { const p = parseAddr(a); if (out.has(p.r) && hasContent(S.cells[a])) out.get(p.r).add(p.c); }
-  return out;
+  return out.size ? filledIn(S, out) : out;
 }
 // After a write: a row inside a table that had nothing in it, or a row put in the middle of a block, gets the formula
 // of its columns (a row right under the data gets them with the growing: growUnder).
@@ -668,7 +687,7 @@ function fillWritten(model, sid, before, R) {
   // a plain block: a row that was empty, between two rows of it
   for (const [r, cols] of before) {
     if (done.has(r) || cols.size || r < 1) continue;
-    const mine = Object.keys(S.cells).map(parseAddr).filter((p) => p.r === r && has(r, p.c)).map((p) => p.c);
+    const mine = [...(filledIn(S, new Map([[r, null]])).get(r) || [])];
     if (!mine.length || !mine.some((c) => has(r - 1, c) && has(r + 1, c))) continue;
     let a = Math.min(...mine), b = Math.max(...mine);
     while (a > 0 && has(r - 1, a - 1) && has(r + 1, a - 1)) a--;
@@ -808,8 +827,9 @@ function growUnder(model, sid, rows, R, written = new Set(), reach = null, bare 
     for (const x of model.book.sheets) {
       const T = model.sheets[x.id];
       if (!T) continue;
-      for (const [a, cell] of Object.entries(T.cells)) {
-        if (!cell.f || (mark && !cell.f.includes(mark))) continue;
+      for (const a of [...knownOf(T.cells).formulas]) {
+        const cell = T.cells[a];
+        if (!cell?.f || (mark && !cell.f.includes(mark))) continue;
         const p = x.id === sid ? parseAddr(a) : null;
         if (p && p.r >= r && p.r <= (reach ?? r)) continue;
         read = false;

@@ -15,7 +15,7 @@ import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, pa
 import { editText, displayGeneral, formatValue, isDateFormat, todayIn, LOCALES } from "./sheet-format.js";
 import { FUNCS, FUNC_NAMES } from "./sheet-funcs.js";
 import { createEngine } from "./sheet-engine.js";
-import { applySheetOps, totalsRow, shiftSteps, moveBack, shiftRangeText, shiftIndex, shiftView, filteredRows, viewOrder, tableAt, mergeAt, regionAround, looksLikeTable, widthOf, foldedLines, DEFAULT_W, DEFAULT_H } from "./sheet-ops.js";
+import { applySheetOps, putCell, totalsRow, shiftSteps, moveBack, shiftRangeText, shiftIndex, shiftView, filteredRows, viewOrder, tableAt, mergeAt, regionAround, looksLikeTable, widthOf, foldedLines, DEFAULT_W, DEFAULT_H } from "./sheet-ops.js";
 import { copiedCell, pastedCell } from "./sheet-io.js";
 import { fillCrosses, headedBlock } from "./sheet-lines.js";
 import { othersSince, rebase, stillToSend, never, sortSteps, rowAfter, Lost } from "./sheet-follow.js";
@@ -593,7 +593,7 @@ export async function startSheet(A, ctx) {
         if (Object.keys(d.cells).some((sid) => !here[sid])) { SY.stale = { all: true }; continue; }
         for (const [sid, cells] of Object.entries(d.cells)) {
           const S = { ...here[sid], cells: { ...here[sid].cells } };
-          for (const [a, cell] of Object.entries(cells)) { if (cell) S.cells[a] = cell; else delete S.cells[a]; }
+          for (const [a, cell] of Object.entries(cells)) putCell(S.cells, a, cell);
           d.sheets[sid] = S;
         }
       }
