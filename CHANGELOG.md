@@ -143,6 +143,7 @@
 - An Excel file keeps ten looks it used to lose, on the page, in the PDF and back in Excel: words in one cell in several styles (**Due:** in red, m², CO₂), a title centred across cells, shrink to fit, double and accounting underlines, the € of an accounting format at the left edge, pattern fills, slanted lines, justified and spread words, a character that fills the cell, and Excel’s own checkboxes.
 - New in the menus: Double underline, Centre across cells, Shrink to fit, and Accounting among the number formats.
 - A line around a cell shows on all its sides in the PDF; a dashed or dotted one was missing where the cell beside it had none.
+- A month put in as a column before the totals is counted by what somebody else typed over the months in the same moment too: a sum, a chart, colours by value, and what they take back with Undo.
 
 ### Dashboards
 
