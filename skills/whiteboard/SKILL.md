@@ -7,6 +7,8 @@ description: Make or change an OpenRender whiteboard (stickies, shapes, sections
 
 A whiteboard is pages of items: stickies, texts, shapes, sections that hold other items, connectors, strokes, stickers, pictures, videos, tables and cards that open a page.
 
+Read the openrender skill as well, before the first write: the loop all types share, what makes a render theirs, and your answer at the end (under 90 words; after a change they asked for, 40 at most).
+
 Follow the loop in the openrender skill. Read with `get_whiteboard` before each change (a line per item: id, kind, box, words, section, ends; defaults left out), write with the tools below, then look at the page with `look_at {id, page}` before you call it done.
 
 ## Add

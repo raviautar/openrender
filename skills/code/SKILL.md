@@ -7,6 +7,8 @@ description: Make and change web pages, React components, SVGs, Mermaid diagrams
 
 A code render is one text: a web page, a React component, an SVG, a Mermaid diagram, a 3D part or a file in any language. The first five run live on the user's page. The user can edit the text beside you, compare versions, and comment on a line or on a spot in the preview.
 
+Read the openrender skill as well, before the first write: the loop all types share, what makes a render theirs, and your answer at the end (under 90 words; after a change they asked for, 40 at most).
+
 ## Which kind
 
 | Kind | For |
