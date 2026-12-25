@@ -188,3 +188,24 @@ test("a long list of amounts adds up to its cents, also up to each row, by a con
   assert.deepEqual(got, [all / 100, (all - cents(40000)) / 100, even / 100, even / 100, all / 100 / 40000, all / 100]);
   assert.ok(e.value("s1", 6, 3)?.error, "too large is an error, not NaN");
 });
+
+test("a total of amounts in two currencies has no sign, a total by a condition the sign of the ones it adds up", () => {
+  const eur = "€ #,##0.00", usd = '"$"#,##0.00', gbp = "[$£-809]#,##0.00";
+  const m = { book: { ...emptyBook(), sheets: [{ id: "s1", name: "Costs" }, { id: "s2", name: "Year" }] }, sheets: { s1: emptySheet(), s2: emptySheet() } };
+  applySheetOps(m, [{ op: "cells.set", sheet: "s1", at: "A1", values: [["Who", "Amount", "Code", "Twice"], ["a", { v: 12.5, fmt: eur }, { v: 12.5, fmt: '"EUR" #,##0.00' }, "=B2*2"], ["b", { v: 15, fmt: usd }, { v: 15, fmt: '"USD" #,##0.00' }, "=B3*2"], ["c", { v: 8, fmt: gbp }, { v: 1, fmt: eur }, "=B4*2"]] },
+    { op: "cells.set", sheet: "s2", at: "A1", values: [["=Costs!B2", "=Costs!B3"]] }]);
+  const e = createEngine(m);
+  const see = (f) => { const { changed } = applySheetOps(m, [{ op: "cells.set", sheet: "s2", at: "D1", values: [[f]] }]); e.follow(changed); return e.show("s2", 0, 3).text; };
+  for (const [f, want] of [
+    ["=SUM(Costs!B2:B4)", "35.50"], ["=SUM(Costs!B:B)", "35.50"], ["=AVERAGE(Costs!B2:B4)", "11.83"], ["=Costs!B2+Costs!B3", "27.50"], ["=-SUM(Costs!B2:B4)*2", "-71.00"], ["=SUM(Costs!C2:C3)", "27.50"], ["=SUBTOTAL(9,Costs!B2:B4)", "35.50"],
+    ["=SUM(Costs!D2:D4)", "71.00"], ["=SUM(A1:B1)", "27.50"], ["=SUM(Costs!B2:B4)+Costs!B2", "48.00"],
+    ['=SUMIF(Costs!A2:A4,"b",Costs!B2:B4)', "$15.00"], ['=SUMIF(Costs!A:A,"c",Costs!B:B)', "£8.00"], ['=SUMIFS(Costs!D2:D4,Costs!A2:A4,"b")', "$30.00"], ['=SUMIF(Costs!A2:A4,"<>b",Costs!B2:B4)', "20.50"], ['=AVERAGEIF(Costs!A2:A4,"a",Costs!B2:B4)', "€ 12.50"],
+    // one currency, however it is written
+    ["=SUM(Costs!C2,Costs!C4)", "EUR 13.50"], ["=Costs!B3*2", "$30.00"], ["=SUM(Costs!B2,Costs!C2)", "€ 25.00"],
+  ]) assert.equal(see(f), want, f);
+  // the dollars and the pounds go, and come back with Undo
+  see("=SUM(Costs!B2:B4)");
+  const { changed, undo } = applySheetOps(m, [{ op: "cells.set", sheet: "s1", at: "B3", values: [[null], [null]] }]);
+  e.follow(changed); assert.equal(e.show("s2", 0, 3).text, "€ 12.50");
+  e.follow(applySheetOps(m, undo).changed); assert.equal(e.show("s2", 0, 3).text, "35.50");
+});
