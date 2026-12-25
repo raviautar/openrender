@@ -269,10 +269,11 @@ test("what an Excel file has no place for is listed", async () => {
   const id = await make();
   await edit(id, { op: "cells.set", at: "A1", values: [["a", "b"], ["x", 1], ["y", 2]] }, { op: "table.add", range: "A1:B3", name: "Runs" }, { op: "filter.set", table: "Runs", col: "A", values: ["x"] }, { op: "cells.format", range: "D1", type: "checkbox" }, { op: "sheet.protect", on: true }, { op: "cells.set", at: "F1", values: [["=SEQUENCE(1)"], ["=AVERAGE(B2:B3)"]] });
   const left = S.app.sheets.exportFile(id, "xlsx").left.map((l) => `${l.what}: ${l.why}`);
-  assert.equal(left.length, 3, left.join("\n"));
+  assert.equal(left.length, 2, left.join("\n"));
   const r = await fetch(`${S.url}/api/artifacts/${id}/sheet/export`);
-  assert.equal(downloaded(r.headers).left.length, 3, "and the agent is told");
-  assert.match(left.join("\n"), /checkboxes on “Sheet1”: [\s\S]*protection on “Sheet1”/);
+  assert.equal(downloaded(r.headers).left.length, 2, "and the agent is told");
+  assert.match(left.join("\n"), /protection on “Sheet1”/);
+  assert.doesNotMatch(left.join("\n"), /checkbox/, "a checkbox is one in Excel too");
   assert.deepEqual(S.app.sheets.exportFile(await make(), "xlsx").left, []);
 });
 

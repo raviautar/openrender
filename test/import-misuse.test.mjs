@@ -74,7 +74,7 @@ test("the page's import: a name it doesn't bring in is said so, a title with a N
   for (const f of ["orders", "x.csv.exe", "notes.rtf"]) {
     const r = await send(f);
     assert.equal(r.status, 400, f);
-    assert.match(r.body.error, /isn't a kind of file OpenRender brings in: a design's \.zip, a PowerPoint \.pptx, a Word \.docx, a Markdown \.md or a \.txt, an Excel \.xlsx, a \.csv or \.tsv, a Figma tokens \.json, or a picture/, f);
+    assert.match(r.body.error, /isn't a kind of file OpenRender brings in: a design's \.zip, a PowerPoint \.pptx, a Word \.docx, a Markdown \.md or a \.txt, an Excel \.xlsx, a \.csv or \.tsv, a Figma tokens \.json, a web page \.html, a component \.jsx or \.tsx, or a picture/, f);
   }
   assert.equal((await P.me.call("GET", "/api/artifacts")).length, before, "nothing made by a refusal");
   const nul = await send("a\u0000b.csv ");

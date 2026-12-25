@@ -299,7 +299,7 @@ test("a PowerPoint file dropped on the page is a deck, opened straight away; oth
   const { open } = await import("../viewer/palette.js");
   open({});
   type($("dialog.palette input"), "import");
-  await until(() => $$("dialog.palette .pal-row").filter((r) => /^Import (a|Excel or CSV)/.test(r.textContent.trim())).length === 5, "every way in, a folder too");
+  await until(() => $$("dialog.palette .pal-row").filter((r) => /^Import (a|Excel or CSV)/.test(r.textContent.trim())).length === 6, "every way in, a folder too");
   $("dialog.palette").close();
   gone.length = 0;
   drop(new File(["# Dropped\n\nHello.\n"], "dropped.md"));

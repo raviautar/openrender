@@ -89,6 +89,11 @@ test("a deck on a phone: the agent's sign beside its last change's line, never o
   assert.ok(t.b <= cardNow.y + 1, `the toast above the card (${JSON.stringify({ t, cardNow })})`);
   assert.ok(t.w > 300, `the toast as wide as the screen lets it (${t.w} px)`);
   assert.ok((await box(".toast button")).h >= 40, "its Reload takes a thumb");
+  // one with a long name (a token's, on the hosted site) keeps inside it too, clear of the buttons beside it
+  await fetch(`${s.url}/api/artifacts/${id}/deck`, { headers: { "x-openrender-session": "s-phone-long", "x-openrender-agent": "Claude on the office laptop" } });
+  await until(`/office/.test(document.querySelector('.al-sign:not([hidden]) .al-who')?.textContent || "")`, "the sign with the long name");
+  const long = await box(".al-sign"), its = await box(".al-sign .al-who");
+  assert.ok(its.w > 30 && its.r <= long.r + 1, `a long name stays inside its sign (${JSON.stringify({ long, its })})`);
 }));
 
 test("a PowerPoint come back, on a phone: a line as wide as its words, thumb-sized buttons, Take it with Undo on its toast", { skip, timeout: 120000 }, () => phone(async ({ s, post, open, run, until, box, tap }) => {

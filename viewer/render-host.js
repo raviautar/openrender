@@ -82,7 +82,7 @@ function questionHtml(title, q, args, web) {
   };
   if (q.what === "server") return {
     title: `Let ${name} use the tools of ${server}?`,
-    body: `<p>The render will see which tools there are, and you're asked before each one is used the first time.</p><p class="oa-ask-by">It starts this program on your computer:</p><pre class="oa-ask-code" tabindex="0">${esc(plainly(q.command))}</pre><p class="oa-ask-by">${by}</p>${leaves(web)}`,
+    body: `<p>The render will see which tools there are, and you're asked before each one is used the first time.</p><p class="oa-ask-by">${q.address ? "What it asks a tool goes to this address:" : "It starts this program on your computer:"}</p><pre class="oa-ask-code" tabindex="0">${esc(plainly(q.address || q.command))}</pre><p class="oa-ask-by">${by}</p>${leaves(web)}`,
   };
   if (q.what === "files") return {
     title: `Let ${name} keep files?`,

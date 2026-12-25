@@ -1,9 +1,11 @@
 // OpenRender: which files come in, and why one doesn't, in words. Shared by the app's pages (viewer/design-files.js,
 // viewer/import-many.js) and the hosted site's own home, which loads viewer/import-many.js. No imports.
 
-const IN = /\.(zip|pptx|ppsx|potx|pptm|ppsm|potm|md|markdown|mdown|mkdn?|mdwn|xlsx|csv|tsv|docx|docm|dotx|txt|json|tokens|png|jpe?g|gif|webp|svg|avif|bmp)$/i;
+const IN = /\.(zip|pptx|ppsx|potx|pptm|ppsm|potm|md|markdown|mdown|mkdn?|mdwn|xlsx|csv|tsv|docx|docm|dotx|txt|json|tokens|html?|jsx|tsx|mermaid|mmd|png|jpe?g|gif|webp|svg|avif|bmp)$/i;
 export const isPictureFile = (file) => /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i.test(file?.name || "");
 export const isSheetFile = (file) => /\.(xlsx|csv|tsv)$/i.test(file?.name || "");
+// A web page or a component is a code render, which only the local app keeps.
+const CODE = /\.(html?|jsx|tsx|mermaid|mmd)$/i;
 export const canImport = (file) => IN.test(file?.name || "");
 
 // The hosted site's server takes no more than this in one request, and says so in no words of its own.
@@ -26,6 +28,7 @@ export async function fitsHere(file) {
 // Why a file can't come in, in words, or null when it can (hosted: the hosted site's limit per file counts too).
 export function whyNot(file, { hosted = false } = {}) {
   const n = file?.name || "", ext = /\.([^.]+)$/.exec(n)?.[1].toLowerCase() || "";
+  if (hosted && CODE.test(n)) return `a ${/^html?$/.test(ext) ? "web page" : /sx$/.test(ext) ? "React component" : "Mermaid diagram"} comes in only in OpenRender on your own computer. Here, give your agent the file and ask it for a design or a dashboard made from it`;
   if (canImport(file)) return hosted && !fitsSite(file) ? tooBig(file) : file.size === 0 ? "the file is empty" : null;
   if (/^(ppt|key|odp|pps)$/.test(ext)) return "save it as a PowerPoint file (.pptx) first, then bring that in";
   if (/^(xls|xlsm|xlsb|ods|numbers)$/.test(ext)) return "save it as an Excel workbook (.xlsx) or a CSV first, then bring that in";

@@ -68,7 +68,7 @@ export const FILE_TOOLS = [
   },
   {
     name: "import_file",
-    description: "Bring a file in: .pptx a deck, .md, .txt, .docx a doc, .xlsx, .csv, .tsv a sheet (with id: new tabs in it), .zip a design, a Figma tokens .json a design system; a file sent from here goes back onto its render. Give its path on this computer, or the file itself as content or base64 with name. Tell the user what didn't come in.",
+    description: "Bring a file in: .pptx a deck, .md, .txt, .docx a doc, .xlsx, .csv, .tsv a sheet (with id: new tabs in it), .zip a design, Figma tokens .json a design system, .html, .jsx code; a file sent from here goes back onto its render. Give its path, or the file itself as content or base64 with name. Tell the user what didn't come in.",
     inputSchema: obj({ path: { type: "string" }, ...SENT, title: { type: "string" }, id: str("A sheet's."), sheet: str("CSV: an empty tab."), text: { type: "boolean", description: "CSV: 7.50 and =1+2 as text." } }),
   },
   {
@@ -163,7 +163,7 @@ export function makeFileTools({ client, link, agent, platform, ToolError, sheetM
     if (!sent && !from) throw new ToolError(`path is needed: ${what}`);
     const no = otherTool(sent ? sent.file : from, tool);
     if (no) throw new ToolError(no);
-    if (sent && !{ import_design: /\.zip$/i, import_deck: /\.(pptx|ppsx|potx|pptm|ppsm|potm)$/i, import_doc: /\.(md|markdown|docx|txt)$/i, import_tokens: /\.(json|tokens)$/i }[tool].test(sent.file)) throw new ToolError(`${tool} takes ${what.replace(/^the /, "a ")}, not ${sent.file}`);
+    if (sent && !{ import_design: /\.zip$/i, import_deck: /\.(pptx|ppsx|potx|pptm|ppsm|potm)$/i, import_doc: /\.(md|markdown|docx|txt)$/i, import_tokens: /\.(json|tokens)$/i, import_code: CODE }[tool].test(sent.file)) throw new ToolError(`${tool} takes ${what.replace(/^the /, "a ")}, not ${sent.file}`);
     let buf = sent?.buf;
     if (!sent) try { buf = fs.readFileSync(path.resolve(String(from).replace(/^~(?=$|\/)/, os.homedir()))); } catch (e) { throw new ToolError(e.code === "ENOENT" ? `there is no file ${from}` : `cannot read ${from}: ${e.code || e.message}`); }
     const r = await client.call("POST", importUrl(title, sent ? sent.file : from, agent() || "Agent"), buf, { type: "application/zip" });
@@ -246,7 +246,8 @@ export function makeFileTools({ client, link, agent, platform, ToolError, sheetM
         if (hosted && content == null && base64 == null && (from || name)) {
           const of = String(from || name).split(/[\\/]/).pop(), same = [title != null && "title", ...Object.keys(more).filter((k) => more[k] != null)].filter(Boolean);
           if (MEDIA.test(of)) return uploadAddress(client, link, from || name, `write_file with id, path: "assets/${of}" and`);
-          if (!importerOf(of)) throw new ToolError(otherTool(of, "") || `import_file takes .pptx, .md, .txt, .docx, .xlsx, .csv, .tsv, .zip and a Figma tokens .json, not ${of}`);
+          if (CODE.test(of)) throw new ToolError(`A web page, component or diagram file comes in only in OpenRender on the user's own computer. Read ${of} and make a design or a dashboard from it here.`);
+          if (!importerOf(of)) throw new ToolError(otherTool(of, "") || `import_file takes .pptx, .md, .txt, .docx, .xlsx, .csv, .tsv, .zip, .html, .jsx and a Figma tokens .json, not ${of}`);
           return uploadAddress(client, link, from || name, `import_file with${same.length ? ` the same ${same.join(", ")} and` : ""}`);
         }
         const file = { path: from, name, content, base64 };
@@ -255,9 +256,9 @@ export function makeFileTools({ client, link, agent, platform, ToolError, sheetM
         // a plain text file is a doc or a sheet by what is in it: read here, once
         const txt = !/\.txt$/i.test(of) ? null : sent || { buf: localFile(from, { kind: "sheet", arg: "path", ToolError }), file: path.basename(of) };
         const tool = importerOf(of, txt?.buf, more);
-        if (!tool) throw new ToolError(otherTool(of, "") || `import_file takes .pptx, .md, .txt, .docx, .xlsx, .csv, .tsv, .zip and a Figma tokens .json, not ${path.basename(of)}; a picture, font, sound or video goes into an artifact with write_file${hosted ? " (content, base64)" : " {from}"}`);
+        if (!tool) throw new ToolError(otherTool(of, "") || `import_file takes .pptx, .md, .txt, .docx, .xlsx, .csv, .tsv, .zip, .html, .jsx and a Figma tokens .json, not ${path.basename(of)}; a picture, font, sound or video goes into an artifact with write_file${hosted ? " (content, base64)" : " {from}"}`);
         const odd = tool === "import_sheet" ? null : Object.keys(more).find((k) => more[k] != null);
-        if (odd) throw new ToolError(`${odd} goes with an Excel, CSV or TSV file: a ${path.extname(of)} always makes a new ${{ import_deck: "deck", import_doc: "doc", import_design: "design", import_tokens: "design system" }[tool]}, so leave ${odd} out`);
+        if (odd) throw new ToolError(`${odd} goes with an Excel, CSV or TSV file: a ${path.extname(of)} always makes a new ${{ import_deck: "deck", import_doc: "doc", import_design: "design", import_tokens: "design system", import_code: "code render" }[tool]}, so leave ${odd} out`);
         return this[tool]({ ...(txt ? { [TAKEN]: txt } : file), title, ...more });
       },
       import_design: (args) => bring(args, "the .zip file", "import_design"),
@@ -270,11 +271,13 @@ export function makeFileTools({ client, link, agent, platform, ToolError, sheetM
       },
       import_doc: (args) => bring(args, "the Markdown, Word or plain text file", "import_doc"),
       import_tokens: (args) => bring(args, "the tokens file", "import_tokens"),
+      import_code: (args) => bring(args, "the web page, component or diagram file", "import_code"),
     },
   };
 }
 // Which import takes a file, by its ending; a plain text file by what is in it too (buf) and what was asked with it.
-const importerOf = (of, buf = null, more = {}) => { const ext = /\.([a-z0-9]+)$/i.exec(String(of))?.[1].toLowerCase(); return /^(xlsx|csv|tsv)$/.test(ext) ? "import_sheet" : ext === "txt" ? (buf && isSheetText(buf, more) ? "import_sheet" : "import_doc") : /^(pptx|ppsx|potx|pptm|ppsm|potm)$/.test(ext) ? "import_deck" : /^(md|markdown|docx)$/.test(ext) ? "import_doc" : /^(json|tokens)$/.test(ext) ? "import_tokens" : ext === "zip" ? "import_design" : null; };
+const importerOf = (of, buf = null, more = {}) => { const ext = /\.([a-z0-9]+)$/i.exec(String(of))?.[1].toLowerCase(); return /^(xlsx|csv|tsv)$/.test(ext) ? "import_sheet" : ext === "txt" ? (buf && isSheetText(buf, more) ? "import_sheet" : "import_doc") : /^(pptx|ppsx|potx|pptm|ppsm|potm)$/.test(ext) ? "import_deck" : /^(md|markdown|docx)$/.test(ext) ? "import_doc" : /^(json|tokens)$/.test(ext) ? "import_tokens" : ext === "zip" ? "import_design" : CODE.test(String(of)) ? "import_code" : null; };
+const CODE = /\.(html?|jsx|tsx|mermaid|mmd)$/i;       // a code render: in the local app only
 const MEDIA = /\.(png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|ttc|mp3|wav|ogg|m4a|mp4|webm|mov|pdf)$/i;
 const TAKEN = Symbol("sent to the site's address");     // what import_file took from it, for the import it goes to
 export const importUrl = (title, from, name) => `/api/artifacts/import?${new URLSearchParams({ ...(title ? { title } : {}), file: path.basename(String(from)), as: "agent", name })}`;
@@ -292,5 +295,7 @@ export const imported = (r, url) => (r.back && r.type === "slides"
   : r.type === "design-system"
   ? [`Made the design system "${r.title}" (${r.id}): ${[["colour", r.found.colors], ["text style", r.found.type], ["spacing step", r.found.spacing], ["corner size", r.found.radius], ["shadow", r.found.shadow]].filter(([, k]) => k).map(([w, k]) => n(k, w)).join(", ") || "its fonts"}`, url, ...r.skipped.map((s) => `- ${s}`),
     "Its values are in tokens.json as the file has them, references, sums and changed colours worked out. Next, with write_design_system: README.md in the user's words, the components (components/bundle.css and a preview each) and the cover. No fonts came along: ask the user for their files."]
+  : r.type === "code"
+  ? [`Made the ${{ html: "web page", react: "React component", mermaid: "diagram" }[r.kind] || "code render"} "${r.title}" (${r.id}) from the file as it stands; look_at shows it, edit_code changes it`, url, ...r.skipped.map((s) => `Tell the user: ${s}`)]
   : [`Made the design "${r.title}" (${r.id}): ${n(r.boards, "artboard")} on ${n(r.pages, "page")}`, url, ...(r.skipped.length ? ["Left out:", ...r.skipped.map((s) => `- ${s}`)] : [])])
   .concat(r.type === "slides" ? [] : (r.notes || []).map((s) => `Good to know: ${s}`)).join("\n");

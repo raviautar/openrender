@@ -2,7 +2,7 @@
 // (lib/design-files.mjs makes them), and importing a file from the New menus, Cmd+K and by dropping it (lib/deck-in.mjs reads
 // PowerPoint, lib/sheet-in.mjs an Excel or CSV file).
 
-import { icon, esc, toast, confirmDialog } from "./ui.js";
+import { keeps, icon, esc, toast, confirmDialog } from "./ui.js";
 import { idOf, forget } from "./asked-once.js";
 import { dropped, picked, importMany, backSaid, notOnto, asNewLabel } from "./import-many.js";
 import { canImport, isSheetFile, whyNot, MOST_HOSTED, fitsSite, tooBig } from "./import-kinds.js";
@@ -58,7 +58,7 @@ export function designFileItems(ctx, i, get) {
 
 // ---------- in: a .zip with a design's source, a PowerPoint file as a deck, a Markdown file as a doc, Excel or CSV as a sheet
 
-const KINDS = { doc: ".docx,.md,.txt,.markdown,.mdown,.mkd,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document", deck: ".pptx,.ppsx,.potx,.pptm,.ppsm,.potm,application/vnd.openxmlformats-officedocument.presentationml.presentation", design: ".zip,application/zip,application/x-zip-compressed,.png,.jpg,.jpeg,.gif,.webp,.svg,.json,.tokens,application/json", sheet: ".xlsx,.csv,.tsv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" };
+const KINDS = { code: ".html,.htm,.jsx,.tsx,.mermaid,.mmd,text/html", doc: ".docx,.md,.txt,.markdown,.mdown,.mkd,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document", deck: ".pptx,.ppsx,.potx,.pptm,.ppsm,.potm,application/vnd.openxmlformats-officedocument.presentationml.presentation", design: ".zip,application/zip,application/x-zip-compressed,.png,.jpg,.jpeg,.gif,.webp,.svg,.json,.tokens,application/json", sheet: ".xlsx,.csv,.tsv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" };
 export { isSheetFile, canImport, whyNot } from "./import-kinds.js";
 
 // What didn't come along, before its page opens (a deck says it on its own page: viewer/slides-imported.js).
@@ -67,7 +67,7 @@ function report(r) {
   d.className = "oa-dialog";
   d.setAttribute("aria-label", "Imported");
   d.innerHTML = `<h2>Imported, but not all of it</h2><p>These parts were left out:</p><ul class="left-list">${r.skipped.slice(0, 40).map((s) => `<li>${esc(s)}</li>`).join("")}${many > 40 ? `<li>and ${many - 40} more</li>` : ""}</ul>${(r.notes || []).map((s) => `<p>${esc(s)}</p>`).join("")}
-    <div class="actions"><button type="button" class="btn primary">Open the ${r.type === "doc" ? "doc" : r.type === "sheet" ? "sheet" : r.type === "design-system" ? "design system" : "design"}</button></div>`;
+    <div class="actions"><button type="button" class="btn primary">Open the ${r.type === "doc" ? "doc" : r.type === "sheet" ? "sheet" : r.type === "design-system" ? "design system" : r.type === "code" ? "page" : "design"}</button></div>`;
   document.body.append(d);
   const go = () => { location.href = r.url; };
   d.querySelector("button").addEventListener("click", go);
@@ -183,6 +183,7 @@ export const importItems = (opt) => [
   { label: "Import Excel or CSV…", iconHtml: `<span class="type-ink" data-type="sheet">${icon("sheet", 16)}</span>`, onSelect: () => pickFile("sheet", opt) },
   { label: "Import a PowerPoint…", iconHtml: `<span class="type-ink" data-type="slides">${icon("slides", 16)}</span>`, onSelect: () => pickFile("deck", opt) },
   { label: "Import a Word or Markdown file…", iconHtml: `<span class="type-ink" data-type="doc">${icon("doc", 16)}</span>`, onSelect: () => pickFile("doc", opt) },
+  ...(keeps("code") ? [{ label: "Import a web page or a component…", iconHtml: `<span class="type-ink" data-type="code">${icon("code", 16)}</span>`, onSelect: () => pickFile("code", opt) }] : []),
   { label: "Import a design, pictures or tokens…", iconHtml: `<span class="type-ink" data-type="design">${icon("design", 16)}</span>`, onSelect: () => pickFile("design", opt) },
   { label: "Import a folder…", icon: "folder", onSelect: () => pickFile("folder", opt) },
 ];
@@ -193,7 +194,7 @@ export function dropToImport(opt) {
   const sign = document.createElement("div");
   sign.className = "import-drop";
   sign.hidden = true;
-  sign.innerHTML = "<div>Drop files or a folder to bring them in: Word, Excel or CSV, PowerPoint, Markdown or text, pictures, a design's .zip</div>";
+  sign.innerHTML = "<div>Drop files or a folder to bring them in: Word, Excel or CSV, PowerPoint, Markdown or text, web pages, pictures, a design's .zip</div>";
   document.body.append(sign);
   let off = 0;
   document.addEventListener("dragover", (e) => {

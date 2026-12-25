@@ -62,7 +62,7 @@
 //   group        {ids, group?}          gives the items one group id (made when none is given)
 //   ungroup      {ids?, group?}         takes the group off these items, or off every item in the group
 //   undo.board   takes back what a batch changed where it is still so (board-undo.js makes and applies it); never
-//                refused for what others did meanwhile
+//                refused for what others did meanwhile; when nothing of it could be, its result says so (note)
 //
 // A field the item's kind doesn't have (FIELDS below) is refused; section is taken for parent. An item belongs only to a
 // section on its own page: one that goes to another page leaves a section that stays, and an arrow whose two ends are
@@ -823,11 +823,16 @@ function applyOne(b, op, i, ctx) {
     case "undo.board": {
       checkUndo(i, op);
       const pageWas = new Map(Object.entries(b.items).map(([id, it]) => [id, pageOfItem(b, it)]));
+      const mine = new Set([op.set, op.back, op.go, op.place].flatMap((x) => Object.keys(x || {})));
+      const now = () => JSON.stringify([[...mine].map((id) => b.items[id] ?? null), b.order, b.pages]), before = now();
       undoBoard(b, op, { fits: (id, it) => { try { checkItem(i, { op: op.op }, b, it, id); return true; } catch { return false; } } });
       // What hangs on it may have gone to another page since: as after any other change (onePage).
       for (const id of [...Object.keys(op.set || {}), ...Object.keys(op.back || {})]) if (b.items[id]) ctx.touched.set(id, i);
       for (const [id, it] of Object.entries(b.items)) if (pageWas.has(id) && pageWas.get(id) !== pageOfItem(b, it)) { ctx.touched.set(id, i); ctx.moved.set(id, i); }
-      return {};
+      // Nothing of it could be taken back, and it isn't as it was already: said, else the undone thing just comes back.
+      const left = Object.entries(op.set || {}).some(([id, s]) => b.items[id] && Object.keys(s.was).some((k) => !same(b.items[id][k], s.was[k])))
+        || Object.keys(op.go || {}).some((id) => b.items[id]) || Object.keys(op.back || {}).some((id) => !b.items[id]);
+      return left && now() === before ? { note: "What was changed since stays as it is" } : {};
     }
     default:
       fail(i, op, `unknown op; one of ${OP_NAMES.join(", ")}`);
