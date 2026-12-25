@@ -7,23 +7,36 @@ const SEP_LINE = /^\uFEFF?\s*"?sep=([^\w\s"]|\t)"?[,;\t ]*(?:\r\n?|\n|$)/i;
 
 // The delimiter a text uses: what a sep= line says, else tab, comma or semicolon, whichever its first line with something
 // in it has most of outside quotes (which may hold line breaks). A first line with none of them may be a title above the
-// rows: then the lines after it say, when every one has as many as the next.
+// rows: then the lines after it say, when every one has as many as the next. A first line with commas and semicolons both
+// (Datum;Bedrag, EUR) is cut at the one more of the lines after it have as many of; when that is the same, at the semicolon if its
+// own commas have a space behind them and those under it stand between digits (12,50).
 export function sniff(text) {
   const s = String(text), sep = SEP_LINE.exec(s);
   if (sep) return sep[1];
-  let q = false, any = false, n = { "\t": 0, ",": 0, ";": 0 };
-  const lines = [], best = (c) => (c["\t"] ? "\t" : c[";"] > c[","] ? ";" : ","), of = (c) => c["\t"] + c[","] + c[";"];
-  for (const ch of s) {
+  const none = () => ({ "\t": 0, ",": 0, ";": 0, tight: false, loose: false });      // tight: a comma without a space behind it; loose: one not between digits
+  let q = false, any = false, n = none();
+  const lines = [], best = (c) => (c["\t"] ? "\t" : c[";"] > c[","] ? ";" : ","), of = (c) => c["\t"] + c[","] + c[";"], both = (c) => !c["\t"] && c[","] > 0 && c[";"] > 0;
+  const cut = ([a, ...rest]) => {
+    if (!both(a) || !rest.length) return best(a);
+    const same = (d) => rest.filter((c) => c[d] === a[d]).length, semi = same(";"), comma = same(",");
+    if (Math.max(semi, comma) * 2 <= rest.length) return best(a);
+    return semi !== comma ? (semi > comma ? ";" : ",") : a.tight || rest.some((c) => c.loose) ? best(a) : ";";
+  };
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
     if (ch === '"') { q = !q; any = true; } else if (q) continue;
     else if (ch === "\n" || ch === "\r") {
-      if (any) { lines.push(n); if (of(lines[0]) || lines.length > 20) break; }
-      any = false; n = { "\t": 0, ",": 0, ";": 0 };
-    } else if (ch in n) { n[ch]++; any = true; } else if (ch.trim() && ch !== "\uFEFF") any = true;
+      if (any) { lines.push(n); if ((of(lines[0]) && !both(lines[0])) || lines.length > 20) break; }
+      any = false; n = none();
+    } else if (ch === "\t" || ch === "," || ch === ";") {
+      n[ch]++; any = true;
+      if (ch === ",") { if (s[i + 1] !== " ") n.tight = true; if (!/\d/.test(s[i - 1] || "") || !/\d/.test(s[i + 1] || "")) n.loose = true; }
+    } else if (ch.trim() && ch !== "\uFEFF") any = true;
   }
-  if (any && lines.length <= 20 && !of(lines[0] || n)) lines.push(n);
+  if (any && lines.length <= 20 && (!lines.length || !of(lines[0]) || both(lines[0]))) lines.push(n);
   if (!lines.length) return best(n);
-  const first = lines.findIndex(of), d = first > 0 ? best(lines[first]) : null;
-  return d && lines.length > first + 1 && lines.slice(first).every((c) => c[d] === lines[first][d]) ? d : best(lines[0]);
+  const first = lines.findIndex(of), d = first > 0 ? cut(lines.slice(first)) : null;
+  return d && lines.length > first + 1 && lines.slice(first).every((c) => c[d] === lines[first][d]) ? d : cut(lines);
 }
 
 // Rows of fields. Quotes may hold delimiters, line breaks and doubled quotes.

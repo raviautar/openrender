@@ -103,3 +103,16 @@ test("400,- and 50.- are whole amounts, on import and in the tidy line, never mi
   const it = findIssues(m, "s1", (r, c) => m.sheets.s1.cells[`${"AB"[c]}${r + 1}`]?.v ?? null).find((x) => x.kind === "text");
   assert.deepEqual(it.ops.filter((o) => o.op === "cells.set").map((o) => o.values[0][0]), [1250, 400, -75.5]);
 });
+
+test("a header with a comma in a heading, Datum;Bedrag, EUR, is cut where the rows are", () => {
+  const cut = (s) => parseDelimited(s).map((r) => r.length);
+  const x = brought("Datum;Bedrag, EUR\n03-02-2026;12,50\n04-02-2026;1.250,00\n05-02-2026;7\n");
+  assert.deepEqual([x.sum("=SUM(B2:B4)"), x.rows[0]], [1269.5, ["Datum", "Bedrag, EUR"]]);
+  assert.deepEqual(cut("Datum;Bedrag, EUR\n3-2;12,50\n4-2;13,50"), [2, 2, 2], "every row with a comma too, no line break at the end");
+  assert.deepEqual(cut("Datum;Bedrag, EUR, incl. btw\n3-2;12\n4-2;13,50\nTotaal\n"), [2, 2, 2, 1]);
+  assert.deepEqual(cut("Kosten 2026\n\nDatum;Bedrag, EUR\n3-2;12,50\n4-2;13\n"), [1, 1, 2, 2, 2], "under a title");
+  // a comma file with a semicolon in a heading or in its texts
+  assert.deepEqual(cut("Name,Size; colour\nA,M; red\nB,L; blue\n"), [2, 2, 2]);
+  assert.deepEqual(cut("Name,Notes; more\nA,fine\nB,see page 4\n"), [2, 2, 2]);
+  assert.deepEqual(cut("a,b;c"), [2]);
+});
