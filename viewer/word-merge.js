@@ -42,6 +42,8 @@ export function tokens(runs, marksOf = () => PLAIN, atom = "") {
 }
 export const textOf = (toks) => toks.map((k) => k.text).join("");
 export const isWord = (k) => !!k && !k.sep && (!!k.atom || WORD.test(k.text));
+// A new line: between two blocks, or in a text of several lines.
+const isBreak = (k) => !!k && (!!k.sep || k.text === "\n");
 export const isGap = (k) => !!k && !k.sep && !k.atom && /^[^\S\n]+$/.test(k.text);
 const NEVER_GLUED = new RegExp(`[${SINGLE}]`, "u");
 // Two words that came from different sides never run together into one.
@@ -97,6 +99,10 @@ export const textSame = (x, y) => x.length === y.length && x.every((k, i) => k.t
 // Both sides' changes to a list of tokens, in one list; null when both changed the same words. Added at the same place:
 // theirs (p) first, they were saved first. Of words both started with the same letters (a save whose answer was lost),
 // the shared part goes in once.
+//
+// Both go in where that is certain: they changed other words, or one of the two only took words out or pressed Enter.
+// Where both wrote in the same words, or in two next to each other, it is one sentence written two ways: null, and who
+// asked keeps both.
 export function mergeTokens(a, c, p, chars = false) {
   const mc = chars ? new Map(shared(a, c)) : anchored(a, c), mp = chars ? new Map(shared(a, p)) : anchored(a, p);
   const out = [];
@@ -109,17 +115,25 @@ export function mergeTokens(a, c, p, chars = false) {
     if (textSame(C, A)) add = textSame(P, A) ? C.map((x, i) => styled(A[i], x, P[i])) : P;
     else if (textSame(P, A)) add = C;
     else if (textSame(C, P)) add = C;
-    else if (!A.length) add = bothAdded(C, P, chars && { before: a[k - 1], after: a[k] });
-    else if (!chars && A.every(isGap)) add = bothAdded(C, P);
-    else add = chars ? null : sideBySide(A, C, P, a[ai - 1], a[k]) || lettersOf(A, C, P);
+    else if (!A.length) add = bothAdded(C, P, chars && { before: a[k - 1], after: a[k] }, inLine(a, ai, k));
+    else if (!chars && A.every(isGap)) add = bothAdded(C, P, false, inLine(a, ai, k));
+    else add = chars ? null : sideBySide(A, C, P, a, ai, k) || lettersOf(A, C, P);
     if (!add) return null;
     if (chars) out.push(...add); else join(out, add);
     if (k < a.length) { if (chars) out.push(styled(a[k], c[ce], p[pe])); else join(out, [styled(a[k], c[ce], p[pe])]); }
     ai = k + 1; ci = ce + 1; pi = pe + 1;
   }
-  return out;
+  if (chars) return out;
+  // Each took out a part and nothing is left: nobody wanted that.
+  if (!out.some(isWord) && c.some(isWord) && p.some(isWord)) return null;
+  // What is left where words went, and neither of them has: a space at the start or the end of a line, an empty line.
+  const end = (l, i) => i < 0 || i >= l.length || isBreak(l[i]);
+  const tidy = (l, over) => (l.some((_, i) => over(l, i)) && ![c, p].some((x) => x.some((_, i) => over(x, i))) ? l.filter((_, i) => !over(l, i)) : l);
+  return tidy(tidy(out, (l, i) => isGap(l[i]) && (end(l, i - 1) || end(l, i + 1))), (l, i) => isBreak(l[i]) && !l[i].sep && (end(l, i - 1) || i === l.length - 1));
 }
-function bothAdded(C, P, inWord) {
+// Whether a[i..k] is in the middle of a line, words on both sides of it.
+const inLine = (a, i, k) => i > 0 && k < a.length && !isBreak(a[i - 1]) && !isBreak(a[k]);
+function bothAdded(C, P, inWord, within) {
   if (inWord) {
     // Inside one word, or at its end: "cart" and "cast" out of "cat" don't make a word together.
     if (WORD.test(inWord.before?.text || "") && WORD.test(C[0].text) && WORD.test(P[0].text)) return null;
@@ -134,9 +148,10 @@ function bothAdded(C, P, inWord) {
   const n = Math.min(C.length, P.length);
   while (s < n && C[s].t === P[s].t) s++;
   while (e < n - s && C[C.length - 1 - e].t === P[P.length - 1 - e].t) e++;
-  // A lone space both added is no start in common.
-  if (!C.slice(0, s).some(isWord)) s = 0;
-  if (!C.slice(C.length - e).some(isWord)) e = 0;
+  // A lone space both added is no start in common. Return in the middle of a line is, when one of them did no more.
+  const same = (k) => isWord(k) || (within && isBreak(k) && [C, P].some((X) => X.some(isBreak) && !X.some(isWord)));
+  if (!C.slice(0, s).some(same)) s = 0;
+  if (!C.slice(C.length - e).some(same)) e = 0;
   const c = C.slice(s, C.length - e), p = P.slice(s, P.length - e), tail = C.slice(C.length - e);
   const cs = c.findIndex((k) => k.sep), ps = p.findIndex((k) => k.sep);
   let mid;
@@ -147,11 +162,11 @@ function bothAdded(C, P, inWord) {
   else return null;
   return [...C.slice(0, s), ...mid, ...tail];
 }
-// A stretch both sides changed, but not the same words of it: one changed a word, the other joined the next line to it, or
-// wrote a word beside it. Null when a word was changed by both, or one wrote between words the other took out.
-function sideBySide(A, C, P, prev, next) {
-  const added = (X) => shared(A, X).length === A.length;
-  if (!A.some((k) => k.sep) && !added(C) && !added(P)) return null;
+// A stretch both sides changed (A: a[from..to]), but not the same words of it: one changed a word, the other joined the
+// next line to it, broke the line there, took the word beside it out or wrote one. Null when a word was changed by both,
+// or one wrote between words the other took out.
+function sideBySide(A, C, P, a, from, to) {
+  const prev = a[from - 1], next = a[to];
   const side = (X) => {
     const m = new Map(shared(A, X)), ins = A.map(() => []).concat([[]]);
     let g = 0, x = 0;
@@ -164,7 +179,10 @@ function sideBySide(A, C, P, prev, next) {
     return { m, ins };
   };
   const c = side(C), p = side(P), goes = (s, i) => isWord(A[i]) && !s.m.has(i);
-  for (let i = 0; i < A.length; i++) if (goes(c, i) && goes(p, i)) return null;
+  const wrote = (s) => s.ins.some((l) => l.some(isWord)), took = (s) => A.some((_, i) => goes(s, i));
+  if (!A.some((k) => k.sep) && wrote(c) && wrote(p) && took(c) && took(p)) return null;
+  // (The same word taken out by both is gone, as long as neither put another in its place.)
+  if (wrote(c) || wrote(p)) for (let i = 0; i < A.length; i++) if (goes(c, i) && goes(p, i)) return null;
   // Whether the words beside gap g, in its line, went on that side: what was written there has no place any more.
   const cut = (s, g) => {
     const at = (i, by) => { for (; i >= 0 && i < A.length; i += by) { if (A[i].sep) return 0; if (isWord(A[i])) return goes(s, i) ? -1 : 1; } const k = by < 0 ? prev : next; return k && !k.sep ? 1 : 0; };
@@ -172,11 +190,21 @@ function sideBySide(A, C, P, prev, next) {
     return l <= 0 && r <= 0 && l + r < 0;
   };
   for (let g = 0; g <= A.length; g++) if ((c.ins[g].some(isWord) && cut(p, g)) || (p.ins[g].some(isWord) && cut(c, g))) return null;
+  // Return pressed where the other took out all the words before it in its line, or all after it: no empty line.
+  const bare = (s, g) => [-1, 1].some((by) => {
+    if (s.ins[g].some(isWord)) return false;
+    for (let i = from + g - (by < 0 ? 1 : 0); ; i += by) {
+      if (i < 0 || i >= a.length || isBreak(a[i])) return true;
+      const n = i - from, on = n >= 0 && n < A.length;
+      if ((isWord(a[i]) && !(on && goes(s, n))) || (on && s.ins[by < 0 ? n : n + 1].some(isWord))) return false;
+    }
+  });
+  for (const [x, y] of [[c, p], [p, c]]) x.ins = x.ins.map((l, g) => (l.some(isBreak) && !l.some(isWord) && took(y) && bare(y, g) ? l.filter((k) => !isBreak(k)) : l));
   const out = [];
   for (let g = 0; g <= A.length; g++) {
     const x = c.ins[g], y = p.ins[g];
     // (A word written before the one the other changed stays before it.)
-    const add = !x.length || textSame(x, y) ? y : !y.length ? x : goes(p, g) && c.m.has(g) ? join([...x], y) : goes(c, g) && p.m.has(g) ? join([...y], x) : bothAdded(x, y);
+    const add = !x.length || textSame(x, y) ? y : !y.length ? x : goes(p, g) && c.m.has(g) ? join([...x], y) : goes(c, g) && p.m.has(g) ? join([...y], x) : bothAdded(x, y, false, inLine(a, from + g, from + g));
     if (!add) return null;
     join(out, add);
     if (g < A.length && c.m.has(g) && p.m.has(g)) join(out, [styled(A[g], C[c.m.get(g)], P[p.m.get(g)])]);
