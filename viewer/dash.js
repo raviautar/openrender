@@ -820,12 +820,13 @@ export async function startDash(A, ctx = {}) {
     const n = Object.keys(S.docs.datasets || {}).length + S.calcs.length;
     const c = $(".dx-count");
     if (c) c.textContent = n ? String(n) : "";
+    const short = Object.entries(S.docs.datasets || {}).map(([id]) => [id, S.results.get(id)?.place?.rest]).find(([, n]) => n);
     const off = (S.report?.runs?.marks || []).length, threw = pageErrors(S.report, S.docs.broken).length;
     const sb = $("#dx-sources");
     const failed = Object.keys(S.docs.datasets || {}).filter((id) => { const s = S.results.get(id)?.status; return s && s !== "ok" && s !== "loading"; });
     if (sb) {
-      const tip = threw ? "Sources: something on the page didn't work" : failed.length ? `Sources: ${failed.length === 1 ? `${titleOf(failed[0])} didn't load` : `${failed.length} didn't load`}` : off ? `Sources: ${off === 1 ? "1 number doesn't" : `${off} numbers don't`} match the data` : "Sources";
-      sb.classList.toggle("dx-has-off", !!(off || threw || failed.length));
+      const tip = threw ? "Sources: something on the page didn't work" : failed.length ? `Sources: ${failed.length === 1 ? `${titleOf(failed[0])} didn't load` : `${failed.length} didn't load`}` : off ? `Sources: ${off === 1 ? "1 number doesn't" : `${off} numbers don't`} match the data` : short ? `Sources: ${titleOf(short[0])} leaves out ${short[1].toLocaleString("en-US")} row${short[1] === 1 ? "" : "s"} of its list` : "Sources";
+      sb.classList.toggle("dx-has-off", !!(off || threw || failed.length || short));
       sb.setAttribute("data-tip", tip); sb.setAttribute("aria-label", tip);
     }
   }
@@ -1594,7 +1595,7 @@ export async function startDash(A, ctx = {}) {
     loadForPanel(Object.keys(S.docs.datasets || {}));
     for (const [id, ds] of Object.entries(S.docs.datasets || {})) {
       const st = sourceRight(ds, S.results.get(id), ago);
-      const right = st.failed ? `<span class="dx-bad dx-failed">${DI.warn}Failed</span>` : esc(st.text);
+      const right = st.failed ? `<span class="dx-bad dx-failed">${DI.warn}Failed</span>` : S.results.get(id)?.place?.rest ? `${esc(st.text)}, <span class="dx-bad">${S.results.get(id).place.rest.toLocaleString("en-US")} left out</span>` : esc(st.text);
       groups[groupOf(ds)].push(`<button type="button" class="dp-item dx-src" data-id="${esc(id)}"><span class="dx-ic">${ds.source?.kind === "file" ? DI.file : ds.source?.kind === "store" ? DI.rows : DI.live}</span><span class="dx-t">${esc(ds.title || id)}</span> <span class="dx-r">${right}</span></button>`);
     }
     for (const c of S.calcs) groups.Calculations.push(`<button type="button" class="dp-item dx-src" data-id="${esc(c.id)}" data-calc="1"><span class="dx-ic">${DI.fx}</span><span class="dx-t">${esc(c.title || c.id)}</span> <span class="dx-r">${c.status === "ok" ? esc(c.shown || fmtShort(c.value)) : c.status === "error" ? `<span class="dx-bad dx-failed">${DI.warn}Failed</span>` : "…"}</span></button>`);
@@ -1639,7 +1640,7 @@ export async function startDash(A, ctx = {}) {
     if (pick?.mark) body += `<div class="dx-pick">${pick.mark.value ? `<div class="dx-value">${esc(pick.mark.value)}</div>` : ""}<div class="dx-field">${esc(pick.mark.says || pick.mark.field || "")}</div></div>`;
     if (pick && p.trace) body += !CELLS.now() ? `<div class="dx-cells"><h3 class="dx-from">Comes from</h3><p class="dx-muted">Looking up its cells…</p></div>` : CELLS.now().cellsHtml(p.trace, { pick, name: sourceName, result: (x) => S.results.get(x), table, all: p.allFrom, title: pick.block || "" });
     const note = sourceNote(r);
-    if (note) body += `<p class="dx-off">${DI.warn}<span>${esc(note)}</span></p>`;
+    if (note) body += `<p class="dx-off">${DI.warn}<span>${esc(note)}${r.place?.rest && !A.readOnly ? ' <button type="button" class="link" data-a="rest">Count them too</button>' : ""}</span></p>`;
     const hlRow = pick?.row ?? -1, hlField = pick?.field || null;
     if (calc) {
       // What it is made of and what comes out first; how it is worked out is code, folded for who reads it.
@@ -1678,6 +1679,7 @@ export async function startDash(A, ctx = {}) {
     p.el.querySelector("[data-a=allfrom]")?.addEventListener("click", () => { p.allFrom = !p.allFrom; renderSources(); });
     p.el.querySelector(".dx-copy")?.addEventListener("click", () => navigator.clipboard?.writeText(calc.code).then(() => toast("Code copied")));
     p.el.querySelectorAll(".dx-filebar [data-a], .dx-req [data-a]").forEach((b) => b.addEventListener("click", () => sourceAction(id, b.dataset.a, b)));
+    p.el.querySelector("[data-a=rest]")?.addEventListener("click", (e) => sourceAction(id, "rest", e.currentTarget));
     p.el.querySelector(".dx-req-text")?.addEventListener("keydown", (e) => e.stopPropagation());
     if (ds?.source?.kind === "file" && ds.source.url) blobBytes(ds.source.url).then((b) => { const el = p.el.querySelector(".dx-bytes"); if (el && b) el.textContent = ` · ${bytes(b.length)}`; });
   }
@@ -1696,7 +1698,7 @@ export async function startDash(A, ctx = {}) {
     const lines = [];
     if (src.kind === "url") lines.push(`<div class="dx-kv"><span>URL</span><code>${esc(src.url)}</code></div>`, src.format ? `<div class="dx-kv"><span>Format</span><code>${esc(src.format)}</code></div>` : "");
     if (src.kind === "sqlite") lines.push(`<div class="dx-kv"><span>File</span><code>${esc(src.file)}</code></div>`, `<div class="dx-code"><pre><code>${esc(src.query)}</code></pre></div>`);
-    if (src.kind === "sheet") lines.push(`<div class="dx-kv"><span>Sheet</span><a href="/a/${enc(src.artifact)}" target="_blank">${esc(sheetName(src.artifact) || "Open the sheet")}</a></div>`, src.sheet && !/^s\d+[a-z0-9]*$/.test(src.sheet) ? `<div class="dx-kv"><span>Tab</span><code>${esc(src.sheet)}</code></div>` : "", src.range ? `<div class="dx-kv"><span>Range</span><span><code>${esc(src.range)}</code>${/Rows added below come along/.test(ds.description || "") ? " with room for more rows" : ""}</span></div>` : "");
+    if (src.kind === "sheet") lines.push(`<div class="dx-kv"><span>Sheet</span><a href="/a/${enc(src.artifact)}" target="_blank">${esc(sheetName(src.artifact) || "Open the sheet")}</a></div>`, src.sheet && !/^s\d+[a-z0-9]*$/.test(src.sheet) ? `<div class="dx-kv"><span>Tab</span><code>${esc(src.sheet)}</code></div>` : "", src.range ? `<div class="dx-kv"><span>Range</span><span><code>${esc(src.range)}</code>${/Rows added below come along/.test(ds.description || "") ? " with room for more rows" : src.until === "list" ? " and the rows added under it" : ""}</span></div>` : "");
     if (src.kind === "store") lines.push(`<div class="dx-kv"><span>Path</span><code>${esc(src.path)}</code></div>`);
     const names = blanksOf(src);
     if (names.length) {
@@ -1752,16 +1754,25 @@ export async function startDash(A, ctx = {}) {
       } catch (e) { out.innerHTML = `<span class="dx-bad">${esc(e.message)}</span>`; }
       return;
     }
+    const store = async (source) => {
+      await saveOn({ post: postDash, read: () => req("GET", base), docs: S.docs, build: (docs) => {
+        const { updated, ...rest } = docs.datasets[id] || ds;
+        void updated;
+        return [{ op: "set", path: `datasets/${id}`, data: { ...rest, source } }];
+      } });
+      p.editing = false;
+      S.docs = await req("GET", base);
+      if (S.frame) { S.frame.docs = { ...S.frame.docs, datasets: S.docs.datasets }; deliver(S.frame, id, { force: true }); }
+    };
+    // the rows of a list under the address a source has: read on to its end from now on (lib/sheet-place.mjs)
+    if (a === "rest") {
+      const n = r.place.rest;
+      try { await store({ ...ds.source, until: "list" }); toast(`${n.toLocaleString("en-US")} more row${n === 1 ? " is" : "s are"} counted now`); renderSourceView(); } catch (e) { toast(e.message, { error: true }); }
+      return;
+    }
     if (a === "save") {
       try {
-        await saveOn({ post: postDash, read: () => req("GET", base), docs: S.docs, build: (docs) => {
-          const { updated, ...rest } = docs.datasets[id] || ds;
-          void updated;
-          return [{ op: "set", path: `datasets/${id}`, data: { ...rest, source: draft } }];
-        } });
-        p.editing = false;
-        S.docs = await req("GET", base);
-        if (S.frame) { S.frame.docs = { ...S.frame.docs, datasets: S.docs.datasets }; deliver(S.frame, id, { force: true }); }
+        await store(draft);
         toast("Saved. The page loads it again.");
         renderSourceView();
       } catch (e) { out.innerHTML = `<span class="dx-bad">${esc(e.message)}</span>`; }
