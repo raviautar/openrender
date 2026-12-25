@@ -208,11 +208,15 @@ export function makeMotionTools({ client, artifactLink, agent, ToolError, seen }
     try { after = applyOps(m, ops.map((o) => (isObj(o) ? { ...o, ...(o.sound ? { sound: bare(o.sound) } : {}), ...(o.set ? { set: bare(o.set) } : {}) } : o))).motion; } catch {}
     const L = layoutOf(after), voice = voicesOf(after, L, (src) => src === NOT_YET || /(^|\/)made-[0-9a-f]{16}\.wav$/.test(src))[0], read = (why) => ({ got: byReading(lines, { from: 0, total: L.total }), by: `${lines.length}, timed by how long they take to read: ${why}` });
     if (!voice || voice.score <= 0) return read("no voice is in it");
-    let spans;
-    try { spans = heardIn(voice, (await client.call("GET", `${at(aid)}/speech?src=${enc(voice.src)}`)).spans); } catch (e) { return read(`the voice in ${voice.src} couldn't be read (${e.message})`); }
+    let spans, past = 0;
+    try {
+      const r = await client.call("GET", `${at(aid)}/speech?src=${enc(voice.src)}`), last = voice.parts.at(-1);
+      spans = heardIn(voice, r.spans);
+      past = (r.spans.at(-1)?.[1] ?? 0) - last.start + last.at - L.total;
+    } catch (e) { return read(`the voice in ${voice.src} couldn't be read (${e.message})`); }
     if (!spans.length) return read(`nobody is heard in ${voice.src}`);
     const got = fitTo(lines, spans, { total: L.total });
-    return { got, by: `${got.length}, timed to the pauses in ${voice.src}, from ${r2(got[0].from)} to ${r2(got.at(-1).to)} s${pace(got) > 21 ? ". That is a lot of words for this voice: are they what is said in it?" : ""}` };
+    return { got, by: `${got.length}, timed to the pauses in ${voice.src}, from ${r2(got[0].from)} to ${r2(got.at(-1).to)} s${past > 0.3 ? `. The voice goes on until ${r2(L.total + past)} s and the animation ends at ${r2(L.total)}: make the scenes longer, then send the captions again` : pace(got) > 21 ? ". That is a lot of words for this voice: are they what is said in it?" : ""}` };
   }
 
   const sceneOf = (m, name) => m.scenes.find((s) => s.id === name) || m.scenes.find((s) => s.name?.toLowerCase() === String(name).toLowerCase());

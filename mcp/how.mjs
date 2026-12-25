@@ -49,6 +49,18 @@ translate, rotate, mirror and scale use the shape up: shape.clone().translate(..
 So that it closes: joined solids overlap a little, a cutter goes 1 mm past the face it cuts, corners are rounded in the outline, and a fillet comes last, with room at both ends of its edge
 Several pieces: return [{shape, name: "Lid", color: "#c2410c"}, ...], set apart as they are printed; clearance between pieces that fit: 0.2 to 0.4 mm
 get_code run says its size, its volume and a gap in its surface; look_at shows it from above, the front, the side and at an angle with its sizes: hold them against what was asked. export_artifact format stl or 3mf (printing), step (CAD). The person turns it, changes params and takes the files out themselves.`,
+  motion: `An animation is one JSON file (motion in create_artifact and write_motion; edit_motion changes parts of it). Scenes play one after another, times are seconds into the scene:
+{"size": [1920, 1080], "theme": {"ground": "#f4efe6", "ink": "#1b2a22", "accent": "#d9582b"}, "scenes": [
+ {"id": "hook", "length": 4, "camera": {"keys": {"zoom": [[0, 1], ["tail", 1.05, "linear"]]}}, "elements": [
+  {"id": "title", "type": "text", "text": "Forty loaves", "y": 470, "size": 180, "weight": 700, "in": {"type": "slide", "by": "word"}},
+  {"id": "count", "type": "text", "text": "{value} sold by nine", "y": 690, "size": 64, "value": 0, "from": 0.5, "in": {"type": "fade"}, "keys": {"value": [[0.7, 0], [2, 40, "out"]]}}]},
+ {"id": "end", "length": 3, "transition": {"type": "push"}, "elements": [
+  {"id": "sun", "type": "shape", "shape": "ellipse", "w": 420, "h": 420, "fill": "var(--accent)", "from": 0.4, "in": {"type": "pop"}}]}],
+ "sounds": [{"id": "music", "make": {"mood": "warm"}, "volume": 0.5}, {"id": "whoosh", "make": {"effect": "whoosh"}, "at": 3.6}]}
+x, y: an element's middle (left out: the frame's). type: text, shape (rect, ellipse, line, polygon, path), image and video (src "assets/...", put there with write_file {from}), svg, group, code. in, out: fade, slide, pop, blur, wipe, reveal, draw, type; by word or letter. keys: {property: [[time, value, ease]]} moves any number. under, over: elements below or above every scene.
+Sounds: src is the user's file; make has mood (calm, warm, bright, steady, playful, tense) or effect (whoosh, swish, pop, click, tick, chime, done, rise, hit, drop, sparkle, typing). duck: {"under": "voice"} turns one down under another.
+A voice of the user's: add it as a sound, make the scenes as long as it is, then edit_motion {captions: "one line\\nfor each caption"} with the words said times them to its pauses. get_motion has those times: build the scenes on them.
+Big type (headlines from 110 px, nothing under 36), one idea a scene, 2 to 5 s each; something moves slowly while the rest stands still; the end rests. look_at {id, times} before you call it done; export_artifact makes the mp4. The motion skill has the rest.`,
   "design-system": `How a design system's files are written (write_design_system, {path: text | {"from"|"base64": "..."} | null to remove it}), all at once:
 tokens.json: {"color": {"themes": [{"id": "light", "name": "Light"}, {"id": "dark", "name": "Dark"}], "tokens": [{"name": "ink", "value": {"light": "#14202E", "dark": "#EEF2F7"}, "usage": "Body copy on surface"}, {"name": "focus", "value": "{ink}"}]}, "type": {"families": {"sans": "\\"Work Sans\\", system-ui, sans-serif"}, "groups": [{"name": "Text", "family": "sans", "styles": [{"name": "body", "fontSize": 16, "lineHeight": 1.5, "fontWeight": 400}]}]}, "spacing": {"tokens": [{"name": "space-1", "value": 4}]}}; radius, shadow (a value per theme, as a colour) and any other family are like spacing. A name is var(--name), a type style is the class .name; colours are hex or rgb() and the like, another colour as {name}; the answer lists every value it refused, with why: fix those
 README.md: the brand book: the idea in plain words, then rules naming tokens; other *.md files are sections
@@ -60,4 +72,4 @@ tokens.css, manifest.json, api/ and the README's generated part are written for 
 
 // The kind of artifact a tool reads, for the first read of one on a connection. A design system is read far more often to
 // build with it than to write it: its files are said when one is made.
-export const READS = { get_canvas: "design", get_deck: "slides", get_whiteboard: "whiteboard", get_dashboard: "data", get_code: "code" };
+export const READS = { get_canvas: "design", get_deck: "slides", get_whiteboard: "whiteboard", get_dashboard: "data", get_code: "code", get_motion: "motion" };

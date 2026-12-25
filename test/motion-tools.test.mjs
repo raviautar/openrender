@@ -10,6 +10,7 @@ import { PIECE } from "./fixtures/motion.mjs";
 import { makeTools, ToolError } from "../mcp/tools.mjs";
 import { timesToSee, timeArg } from "../mcp/motion-tools.mjs";
 import { exportUrl, downloaded } from "../mcp/file-tools.mjs";
+import { HOW } from "../mcp/how.mjs";
 import { checkMotion, warnings, OPS } from "../viewer/motion-ops.js";
 
 let S, T;
@@ -104,6 +105,13 @@ test("the base goes along by itself after a read; another connection that hasn't
   const w = await ok("write_motion", { id, base, motion: PIECE() });
   assert.deepEqual([el(id, "headline").text, w.changed, w.length], ["Ship the idea, not the meeting", undefined, 8]);
   await refused("write_motion", { id, motion: { scenes: [] } }, /^Nothing was written: an animation has at least one scene/);
+});
+
+test("making the first one tells how an animation is written, once; its example is one that works", async () => {
+  const t = toolsOf(), a = await ok("create_artifact", { type: "motion", title: "First" }, t); assert.equal(a.how, HOW.motion);
+  assert.equal((await ok("create_artifact", { type: "animation", title: "Second" }, t)).how, undefined);
+  const example = JSON.parse(HOW.motion.slice(HOW.motion.indexOf("\n{") + 1, HOW.motion.indexOf("\nx, y:")));
+  const r = await ok("write_motion", { id: a.id, motion: example }, t); assert.deepEqual([r.length, r.warnings, r.made?.length], [7, undefined, 2]);
 });
 
 test("captions from an SRT or VTT text take the place of the ones there", async () => {

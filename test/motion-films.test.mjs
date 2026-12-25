@@ -46,5 +46,8 @@ test("plain lines become captions over the voice; without one they are timed by 
   assert.match(r.captions, /^6, timed to the pauses in assets\/take\.wav, from 1\.5\d? to/);
   const { captions } = await ok("get_motion", { id }); assert.deepEqual(captions.map((c) => c.text), LINES);
   captions.forEach((c, i) => assert.ok(Math.abs(c.from + 0.08 - 1 - v.starts[i]) < 0.15, `${c.text} at ${c.from}, said at ${(1 + v.starts[i]).toFixed(2)}`));
+  // an animation shorter than the voice: said, with what to do
+  await ok("edit_motion", { id, ops: [{ op: "scene.set", scene: "a", set: { length: 8 } }] });
+  assert.match((await ok("edit_motion", { id, captions: LINES.join("\n") })).captions, /The voice goes on until [\d.]+ s and the animation ends at 8: make the scenes longer/);
   await assert.rejects(T.call("edit_motion", { id, captions: " \n" }), /there are no captions in that text/);
 });
