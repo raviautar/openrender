@@ -6,6 +6,16 @@
 
 - On the hosted site, search finds a render by the colours it shows ("blue", "plum"), as it does on your computer. A render gets its colours the next time it is saved.
 
+### Docs
+
+- Tabs in a Word file stay tabs, in the doc, on paper and back out to Word, so opening hours and other columns made with tabs line up; a tab put in or taken out in a file that comes back is a change. They came in as spaces.
+- A Word file of a doc gives each paragraph its own id. When it comes back, a change to one of two lines that read the same goes to its own line, where the id and the words agree; where they point at different lines, it waits.
+- A Word file's contents list has its page numbers at once (about where Word puts them; Word puts in its own when it updates the file). It had none until then.
+- Pasted from a web page, Word or Google Docs, words keep a colour or a highlight somebody chose; the page's own black, grey, white, link blue, and the one colour a whole page is written in, stay out.
+- The find box in a doc says "Find in the doc" (it said "Find on every page").
+- An agent's suggestion accepted after its line was changed stays on that line (its words there now, or it says what is there), never a line further on that starts with the same words.
+- A Word file that comes back: when a line was taken out and the one beside it reworded, and you changed one of the two meanwhile, both wait for your look. Your words could end up in the other line.
+
 ### Designs
 
 - On an artboard that still shows its picture, the first double-click on its words opens them for typing, as on any other.

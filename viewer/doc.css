@@ -89,7 +89,7 @@ body.doc-viewing-version .doc-margin { visibility: hidden; }
   padding-bottom: 40px;
 }
 .doc-blocks .blk { position: relative; margin-left: calc(var(--ind, 0) * 26px); padding: 1px 0; }
-.doc-blocks .tx { min-height: 1.6em; white-space: pre-wrap; word-break: break-word; outline: 0; }
+.doc-blocks .tx { min-height: 1.6em; white-space: pre-wrap; word-break: break-word; outline: 0; tab-size: 3.25em; }   /* (a tab: Word's half inch at 11 pt) */
 /* What a folded heading or a closed toggle hides stays hidden whatever kind of line it is: lists, headings and callouts
    set their own display further down, and at the same weight the later rule would win. */
 .doc-blocks .hidden:not(.by-fold) { display: none !important; }

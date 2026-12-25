@@ -205,16 +205,25 @@ export function lostPictures(blocks, paths) {
 // About how many pages blocks take when printed or as a PDF, as docPage lays them out (doc-md.js: 11 pt, 981 px to a page,
 // 741 px across on a wide page and 640 else). A picture's height isn't known here: a landscape one is assumed.
 export function roughPages(blocks, across = false) {
-  // (PAGE: the height of A4 within the print margins of doc-md.js, 20 and 18 mm, in CSS pixels)
-  const W = across ? 741 : 640, LINE = 23.5, PAGE = 931, hs = headings(blocks);
+  return roughLayout(blocks, across ? PDF_WIDE : PDF).pages;
+}
+// (PAGE: the height of A4 within the print margins of doc-md.js, 20 and 18 mm, in CSS pixels)
+const PDF = { W: 640, LINE: 23.5, PAGE: 931, after: 6, top: 70, tall: { h1: 70, h2: 55, h3: 44, h4: 40, h5: 38, h6: 38 }, list: 29, toc: 28 };
+const PDF_WIDE = { ...PDF, W: 741 };
+// The same for a Word file of the doc (lib/docx.mjs: 11 pt at 1.15 lines and 6 pt after, its headings' sizes and spaces),
+// on a page w by h CSS pixels within its margins, with a title on top or not.
+export const wordPage = (w, h, title = true) => ({ W: w, LINE: 19.4, PAGE: h, after: 8, top: title ? 62 : 0, tall: { h1: 64, h2: 52, h3: 44, h4: 38, h5: 34, h6: 32 }, list: 3, toc: 40 });
+// pages: how many; at: the page each block starts on (a heading too near a page's foot to keep a line under it: the next).
+export function roughLayout(blocks, m = PDF) {
+  const { W, LINE, PAGE, tall } = m, hs = headings(blocks);
   const lines = (s, w = W, px = 6.6) => String(s).split("\n").reduce((n, l) => n + Math.max(1, Math.ceil((wide(l) * px) / Math.max(60, w))), 0);
-  const tall = { h1: 70, h2: 55, h3: 44, h4: 40, h5: 38, h6: 38 };
-  let pages = 0, y = tall.h1;
+  let pages = 0, y = m.top;
+  const at = [];
   blocks.forEach((b, i) => {
-    const text = b.inl ? readText(b.inl) : "", share = (b.width || 100) / 100;
+    const text = b.inl ? readText(b.inl) : "", share = (b.width || 100) / 100, top = y;
     if (b.type === "divider") { if (b.page) { pages += Math.ceil(y / PAGE); y = 0; } else y += 37; }
     else if (tall[b.type]) y += tall[b.type];
-    else if (b.type === "toc") y += tocOf(hs, b).length * LINE + 28;
+    else if (b.type === "toc") y += tocOf(hs, b).length * LINE + m.toc;
     else if (b.type === "image") y += b.float ? 0 : W * share * 0.55 + 24;
     else if (b.type === "code") y += (b.text || "").split("\n").length * 20 + 48;
     else if (b.type === "chart") { const a = readArt(b); y += W * ((a.width || 100) / 100) * 0.52 + 80 + (a.caption ? 30 : 0); }
@@ -226,8 +235,10 @@ export function roughPages(blocks, across = false) {
       for (const r of cells) y += 13 + LINE * Math.max(1, ...r.map((c, k) => (fits ? 1 : Math.ceil((c - 19) / Math.max(40, Math.min(need[k], (W * Math.sqrt(need[k])) / sum) - 19)))));
       y += 24;
     } else if (b.type === "callout") y += lines(text, W - 52) * LINE + 40;
-    else if (LIST_TYPES.includes(b.type)) y += lines(text, W - 40 - 24 * (b.indent || 0)) * LINE + (blocks[i - 1]?.type === b.type ? 0 : 29);
-    else y += lines(text) * LINE + 6;
+    else if (LIST_TYPES.includes(b.type)) y += lines(text, W - 40 - 24 * (b.indent || 0)) * LINE + (blocks[i - 1]?.type === b.type ? 0 : m.list);
+    else y += lines(text) * LINE + m.after;
+    const room = PAGE - (top % PAGE);
+    at[i] = b.type === "divider" && b.page ? pages + 1 : pages + Math.floor(top / PAGE) + 1 + (tall[b.type] && room < tall[b.type] + 2 * LINE ? 1 : 0);
   });
-  return Math.max(1, Math.ceil(pages + y / PAGE));
+  return { pages: Math.max(1, Math.ceil(pages + y / PAGE)), at };
 }
