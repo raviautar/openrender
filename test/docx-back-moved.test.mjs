@@ -205,6 +205,17 @@ test("she takes a line out and rewords the one beside it into much what it said,
   assert.deepEqual([r.now, r.waits], [["Intro.", "The shop opens at ten.", "The bakery sells bread.", "End."], 1]);
 });
 
+test("a line she made into another one by adding words, that other one taken out, where which line is meant can't be told: nothing is gone while the new waits", async () => {
+  const lines = ["Intro.", "Rent", "Paint and drills.", "Rent", "We hire three people.", "Rent in Delft", "End."];
+  for (const tracked of [false, true]) for (const hers of [["Intro.", "Rent in Delft", "Paint and drills.", "Rent", "We hire three people.", "End."], ["Intro.", "Rent", "Paint and drills.", "Rent in Delft", "We hire three people.", "End."]]) {
+    const { now } = await session(lines, hers, { tracked });
+    assert.equal(now.filter((v) => v === "Rent in Delft").length, 1, `tracked ${tracked}: ${JSON.stringify(now)}`);
+  }
+  // and beside it: the line taken out waits when her new words for the other do
+  const two = ["Intro.", "Rent 1.250 a month", "Paint and drills.", "Ask Femke about the permit.", "Rent 1.250 a month", "End."], r = await session(two, ["Intro.", "Rent 1.250 a month", "Paint and drills.", "Ask 1.250 a month", "End."]);
+  assert.ok(r.waits >= 2 ? r.now.includes("Ask Femke about the permit.") : r.waits === 0, JSON.stringify(r));
+});
+
 test("a figure she changed in a line he changed too: it waits, and never goes into another line that begins the same", async () => {
   const lines = ["Intro.", "Rent 1.250 a month", "Staff.", "Rent 1.250 a month without heating", "End."], hers = lines.with(1, "Rent 1.400 a month");
   for (const tracked of [false, true]) for (const his of ["Rent 1.2500 a month", "Rent is 1.250 a month"]) {
