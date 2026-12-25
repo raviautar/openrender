@@ -819,7 +819,8 @@ export function initDocSide(ctx) {
     const over = overNow(s);
     if (over != null || s.unsure) el.dataset.over = "1";
     el.className = "mcard sg" + (S.active?.id === s.id ? " on" : "");
-    const q = (v) => (v.trim() ? `<em>“${esc((v = v.trim()).length > 140 ? v.slice(0, 140) + "…" : v).replace(/\n/g, "<br>")}”</em>` : blank(v));
+    // (its words as they are, a tab at a line's start or end kept and drawn as one)
+    const q = (v) => (v.trim() ? `<em>“${esc((v = v.replace(/^[^\S\t]+|[^\S\t]+$/g, "")).length > 140 ? v.slice(0, 140) + "…" : v).replace(/\n/g, "<br>").replace(/\t/g, '<span class="tab">\t</span>')}”</em>` : blank(v));
     const what = sgParts(s).map(([k, v]) => `<span class="k">${k}:</span> ${q(v)}`).join(" · ");
     el.innerHTML = `<div class="mc-head">${who(s.author, s.at)}<span class="grow"></span>
         ${s.refused ? "" : `<button type="button" class="icon-btn mc-accept" aria-label="Accept" data-tip="Accept">${icon("check", 15)}</button>`}

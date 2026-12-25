@@ -237,6 +237,7 @@ test("an agent's suggestions: one per edit, a replacement in place, an insert un
   assert.equal(sec.kind, "group");
   assert.equal(app.kind, "add");
   assert.deepEqual(sgParts(app), [["Add", "One more.\nAnd another."]], "blocks in an Add card keep a line break between them");
+  assert.deepEqual(sgParts({ kind: "add", markdown: "&#9;Monday\t9 to 5\n\nTuesday\t9 to 5&#9;\n" }), [["Add", "\tMonday\t9 to 5\nTuesday\t9 to 5\t"]], "a tab a line begins or ends with stays on its card");
   const desc = (await j("GET", `${base}/suggestions?describe=1`)).v;
   assert.ok(desc.every((d) => d.section === "Notes" && !d.gone), JSON.stringify(desc));
   assert.equal((await j("POST", `${base}/suggestions/${sec.id}/accept`, {})).status, 200);
