@@ -12,12 +12,14 @@
 //     names    one name written more ways than one in a column of names ("north" beside North, "WEST", "N."): Write
 //              them one way, the way most cells do
 //     dates    a date kept as text in a column of dates ("28-03-2026"): Make it a date, read as the column writes days
+//   issueSteps(the same)   a generator of the same work in short pieces, its return value the list: for a big sheet on the
+//                          page, which goes on between them
 //   An issue whose fix changes a typed total, or what one should say, has warn: the words to ask with first.
 //   repeatsIn(model, sid, g, value, cols)  the rows of g that repeat an earlier one in the columns cols: Remove duplicates
 //   splitPlan(model, sid, g, value, sep)   Split into columns: the column of g cut at sep (or the one most cells have)
 // The page asks before a fix that would change a formula's value (sheet-sort.js valueChanges says which).
 import { parseInput, isDateFormat, formatValue, textDay, readsAsDay, LOCALES, loc } from "./sheet-format.js";
-import { proof, bare, NUMBER } from "./sheet-read.js";
+import { proof, bare, NUMBER, amountIn } from "./sheet-read.js";
 import { addr, rangeText, colName } from "./sheet-formula.js";
 import { linesOf } from "./sheet-lines.js";
 
@@ -55,11 +57,16 @@ export function deleteRows(sid, rows) {
 
 // The rows of g (under its names) that repeat an earlier row, judged by the columns cols (all of g's by default); empty
 // rows don't count.
-export function repeatsIn(model, sid, g, value, cols = null) {
-  const S = model.sheets[sid], L = linesOf(S, g, value, true), from = L.head != null ? L.head + 1 : g.r1;
+export function repeatsIn(model, sid, g, value, cols = null) { return drain(repeatSteps(model, sid, g, value, cols)); }
+const drain = (steps) => { for (;;) { const x = steps.next(); if (x.done) return x.value; } };
+const PIECE = 1500;       // rows between two pieces
+function* repeatSteps(model, sid, g, value, cols = null, L = null) {
+  const S = model.sheets[sid]; L ||= linesOf(S, g, value, true);
+  const from = L.head != null ? L.head + 1 : g.r1;
   const by = cols || Array.from({ length: g.c2 - g.c1 + 1 }, (_, i) => g.c1 + i);
   const seen = new Map(), out = [];
   for (let r = from; r <= g.r2; r++) {
+    if (!((r - from + 1) % PIECE)) yield;
     const cells = by.map((c) => { const cell = S.cells[addr(r, c)]; return cell?.f ? `=${cell.f}` : JSON.stringify(cell?.v ?? null); });
     if (cells.every((x) => x === "null")) continue;
     const k = cells.join("\u0001");
@@ -68,12 +75,15 @@ export function repeatsIn(model, sid, g, value, cols = null) {
   return out;
 }
 
-export function findIssues(model, sid, value, { locale = model.book?.locale } = {}) {
+export function findIssues(model, sid, value, opt) { return drain(issueSteps(model, sid, value, opt)); }
+export function* issueSteps(model, sid, value, { locale = model.book?.locale } = {}) {
   const S = model.sheets[sid], g = usedBlock(model, sid);
   if (!S || !g) return [];
   const out = [], L = linesOf(S, g, value, true), from = L.head != null ? L.head + 1 : g.r1;
 
-  const reps = repeatsIn(model, sid, g, value);
+  yield;
+  const reps = yield* repeatSteps(model, sid, g, value, null, L);
+  yield;
   if (reps.length) out.push({ kind: "repeats", text: `${reps.length === 1 ? "A row is" : `${reps.length} rows are`} there twice (row ${reps.slice(0, 3).map((x) => x.r + 1).join(", ")}${reps.length > 3 ? "…" : ""})`, label: reps.length === 1 ? "Remove it" : "Remove them", cells: reps.map((x) => x.r), ops: deleteRows(sid, reps.map((x) => x.r)) });
 
   const spaced = [];
@@ -84,12 +94,12 @@ export function findIssues(model, sid, value, { locale = model.book?.locale } = 
   // North and West, "N." for North when it is the one name that starts so. The way most cells write it stays; spaces
   // around a word are the spaces fix's.
   const same = (t) => t.trim().replace(/\s+/g, " ").toLowerCase(), looks = (t) => (/^\p{Lu}/u.test(t) && t !== t.toUpperCase() ? 1 : 0);
-  const renamed = [];
+  const renamed = [], totalRows = new Set(L.totals || []), into = (list, more) => { for (const x of more) list.push(x); };
   for (let c = g.c1; c <= g.c2; c++) {
     const cells = [];
-    for (let r = from; r <= g.r2; r++) { if (L.totals?.includes(r)) continue; const cell = S.cells[addr(r, c)]; if (cell && !cell.f && typeof cell.v === "string" && cell.v.trim()) cells.push({ a: addr(r, c), v: cell.v }); }
+    for (let r = from; r <= g.r2; r++) { if (!((r - from + 1) % (PIECE * 5))) yield; if (totalRows.has(r)) continue; const cell = S.cells[addr(r, c)]; if (cell && !cell.f && typeof cell.v === "string" && cell.v.trim()) cells.push({ a: addr(r, c), v: cell.v }); }
     const by = new Map();
-    for (const x of cells) { const k = same(x.v); by.set(k, [...(by.get(k) || []), x]); }
+    for (const x of cells) { const k = same(x.v), was = by.get(k); if (was) was.push(x); else by.set(k, [x]); }
     if (cells.length < 4 || by.size * 2 > cells.length || by.size > 40) continue;       // free text, not names that come back
     const main = new Map();
     for (const [k, xs] of by) { const n = new Map(); for (const x of xs) n.set(x.v.trim(), (n.get(x.v.trim()) || 0) + 1); main.set(k, [...n].sort((a, b) => b[1] - a[1] || looks(b[0]) - looks(a[0]))[0][0]); }
@@ -111,13 +121,13 @@ export function findIssues(model, sid, value, { locale = model.book?.locale } = 
   // a typed total: a row that says total, with a plain number under a column of numbers (what it reads and adds up to)
   const show = (v, fmt) => formatValue(v, fmt, locale).text;
   const typed = [];
-  for (const r of L.totals || []) {
+  for (const r of totalRows) {
     if (r <= from) continue;
     for (let c = g.c1; c <= g.c2; c++) {
       const cell = S.cells[addr(r, c)];
       if (!cell || cell.f || typeof cell.v !== "number") continue;
       let top = r - 1, n = 0, sum = 0;
-      while (top >= from && !L.totals.includes(top)) { const v = value(top, c); if (typeof v === "number") { n++; sum += v; } top--; }
+      while (top >= from && !totalRows.has(top)) { const v = value(top, c); if (typeof v === "number") { n++; sum += v; } top--; }
       if (n >= 2) typed.push({ r, c, a: addr(r, c), says: cell.v, sum, top: top + 1, fmt: cell.fmt, label: String(value(r, g.c1) ?? "").trim() || "Total" });
     }
   }
@@ -139,10 +149,11 @@ export function findIssues(model, sid, value, { locale = model.book?.locale } = 
     if (L.head != null && CODES.test(String(value(L.head, c) ?? ""))) continue;
     let numbers = 0, dates = 0, ids = false; const seen = [], dec = { ",": 0, ".": 0 };
     for (let r = from; r <= g.r2; r++) {
+      if (!((r - from + 1) % (PIECE * 5))) yield;
       const cell = S.cells[addr(r, c)];
       if (!cell || cell.f || empty(cell.v)) continue;
       if (typeof cell.v === "number") { numbers++; if (isDateFormat(cell.fmt)) dates++; continue; }
-      if (typeof cell.v !== "string" || L.totals?.includes(r)) continue;
+      if (typeof cell.v !== "string" || totalRows.has(r)) continue;
       const t = cell.v.trim();
       if (either(t) || /^[+(]|^-?0\d/.test(t) || /\d\s+\d/.test(t)) { if (!either(t) && /^[+(]|^-?0\d+$|^0\d[\d\s]*$/.test(t)) { ids = true; break; } continue; }      // one id with a leading zero: the column is ids
       const b = bare(t), p = NUMBER.test(b) ? proof(b) : null;
@@ -152,18 +163,20 @@ export function findIssues(model, sid, value, { locale = model.book?.locale } = 
     if (ids) continue;
     const mark = dec[","] && dec["."] ? null : dec[","] ? "," : dec["."] ? "." : null;
     const words = [], unsure = [];
+    let k = 0;
     for (const x of seen) {
+      if (!(++k % PIECE)) yield;
       if (x.shaped && x.p === "" && !mark) { unsure.push(x); continue; }
       const by = !x.shaped ? locale : x.p === "" ? byMark(mark) : x.p ? byMark(x.p) : locale;
-      const p = parseInput(x.t, by);
+      const p = amountIn(x.t, by) || parseInput(x.t, by);
       // (a date only the other way round than the sheet's language, 28-03-2026 in English, is read below as its column writes days)
       if (isDateFormat(p.fmt) && !readsAsDay(x.t, by)) continue;
       if (typeof p.v === "number" && !p.text && (!isDateFormat(p.fmt) || dates * 2 > numbers)) words.push({ ...x, p });
     }
     const all = numbers + words.length + unsure.length;
-    if (words.length && all >= 2 && words.length < all && (numbers >= words.length || words.length >= 2)) asText.push(...words);
-    else if (words.length >= 2 && !numbers) asText.push(...words);
-    if (unsure.length && all >= 2) twoWays.push(...unsure);
+    if (words.length && all >= 2 && words.length < all && (numbers >= words.length || words.length >= 2)) into(asText, words);
+    else if (words.length >= 2 && !numbers) into(asText, words);
+    if (unsure.length && all >= 2) into(twoWays, unsure);
   }
   const put = (list) => list.map((x) => ({ op: "cells.set", sheet: sid, at: x.a, values: [[x.p.v]] })).concat(list.filter((x) => x.p.fmt).map((x) => ({ op: "cells.format", sheet: sid, range: x.a, fmt: x.p.fmt })));
   if (asText.length) out.push({ kind: "text", text: `${asText.length === 1 ? "A number is" : `${asText.length} numbers are`} kept as text (“${asText[0].was}”), so sums and charts leave ${asText.length === 1 ? "it" : "them"} out`, label: asText.length === 1 ? "Make it a number" : "Make them numbers", cells: asText.map((x) => x.a), ops: put(asText) });
@@ -172,6 +185,7 @@ export function findIssues(model, sid, value, { locale = model.book?.locale } = 
   for (let c = g.c1; c <= g.c2; c++) {
     let n = 0; const fmts = new Map(), texts = [];
     for (let r = from; r <= g.r2; r++) {
+      if (!((r - from + 1) % (PIECE * 5))) yield;
       const cell = S.cells[addr(r, c)];
       if (!cell || cell.f || empty(cell.v)) continue;
       if (typeof cell.v === "number" && isDateFormat(cell.fmt)) { n++; fmts.set(cell.fmt, (fmts.get(cell.fmt) || 0) + 1); }
