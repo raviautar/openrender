@@ -29,6 +29,7 @@ import { isDateFormat, parseInput, formatValue } from "./sheet-format.js";
 import { readColumns } from "./sheet-read.js";
 import { tableFrom, dataRows, sameName } from "./sheet-table.js";
 import { TOTAL } from "./sheet-op-parts.js";
+import { totalsRow } from "./sheet-ops.js";
 
 const has = (v) => v != null && v !== "";
 const plain = (x) => (x && typeof x === "object" ? x.v ?? null : x);
@@ -253,7 +254,9 @@ export function planAdd(model, engine, list, given, { to = {}, same = {}, take =
     const under = (r, c) => { const x = S.cells[addr(r, c)]; return x && (has(x.v) || x.f); };
     let room = 0; while (room <= n && !Array.from({ length: right - g.c1 + 1 }, (_, i) => g.c1 + i).some((c) => under(start + room, c))) room++;
     // (an empty row stays between the list and what stands under it)
-    const short = room > n ? 0 : list.total && room === 0 ? n : n - Math.max(0, room - 1);
+    // (none before the Total of an emptied list: it stood right under the rows)
+    const close = !list.rows.length && room <= n && totalsRow(S, start + room, g.c1, g.c2);
+    const short = room > n ? 0 : close ? n - room : list.total && room === 0 ? n : n - Math.max(0, room - 1);
     if (short) ops.push({ op: "rows.insert", sheet: sid, at: start + 1, count: short, widen: true });
     if (news.length) {
       let full = false; for (const r of [g.r1, ...(list.rows.length ? list.rows : fresh.map((_, i) => start + i))]) for (let i = 1; i <= news.length && !full; i++) full = !!under(r, g.c2 + i);
