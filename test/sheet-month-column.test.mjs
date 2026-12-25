@@ -176,3 +176,37 @@ test("a row put in right under the names of an invoice: every total that reads t
   assert.deepEqual(figures(6, 7, 8), [380, 330 * 0.21, 330 * 0.21 + 4.5]); assert.deepEqual([val(m, "s2", 0, 0), val(m, "s2", 0, 1)], [380, 380]);
   applySheetOps(m, typed.undo); applySheetOps(m, undo); assert.deepEqual(m, was);
 });
+
+test("a new month in a budget with subtotals: its first number brings the subtotal of its part and the grand total", () => {
+  for (const total of ["=SUBTOTAL(9,X2:X6)", "=X4+X6"]) {
+    const line = (r, a) => [a, ...["B", "C"].map((x) => total.replaceAll("X", x)), "=SUM(B7:C7)"], m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+    applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["Post", "Jan", "Feb", "Q1"], ["Rent", 100, 110, "=SUM(B2:C2)"], ["Gas", 20, 21, "=SUM(B3:C3)"], ["Home", "=SUBTOTAL(9,B2:B3)", "=SUBTOTAL(9,C2:C3)", "=SUM(B4:C4)"], ["Bus", 5, 6, "=SUM(B5:C5)"], ["Travel", "=SUBTOTAL(9,B5:B5)", "=SUBTOTAL(9,C5:C5)", "=SUM(B6:C6)"], line(7, "Total")] }, { op: "cols.insert", at: "D", widen: true }]);
+    const { results: [r] } = applySheetOps(m, [{ op: "cells.set", at: "D2", values: [[90]] }]);
+    assert.deepEqual(r.filled, ["D4", "D7"], total); assert.equal(val(m, "s1", 6, 3), 90); assert.equal(val(m, "s1", 6, 4), 105 + 20 + 116 + 21 + 90);
+  }
+});
+
+// a row typed cell by cell into a list, at each of its places, with or without an empty month before the row's total
+test("a row put in right under the names, or beside a month still empty, gets its own total", () => {
+  for (const gap of [false, true]) for (const at of [2, 3, 5, 6]) {
+    const m = { book: emptyBook(), sheets: { s1: emptySheet() } }, L = gap ? "D" : "C", E = gap ? "E" : "D", none = gap ? [null] : [], where = `${gap ? "March empty, " : ""}row ${at}`;
+    applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["Post", "Jan", "Feb", ...(gap ? ["Mar"] : []), "Total"], ...[2, 3, 4].map((r) => [`Post ${r}`, r, 2 * r, ...none, `=SUM(B${r}:${L}${r})`]), ...(at === 6 ? [] : [["Total", "=SUM(B2:B4)", "=SUM(C2:C4)", ...none, `=SUM(${E}2:${E}4)`]])] }]);
+    const r = at === 6 ? 5 : at; if (at !== 6) applySheetOps(m, [{ op: "rows.insert", at, widen: true }]);
+    for (const [c, v] of [["A", "Water"], ["B", 7], ["C", 8]]) applySheetOps(m, [{ op: "cells.set", at: `${c}${r}`, values: [[v]] }]);
+    assert.equal(m.sheets.s1.cells[`${E}${r}`]?.f, `=SUM(B${r}:${L}${r})`, where); if (at !== 6) assert.equal(val(m, "s1", 5, gap ? 4 : 3), 27 + 15, where);
+  }
+  // under the names, but the rows below don't agree; and another list past an empty column
+  const n = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(n, [{ op: "cells.set", at: "A1", values: [["Item", "Qty", "Sum", null, "Other", "Twice"], ["Mug", 2, "=B2*5", null, 4, "=E2*2"], ["Bowl", 1, 9, null, 5, "=E3*2"]] }, { op: "rows.insert", at: 2, widen: true }, { op: "cells.set", at: "A2", values: [["Vase"]] }]);
+  assert.equal(n.sheets.s1.cells.C2?.f, undefined); assert.equal(n.sheets.s1.cells.F2?.f, undefined);
+  // a second line of names
+  const u = budget([{ op: "rows.insert", sheet: "s1", at: 2, widen: true }, { op: "cells.set", sheet: "s1", at: "B2", values: [["in €"]] }]); assert.equal(u.sheets.s1.cells.D2?.f, undefined);
+});
+
+test("a list made or typed with Qty and Price gets no total under its prices", () => {
+  const rows = [["Customer", "Qty", "Price", "Amount"], ["Ada", 2, 12, "=B2*C2"], ["Ben", 1, 45, "=B3*C3"], ["Total", "=SUM(B2:B3)", null, "=SUM(D2:D3)"]], make = () => ({ book: emptyBook(), sheets: { s1: emptySheet() } });
+  const m = make(); applySheetOps(m, [{ op: "cells.set", at: "A1", values: rows }]); assert.equal(m.sheets.s1.cells.C4?.f, undefined, "in one go");
+  const n = make(); applySheetOps(n, [{ op: "cells.set", at: "A1", values: rows.map((r, i) => r.map((v, j) => (j === 2 && i ? null : v))) }, { op: "cells.set", at: "C2", values: [[12]] }, { op: "cells.set", at: "C3", values: [[45]] }]); assert.equal(n.sheets.s1.cells.C4?.f, undefined, "the prices after it");
+  // months, all written at once with a total under one of them: as written
+  const k = make(); applySheetOps(k, [{ op: "cells.set", at: "A1", values: [["Post", "Jan", "Feb", "Total"], ["Rent", 1, 2, "=SUM(B2:C2)"], ["Gas", 3, 4, "=SUM(B3:C3)"], ["Total", "=SUM(B2:B3)", null, null]] }]); assert.equal(k.sheets.s1.cells.C4?.f, undefined);
+});
