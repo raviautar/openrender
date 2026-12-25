@@ -37,10 +37,11 @@ import { createSaveQueue, bindSaveQueue, saveNotice } from "./save-queue.js";
 import { shown } from "./threads.js";
 
 // Two versions compared, and an Excel file that came back taken in: read when one is looked at.
-let compareBooks, compareValues, tabChanged, marksFor, cellText, takeOps, writtenIn, apartLine, comparing = null;
+let compareValues, tabChanged, marksFor, takeOps, writtenIn, apartLine, VS, comparing = null;
 let compareSelect, startWith, changesButton, setChanges, wireChanges, legend, askName, nameButton, called;
-const loadCompare = () => (comparing ||= whenUsed(Promise.all([import("./sheet-compare.js"), import("./sheet-back.js"), import("./versions.js"), import("./version-name.js")])).then(([c, b, v, n]) => {
-  ({ compareBooks, compareValues, tabChanged, marksFor, cellText } = c); ({ takeOps, writtenIn, apartLine } = b);
+const loadCompare = () => (comparing ||= whenUsed(Promise.all([import("./sheet-compare.js"), import("./sheet-back.js"), import("./versions.js"), import("./version-name.js"), import("./sheet-versions.js")])).then(([c, b, v, n, x]) => {
+  VS = x;
+  ({ compareValues, tabChanged, marksFor } = c); ({ takeOps, writtenIn, apartLine } = b);
   ({ compareSelect, startWith, changesButton, setChanges, wireChanges, legend } = v); ({ askName, nameButton, verLabel: called } = n);
 }, (e) => { comparing = null; throw e; }));
 
@@ -1931,7 +1932,7 @@ export async function startSheet(A, ctx) {
     toast(all.length > 1 ? `${i + 1} of ${all.length}: ${what}. The ring takes you to the next.` : `${what}.`, { ms: 6000 });
   }
   function errTip(h, e) {
-    const vt = h && !G.editing && G.versionMarks ? versionTip(h) : null;
+    const vt = h && !G.editing && G.versionMarks ? VS?.versionTip(G, h) : null;
     if (vt) {
       if (!errTipEl) { errTipEl = document.createElement("div"); errTipEl.className = "sx-errtip"; document.body.append(errTipEl); }
       errTipEl.replaceChildren(...vt.map((t) => { const d = document.createElement("div"); d.textContent = t; return d; }));
@@ -2645,58 +2646,8 @@ export async function startSheet(A, ctx) {
     X.side.changed({ cells: new Map(), sheets: new Set(), structure: new Set([G.sid]), book: true });
     compareWith(startWith(list, v));
   }
+  const compareWith = (against) => VS.compareWith({ G, bar: stage.querySelector(".sx-version"), grid, read: (id) => req("GET", `${base}/versions/${enc(id)}`), verLabel, renderTabs }, against);
   const verLabel = (x) => (x.current ? "Now" : called(x, (at) => new Date(at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })));
-  // The version shown marked against the one before it (against ""), now, or another: changed cells, rows and columns
-  // put in or taken out (sheet-compare.js), said in the bar; a cell's old and new words on hover.
-  async function compareWith(against) {
-    const V = G.viewing;
-    if (!V) return;
-    V.against = against;
-    const i = V.list.findIndex((x) => x.id === V.v.id);
-    const o = against === "now" ? V.list.find((x) => x.current) : against ? V.list.find((x) => x.id === against) : V.list[i + 1];
-    const bar = stage.querySelector(".sx-version");
-    let other = null;
-    try {
-      await loadCompare();
-      if (o?.current) other = V.liveModel;
-      else if (o) other = V.cache.get(o.id) || V.cache.set(o.id, await req("GET", `${base}/versions/${enc(o.id)}`)).get(o.id);
-    } catch (e) { toast(e.message, { error: true }); }
-    if (G.viewing !== V || V.against !== against) return;
-    if (!other) { G.versionMarks = null; V.cmp = null; setChanges(bar, o ? "" : `<p class="vb-said">The first version</p>`); grid.draw(); renderTabs(); return; }
-    const vNewer = V.list.indexOf(o) > i;
-    const t0 = performance.now();
-    const c = compareBooks(vNewer ? other : V.data, vNewer ? V.data : other);
-    V.cmp = { older: verLabel(vNewer ? o : V.v), newer: verLabel(vNewer ? V.v : o), side: vNewer ? "newer" : "older", other: verLabel(o), tabs: new Map(c.tabs.map((t) => [t.sid, t])) };
-    G.versionMarks = new Map(c.tabs.filter((t) => t.rows).map((t) => [t.sid, marksFor(t, V.cmp.side)]));
-    V.ms = performance.now() - t0;
-    const text = `${c.said[0].toUpperCase()}${c.said.slice(1)}, from ${V.cmp.older} to ${V.cmp.newer}`;
-    setChanges(bar, `${legend([["chg", "changed"], ["add", "put in"], ["del", "taken out"]])}<p class="vb-said">${esc(text)}</p>`);
-    say(text);
-    grid.draw(); renderTabs();
-  }
-  // What a mark means, under the pointer: a cell's words in both versions, a line only one has, lines only the other has.
-  function versionTip(h) {
-    const VM = G.versionMarks?.get(G.sid), C = G.viewing?.cmp;
-    if (!VM || !C) return null;
-    const n = (k, one, more) => (k === 1 ? `1 ${one}` : `${k} ${more}`);
-    if (h.area === "cell") {
-      const d = VM.cells.get(addr(h.r, h.c));
-      if (d) return cellText(d.was) === cellText(d.now) ? [`Only its look changed, from ${C.older} to ${C.newer}`] : [`${C.older}: ${cellText(d.was)}`, `${C.newer}: ${cellText(d.now)}`];
-      const k = VM.rows.get(h.r) || VM.cols.get(h.c);
-      if (k) return [`${VM.rows.get(h.r) ? "This row" : "This column"} isn't in ${k === "new" ? C.older : C.newer}`];
-    }
-    if (h.area === "rowhead") {
-      const k = VM.rows.get(h.r), g = VM.gapRows.get(h.r);
-      if (k) return [`This row isn't in ${k === "new" ? C.older : C.newer}`];
-      if (g) return [`${n(g.n, "row", "rows")} above this one ${g.n === 1 ? "is" : "are"} only in ${C.other}`];
-    }
-    if (h.area === "colhead") {
-      const k = VM.cols.get(h.c), g = VM.gapCols.get(h.c);
-      if (k) return [`This column isn't in ${k === "new" ? C.older : C.newer}`];
-      if (g) return [`${n(g.n, "column", "columns")} left of this one ${g.n === 1 ? "is" : "are"} only in ${C.other}`];
-    }
-    return null;
-  }
   function closeVersion() {
     if (!G.viewing) return;
     G.versionMarks = null;

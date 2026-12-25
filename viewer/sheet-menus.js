@@ -665,7 +665,7 @@ export function createMenus(X) {
   async function sortList({ rows, all }, by) {
     const plan = all && planSort(G.model, G.sid, all, by, false, { value: (r, cc) => G.engine.value(G.sid, r, cc), engine: G.engine, follow: true, over: true });
     // (totals or headings between the empty rows: groups, each sorted on its own as before)
-    if (!plan?.gaps || plan.unsure || plan.blocked || plan.danger) { sortRows(rows, by, { part: !!all }); return; }
+    if (!plan?.gaps || plan.unsure || plan.blocked || plan.danger) { sortRows(rows, by, { part: !!all && (all !== rows || all.r2 - plan.runs.at(-1)?.[1] > 1) }); return; }
     const foot = plan.stays.filter((x) => x.r > plan.runs[0][1] && x.why !== "note").map((x) => { for (let cc = all.c1; cc <= all.c2; cc++) { const v = G.engine.value(G.sid, x.r, cc); if (typeof v === "string" && v.trim()) return v.trim().slice(0, 40); } return `row ${x.r + 1}`; });
     const still = X.still(), n = plan.runs[0][1] - plan.runs[0][0] + 1 - plan.gaps, count = (x) => x.toLocaleString("en-US");
     const a = await confirmDialog({

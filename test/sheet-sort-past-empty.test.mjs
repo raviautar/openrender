@@ -103,3 +103,13 @@ test("from the menu: the total under the list is named; a group sorted on its ow
     assert.deepEqual(names().slice(0, 8), ["Item", "b", "a", "c", "", "d", "e", "Total"]);
   } finally { await p.stop(); }
 });
+
+test("a budget by year sorted from its column's menu: the years stay on top, and no empty row is spoken of", async () => {
+  const p = await openSheet([{ op: "cells.set", at: "A1", values: [["Post", 2025, 2026], ["Rent", 900, 940], ["Gas", 60, 72], ["Bus", 45, 30]] }]);
+  try {
+    click(X().grid.scroller, "contextmenu", { clientX: HW + 92 + 40, clientY: HH - 6 });
+    await sleep(10); press(item("Sort sheet: Smallest first"));
+    await until(() => names()[1] === "Bus"); assert.deepEqual(names().slice(0, 4), ["Post", "Bus", "Gas", "Rent"]);
+    await sleep(30); assert.doesNotMatch([...document.querySelectorAll(".toast")].map((t) => t.textContent).join(), /empty row/);
+  } finally { await p.stop(); }
+});
