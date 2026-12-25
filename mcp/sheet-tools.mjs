@@ -233,6 +233,7 @@ export function makeSheetTools({ when = (t) => t, client, artifactLink, agent, p
     return lines;
   }
   // What was written where the sheet says something else goes: ["“Orders” B4 150 (takes a whole number from 1 to 100)"].
+  const coverLines = (r) => (r.covered || []).map((x) => `${called(r, x.sheet)} ${x.cells} under ${x.title ? `“${x.title}” ` : ""}(${x.chart}); chart.update with at moves the chart`);
   const misfitLines = (r) => (r.misfits || []).map((m) => `${called(r, m.sheet)} ${m.cell} ${m.text} (takes ${m.takes})`);
   // After a clear: the formulas whose value changed, a line a sheet: ["“Plan”: B9 $1,200, C9 0"].
   function changedFormulas(r) {
@@ -342,7 +343,7 @@ export function makeSheetTools({ when = (t) => t, client, artifactLink, agent, p
       const range = r.results[0].range;
       const { v, lines, shows } = await written(aid, r.results[0].sheet, parseRange(range));
       const bad = errorLines(r, (e) => { const p = parseAddr(e.cell); return !e.why && e.sheet === v.sheet.id && shows(p.r, p.c); });
-      return `Set ${range}${v.sheets.length > 1 ? ` on “${v.sheet.name}”` : ""}.${grewText(r.results)} It shows:\n${lines.join("\n")}\n${bad.length ? `${lines.length > v.rows.length + 1 ? "Other cells" : "Cells elsewhere"} that now show an error:\n${bad.join("\n")}\n` : ""}${r.misfits ? `Marked red, not what the cell takes:\n${misfitLines(r).join("\n")}\n` : ""}${r.heavy ? `${r.heavy}\n` : ""}base: ${r.base}\n${artifactLink(aid)}`;
+      return `Set ${range}${v.sheets.length > 1 ? ` on “${v.sheet.name}”` : ""}.${grewText(r.results)} It shows:\n${lines.join("\n")}\n${bad.length ? `${lines.length > v.rows.length + 1 ? "Other cells" : "Cells elsewhere"} that now show an error:\n${bad.join("\n")}\n` : ""}${r.misfits ? `Marked red, not what the cell takes:\n${misfitLines(r).join("\n")}\n` : ""}${r.covered ? `Under a chart, so not seen:\n${coverLines(r).join("\n")}\n` : ""}${r.heavy ? `${r.heavy}\n` : ""}base: ${r.base}\n${artifactLink(aid)}`;
     },
 
     async format_cells(args) {
@@ -400,7 +401,7 @@ export function makeSheetTools({ when = (t) => t, client, artifactLink, agent, p
         return `${op}: ${[x.id, x.name ? `“${x.name}”` : !x.id && x.sheet ? called(r, x.sheet) : null, x.range].filter(Boolean).join(" ")}`;
       }).filter(Boolean);
       const errors = errorLines(r), shows = await smallWrite(aid, r, list), then = changedFormulas(r), grew = grewText(r.results).trim();
-      return pretty({ applied: list.length, ...(made.length ? { made } : {}), ...(grew ? { grew } : {}), ...(errors.length ? { now_show_an_error: errors } : {}), ...(r.misfits ? { not_what_the_cell_takes: misfitLines(r) } : {}), ...(r.heavy ? { too_heavy: r.heavy } : {}), ...(then ? { formulas_now: then } : {}), ...(shows ? { shows } : {}), changed_sheets: r.sheets.map((sid) => (r.names?.[sid] ? `“${r.names[sid]}” (${sid})` : sid)), base: r.base, url: artifactLink(aid), ...(shows || (then && list.every((o) => /^cells\.(clear|set)$/.test(o.op)) && !list.some((o) => o.op === "cells.set")) ? {} : { next: "get_sheet shows the result" }) });
+      return pretty({ applied: list.length, ...(made.length ? { made } : {}), ...(grew ? { grew } : {}), ...(errors.length ? { now_show_an_error: errors } : {}), ...(r.misfits ? { not_what_the_cell_takes: misfitLines(r) } : {}), ...(r.covered ? { hidden_under_a_chart: coverLines(r) } : {}), ...(r.heavy ? { too_heavy: r.heavy } : {}), ...(then ? { formulas_now: then } : {}), ...(shows ? { shows } : {}), changed_sheets: r.sheets.map((sid) => (r.names?.[sid] ? `“${r.names[sid]}” (${sid})` : sid)), base: r.base, url: artifactLink(aid), ...(shows || (then && list.every((o) => /^cells\.(clear|set)$/.test(o.op)) && !list.some((o) => o.op === "cells.set")) ? {} : { next: "get_sheet shows the result" }) });
     },
   };
   return { handlers, first };
