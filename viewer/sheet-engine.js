@@ -37,6 +37,7 @@ const LOOP = 100, MOST = 1e8, FEW_STEPS = 2e5, DEPTH = 200, KEEP_CELLS = 1e7;
 // A formula out of steps, or a server out of time: no function may take it for an error of its own.
 class Stop extends Error {}
 // Functions that ask where a reference is, not what is in it: =ROW(A5) in A5 is no loop.
+const ASKS_ERR = /^(IS[A-Z]+|ERROR\.TYPE|TYPE)$/;      // what is asked about an error
 const PLACE_FNS = new Set(["OFFSET", "ROW", "COLUMN", "ROWS", "COLUMNS", "AREAS", "ISREF", "SHEET", "FORMULATEXT", "ISFORMULA"]);
 // Functions that take an array without going through it.
 const PEEK_FNS = new Set(["INDEX", "ROWS", "COLUMNS", "TYPE", "TAKE", "DROP", "CHOOSEROWS", "CHOOSECOLS"]);
@@ -634,7 +635,11 @@ export function createEngine(model, opts = {}) {
           return new Set(list.map((p) => p.name)).size < list.length ? E.VALUE : new Lambda(list, n.args.at(-1), scope, rec);
         }
         if (n.name === "ISOMITTED") return n.args[0].t === "name" && held(scope, n.args[0].name.toLowerCase())?.value === OMITTED;
-        return run(n.name, f.lazy ? n.args.map((a) => ({ node: a, get: () => get(a) })) : n.args.map(get));
+        if (f.lazy) return run(n.name, n.args.map((a) => ({ node: a, get: () => get(a) })));
+        const args = n.args.map(get);
+        // cells of a tab that isn't there are said, whatever the function makes of an error: SUMIFS counted them as no match, so 0
+        if (args.includes(E.REF) && !ASKS_ERR.test(n.name) && args.some((v, i) => v === E.REF && (n.args[i].t === "ref" || n.args[i].t === "range" || (n.args[i].t === "err" && !/^COUNTA?$/.test(n.name))))) return E.REF;
+        return run(n.name, args);
       }
       case "call": return call(ev(n.f, rec, scope), n.args.map((a) => (a.t === "blank" ? null : ev(a, rec, scope))));
       case "spill": { const a = ev(n.a, rec, scope); return isRef(a) && a.single ? spillOf(a) || E.REF : isErr(a) ? a : E.REF; }
