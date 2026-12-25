@@ -339,6 +339,21 @@ test("closing the page sends what has not gone, in a request that outlives it, a
   assert.equal(kept.size, 0);
 });
 
+test("the words of an artboard that was selected can be typed in without a line; several selected aren't all read", async () => {
+  const S = { waiting: new Set(), server: base(), data: base(), pageId: "p1" }, asked = [];
+  let line = true;
+  const save = createDesignSave({ S, id: "x", client: "c", toast: () => ({ remove() {} }), read: async (f) => { asked.push(f); if (!line) throw new Error("OpenRender can't be reached"); return `<p>${f}</p>`; }, reload: async () => {}, commit() {}, queue: { fetch: async () => { throw new TypeError("down"); } } });
+  const pause = () => new Promise((r) => setTimeout(r, 350));
+  save.selected(["b:a.dc.html", "b:b.dc.html"]); await pause();
+  save.selected(["n:n1"]); await pause();
+  save.selected(["b:b.dc.html"]); save.selected(["b:a.dc.html"]); await pause();
+  save.selected([]); save.selected(["b:a.dc.html"]); await pause();
+  assert.deepEqual(asked, ["a.dc.html"]);
+  line = false;
+  assert.equal(await save.boardText("a.dc.html"), "<p>a.dc.html</p>");
+  await assert.rejects(save.boardText("b.dc.html"), /can't be reached/);
+});
+
 // ---------- what a separate read of it broke
 
 test("a nudge after an agent moved the note is a step of its own: undo puts it back where the agent had it", () => {
