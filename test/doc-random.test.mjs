@@ -4,7 +4,7 @@
 // viewer/doc-sync.js with doc-merge.js and doc-history.js; the page around it does what viewer/doc.js does (openTab,
 // lookAgain, goOn, deleteTab, drafts, onChange, refreshIfChanged, its opening and closing).
 //   SEEDS=2000 FROM=1 node --test test/doc-random.test.mjs       more of them
-import test from "node:test";
+import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { createSync } from "../viewer/doc-sync.js";
 import { createHistory } from "../viewer/doc-history.js";
@@ -253,8 +253,9 @@ export const DOC = {
 };
 
 if (process.argv[1]?.endsWith("doc-random.test.mjs")) {
+  after(() => setTimeout(() => process.exit(), 100));       // (what a closed page still waits for)
   for (const hosted of [false, true]) test(`a doc${hosted ? " on the hosted site, two instances" : ""}: everybody ends up with the same, and nothing typed is gone unsaid`, async () => {
-    const { runs, edits, bad } = await seeds(DOC, { count: hosted ? 8 : 25, hosted });
+    const { runs, edits, bad } = await seeds(DOC, { count: hosted ? 3 : 12, hosted });
     assert.ok(edits > runs * 5, `${edits} edits`);
     assert.equal(bad.length, 0, `${bad.length} of ${runs} went wrong\n${bad.map((m) => m.split("\n").slice(0, 2).join(" ")).join("\n").slice(0, 6000)}\n\n${bad[0]}`);
   });

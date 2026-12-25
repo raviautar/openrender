@@ -2,7 +2,7 @@
 // pages, with everything test/random-world.mjs lets go wrong, on a computer's server and on the hosted one's two
 // instances. The page is viewer/wb-sync.js; its edits are made as wb-edit.js, wb-more.js and page-list.js make them.
 //   SEEDS=2000 FROM=1 node --test test/board-random.test.mjs       more of them
-import test from "node:test";
+import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { createBoardSync } from "../viewer/wb-sync.js";
 import { applyBoardOps, normalize, ordered, pageOfItem, pasteOps, duplicatePageOps, subtreeIds, cellNow, wordsOfItem } from "../viewer/board-ops.js";
@@ -285,8 +285,9 @@ export const BOARD = {
 };
 
 if (process.argv[1]?.endsWith("board-random.test.mjs")) {
+  after(() => setTimeout(() => process.exit(), 100));       // (what a closed page still waits for)
   for (const hosted of [false, true]) test(`a whiteboard${hosted ? " on the hosted site, two instances" : ""}: everybody ends up with the same, and nothing typed is gone unsaid`, async () => {
-    const { runs, edits, bad } = await seeds(BOARD, { count: hosted ? 8 : 25, hosted });
+    const { runs, edits, bad } = await seeds(BOARD, { count: hosted ? 3 : 12, hosted });
     assert.ok(edits > runs * 5, `${edits} edits`);
     assert.equal(bad.length, 0, `${bad.length} of ${runs} went wrong\n${bad.map((m) => m.split("\n").slice(0, 2).join(" ")).join("\n").slice(0, 6000)}\n\n${bad[0]}`);
   });

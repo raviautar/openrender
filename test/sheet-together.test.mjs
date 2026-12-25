@@ -20,11 +20,11 @@ function sheet() {
 const rows = (id) => { const c = app.sheets.live(id).model.sheets.s1.cells; return [1, 2, 3, 4, 5, 6, 7, 8].map((r) => [c[`A${r}`]?.v, c[`B${r}`]?.v].filter((v) => v !== undefined).join(" ")); };
 
 test("a row dragged twice, or put in and dragged, and sent as one: what another page typed meanwhile stands in its own row", () => {
-  // Rent to the end, then Food to the end: Fuel, Gym, Books, Rent, Food
+  // Rent to the end, then Food one down: Fuel, Food, Gym, Books, Rent
   const a = sheet();
-  a.one([{ op: "rows.move", sheet: "s1", at: 2, to: 7 }, { op: "rows.move", sheet: "s1", at: 2, to: 7 }]);
-  a.two([{ op: "cells.set", sheet: "s1", at: "B4", values: [[55]] }, { op: "cells.set", sheet: "s1", at: "B2", values: [[110]] }]);
-  assert.deepEqual(rows(a.id), ["Name Amount", "Fuel 55", "Gym 20", "Books 15", "Rent 110", "Food 30", "", ""]);
+  a.one([{ op: "rows.move", sheet: "s1", at: 2, to: 7 }, { op: "rows.move", sheet: "s1", at: 2, to: 4 }]);
+  a.two([{ op: "cells.set", sheet: "s1", at: "B4", values: [[55]] }, { op: "cells.set", sheet: "s1", at: "B2", values: [[110]] }, { op: "cells.set", sheet: "s1", at: "B6", values: [[16]] }]);
+  assert.deepEqual(rows(a.id), ["Name Amount", "Fuel 55", "Food 30", "Gym 20", "Books 16", "Rent 110", "", ""]);
   // moved, Undo, Redo
   const b = sheet();
   b.one([{ op: "rows.move", sheet: "s1", at: 3, to: 5 }, { op: "undo.move", sheet: "s1", axis: "rows", at: 3, count: 1, to: 2 }, { op: "undo.move", sheet: "s1", axis: "rows", at: 2, count: 1, to: 4 }]);

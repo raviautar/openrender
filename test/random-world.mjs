@@ -346,7 +346,7 @@ export async function randomRun(K, seed, { hosted = false, steps = 70, log = [] 
   const sentAgain = (e) => e.adds.length > 0 && [...batches.values()].some((b) => b !== e && b.page === e.page && b.status !== "refused" && e.adds.every((x) => b.text.includes(x)));
   const settleToasts = () => {
     for (const m of mustSay.splice(0)) { if (m.gone || m.page.closed) continue; if (m.n == null) mustSay.push(m); else if (!m.page.toasts.slice(m.n).some((t) => K.tells.test(t))) { if (m.waits) faults.push(`${m.x} (${typed.get(m.x)}) went with ${m.label}, which doesn't say so`); else mustSay.push(Object.assign(m, { waits: true })); } }
-    for (const p of w.pages) if (p.ready || p.failed) { for (const e of p.owes.splice(0)) { if (e.told || e.status !== "refused" || sentAgain(e)) continue; if (p.toasts.length > e.answered.n) e.told = true; else if (p.ready && p.on.busy()) p.owes.push(e); else faults.push(`${e.id} (${e.label}) was refused, and ${p.name} says nothing`); } } };
+    for (const p of w.pages) if (p.ready || p.failed) { for (const e of p.owes.splice(0)) { if (e.told || e.status !== "refused") continue; if (p.toasts.length > e.answered.n) e.told = true; else if (sentAgain(e)) continue; else if (p.ready && p.on.busy()) p.owes.push(e); else faults.push(`${e.id} (${e.label}) was refused, and ${p.name} says nothing`); } } };
 
   try {
     const first = K.start(R, w);

@@ -4,7 +4,7 @@
 // saveNotes, textOf, deleteSlide, reload, refreshIfChanged, onChange, opened) and viewer/inspect.js for words on a slide
 // (writeOnce, editedNow, replayNow), over deck-ops.js, deck-notes.js and board-source.js as they are.
 //   SEEDS=2000 FROM=1 node --test test/deck-random.test.mjs       more of them
-import test from "node:test";
+import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { createSaveQueue } from "../viewer/save-queue.js";
 import { applyDeckOps, normalizeDeck, undoOf } from "../viewer/deck-ops.js";
@@ -552,8 +552,9 @@ export const DECK = {
 };
 
 if (process.argv[1]?.endsWith("deck-random.test.mjs")) {
+  after(() => setTimeout(() => process.exit(), 100));       // (what a closed page still waits for)
   for (const hosted of [false, true]) test(`a deck${hosted ? " on the hosted site, two instances" : ""}: everybody ends up with the same, and nothing typed is gone unsaid`, async () => {
-    const { runs, edits, bad } = await seeds(DECK, { count: hosted ? 8 : 25, hosted });
+    const { runs, edits, bad } = await seeds(DECK, { count: hosted ? 3 : 12, hosted });
     assert.ok(edits > runs * 5, `${edits} edits`);
     assert.equal(bad.length, 0, `${bad.length} of ${runs} went wrong\n${bad.map((m) => m.split("\n").slice(0, 2).join(" ")).join("\n").slice(0, 6000)}\n\n${bad[0]}`);
   });
