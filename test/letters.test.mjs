@@ -132,10 +132,19 @@ test("a font made to hold the server up is given up on after a set amount of wor
     return Buffer.concat([u16(1, 0, 10, 30, list + lookups * 2), u16(1), Buffer.from("latn"), u16(8), u16(4, 0), u16(0, 0xffff, 1, 0), u16(1), Buffer.from("kern"), u16(8), u16(0, lookups), times(lookups, (i) => u16(i)), u16(lookups), times(lookups, (i) => u16(2 + lookups * 2 + i * one)),
       times(lookups, (i) => Buffer.concat([u16(2, 0, subs), times(subs, () => u16(table - (2 + lookups * 2 + i * one)))])), pair]);
   };
+  // one letter of 60,000 points in 500 bytes
+  const heavy = Buffer.concat([u16(1, 0, 0, 9, 9), u16(59999), u16(0), times(235, () => Buffer.from([0x39, 255]))]), dots = Buffer.concat([heavy, Buffer.alloc(heavy.length % 2)]);
+  // joined letters: 1,000 tables of 200 for each letter, all but right to the last one
+  const gsub = (() => {
+    const subs = 390, lookups = 2, one = 6 + subs * 2, table = lookups * one + 2 + lookups * 2, ligs = Buffer.concat([u16(200), times(200, (i) => u16(402 + i * 18)), times(200, () => u16(7, 8, 1, 1, 1, 1, 1, 1, 9))]);
+    const sub = Buffer.concat([u16(1, 8, 1, 14), u16(1, 1, 1), ligs]);
+    return Buffer.concat([u16(1, 0, 10, 30, 44 + lookups * 2), u16(1), Buffer.from("latn"), u16(8), u16(4, 0), u16(0, 0xffff, 1, 0), u16(1), Buffer.from("liga"), u16(8), u16(0, lookups), times(lookups, (i) => u16(i)), u16(lookups), times(lookups, (i) => u16(2 + lookups * 2 + i * one)),
+      times(lookups, (i) => Buffer.concat([u16(4, 0, subs), times(subs, () => u16(table - (2 + lookups * 2 + i * one)))])), sub]);
+  })();
   // the same table of 32,767 stretches named forty times, none with the letter in it
   const seg = 32767, cmap = Buffer.concat([u16(0, 40), times(40, () => Buffer.concat([u16(3, 1), u32(324)])), u16(4, 0, 0, seg * 2, 0, 0, 0), times(seg, () => u16(1)), u16(0), times(seg * 3, () => u16(1))]);
-  const words = `<text font-family="House" font-size="100">AVoffé</text>`.repeat(60), said = {};
-  for (const [name, swap] of Object.entries({ nested: { glyf: Buffer.concat(nest), loca: u32(...loca) }, manyPairs: { GPOS: gpos(60, 60) }, somePairs: { GPOS: gpos(2, 400) }, letters: { cmap } })) {
+  const words = `<text font-family="House" font-size="100">AVoffé</text>`.repeat(59) + `<text font-family="House" font-size="9">${"A".repeat(40)}</text>`, said = {};
+  for (const [name, swap] of Object.entries({ nested: { glyf: Buffer.concat(nest), loca: u32(...loca) }, manyPairs: { GPOS: gpos(60, 60) }, somePairs: { GPOS: gpos(2, 400) }, letters: { cmap }, points: { glyf: dots, loca: u32(0, 0, ...Array(8).fill(dots.length)) }, joined: { GSUB: gsub } })) {
     const buf = tinyFont({ kern: !swap.GPOS, swap });
     assert.ok(buf.length < 2 << 20);
     let last = performance.now(), most = 0;
@@ -143,10 +152,20 @@ test("a font made to hold the server up is given up on after a set amount of wor
     let r;
     for (let i = 0; i < 20; i++) r = await drawWords(svg(words), { own: async () => ({ buf }), load: async () => { throw new Error("no"); }, job });
     clearInterval(beat);
-    said[name] = r.left[0]?.why || "drawn";
-    assert.ok(performance.now() - t0 < 5000 && most < 1500, `${name}: ${Math.round(performance.now() - t0)} ms, ${Math.round(most)} ms at a stretch`);
+    said[name] = r.left[0]?.why || "drawn"; if (process.env.SAY) console.log(name, Math.round(performance.now() - t0), "ms,", Math.round(most), "at a stretch,", said[name]);
+    assert.ok(performance.now() - t0 < 5000 && most < 700, `${name}: ${Math.round(performance.now() - t0)} ms, ${Math.round(most)} ms at a stretch`);
   }
   assert.match(said.nested, /too much work/);
+  // one small .woff that unpacks to megabytes, under a hundred names in one call: unpacked once, and ten such fill a call
+  const fat = (n) => woffOf(tinyFont({ swap: { name: Buffer.alloc((8 << 20) - 4000, n) } })), pack = fat(0), names = (n, of) => Array.from({ length: n }, (_, i) => svg(Array.from({ length: 6 }, (_, k) => `<text font-family="House ${of}${i}x${k}">A</text>`).join("")));
+  assert.ok(pack.length < 20000, String(pack.length));
+  const before = process.memoryUsage().arrayBuffers, one = {}, many = {};
+  let ok = 0;
+  for (const f of names(17, "a")) ok += (await drawWords(f, { own: async () => ({ buf: Buffer.from(pack) }), job: one })).drawn.length;
+  assert.equal(ok, 102); assert.equal(one.files.size, 1);
+  for (const [i, f] of names(17, "b").entries()) await drawWords(f, { own: async (fam) => ({ buf: fat(1 + i * 6 + Number(fam.slice(-1))) }), job: many });
+  assert.ok(many.files.size <= 10, `${many.files.size} kept`);
+  assert.ok(process.memoryUsage().arrayBuffers - before < 400 << 20);
   // a kit's font is held to what one from Google is, and what comes too late isn't read
   const s = svg(`<text font-family="House">A</text>`), big = Buffer.concat([tinyFont(), Buffer.alloc(2 << 20)]);
   assert.match((await drawWords(s, { own: async () => ({ buf: big }) })).left[0].why, /larger than 2 MB/);
