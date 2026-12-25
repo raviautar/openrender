@@ -379,7 +379,7 @@ test("signed out, the sign-in page is never taken for a slide: nothing is copied
   };
   try {
     await slideMenu(p, 0, "Duplicate slide");
-    await until(() => p.toasts().some((t) => /Couldn't duplicate the slide: the slide can't be read right now/.test(t)));
+    await until(() => p.toasts().some((t) => /Couldn't duplicate the slide: You're signed out\. Sign in again/.test(t)));
     assert.equal((await p.server()).slides.length, 1);
   } finally { globalThis.fetch = was; }
   done(p);

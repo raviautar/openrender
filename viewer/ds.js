@@ -7,8 +7,7 @@
 // (/a/<id>/files/project/components/<C>/preview.html?frame=<theme>); a token edit reaches them at once by message.
 // The grammar, the compiler and the colour maths are viewer/ds-compile.js, shared with the server.
 
-import { askName, nameButton, nameLine, nameNow, verLabel } from "./version-name.js";
-import { icon, esc, decoded, toast, openMenu, relTime, confirmDialog, promptDialog, TYPES, openNewMenu, api, shownBottom, menuButton, touchOnly } from "./ui.js";
+import { icon, esc, decoded, toast, openMenu, relTime, confirmDialog, promptDialog, TYPES, openNewMenu, api, shownBottom, menuButton, touchOnly, whenUsed } from "./ui.js";
 import {
   parseTokens, compileCss, fontRules, colorIn, cleanName, contrastBadge, fmtRatio, toRgb, hexOf, rgbToHsv, hsvToRgb, checkColor,
   checkLength, firstFamily, styleCss, componentsOf, assetsOf, sectionsOf, authorPart, describeFile, GENERATED, NAME, sizeCap,
@@ -28,6 +27,10 @@ import { K, pressed } from "./keys.js";
 import { typedHref } from "./links.js";
 import { draftStore, keepTyping, leftOver } from "./comment-drafts.js";
 import { jsonFrom, holdBack, waitOver } from "./save-wait.js";
+import { later } from "./later.js";
+
+const NAMES = later("./version-name.js");
+let V = null;      // it, once the version history was opened
 
 const NO_NAME = "A name needs a letter from a to z, or a digit, in it";
 
@@ -824,16 +827,18 @@ export async function startDs(A, ctx = {}) {
   async function loadHistory() {
     const p = S.panel;
     if (!p || p.kind !== "history") return;
-    try { p.versions = await req("GET", `${base}/versions`); } catch (e) { toast(e.message, { error: true }); }
-    p.el.innerHTML = `<div class="dp-head"><span class="title">Version history</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>${nameNow(p.versions, A.readOnly)}<div class="dp-list"></div>`;
-    p.el.querySelector(".ver-name-btn")?.addEventListener("click", async () => { if (await askName(A.id, p.versions[0])) loadHistory(); });
+    let missed = false;
+    try { V ||= await whenUsed(NAMES()); p.versions = await req("GET", `${base}/versions`); } catch (e) { missed = true; toast(e.message, { error: true }); }
+    p.el.innerHTML = `<div class="dp-head"><span class="title">Version history</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>${V ? V.nameNow(p.versions, A.readOnly) : ""}<div class="dp-list"></div>`;
+    p.el.querySelector(".ver-name-btn")?.addEventListener("click", async () => { if (await V.askName(A.id, p.versions[0])) loadHistory(); });
     const box = p.el.querySelector(".dp-list");
-    if (!p.versions.length) box.innerHTML = `<p class="dp-empty"><strong>No versions yet</strong><br>Versions are saved as the system is edited, one a minute.</p>`;
+    if (!V) box.innerHTML = `<p class="dp-empty">Open this again when OpenRender can be reached.</p>`;
+    else if (!p.versions.length) box.innerHTML = V.noVersions(missed, "<strong>No versions yet</strong><br>Versions are saved as the system is edited, one a minute.");
     for (const v of p.versions) {
       const it = document.createElement("button");
       it.type = "button";
       it.className = "dp-item ver" + ((S.viewing?.id === v.id) || (!S.viewing && v.current) ? " on" : "");
-      it.innerHTML = `${nameLine(v)}<div class="ver-when">${esc(day(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
+      it.innerHTML = `${V.nameLine(v)}<div class="ver-when">${esc(day(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
         <div class="mc-head"><span class="avatar" style="background:${avatarColor(v.author)}">${face(v.author)}</span><span class="name">${esc((v.authors?.length ? v.authors : [v.author]).map(shown).map((a) => (a?.name || "") + (a?.kind === "agent" ? " (agent)" : "")).join(", "))}</span></div>
         ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : v.undoOf ? `<div class="dp-n">${v.undid ? `Undid ${esc(v.undid)}'s change` : `Put back ${esc(v.putBack)}'s change`}</div>` : ""}`;
       it.addEventListener("click", async () => {
@@ -853,8 +858,8 @@ export async function startDs(A, ctx = {}) {
     drawUndo();
     const bar = $(".ds-version", stage);
     bar.hidden = false;
-    bar.innerHTML = `<span>Viewing ${v.name ? esc(verLabel(v, day)) : `the version from ${esc(day(v.at))}`} by ${esc((v.authors || [v.author]).map((a) => a?.name || "someone").join(", "))}. Previews show today's files.</span><span class="grow"></span>${nameButton(v, A.readOnly)}<button type="button" class="btn ds-back">Back to current</button>${A.readOnly ? "" : `<button type="button" class="btn primary ds-restore">Restore this version</button>`}`;
-    bar.querySelector(".ver-name-it")?.addEventListener("click", async () => { if (await askName(A.id, v)) { showVersion(v, data); loadHistory(); } });
+    bar.innerHTML = `<span>Viewing ${v.name ? esc(V.verLabel(v, day)) : `the version from ${esc(day(v.at))}`} by ${esc((v.authors || [v.author]).map((a) => a?.name || "someone").join(", "))}. Previews show today's files.</span><span class="grow"></span>${V.nameButton(v, A.readOnly)}<button type="button" class="btn ds-back">Back to current</button>${A.readOnly ? "" : `<button type="button" class="btn primary ds-restore">Restore this version</button>`}`;
+    bar.querySelector(".ver-name-it")?.addEventListener("click", async () => { if (await V.askName(A.id, v)) { showVersion(v, data); loadHistory(); } });
     bar.querySelector(".ds-back").addEventListener("click", () => { closeVersion(); loadHistory(); });
     bar.querySelector(".ds-restore")?.addEventListener("click", async () => {
       try { await saves.turn(() => req("POST", `${base}/versions/${enc(v.id)}/restore`, {})); closeVersion(); await refresh(); toast("Restored. What was here before is kept as a version too."); loadHistory(); } catch (e) {

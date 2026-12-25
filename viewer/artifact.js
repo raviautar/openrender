@@ -8,7 +8,7 @@ import { api, onEvents, icon, inkOf, typeMark, esc, decoded, openMenu, menuButto
 import { createThreads, statusOf } from "./threads.js";
 import { openShortcuts, asksShortcuts, pressed, K, IS_MAC } from "./keys.js";
 import { bindPalette, openPalette } from "./palette-key.js";
-import { saveName, withName, renamed } from "./names.js";
+import { saveName, nameLeft, withName, renamed } from "./names.js";
 import { initPhoneBar } from "./phone-bar.js";
 import { tellSelected } from "./tell-selected.js";
 import { countView, initToolbarToggle } from "./page-first.js";
@@ -133,7 +133,7 @@ for (const el of document.querySelectorAll("[data-icon]")) el.innerHTML = icon(e
 // An export is light, whatever the computer that takes it prefers.
 if (EXPORTING) { document.body.classList.add("exporting", ...(new URLSearchParams(location.search).has("paper") ? ["paper"] : [])); document.documentElement.dataset.theme = "light"; }
 
-start().catch((e) => showGone("Couldn't open this render", `Reload the page to try again. It said: ${e.message}`)).finally(() => { opened = true; document.body.classList.remove("opening"); if (!SHOWN_VERSION && !EXPORTING && !BARE) quiet(); });
+start().catch((e) => showGone("Couldn't open this render", `Reload the page to try again. It said: ${e.message}`)).finally(() => { opened = true; document.body.classList.remove("opening"); if (!SHOWN_VERSION && !EXPORTING && !BARE) { quiet(); if (A) titleLeft(); } });
 
 // The render as it is on the server now; on the hosted site, which asks every few seconds, only when it changed.
 // at: the render's updatedAt as just read; a design or a whiteboard reads itself again only once that has moved on.
@@ -700,11 +700,18 @@ async function setThumbnail(file, said = "This artboard is the thumbnail now") {
 
 // -> true once the server has the name (or a newer one took its place)
 async function renameTo(v) {
-  const had = A.title, saving = saveName(nameAt, { title: v });
+  const had = A.title, saving = saveName(nameAt, { title: v }, { was: had });
   A.title = v;
   renderBar();
   try { Object.assign(A, (await saving) || {}); return true; } catch (e) { A.title = had; toast(e.message, { error: true }); return false; } finally { if ($("#title-input").hidden) renderBar(); }
 }
+
+// A title an earlier visit couldn't save: taken now, unless somebody gave it another meanwhile; then it is offered.
+const titleLeft = () => nameLeft(nameAt, async ({ title, was }) => {
+  if (!title || title === A.title || A.readOnly) return;
+  if (A.title !== was) return void toast(`The title “${title}” wasn't saved on your last visit`, { ms: 20000, action: { label: "Use it", onClick: () => renameTo(title) } });
+  if (await renameTo(title)) toast("Saved what was left from your last visit");
+});
 
 function startRename() {
   if (A.readOnly) return;

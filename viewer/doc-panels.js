@@ -6,7 +6,7 @@
 
 import { icon, esc, toast, menuOpen, confirmDialog, touchOnly, whenUsed } from "./ui.js";
 import * as versions from "./versions.js";
-import { askWords } from "./version-name.js";
+import { askWords, noVersions } from "./version-name.js";
 import { K } from "./keys.js";
 import { pairBlocks, markWords, counted, saidOf } from "./doc-compare.js";
 import { avatarColor, face, shown } from "./threads.js";
@@ -156,11 +156,13 @@ export function createPanels(C) {
   }
   async function loadHistory() {
     if (!S.panel || S.panel.kind !== "history") return;
+    const p = S.panel;
+    p.missed = false;
     try {
       const [v, f] = await Promise.all([req("GET", `${base}/versions`), req("GET", `${base}/assets`)]);
-      S.panel.versions = v;
-      S.panel.files = f;
-    } catch (er) { toast(er.message, { error: true }); }
+      p.versions = v;
+      p.files = f;
+    } catch (er) { p.missed = true; toast(er.message, { error: true }); }
     renderHistory();
   }
   const day = (iso) => {
@@ -198,7 +200,7 @@ export function createPanels(C) {
     const box = p.querySelector(".dp-list");
     p.querySelector(".ver-name-now")?.addEventListener("click", () => nameVersion(P.versions[0]));
     if (P.tab === "history") {
-      if (!P.versions.length) box.innerHTML = `<p class="dp-empty">Versions show up here as the doc is edited.</p>`;
+      if (!P.versions.length) box.innerHTML = noVersions(P.missed, "Versions show up here as the doc is edited.");
       for (const v of P.versions) {
         const it = document.createElement("button");
         it.type = "button";

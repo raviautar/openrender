@@ -175,7 +175,7 @@ test("spills fill the cells below and right, and a blocked spill shows #SPILL!",
   let e = engineOf(m);
   assert.deepEqual([at(e, "A1"), at(e, "B1"), at(e, "A3"), at(e, "B3")], [1, 2, 5, 6]);
   assert.equal(e.isSpill("s1", 0, 0), true);
-  assert.deepEqual(e.spillAt("s1", 2, 1), { r: 0, c: 0, f: "=SEQUENCE(3,2)" });
+  assert.deepEqual(e.spillAt("s1", 2, 1), { r: 0, c: 0, f: "=SEQUENCE(3,2)", area: { r2: 2, c2: 1 } });
   applySheetOps(m, [{ op: "cells.set", at: "B2", values: [["in the way"]] }]);
   e.touch("s1", ["B2"]);
   assert.equal(at(e, "A1"), "#SPILL!");

@@ -59,7 +59,7 @@ export async function openPage(d, { live = true, kept = new Map(), hosted = fals
   const A = await api("GET", `/api/artifacts/${d.a.id}`);
   for (const [k, v] of Object.entries({
     document: doc, window: globalThis, innerWidth: 1200, innerHeight: 800, location: new URL(`${S.url}/a/${A.id}`), history: { replaceState() {} },
-    localStorage: { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, String(v)), removeItem: (k) => kept.delete(k) },
+    localStorage: { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, String(v)), removeItem: (k) => kept.delete(k), key: (i) => [...kept.keys()][i] ?? null, get length() { return kept.size; } },
     matchMedia: () => ({ matches: false, addEventListener() {} }), MutationObserver: class { observe() {} disconnect() {} },
     navigator: { platform: "MacIntel", userAgent: "node", clipboard: { writeText: async (t) => { clip.push(t); } } },
     addEventListener: (t, f) => heard.set(t, [...(heard.get(t) || []), f]), removeEventListener: () => {}, dispatchEvent: () => {},

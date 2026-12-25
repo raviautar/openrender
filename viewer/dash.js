@@ -9,8 +9,8 @@
 // dataset's source loads again, a look restyles at once, saved rows reload every source that reads them.
 
 import { LINK_DROP_SAID } from "./link-drop.js";
-import { askName, nameButton, nameLine, nameNow, verLabel } from "./version-name.js";
-import { icon, esc, decoded, toast, say, openDialogOrMenu, openMenu, relTime, confirmDialog, TYPES, openNewMenu, api, shownBottom, menuButton, menuJustLeft, touchOnly } from "./ui.js";
+import { askName, nameButton, nameLine, nameNow, noVersions, verLabel } from "./version-name.js";
+import { icon, esc, decoded, toast, say, openDialogOrMenu, openMenu, relTime, confirmDialog, TYPES, openNewMenu, api, shownBottom, menuButton, menuJustLeft, touchOnly, use } from "./ui.js";
 import { preparePage, sourceRight, plainError } from "./dash-html.js";
 import { lookCss, BASE_CSS, FONT_LINK, LOOKS, DEFAULT_LOOK, CHART_PALETTES, PAGE_COLORS, FONTS, TEXT_SIZES, resolveLook, lookName, LOOK_NOW } from "./dash-looks.js";
 import { avatarColor, initial, face, shown, shortTime, statusOf } from "./threads.js";
@@ -20,11 +20,12 @@ import { webHref } from "./links.js";
 import { own } from "./own.js";
 import { saveDraft as saveAsking, startDraft } from "./dash-drafts.js";
 import { partAt, cutOf, lastPart, without, withFilter, handPlan, firstFilter, isWide, widened, sized, WIDE } from "./dash-hand.js";
-import { saveOn, savePencil as sendPencil, pageView, placeEdits, saveFile } from "./dash-saves.js";
+import { saveOn, savePencil as sendPencil, pageView, placeEdits } from "./dash-saves.js";
 import { keepAside } from "./file-parts.js";
 import { later, lineBack } from "./later.js";
+import { leftHere } from "./left-here.js";
 import { save as saveBlob } from "./save-file.js";
-import { decodeText, freeId, withFonts, pageErrors, sourceNote, cutRows, docsToSend, frameScript } from "./dash-page.js";
+import { freeId, withFonts, pageErrors, sourceNote, cutRows, docsToSend, frameScript } from "./dash-page.js";
 import { initAreas, keepFocus, alongChoices, frameKeys } from "./dash-keys.js";
 import { keepTrying, isLater, down, checkFile, jsonFrom } from "./save-wait.js";
 import { draftStore, keepTyping, leftOver } from "./comment-drafts.js";
@@ -38,6 +39,7 @@ const ROW_WAIT = 17000;     // what a page's own save may take: dash-runtime.js 
 const BLANK = /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
 const LIVE = new Set(["url", "sqlite", "sheet"]);
 const PAGE = "files/index.html";
+const EDIT = later("./dash-edit-file.js", { plain: true });
 const CELLS = later("./dash-cells.js", { plain: true });      // where a number picked in Sources comes from
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
@@ -820,12 +822,13 @@ export async function startDash(A, ctx = {}) {
     const n = Object.keys(S.docs.datasets || {}).length + S.calcs.length;
     const c = $(".dx-count");
     if (c) c.textContent = n ? String(n) : "";
+    const short = Object.entries(S.docs.datasets || {}).map(([id]) => [id, S.results.get(id)?.place?.rest]).find(([, n]) => n);
     const off = (S.report?.runs?.marks || []).length, threw = pageErrors(S.report, S.docs.broken).length;
     const sb = $("#dx-sources");
     const failed = Object.keys(S.docs.datasets || {}).filter((id) => { const s = S.results.get(id)?.status; return s && s !== "ok" && s !== "loading"; });
     if (sb) {
-      const tip = threw ? "Sources: something on the page didn't work" : failed.length ? `Sources: ${failed.length === 1 ? `${titleOf(failed[0])} didn't load` : `${failed.length} didn't load`}` : off ? `Sources: ${off === 1 ? "1 number doesn't" : `${off} numbers don't`} match the data` : "Sources";
-      sb.classList.toggle("dx-has-off", !!(off || threw || failed.length));
+      const tip = threw ? "Sources: something on the page didn't work" : failed.length ? `Sources: ${failed.length === 1 ? `${titleOf(failed[0])} didn't load` : `${failed.length} didn't load`}` : off ? `Sources: ${off === 1 ? "1 number doesn't" : `${off} numbers don't`} match the data` : short ? `Sources: ${titleOf(short[0])} leaves out ${short[1].toLocaleString("en-US")} row${short[1] === 1 ? "" : "s"} of its list` : "Sources";
+      sb.classList.toggle("dx-has-off", !!(off || threw || failed.length || short));
       sb.setAttribute("data-tip", tip); sb.setAttribute("aria-label", tip);
     }
   }
@@ -868,8 +871,48 @@ export async function startDash(A, ctx = {}) {
   const postDash = async (p, body) => { const r = await req("POST", `${base}/${p}`, { ...body, client: CLIENT }); noteSeq(r?.seq, r?.prev); return r; };
   const copyWords = (t) => Promise.resolve(navigator.clipboard?.writeText(t)).then(() => toast("Copied"), () => toast(t, { ms: 20000 }));
   let pencilBusy = 0;
+  // Words not saved yet: frame -> its edits, the newest for each part. Once they have to wait, or the page goes, they are
+  // kept in this browser too, for the next visit (leftWords).
+  const typed = new Map(), words = leftHere(`oa-dash-words:${A.id}`, CLIENT);
+  let keeping = false;
+  const over = (was, now) => [...(was || []).filter((x) => !now.some((e) => e.n === x.n)), ...now];
+  const keepTyped = () => { keeping = typed.size > 0; words.keep(keeping ? [...typed].map(([f, edits]) => ({ page: f.text, edits: placeEdits(f.view, edits).list })) : null); };
+  const isIn = (f, edits) => {
+    const left = (typed.get(f) || []).filter((x) => !edits.includes(x));
+    if (left.length) typed.set(f, left); else typed.delete(f);
+    if (keeping) keepTyped();
+  };
+  addEventListener("pagehide", () => { if (typed.size) keepTyped(); });
+  const sendWords = (page, edits) => {
+    let broken = 0;
+    // signed out, or no answer: they wait and go again by themselves
+    return keepTrying(async () => {
+      try { return await sendPencil({ post: postDash, ask: confirmDialog, copy: copyWords, page, edits }); } catch (e) {
+        if (!e.words && isLater(e.status, e.message, broken++, down(e.status, e.data))) { if (typed.size) keepTyped(); return { later: e.status ? e.message : null }; }
+        throw e;
+      }
+    });
+  };
+  const giveBack = (e) => toast(e.message, { error: true, ms: 15000, action: { label: "Copy your words", onClick: () => copyWords(e.words.join("\n")) } });
+  const notPut = (kept) => toast("Your words weren't put on the page", { ms: 15000, action: { label: "Copy your words", onClick: () => copyWords(kept.join("\n")) } });
+  async function leftWords() {
+    if (A.readOnly || bare) return;
+    let n = 0, any = false;
+    await words.take(async (parts) => {
+      any = true;
+      for (const { page, edits } of parts) try {
+        const { r, kept } = await sendWords(page, edits);
+        if (r && !r.unchanged) n++;
+        if (kept.length) notPut(kept);
+      } catch (e) { if (!e.words) throw e; giveBack(e); }
+    });
+    if (n) toast("Saved what was left from your last visit");
+    if (!any) return;
+    if (S.frame || S.next) await catchUp(); else S.docs = await req("GET", base).catch(() => S.docs);
+  }
   function savePencil(f, edits) {
     pencilBusy++;
+    if (edits.length) { typed.set(f, over(typed.get(f), edits)); if (keeping) keepTyped(); }
     pencilQ = pencilQ.then(() => putWords(f, edits)).catch((e) => console.error(e)).finally(() => { pencilBusy--; });
     return pencilQ;
   }
@@ -889,23 +932,16 @@ export async function startDash(A, ctx = {}) {
   }
   async function putWords(f, edits) {
     // with the ones that couldn't be saved before
-    if (S.unsaved?.f === f) edits = [...S.unsaved.edits.filter((x) => !edits.some((e) => e.n === x.n)), ...edits];
+    if (S.unsaved?.f === f) edits = over(S.unsaved.edits, edits);
     const { list, view } = placeEdits(f.view, edits);
-    if (!list.length) { if (S.unsaved?.f === f) S.unsaved = null; return; }
-    let out, broken = 0;
-    try {
-      // signed out, or no answer: they wait and go again by themselves
-      out = await keepTrying(async () => {
-        try { return await sendPencil({ post: postDash, ask: confirmDialog, copy: copyWords, page: f.text, edits: list }); } catch (e) {
-          if (!e.words && isLater(e.status, e.message, broken++, down(e.status, e.data))) return { later: e.status ? e.message : null };
-          throw e;
-        }
-      });
-    } catch (e) {
+    if (!list.length) { if (S.unsaved?.f === f) S.unsaved = null; isIn(f, edits); return; }
+    let out;
+    try { out = await sendWords(f.text, list); } catch (e) {
       // refused for good (a drawing's words, say): they get them back
       if (e.words) {
         S.unsaved = null;
-        toast(e.message, { error: true, ms: 15000, action: { label: "Copy your words", onClick: () => copyWords(e.words.join("\n")) } });
+        isIn(f, edits);
+        giveBack(e);
         f.drawn = null;     // the words the page shows aren't the dashboard's
         await catchUp();
         return;
@@ -920,6 +956,7 @@ export async function startDash(A, ctx = {}) {
     // The frame runs the saved page still, unless somebody else's change came in between.
     if (r?.code && r.code.before === f.code) f.code = r.code.after;
     f.view = view;
+    isIn(f, edits);
     // the page this went into is the one shown here: it can be taken back, and nothing is drawn again
     const ours = !!f.drawn && !kept.length && !!r && (r.unchanged || r.before?.[PAGE] === f.drawn.files[PAGE]);
     if (ours && !r.unchanged) {
@@ -933,7 +970,7 @@ export async function startDash(A, ctx = {}) {
       }
       showUndo();
     }
-    if (kept.length) toast("Your words weren't put on the page", { ms: 15000, action: { label: "Copy your words", onClick: () => copyWords(kept.join("\n")) } });
+    if (kept.length) notPut(kept);
     // the page moved on under these words: show it as it is now, with them in it
     if (!ours) f.drawn = null;
     if (!ours || S.next || S.frame !== f) await catchUp();
@@ -1596,7 +1633,7 @@ export async function startDash(A, ctx = {}) {
     loadForPanel(Object.keys(S.docs.datasets || {}));
     for (const [id, ds] of Object.entries(S.docs.datasets || {})) {
       const st = sourceRight(ds, S.results.get(id), ago);
-      const right = st.failed ? `<span class="dx-bad dx-failed">${DI.warn}Failed</span>` : esc(st.text);
+      const right = st.failed ? `<span class="dx-bad dx-failed">${DI.warn}Failed</span>` : S.results.get(id)?.place?.rest ? `${esc(st.text)}, <span class="dx-bad">${S.results.get(id).place.rest.toLocaleString("en-US")} left out</span>` : esc(st.text);
       groups[groupOf(ds)].push(`<button type="button" class="dp-item dx-src" data-id="${esc(id)}"><span class="dx-ic">${ds.source?.kind === "file" ? DI.file : ds.source?.kind === "store" ? DI.rows : DI.live}</span><span class="dx-t">${esc(ds.title || id)}</span> <span class="dx-r">${right}</span></button>`);
     }
     for (const c of S.calcs) groups.Calculations.push(`<button type="button" class="dp-item dx-src" data-id="${esc(c.id)}" data-calc="1"><span class="dx-ic">${DI.fx}</span><span class="dx-t">${esc(c.title || c.id)}</span> <span class="dx-r">${c.status === "ok" ? esc(c.shown || fmtShort(c.value)) : c.status === "error" ? `<span class="dx-bad dx-failed">${DI.warn}Failed</span>` : "…"}</span></button>`);
@@ -1641,7 +1678,7 @@ export async function startDash(A, ctx = {}) {
     if (pick?.mark) body += `<div class="dx-pick">${pick.mark.value ? `<div class="dx-value">${esc(pick.mark.value)}</div>` : ""}<div class="dx-field">${esc(pick.mark.says || pick.mark.field || "")}</div></div>`;
     if (pick && p.trace) body += !CELLS.now() ? `<div class="dx-cells"><h3 class="dx-from">Comes from</h3><p class="dx-muted">Looking up its cells…</p></div>` : CELLS.now().cellsHtml(p.trace, { pick, name: sourceName, result: (x) => S.results.get(x), table, all: p.allFrom, title: pick.block || "" });
     const note = sourceNote(r);
-    if (note) body += `<p class="dx-off">${DI.warn}<span>${esc(note)}</span></p>`;
+    if (note) body += `<p class="dx-off">${DI.warn}<span>${esc(note)}${r.place?.rest && !A.readOnly ? ' <button type="button" class="link" data-a="rest">Count them too</button>' : ""}</span></p>`;
     const hlRow = pick?.row ?? -1, hlField = pick?.field || null;
     if (calc) {
       // What it is made of and what comes out first; how it is worked out is code, folded for who reads it.
@@ -1680,6 +1717,7 @@ export async function startDash(A, ctx = {}) {
     p.el.querySelector("[data-a=allfrom]")?.addEventListener("click", () => { p.allFrom = !p.allFrom; renderSources(); });
     p.el.querySelector(".dx-copy")?.addEventListener("click", () => navigator.clipboard?.writeText(calc.code).then(() => toast("Code copied")));
     p.el.querySelectorAll(".dx-filebar [data-a], .dx-req [data-a]").forEach((b) => b.addEventListener("click", () => sourceAction(id, b.dataset.a, b)));
+    p.el.querySelector("[data-a=rest]")?.addEventListener("click", (e) => sourceAction(id, "rest", e.currentTarget));
     p.el.querySelector(".dx-req-text")?.addEventListener("keydown", (e) => e.stopPropagation());
     if (ds?.source?.kind === "file" && ds.source.url) blobBytes(ds.source.url).then((b) => { const el = p.el.querySelector(".dx-bytes"); if (el && b) el.textContent = ` · ${bytes(b.length)}`; });
   }
@@ -1698,7 +1736,7 @@ export async function startDash(A, ctx = {}) {
     const lines = [];
     if (src.kind === "url") lines.push(`<div class="dx-kv"><span>URL</span><code>${esc(src.url)}</code></div>`, src.format ? `<div class="dx-kv"><span>Format</span><code>${esc(src.format)}</code></div>` : "");
     if (src.kind === "sqlite") lines.push(`<div class="dx-kv"><span>File</span><code>${esc(src.file)}</code></div>`, `<div class="dx-code"><pre><code>${esc(src.query)}</code></pre></div>`);
-    if (src.kind === "sheet") lines.push(`<div class="dx-kv"><span>Sheet</span><a href="/a/${enc(src.artifact)}" target="_blank">${esc(sheetName(src.artifact) || "Open the sheet")}</a></div>`, src.sheet && !/^s\d+[a-z0-9]*$/.test(src.sheet) ? `<div class="dx-kv"><span>Tab</span><code>${esc(src.sheet)}</code></div>` : "", src.range ? `<div class="dx-kv"><span>Range</span><span><code>${esc(src.range)}</code>${/Rows added below come along/.test(ds.description || "") ? " with room for more rows" : ""}</span></div>` : "");
+    if (src.kind === "sheet") lines.push(`<div class="dx-kv"><span>Sheet</span><a href="/a/${enc(src.artifact)}" target="_blank">${esc(sheetName(src.artifact) || "Open the sheet")}</a></div>`, src.sheet && !/^s\d+[a-z0-9]*$/.test(src.sheet) ? `<div class="dx-kv"><span>Tab</span><code>${esc(src.sheet)}</code></div>` : "", src.range ? `<div class="dx-kv"><span>Range</span><span><code>${esc(src.range)}</code>${/Rows added below come along/.test(ds.description || "") ? " with room for more rows" : src.until === "list" ? " and the rows added under it" : ""}</span></div>` : "");
     if (src.kind === "store") lines.push(`<div class="dx-kv"><span>Path</span><code>${esc(src.path)}</code></div>`);
     const names = blanksOf(src);
     if (names.length) {
@@ -1754,16 +1792,25 @@ export async function startDash(A, ctx = {}) {
       } catch (e) { out.innerHTML = `<span class="dx-bad">${esc(e.message)}</span>`; }
       return;
     }
+    const store = async (source) => {
+      await saveOn({ post: postDash, read: () => req("GET", base), docs: S.docs, build: (docs) => {
+        const { updated, ...rest } = docs.datasets[id] || ds;
+        void updated;
+        return [{ op: "set", path: `datasets/${id}`, data: { ...rest, source } }];
+      } });
+      p.editing = false;
+      S.docs = await req("GET", base);
+      if (S.frame) { S.frame.docs = { ...S.frame.docs, datasets: S.docs.datasets }; deliver(S.frame, id, { force: true }); }
+    };
+    // the rows of a list under the address a source has: read on to its end from now on (lib/sheet-place.mjs)
+    if (a === "rest") {
+      const n = r.place.rest;
+      try { await store({ ...ds.source, until: "list" }); toast(`${n.toLocaleString("en-US")} more row${n === 1 ? " is" : "s are"} counted now`); renderSourceView(); } catch (e) { toast(e.message, { error: true }); }
+      return;
+    }
     if (a === "save") {
       try {
-        await saveOn({ post: postDash, read: () => req("GET", base), docs: S.docs, build: (docs) => {
-          const { updated, ...rest } = docs.datasets[id] || ds;
-          void updated;
-          return [{ op: "set", path: `datasets/${id}`, data: { ...rest, source: draft } }];
-        } });
-        p.editing = false;
-        S.docs = await req("GET", base);
-        if (S.frame) { S.frame.docs = { ...S.frame.docs, datasets: S.docs.datasets }; deliver(S.frame, id, { force: true }); }
+        await store(draft);
         toast("Saved. The page loads it again.");
         renderSourceView();
       } catch (e) { out.innerHTML = `<span class="dx-bad">${esc(e.message)}</span>`; }
@@ -1784,78 +1831,8 @@ export async function startDash(A, ctx = {}) {
     return !!openFile?.() || (!!ta && ta.value !== JSON.stringify(S.docs.datasets?.[S.panel.view]?.source || {}, null, 2));
   };
 
-  // Edit file: a new file uploaded or its text changed, tested, then saved.
-  async function editFile(id) {
-    const ds = S.docs.datasets?.[id];
-    if (!ds) return;
-    const src = ds.source || {};
-    const opened = S.docs.bases?.[`datasets/${id}`] ?? null;
-    const stored = await blobBytes(src.url);
-    if (!stored) { toast("The file can't be read right now, so it can't be edited. Try again in a moment.", { error: true }); return; }
-    let name = src.name || "data.csv", format = src.format || "csv";
-    const d = document.createElement("dialog");
-    d.className = "oa-dialog dx-edit";
-    d.setAttribute("aria-labelledby", "dx-edit-title");
-    d.innerHTML = `<h2 id="dx-edit-title">Edit file</h2><p class="dx-sub">${esc(ds.title || id)}</p>
-      <div class="dx-gh sub">File</div>
-      <div class="dx-filebar"><button type="button" class="btn dx-upload">${icon("up", 14)}Upload</button><input type="file" hidden accept=".csv,.tsv,.json,.txt,text/csv,application/json,text/plain"><span class="dx-fmeta"></span></div>
-      <textarea class="dx-edit-text" spellcheck="false" aria-label="The file's text"></textarea>
-      <div class="dx-req-out" aria-live="polite"></div>
-      <div class="actions"><button type="button" class="btn" data-a="cancel">Cancel</button><button type="button" class="btn" data-a="test">Test</button><button type="button" class="btn primary" data-a="save" disabled>Save</button></div>`;
-    document.body.append(d);
-    const ta = d.querySelector("textarea"), out = d.querySelector(".dx-req-out"), save = d.querySelector('[data-a="save"]'), meta = d.querySelector(".dx-fmeta");
-    ta.value = decodeText(stored);
-    const original = ta.value;    // as the box has it
-    const showMeta = () => { meta.textContent = `${name} · ${format.toUpperCase()} · ${bytes(new Blob([ta.value]).size)}`; save.disabled = ta.value === original && name === src.name; };
-    showMeta();
-    ta.addEventListener("input", showMeta);
-    ta.addEventListener("keydown", (e) => e.stopPropagation());
-    const input = d.querySelector("input[type=file]");
-    d.querySelector(".dx-upload").addEventListener("click", () => input.click());
-    input.addEventListener("change", async () => {
-      const file = input.files?.[0];
-      if (!file) return;
-      ta.value = decodeText(await file.arrayBuffer());
-      name = file.name;
-      const ext = (name.split(".").pop() || "").toLowerCase();
-      format = ["csv", "tsv", "json"].includes(ext) ? ext : ext === "txt" ? "text" : format;
-      showMeta();
-    });
-    d.addEventListener("click", async (e) => {
-      const b = e.target.closest("[data-a]");
-      if (!b) { if (e.target === d) leave(); return; }
-      if (b.dataset.a === "cancel") { d.close(); return; }
-      if (b.dataset.a === "test") {
-        out.textContent = "Testing…";
-        try {
-          const t = await req("POST", `${base}/source/${enc(id)}`, { params: S.setVals, source: { ...src, name, format }, text: ta.value });
-          out.innerHTML = t.status === "ok" ? `<span class="dx-ok">Works: ${(t.rows || []).length} row${(t.rows || []).length === 1 ? "" : "s"}, ${(t.columns || []).length} column${(t.columns || []).length === 1 ? "" : "s"}${t.columns?.length ? ` (${esc(t.columns.slice(0, 6).join(", "))}${t.columns.length > 6 ? ", …" : ""})` : ""}</span>` : `<span class="dx-bad">${esc(t.message || "It didn't load. Try again.")}</span>`;
-        } catch (er) { out.innerHTML = `<span class="dx-bad">${esc(er.message)}</span>`; }
-      }
-      if (b.dataset.a === "save") {
-        save.disabled = true;
-        try {
-          const up = await req("POST", `${base}/upload?name=${enc(name)}`, ta.value, "application/octet-stream");
-          const r = await saveFile({ post: postDash, read: () => req("GET", base), ask: confirmDialog, id, title: ds.title, was: src, base: opened, source: { kind: "file", url: up.url, name: up.name, format } });
-          if (!r) { out.textContent = "Not saved. Your text is still here."; save.disabled = false; return; }
-          d.close();
-          toast("File saved. The page shows the new rows.");
-          S.docs = await req("GET", base);
-          if (S.frame) { S.frame.docs = { ...S.frame.docs, datasets: S.docs.datasets }; deliver(S.frame, id, { force: true }); }
-          renderSources();
-        } catch (er) { out.innerHTML = `<span class="dx-bad">${esc(er.message)}</span>`; save.disabled = false; }
-      }
-    });
-    d.addEventListener("close", () => { d.remove(); if (openFile === words) openFile = null; });
-    const words = () => ta.value !== original;
-    // a click beside the box or Escape: what was typed or uploaded isn't dropped without asking
-    const leave = async () => { if (!words() || await confirmDialog({ title: "Close without saving?", body: "Your changes to the file will be lost.", confirm: "Close", danger: true })) d.close(); };
-    d.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); leave(); } }, true);
-    d.addEventListener("cancel", (e) => { if (e.target === d && words()) { e.preventDefault(); leave(); } });
-    openFile = words;
-    d.showModal();
-    ta.focus();
-  }
+  // Edit file (dash-edit-file.js)
+  const editFile = (id) => use(EDIT, (m) => m.editFile({ S, base, req, postDash, blobBytes, bytes, deliver, renderSources, open: (f, was) => { if (f || openFile === was) openFile = f; } }, id));
 
   // ---------- Properties: the look and the style tweaks
 
@@ -2176,7 +2153,8 @@ export async function startDash(A, ctx = {}) {
   async function loadHistory() {
     const p = S.panel;
     if (!p || p.kind !== "history") return;
-    try { p.versions = await req("GET", `${base}/versions`); } catch (e) { toast(e.message, { error: true }); }
+    p.missed = false;
+    try { p.versions = await req("GET", `${base}/versions`); } catch (e) { p.missed = true; toast(e.message, { error: true }); }
     if (S.panel === p) keepFocus(p.el, drawHistory);
   }
   function drawHistory() {
@@ -2185,7 +2163,7 @@ export async function startDash(A, ctx = {}) {
     p.el.querySelector(".ver-name-btn")?.addEventListener("click", async () => { if (await askName(A.id, p.versions[0]) && S.panel === p) drawHistory(); });
     box.className = "dp-list";
     p.el.append(box);
-    if (!p.versions.length) box.innerHTML = `<p class="dp-empty"><strong>No versions yet</strong><br>Versions are saved automatically as the dashboard is edited.</p>`;
+    if (!p.versions.length) box.innerHTML = noVersions(p.missed, "<strong>No versions yet</strong><br>Versions are saved automatically as the dashboard is edited.");
     for (const v of p.versions) {
       const it = document.createElement("button");
       it.type = "button";
@@ -2411,6 +2389,8 @@ export async function startDash(A, ctx = {}) {
 
   // ---------- start
 
+  // (what an earlier visit couldn't save goes in before the page is drawn, not under what is typed next; 4 s at most)
+  await Promise.race([leftWords(), new Promise((r) => setTimeout(r, 4000))]);
   rebuild();
   renderSub();
   if (S.draft) showDraft();
