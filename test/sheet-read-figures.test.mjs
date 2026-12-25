@@ -33,3 +33,23 @@ test("other words between the amounts: read as the file writes them when half ar
   assert.deepEqual(notes.col(2), ["zie blad", 1234, "vol", "leeg"]);
   assert.deepEqual(readColumns([["N"], ["2,5"], ["see page 4"], ["none"], ["n/a"]], "en-US").rows.slice(1).flat(), ["2,5", "see page 4", "none", "n/a"]);
 });
+
+test("whole euros: € 1.250 is a thousand and more, in a new sheet and in an English one, and it is said", () => {
+  const csv = "Post;Begroot;Voorraad\nHuur;€ 1.250;1.234\nEten;€ 400;980\nLoon;€ 3.200;12.500\n";
+  for (const into of [null, "en-US", "nl-NL"]) {
+    const x = brought(csv, into);
+    assert.deepEqual([x.sum("=SUM(B2:B4)"), x.sum("=SUM(C2:C4)")], [4850, 14714], String(into));
+    assert.match(x.said.join(". "), /“Begroot”: € 1\.250 was read as a thousand and more, as money has no three decimals/);
+  }
+  assert.equal(brought(csv).shown(1, 1), "€ 1.250");
+  for (const t of ["1.250 €", "EUR 1.250", "CHF 1.250", "-€ 1.250", "(€ 1.250)"]) assert.equal(Math.abs(brought(`a;b\nx;${t}\ny;${t.replace("1.250", "400")}\n`, "en-US").col(1)[0]), 1250, t);
+  assert.deepEqual(brought('a,b\nx,"€1,250"\ny,€400\n', "nl-NL").col(1), [1250, 400]);
+});
+test("a price a gallon or a litre keeps its three decimals: a dollar's point, and a file that proves its mark", () => {
+  const gas = brought("Station,Price\nA,$3.459\nB,$3.899\n");
+  assert.deepEqual([gas.col(1), gas.locale], [[3.459, 3.899], "en-US"]);
+  assert.deepEqual(brought("Artikel;Stuk;Totaal\nA;€ 1,125;€ 112,50\nB;€ 2,250;€ 9,00\n").col(1), [1.125, 2.25]);
+  assert.deepEqual(brought("a;b\nx;€ 1,859\ny;€ 0,995\n").col(1), [1.859, 0.995]);
+  // bare numbers prove nothing still
+  assert.deepEqual(brought("Artikel;Voorraad\nA;1.234\nB;980\n").col(1), [1.234, 980]);
+});

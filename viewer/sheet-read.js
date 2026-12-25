@@ -47,6 +47,11 @@ export function proof(b) {
   if (comma != null) return comma;
   return /^\d+\.\d*$/.test(b) ? (/^(?:[1-9]\d{0,2})\.\d{3}$/.test(b) ? "" : ".") : /^[1-9]\d{0,2}(?:,\d{3})+\.\d+$/.test(b) || /^[1-9]\d{0,2}(?:,\d{3}){2,}$/.test(b) ? "." : null;
 }
+// Nobody writes an amount of money with three decimals: € 1.250 is a thousand and more, whatever the sheet's language does
+// with a point, so a cell like that says how its column writes numbers where no other cell does. Not $1.250 and its like:
+// where those are the money the point is the decimal mark, and a gallon is $3.459.
+const SIGNED = new RegExp(`[$€£¥]|${CODE}`), POINTED = /[$£]|USD|GBP|CAD|AUD|NZD|SGD|HKD/;
+const cash = (t, b) => (SIGNED.test(t) ? (!b.includes(".") ? "." : POINTED.test(t) ? null : ",") : null);
 // What a cell of an amounts column says when there is no amount: it counts neither for nor against numbers.
 const NOTHING = /^(?:[-\u2010-\u2015\u2212.?/]+|n\/[abvdr]|n\.\s?[abdr]\.?|n\.?v\.?t\.?|k\.\s?a\.?|s\.\s?o\.?|n[ab]|none|null|nil|nan|nihil|geen|keine?|aucune?|unknown|onbekend|unbekannt|tb[ac]|n\.?t\.?b\.?|#n\/?[abv]|#nv)$/i;
 const DAY = /^(\d{1,2})([/-])(\d{1,2})\2(\d{4}|\d{2})(?=$|[T\s])/;
@@ -105,14 +110,14 @@ export function readColumns(rows, locale = "en-US", { order: asked = null, place
   const head = lines.head, top = head != null ? head + 1 : Math.min(lines.from, 1);      // no names: the first row may still be them
   // A column that proves nothing about its decimal mark (1.234 and 12 only) is read the way the file's other columns
   // prove, when they all agree: a semicolon file with 12,50 in its prices has 1.234 items, not one and a bit.
-  const marks = new Set();
+  const marks = new Set(), money3 = new Set();
   for (let c = 0; c < width; c++) for (let r = top; r < rows.length; r++) {
     const v = rows[r][c];
     if (typeof v !== "string" || DAY.test(v.trim())) continue;
     const b = bare(v.trim());
-    if (NUMBER.test(b)) { const p = proof(b); if (p) marks.add(p); }
+    if (NUMBER.test(b)) { const p = proof(b), k = p || p !== "" ? p : cash(v, b); if (k) (p ? marks : money3).add(k); }
   }
-  const fileMark = marks.size === 1 ? [...marks][0] : null;
+  const fileMark = marks.size === 1 ? [...marks][0] : !marks.size && money3.size === 1 ? [...money3][0] : null;
   let lang;
   if (fileMark === ",") {
     const seps = { ".": 0, "/": 0, "-": 0 };
@@ -123,6 +128,7 @@ export function readColumns(rows, locale = "en-US", { order: asked = null, place
   for (let c = 0; c < width; c++) {
     const named = head != null && typeof rows[head][c] === "string" && rows[head][c].trim();
     const name = named ? `“${rows[head][c].trim()}”` : `Column ${colName(c)}`, dec = { ",": 0, ".": 0, "": null }, day = { dmy: 0, mdy: 0, "": null };
+    const coins = new Map();      // what its € 1.250 say -> the first of them
     let texts = 0, figures = 0, dates = 0, plain = 0, digits = 0, minus = null, zeros = null, zeroed = 0, whole = 0, long = new Map();
     for (let r = 0; r < rows.length; r++) {
       const v = rows[r][c];
@@ -146,7 +152,7 @@ export function readColumns(rows, locale = "en-US", { order: asked = null, place
       figures++;
       if (!/^\(/.test(t)) plain++;
       const p = proof(b);
-      if (p === "") dec[""] ??= b; else if (p) dec[p]++;
+      if (p === "") { dec[""] ??= b; const k = cash(t, b); if (k && !coins.has(k)) coins.set(k, t); } else if (p) dec[p]++;
     }
     const mostly = (n) => n > 0 && n * 5 >= texts * 4;       // a list of notes with "2,5" in it proves nothing
     const enough = mostly(figures) || (figures > 1 && figures * 2 >= texts);      // (amounts with "on request" between them are still amounts)
@@ -161,11 +167,12 @@ export function readColumns(rows, locale = "en-US", { order: asked = null, place
     }
 
     // the numbers
-    const both = dec[","] && dec["."], own = both ? "both" : dec[","] ? "," : dec["."] ? "." : null, mark = !enough ? null : own || (dec[""] && fileMark) || "";
+    const both = dec[","] && dec["."], own = both ? "both" : dec[","] ? "," : dec["."] ? "." : null, coin = coins.size === 1 ? [...coins.keys()][0] : null, mark = !enough ? null : own || (dec[""] && (fileMark || coin)) || "";
     const writes = (k) => (k && k !== "both" && k !== L.dec ? [locale, ...Object.keys(LOCALES)].find((l) => loc(l).dec === k) : null), other = writes(mark);
     // among words too, 1.234 is never read against what the file proves
     const stray = !enough && dec[""] ? writes(own || fileMark) : null;
-    if (!own && dec[""] && fileMark && enough) said.push(`${name}: ${dec[""]} was read the way the file's other columns write numbers, with a decimal ${fileMark === "," ? "comma" : "point"}`);
+    if (!own && coin && mark === coin && enough) said.push(`${name}: ${coins.get(coin)} was read as a thousand and more, as money has no three decimals`);
+    else if (!own && dec[""] && fileMark && enough) said.push(`${name}: ${dec[""]} was read the way the file's other columns write numbers, with a decimal ${fileMark === "," ? "comma" : "point"}`);
     else if (mark === "both" && dec[""]) said.push(`${name} has both 1,5 and 1.5, so ${dec[""]} could be read two ways and stays text`);
     else if (mark === "" && dec[""]) { const p = parseInput(dec[""], locale); if (typeof p.v === "number") said.push(`${name}: the ${dec[""].includes(",") ? "comma" : "point"} in ${dec[""]} was read as the ${dec[""].includes(L.dec) ? "decimal" : "thousands"} mark. Nothing in the column says which it is`); }
 
