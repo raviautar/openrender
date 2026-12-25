@@ -371,6 +371,14 @@ dialog.pick-folder h2 { overflow: hidden; text-overflow: ellipsis; white-space: 
 .empty-trash { color: var(--danger); }
 .empty-trash:hover:not(:disabled) { border-color: var(--danger); }
 .trash-row .restore .i { color: var(--muted); }
+.trash-row .row-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; }
+/* A touch screen: a card's ···, a row's ··· (in the list, in search results and in the trash) and the trash's Restore
+   are 44 px, a thumb's size (they were 28 to 30). */
+@media (hover: none), (pointer: coarse) {
+  .card .more, .row .more { width: 44px; height: 44px; }
+  .row { height: 48px; }
+  .trash-row .restore { height: 44px; padding: 0 12px; }
+}
 
 /* ---------- empty states */
 
@@ -449,9 +457,17 @@ dialog.pick-folder h2 { overflow: hidden; text-overflow: ellipsis; white-space: 
   .card-title { margin: 8px 2px 0; font-size: 13.5px; }
   .card-meta { margin: 2px 2px 0; font-size: 12px; }
   .card .more { top: 6px; right: 6px; width: 30px; height: 30px; }
+  @media (hover: none), (pointer: coarse) { .card .more { top: 2px; right: 2px; width: 44px; height: 44px; } }
   .row { height: 48px; }
   .trash-row .restore span { display: none; }
   .trash-row .restore { padding: 0 8px; }
+  /* The trash's line under the name, not beside it: the name keeps the row's width. */
+  .trash-row { height: auto; min-height: 56px; }
+  .trash-row .row-link { padding-top: 6px; padding-bottom: 6px; }
+  .trash-row .row-name { flex-direction: column; align-items: stretch; gap: 1px; }
+  .trash-row .row-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
+  .trash-row .row-meta > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .trash-row .restore { min-width: 44px; }
   #restore-all, #empty-trash { height: 40px; padding: 0 10px; }
   .pick-bar { left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); transform: none; max-width: none; flex-wrap: wrap; gap: 6px 8px; padding: 8px 6px 8px 12px; }
   .pick-acts { order: 3; flex: 1 0 100%; margin: 0; }
