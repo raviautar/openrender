@@ -66,3 +66,32 @@ test("timed readings run two at a time in a process, the next waiting for one to
   assert.deepEqual(r.map((x) => x.status), [200, 200, 200, 200]);
   assert.equal(most, 2);
 });
+
+test("an agent's refresh of a slow address, or its new range from one, doesn't hold up an edit either, and the address is read once", async (t) => {
+  const w = hosted(t), ann = w.person("ann"), s = await sheetWith(ann);
+  for (const [what, url, body, name] of [["refresh", `${s.at}/sources/${s.src}/refresh`, { author: "Claude" }, "D3"], ["a new range", `${s.at}/sources`, { url: URL, at: "F1", author: "Claude" }, "D4"]]) {
+    let free; hold = new Promise((ok) => { free = ok; }); hits = 0;
+    const filled = ann.call("POST", url, body);
+    await sleep(250);
+    const t0 = Date.now();
+    const saving = ann.call("POST", `${s.at}/ops`, { ops: [{ op: "cells.set", at: name, values: [["paid"]] }] });
+    const r = await Promise.race([saving, sleep(1500)]), took = Date.now() - t0;
+    free(); hold = null;
+    await saving;
+    assert.ok(r, `${what}: the edit waited more than ${took} ms for the address`);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const got = await filled;
+    assert.equal(got.status, 200, `${what}: ${JSON.stringify(got.body)}`);
+    assert.equal(hits, 1, `${what}: the address is read once`);
+  }
+  const { cells } = Object.values((await ann.call("GET", s.at)).body.sheets)[0];
+  assert.deepEqual([cells.B3?.v, cells.G3?.v, cells.D3?.v, cells.D4?.v], [31, 31, "paid", "paid"], "both readings and both edits are in the sheet");
+});
+
+test("an address that can't be read is said to the agent, and nothing is written", async (t) => {
+  const w = hosted(t), ann = w.person("ann"), s = await sheetWith(ann);
+  const rev = (await ann.call("GET", s.at)).body.seq;
+  const r = await ann.call("POST", `${s.at}/sources`, { url: "http://10.0.0.1/costs.csv", at: "F1", author: "Claude" });
+  assert.ok(r.status >= 400 && r.body.error, JSON.stringify(r));
+  assert.equal((await ann.call("GET", s.at)).body.seq, rev);
+});

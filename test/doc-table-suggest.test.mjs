@@ -52,6 +52,68 @@ test("a row and a column taken out, a column put in, and his own change to a cel
   assert.ok(!look.some(ofTable));
 });
 
+// What the person has once every suggestion is accepted, in the order given.
+const taken = (md, list) => { const blocks = parseDoc(md); for (const s of list) acceptInto(blocks, JSON.parse(JSON.stringify(s))); return serializeDoc(blocks.map((b) => ({ ...b, raw: null }))); };
+const said = (md) => taken(md, []);
+
+test("a table's changes that only make the new table together are one suggestion, and nothing of it is lost", () => {
+  const cases = {
+    "a row and a column at once: the new row's figure in the new column": TABLE.replace("Cost |", "Cost | Margin |").replace("| --- |", "| --- | --- |").replace("| 10 |", "| 10 | 11 |").replace("| 12 |", "| 12 | 18 |").replace("| 11 |", "| 11 | 17 |") + "\n| Q4 | 33 | 14 | 19 |",
+    "a column put in and a row renamed": TABLE.replace("Cost |", "Cost | Margin |").replace("| --- |", "| --- | --- |").replace("| 10 |", "| 10 | 11 |").replace("| Q2 | 30 | 12 |", "| Spring | 30 | 12 | 18 |").replace("| 11 |\n", "| 11 | 17 |\n").replace(/\| 11 \|$/, "| 11 | 17 |"),
+    "a word that becomes a link": TABLE.replace("| 12 |", "| [the bill](https://example.com/bill) |"),
+  };
+  for (const [name, want] of Object.entries(cases)) {
+    const list = suggestionsForEdits(MD, swap(TABLE, want));
+    assert.deepEqual(list.map((s) => s.kind), ["group"], name);
+    assert.equal(taken(MD, list), said(MD.replace(TABLE, want)), name);
+  }
+  // A row that is another row now: that one out and this one in, each a card, in either order.
+  const other = TABLE.replace("| Q2 | 30 | 12 |", "| Summer | 41 | 9 |"), two = suggestionsForEdits(MD, swap(TABLE, other));
+  assert.deepEqual(two.map((s) => [s.kind, !!s.del]), [["row", true], ["row", false]]);
+  for (const list of [two, [two[1], two[0]]]) assert.equal(taken(MD, list), said(MD.replace(TABLE, other)));
+  // A figure in every row of a long table is one card to say yes to, not a hundred; thirty stand each on its own.
+  const long = (n, k) => "| Item | Budget |\n| --- | --- |\n" + Array.from({ length: n }, (_, r) => `| Item ${r} | ${(r + 1) * k} |`).join("\n");
+  assert.deepEqual(suggestionsForEdits(`${long(100, 1)}\n`, swap(long(100, 1), long(100, 3))).map((s) => s.kind), ["group"]);
+  assert.equal(suggestionsForEdits(`${long(30, 1)}\n`, swap(long(30, 1), long(30, 3))).length, 30);
+});
+
+test("a suggestion for a whole table never puts back a figure he changed since, however long the table", () => {
+  const rows = (n, last, left) => `| Item | Budget |${left ? " Left |" : ""}\n| --- | --- |${left ? " --- |" : ""}\n` + Array.from({ length: n }, (_, r) => `| ${left && !r ? "Barn" : `Item ${r}`} | ${r === n - 1 ? last : 100 + r} |${left ? ` ${r} |` : ""}`).join("\n");
+  for (const n of [4, 40]) {
+    const list = suggestionsForEdits(rows(n, 900), swap(rows(n, 900), rows(n, 900, true)));
+    assert.deepEqual(list.map((s) => s.kind), ["group"]);
+    const blocks = parseDoc(rows(n, 777));
+    assert.throws(() => acceptInto(blocks, list[0]), /no longer there/, `${n} rows`);
+    assert.equal(serializeDoc(blocks).trim(), rows(n, 777), "his table as it was");
+    assert.equal(taken(rows(n, 900), list), said(rows(n, 900, true)), "and it goes in where nobody did");
+  }
+});
+
+test("random edits of a table: every suggestion accepted, in order, backwards or shuffled, gives the table proposed", () => {
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, int = (n) => Math.floor(rnd() * n), pick = (a) => a[int(a.length)];
+  const cell = () => (rnd() < 0.12 ? "" : Array.from({ length: 1 + int(3) }, () => pick("Bread Milk Rice Total 10 20 30 100 1,200 yes no Ana Ben".split(" "))).join(" "));
+  const md = (t) => t.map((r, i) => `| ${r.join(" | ")} |${i ? "" : `\n|${" --- |".repeat(r.length)}`}`).join("\n");
+  let apart = 0;
+  for (let k = 0; k < (process.env.FULL ? 5000 : 300); k++) {
+    const w = 2 + int(3), t = [Array.from({ length: w }, (_, c) => pick(["Item", "Price", "Who"]) + c), ...Array.from({ length: 1 + int(6) }, () => Array.from({ length: w }, cell))], n = structuredClone(t);
+    for (let m = 1 + int(3); m--;) {
+      const x = rnd(), at = 1 + int(n.length - 1), c = int(n[0].length);
+      if (x < 0.5) n[at][c] = cell();
+      else if (x < 0.65) n.splice(at, 0, n[0].map(cell));
+      else if (x < 0.75 && n.length > 2) n.splice(at, 1);
+      else if (x < 0.87) n.forEach((r, i) => r.splice(c, 0, i ? cell() : `New${m}`));
+      else if (n[0].length > 1) n.forEach((r) => r.splice(c, 1));
+    }
+    if (md(t) === md(n)) continue;
+    const from = `# Budget\n\n10 words here.\n\n${md(t)}\n\nEnd.\n`, want = said(from.replace(md(t), () => md(n)));
+    const list = suggestionsForEdits(from, swap(md(t), md(n)));
+    if (list.some(ofTable)) apart++;
+    for (const order of [list, [...list].reverse(), list.map((s) => [rnd(), s]).sort((x, y) => x[0] - y[0]).map((x) => x[1])]) assert.equal(taken(from, order), want, `case ${k}:\n${md(t)}\n->\n${md(n)}`);
+  }
+  assert.ok(apart > 150, `most stay cell by cell: ${apart}`);
+});
+
 let S;
 before(async () => { S = await startServer({ watch: false, browser: null }); });
 after(async () => { await S?.stop(); });
@@ -113,4 +175,23 @@ test("a Word file back with changes in a table: each cell a suggestion by who ma
   // Tom's kept, Mila's left.
   await j("POST", `/api/artifacts/${id}/doc/suggestions/${items.find((s) => s.author.name === "Tom Reyes").id}/accept`, {});
   assert.equal(tableOf((await j("GET", `/api/artifacts/${id}/doc/tabs/t1`)).markdown), TABLE.replace("| 12 |", "| 15 |"));
+});
+
+test("a Word file back whose table only comes right whole: one suggestion, by all who changed it, the lines by theirs", async () => {
+  const { id } = await j("POST", "/api/artifacts", { type: "doc", title: "Year whole" });
+  await j("PUT", `/api/artifacts/${id}/doc/tabs/t1`, { markdown: MD });
+  const files = readZip(Buffer.from(await (await fetch(`${S.url}/api/artifacts/${id}/doc/export?format=docx`)).arrayBuffer())), doc = files.find((f) => f.name === "word/document.xml");
+  let x = doc.data.toString("utf8"), n = 900;
+  for (const [from, to, who] of [["The year so far.", "Numbers up to now, by quarter.", "Ana Ruiz"], ["Q2", "April, May and June, the whole quarter", "Mila Okafor"], ["30", "1,450 pounds", "Tom Reyes"], ["More below.", "More is below.", "Ben Cole"]]) {
+    const re = new RegExp(`<w:r>(<w:rPr>(?:(?!</w:rPr>).)*</w:rPr>)?<w:t xml:space="preserve">${from.replace(".", "\\.")}</w:t></w:r>`), A = `w:author="${who}" w:date="2026-12-20T10:00:00Z"`;
+    assert.match(x, re);
+    x = x.replace(re, (m, rpr = "") => `<w:del w:id="${n++}" ${A}><w:r>${rpr}<w:delText>${from}</w:delText></w:r></w:del><w:ins w:id="${n++}" ${A}><w:r>${rpr}<w:t>${to}</w:t></w:r></w:ins>`);
+  }
+  doc.data = Buffer.from(x);
+  const r = await (await fetch(`${S.url}/api/artifacts/${id}/doc/word?back=1`, { method: "POST", body: zip(files) })).json();
+  assert.ok(!(r.notes || []).some((v) => /by hand/.test(v)), "nothing left to do by hand");
+  const items = (await j("GET", `/api/artifacts/${id}/doc/suggestions`)).items;
+  assert.deepEqual(items.map((s) => [s.kind, s.author.name]), [["group", "Ana Ruiz"], ["group", "Mila Okafor, Tom Reyes"], ["text", "Ben Cole"]]);
+  for (const s of items) await j("POST", `/api/artifacts/${id}/doc/suggestions/${s.id}/accept`, {});
+  assert.equal(said((await j("GET", `/api/artifacts/${id}/doc/tabs/t1`)).markdown), said(MD.replace("The year so far.", "Numbers up to now, by quarter.").replace("| Q2 | 30 |", "| April, May and June, the whole quarter | 1,450 pounds |").replace("More below", "More is below")));
 });

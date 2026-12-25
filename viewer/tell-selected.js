@@ -1,5 +1,6 @@
 // What he has selected, in words, for his agent (lib/http.mjs selected): "those two" are the two picked. Looked at
-// twice a second, sent when it changed and held still a moment; nothing goes while nothing changes. A window he comes
+// twice a second, sent when it changed and held still a moment; nothing goes while nothing changes, but a page that
+// opens says what it has, nothing too, so what a page that is gone had picked (a browser quit) isn't taken for it. A window he comes
 // back to (shown again, or clicked into) says its own again, so with two windows on one render "these" are the ones in
 // the window he is in, not the last picked in the other; one he stays in says them again every ten minutes, as the
 // server forgets them after half an hour.
@@ -17,7 +18,7 @@ export function wordsPicked(words, max = 110) {
 
 export function tellSelected(A, now, { send = null, doc = globalThis.document, win = globalThis, every = 500, hold = 400, keep = 10 * 60000 } = {}) {
   if (A.readOnly) return null;
-  let last = "[]", timer = null, sentAt = 0;
+  let last = null, timer = null, sentAt = 0;
   const put = send || ((items) => fetch(`/api/artifacts/${encodeURIComponent(A.id)}/selected`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ items }), keepalive: true }).catch(() => {}));
   // (what it said, and when, is kept for an agent's server that asks the page: viewer/said.js)
   const go = (items) => { sentAt = Date.now(); said.selected = { items, at: sentAt }; put(items); };

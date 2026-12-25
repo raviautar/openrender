@@ -225,6 +225,7 @@ dialog.share-dialog { width: min(440px, calc(100vw - 32px)); padding: 16px 18px 
 .share-dialog .sh-export:hover { background: var(--hover); }
 .share-dialog .sh-export[aria-expanded="true"] svg:last-child { transform: rotate(90deg); }
 .share-dialog .sh-export-list { display: grid; gap: 2px; padding: 0 0 6px 26px; }
+.share-dialog .sh-export-list hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--line); }
 .share-dialog .sh-export-list button {
   display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px; border: 0; border-radius: 7px; background: none; color: var(--ink); text-align: left;
 }

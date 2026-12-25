@@ -11,6 +11,7 @@
 
 import { addr, parseAddr, sheetRef } from "./sheet-formula.js";
 import { formatValue, isDateFormat, isPercentFormat, parseInput } from "./sheet-format.js";
+import { isErr } from "./sheet-values.js";
 import { createNames } from "./sheet-trace.js";
 import { confirmDialog, esc, icon, toast } from "./ui.js";
 
@@ -45,10 +46,12 @@ export function inputsOf({ engine, model }, sid, r, c, refsIn, most = MOST_IN) {
 export function endsOf(engine, sid, r, c) {
   const out = [], seen = new Set([`${sid} ${r} ${c}`]);
   let todo = [{ sid, r, c }];
+  // A formula that says only an error is no result to watch, and what leads into one is where the figures end.
+  const wrong = (y) => isErr(engine.value(y.sid, y.r, y.c));
   while (todo.length && seen.size < MOST_LOOKED) {
     const next = [];
     for (const x of todo) {
-      const by = engine.readers(x.sid, x.r, x.c).filter((y) => !(y.sid === x.sid && y.r === x.r && y.c === x.c));
+      const by = engine.readers(x.sid, x.r, x.c).filter((y) => !(y.sid === x.sid && y.r === x.r && y.c === x.c) && !wrong(y));
       if (!by.length && !(x.sid === sid && x.r === r && x.c === c)) out.push(x);
       for (const y of by) { const k = `${y.sid} ${y.r} ${y.c}`; if (!seen.has(k)) { seen.add(k); next.push(y); } }
     }
@@ -73,6 +76,7 @@ const tidy = (v, step) => { const d = Math.max(0, Math.min(10, -Math.floor(Math.
 export function createTryout(X) {
   const { G, grid } = X;
   let el = null, ins = [], outs = [], rest = [], names = null;      // rest: numbers behind the result that have no slider yet
+  let last = null;                                                  // what was tried last and not kept: {ins, outs, rest}
   const on = () => !!el;
   const model = () => G.viewing?.liveModel || G.model;
   const nameOf = (x) => names.of(x.sid, x.r, x.c) || refOf(x);
@@ -141,6 +145,7 @@ export function createTryout(X) {
     el.remove(); el = null; ins = []; outs = []; rest = [];
     X.swapBack();
     X.focusSink?.();
+    if (kept === true) last = null; else if (had.ins.some((x) => x.tried)) last = had;
     if (kept !== true && had.ins.some((x) => x.tried)) toast("The sheet is as it was", { ms: 7000, action: { label: "Try them again", onClick: () => again(had) } });
   }
   function again(had) {
@@ -169,6 +174,7 @@ export function createTryout(X) {
     if (d.do === "close") return close();
     if (d.do === "keep") return keep();
     if (d.do === "reset") { for (const x of ins) set(x, x.was); figures(true); return; }
+    if (d.do === "last") { const had = last; for (const x of had.ins) { const i = x.tried ? ins.find((y) => same(y, x)) : null; if (i) set(i, x.v); } last = null; render(); return; }
     if (d.do === "slider") { ins.push(input(at)); rest = rest.filter((x) => !same(x, at)); render(); el.querySelector(`input[type=range][data-i="${ins.length - 1}"]`)?.focus(); return; }
     if (d.do === "rest") { const at = ins.length; ins.push(...rest.splice(0, MOST_IN).map(input)); render(); el.querySelector(`input[type=range][data-i="${at}"]`)?.focus(); return; }
     if (d.do === "watch") { outs.push(watched(at)); render(); return; }
@@ -198,6 +204,7 @@ export function createTryout(X) {
     const at = { sid: G.sid, r: G.sel.r, c: G.sel.c }, isIn = ins.some((x) => same(x, at)), isOut = outs.some((x) => same(x, at));
     pickedKey = `${at.sid} ${at.r} ${at.c}`;
     const canIn = !isIn && ins.length < MOST_ALL && plain(G.engine, G.model, at), canOut = !isOut && outs.length < 20 && !!X.cell(at.r, at.c)?.f;
+    const tried = ins.every((x) => x.v === x.was) ? (last?.ins || []).filter((x) => x.tried && ins.some((y) => same(x, y) && x.v !== y.was)) : [];       // tried before, and not in here now
     const drop = (k) => `<button type="button" class="icon-btn sm" data-off="${k}" aria-label="Remove" data-tip="Remove">${icon("x", 13)}</button>`;
     const top = el.querySelector(".tr-body")?.scrollTop || 0;
     el.innerHTML = `<div class="dp-head"><span class="title">Try other numbers</span><span class="grow"></span><button type="button" class="icon-btn" data-do="close" aria-label="Close, the sheet stays as it was">${icon("x", 16)}</button></div>
@@ -205,6 +212,7 @@ export function createTryout(X) {
       <section class="ty-outs"><h3>${outs.length > 1 ? "Results" : "Result"}</h3>${outs.map((x, i) => `<div class="tr-row ty-out"><button type="button" class="tr-what" data-go="out ${i}"><b>${esc(x.name)}</b><small data-diff="${i}"></small></button><strong class="tr-val" data-now="${i}" role="status"></strong>${drop(`out ${i}`)}</div>`).join("") || `<p class="tr-said">Pick a cell with a formula to watch it here.</p>`}</section>
       ${ins.length + rest.length > 1 ? `<h3>${rest.length ? `${ins.length} of the ${ins.length + rest.length} numbers` : `${ins.length} numbers`} behind it</h3>` : ""}
       ${ins.map((x, i) => `<div class="ty-in"><div class="ty-line"><button type="button" class="tr-what" data-go="in ${i}"><b>${esc(x.name)}</b><small>${esc(refOf(x))}<span data-was="${i}" hidden></span></small></button><input type="text" inputmode="decimal" data-i="${i}" aria-label="${esc(x.name)}">${ins.length > 1 ? drop(`in ${i}`) : ""}</div><input type="range" data-i="${i}" min="${x.min}" max="${x.max}" step="${x.step}" value="${x.v}" aria-label="${esc(x.name)}"></div>`).join("")}
+      ${tried.length ? `<button type="button" class="text-btn ty-more" data-do="last">${icon("undo", 14)}<span>Your last try: ${esc(tried.slice(0, 3).map((x) => `${ins.length > 1 ? `${nameOf(x)} ` : ""}${written(x.v, x)}`).join("; "))}${tried.length > 3 ? "; …" : ""}</span></button>` : ""}
       ${rest.length ? `<button type="button" class="text-btn ty-more" data-do="rest">${icon("plus", 14)}<span>${rest.length === 1 ? "1 more number" : `${rest.length} more numbers`}: ${esc(rest.slice(0, 3).map(nameOf).join("; "))}${rest.length > 3 ? "; …" : ""}</span></button>` : ""}
       ${canIn || canOut ? `<button type="button" class="text-btn ty-more" data-do="${canIn ? "slider" : "watch"}">${icon("plus", 14)}${canIn ? `A slider for ${addr(at.r, at.c)}` : `Watch ${addr(at.r, at.c)}`}</button>` : `<p class="tr-said">Click another number or result in the sheet to add it.</p>`}
       <div class="ty-foot"><button type="button" class="btn" data-do="reset">Reset</button><span class="grow"></span>${X.A.readOnly ? "" : `<button type="button" class="btn primary" data-do="keep">Keep these numbers</button>`}</div></div>`;

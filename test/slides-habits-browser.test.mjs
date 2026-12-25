@@ -237,3 +237,71 @@ test("drop, ⌘D, a double-click between slides, Tab on a bullet and ⌘K on a s
     assert.deepEqual(errs, []);
   } finally { b.close(); await s.stop(); await wait(500); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
 });
+
+// A long deck: several slides picked in the strip (a click, then Shift and a click) and dragged go together, in their order,
+// one Undo puts them back; Move N slides to… from the strip's menu; ⌘F with Replace changes the words on every slide and
+// in the notes, not a style or a script, and one Undo brings them back.
+test("several slides picked and dragged move together; Move to…; find and replace on every slide, one Undo each", { skip, timeout: 180000 }, async () => {
+  const s = await startServer({ watch: false, browser: null });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-slides-many-"));
+  const b = openCdp(chrome, launchArgs(["--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", `--user-data-dir=${dir}`]));
+  try {
+    const post = async (p, body) => (await fetch(s.url + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json();
+    const a = await post("/api/artifacts", { type: "slides", title: "Orchard year" });
+    const N = 30;
+    await post(`/api/artifacts/${a.id}/deck/ops`, { ops: Array.from({ length: N }, (_, i) => ({ op: "slide.add", id: `s${i + 1}`, html: `<style>.Quarterly{color:red}</style><h2 class="t-h2 Quarterly">Slide ${i + 1}</h2><p class="t-body">The Quarterly harvest &amp; the quarterly crates</p>`, notes: i === 2 ? "Quarterly figures here" : "" })) });
+    const order = async () => (await (await fetch(`${s.url}/api/artifacts/${a.id}/deck`)).json()).deck.slides.map((x) => x.id);
+    const file = async (sid) => (await fetch(`${s.url}/api/artifacts/${a.id}/files/project/slide-${sid}.html`, { cache: "no-store" })).text();
+    const until = async (fn, what, ms = 15000) => { const t = Date.now(); for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t > ms) throw new Error(`waited too long: ${what}`); await wait(60); } };
+    const { sessionId } = await b.page(1440, 900);
+    await b.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.__errs = []; addEventListener("error", (e) => window.__errs.push(String(e.message || e.error)));` }, sessionId);
+    const run = async (expression) => (await b.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, sessionId)).result?.value;
+    const key = async (k, mod = 0) => { for (const type of ["rawKeyDown", "keyUp"]) await b.send("Input.dispatchKeyEvent", { type, key: k, code: k.length === 1 ? `Key${k.toUpperCase()}` : k, windowsVirtualKeyCode: k.length === 1 ? k.toUpperCase().charCodeAt(0) : 0, modifiers: mod }, sessionId); await wait(80); };
+    await b.load(sessionId, `${s.url}/a/${a.id}`, { settle: 1200 });
+    await until(() => run(`document.querySelectorAll("#slide-strip .strip-item").length === ${N}`), "the strip");
+    const before = await order();
+
+    // 1. slides 4 to 9 picked, dragged by one of them to before slide 21
+    await run(`(() => { const th = document.querySelectorAll("#slide-strip .strip-item .thumb"); th[3].dispatchEvent(new MouseEvent("click", { bubbles: true })); th[8].dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true })); })()`);
+    assert.equal(await run(`document.querySelectorAll("#slide-strip .strip-item.picked").length`), 6);
+    await run(`(() => { const items = document.querySelectorAll("#slide-strip .strip-item"), dt = new DataTransfer(), list = items[0].parentElement; items[5].dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: dt })); items[20].scrollIntoView(); const r = items[20].getBoundingClientRect(); for (const t of ["dragover", "drop"]) list.dispatchEvent(new DragEvent(t, { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + 5, clientY: r.top + 3 })); items[5].dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer: dt })); })()`);
+    const moved = [...before.slice(0, 3), ...before.slice(9, 20), ...before.slice(3, 9), ...before.slice(20)];
+    await until(async () => (await order()).join() === moved.join(), "the six slides together before slide 21");
+    await run(`document.querySelector("#slide-strip .strip-item.on .thumb").focus()`);
+    await key("z", CMD);
+    await until(async () => (await order()).join() === before.join(), "one Undo puts all six back");
+
+    // 2. Move 3 slides to… slide 1: the strip's menu on a picked one says how many
+    await run(`(() => { const th = document.querySelectorAll("#slide-strip .strip-item .thumb"); th[10].dispatchEvent(new MouseEvent("click", { bubbles: true })); th[12].dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true })); })()`);
+    assert.equal(await run(`document.querySelectorAll("#slide-strip .strip-item.picked").length`), 3);
+    // (the strip may draw again as the slide shown changes: its menu is opened until it shows)
+    await until(() => run(`(() => { if (![...document.querySelectorAll('[role="menuitem"]')].some((m) => /^Move$/.test(m.textContent.trim()))) document.querySelectorAll("#slide-strip .strip-more")[12].click(); return [...document.querySelectorAll('[role="menuitem"]')].some((m) => /^Move$/.test(m.textContent.trim())); })()`), "the menu");
+    await run(`[...document.querySelectorAll('[role="menuitem"]')].find((m) => /^Move$/.test(m.textContent.trim())).click()`);
+    await until(() => run(`[...document.querySelectorAll('[role="menuitem"]')].some((m) => /Move 3 slides to/.test(m.textContent))`), "Move 3 slides to…");
+    await run(`[...document.querySelectorAll('[role="menuitem"]')].find((m) => /Move 3 slides to/.test(m.textContent)).click()`);
+    await until(() => run(`!!document.querySelector("dialog[open] input")`), "the number asked");
+    await run(`(() => { const i = document.querySelector("dialog[open] input"); i.value = "1"; i.dispatchEvent(new Event("input", { bubbles: true })); [...document.querySelectorAll("dialog[open] button")].find((x) => x.textContent.trim() === "Move").click(); })()`);
+    await until(async () => (await order()).slice(0, 4).join() === [before[10], before[11], before[12], before[0]].join(), "slides 11 to 13 first, in their order");
+    await run(`document.querySelector("#slide-strip .strip-item.on .thumb").focus()`);
+    await key("z", CMD);
+    await until(async () => (await order()).join() === before.join(), "one Undo");
+
+    // 3. find and replace: every "quarterly", any case, in the words and the notes; the class and the style stay
+    await run(`document.activeElement?.blur?.()`);
+    await key("f", CMD);
+    await until(() => run(`!!document.querySelector("#find-bar input")`), "the find bar");
+    await run(`(() => { const i = document.querySelector("#find-bar input"); i.value = "quarterly"; i.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+    await until(() => run(`/of ${N * 2 + 1}\\b/.test(document.querySelector("#find-bar .count").textContent)`), "a match for each one, the notes too");
+    await run(`(() => { document.querySelector('#find-bar [data-f="more"]').click(); const r = document.querySelector("#find-bar .rrow input"); r.value = "Yearly"; document.querySelector('#find-bar [data-f="all"]').click(); })()`);
+    await until(() => run(`/Replaced ${N * 2 + 1}/.test(document.querySelector("#find-bar .count").textContent)`), "replaced, and said how many");
+    const now = await file("s7");
+    assert.match(now, /The Yearly harvest &amp; the Yearly crates/);
+    assert.match(now, /<style>\.Quarterly\{color:red\}<\/style><h2 class="t-h2 Quarterly">Slide 7<\/h2>/);
+    assert.equal((await (await fetch(`${s.url}/api/artifacts/${a.id}/deck`)).json()).deck.slides[2].notes, "Yearly figures here");
+    await key("Escape");
+    await run(`document.querySelector("#slide-strip .strip-item.on .thumb").focus()`);
+    await key("z", CMD);
+    await until(async () => /The Quarterly harvest &amp; the quarterly crates/.test(await file("s7")) && /The Quarterly harvest/.test(await file("s30")), "one Undo brings every slide's words back");
+    assert.deepEqual(await run(`window.__errs`), []);
+  } finally { b.close(); await s.stop(); await wait(500); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
+});

@@ -95,7 +95,7 @@ table("rounding to multiples: signs, zero, binary fractions", [[-5.5, null, "x"]
   ["=FLOOR.MATH(A1,2)", -6], ["=FLOOR.MATH(A1,2,1)", -4], ["=FLOOR.MATH(A1,,1)", -5], ["=FLOOR.MATH(5.5,-2)", 4],
   ["=ISO.CEILING(4.3)", 5], ["=CEILING.PRECISE(4.3,0)", 0], ["=FLOOR.PRECISE(4.3,0)", 0],
   ["=MROUND(2.5,1)", 3], ["=MROUND(-2.5,-1)", -3], ["=MROUND(6.05,0.1)", 6.1, 0], ["=MROUND(5,0)", 0], ["=MROUND(0,-3)", 0], ["=MROUND(TRUE,1)", V],
-  ["=EVEN(0)", 0], ["=EVEN(2.0001)", 4], ["=EVEN(-3)", -4], ["=ODD(0)", 1], ["=ODD(0.2)", 1], ["=ODD(-0.2)", -1], ["=ODD(4)", 5], ["=ODD(-3)", -3],
+  ["=EVEN(0)", 0], ["=EVEN(2.0001)", 4], ["=EVEN(0.1*3*20)", 6], ["=EVEN(-0.1*3*20)", -6], ["=ODD(0.1*3*10)", 3], ["=EVEN(6.0000000001)", 8], ["=EVEN(-3)", -4], ["=ODD(0)", 1], ["=ODD(0.2)", 1], ["=ODD(-0.2)", -1], ["=ODD(4)", 5], ["=ODD(-3)", -3],
   ["=TRUNC(1234.567,2)", 1234.56, 0], ["=TRUNC(1234.567,-2)", 1200], ["=TRUNC(-0.5)", 0], ["=TRUNC(4.35,2)", 4.35, 0],
   ["=SIGN(0)", 0], ["=SIGN(-3)", -1], ["=SIGN(TRUE)", 1], ["=QUOTIENT(1,0)", D], ["=QUOTIENT(7,-2)", -3], ["=QUOTIENT(TRUE,1)", V], ["=MROUND({7;8},3)", [[6], [9]]],
 ]);

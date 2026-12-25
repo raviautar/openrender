@@ -132,7 +132,7 @@ export function open(ctx = {}) {
     const attrs = `class="pal-row ${r.kind}" role="option" id="pal-${i}" data-i="${i}" aria-selected="${i === S.at}"`;
     if (r.kind === "render") {
       const a = r.a;
-      return `<a ${attrs} href="${esc(a.url)}" tabindex="-1">${markOf(a, 22, 14)}<span class="pal-title">${markText(a.title, a.titleMarks)}</span><span class="pal-note">${a.archivedAt ? "Archived" : esc(relTime(a.openedAt > a.updatedAt ? a.openedAt : a.updatedAt))}</span></a>`;
+      return `<a ${attrs} href="${esc(a.url)}" tabindex="-1">${markOf(a, 22, 14)}<span class="pal-title">${markText(a.title, a.titleMarks)}</span><span class="pal-note">${esc(TYPES[a.type]?.one || "")}${TYPES[a.type] ? " · " : ""}${a.archivedAt ? "Archived" : esc(relTime(a.openedAt > a.updatedAt ? a.openedAt : a.updatedAt))}</span></a>`;   // the kind in words: a design and a doc of one name
     }
     if (r.kind === "hit") return `<a ${attrs} href="${esc(r.url)}" tabindex="-1">${hitHtml(r.h)}</a>`;
     if (r.kind === "go") return `<a ${attrs} href="${esc(r.url)}" tabindex="-1"><span class="ic">${icon(r.icon, 16)}</span><span class="pal-title">${esc(r.label)}</span>${r.note ? `<span class="pal-note">${esc(r.note)}</span>` : ""}</a>`;

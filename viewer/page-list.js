@@ -9,7 +9,7 @@
 //   commit(ops, opts) -> truthy, go(id), duplicate(pageId) -> Promise<{ops, page, opts?}>,
 //   removeOpts(pageIds) -> Promise<opts> (for undo), held(pageIds) -> {items, boards?, notes?},
 //   boards?(pageId) -> [{id, name}], goBoard?(id)}
-// On a phone the open page's boards are listed under it, a tap centres one: among 40 boards the list finds one by its name.
+// The open page's boards are listed under it, a click or a tap centres one: among 40 boards the list finds one by its name.
 
 import { icon, esc, toast, confirmDialog, openMenu, store } from "./ui.js";
 import { pageTree, subtreeIds, siblingsOf, randomId } from "./canvas-ops.js";
@@ -94,7 +94,10 @@ export function initPageList(host) {
       if (!host.readOnly()) li.querySelector(".pname").addEventListener("dblclick", (e) => { e.stopPropagation(); clearTimeout(pageClick); rename(p.id); });
       if (!host.readOnly()) li.addEventListener("pointerdown", (e) => dragRow(e, li, p));
       ul.append(li);
-      if (p.id === cur && host.boards && phone()) for (const bd of host.boards(p.id)) ul.append(boardRow(bd));
+      // the open page's boards under it, two or more: a click centres one (on a phone a tap), so among forty boards the
+      // list finds one by its name, also zoomed out where the names are too small to read
+      const its = p.id === cur && host.boards ? host.boards(p.id) : [];
+      if (its.length > 1 || (its.length && phone())) for (const bd of its) ul.append(boardRow(bd));
     }
     if (!host.readOnly()) {
       const add = document.createElement("li");
@@ -301,7 +304,7 @@ export function initPageList(host) {
     const wasHere = ids.includes(host.current());
     // Where it stood, so the page that takes its place (or the one before it, when it was last) opens next.
     const at = host.pages().findIndex((p) => p.id === page.id);
-    if (host.commit([{ op: "page.remove", id: page.id, force: true }], { label: "Delete page", ...opts }) && wasHere) {
+    if (host.commit([{ op: "page.remove", id: page.id, force: true, ...(host.saw ? { was: host.saw(ids, opts) } : {}) }], { label: "Delete page", ...opts }) && wasHere) {
       const left = host.pages();
       const sibs = page.parent ? left.find((p) => p.id === page.parent) : null;
       const near = left[Math.min(Math.max(at, 0), left.length - 1)];

@@ -129,7 +129,7 @@ claude plugin update openrender@openrender
 
 **Code** runs live in a sandbox: a web page, a React component (Tailwind, shadcn/ui, charts and more, all offline), an SVG, a Mermaid diagram, or a 3D part you turn, measure and take out as STL, 3MF or STEP. A file in any language is shown with its colours. Edit it beside the agent, compare versions, and hand an error back to it.
 
-**Motion** is short animations made from a file, not filmed: scenes with moving words, shapes, pictures, counters, captions and sounds, drawn the same every time. An agent writes it and looks at its frames, you change it beside it, record your voice, camera or screen into it, and your browser makes the MP4, the GIF, or a MOV with a clear background; an agent makes them too. Paste what is said and it becomes captions, timed to your voice. Music and effects can be made by code, so a sound file isn't needed.
+**Motion** is short animations made from a file, not filmed: scenes with moving words, shapes, pictures, counters, captions and sounds, drawn the same every time. An agent writes it and looks at its frames, you change it beside it, record your voice, camera or screen into it, and your browser makes the MP4, the MOV, the GIF, or PNG frames with a clear background to lay over a film; an agent makes them too. Paste what is said and it becomes captions, timed to your voice. Music and effects can be made by code, so a sound file isn't needed.
 
 ## How it works
 
@@ -179,7 +179,7 @@ flowchart LR
 | --- | --- | --- |
 | `PORT` | `4321` | The server's port. The MCP server looks for OpenRender there too. |
 | `OPENRENDER_DATA` | `~/.openrender/data` (a clone whose `data/` already holds renders keeps that) | Where renders live. |
-| `OPENRENDER_URL` | `http://127.0.0.1:4321` | The server the CLI and the MCP server talk to. Set, the MCP server uses it whatever folder it keeps. Not set, it uses the one on 4321 only when that keeps the MCP server's own folder; another OpenRender there is left alone, and the agent is told which folder is which. |
+| `OPENRENDER_URL` | `http://127.0.0.1:4321` | The server the CLI and the MCP server talk to. Set, the MCP server uses it whatever folder it keeps, and when it doesn't answer the agent says so and writes nowhere else (with `OPENRENDER_DATA` set too, it starts one on that folder). Not set, it uses the one on 4321 only when that keeps the MCP server's own folder; another OpenRender there is left alone, and the agent is told which folder is which. |
 | `OPENRENDER_PUBLIC_URL` | | The base of every link handed out, when people open OpenRender through a proxy. |
 | `OPENRENDER_USER` | `You` | Your name on comments, chat and versions; its first letter is your avatar. |
 | `OPENRENDER_USER_AVATAR` | none | An `https` address of your photo, shown instead of the letter. |

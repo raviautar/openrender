@@ -10,6 +10,8 @@
 // (lib/sheet-track.mjs); when its cell is gone it says so and keeps its number. A figure written before at has no way
 // to follow: when its old number now stands elsewhere in its column (or on another tab), it says so and offers nothing.
 
+import { formatValue, loc } from "./sheet-format.js";
+
 const unesc = (s) => String(s).replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 const escText = (s) => String(s ?? "").replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
 const CELL = /^\$?[A-Z]{1,3}\$?\d{1,7}$/i, RANGE = /^\$?[A-Z]{1,3}\$?\d{1,7}:\$?[A-Z]{1,3}\$?\d{1,7}$/i;
@@ -38,29 +40,31 @@ const escAttr = (s) => String(s).replace(/[&<>']/g, (c) => ({ "&": "&amp;", "<":
 // An opening tag with its data-oa-from saying from, in single quotes as an agent writes it.
 const withFrom = (open, from) => open.replace(/(\sdata-oa-from\s*=\s*)("[^"]*"|'[^']*')/i, (m, a) => `${a}'${escAttr(JSON.stringify(from))}'`);
 
-// "€ 1,234.5" -> {n: 1234.5, pre: "€ ", post: "", comma: true, dp: 1}; "(300)" and "-€ 300" are below zero (neg). null when it isn't a number.
-export function numberIn(s) {
-  const m = /^(\D*?)(-?[\d.,]*\d)(\D*)$/.exec(String(s ?? "").trim());
-  if (!m) return null;
-  const raw = m[2], comma = /,\d{3}(\D|$)/.test(raw), n = Number(raw.replace(/,/g, ""));
+// "€ 1,234.5" -> {n: 1234.5, pre: "€ ", post: "", comma: true, dp: 1}, and "€ 1.234,5" the same where the sheet's language
+// writes it so (locale); comma: its thousands stand apart. "(300)" and "-€ 300" are below zero (neg). null when it isn't a number.
+export function numberIn(s, locale = "en-US") {
+  const L = loc(locale), apart = L.group === " " ? "\\s" : `\\${L.group}`;
+  const m = new RegExp(`^(\\D*?)(-?(?:[\\d.,](?:[\\d.,${L.group === " " ? "\\s" : ""}]*\\d)?))(\\D*)$`).exec(String(s ?? "").trim());
+  if (!m || !/\d$/.test(m[2])) return null;
+  const raw = m[2], comma = new RegExp(`${apart}\\d{3}(\\D|$)`).test(raw), [whole, part = ""] = raw.replace(new RegExp(apart, "g"), "").split(L.dec), n = Number(part ? `${whole}.${part}` : whole);
   if (!Number.isFinite(n)) return null;
   const neg = n < 0 || /[-\u2212]/.test(m[1]) || (m[1].includes("(") && m[3].includes(")"));
-  return { n: neg ? -Math.abs(n) : n, pre: m[1], post: m[3], comma, dp: (raw.split(".")[1] || "").length, neg };
+  return { n: neg ? -Math.abs(n) : n, pre: m[1], post: m[3], comma, dp: part.length, neg };
 }
-const digitsOf = (n, like) => {
+const digitsOf = (n, like, locale) => {
   const dp = Math.min(6, like?.dp || 0);
-  return like?.comma ? Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp }) : Math.abs(n).toFixed(dp);
+  return formatValue(Math.abs(n), `${like?.comma ? "#,##0" : "0"}${dp ? `.${"0".repeat(dp)}` : ""}`, locale).text;
 };
 // n in the look of the cells: a positive one in the first's, one below zero in the first negative cell's ("(850)", "-€850.00"),
 // else with a "-" in front.
-const shownAs = (n, like, negLike) => {
-  if (n < 0 && negLike) return `${negLike.pre}${digitsOf(n, { ...negLike, dp: like.dp, comma: like.comma })}${negLike.post}`;
+const shownAs = (n, like, negLike, locale) => {
+  if (n < 0 && negLike) return `${negLike.pre}${digitsOf(n, { ...negLike, dp: like.dp, comma: like.comma }, locale)}${negLike.post}`;
   const pos = like?.neg ? { pre: like.pre.replace(/[-\u2212(]/g, "").replace(/^\s+/, ""), post: like.post.replace(/\)/g, "") } : like;
-  return `${n < 0 ? "-" : ""}${pos?.pre || ""}${digitsOf(n, like)}${pos?.post || ""}`;
+  return `${n < 0 ? "-" : ""}${pos?.pre || ""}${digitsOf(n, like, locale)}${pos?.post || ""}`;
 };
 
 // What GET sheet/values answers, as get gives it here (viewer/chart-line.js, mcp/slide-tools.mjs).
-export const valuesGot = (j) => ({ rows: j.rows || [], values: j.values || null, at: { run: j.run, seq: j.seq }, sheet: j.sheet || null, sheets: j.sheets || null, followed: j.followed || null, gone: j.gone || null, lost: j.lost || null });
+export const valuesGot = (j) => ({ rows: j.rows || [], values: j.values || null, locale: j.locale || null, at: { run: j.run, seq: j.seq }, sheet: j.sheet || null, sheets: j.sheets || null, followed: j.followed || null, gone: j.gone || null, lost: j.lost || null });
 
 // get(sheet, tab, range, at) -> rows as shown, or {rows, values}: the values the cells hold (numbers as numbers), what a sum
 // adds up; with at, also where the range is now (GET sheet/values?since): {at, sheet: {id, name}, followed: {range}} or
@@ -68,7 +72,7 @@ export const valuesGot = (j) => ({ rows: j.rows || [], values: j.values || null,
 const read = async (get, from) => {
   const got = await get(from.sheet, from.tab || null, from.cell || from.sum, from.at || null);
   if (Array.isArray(got) || !got) return { rows: got || [], values: null };
-  return { rows: got.rows || [], values: got.values || null, at: atOf(got.at).at || null, tab: got.sheet?.id || null, tabs: got.sheets || null, range: got.followed?.range || null, gone: got.gone || null, lost: got.lost || null };
+  return { rows: got.rows || [], values: got.values || null, locale: got.locale || undefined, at: atOf(got.at).at || null, tab: got.sheet?.id || null, tabs: got.sheets || null, range: got.followed?.range || null, gone: got.gone || null, lost: got.lost || null };
 };
 
 // What the sheet says now, as words: a cell as it is shown; a sum of the values the cells hold (never of their look), shown
@@ -84,27 +88,31 @@ export async function figureNow(from, get) {
   const where = got.range || from.cell || from.sum, to = { sheet: from.sheet, ...(got.tab || from.tab ? { tab: got.tab || from.tab } : {}), [from.cell ? "cell" : "sum"]: where, ...(got.at ? { at: got.at } : from.at ? { at: from.at } : {}) };
   return { now: figureText({ ...from, [from.cell ? "cell" : "sum"]: where }, got), to, tabs: got.tabs };
 }
-function figureText(from, { rows, values }) {
+const WRONG = /^#(?:N\/A|(?:REF|VALUE|DIV\/0|NUM|NULL|SPILL|CALC|CYCLE|ERROR)!|NAME\?)$/;
+function figureText(from, { rows, values, locale }) {
   if (from.cell) {
     const v = rows?.[0]?.[0];
     if (v == null || String(v).trim() === "") throw new Error(`${from.cell} is empty`);
     return String(v);
   }
+  // an error among them is no sum, as in the sheet
+  const bad = (values || rows).flat().find((v) => typeof v === "string" && WRONG.test(v));
+  if (bad) throw Object.assign(new Error(`a cell of ${from.sum} shows ${bad}, so there is no sum`), { bad: true });
   let total, used;
   if (values) {
-    const cells = values.flatMap((r, i) => (r || []).map((v, k) => ({ v, look: numberIn(rows[i]?.[k]) })));
+    const cells = values.flatMap((r, i) => (r || []).map((v, k) => ({ v, look: numberIn(rows[i]?.[k], locale) })));
     used = cells.filter((c) => typeof c.v === "number" && Number.isFinite(c.v));
     total = used.reduce((t, c) => t + c.v, 0);
     used = used.map((c) => c.look || { pre: "", post: "", comma: false, dp: decimals(c.v), neg: c.v < 0 });
     // (a cell shown as 12% holds 0.12)
     if (used.length && /%/.test(used[0].pre + used[0].post)) total *= 100;
   } else {
-    used = rows.flat().map(numberIn).filter(Boolean);
+    used = rows.flat().map((v) => numberIn(v, locale)).filter(Boolean);
     total = used.reduce((t, x) => t + x.n, 0);
   }
   if (!used.length) throw new Error(`nothing in ${from.sum} is a number`);
   const like = { ...used[0], dp: Math.max(...used.map((x) => x.dp)), comma: used.some((x) => x.comma) || Math.abs(total) >= 10000 };
-  return shownAs(Math.round(total * 1e6) / 1e6, like, used.find((x) => x.neg && (x.pre || x.post)));
+  return shownAs(Math.round(total * 1e6) / 1e6, like, used.find((x) => x.neg && (x.pre || x.post)), locale);
 }
 const decimals = (v) => Math.min(6, (String(Math.round(v * 1e6) / 1e6).split(".")[1] || "").length);
 
@@ -156,9 +164,9 @@ export async function staleFigures(html, get) {
     const t = tags[i];
     if (!t.from || !t.text) continue;
     let r = { now: null };
-    try { r = await figureNow(t.from, get); } catch {}
+    try { r = await figureNow(t.from, get); } catch (e) { if (e.bad) r.why = e.message; }
     if (r.now != null && same(r.now, t.text)) continue;
-    const f = { index: i, from: t.from, text: t.text, now: r.now, ...(r.to ? { to: r.to } : {}), ...(r.gone ? { gone: r.gone } : {}), ...(r.lost ? { lost: r.lost } : {}) };
+    const f = { index: i, from: t.from, text: t.text, now: r.now, ...(r.to ? { to: r.to } : {}), ...(r.why ? { why: r.why } : {}), ...(r.gone ? { gone: r.gone } : {}), ...(r.lost ? { lost: r.lost } : {}) };
     if (!t.from.at && t.from.cell && !r.gone && !r.lost) {
       const where = await oldPlace(t, get, r.tabs);
       if (where) Object.assign(f, { now: null, elsewhere: where });
@@ -181,5 +189,6 @@ export function sayFigure(f) {
   if (f.gone) return `${f.text} (${at}) is gone from the sheet: ${f.gone}; the slide keeps ${f.text}`;
   if (f.lost) return `${f.text} (${at}) can't be followed in the sheet any more: ${f.lost}; the slide keeps ${f.text}`;
   if (f.elsewhere) return `${f.text} (${at}) now stands in ${f.elsewhere}: the sheet's rows or tabs moved since the slide took it, so it keeps ${f.text}`;
+  if (f.why) return `${f.text} (${at}): ${f.why} in the sheet now; the slide keeps ${f.text}`;
   return f.now == null ? `${f.text} (${at}) can't be read from the sheet now` : `${f.text} (${at}) is ${f.now} in the sheet now`;
 }

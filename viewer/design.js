@@ -21,7 +21,7 @@
 
 import { icon, typeMark, esc, decoded, toast, confirmDialog, openMenu, menuOpen, SHOWN_VERSION, artifactFileUrl, artifactReadUrl } from "./ui.js";
 import { statusOf } from "./threads.js";
-import { applyOps, invertOps, normalize, randomId, pageOfItem, duplicatePageOps, changedBy, withWas } from "./canvas-ops.js";
+import { applyOps, invertOps, normalize, randomId, pageOfItem, duplicatePageOps, changedBy, withWas, shownOn } from "./canvas-ops.js";
 import { initPageList } from "./page-list.js";
 import { textHash } from "./board-source.js";
 import { drawNote, place, noteBox, kindOf } from "./notes.js";
@@ -40,6 +40,8 @@ import { createDesignSave } from "./design-save.js";
 import { bindSaveQueue, saveNotice } from "./save-queue.js";
 import { initPlay, playTarget as playTargetOf, playMenuItems, boardNamed, readingOrder } from "./play.js";
 import { initLinkArrows } from "./link-arrows.js";
+import { tellWhere, boardsInView } from "./design-where.js";
+import { initMinimap } from "./minimap.js";
 
 const $ = (s) => document.querySelector(s);
 const stage = $("#stage"), world = $("#world"), labelsEl = $("#labels");
@@ -103,10 +105,12 @@ let E = null;                   // the editor
 let arrows = null;              // the links between artboards, drawn (link-arrows.js)
 let P = null;                   // play mode (play.js)
 let save = null;                // edits on their way (design-save.js)
+let where = null;               // the page and the boards he has in view, told to the server for his agent (design-where.js)
+let mini = null;                // the page's boards small, and the view as a frame, in the corner (minimap.js)
 
 // ---------- start
 
-export async function startDesign(artifact) {
+export async function startDesign(artifact, { hosted = false } = {}) {
   noPageZoom();   // first, so a pinch while it loads doesn't zoom the page (pinch.js)
   S.a = artifact;
   S.readOnly = !!artifact.readOnly;
@@ -124,16 +128,20 @@ export async function startDesign(artifact) {
     save = createDesignSave({
       S, id: S.a.id, client: CLIENT, toast, commit, dropped: (meta) => { dropBatch(meta); fire("undo"); }, onState: notice,
       reload: async () => { if (S.data) await reloadData(); },
-      read: async (file) => (await boardHtmls([file]))[file] ?? null,
-      saved(files) { keepHistory(); for (const f of files) { const it = S.items.get(f); if (it) reloadFrame(it); } if (S.data) scheduleLive(); },
+      read: async (file) => (await boardHtmls([file], { there: true }))[file] ?? null,
+      saved(files) { keepHistory(); for (const f of files) boardAsSaved(f); if (S.data) scheduleLive(); },
       wrote: ownBoards,
     });
     Object.defineProperty(S, "pending", { get: () => save.Q.pending, configurable: true });
     Object.assign(api, { writeBoard: save.writeBoard, boardText: save.boardText });
     back = await save.start();
+    where = tellWhere({ id: S.a.id, now: () => (S.pageId ? { page: S.pageId, ...boardsInView(S.boardsOnPage.filter(Boolean).map((it) => ({ file: it.file, x: it.b.x, y: it.b.y, w: it.b.w, h: it.b.h })), { z: S.z, tx: S.tx, ty: S.ty, w: stage.clientWidth, h: stage.clientHeight }) } : null) });
   }
   const waits = EXPORTING || SHOWN_VERSION ? null : waitsFor(S.a);
-  await Promise.all([loadData(), loadBackgrounds()]);
+  // What its artboards hold as it opens, asked for before any is drawn: one written later is drawn again.
+  if (hosted) boardsWritten(); else notRead = true;
+  // (Said also when the design can't be read now: what was refused isn't kept any more.)
+  try { await Promise.all([loadData(), loadBackgrounds()]); } catch (e) { if (back) save.say(back); throw e; }
   S.openAt = waitingSpot(await waits, S.a.openedAt);
   if (S.openAt) setTimeout(() => { S.openAt = null; }, 8000);      // (the fonts' second look keeps it; later opens don't)
   E = initEdit(api);
@@ -372,6 +380,7 @@ function syncBoards() {
     S.items.delete(file);
   }
   S.boardsOnPage = want.map((w) => S.items.get(w.file));
+  mini?.draw();
 }
 
 // Notes on the current page, redrawn only when they change.
@@ -493,7 +502,8 @@ function placeLabels() {
   };
   for (const { b, label } of S.boardsOnPage) {
     const w = b.w * S.z;
-    // Too narrow on screen for a name worth reading: none (zoomed far out, the page's titles say what is where).
+    // Too narrow on screen for even the start of a name: none (zoomed far out, the page's titles say what is where).
+    // From about 44 px a name shows cut short ("3.11 De…"), so at fit over a row or two of phones each still says which.
     if (w < LABEL_MIN_W || underTitle(b)) { if (label.style.display !== "none") label.style.display = "none"; continue; }
     label.style.display = "";
     label.style.transform = `translate(${b.x * S.z}px, ${b.y * S.z - 27}px)`;
@@ -511,7 +521,7 @@ function placeLabels() {
 // A name too long for its board is cut to the longest start that fits, followed by "..."; one that fits is
 // shown whole. A board too narrow on screen for its icons and a readable name (zoomed out) shows the name alone: the
 // icons would cover the titles above and squeeze the name to "...". Its menu is still on a right-click.
-const MIN_NAME = 72, LABEL_MIN_W = 96;
+const MIN_NAME = 72, LABEL_MIN_W = 44;
 const measure = document.createElement("canvas").getContext("2d");
 const LABEL_FONT = '400 13px "Public Sans", system-ui, sans-serif';
 const LABEL_GAP = 8, LABEL_PAD = 4, LABEL_SPACING = "0.2px";   // keep in step with .board-label in artifact.css
@@ -615,6 +625,8 @@ function pumpNow() {
   }
 }
 
+const asks = new Map();        // file -> how often its frame was asked to load (inspect.js shownWhile)
+const frameAsks = (file) => asks.get(file) || 0;
 function load(it, token) {
   const frame = document.createElement("iframe");
   frame.setAttribute("sandbox", "allow-scripts");
@@ -642,6 +654,7 @@ function load(it, token) {
   frame.addEventListener("load", () => leftHome(it, frame));
   setTimeout(finish, 8000);
   frame.ours = true;
+  asks.set(it.file, frameAsks(it.file) + 1);
   frame.src = boardUrl(it.file);
   it.el.append(frame);
   it.frame = frame;
@@ -769,6 +782,7 @@ function reloadFrame(it) {
   comeBack(it);
   if (!it.frame) { scheduleLive(); return; }
   it.frame.ours = true;
+  asks.set(it.file, frameAsks(it.file) + 1);
   it.frame.src = boardUrl(it.file) + "?r=" + Date.now();
 }
 
@@ -858,8 +872,15 @@ function boardFileChanged(path) {
   const it = S.items.get(file);
   // Words being typed in it would go with a reload: it waits until they are written (on the board as it is now).
   if (it?.frame && api.inside?.state?.editing && api.inside.state.file === file) S.reloadAfterEdit = file;
+  // (Typed or changed in it and still on its way: once that is in, so it doesn't go from the screen and come back.)
+  else if (it?.frame && api.inside?.writing?.(file)) asks.set(file, frameAsks(file) + 1);
   else if (it?.frame) reloadFrame(it);
   if (P?.file === file) P.reload();
+}
+// An artboard this page wrote is on the server: drawn from there, after the words being typed in it, if any.
+function boardAsSaved(file) {
+  const it = S.items.get(file);
+  if (api.inside?.state?.editing && api.inside.state.file === file) S.reloadAfterEdit = file; else if (it) reloadFrame(it);
 }
 // A board's file changed: its picture shows what it was until the new one is in, so a zoom keeps its live frame.
 function pictureOld(path) {
@@ -972,18 +993,22 @@ export async function refreshIfChanged(at) {
   // Not read through (a write of this page in between): the next check reads again.
   if (await boardsWritten()) seenAt = at ?? null;
 }
-// Each artboard's file by a hash of what it holds (files?times=1), as last read: the first read only learns them.
-// What this page wrote itself is drawn already: a file that holds its own last write is never drawn again.
-let boardHashes = null, ownSeq = 0;
+// Each artboard's file by a hash of what it holds (files?times=1), as last read: the first read, as the design opens
+// (startDesign), only learns them, and draws again those that were asked for before its answer was there: they may be
+// from before what it says. What this page wrote itself is drawn already: a file that holds its own last write is never
+// drawn again. notRead: they couldn't be read as the design opened, so what was written since isn't known: the first read
+// that goes through draws them all again.
+let boardHashes = null, ownSeq = 0, notRead = false;
 export async function boardsWritten() {
-  let list;
+  let list = null;
   const seq = ownSeq;
-  try { list = await fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/files?times=1`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)); } catch { return false; }
+  try { list = await fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/files?times=1`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)); } catch {}
   // A write of this page on its way, or answered while this was read: what was read may be from before it. The next check reads again.
-  if (!Array.isArray(list) || seq !== ownSeq || S.pending.length) return false;
+  if (!Array.isArray(list) || seq !== ownSeq || S.pending.length) { notRead ||= !boardHashes; return false; }
   const was = boardHashes;
   boardHashes = new Map(list.filter((f) => f?.hash).map((f) => [f.path, f.hash]));
-  if (was) for (const [p, h] of boardHashes) if (was.has(p) && was.get(p) !== h) boardFileChanged(p);
+  for (const [p, h] of boardHashes) if (was ? was.has(p) && was.get(p) !== h : notRead || asks.has(p.slice(S.boardDir.length))) boardFileChanged(p);
+  notRead = false;
   return true;
 }
 
@@ -1314,6 +1339,7 @@ function setView(z, tx, ty, now = false) {
   clearTimeout(idleTimer);
   idleTimer = setTimeout(() => {
     S.idle = true;
+    where?.say();
     thumbsNear();
     const o = S.openPics, moved = o && (o.z !== S.z || o.tx !== S.tx || o.ty !== S.ty);
     if (moved) S.openPics = null;
@@ -1387,6 +1413,7 @@ function onFrame() {
   }
   E?.viewChanged();
   fire("view");
+  mini?.draw();
   scheduleLive();
 }
 
@@ -1780,6 +1807,7 @@ function pageList() {
     async removeOpts(ids) {
       return { html: await boardHtmls(ids.flatMap((pid) => boardsFor(pid).map(({ file }) => file))) };
     },
+    saw: ([id], { html }) => shownOn(S.data, id, Object.fromEntries(Object.entries(html).map(([f, t]) => [f, textHash(t)]))),
   });
   return PL;
 }
@@ -1787,14 +1815,16 @@ function renderPageList() { pageList().render(); }
 function togglePages(open) { pageList().toggle(open); }
 
 // The board files, for undoing their removal.
-async function boardHtmls(files) {
+// there: as the server has them, without words this page wrote that are still on their way.
+async function boardHtmls(files, { there = false } = {}) {
   const out = {};
   // One that can't be read (the server away) stops it: undone, the artboard would come back empty.
   await Promise.all(files.map(async (f) => {
     let r;
     try { r = await fetch(boardUrl(f), { cache: "no-store" }); } catch { throw new Error("OpenRender can't be reached"); }
     try { await checkFile(r, "an artboard couldn't be read"); } catch (e) { if (e.status === 404 && !isLater(e.status, e.message)) return; throw e; }
-    out[f] = await r.text();
+    const text = await r.text();
+    out[f] = (there ? null : save?.unsent(f)) ?? text;
   }));
   return out;
 }
@@ -1802,6 +1832,8 @@ async function boardHtmls(files) {
 function toggleZoomMenu(open) {
   const m = $("#zoom-menu");
   open = open ?? m.hidden;
+  const mm = m.querySelector('[data-zoom="map"]');
+  if (mm) mm.setAttribute("aria-checked", String(!!mini?.shown()));
   m.hidden = !open;
   $("#zoom-button").setAttribute("aria-expanded", String(open));
   if (open && $("#zoom-button").matches(":focus-visible")) m.querySelector("button")?.focus();
@@ -1812,6 +1844,15 @@ function bindUi() {
   $("#zoom-button").addEventListener("click", (e) => { e.stopPropagation(); toggleZoomMenu(); });
   // The menu's keys as this computer writes them (Ctrl+ and Shift+ off a Mac).
   for (const k of document.querySelectorAll("#zoom-menu kbd")) k.textContent = K(k.textContent);
+  // The minimap, on or off (on a page of many boards it shows by itself until then).
+  if (!EXPORTING) {
+    mini = initMinimap({
+      boards: () => S.boardsOnPage.filter(Boolean).map((it) => ({ x: it.b.x, y: it.b.y, w: it.b.w, h: it.b.h, fill: S.bg[it.file] })),
+      view: () => ({ z: S.z, tx: S.tx, ty: S.ty, w: stage.clientWidth, h: stage.clientHeight }),
+      moveTo: (wx, wy) => setView(S.z, stage.clientWidth / 2 - wx * S.z, stage.clientHeight / 2 - wy * S.z, true),
+    });
+    $("#zoom-menu").insertAdjacentHTML("beforeend", `<hr><button type="button" data-zoom="map" role="menuitemcheckbox" aria-checked="false">Minimap</button>`);
+  }
   $("#zoom-menu").addEventListener("click", (e) => {
     const v = e.target.closest("button")?.dataset.zoom;
     if (!v) return;
@@ -1820,6 +1861,7 @@ function bindUi() {
     else if (v === "out") zoomTo(S.z / 1.25);
     else if (v === "fit") fit();
     else if (v === "sel") zoomToSelection();
+    else if (v === "map") mini?.set(!mini.shown());
     else zoomTo(Number(v));
   });
   document.addEventListener("click", (e) => {
@@ -1941,7 +1983,7 @@ const api = {
   setView, zoomAt, zoomTo, zoomToBox, zoomToSelection, stepBoard, fit, render, commit, preview, undo, redo, boardsFor, pageOf, boardUrl, boardHtmls,
   openFocus, showBoard, go, playOnCanvas, stopPlay, playing,
   get play() { return P; },
-  editWritten,
+  editWritten, frameAsks, drawAgain: boardAsSaved,
   noteEl: (id) => S.notes.get(id)?.el || null,
   item: (file) => S.items.get(file) || null,
   hideNote(id) { S.hideNote = id; syncNotes(); },

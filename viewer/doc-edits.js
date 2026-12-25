@@ -633,7 +633,8 @@ function unpaired(s, open, shut) {
 // The suggestions that turn one Markdown into another: paired blocks that changed become text suggestions; blocks
 // only on one side become add or del.
 // cells: a table that changed comes as what changed in it, each cell, row and column a suggestion of its own
-// (doc-table-edits.js), instead of taken out and put in whole.
+// (doc-table-edits.js), instead of taken out and put in whole; whole where that is more than 30 cards (from a Word file,
+// each somebody's own change there: 300).
 // The blocks of a changed stretch paired in order, the pairs that read most alike (a line taken out beside one reworded is
 // two changes, the reworded one with its own line: paired by place, the first would be rewritten into the second and the
 // second taken out, and a word he typed in the second since would stand twice). Where nothing reads alike, by place, as
@@ -721,9 +722,15 @@ export function suggestionsFor(oldMd, newMd, { cells = false, apart = false } = 
             if (whole) out.push({ kind: "group", parts: out.splice(-2) });
           } else out.push({ kind: "text", ...anchorIn(a, oi, pre, po.length - suf), text });
         }
-      } else if (cells && o?.type === "table" && n?.type === "table" && (tp = tableParts(a, oi, o, n))) {
+      } else if (cells && o?.type === "table" && n?.type === "table" && (tp = tableParts(a, oi, o, n, spliceRuns, apart ? 300 : 30))) {
         flushAdds(oi - 1);
         out.push(...tp);
+      } else if (apart && o?.type === "table" && n?.type === "table") {
+        // (a table that only comes right whole is one change, not one with the lines beside it)
+        flushAdds(oi - 1);
+        out.push({ kind: "del", key: keyFor(o), blockText: wordsFor(o).slice(0, 200), hint: oi });
+        adds.push(n); flushAdds(oi);
+        out.push({ kind: "group", parts: out.splice(-2) });
       } else if (o && n && artSwap(o, n)) {
         // A chart or a diagram changed: taken out and put in again for whoever doesn't know better, with what changed in it
         // for who does, so accepting it keeps what the person changed in the block since.
@@ -794,6 +801,15 @@ function findBlock(blocks, key, hint, text, plains = null) {
   return best;
 }
 
+// The block a suggestion takes out. A table only as it was: known by its first words alone, a figure further down that
+// was changed since would go with it, and the table put in its place has the old one. (A Word file's keeps 20,000 letters.)
+function delAt(blocks, s, plains = null) {
+  const bi = findBlock(blocks, s.key, s.hint, s.blockText, plains), key = String(s.key || "");
+  if (bi < 0 || blocks[bi].type !== "table") return bi;
+  const now = keyFor(blocks[bi]);
+  return now === key || (key.length === 20000 && now.startsWith(key)) ? bi : -1;
+}
+
 // Apply a suggestion to blocks (changed in place). Throws EditError when its words are gone.
 export function acceptInto(blocks, s) {
   if (ofTable(s)) return acceptTable(blocks, s, spliceRuns, (m) => new EditError(m));
@@ -810,7 +826,7 @@ export function acceptInto(blocks, s) {
     return blocks;
   }
   if (s.kind === "del") {
-    const bi = findBlock(blocks, s.key, s.hint, s.blockText);
+    const bi = delAt(blocks, s);
     if (bi < 0) throw new EditError("the block this suggestion removes is no longer there");
     blocks.splice(bi, 1);
     return blocks;
@@ -942,7 +958,7 @@ export function placeOf(blocks, s, plains = null) {
   if (s.kind === "del") {
     const was = s.swap && locateArt(blocks, s.swap);
     if (was) return { bi: was.bi, swap: true };
-    const bi = findBlock(blocks, s.key, s.hint, s.blockText, plains);
+    const bi = delAt(blocks, s, plains);
     return bi < 0 ? null : { bi };
   }
   if (s.kind === "add") {

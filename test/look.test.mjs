@@ -183,11 +183,17 @@ test("how high what is on a board is, a table past its slide's margin, and dark 
   const ds = await make("design-system");
   const system = (themes) => ok("write_design_system", { id: ds, files: { "tokens.json": JSON.stringify({ name: "X", color: { themes: themes.map((id) => ({ id, name: id })), tokens: [{ name: "ground", value: themes.length > 1 ? { light: "#ffffff", dark: "#101010" } : "#ffffff" }] } }), "components/Button/preview.html": "<!-- @dsCard height=120 --><body style=\"background:var(--ground)\"><button>Go</button>" } });
   await system(["light"]);
-  assert.match((await T.run("look_at", { id: ds, dark: true }))[1].text, /this design system has no dark theme/);
+  assert.match((await T.run("look_at", { id: ds, dark: true }))[1].text, /this design system has one theme/);
   await system(["light", "dark"]);
   const [light] = await T.run("look_at", { id: ds }), [dark, said] = await T.run("look_at", { id: ds, dark: true });
   assert.doesNotMatch(said.text, /did nothing/);
   assert.notEqual(dark.data, light.data);
+  // A second theme by any other name is seen the same way, and named: it couldn't be looked at (25 Dec 2026).
+  await ok("write_design_system", { id: ds, files: { "tokens.json": JSON.stringify({ name: "X", color: { themes: [{ id: "paper", name: "Paper" }, { id: "photocopy", name: "Photocopy" }], tokens: [{ name: "ground", value: { paper: "#ffffff", photocopy: "#d01060" } }] } }) } });
+  const [copy, named] = await T.run("look_at", { id: ds, dark: true });
+  assert.match(named.text, /in its theme "Photocopy"/);
+  assert.notEqual(copy.data, light.data);
+  await assert.rejects(T.run("look_at", { id: ds, steps: [{ click: "Photocopy" }] }), /dark: true shows its second theme/);
 });
 
 test("a web page nobody has open is run too: without errors, or with them", { skip, timeout: 180000 }, async () => {

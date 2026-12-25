@@ -99,7 +99,7 @@ export function createProps({ root, get, act }) {
       ...(e.type === "group" ? [] : [pick("anchor", "Holds at", e.anchor ?? "center", ANCHORS.map((a) => [a, a === "center" ? "Middle" : a[0].toUpperCase() + a.slice(1)]), plain("anchor"))]),
       "Time",
       t("from", "From", sp.from), t("to", "Until", sp.leave),
-      ...(e.type === "video" ? [num("start", "Starts in the file at", e.start ?? 0, plain("start"), { min: 0, step: 0.1 })] : []),
+      ...(e.type === "video" ? [num("start", "Start in the file", e.start ?? 0, plain("start"), { min: 0, step: 0.1 })] : []),
       ...(e.type === "video" ? [num("volume", "Volume", (e.volume ?? 1) * 100, (v, live) => plain("volume")(v / 100, live), { min: 0, max: 200, unit: "%" })] : []),
       ...fx("in", "Arrives"), ...fx("out", "Leaves"),
       { key: "acts", type: "acts", list: [["duplicate", "Duplicate"], ["front", "To the front"], ["back", "To the back"], ["remove", "Delete"]] },

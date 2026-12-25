@@ -25,6 +25,9 @@ test("for good goes only for the time the page showed: restored and deleted agai
   const id = await ann.make("doc", "Plan");
   await h.remove(...as, id);
   const [shown] = await h.trashed(...as);
+  // when it was last edited comes along, so two of one name are told apart in the Trash
+  assert.equal(shown.editedAt, w.row(id).updated_at);
+  assert.ok(Date.parse(shown.editedAt) <= Date.parse(shown.deletedAt));
   await tick();
   await h.restore(...as, id);
   await tick();

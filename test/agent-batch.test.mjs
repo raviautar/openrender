@@ -81,7 +81,7 @@ test("design_ops: refused before anything is written, with what an op takes", as
   await no({ op: "board.update", file: "Home", set: { x: "left" } }, /a board needs x as a number/);
   await no({ op: "note.add", note: { kind: "arrow", x: 0, y: 0, x2: 9, y2: 9, to: "b:Nope" } }, /to: no board Nope; add it in an op before this one/);
   await no({ op: "page.remove", id: "p1" }, /remove_page does that/);
-  await no({ op: "board.add", file: "X" }, /html is the board's markup; or give copy_of/);
+  await no({ op: "board.add", file: "X" }, /op 2 \(board\.add\): w is needed/);
   await no({ op: "board.add", name: "Home", html: "<p>x</p>", w: 9, h: 9 }, /board Home\.dc\.html is already there/);
   await no({ op: "undo.step", ops: [], left: [] }, /unknown op; the ops are board\.add, board\.update/);
   await no({ op: "constructor" }, /op 2 \(constructor\): unknown op/);
@@ -384,6 +384,14 @@ test("use_design_system: undo says how the one before comes back, and takes noth
   assert.equal((await deckOf(id)).slides.length, slides);
   assert.match(await ok("use_design_system", { id, system: null }), new RegExp(`It had ${sys} before`));
   await refused("undo_change", { id }, new RegExp(`system: "${sys}"`));
+  // A dashboard's is in its look: undo brings back the one it had, of its own too.
+  const look = { system: { name: "Fair colours" }, light: { ground: "#fff7e6", charts: ["#cc5500", "#227755"] }, corners: 3 }, d = (await ok("create_artifact", { type: "dashboard", title: "Fair" })).id;
+  const lookNow = async () => (await client.call("GET", `/api/artifacts/${d}/dash`)).look;
+  await client.call("POST", `/api/artifacts/${d}/dash/write`, { writes: [{ op: "set", path: "dash/look", data: look }] });
+  assert.match(await ok("use_design_system", { id: d, system: sys }), /It had none before; undo_change takes this back, with the look it had\./);
+  assert.equal((await lookNow()).system.designSystem, sys);
+  assert.ok((await ok("undo_change", { id: d })).undone);
+  assert.deepEqual(await lookNow(), look);
   // A person's choice is nobody's last write.
   await ok("add_slide", { id });
   await client.call("PATCH", `/api/artifacts/${id}`, { designSystem: sys });
