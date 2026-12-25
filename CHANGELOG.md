@@ -5,11 +5,14 @@
 ### The hosted site
 
 - An agent that reads a design, a whiteboard or a deck no longer waits for all its old versions to come out of storage, only to say how many there are. With many versions of a big one that was several megabytes a time.
+- Your agent's first look at a render with many versions is quicker: asking your open page what you have selected brought every old version out of storage first. The same went for the first thing you picked on a page.
+- Your agent knows which artboards you have in view on a design, whichever of the site's servers it reaches; "make this one blue" could leave it asking which one you mean.
 
 ### Docs
 
 - Words you typed while the line was away are there once when it is back, also when the doc was open in two windows. They could stand there twice, and an agent's words beside them too.
 - A tab you delete right after picking another one stays when your agent wrote in it in that moment, and so do words of yours in it that weren't saved yet. They went with it.
+- Put this back, as in sheets: in an older version, one part of it (a table, a list, a paragraph, a picture) back where it stood, the rest as it is now, one Undo. Your agent does the same with one call (restore_version with part).
 
 ## 0.18.0, 25 December 2026
 
