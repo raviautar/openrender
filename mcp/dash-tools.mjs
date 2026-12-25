@@ -79,6 +79,8 @@ export const DASH_TOOLS = [
 // \"1,200\", so + gives NaN for it"]. And those with 1.234 for a thousand and more, which Number() takes for one and a bit:
 // where a cell elsewhere can only have a comma for its decimals ("12,50") and none of the column's own says otherwise.
 const LOOKS = /^[-+−(]?\s*(?:\p{Sc}|[A-Z]{3}\s)?\s*[-−]?\d[\d.,'\s\u00a0]*\s*(?:%|\p{Sc}|[A-Z]{3})?\s*[)-]?$/u;
+// (a place on the map, a version or a code has points of its own: 52.370, 1.200)
+const POINTED = /(^|[^a-z])(lat|latitude|lon|lng|long|longitude|coords?|coordinates?|breedte|lengte|breite|länge|version|versie|ver|code|ip)([^a-z]|$)/i;
 export function oddNumbers(columns = [], rows = []) {
   const out = [], mark = (v) => (typeof v === "string" && /^\D{0,5}\d[\d.,'\s]*\D{0,5}$/.test(v.trim()) ? proof(bare(v.trim())) : null);
   let comma = null;
@@ -93,7 +95,7 @@ export function oddNumbers(columns = [], rows = []) {
       else other++;
     }
     if (odd && other <= plain + odd) out.push(`${c}: ${odd.toLocaleString("en-US")} of ${(plain + odd + other).toLocaleString("en-US")} ${odd === 1 ? "isn't a plain number" : "aren't plain numbers"}, like ${JSON.stringify(like)}, so + gives NaN for ${odd === 1 ? "it" : "them"}`);
-    const large = comma ? rows.filter((r) => typeof r[c] === "string" && r[c].includes(".") && Number.isFinite(Number(r[c])) && mark(r[c]) === "") : [];
+    const large = comma && !POINTED.test(c) ? rows.filter((r) => typeof r[c] === "string" && r[c].includes(".") && Number.isFinite(Number(r[c])) && mark(r[c]) === "") : [];
     if (large.length && other <= plain + odd && !rows.some((r) => mark(r[c]) === ".")) out.push(`${c}: ${large.length.toLocaleString("en-US")} of ${(plain + odd + other).toLocaleString("en-US")} ${large.length === 1 ? "is a thousand and more written" : "are thousands written"} with a point, like ${JSON.stringify(large[0][c])}${comma.c === c ? "" : `, as ${comma.c} has a comma for its decimals (${JSON.stringify(comma.like)})`}: Number() reads ${large.length === 1 ? "it" : "them"} as one and a bit, so take the points out first`);
   }
   return out;

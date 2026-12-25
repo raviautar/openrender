@@ -13,7 +13,7 @@ export function sheet(rows, locale = "en-US") {
     if (x == null) return;
     cells[addr(r, c)] = typeof x === "object" ? x : typeof x === "string" && x.startsWith("=") ? { f: x } : { v: x };
   }));
-  return createEngine({ book: { sheets: [{ id: "s1", name: "Sheet1" }], names: {}, locale, timeZone: "UTC" }, sheets: { s1: { cells } } }, { now: () => NOW });
+  return createEngine({ book: { sheets: [{ id: "s1", name: "Sheet1" }], names: {}, locale, words: locale, timeZone: "UTC" }, sheets: { s1: { cells } } }, { now: () => NOW });
 }
 const plain = (v) => (v && v.error ? v.error : v);
 // A formula's whole result, worked out in a cell far from the data: a value, or its rows when it spills; errors by code.

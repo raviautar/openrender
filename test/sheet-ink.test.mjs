@@ -2,7 +2,7 @@
 // written dark, and dark blue, black and dark lines without a fill get lighter in their own hue.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { inkOn, lineOn, contrast, rgbOf } from "../viewer/sheet-ink.js";
+import { hexOf, inkOn, lineOn, contrast, rgbOf } from "../viewer/sheet-ink.js";
 
 const BG = "#151d30", INK = "#e5ebf9", MUTED = "#a3b0cc";
 
@@ -25,4 +25,10 @@ test("a colour somebody chose stays as it is on a fill, and gets lighter in its 
 test("colours written another way, and names nobody can work out", () => {
   assert.deepEqual([rgbOf("#abc"), rgbOf("rgb(1, 2, 3)"), rgbOf("rgba(1 2 3 / 0.5)"), rgbOf("#11223344"), rgbOf("tomato"), rgbOf(null)], [[170, 187, 204], [1, 2, 3], [1, 2, 3], [17, 34, 51], null, null]);
   assert.equal(inkOn("tomato", INK, null, BG), "tomato");
+});
+
+test("a colour written any way people do is one #rrggbb; one that lets through is as it looks on white; the rest is none", () => {
+  for (const [said, hex] of Object.entries({ yellow: "#ffff00", "Light Green": "#90ee90", "dark-grey": "#a9a9a9", "#Ff0": "#ffff00", "#fde68a": "#fde68a", ffcc00: "#ffcc00", "#ff000080": "#ff7f7f", "rgb(255, 0, 0)": "#ff0000", "rgba(0 0 255 / 50%)": "#8080ff",
+    "rgb(100%,0%,0%)": "#ff0000", "hsl(120, 100%, 25%)": "#008000", "hsl(210deg 50% 40%)": "#336699" })) assert.equal(hexOf(said), hex, said);
+  for (const none of ["", null, undefined, "none", "reddish", "brand/accent", "rgb(1,2)", "rgb(a,b,c)", "hsl(1,2,3)", "var(--accent)", "url(x)", "constructor", 7]) assert.equal(hexOf(none), null, String(none));
 });

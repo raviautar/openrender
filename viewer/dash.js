@@ -570,6 +570,7 @@ export async function startDash(A, ctx = {}) {
         // the page the person sees reports: the dashboard itself, or the draft shown in its place
         if (f === live() && !f.version) {
           S.report = { check: m.check, runs: m.runs, page: m.page };
+          if (bare && ["passed", "failed"].includes(m.check?.state)) window.openRenderDrawn = true;   // its card's picture is taken from here on (lib/thumbs.mjs)
           if (m.calcs) S.calcs = m.calcs;
           refreshPanel("report");
           renderSub();

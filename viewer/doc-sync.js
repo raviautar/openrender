@@ -160,6 +160,9 @@ export function createSync({
     }
     s.baseMd = mine ? asSaved(md) : textOf(s);
     s.baseHash = hash;
+    // Theirs came in without the draft's lines: those are still only here, on top of what came. What they are is told
+    // from there on (the text before kept would bring back lines they changed since, as new on both sides).
+    if (s.from && !both) s.from = mine ? { was: s.baseMd, md: textOf(s) } : null;
     if (s === cur) merged(conflicts, back);
     // Kept twice in a tab that isn't on screen: said when it is.
     else if (conflicts.length || back.length) s.clash = { conflicts: [...(s.clash?.conflicts || []), ...conflicts], back: [...(s.clash?.back || []), ...back] };

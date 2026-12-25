@@ -128,6 +128,15 @@ test("amounts beside a column of EUR, USD and JPY have a total each, never one o
   const q = await turned("Who|Hours|Ccy|Fee|VAT|Amount EUR / Ann|2|EUR|100|21|121 / Bo|3|USD|200|0|180 / Cy|4|eur|50|10|60");
   assert.deepEqual(q.tiles.map((t) => t.split(" Highest")[0]), ["Hours, total 9", "Amount EUR, total 361"]);
   assert.ok(q.notes.includes("“Fee” and “VAT” are in EUR and USD, so they have no total here."), q.notes.join());
+  // what is no money by its name, its whole numbers and the money beside it keeps its total
+  const v = await turned("Country|Currency|Revenue|Visitors|Signups|Tickets sold / NL|EUR|10000|900|60|12 / US|USD|8000|700|50|9 / UK|GBP|3000|350|25|4");
+  for (const w of ["Visitors, total 1,950", "Signups, total 135"]) assert.ok(v.tiles.some((t) => t.startsWith(w)), v.tiles.join(" / "));
+  assert.ok(v.notes.includes("“Revenue” is in EUR, USD and GBP, so it has no total here."), v.notes.join());
+  // months beside it are the money's; and with nothing to tell by, every number is
+  const m = await turned("Client|Currency|Jan|Feb / A|EUR|100|200 / B|USD|300|400 / C|GBP|500|600");
+  assert.ok(m.notes.some((x) => /“Jan” and “Feb” are in EUR, USD and GBP/.test(x)), m.notes.join());
+  const x = await turned("Client|Currency|Wave 1 / A|EUR|100 / B|USD|300 / C|GBP|500");
+  assert.ok(x.notes.some((n) => /“Wave 1” is in EUR, USD and GBP/.test(n)), x.notes.join());
   // with signs in the cells the same is said
   const s = await turned("Country|Revenue / NL|100 / US|200 / UK|50", { f: { B2: "€#,##0", B3: "$#,##0", B4: "£#,##0" } });
   assert.ok(s.notes.includes("“Revenue” is in €, $ and £, so it has no total here."), s.notes.join());
