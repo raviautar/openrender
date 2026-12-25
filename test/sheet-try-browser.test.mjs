@@ -14,20 +14,46 @@ const out = `[...document.querySelectorAll(".sx-try .ty-out")].map((x) => [x.que
 const slide = async (J, i, to) => { const b = await J.run(`(() => { const r = document.querySelectorAll(".sx-try input[type=range]")[${i}].getBoundingClientRect(); return [r.left, r.right, r.top + r.height / 2]; })()`), x = (k) => b[0] + 8 + (b[1] - b[0] - 16) * k; await J.drag([x(0.5), b[2]], [x(to), b[2]]); };
 const tried = async (J, a) => { await J.clickAt(await cell(J, a), { button: "right" }); await J.click(row("Try other numbers"), "Try other numbers"); await J.until(`!!document.querySelector(".sx-try input[type=range]")`, "the sliders"); };
 
+// Which of these cells have the colour of a change on the grid: the shade at their right end, away from the words and lines.
+const marked = async (J, at) => { await J.wait(150); return J.run(`(() => { const out = {}; for (const [a, [x, y]] of Object.entries(${JSON.stringify(at)})) { const c = document.elementsFromPoint(x, y).find((e) => e.tagName === "CANVAS"), b = c.getBoundingClientRect(), k = c.width / b.width; const [r, g, bl] = c.getContext("2d").getImageData((x - 8 - b.left) * k, (y - 7 - b.top) * k, 1, 1).data; out[a] = r - bl > 25; } return out; })()`); };
+
+test("a result made from more numbers than there is room for names the others, and one press adds them", { skip, timeout: 90000 }, async () => {
+  await journey(async (J) => {
+    const id = (await J.call("/api/artifacts", { type: "sheet", title: "Harvest" })).id;
+    await J.call(`/api/artifacts/${id}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["Crop", "Kilos", "Price", "Money"], ["Beans", 12, 3.5, "=B2*C2"], ["Kale", 7, 4, "=B3*C3"], ["Leeks", 20, 2, "=B4*C4"], ["Plums", 5, 3, "=B5*C5"], ["Total", "", "", "=SUM(D2:D5)"]] }] });
+    await J.open(`/a/${id}`, 1500);
+    await tried(J, "D6");
+    const more = `document.querySelector(".sx-try [data-do=rest]")`;
+    assert.equal(await J.run(`${more}.textContent.trim()`), "2 more numbers: Plums, Kilos; Plums, Price");
+    await J.click(more, "the others");
+    assert.equal(await J.run(`document.querySelectorAll(".sx-try input[type=range]").length`), 8);
+    assert.equal(await J.run(`!!${more}`), false);
+  });
+});
+
 test("a slider moves the result and the grid, not the sheet; closed, it is as it was; kept, one step", { skip, timeout: 120000 }, async () => {
   await journey(async (J) => {
     const id = await made(J);
     await J.open(`/a/${id}`, 1500);
+    const at = { B4: await cell(J, "B4"), B5: await cell(J, "B5"), B1: await cell(J, "B1") };
     await tried(J, "B5");
+    assert.deepEqual(await marked(J, at), { B4: false, B5: false, B1: false });
     assert.deepEqual(await J.run(`[...document.querySelectorAll(".sx-try .ty-in b")].map((x) => x.textContent)`), ["Stall", "Money", "VAT"]);
     assert.deepEqual(await J.run(out), [["Left over", "72", "B5"]]);
     await slide(J, 0, 0.75);
     await J.until(`${out}[0][1] === "42"`, "90 for the stall leaves 42");
     assert.equal(await J.run(`${out}[0][2]`), "was 72: −30, −41.7%");
     assert.equal((await kept(J, id)).B4.v, 60, "the sheet has its own number");
+    // the cells that show a tried number, or what comes of it, are marked; the others aren't
+    assert.deepEqual(await marked(J, at), { B4: true, B5: true, B1: false });
     // the grid is not for typing meanwhile
     await go(J, "B4"); await J.type("5"); await J.wait(200);
     assert.match(await J.run(`document.body.textContent`), /You're trying other numbers/);
+    // Escape with the sheet in hand closes it; what was tried is one press away
+    await J.key("Escape");
+    await J.until(`!document.querySelector(".sx-try")`, "Escape closes the panel");
+    await J.click(`[...document.querySelectorAll(".toast button")].find((b) => b.textContent === "Try them again")`, "Try them again");
+    await J.until(`${out}[0][1] === "42"`, "the number tried is back");
     await J.click(`document.querySelector(".sx-try [data-do=close]")`, "close");
     assert.equal((await kept(J, id)).B4.v, 60);
     await go(J, "B5"); await go(J, "B4");
