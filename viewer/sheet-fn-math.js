@@ -1,7 +1,7 @@
 // OpenRender sheets: functions for math, trigonometry and engineering. See sheet-values.js for what a function gets.
 
 import { roundTo } from "./sheet-format.js";
-import { def, isErr, E, isRef, isArr, toArr, scalar, toNum, toStr, toBool, each, nums, least, most, lift, spread, firstErr, finite } from "./sheet-values.js";
+import { def, isErr, E, isRef, isArr, toArr, scalar, toNum, toStr, toBool, each, nums, least, most, lift, spread, firstErr, finite, asRead } from "./sheet-values.js";
 
 const EPS = Number.EPSILON, MOST_CELLS = 1e6;
 
@@ -20,8 +20,13 @@ const num = (name, args, desc, fn, opts, steps) => def(name, args, desc, ofNums(
 const eng = (name, args, desc, fn, opts, steps) => def(name, args, desc, ofNums(args.split(",").length, fn, strict, steps), opts);
 // The same where an argument left empty between commas counts as left out.
 const gaps = (fn) => (a, X) => fn(a.map((x) => (x === null ? undefined : x)), X);
-// Drops what binary fractions add past the 15 digits a spreadsheet shows: 24 * 0.01 is 0.24.
-const clean = (n) => (Number.isInteger(n) || !Number.isFinite(n) ? n : Number(n.toPrecision(15)));
+// Drops what binary fractions add past the 15 digits a spreadsheet shows: 24 * 0.01 is 0.24. A number that goes on past
+// them (a third, a time of day) keeps every digit it has, or it would no longer be the one it is compared with.
+function clean(n) {
+  if (Number.isInteger(n) || !Number.isFinite(n)) return n;
+  const short = Number(n.toPrecision(15));
+  return Number(n.toPrecision(12)) === short ? short : n;
+}
 
 // ---------- trigonometry
 
@@ -57,7 +62,16 @@ num("RADIANS", "angle", "Degrees as radians.", (n) => n * (Math.PI / 180));
 // stays what it is.
 function toStep(n, s, how) {
   const q = n / s, near = Math.round(q);
-  return clean((Math.abs(q - near) <= 4 * EPS * Math.abs(q) ? near : how(q)) * s);
+  return steps(Math.abs(q - near) <= 4 * EPS * Math.abs(q) ? near : how(q), s);
+}
+// k steps of s. A quarter of an hour repeats in binary, so 37 of them added up are a hair off the 9:15 somebody types,
+// and a lookup of it finds nothing: a step that is one part of a whole, or some seconds of a day, is divided last.
+function steps(k, s) {
+  if (!Number.isInteger(s)) for (const parts of [Math.round(1 / s), 86400]) {
+    const m = Math.round(s * parts);
+    if (m && Math.abs(s * parts - m) <= 5e-15 * Math.abs(m) && Number.isSafeInteger(k * m)) return k * m / parts;
+  }
+  return clean(k * s);
 }
 const KEEPS = { shows: [0] };
 num("CEILING", "value, factor", "Rounds up to a multiple of a factor.", (n, s) => (n === 0 || s === 0 ? 0 : n > 0 && s < 0 ? E.NUM : toStep(n, s, Math.ceil)), KEEPS);
@@ -73,13 +87,13 @@ eng("MROUND", "value, factor", "Rounds to the nearest multiple of a factor.", (n
   if (n === 0 || s === 0) return 0;
   if (n < 0 !== s < 0) return E.NUM;
   const q = n / s, twice = Math.round(2 * q);
-  return clean((Math.abs(2 * q - twice) <= 8 * EPS * q ? Math.ceil(twice / 2) : Math.round(q)) * s);
+  return steps(Math.abs(2 * q - twice) <= 8 * EPS * q ? Math.ceil(twice / 2) : Math.round(q), s);
 }, KEEPS);
 num("EVEN", "value", "Rounds away from zero to an even whole number.", (n) => Math.sign(n) * Math.ceil(Math.abs(n) / 2) * 2);
 num("ODD", "value", "Rounds away from zero to an odd whole number.", (n) => (n < 0 ? -1 : 1) * (Math.ceil((Math.abs(n) - 1) / 2) * 2 + 1));
 num("TRUNC", "value, [places]", "Cuts off the decimals past a number of places.", (n, d = 0) => roundTo(n, Math.trunc(d), "down"), KEEPS);
 num("SIGN", "value", "1 for a positive number, -1 for a negative one, 0 for zero.", Math.sign);
-eng("QUOTIENT", "dividend, divisor", "The whole part of a division.", (a, b) => (b === 0 ? E.DIV0 : Math.trunc(a / b)));
+eng("QUOTIENT", "dividend, divisor", "The whole part of a division.", (a, b) => (b === 0 ? E.DIV0 : Math.trunc(asRead(a / b))));
 
 // ---------- logarithms, factorials, counting
 
@@ -212,7 +226,7 @@ def("RANDARRAY", "[rows], [columns], [min], [max], [whole_numbers]", "A grid of 
 
 // ---------- sums of squares, series
 
-def("SUMSQ", "value1, [value2, …]", "Adds the squares of the numbers.", (a, X) => { const n = nums(a, X); return isErr(n) ? n : tidy(n.reduce((s, x) => s + x * x, 0)); }, { wide: true });
+def("SUMSQ", "value1, [value2, …]", "Adds the squares of the numbers.", (a, X) => { const n = nums(a, X); return isErr(n) ? n : tidy(n.reduce((s, x) => s + x * x, 0)); }, { wide: true, keeps: true });
 // Two arrays of one size, item by item; a pair that isn't two numbers is passed over.
 const pairSum = (fn) => (a, X) => {
   const x = toArr(a[0], X).flat(), y = toArr(a[1], X).flat();
@@ -350,7 +364,7 @@ def("SUBTOTAL", "function_number, range1, [range2, …]", "A total of the rows a
   if (fn < 1 || fn > 11 || !a.slice(1).every(isRef)) return a.slice(1).find(isErr) || E.VALUE;
   const hides = k > 100 ? (h) => h > 0 : (h) => h === 1;
   return total(fn, a.slice(1).flatMap((ref) => cellsOf(ref, X, hides, true, false)));
-}), { wide: true });
+}), { wide: true, keeps: true });
 function aggregate(a, X) {
   const n = toNum(scalar(a[0], X), X.locale), o = toNum(scalar(a[1], X), X.locale);
   if (firstErr(n, o)) return firstErr(n, o);
@@ -364,7 +378,7 @@ function aggregate(a, X) {
   return total(fn, isRef(a[2]) ? cells(a[2]) : toArr(a[2], X).flat().filter((v) => !(noErrors && isErr(v))), k);
 }
 const aggregateOne = spread((i) => i < 2, aggregate), aggregateK = spread((i) => i < 2 || i === 3, aggregate);
-def("AGGREGATE", "function_number, options, range1, [range2_or_k, …]", "A total that can skip hidden rows, errors and other totals.", (a, X) => (scalar(a[0], X) >= 14 ? aggregateK : aggregateOne)(a, X), { wide: true });
+def("AGGREGATE", "function_number, options, range1, [range2_or_k, …]", "A total that can skip hidden rows, errors and other totals.", (a, X) => (scalar(a[0], X) >= 14 ? aggregateK : aggregateOne)(a, X), { wide: true, keeps: true });
 
 // ---------- number systems
 

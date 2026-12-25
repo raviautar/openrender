@@ -1,0 +1,180 @@
+// Figures that must be the ones Excel gives, where a quick reading of the functions gets another: ranges that are errors,
+// whole columns of two tabs, arguments left empty, times that repeat in binary; and that what is kept to be quick gives
+// exactly what working it out again gives.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createEngine } from "../viewer/sheet-engine.js";
+import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
+import { table, sheet, calc } from "./sheet-fn.mjs";
+
+const SALES = [["Region", "Amount", "Rep"], ["North", 100, "Ann"], ["South", 250, "Bob"], ["North", -50, "Cas"], ["East", "=1/0", "Dee"]];
+
+table("a range that is itself an error (its tab deleted, its name misspelt) is the answer, not 0", SALES, [
+  ["=SUMIF(A2:A5,\"North\",Gone!C:C)", "#REF!"],
+  ["=SUMIF(Gone!A:A,\"North\",B2:B5)", "#REF!"],
+  ["=SUMIFS(Gone!C:C,A:A,\"North\")", "#REF!"],
+  ["=SUMIFS(B:B,Gone!A:A,\"North\")", "#REF!"],
+  ["=SUMIFS(B:B,A:A,\"North\",regions,\"x\")", "#NAME?"],
+  ["=COUNTIFS(regions,\"North\")", "#NAME?"],
+  ["=COUNTIFS(A:A,\"North\",Gone!B:B,\">0\")", "#REF!"],
+  ["=AVERAGEIF(Gone!A:A,\"North\",B:B)", "#REF!"],
+  ["=AVERAGEIF(A:A,\"North\",amounts)", "#NAME?"],
+  ["=AVERAGEIFS(Gone!B:B,A:A,\"North\")", "#REF!"],
+  ["=MAXIFS(B:B,Gone!A:A,\"North\")", "#REF!"],
+  ["=MINIFS(amounts,A:A,\"North\")", "#NAME?"],
+  ["=COUNTBLANK(Gone!A:A)", "#REF!"],
+  ["=MATCH(\"North\",Gone!A:A,0)", "#REF!"],
+  ["=XMATCH(\"North\",regions)", "#NAME?"],
+  ["=VLOOKUP(\"North\",regions,1,FALSE)", "#NAME?"],
+  ["=HLOOKUP(\"Region\",regions,1,FALSE)", "#NAME?"],
+  ["=LOOKUP(\"North\",regions)", "#NAME?"],
+  ["=XLOOKUP(\"North\",Gone!A:A,B:B,\"none\")", "#REF!"],
+  ["=XLOOKUP(\"North\",A:A,amounts)", "#NAME?"],
+  ["=INDEX(regions,2)", "#NAME?"],
+  ["=ROWS(Gone!A1:A3)", "#REF!"],
+  ["=COLUMNS(regions)", "#NAME?"],
+  ["=IFNA(XLOOKUP(\"North\",Gone!A:A,B:B),\"none\")", "#REF!"],
+  // an error that is the condition is one to look for, and one in a cell stops only what adds it
+  ["=COUNTIF(B:B,#DIV/0!)", 1],
+  ["=COUNTIFS(A:A,\"East\",B:B,#DIV/0!)", 1],
+  ["=SUMIFS(B:B,A:A,\"North\")", 50],
+  ["=COUNTIFS(A:A,\"North\",B:B,\">0\")", 1],
+  ["=SUMIF(A:A,\"East\",B:B)", "#DIV/0!"],
+  ["=COUNT(#REF!)", 0],
+  ["=COUNTA(#REF!)", 1],
+]);
+
+table("OFFSET to several places is a list of references: one result for each", SALES, [
+  ["=SUBTOTAL(9,OFFSET(B2,{0;1;2},0))", [[100], [250], [-50]]],
+  ["=SUBTOTAL(9,OFFSET(B2,0,0,{1,2,3}))", [[100, 350, 300]]],          // running totals
+  ["=SUMPRODUCT(SUBTOTAL(103,OFFSET(A2,ROW(A2:A5)-ROW(A2),0))*(A2:A5=\"North\"))", 2],
+  ["=SUM(OFFSET(B2,{0;1},0))", 350],
+  ["=N(OFFSET(B2,{0,2},0))", [[100, -50]]],
+  ["=OFFSET(A2,{0;1},0)=\"North\"", [[true], [false]]],
+  ["=SUMPRODUCT(SUMIF(OFFSET(A2,{0,2},0),\"North\",OFFSET(B2,{0,2},0)))", 50],
+  ["=OFFSET(A2,{0,-9},0)", [["North", "#REF!"]]],
+  ["=OFFSET(A2,{1},1)", 250],
+  ["=OFFSET(A1,1,,2,2)", [["North", 100], ["South", 250]]],
+  ["=OFFSET(A1,1,1,0)", "#REF!"],
+]);
+
+test("the rows a filter leaves, counted by a condition, follow the filter and a changed cell", () => {
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } }, sid = "s1";
+  const rows = Array.from({ length: 6000 }, (_, i) => [i % 2 ? "North" : "South", i % 3 ? "open" : "paid"]);
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["Region", "State"], ...rows] }, { op: "table.add", range: "A1:B6001", own: true },
+    { op: "cells.set", at: "E1", values: [['=SUMPRODUCT(SUBTOTAL(103,OFFSET(A2,ROW(A2:A6001)-ROW(A2),0))*(A2:A6001="North"))', '=SUMPRODUCT((OFFSET(A2,ROW(B2:B6001)-ROW(B2),0)="North")*1)']] }]);
+  const e = createEngine(m), both = () => [e.value(sid, 0, 4), e.value(sid, 0, 5)];
+  const run = (...ops) => { e.follow(applySheetOps(m, ops).changed); return both(); };
+  assert.deepEqual(both(), [3000, 3000]);
+  assert.deepEqual(run({ op: "filter.set", col: "B", values: ["paid"] }), [1000, 3000]);
+  assert.deepEqual(run({ op: "cells.set", at: "A6001", values: [["South"]] }), [1000, 2999]);
+  assert.deepEqual(run({ op: "cells.set", at: "A5999", values: [["South"]] }), [999, 2998]);
+});
+
+const CLOCK = [["Start", "End", "Rounded"], ["=TIME(9,0,0)", "=TIME(16,0,0)", "=CEILING(TIME(9,8,0),TIME(0,15,0))"], [null, null, "=FLOOR(TIME(9,20,0),\"0:15\")"], [null, null, "=MROUND(TIME(9,14,0),\"0:15\")"]];
+
+table("INT and QUOTIENT go by the 15 digits a number shows, not by what binary fractions make of it", CLOCK, [
+  ["=INT((B2-A2)*24)", 7],
+  ["=INT(0.29*100)", 29],
+  ["=INT(19.99*100)", 1999],
+  ["=INT(0.6/0.1)", 6],
+  ["=INT(-2.3*100)", -230],
+  ["=INT(2.9999)", 2],
+  ["=INT(-2.0001)", -3],
+  ["=INT(123456789012.999)", 123456789012],
+  ["=QUOTIENT(1.2,0.1)", 12],
+  ["=QUOTIENT(-0.6,0.1)", -6],
+  ["=QUOTIENT(7,2)", 3],
+]);
+
+table("a time rounded to a quarter of an hour is the time somebody types", CLOCK, [
+  ["=MATCH(TIME(9,15,0),C2:C4,0)", 1],
+  ["=COUNTIF(C2:C4,\"9:15\")", 3],
+  ["=SUMPRODUCT(--(C2:C4<TIME(9,15,0)))", 0],
+  ["=COUNTIFS(C2:C4,\"<\"&TIME(9,15,0))", 0],
+  ["=COUNTIF(C2:C4,\">=\"&TIME(9,15,0))", 3],
+  ["=COUNTIF(C2:C4,\"=\"&TIME(9,15,0))", 3],
+  ["=COUNTIF(C2:C4,\"<>\"&TIME(9,15,0))", 0],
+  ["=COUNTIF({1234567890123456,1234567890123457},\"=1234567890123457\")", 1],
+  ["=INT(CEILING(TIME(7,50,0),1/24)*24)", 8],
+  ["=CONVERT(8,\"hr\",\"day\")=8/24", true],
+  // and what is a round decimal stays one
+  ["=EXACT(CEILING(0.31,0.05),0.35)", true],
+  ["=EXACT(FLOOR(7.77,0.07),7.77)", true],
+  ["=EXACT(MROUND(6.05,0.1),6.1)", true],
+  ["=EXACT(FLOOR.MATH(-1.1,0.3),-1.2)", true],
+  ["=EXACT(CONVERT(2.54,\"cm\",\"in\"),1)", true],
+  ["=DEGREES(PI()/3)", 60, 0],
+], { within: 0 });
+
+test("every quarter, ten and five minutes of a day: rounded up from a minute before, it is that time to the last digit", () => {
+  const e = sheet([[null]]), off = [];
+  for (const step of [5, 10, 15, 50]) for (let m = step; m < 1440; m += step) if (calc(e, `=CEILING(TIME(0,${m - 1},0),TIME(0,${step},0))`) !== m * 60 / 86400) off.push([step, m]);
+  assert.deepEqual(off, []);
+});
+
+test("whole columns of two tabs go as far as the longer one, in either order, and follow both", () => {
+  const cells = (rows) => Object.fromEntries(rows.flatMap((row, r) => row.map((v, c) => [`${"ABC"[c]}${r + 1}`, v == null ? null : { v }]).filter((x) => x[1])));
+  const m = { book: { ...emptyBook(), sheets: [{ id: "s1", name: "One" }, { id: "s2", name: "Two" }] },
+    sheets: { s1: { ...emptySheet(), cells: cells([["x", 1], ["y", 2]]) }, s2: { ...emptySheet(), cells: cells([["a", 1], ["x", 2], [null, null], ["b", 4], ["x", 8]]) } } };
+  const e = createEngine(m), plain = (v) => (Array.isArray(v) ? v.map((row) => row.map(plain)) : v?.error || v);
+  const is = (cases) => assert.deepEqual(cases.map(([f]) => [f, plain(e.evalAll(f, "s1", 90, 9))]), cases);
+  is([
+    ['=SUMPRODUCT((One!A:A="x")*Two!B:B)', 1],
+    ['=SUMPRODUCT((Two!A:A="x")*One!B:B)', 2],
+    ['=SUMPRODUCT(--(Two!A:A="x"),One!B:B)', 2],
+    ['=SUMPRODUCT(One!B:B,Two!B:B)', 5],
+    ['=SUM(IF(Two!A:A="x",One!B:B))', 2],
+    ['=FILTER(Two!B:B,One!A:A="x")', 1],
+    ['=FILTER(One!B:B,Two!A:A="x")', [[2], [null]]],
+    ['=XLOOKUP(8,Two!B:B,One!A:A)', 0],
+    ['=XLOOKUP("y",One!A:A,Two!B:B)', 2],
+    ['=SUMPRODUCT((INDIRECT("One!A:A")="x")*(INDIRECT("Two!A:A")<>"x"))', 1],
+    ['=SUMPRODUCT((One!A:A="x")*(INDIRECT("Two!B:B")>0))', 1],
+    ['=SUMXMY2(One!B:B,Two!B:B)', 0],                    // a pair with an empty cell is left out
+    ['=SUMPRODUCT(One!1:1*Two!4:4)', "#VALUE!"],
+    // two ranges of another length are that still, and what counts empty cells stays on its own tab
+    ['=SUM(Two!B1:B2+One!B1:B3)', "#N/A"],
+    ['=COUNTBLANK(One!A:A)+0*COUNTA(Two!A:A)', 0],
+    ['=COUNTIF(One!A:A,"<>x")+0*COUNTA(Two!A:A)', 1],
+  ]);
+  const set = (sheet, at, v) => e.follow(applySheetOps(m, [{ op: "cells.set", sheet, at, values: [[v]] }]).changed);
+  set("s1", "D1", '=SUMPRODUCT((One!A:A="x")*Two!B:B)');
+  set("s1", "A9", "x"); set("s2", "B9", 32);
+  assert.equal(e.value("s1", 0, 3), 33);
+  set("s2", "B12", 5); set("s1", "A12", "x");
+  assert.equal(e.value("s1", 0, 3), 38);
+});
+
+table("an argument left empty between commas is a 0", [[-5, null], [3, "=VLOOKUP(3,A2:C2,3,FALSE)"]], [
+  ["=MAX(A1,)", 0],
+  ["=MAX(A2,)", 3],
+  ["=MIN(A2,)", 0],
+  ["=AVERAGE(10,20,30,)", 15],
+  ["=AVERAGE(1,,3)", 4 / 3],
+  ["=MEDIAN(1,,9)", 1],
+  ["=COUNT(1,,3)", 3],
+  ["=COUNTA(1,,3)", 3],
+  ["=SUM(1,,3)", 4],
+  // an empty cell is none
+  ["=AVERAGE(10,B1)", 10],
+  ["=MAX(A1,B1)", -5],
+  ["=MAX(A1,B1:B1)", -5],
+  ["=COUNT(1,B1,3)", 2],
+  ["=AVERAGE(10,VLOOKUP(3,A2:C2,3,FALSE))", 10],
+]);
+
+table("0 to the power 0 and below", [[0, 2]], [
+  ["=0^0", "#NUM!"], ["=A1^0", "#NUM!"], ["=0^-1", "#DIV/0!"], ["=POWER(0,0)", "#NUM!"], ["=POWER(A1,-2)", "#DIV/0!"], ["=0^2", 0], ["=B1^0", 1], ["=(-8)^2", 64], ["=(-8)^0.5", "#NUM!"],
+]);
+
+table("interest parts at a high rate over many periods keep their digits", [[null]], [
+  ["=CUMIPMT(12%,360,100000,1,360,0)", -4220000, 1e-9],           // the rate of a year where a month's was meant
+  ["=CUMPRINC(12%,360,100000,1,360,0)", -100000, 1e-9],
+  ["=IPMT(10%,340,360,100000)", -8648.694290689613, 1e-12],
+  ["=IPMT(10%,340,360,100000)+PPMT(10%,340,360,100000)-PMT(10%,360,100000)", 0],
+  ["=SUM(IPMT(12%,SEQUENCE(360),360,100000,5000))-PMT(12%,360,100000,5000)*360", 105000, 1e-9],
+  ["=CUMIPMT(12%,5000,100000,4999,5000,1)-SUM(IPMT(12%,{4999,5000},5000,100000,0,1))", 0],
+  ["=IPMT(12%,5000,5000,100000)", -100000 * 0.12 * 0.12 / 1.12, 1e-12],
+  ["=IPMT(5%/12,1,360,200000)", -200000 * 0.05 / 12, 0],
+]);
