@@ -6,7 +6,7 @@
 // What a fix changed stays to be seen: "Changed:" in the line says what and where (a click on a cell goes there), and a
 // quiet mark sits in the corner of each cell changed, until the line is closed. A fix undone is no longer said.
 import { esc, icon, toast, confirmDialog } from "./ui.js";
-import { findIssues } from "./sheet-tidy.js";
+import { issueSteps } from "./sheet-tidy.js";
 import { addr, parseAddr } from "./sheet-formula.js";
 import { valueChanges, sayChanges } from "./sheet-sort.js";
 
@@ -36,11 +36,27 @@ export function createTidyLine(X) {
   }
   const htmlOf = (d) => (!d.at.length ? esc(d.words) : d.after ? `${list(cellsOf(d.at))} ${esc(d.after)}` : `${esc(d.words)} ${list(cellsOf(d.at))}`);
 
+  // What's off, looked for in pieces of a few milliseconds, so typing in a sheet of 40,000 rows goes on meanwhile; a change
+  // starts it anew, after a moment without one. A small sheet is done in the first piece.
+  let turn = 0;
   function render() {
     soon = 0;
-    const sid = G.sid;
+    const sid = G.sid, mine = ++turn;
     if (!sids.has(sid) || !G.model.sheets[sid]) { issues = []; el.hidden = true; X.grid?.schedule(); return; }
-    issues = findIssues(G.model, sid, (r, c) => G.engine.value(sid, r, c), { locale: G.model.book?.locale });
+    const steps = issueSteps(G.model, sid, (r, c) => G.engine.value(sid, r, c), { locale: G.model.book?.locale });
+    const go = (ms) => {
+      const until = performance.now() + ms;
+      for (;;) {
+        const x = steps.next();
+        if (x.done) { found(sid, x.value); return; }
+        if (performance.now() >= until) break;
+      }
+      setTimeout(() => { if (mine === turn && G.sid === sid && G.model.sheets[sid]) go(12); });
+    };
+    go(60);
+  }
+  function found(sid, list) {
+    issues = list;
     // a fix whose issue is there again was undone
     const again = new Set(issues.map(keyOf));
     for (const u of done.filter((d) => d.sid === sid && d.rows && again.has(d.key))) for (const d of done) if (d.sid === sid) d.at = d.at.map((a) => { const p = parseAddr(a); if (!p) return a; let r = p.r; for (const q of u.rows) if (q <= r) r++; return addr(r, p.c); });
@@ -80,8 +96,8 @@ export function createTidyLine(X) {
   });
   // after an import into these tabs: say what's off on the one shown, if anything
   function show(list) { sids = new Set([].concat(list)); render(); }
-  function close() { sids = new Set(); issues = []; done = []; el.hidden = true; X.grid?.schedule(); }
+  function close() { turn++; sids = new Set(); issues = []; done = []; el.hidden = true; X.grid?.schedule(); }
   // the sheet changed (a fix, an undo, someone's edit) or another tab shows
-  function changed() { if (sids.size && !soon) soon = setTimeout(render, 120); }
+  function changed() { if (!sids.size) return; const big = (G.engine.bounds(G.sid)?.rows || 0) > 5000; turn++; if (big) { clearTimeout(soon); soon = 0; } if (!soon) soon = setTimeout(render, big ? 700 : 120); }
   return { show, close, changed, get open() { return !el.hidden; } };
 }

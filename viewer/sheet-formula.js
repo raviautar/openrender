@@ -304,6 +304,8 @@ export function ownForm(text, dec = ".") {
 // "A2:A" or "C2:2" as text -> its range, or null.
 export function parseOpen(s) { const [t, more] = tokenize(`=${String(s).trim()}`); return t?.kind === "open" && !more ? refRange(t) : null; }
 
+// What a formula has that doesn't belong there, with the way it goes for the two that come up most.
+const odd = (t) => `unexpected ${t.text}${t.text === ";" ? " (arguments go with commas)" : t.text === "[" ? " (no table and column of that name: give the cells, like B2:B9)" : ""}`;
 export function parse(text) {
   const all = tokenize(text), toks = all.filter((t) => t.type !== "ws");
   const apart = new Set();      // what stands after a space
@@ -377,7 +379,7 @@ export function parse(text) {
       const n = take();
       if (!n) throw new ParseError("missing )");
       if (n.type === "rp") return args;
-      if (n.type !== "comma") throw new ParseError(`unexpected ${n.text}`);
+      if (n.type !== "comma") throw new ParseError(odd(n));
     }
   }
   const constant = (e) => ["num", "str", "bool", "err"].includes(e.t) || (e.t === "neg" && constant(e.a));
@@ -429,12 +431,12 @@ export function parse(text) {
       const put = (name, args) => (args.length === 1 ? args[0] : { t: "fn", name, args });
       return made ? put("VSTACK", rows.filter((r) => r.length).map((r) => put("HSTACK", r))) : { t: "arr", rows };
     }
-    throw new ParseError(`unexpected ${t.text}`);
+    throw new ParseError(odd(t));
   }
 
   if (!toks.length) throw new ParseError("the formula is empty");
   const ast = compare();
-  if (p < toks.length) throw new ParseError(`unexpected ${toks[p].text}`);
+  if (p < toks.length) throw new ParseError(odd(toks[p]));
   return ast;
 }
 

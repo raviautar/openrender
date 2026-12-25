@@ -56,7 +56,7 @@ export async function importSheet({ call, name, path: from, sent = null, id = nu
   let a;
   if (id) {
     a = await call("GET", `/api/artifacts/${enc(id)}`);
-    if (a.type !== "sheet") throw new Err(`${id} is a ${a.type}; import_sheet adds to a sheet`);
+    if (a.type !== "sheet") throw new Err(`${id} is not a sheet: id names the sheet the file's tabs go into; leave it out for a new sheet${a.type === "data" ? ", or give a dashboard its data with upload_dashboard_file" : ""}`);
   } else a = await call("POST", "/api/artifacts", { type: "sheet", title: title || file.replace(/\.[^.]+$/, "").slice(0, 200) });
   const q = new URLSearchParams({ format, file, as: "agent", name, ...(sheet ? { sheet } : {}), ...(text ? { text: "1" } : {}) });
   try { return { ...(await call("POST", `/api/artifacts/${enc(a.id)}/sheet/import?${q}`, buf, "application/octet-stream")), id: a.id, title: a.title, url: a.url, made: !id, file }; } catch (e) {

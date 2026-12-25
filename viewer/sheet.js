@@ -15,13 +15,14 @@ import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, pa
 import { editText, displayGeneral, formatValue, isDateFormat, todayIn, LOCALES } from "./sheet-format.js";
 import { FUNCS, FUNC_NAMES, noFunction } from "./sheet-funcs.js";
 import { createEngine } from "./sheet-engine.js";
-import { applySheetOps, totalsRow, shiftSteps, moveBack, shiftRangeText, shiftIndex, shiftView, filteredRows, viewOrder, tableAt, mergeAt, regionAround, looksLikeTable, widthOf, foldedLines, DEFAULT_W, DEFAULT_H } from "./sheet-ops.js";
+import { applySheetOps, putCell, totalsRow, shiftSteps, moveBack, shiftRangeText, shiftIndex, shiftView, filteredRows, viewOrder, tableAt, mergeAt, regionAround, looksLikeTable, widthOf, foldedLines, DEFAULT_W, DEFAULT_H } from "./sheet-ops.js";
 import { copiedCell, pastedCell } from "./sheet-io.js";
 import { fillCrosses, headedBlock } from "./sheet-lines.js";
 import { othersSince, rebase, stillToSend, never, sortSteps, rowAfter, Lost } from "./sheet-follow.js";
 import { createGrid, REF_COLORS, openingZoom } from "./sheet-grid.js";
 import { createMenus, SI } from "./sheet-menus.js";
 import { createSide } from "./sheet-side.js";
+import { createNotes } from "./sheet-notes.js";
 import { createPivotPanel } from "./sheet-pivot-panel.js";
 import { createWhose } from "./sheet-whose.js";
 import { createMine } from "./sheet-mine.js";
@@ -200,6 +201,7 @@ export async function startSheet(A, ctx) {
   const menus = createMenus(X);
   const side = createSide(X);
   const pivot = createPivotPanel(X);
+  const notes = X.notes = createNotes(X);
   // The rows of a tab its filters hide, for an op that leaves them alone.
   X.hiddenRows = (sid) => { const S = G.model.sheets[sid], set = sid === G.sid ? G.hiddenRows : S ? filteredRows(S, sid, (id, r, c) => G.engine.show(id, r, c)) : new Set(); return set.size ? { skip: [...set].map((r) => r + 1) } : {}; };
   hooks.X = X;
@@ -219,6 +221,7 @@ export async function startSheet(A, ctx) {
       b.setAttribute("role", "tab");
       b.setAttribute("aria-selected", String(s.id === G.sid));
       b.dataset.sid = s.id;
+      if (s.color) { b.classList.add("tinted"); b.style.setProperty("--tab", s.color); }
       b.innerHTML = `<span class="nm">${esc(s.name)}</span>${s.protected ? icon("lock", 12) : ""}<button type="button" class="caret" aria-label="Sheet menu" aria-haspopup="menu">${icon("down", 12)}</button>`;
       box.append(b);
     }
@@ -562,7 +565,8 @@ export async function startSheet(A, ctx) {
     if (!Q.size) refetch();
   }
   // Two lists of what to read as one. seq: the last write we heard of that it is for.
-  const both = (a, b) => (!a ? b : !b ? a : a.all || b.all ? { all: true } : { sheets: [...new Set([...a.sheets, ...b.sheets])], seq: Math.max(a.seq, b.seq) });
+  // every: all the tabs there are, asked about at once (the hosted site): the answer is up to its own last write.
+  const both = (a, b) => (!a ? b : !b ? a : a.all || b.all ? { all: true } : { sheets: [...new Set([...a.sheets, ...b.sheets])], seq: Math.max(a.seq, b.seq), ...(a.every || b.every ? { every: true } : {}) });
   // One read at a time; what changes meanwhile, or can't be read now, is read after.
   async function refetch(force = false) {
     if (force) SY.stale = { all: true };
@@ -573,6 +577,7 @@ export async function startSheet(A, ctx) {
   }
   async function readStale() {
     clearTimeout(SY.retry);
+    let old = 0;
     while (SY.stale && !Q.size) {
       const want = SY.stale;
       SY.stale = null;
@@ -581,7 +586,11 @@ export async function startSheet(A, ctx) {
       try { d = await req("GET", `${base}?since=${SY.base}${want.all ? "" : `&sheets=${want.sheets.map(enc).join(",")}&cells=1`}`); } catch { later(); SY.retry = setTimeout(() => refetch(), 4000); return; }
       if (Q.size) { later(); return; }   // we wrote meanwhile: read again after
       if (d.run !== SY.run) { newRun(d.run); if (!want.all) continue; SY.stale = null; }
-      if (d.seq < SY.seq) { later(); continue; }   // read before an edit of ours that is in by now
+      if (d.seq < SY.seq) {   // read before an edit of ours that is in by now: once more, and then in a while
+        later();
+        if (old++) { SY.retry = setTimeout(() => refetch(), 4000); return; }
+        continue;
+      }
       const here = (G.viewing?.liveModel || G.model).sheets;
       if (!want.all && d.moves.some((m) => m.seq > SY.base && !want.sheets.includes(m.sheet))) { SY.stale = { all: true }; continue; }   // rows of a tab we haven't read moved
       if (!want.all && d.book.sheets.some((s) => !d.sheets[s.id] && !here[s.id])) { SY.stale = { all: true }; continue; }   // a tab whose own event is still to come
@@ -590,13 +599,13 @@ export async function startSheet(A, ctx) {
         if (Object.keys(d.cells).some((sid) => !here[sid])) { SY.stale = { all: true }; continue; }
         for (const [sid, cells] of Object.entries(d.cells)) {
           const S = { ...here[sid], cells: { ...here[sid].cells } };
-          for (const [a, cell] of Object.entries(cells)) { if (cell) S.cells[a] = cell; else delete S.cells[a]; }
+          for (const [a, cell] of Object.entries(cells)) putCell(S.cells, a, cell);
           d.sheets[sid] = S;
         }
       }
       takeIn(d, want);
       // A read of some sheets says nothing of a write to another one: that one's own event does.
-      SY.seq = Math.max(SY.seq, want.all ? d.seq || 0 : want.seq);
+      SY.seq = Math.max(SY.seq, want.all || want.every ? d.seq || 0 : want.seq);
     }
   }
   // What others moved since the last read: our steps back and forward, the selection and what was copied go to where
@@ -1628,9 +1637,11 @@ export async function startSheet(A, ctx) {
       sc.style.cursor = h.area === "colEdge" ? "col-resize" : h.area === "rowEdge" ? "row-resize" : h.area === "fill" ? "crosshair" : h.area === "cell" && h.edge && !G.readOnly ? "move" : h.area === "leftout" ? "pointer" : (h.area === "rowhead" || h.area === "colhead") && !G.readOnly && G.sel.ranges.length === 1 && (h.area === "rowhead" ? selRange().c2 >= FULL_C && h.r >= selRange().r1 && h.r <= selRange().r2 : selRange().r2 >= FULL_R && h.c >= selRange().c1 && h.c <= selRange().c2) ? "grab" : (h.area === "cell" && X.cell(h.r, h.c)?.type === "checkbox" && onCheckbox(h)) ? "pointer" : "cell";
       side.hover(h);
       errTip(h, e);
+      notes.hover(h);
       return;
     }
     errTip(null);
+    notes.close();
     dragTo(e.clientX, e.clientY);
     // scroll when the pointer leaves the grid
     const b = sc.getBoundingClientRect();
@@ -1710,13 +1721,13 @@ export async function startSheet(A, ctx) {
     errTipEl.style.left = Math.min(e.clientX + 14, innerWidth - 300) + "px";
     errTipEl.style.top = (e.clientY + 18) + "px";
   }
-  sc.addEventListener("pointerleave", (e) => { if (e.pointerType !== "touch") errTip(null); });
+  sc.addEventListener("pointerleave", (e) => { if (e.pointerType !== "touch") { errTip(null); notes.leave(); } });
   // A finger has no hover: a tap on the cell says what its error means, until the next tap, a scroll or typing.
   function tapTip(h, e) {
     errTip(null);
     const done = new AbortController();
     sc.addEventListener("pointercancel", () => done.abort(), { signal: done.signal });   // a swipe
-    sc.addEventListener("pointerup", (u) => { done.abort(); if (Math.hypot(u.clientX - e.clientX, u.clientY - e.clientY) <= 8) errTip(h, e); }, { signal: done.signal });
+    sc.addEventListener("pointerup", (u) => { done.abort(); if (Math.hypot(u.clientX - e.clientX, u.clientY - e.clientY) <= 8) { errTip(h, e); notes.tap(h); } }, { signal: done.signal });
   }
   function dragTo(x, y) {
     const h = grid.hit(x, y);
@@ -1939,6 +1950,7 @@ export async function startSheet(A, ctx) {
   sink.addEventListener("keydown", (e) => {
     const mod = e.metaKey || e.ctrlKey, k = e.key;
     if (G.editing || e.isComposing || e.keyCode === 229) return;
+    if (notes.key(e)) return;
     if (k === "ArrowUp" || k === "ArrowDown" || k === "ArrowLeft" || k === "ArrowRight") {
       e.preventDefault();
       const dr = k === "ArrowUp" ? -1 : k === "ArrowDown" ? 1 : 0, dc = k === "ArrowLeft" ? -1 : k === "ArrowRight" ? 1 : 0;
@@ -2394,7 +2406,7 @@ export async function startSheet(A, ctx) {
   chip.addEventListener("click", () => backs[0] && showBack(backs[0].id));
   const whose = (b) => (b?.by ? `${b.by}’s` : "An");
   const saidOf = (b) => (b?.said ? `${b.said[0].toUpperCase()}${b.said.slice(1)}` : "");
-  let backsAt = A.updatedAt ?? null;
+  let backsAt = A.updatedAt ?? null, readFor = backsAt;      // readFor: the render's time the sheet here was read for
   const toldBack = new Set();     // said once, whether its event or the drop's answer comes first
   async function loadBacks(evt = null) {
     if (G.readOnly) return;
@@ -2529,9 +2541,16 @@ export async function startSheet(A, ctx) {
     // an Excel file of it came back, or one was taken or left (lib/http.mjs)
     onBack: (evt) => loadBacks(evt),
     refresh: () => refetch(true),
-    // The hosted site reads again every few seconds (viewer/artifact.js): the sheet as before, and once the render's time
-    // moved, what came back beside it (an Excel file brought in on Your renders, or by an agent: no event says so there).
-    refreshIfChanged: (at) => { if (at != null && at !== backsAt) { backsAt = at; loadBacks({ news: true }); } return refetch(true); },
+    // The hosted site comes by every few seconds (viewer/artifact.js). Once the render's time moved: the cells changed
+    // since (the whole tabs when that can't be told), and what came back beside it (an Excel file brought in on Your
+    // renders, or by an agent: no event says so there). A sheet nobody changed isn't read: 40,000 rows were sent again
+    // every five seconds.
+    refreshIfChanged: (at) => {
+      if (at != null && at === readFor && !SY.stale) return SY.reading;
+      if (at != null && at !== backsAt) { backsAt = at; loadBacks({ news: true }); }
+      SY.stale = both(SY.stale, at == null ? { all: true } : { sheets: (G.viewing?.liveModel || G.model).book.sheets.map((s) => s.id), seq: 0, every: true });
+      return refetch().then(() => { if (!SY.stale) readFor = at; });
+    },
     history: { get canUndo() { return U.undo.length > 0; }, get canRedo() { return U.redo.length > 0; }, undo, redo },
     closePanels() { side.closePanel(); },
     renamed: () => {},

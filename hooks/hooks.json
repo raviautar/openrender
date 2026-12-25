@@ -1,7 +1,7 @@
 {
-  "description": "OpenRender: an open page shows the agent at work the moment it is asked something, and stops when it does",
+  "description": "OpenRender: an open page shows the agent at work the moment it is asked something, and stops when it does; the agent is told which slide the person has in view",
   "hooks": {
-    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/at-work.mjs\" asked 2>/dev/null || true", "async": true, "timeout": 5 }] }],
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/at-work.mjs\" asked 2>/dev/null || true", "async": true, "timeout": 5 }, { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/at-work.mjs\" where 2>/dev/null || true", "timeout": 3 }] }],
     "Stop": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/at-work.mjs\" done 2>/dev/null || true", "timeout": 5 }] }]
   }
 }
