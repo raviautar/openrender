@@ -47,6 +47,8 @@ export function proof(b) {
   if (comma != null) return comma;
   return /^\d+\.\d*$/.test(b) ? (/^(?:[1-9]\d{0,2})\.\d{3}$/.test(b) ? "" : ".") : /^[1-9]\d{0,2}(?:,\d{3})+\.\d+$/.test(b) || /^[1-9]\d{0,2}(?:,\d{3}){2,}$/.test(b) ? "." : null;
 }
+// What a cell of an amounts column says when there is no amount: it counts neither for nor against numbers.
+const NOTHING = /^(?:[-\u2010-\u2015\u2212.?/]+|n\/[abvdr]|n\.\s?[abdr]\.?|n\.?v\.?t\.?|k\.\s?a\.?|s\.\s?o\.?|n[ab]|none|null|nil|nan|nihil|geen|keine?|aucune?|unknown|onbekend|unbekannt|tb[ac]|n\.?t\.?b\.?|#n\/?[abv]|#nv)$/i;
 const DAY = /^(\d{1,2})([/-])(\d{1,2})\2(\d{4}|\d{2})(?=$|[T\s])/;
 // (1) and (20) are notes and (020) an area code, unless the column is one of numbers
 const SMALL = /^\(\d{1,2}\)$/;
@@ -129,6 +131,7 @@ export function readColumns(rows, locale = "en-US", { order: asked = null, place
       // ('07773: a code, with the mark that keeps it as written: viewer/sheet-io.js)
       const t = v.trim().replace(/^'(?=0\d+$)/, ""), m = DAY.exec(t);
       if (r < top) continue;                           // a title over the table, the names
+      if (NOTHING.test(t)) continue;
       texts++;
       if (m) {
         const a = +m[1], b = +m[3];
@@ -146,6 +149,7 @@ export function readColumns(rows, locale = "en-US", { order: asked = null, place
       if (p === "") dec[""] ??= b; else if (p) dec[p]++;
     }
     const mostly = (n) => n > 0 && n * 5 >= texts * 4;       // a list of notes with "2,5" in it proves nothing
+    const enough = mostly(figures) || (figures > 1 && figures * 2 >= texts);      // (amounts with "on request" between them are still amounts)
     // whole numbers as long as each other, and one that starts with a 0: codes (a postcode, an item), all of them kept as
     // written, or 07773 is a word and 89232 a number, and they sort and match apart (89232 may be a number here already)
     const codes = digits + whole;
@@ -157,9 +161,11 @@ export function readColumns(rows, locale = "en-US", { order: asked = null, place
     }
 
     // the numbers
-    const both = dec[","] && dec["."], mark = !mostly(figures) ? null : both ? "both" : dec[","] ? "," : dec["."] ? "." : dec[""] && fileMark ? fileMark : "";
-    const other = mark && mark !== "both" && mark !== L.dec ? [locale, ...Object.keys(LOCALES)].find((l) => loc(l).dec === mark) : null;
-    if (!dec[","] && !dec["."] && dec[""] && fileMark && mostly(figures)) said.push(`${name}: ${dec[""]} was read the way the file's other columns write numbers, with a decimal ${fileMark === "," ? "comma" : "point"}`);
+    const both = dec[","] && dec["."], own = both ? "both" : dec[","] ? "," : dec["."] ? "." : null, mark = !enough ? null : own || (dec[""] && fileMark) || "";
+    const writes = (k) => (k && k !== "both" && k !== L.dec ? [locale, ...Object.keys(LOCALES)].find((l) => loc(l).dec === k) : null), other = writes(mark);
+    // among words too, 1.234 is never read against what the file proves
+    const stray = !enough && dec[""] ? writes(own || fileMark) : null;
+    if (!own && dec[""] && fileMark && enough) said.push(`${name}: ${dec[""]} was read the way the file's other columns write numbers, with a decimal ${fileMark === "," ? "comma" : "point"}`);
     else if (mark === "both" && dec[""]) said.push(`${name} has both 1,5 and 1.5, so ${dec[""]} could be read two ways and stays text`);
     else if (mark === "" && dec[""]) { const p = parseInput(dec[""], locale); if (typeof p.v === "number") said.push(`${name}: the ${dec[""].includes(",") ? "comma" : "point"} in ${dec[""]} was read as the ${dec[""].includes(L.dec) ? "decimal" : "thousands"} mark. Nothing in the column says which it is`); }
 
@@ -175,7 +181,7 @@ export function readColumns(rows, locale = "en-US", { order: asked = null, place
     }
     const dated = order === true || order === false ? order : day[""] ? L.dmy : null;
 
-    if (!other && mark !== "both" && dated == null && !plain) continue;
+    if (!other && !stray && mark !== "both" && dated == null && !plain) continue;
     for (let r = top; r < rows.length; r++) {
       const v = rows[r][c];
       if (typeof v !== "string" || !v.trim()) continue;
@@ -188,7 +194,7 @@ export function readColumns(rows, locale = "en-US", { order: asked = null, place
       if (SMALL.test(t)) { if (plain > 1 && mostly(figures) && !/^\(0\d/.test(t)) out[r][c] = { v: -Number(t.slice(1, -1)) || 0 }; continue; }
       const b = bare(t);
       if (!NUMBER.test(b)) continue;
-      const p = proof(b), by = mark === "both" ? (p === "" ? "text" : p && p !== L.dec ? Object.keys(LOCALES).find((l) => loc(l).dec === p) : null) : other;
+      const p = proof(b), by = mark === "both" ? (p === "" ? "text" : writes(p)) : p === "" ? other || stray : other;
       if (by === "text") { out[r][c] = { v }; continue; }
       const money = mostly(figures) ? amountIn(t, by || locale) : null;
       if (money) { out[r][c] = money; continue; }
