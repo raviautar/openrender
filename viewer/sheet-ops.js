@@ -649,7 +649,7 @@ function fillRows(model, sid, rows, c1, c2, lo, hi, plain, R) {
   }
   return out;
 }
-// Before a write: for each row it writes, the columns that had something then.
+// For each of these rows, the columns that have something: asked before a write of the rows it writes.
 function rowsBefore(S, rows) {
   const out = new Map(rows.map((r) => [r, new Set()]));
   if (!out.size) return out;
@@ -672,10 +672,12 @@ function fillWritten(model, sid, before, R) {
     rows.forEach((r) => done.add(r));
     out.push(...fillRows(model, sid, rows, g.c1, g.c2, lo, g.r2, false, R));
   }
-  // a plain block: a row that was empty, between two rows of it
-  for (const [r, cols] of before) {
-    if (done.has(r) || cols.size || r < 1) continue;
-    const mine = Object.keys(S.cells).map(parseAddr).filter((p) => p.r === r && has(r, p.c)).map((p) => p.c);
+  // a plain block: a row that was empty, between two rows of it. What those rows hold now is read off the sheet once:
+  // each of 5,000 rows written going through all of its cells took 40 s.
+  const empty = [...before].filter(([r, cols]) => !done.has(r) && !cols.size && r >= 1).map(([r]) => r);
+  const held = rowsBefore(S, empty);
+  for (const r of empty) {
+    const mine = [...held.get(r)];
     if (!mine.length || !mine.some((c) => has(r - 1, c) && has(r + 1, c))) continue;
     let a = Math.min(...mine), b = Math.max(...mine);
     while (a > 0 && has(r - 1, a - 1) && has(r + 1, a - 1)) a--;

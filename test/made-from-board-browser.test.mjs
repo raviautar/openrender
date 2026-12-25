@@ -1,7 +1,7 @@
 // A design an agent makes from the whiteboard he is on (lib/http.mjs POST /api/artifacts from, viewer/tabs.js, viewer/
 // together.js): the whiteboard's page says so with a link that stays until he opens it, and its Related list has it.
-// The MCP names the whiteboard by itself when the connection has just read one (mcp/tools.mjs create_artifact), or
-// as made_from. Needs Chrome; OPENRENDER_TEST_BROWSER=0 skips the page.
+// An agent names it as made_from; else the MCP passes the whiteboard the connection worked on last (mcp/tools.mjs
+// create_artifact fromGuess), and the server says so only once the new render holds what that whiteboard is about. Needs Chrome; OPENRENDER_TEST_BROWSER=0 skips the page.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -16,7 +16,7 @@ const chrome = findBrowser();
 const skip = process.env.OPENRENDER_TEST_BROWSER === "0" ? "OPENRENDER_TEST_BROWSER=0" : !chrome ? "no Chrome here" : false;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-test("create_artifact names the whiteboard just read, or made_from; nothing after another render or after its own writing on one", async () => {
+test("create_artifact passes the whiteboard worked on last as a guess, or made_from; nothing after another render", async () => {
   const sent = [];
   const client = { call: async (m, p, body) => { if (m === "POST" && p.split("?")[0] === "/api/artifacts") { sent.push(body); return { id: "new1", type: body.type, title: "x" }; } return { type: "whiteboard", id: "wb1", pages: [], items: [] }; } };
   const T = makeTools({ client, link: (p) => p, agent: () => "Claude" });
@@ -25,20 +25,30 @@ test("create_artifact names the whiteboard just read, or made_from; nothing afte
   await T.call("get_artifact", { id: "other" }).catch(() => {});
   await T.call("create_artifact", { type: "design", title: "Other" });
   await T.call("create_artifact", { type: "doc", title: "Notes", made_from: "wb2" });
-  assert.deepEqual(sent.map((b) => b.from ?? null), ["wb1", null, "wb2"]);
+  assert.deepEqual(sent.map((b) => [b.from ?? null, b.fromGuess ?? null]), [[null, "wb1"], [null, null], ["wb2", null]]);
 });
 
-test("an agent that wrote on a whiteboard, then is asked for something else, isn't said to have made it from there", async () => {
+test("a guessed whiteboard: made from it once the design holds what it is about, never when it has nothing to do with it", async () => {
   const s = await startServer({ watch: false, browser: null });
   try {
-    const call = async (method, p, body) => { const r = await fetch(s.url + p, { method, headers: { "content-type": "application/json" }, body: body == null ? undefined : JSON.stringify(body) }); if (!r.ok) throw new Error((await r.json()).error); return r.json(); };
-    const T = makeTools({ client: { call }, link: (p) => p, agent: () => "Claude" });
-    const made = async (type) => { const { id } = JSON.parse(await T.call("create_artifact", { type, title: type })); return { id, from: (await call("GET", `/api/artifacts/${id}`)).origin?.duplicatedFrom ?? null }; };
-    const wb = (await made("whiteboard")).id;
-    await T.call("add_items", { id: wb, items: [{ kind: "sticky", text: "Order comes in" }] });
-    assert.equal((await made("sheet")).from, null);
-    await T.call("get_whiteboard", { id: wb });
-    assert.equal((await made("doc")).from, wb, "read, then made: from it");
+    const call = async (m, p, body) => { const r = await fetch(s.url + p, { method: m, headers: { "content-type": "application/json" }, body: body == null ? undefined : JSON.stringify(body) }); return r.json(); };
+    const wb = await call("POST", "/api/artifacts", { type: "whiteboard", title: "Garden planner" });
+    await call("POST", `/api/artifacts/${wb.id}/board/ops`, { ops: ["Pick seeds by season", "Watering reminders", "Harvest calendar", "Neighbour swaps"].map((text, i) => ({ op: "item.add", id: `n${i}`, item: { kind: "sticky", page: "p1", x: i * 220, y: 0, w: 180, h: 180, text } })) });
+    const page = (words) => `<!doctype html><html><body><h1>${words}</h1></body></html>`;
+    const related = async () => (await call("GET", `/api/artifacts/${wb.id}/related`)).made.map((a) => a.title);
+    // made right after, about something else: never said made from it
+    const other = await call("POST", "/api/artifacts", { type: "design", title: "Invoice tool", fromGuess: wb.id });
+    await call("POST", `/api/artifacts/${other.id}/canvas/ops`, { ops: [{ op: "board.add", file: "a.dc.html", entry: { x: 0, y: 0, w: 390, h: 400, title: "Invoices" }, html: page("Send invoices and track payments") }] });
+    // about what the whiteboard holds: said made from it once its boards say so
+    const it = await call("POST", "/api/artifacts", { type: "design", title: "Planner app", fromGuess: wb.id });
+    await wait(600);
+    assert.equal((await call("GET", `/api/artifacts/${it.id}`)).origin ?? null, null, "nothing said while it is empty");
+    await call("POST", `/api/artifacts/${it.id}/canvas/ops`, { ops: [{ op: "board.add", file: "h.dc.html", entry: { x: 0, y: 0, w: 390, h: 400, title: "Home" }, html: page("Seeds for this season, watering reminders and your harvest calendar") }] });
+    let made = [];
+    for (let i = 0; i < 30 && !made.includes("Planner app"); i++) { await wait(100); made = await related(); }
+    assert.deepEqual(made, ["Planner app"]);
+    assert.equal((await call("GET", `/api/artifacts/${it.id}`)).origin?.duplicatedFrom, wb.id);
+    assert.equal((await call("GET", `/api/artifacts/${other.id}`)).origin ?? null, null);
   } finally { await s.stop(); }
 });
 

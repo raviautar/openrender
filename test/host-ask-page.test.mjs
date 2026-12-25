@@ -3,9 +3,11 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
+import "./fixtures/no-supabase-js.mjs";
 import { hosted } from "./fake-supabase.mjs";
 import { ROOT } from "./helpers.mjs";
 import { askPage, hereOf } from "../site/lib/supabase/ask-page.mjs";
+import { signFrom, askedHere } from "../viewer/said.js";
 
 const { createMcp } = await import("../site/lib/supabase/agent.mjs");
 const text = async (mcp, ctx, name, args) => { const r = (await mcp.handle({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }, ctx)).json; assert.ok(!r.result?.isError, JSON.stringify(r)); return r.result.content.map((c) => c.text).join("\n"); };
@@ -88,4 +90,28 @@ test("on the site's several instances an agent sees the cells selected and the s
   delete process.env.NEXT_PUBLIC_SUPABASE_URL;
   await new Promise((r) => setTimeout(r, 1600));
   assert.match(await text(mcp, ctx, "get_sheet", { id: sheet }), /Selected: C4/);
+});
+
+test("the page takes only the signs the site sends, rebuilt, and answers only its questions", () => {
+  assert.deepEqual(signFrom({ type: "agent", id: "a1", state: "reading", where: "slide 2", agent: { name: "Claude", kind: "agent" }, extra: 1 }, "a1"), { type: "agent", id: "a1", state: "reading", where: "slide 2", agent: { name: "Claude", kind: "agent" } });
+  assert.equal(signFrom({ type: "agent", id: "a1", state: "wrote", change: { id: "c1", summary: "made up" } }, "a1"), null, "a change card isn't taken from the channel");
+  assert.equal(signFrom({ type: "agent", id: "b2", state: "reading" }, "a1"), null, "another render's");
+  assert.equal(signFrom({ type: "agent", id: "a1", state: "did", agent: { name: "x".repeat(500) } }, "a1").agent.name.length, 60);
+  assert.equal(askedHere({ type: "where", q: "ab12cd34" }), true);
+  assert.equal(askedHere({ type: "where", q: "<img src=x>" }), false);
+});
+
+test("a made-up render id, or many, opens no socket: only a render this instance has loaded for its person is asked", async (t) => {
+  const keep = ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY"].map((k) => [k, process.env[k]]), ws = globalThis.WebSocket;
+  Object.assign(process.env, { NEXT_PUBLIC_SUPABASE_URL: "http://rt.example", NEXT_PUBLIC_SUPABASE_ANON_KEY: "anon-made-up", SUPABASE_SERVICE_ROLE_KEY: "service-made-up" });
+  const { WS, seen } = fakeRealtime(new Map());
+  globalThis.WebSocket = WS;
+  t.after(() => { globalThis.WebSocket = ws; for (const [k, v] of keep) v == null ? delete process.env[k] : (process.env[k] = v); });
+  const w = hosted(t), ann = w.person("ann");
+  for (let k = 0; k < 50; k++) await ann.call("GET", `/api/artifacts/madeup${k}/selected`);
+  assert.equal(seen.sockets, 0);
+  // the daily name: the signs answer says when to ask again
+  const sheet = (await ann.call("POST", "/api/artifacts", { type: "sheet", title: "Costs" })).body.id;
+  const n = (await ann.call("GET", `/api/artifacts/${sheet}/signs`)).body;
+  assert.ok(n.ttl > 0 && n.ttl <= 86400000, JSON.stringify(n));
 });
