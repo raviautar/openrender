@@ -397,6 +397,9 @@ async function runTool(name, args) {
   return lines.join("\n");
 }
 
+// A moment as this computer's clock has it: 2026-12-25 12:45. (The API's own times are UTC; --json gives those.)
+const clock = (t) => { const d = new Date(t || NaN); return Number.isNaN(+d) ? "" : new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16).replace("T", " "); };
+
 async function main(argv) {
   const asJson = argv.includes("--json");
   const args = argv.filter((a) => a !== "--json");
@@ -416,7 +419,7 @@ async function main(argv) {
       const list = (await call("GET", "/api/artifacts")).filter((a) => !type || a.type === ({ dashboard: "data", deck: "slides" }[type] || type));
       if (asJson) return out(JSON.stringify(list.map(({ preview, ...a }) => a), null, 2));
       if (!list.length) return out("no artifacts yet; make one with: openrender new design");
-      return out(list.map((a) => [a.id, a.type, (a.updatedAt || "").slice(0, 16).replace("T", " "),
+      return out(list.map((a) => [a.id, a.type, clock(a.updatedAt),
         a.title + (a.readOnly ? " (read-only)" : "") + (a.pinned ? " (pinned)" : "")].join("\t")).join("\n"));
     }
 
@@ -485,10 +488,12 @@ async function main(argv) {
       need(args, 1, "openrender show <id>");
       const a = await call("GET", `/api/artifacts/${enc(args[0])}`);
       const files = await call("GET", `/api/artifacts/${enc(args[0])}/files`);
-      if (asJson) return out(JSON.stringify({ ...a, url: pageUrl(a), files }, null, 2));
+      const { folder } = await call("GET", `/api/artifacts/${enc(args[0])}/storage`).catch(() => ({}));
+      if (asJson) return out(JSON.stringify({ ...a, url: pageUrl(a), ...(folder ? { folder } : {}), files }, null, 2));
       const lines = [
         `id        ${a.id}`, `type      ${a.type}`, `title     ${a.title}`, `url       ${pageUrl(a)}`,
-        `created   ${a.createdAt || "-"}`, `updated   ${a.updatedAt || "-"}`, `opened    ${a.openedAt || "-"}`,
+        ...(folder ? [`folder    ${folder}`] : []),
+        `created   ${clock(a.createdAt) || "-"}`, `updated   ${clock(a.updatedAt) || "-"}`, `opened    ${clock(a.openedAt) || "-"}`,
         `pinned    ${a.pinned ? "yes" : "no"}`, `read-only ${a.readOnly ? "yes" : "no"}`,
       ];
       if (a.type === "code") {
@@ -711,7 +716,7 @@ async function main(argv) {
         return show(r, `${r.path}\tput back`);
       }
       const list = await call("GET", `/api/artifacts/${enc(id)}/files?kept=1`);
-      return show(list, list.map((k) => `${k.key}\t${k.why}\t${k.at.slice(0, 16).replace("T", " ")}\t${k.path}\t${k.size}`).join("\n") || "nothing kept");
+      return show(list, list.map((k) => `${k.key}\t${k.why}\t${clock(k.at)}\t${k.path}\t${k.size}`).join("\n") || "nothing kept");
     }
 
     case "put": {
@@ -920,7 +925,7 @@ async function main(argv) {
       lines.push(`filters: ${Object.keys(d.params || {}).length ? JSON.stringify(d.params) : "none"}`, `look: ${d.look?.system?.name || "default"}${d.look?.tweaks ? ` with ${JSON.stringify(d.look.tweaks)}` : ""}`);
       const ds = Object.entries(d.datasets || {});
       lines.push(ds.length ? "datasets:" : "datasets: none");
-      for (const [k, v] of ds) lines.push(`  ${k}\t${v.source?.kind || "?"}\t${v.title || ""}${v.updated?.at ? `\tupdated ${v.updated.at.slice(0, 16).replace("T", " ")}${v.updated.by ? ` by ${v.updated.by}` : ""}` : ""}`);
+      for (const [k, v] of ds) lines.push(`  ${k}\t${v.source?.kind || "?"}\t${v.title || ""}${v.updated?.at ? `\tupdated ${clock(v.updated.at)}${v.updated.by ? ` by ${v.updated.by}` : ""}` : ""}`);
       lines.push(`files: ${Object.entries(d.files || {}).map(([k, t]) => `${k} (${t.length} chars)`).join(", ") || "none"}`);
       const rep = r || d.report || {};
       if (rep.check) {

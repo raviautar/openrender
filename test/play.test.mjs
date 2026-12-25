@@ -636,6 +636,40 @@ test("a reload of the room's window: the tab knows it was presenting and where, 
   } finally { delete globalThis.sessionStorage; }
 });
 
+test("lines drawn before the presenter window came, or before the room's window was loaded again, are on both", async () => {
+  const w = show(), room = play({ mode: "presenter" });
+  await until(() => w.count() === "1 / 5");
+  const draw = (el, x) => { for (const type of ["pointerdown", "pointerup"]) el.dispatchEvent({ type, bubbles: true, pointerId: 1, clientX: x, clientY: 20, preventDefault() {} }); };
+  w.key("d");
+  draw(w.$(".pl-ink"), 100);
+  w.key("Escape");
+  const main = w.doc.createElement("div");
+  main.id = "presenter";
+  w.doc.body.append(main);
+  globalThis.location = { search: "?id=x&slide=a" };
+  const was = { fetch: globalThis.fetch, setInterval: globalThis.setInterval };
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ deck: { slides: deckSlides }, w: 1920, h: 1080 }) });
+  globalThis.setInterval = () => 0;
+  await P.startPresenter();
+  Object.assign(globalThis, was);
+  const says = () => [...channels].flatMap((c) => c.said).filter((m) => m.type === "ink" && m.slide === "a").at(-1)?.lines.length;
+  await sleep(60);
+  w.click(w.$('#presenter [data-a="pen"]'));
+  draw(w.$(".pr-ink"), 300);
+  await sleep(60);
+  assert.equal(says(), 2, "drawn on from the room's line");
+  // the room's window loaded again: it has them too
+  for (const c of [...channels]) { if (c.said.some((m) => m.type === "at")) channels.delete(c); c.said.length = 0; }
+  const back = play({ mode: "presenter", start: "a", rejoin: true });
+  await sleep(60);
+  for (const c of channels) c.said.length = 0;
+  w.key("d");
+  draw([...w.doc.querySelectorAll(".pl-ink")].at(-1), 500);
+  await sleep(60);
+  assert.equal(says(), 3);
+  back.close(); room.close();
+});
+
 test("the same person's phone is the talk's remote: the talk says where it is, goes where the phone says, and says when it ends", async () => {
   const w = show({ drawMs: 1 });
   const said = [], fns = new Set();

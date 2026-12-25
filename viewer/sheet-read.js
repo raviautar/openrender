@@ -47,6 +47,8 @@ const RUPEES = /^([-\u2212+(]?)\s*((?:₹|(?:Rs\.?|INR)(?=[\s\d-]))\s*)?([-\u221
 function rupees(t) {
   const m = t.length < 40 && RUPEE.test(t) || /^[-\u2212+(]?\d[\d,.]*\)?$/.test(t) ? RUPEES.exec(t) : null;
   if (!m || (m[1] === "(") !== (m[7] === ")") || (m[2] && m[6])) return null;
+  // (1.250 is a thousand and more, written the European way: money has no three decimals, unless 1,250.500 says so)
+  if (m[5]?.length === 4 && !m[4].includes(",")) return null;
   const lakh = /^\d{1,2}(?:,\d\d)+,\d{3}$/.test(m[4]), west = /^\d{3},\d{3}$|^\d{1,3}(?:,\d{3}){2,}$/.test(m[4]);
   if (!lakh && !west && !/^\d{1,2},\d{3}$|^\d+$/.test(m[4])) return null;
   const n = Number(m[4].replaceAll(",", "") + (m[5] || "")), below = m[1] === "(" || /[-\u2212]/.test(m[1] + m[3]);
@@ -70,7 +72,7 @@ function rupeeColumn(rows, c, top) {
     if (!t || NOTHING.test(t)) continue;
     texts++;
     const x = rupees(t);
-    if (!x) continue;
+    if (!x) { if (/\.\d{3}(?!\d)/.test(t)) return null; continue; }      // (thousands with a point: not the way India writes them)
     lakh ||= x.lakh; west ||= x.west; sign ||= !!(x.before || x.after); places = Math.max(places, x.places);
     hits.push([r, x]);
   }

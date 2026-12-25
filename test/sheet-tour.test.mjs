@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { startServer } from "./helpers.mjs";
 import { hosted } from "./fake-supabase.mjs";
 import { makeTools, ToolError } from "../mcp/tools.mjs";
+import { whyNot } from "../viewer/sheet-tour.js";
 
 process.env.OPENRENDER_FSYNC ??= "0";
 let S, T, id;
@@ -100,6 +101,13 @@ test("its cells go along when rows are put in, and are said to be gone when thei
   assert.deepEqual([(await at()).at.to, (await at()).from[0]], ["B5", { sheet: "s2", cell: "B2" }]);
   await ops([{ op: "undo.shift", sheet: "s1", axis: "rows", at: 3, count: 1, id: "d1" }]);
   assert.deepEqual((await at()).change[0], { sheet: "s1", cell: "B4" });
+});
+
+test("a step about a chart is still shown when the row under the chart's corner goes, and says so when the chart itself went", () => {
+  const model = { book: { sheets: [{ id: "s1", name: "Costs" }] }, sheets: { s1: { charts: [{ id: "c1" }] } } }, gone = { rows: { by: "d1", off: 0 } };
+  assert.equal(whyNot({ sheet: "s1", cell: "E3", gone, chart: "c1" }, model), null);
+  assert.match(whyNot({ sheet: "s1", cell: "E3", gone, chart: "c2" }, model), /chart of this step was deleted/);
+  assert.match(whyNot({ sheet: "s1", cell: "E3", gone }, model), /cells of this step were deleted/);
 });
 
 test("an agent that reads a sheet of more than one tab is told how to walk the user through it; one that asks for a few cells isn't", async () => {

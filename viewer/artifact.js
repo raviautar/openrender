@@ -445,11 +445,16 @@ function startTalk(host) {
     if (clicked || keyed) comments.setMode(true);
     return comments;
   });
+  held(parts.comments, { button: $("#comments-more") }).then(({ clicked }) => { if (clicked) $("#comments-more").click(); });      // its menu is comments.js's
   if (/^#comment-/.test(location.hash)) parts.comments().catch(() => {});
 }
 
-// The side panel, once panel.js is in; a press on its button before then opens it then.
+// The side panel, once panel.js is in; a press on its button before then opens it then. The button is there from the
+// start: one that came later would move the others away from under a press.
 function sidePanel(host, opts) {
+  const b = $("#panel-btn");
+  b.hidden = false;
+  if (A.type === "whiteboard") { b.setAttribute("aria-label", "Layers"); b.dataset.tip = "Layers"; }
   const ready = held(parts.panel, { button: $("#panel-btn") }).then(({ v, clicked }) => {
     panel = v.initPanel(host(), opts);
     if (clicked) panel.open();

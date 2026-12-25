@@ -276,7 +276,7 @@ test("the server stopping, or falling over, takes its questions and their folder
   // It falls over once the question's process runs, however slow the computer is.
   const code = `import fs from "node:fs"; import { askClaude, buildQuestion } from ${JSON.stringify(path.join(ROOT, "lib", "runtime-claude.mjs"))};
     askClaude(buildQuestion({ prompt: "HANG" })).catch(() => {}); const end = Date.now() + 20000;
-    setInterval(() => { if (fs.existsSync(${JSON.stringify(path.join(dir, "log.jsonl"))}) || Date.now() > end) throw new Error("fell over"); }, 50);`;
+    setInterval(() => { if (fs.statSync(${JSON.stringify(path.join(dir, "log.jsonl"))}, { throwIfNoEntry: false })?.size || Date.now() > end) throw new Error("fell over"); }, 50);`;
   const p = spawn(process.execPath, ["--input-type=module", "-e", code], { env: { ...process.env, TMPDIR: path.join(dir, "tmp"), OPENRENDER_CLAUDE: path.join(dir, "claude.mjs") }, stdio: "ignore" });
   assert.notEqual(await new Promise((r) => p.on("close", r)), 0);
   const { pid } = JSON.parse(fs.readFileSync(path.join(dir, "log.jsonl"), "utf8").trim());

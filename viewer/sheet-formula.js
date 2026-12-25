@@ -11,6 +11,9 @@
 //   shiftFormula(text, {sheet, axis, at, count, here}) -> the formula after rows or columns were inserted (count > 0)
 //   or deleted (count < 0) on sheet; references into deleted cells become #REF!
 
+// Two numbers that agree on the 15 digits spreadsheets count are equal, and their difference is 0: 0.1 + 0.2 = 0.3.
+export const sameNumber = (a, b) => a === b || (typeof a === "number" && typeof b === "number" && Math.abs(a - b) < 1e-14 * Math.abs(a) && a.toPrecision(15) === b.toPrecision(15));
+
 export const MAX_ROWS = 1048576;
 export const MAX_COLS = 16384;
 

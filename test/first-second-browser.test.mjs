@@ -87,6 +87,35 @@ for (const [type, K] of Object.entries(KINDS)) test(`${type}: used in its first 
   });
 });
 
+// A button that comes late, or one whose words change, moves the others away from under a press.
+for (const [type, K] of Object.entries(KINDS)) test(`${type}: its buttons stay where they are when the rest of the page comes in, and the arrow by Comment opens then if it was pressed before`, { skip, timeout: 60000 }, async () => {
+  await journey(async (J) => {
+    const a = await J.call("/api/artifacts", { type, title: "Bread week" });
+    await K.make?.(J, a);
+    let on = false; const held = [], pass = (m) => J.b.send("Fetch.continueRequest", { requestId: m.requestId }, J.S).catch(() => {});
+    const off = J.b.on((e) => {
+      if (e.method !== "Fetch.requestPaused" || e.sessionId !== J.S) return;
+      if (!on && LATE.has(new URL(e.params.request.url).pathname.split("/").pop())) held.push(e.params); else pass(e.params);
+    });
+    await J.b.send("Network.setCacheDisabled", { cacheDisabled: true }, J.S);
+    await J.b.send("Fetch.enable", { patterns: [{ urlPattern: "*/viewer/*.js*" }] }, J.S);
+    const bars = () => J.run(`Object.fromEntries([...document.querySelectorAll(".topbar button[id], .subbar button[id], .topbar a[id]")].filter((x) => x.offsetWidth).map((x) => [x.id, Math.round(x.getBoundingClientRect().left)]))`);
+    try {
+      J.b.send("Page.navigate", { url: new URL(a.url, J.s.url).href }, J.S).catch(() => {});
+      await J.until(`!!document.body && !document.body.classList.contains("opening") && (${K.there})`, "it can be read while the rest is held back", 20000);
+      await J.wait(400);
+      const was = await bars(), arrow = await J.run(`["#comments-more", "#dx-comments-more", "#ds-comments-more"].find((x) => document.querySelector(x)?.offsetWidth) || ""`);
+      assert.ok(held.length, "something is held back");
+      if (arrow) { await J.click(`document.querySelector(${JSON.stringify(arrow)})`, "the arrow by Comment"); await J.wait(200); }
+      on = true; held.splice(0).forEach(pass);
+      if (arrow) { await J.until(`[...document.querySelectorAll(".menu [role^=menuitem]")].some((x) => /all comments/.test(x.textContent))`, "its menu opens once it can", 8000); await J.key("Escape"); }
+      await J.until(`performance.getEntriesByType("resource").some((x) => x.name.includes("/agent-live.js") && x.responseEnd)`, "the last part is in", 9000);
+      await J.wait(600);
+      assert.deepEqual(await bars(), was);
+    } finally { off(); await J.b.send("Fetch.disable", {}, J.S); }
+  });
+});
+
 test("a sheet's menus come before its charts, comments and the rest: they open while those are on their way, and what needs them follows", { skip, timeout: 60000 }, async () => {
   await journey(async (J) => {
     const a = await J.call("/api/artifacts", { type: "sheet", title: "Bread week" }), held = [];

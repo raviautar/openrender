@@ -743,6 +743,30 @@ test("page: a suggestion whose very figure he changed since says what is there n
   assert.deepEqual(accepts()[1].body, { over: true }, "asked over his, from the card that showed it");
 });
 
+test("page: a suggestion whose line can't be told any more says so, on its card and in the panel; no Accept, and Accept all leaves it", async () => {
+  const S = server({ t1: "Rent Leiden 300 a month\n\nOrder the lamps.\n" });
+  const ag = { name: "Agent", kind: "agent" };
+  S.suggestions = [
+    { id: "s1", tab: "t1", kind: "text", before: "Rent Gouda ", quote: "300", after: " a month", text: "400", hint: 1, blockText: "Rent Gouda 300 a month", lost: "Rent Gouda 300 a month", author: ag, replies: [] },
+    { id: "s2", tab: "t1", kind: "text", before: "Order the ", quote: "lamps", after: ".", text: "chairs", hint: 1, blockText: "Order the lamps.", line: "Order the lamps.", author: ag, replies: [] },
+  ];
+  const d = await openPage(S);
+  await until(() => document.querySelectorAll(".mcard.sg").length === 1, "the other's card alone beside the text");
+  d.page.side.openPanel();
+  await until(() => !!document.querySelector(".dp-acc"), "Accept all");
+  const row = [...document.querySelectorAll(".dp-item.sgi")].find((x) => x.textContent.includes("400"));
+  assert.match(row.textContent, /Which line it is for can't be told any more/);
+  fire(document.querySelector(".dp-acc"), "click");
+  await until(() => /Accepted 1 suggestion\. 1 waits for a look/.test(d.toasts()), "said: one waits");
+  assert.deepEqual(S.calls.filter((c) => /\/accept$/.test(c.at)).map((c) => c.at), ["/suggestions/s2/accept"]);
+  assert.deepEqual(d.lines(), ["Rent Leiden 300 a month", "Order the chairs."], "the line like it as it was");
+  fire([...document.querySelectorAll(".dp-item.sgi")].find((x) => x.textContent.includes("400")), "click");
+  await until(() => !!document.querySelector(".mcard.sg.on"), "its card opens from the panel");
+  const card = document.querySelector(".mcard.sg.on");
+  assert.match(card.querySelector(".mc-note").textContent, /Which line this is for can't be told any more.*It read “Rent Gouda 300 a month”\. Reject it, or ask for it again\./);
+  assert.equal(card.querySelector(".mc-accept"), null, "no Accept"); assert.ok(card.querySelector(".mc-reject"), "Reject");
+});
+
 test("page: Accept, Restore this version and Replace all are each one Cmd+Z, which leaves an agent's later words", async () => {
   const S = server({ t1: "One old.\n\nTwo old.\n" });
   S.suggestions = [{ id: "s1", tab: "t1", kind: "text", before: "One ", quote: "old", after: ".", text: "new", hint: 0, blockText: "One old.", author: { name: "Agent", kind: "agent" }, replies: [] }];

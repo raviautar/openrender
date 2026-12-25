@@ -41,7 +41,6 @@ export function initPanel(host, hooks = {}) {
   const P = { el: null, tab: "properties", expanded: new Set(), layers: new Map(), loading: new Map(), tweaks: null, sides: {} };
 
   btn.hidden = false;
-  if (!design) { btn.setAttribute("aria-label", "Layers"); btn.dataset.tip = "Layers"; }
   btn.addEventListener("click", () => (P.el ? close() : open()));
 
   function open(tab) {
