@@ -3462,7 +3462,7 @@ function widenTotals(model, s, at, count, R) {
 }
 
 // Whether the name at (r, c) is the next after the ones before it: Mar after Jan and Feb, Week 3, 2027.
-function goesOn(S, r, c, locale) {
+export function goesOn(S, r, c, locale) {
   const at = (i) => S.cells[addr(r, i)], v = at(c)?.v, same = (x) => (typeof v === "string" ? String(x).toLowerCase() === v.trim().toLowerCase() : x === v);
   return hasContent(at(c)) && [2, 1].some((n) => { const src = Array.from({ length: n }, (_, i) => at(c - n + i)); if (c < n || !src.every(hasContent)) return false; const [x] = seriesFrom(src, 1, locale); return !x.copy && same(x.cell?.v); });
 }
