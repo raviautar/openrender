@@ -39,7 +39,7 @@
 - A thin box with no fill drawn round some artboards leaves them to you: you click, box-select, edit and comment on the artboards in it, and pick the box by its line. It took every press inside it, so a drag in an artboard moved the whole box.
 - A box you draw round artboards lies behind them, and Send to back puts a shape or a picture there; a filled one covered the artboards. Bring to front takes it out again.
 - Hold what you drag at the edge of the window and the view moves on with it: artboards, shapes, a selection box, a comment, and the things on a whiteboard. A scroll on the way keeps it under the pointer.
-- Zoomed out on a big design or whiteboard, comments that would lie on each other are one mark with their number; press it to zoom in on them. Hide comments, in the menu beside Comment or with ⇧⌥⌘M, puts them out of the way, on slides too.
+- Zoomed out on a big design or whiteboard, comments that would lie on each other are one mark with their number; press it to zoom in on them. Hide comments, in the menu beside Comment or with ⇧⌥⌘M, puts them out of the way, on slides too, until you show them again or take the Comment tool.
 - An artboard or a note you drag snaps to the edges and centres of the ones near it, and an artboard to the same gap as its neighbours have, with red lines that show it. Hold ⌘ (Ctrl) to place it freely.
 - On a phone, a comment, an artboard's name or a sticky you hold and then drag moves every time. On a big design that was still drawing, the canvas could move instead, or a menu opened.
 - A copy you drag out with Option lies where you let it go and the canvas stays. It jumped to put the copy in the middle when part of it was out of sight.

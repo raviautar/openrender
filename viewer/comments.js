@@ -817,7 +817,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     if (on && !C.on) host.clearSelection?.();
     C.on = on;
     stage.classList.toggle("commenting", on);
-    quietPins();
+    quietPins(on);
     btn?.setAttribute("aria-pressed", String(on));
     thumb.setAttribute("aria-pressed", String(on));
     if (!on) { setHover(null); keepDraft(); endArea?.(); }
@@ -1025,6 +1025,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     card.append(box.el);
     layer.append(pin, card);
     C.draft = { anchor, page, pin, card, ta: box.ta, box, kept, told: kept, where };
+    if (!kept) quietPins(true);
     sayWhere();
     if (text) { box.ta.value = text; box.ta.dispatchEvent(new Event("input")); }
     box.ta.addEventListener("input", saveDraft);
@@ -1567,10 +1568,10 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
   // The rows of the arrow beside it (artifact.js opens them, before this file is in as well).
   const menu = () => { const n = markButton(); return [{ label: n ? `Show all comments · ${n} ask${n === 1 ? "s" : ""} you` : "Show all comments", icon: "list", checked: !!C.panel, onSelect: () => togglePanel() },
     canHide() && { label: "Hide comments", checked: C.hide, hint: isMac() ? "⇧⌥⌘M" : "Ctrl+Alt+Shift+M", onSelect: hidePins }].filter(Boolean); };
-  // The pins out of the way of what they are on, until they are shown again or the page is opened anew. With the comment
-  // tool in the hand they show; the open comment's always does.
+  // The pins out of the way of what they are on, until they are shown again, a comment is to be made (it would be gone
+  // once it is there) or the page is opened anew. The open comment's always shows.
   const canHide = () => ["design", "whiteboard", "slides"].includes(host.kind);
-  const quietPins = () => layer.classList.toggle("quiet", C.hide && !C.on);
+  const quietPins = (show = false) => { if (show) C.hide = false; layer.classList.toggle("quiet", C.hide); };
   function hidePins() {
     C.hide = !C.hide;
     quietPins();
