@@ -107,6 +107,7 @@
 - On a slow line, words typed right after a double-click on an artboard that is still loading go into it. They went nowhere.
 - Words typed in an artboard while its new version was still on its way (an agent had just changed it, on a slow line) stay; they went with the old one, and nothing could be typed there afterwards. An artboard that finds no connection says so and comes by itself once there is one; it stayed empty.
 - A new design your agent has just drawn fills the screens in view first, on the hosted site eight at a time: with fifteen screens in a row the last one in view was white for 3 to 4 seconds and is there after about 2.
+- Words on an artboard can be edited when the line has dropped, once that artboard was selected. It said only that OpenRender couldn't be reached.
 
 ### Slides
 
