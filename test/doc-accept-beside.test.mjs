@@ -25,7 +25,17 @@ const cases = [
   ["The rent is 900 a month.", "900", "950", "The rent is 870 a month.", "The rent is 950 a month.", "870"],
   ["Please order the lamps by Friday.", "order", "buy", "Please rent the lamps by Friday.", "Please buy the lamps by Friday.", "rent"],
   ["the red lamps", "red ", "", "the green lamps", "the lamps", "green"],
+  ["We open at 9:30 on Monday.", "9:30", "9:45", "We open at 10:30 on Monday.", "We open at 9:45 on Monday.", "10:30"],
+  ["Back on 12/5 at noon.", "12/5", "12/6", "Back on 11/5 at noon.", "Back on 12/6 at noon.", "11/5"],
 ];
+
+test("Word tracked only the minutes (9:30 to 9:45), he made it 10:30: hers waits, never 10:45", async () => {
+  const { body: a } = await j("POST", "/api/artifacts", { type: "doc", title: "Plan" });
+  const tab = `/api/artifacts/${a.id}/doc/tabs/t1`; await j("PUT", tab, { markdown: "We open at 10:30 on Monday.\n" });
+  const s = (await j("POST", `/api/artifacts/${a.id}/doc/suggestions`, { tab: "t1", kind: "text", hint: 0, before: "We open at 9:", quote: "30", after: " on Monday.", blockText: "We open at 9:30 on Monday.", text: "45" })).body;
+  const no = await j("POST", `/api/artifacts/${a.id}/doc/suggestions/${s.id}/accept`, {});
+  assert.equal(no.status, 409, JSON.stringify([s, no.body])); assert.equal(await md(a.id), "We open at 10:30 on Monday.\n");
+});
 
 for (const [line, find, replace, his, want, now] of cases) {
   test(`agent: “${find.trim()}” to “${replace}”, he wrote “${his}”: ${now ? `refused unasked (“${now}” there now), over it: ` : "taken, "}${want}`, async () => {
