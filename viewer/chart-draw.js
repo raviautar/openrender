@@ -133,6 +133,7 @@ const SLANT = (35 * Math.PI) / 180;
 // each part as a share of its bar. d: {labels, series: [{name, values, unit, line?, hidden? (keeps its place in a stack and
 // isn't drawn)}], unit, xNumbers?, xDays? (they are days, counted as a sheet counts them)}. chart.quiet: the words about what a
 // pie leaves out stand beside it, not in it. chart.dashes: the lines of a line chart differ in their dashes too.
+// chart.values: the values stand on the chart itself, for a slide, a page on paper, a phone (no tips there).
 // A waterfall's steps from the first series: [{from, to, total?} | null], null where there is no number.
 export function waterfallSteps(d) {
   const s = d.series[0];
@@ -232,7 +233,8 @@ export function chartSvg(chart, d, { w, h, colours = null, ink = "#152038", mute
         : `<path d="M${p(a0)} A${rr},${rr} 0 ${large} 1 ${p(a1)} L${p(a1, hole)} A${hole},${hole} 0 ${large} 0 ${p(a0, hole)} Z" fill="${color(i)}" stroke="${cut}" stroke-width="1.5">${tip}</path>`);
       else out.push(v === total ? `<circle cx="${cx}" cy="${cy}" r="${rr}" fill="${color(i)}"/>` : whole ? `<circle cx="${cx}" cy="${cy}" r="${rr}" fill="${color(i)}">${tip}</circle>` : `<path d="M${cx},${cy} L${p(a0)} A${rr},${rr} 0 ${large} 1 ${p(a1)} Z" fill="${color(i)}" stroke="${cut}" stroke-width="1.5">${tip}</path>`);
       const mid = (a0 + a1) / 2, at = hole ? (rr + hole) / 2 : rr * 0.62;
-      if (v / total > 0.06) out.push(`<text x="${(cx + at * Math.cos(mid)).toFixed(1)}" y="${(cy + at * Math.sin(mid) + 4).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="600" fill="${inkOn(color(i))}">${Math.round((v / total) * 100)}%</text>`);
+      const big = chart.values && v / total > 0.09 && rr > 50, tx = (cx + at * Math.cos(mid)).toFixed(1), ty = cy + at * Math.sin(mid) + 4;
+      if (v / total > 0.06) out.push(`<text x="${tx}" y="${(big ? ty - 6 : ty).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="600" fill="${inkOn(color(i))}">${big ? `${esc(sv(s, v))}<tspan x="${tx}" dy="12.5" font-weight="400" font-size="10">` : ""}${Math.round((v / total) * 100)}%${big ? "</tspan>" : ""}</text>`);
       a0 = a1;
     });
     if (hole && hole > 22) {
@@ -296,6 +298,20 @@ export function chartSvg(chart, d, { w, h, colours = null, ink = "#152038", mute
     out.push(`<line x1="${L}" y1="${B}" x2="${R}" y2="${B}" stroke="${muted}" stroke-opacity="0.5"/></svg>`);
     return out.join("");
   }
+  // chart.values: each value written on the chart, over its bar or point, in its part of a stack where it fits. One that
+  // would lie on another, or over the edge, is left out (its tip still has it).
+  const labels = [], taken = [], two = (v) => Math.round(v * 100) / 100;
+  const says = (s, v) => (s.of ? `${Math.round(v * 100)}%` : (s.unit ?? d.unit) === "%" ? withUnit(Math.round(v * 1000) / 1000, "%") : cents(s) && Math.abs(v) < 1e4 ? `${v < 0 ? "-" : ""}${s.unit ?? d.unit}${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : sv(s, Math.abs(v) >= 1 ? two(v) : v));
+  // Money with cents in it has them on every value: €5.90, €6.00.
+  const cents = (s) => !!(s.unit ?? d.unit) && s.values.some((v) => v != null && Math.abs(v) < 1e4 && Math.abs(v * 100 - Math.round(v) * 100) >= 1);
+  const label = (t, x, y, { anchor = "middle", fill = ink, within = 0 } = {}) => {
+    const tw = wordsW(t) + 2, x1 = anchor === "middle" ? x - tw / 2 : anchor === "end" ? x - tw : x;
+    if ((within && tw > within) || x1 < 1 || x1 + tw > w - 1 || y < 9 || y > h - legH - 2) return false;
+    if (taken.some((b) => x1 < b.x + b.w + 1 && b.x < x1 + tw + 1 && y - 9 < b.y + b.h && b.y < y + 2)) return false;
+    taken.push({ x: x1, y: y - 9, w: tw, h: 11 });
+    labels.push(`<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="${anchor}" font-size="10.5" font-weight="600" fill="${fill}">${esc(t)}</text>`);
+    return true;
+  };
   // categories
   const band = (horizontal ? B - T : R - L) / Math.max(1, n);
   const catPos = (i) => (horizontal ? T : L) + band * (i + 0.5);
@@ -332,6 +348,12 @@ export function chartSvg(chart, d, { w, h, colours = null, ink = "#152038", mute
         out.push(`<path d="${dd}" fill="none" stroke="${color(si)}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="${dash ? "butt" : "round"}"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`);
       }
       // A dot on every value, or, of many, on those that stand alone: no line shows them.
+      if (chart.values && n <= 40) for (const seg of segs) seg.forEach(([x, y, i], k) => {
+        if (s.values[i] == null) return;
+        // (in a dip under its point, where the line isn't)
+        const dip = seg[k - 1] && seg[k + 1] && seg[k - 1][1] < y - 6 && seg[k + 1][1] < y - 6, t = says(s, s.values[i]);
+        label(t, x, dip ? y + 16 : y - 7) || label(t, x, dip ? y - 7 : y + 16);
+      });
       for (const p of n <= 40 ? segs.flat() : segs.filter((seg) => seg.length === 1).flat()) if (s.values[p[2]] != null) out.push(`<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="2.8" fill="${color(si)}"><title>${esc(s.name)} · ${esc(d.labels[p[2]])}: ${esc(said(s, p[2]))}</title></circle>`);
     });
   };
@@ -347,6 +369,7 @@ export function chartSvg(chart, d, { w, h, colours = null, ink = "#152038", mute
       // a thin line from the end of the step before
       if (last != null) out.push(`<line x1="${(last.x + inner).toFixed(1)}" y1="${valPos(last.to).toFixed(1)}" x2="${x.toFixed(1)}" y2="${valPos(last.to).toFixed(1)}" stroke="${muted}" stroke-opacity="0.55" stroke-dasharray="2 2"/>`);
       out.push(`<rect x="${x.toFixed(1)}" y="${Math.min(p1, p2).toFixed(1)}" width="${Math.max(1, inner).toFixed(1)}" height="${Math.max(1, Math.abs(p2 - p1)).toFixed(1)}" rx="2" fill="${fill}">${tip}</rect>`);
+      if (chart.values) label(st.total ? says(s, st.to) : `${st.to >= st.from ? "+" : "-"}${says(s, Math.abs(st.to - st.from))}`, catPos(i), Math.min(p1, p2) - 4);
       last = { x, to: st.to };
     });
   } else {
@@ -391,13 +414,18 @@ export function chartSvg(chart, d, { w, h, colours = null, ink = "#152038", mute
         const tip = `<title>${esc(s.name)} · ${esc(d.labels[i])}: ${esc(said(s, i))}</title>`;
         if (horizontal) out.push(`<rect x="${Math.min(p1, p2).toFixed(1)}" y="${off.toFixed(1)}" width="${Math.abs(p2 - p1).toFixed(1)}" height="${Math.max(1, bw - 1.5).toFixed(1)}" rx="2" fill="${color(si)}">${tip}</rect>`);
         else out.push(`<rect x="${off.toFixed(1)}" y="${Math.min(p1, p2).toFixed(1)}" width="${Math.max(1, bw - 1.5).toFixed(1)}" height="${Math.abs(p2 - p1).toFixed(1)}" rx="2" fill="${color(si)}">${tip}</rect>`);
+        if (!chart.values) return;
+        const t = says(s, v), mid = off + Math.max(1, bw - 1.5) / 2, len = Math.abs(p2 - p1), on = inkOn(color(si));
+        if (stacked) { if (v && (horizontal ? len > wordsW(t) + 6 && bw > 12 : len > 13)) label(t, horizontal ? (p1 + p2) / 2 : mid, horizontal ? mid + 3.7 : (p1 + p2) / 2 + 3.7, { fill: on, within: horizontal ? 0 : bw + 2 }); }
+        else if (!horizontal) label(t, mid, v < 0 ? p2 + 12 : p2 - 4);
+        else if (bw > 9) (v < 0 ? p2 - 5 - wordsW(t) > L && label(t, p2 - 4, mid + 3.7, { anchor: "end" }) : label(t, p2 + 4, mid + 3.7, { anchor: "start" })) || (len > wordsW(t) + 10 && label(t, v < 0 ? p2 + 5 : p2 - 5, mid + 3.7, { anchor: v < 0 ? "start" : "end", fill: on }));
       });
     });
     lines(over);
   }
   if (horizontal) out.push(`<line x1="${zero.toFixed(1)}" y1="${T}" x2="${zero.toFixed(1)}" y2="${B}" stroke="${muted}" stroke-opacity="0.5"/>`);
   else out.push(`<line x1="${L}" y1="${zero.toFixed(1)}" x2="${R}" y2="${zero.toFixed(1)}" stroke="${muted}" stroke-opacity="0.5"/>`);
-  out.push("</svg>");
+  out.push(...labels, "</svg>");
   return out.join("");
 }
 
