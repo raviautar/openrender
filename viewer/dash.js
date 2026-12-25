@@ -961,9 +961,9 @@ export async function startDash(A, ctx = {}) {
   }
   function aboutText(info) {
     if (!info) return "";
-    const t = titleOf(info.source);
+    const t = info.block || titleOf(info.source);
     if (info.kind === "figure" || info.kind === "cell") return `About ${info.shown || info.value}${t ? ` (${t}${info.field ? `, ${info.field}` : ""}${info.key?.length ? `, ${info.key.join(", ")}` : ""})` : ""}: `;
-    if (info.kind === "chart" || info.kind === "table") return `About the ${info.kind} from ${t || info.source}: `;
+    if (info.kind === "chart" || info.kind === "table") return info.block ? `About the ${info.kind} “${info.block}”: ` : `About the ${info.kind} from ${t || info.source}: `;
     const w = (info.text || "").slice(0, 50);
     return w ? `About “${w}${(info.text || "").length > 50 ? "…" : ""}”: ` : "";
   }
@@ -1064,6 +1064,8 @@ export async function startDash(A, ctx = {}) {
     if (!r) return;
     await showPage(text, [...S.undo, { before: now, base: r.bases?.[PAGE] }], [], `A filter by ${col} is at the top`);
   }
+  // What a part's picture is called: after the block, and never the same as the whole page's.
+  const partName = (info) => { const n = info.block || titleOf(info.source) || ""; return n && n !== A.title ? n : `${A.title || "Dashboard"} (${info.kind === "table" || info.kind === "cell" ? "table" : info.kind === "chart" ? "chart" : "part"})`; };
   function partMenu(info, f) {
     const kinds = kindItems(info, f), text = S.docs.files?.["index.html"] || "", card = cardTag(text, info.elId), places = card ? cardPlaces(text, info.elId) : null;
     const can = !A.readOnly && !bare && f === live() && !S.draftFrame;
@@ -1074,7 +1076,7 @@ export async function startDash(A, ctx = {}) {
       ...(kinds || card ? ["-"] : []),
       ...((filters) => filters?.left.length ? [{ label: "Filter by", icon: "filter", items: filters.left.map((col) => ({ label: col, disabled: !can, onSelect: () => (filters.fresh ? addFirstFilter(col) : addFilter(col)) })) }, "-"] : [])(filterPlan(text) || firstFilter(text)),
       ...(info.source && !bare ? [{ label: "Source", icon: "data", onSelect: () => showSource(info) }] : []),
-      ...(info.part || info.elId ? [{ label: "Copy as picture", icon: "image", onSelect: () => copyPicture(info.part || info.elId) }, { label: "Download picture", icon: "download", onSelect: () => savePicture(info.part || info.elId, titleOf(info.source)) }] : []),
+      ...(info.part || info.elId ? [{ label: "Copy as picture", icon: "image", onSelect: () => copyPicture(info.part || info.elId) }, { label: "Download picture", icon: "download", onSelect: () => savePicture(info.part || info.elId, partName(info)) }] : []),
       { label: "Comment", icon: "comment", onSelect: () => newComment(info) },
       { label: "Ask agent", icon: "sparkle", onSelect: () => ctx.chat?.()?.open(aboutText(info)) },
       ...(can ? ["-", { label: "Add", icon: "plus", items: addItems(info) }] : []),
@@ -1557,17 +1559,18 @@ export async function startDash(A, ctx = {}) {
     body += desc ? `<p class="dx-desc">${esc(desc)}</p>` : "";
     body += `<p class="dx-fresh">${esc(ds ? freshness(ds, r) : "Worked out on the page")}${webHref(ds?.link) ? ` · <a href="${esc(webHref(ds.link))}" target="_blank" rel="noopener">Open link</a>` : ""}</p>`;
     if (pick && (pick.kind === "figure" || pick.kind === "cell")) {
-      body += pick.untied ? `<p class="dx-off">${DI.warn}<span>The page shows <b>${esc(pick.shown || "")}</b> here. It isn't tied to one value of this source, so it isn't checked.</span></p>` : `<div class="dx-pick"><div class="dx-value">${esc(pick.value ?? pick.shown ?? "")}</div><div class="dx-field">${esc([pick.field, ...(pick.key || [])].filter(Boolean).join(", ") || "the value")}</div></div>`;
+      body += pick.untied ? `<p class="dx-off">${DI.warn}<span>The page shows <b>${esc(pick.shown || "")}</b> here. It isn't tied to one value of this source, so it isn't checked.</span></p>` : `<div class="dx-pick"><div class="dx-value">${esc(pick.value ?? pick.shown ?? "")}</div><div class="dx-field">${esc([pick.block, pick.field, ...(pick.key || [])].filter(Boolean).join(", ") || "the value")}</div></div>`;
       if (pick.off) body += `<p class="dx-off">${DI.warn}<span>The page shows <b>${esc(pick.shown || "")}</b> here, but the data says <b>${esc(pick.value ?? "")}</b>.</span></p>`;
     }
     const note = sourceNote(r);
     if (note) body += `<p class="dx-off">${DI.warn}<span>${esc(note)}</span></p>`;
     const hlRow = pick?.row ?? -1, hlField = pick?.field || null;
     if (calc) {
-      body += `<details class="dx-sec" open><summary>Formula</summary>
-        <div class="dx-inputs">${calc.inputs.map((i) => `<button type="button" class="dx-chip" data-go="${esc(i)}">${S.docs.datasets?.[i]?.source?.kind === "file" ? DI.file : S.calcs.some((c) => c.id === i) ? DI.fx : DI.live}${esc(titleOf(i))}</button>`).join("") || `<span class="dx-muted">No inputs</span>`}</div>
-        <div class="dx-code"><button type="button" class="icon-btn dx-copy" aria-label="Copy code" data-tip="Copy">${icon("copy", 14)}</button><pre><code>${esc(calc.code)}</code></pre></div></details>
-        <details class="dx-sec" open><summary>Result</summary>${calc.status === "ok" ? resultHtml(calc.value, hlRow, hlField, calc.title) : `<p class="dx-bad">${esc(calc.message || "Still working it out")}</p>`}</details>`;
+      // What it is made of and what comes out first; how it is worked out is code, folded for who reads it.
+      body += `<h3 class="dx-from">Worked out from</h3>
+        <div class="dx-inputs">${calc.inputs.map((i) => `<button type="button" class="dx-chip" data-go="${esc(i)}">${S.docs.datasets?.[i]?.source?.kind === "file" ? DI.file : S.calcs.some((c) => c.id === i) ? DI.fx : DI.live}${esc(titleOf(i))}</button>`).join("") || `<span class="dx-muted">Nothing else on the page</span>`}</div>
+        <details class="dx-sec" open><summary>Result</summary>${calc.status === "ok" ? resultHtml(calc.value, hlRow, hlField, calc.title) : `<p class="dx-bad">${esc(calc.message || "Still working it out")}</p>`}</details>
+        <details class="dx-sec dx-how"${p.code ? " open" : ""}><summary>Code</summary><div class="dx-code"><button type="button" class="icon-btn dx-copy" aria-label="Copy code" data-tip="Copy">${icon("copy", 14)}</button><pre><code>${esc(calc.code)}</code></pre></div></details>`;
     } else {
       const src = ds.source || {};
       const kind = src.kind;
@@ -1593,6 +1596,7 @@ export async function startDash(A, ctx = {}) {
     }
     if (!fillPanel(p, head + `<div class="dp-list dx-view">${body}</div>`)) return;
     p.el.querySelector(".dp-close").addEventListener("click", () => closePanel());
+    p.el.querySelector(".dx-how")?.addEventListener("toggle", (e) => { p.code = e.target.open; });
     p.el.querySelector(".dx-back").addEventListener("click", () => { p.view = null; p.pick = null; renderSources(); post(S.frame, { t: "hl", source: null }); });
     p.el.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => { p.view = b.dataset.go; p.pick = null; renderSources(); }));
     p.el.querySelector(".dx-copy")?.addEventListener("click", () => navigator.clipboard?.writeText(calc.code).then(() => toast("Code copied")));
@@ -2204,7 +2208,7 @@ export async function startDash(A, ctx = {}) {
   }
   async function savePicture(part = null, name = null) {
     const busy = toast("Taking the picture…", { ms: 40000 });
-    try { saveBlob(await pictureOf(part), `${(name || A.title || "dashboard").replace(/[\\/:*?"<>|]+/g, "_").slice(0, 80)}.png`); busy.remove(); toast("Exported"); }
+    try { const file = `${(name || A.title || "dashboard").replace(/[\\/:*?"<>|]+/g, "_").slice(0, 80)}.png`; saveBlob(await pictureOf(part), file); busy.remove(); toast(`Exported ${file}`); }
     catch (e) { busy.remove(); toast(`Couldn't make the picture: ${e.message}`, { error: true }); }
   }
   async function copyPicture(part) {

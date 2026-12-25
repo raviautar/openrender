@@ -14,13 +14,17 @@ import { isStale, staleText, unreadText } from "./seen.mjs";
 import { noteSet, newNote, checkNote, ends, kindOf, changeSet, NOTE_KINDS } from "./notes.mjs";
 import { boardIn, pageIn, pick, listed } from "./parts.mjs";
 import { say } from "./say.mjs";
+import { applyEdits, outerOf, countElements, ChangeError } from "../viewer/board-source.js";
+import { pick as pickPart, describe, findSame, sameEdits, placeOf, placeIn, labelOf } from "../viewer/same-part.js";
 
+// What a board.same changes in place, as the page's own edits do (viewer/board-source.js applyChange).
+const SAME_SET = ["style", "attrs", "text", "css"];
 const inputSchema = { type: "object", properties: { id: { type: "string" }, ops: { type: "array", items: { type: "object" } } }, required: ["id", "ops"], additionalProperties: false };
 
 export const OPS_TOOLS = [
   {
     name: "design_ops",
-    description: "Design ops in one batch, all or none: board.add {name, html, w, h, x?, y?, title?, page?} or {name, copy_of}, board.update {file, set: {x, y, w, h, title, page, interactive}}, board.html {file, html}, board.remove {file}, note.add {note: {kind: sticky|title|arrow|line|rect|oval|pen|image, x, y, text?, fill?}}, note.update {id, set}, note.remove {id}, page.add {page: {name}}, page.update|move, group|ungroup {ids}, order.set {ids, to: front|back}. null in set takes a field off; unlock only if asked.",
+    description: "Design ops, one batch, all or none: board.add {name, html, w, h, x?, y?, page?} or {name, copy_of}, board.update {file, set: {x, y, w, h, title, page, interactive}}, board.html {file, html}, board.same {file, find, html|set}, board.remove {file}, note.add {note: {kind: sticky|title|arrow|line|rect|oval|pen|image, x, y, text?, fill?}}, note.update {id, set}, note.remove {id}, page.add {page: {name}}, page.update|move, group|ungroup {ids}, order.set {ids, to: front|back}. null in set takes a field off; unlock if asked.",
     inputSchema,
   },
   {
@@ -39,6 +43,7 @@ const DESIGN = {
   "board.update": ["{file, set: {x, y, w, h, title, page, interactive, radius, group, locked}}", ["file", "set"]],
   "board.html": ["{file, html, base?}", ["file", "html"], ["base"]],
   "board.remove": ["{file, base?}", ["file"], ["base"]],
+  "board.same": ["{file: the board it is on, find: a selector such as header, nav.tabs or button.primary, text?: its words when find gives more than one; html: one element, in its place on every board where it stands (each keeps its own words where they differ; keep: false puts html as it is) or set: {style, attrs}; put?: true also puts html on boards without it, where it stands; page? or boards?: only those}", ["file"], ["find", "text", "path", "html", "set", "put", "boards", "page", "keep"]],
   "note.add": ["{note: {kind: sticky, title, arrow, line, rect, oval, pen or image; x, y; and by kind text, w, h, fill, color, size, maxW (where a title wraps), x2, y2, from, to (\"b:<board>\" or \"n:<note id>\"), d, src (assets/<name>), bold, italic}}", ["note"], ["id"]],
   "note.update": ["{id, set: {x, y, text, w, h, fill, color, size... as in note.add, group, locked}}", ["id", "set"]],
   "note.remove": ["{id}", ["id"]],
@@ -123,7 +128,7 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
   async function design_ops({ id: aid, ops: given }) {
     const list = endsLast(given);
     const { c, a, dir } = await loadCanvas(aid), ctx = { files: { write: new Map(), remove: new Set() }, defaultPage: c.launch?.page };
-    const was = structuredClone(c), sent = [], from = [], added = [], pages = [], groups = [], htmls = new Map(), newBoards = [], said = [];
+    const was = structuredClone(c), sent = [], from = [], added = [], pages = [], groups = [], htmls = new Map(), newBoards = [], said = [], same = [];
     // A board or a note of a group given a new x or y: the rest of its group goes along, as on the page (moved: by group,
     // the first such move; placed: what the batch put somewhere itself, which stays where it was put).
     const moved = new Map(), placed = new Set();
@@ -234,6 +239,50 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
           htmls.set(file, html);
           return put({ op: name, file, html, ...(base != null ? { base } : {}) });
         }
+        case "board.same": {
+          // One piece on all the boards it stands on, found by what it is; each board's file changed only there, from
+          // the file as it is now (its base), all in one change, so one Undo takes it back.
+          const file = board(op.file);
+          if ((op.html == null) === (op.set == null)) fail("give html, what goes in its place, or set: {style, attrs}; one of the two");
+          if (op.html != null && (typeof op.html !== "string" || countElements(op.html) !== 1)) fail("html is one element, such as <header>...</header>");
+          if (op.set != null && Object.keys(op.set).some((k) => !SAME_SET.includes(k))) fail(`set takes ${SAME_SET.join(", ")}`);
+          if (op.put && op.html == null) fail("put goes with html: what goes on the boards without it");
+          if (op.find == null && !Array.isArray(op.path)) fail("find is needed: a selector such as header");
+          const read = async (f) => htmls.get(f) ?? (await readBytes(a.id, dir + f))?.toString("utf8") ?? "";
+          const baseOf = async (f) => (htmls.has(f) ? sent.findLast((o) => o.op === "board.html" && o.file === f)?.base : contentHash((await readBytes(a.id, dir + f)) ?? ""));
+          const src = await read(file);
+          let at;
+          try { at = pickPart(src, op); } catch (e) { if (e instanceof ChangeError) fail(e.message); throw e; }
+          if (!at.path) fail(`on board ${file}, ${at.why}`, false);
+          const sig = describe(src, at.path), was = outerOf(src, at.path), place = op.put ? placeOf(src, at.path) : null, how = { html: op.html, set: op.set, keep: op.keep !== false, was };
+          const onPage = op.page != null ? pageIn(c.pages, op.page, (m) => fail(m, false)) : null;
+          const on = Array.isArray(op.boards) ? [...new Set([file, ...op.boards.map(board)])] : [file, ...Object.keys(c.boards).filter((f) => f !== file && (onPage == null || pageOfItem(c, c.boards[f]) === onPage))];
+          const changed = [], left = [];
+          free(c.boards[file], "board", file);
+          for (const f of on) {
+            if (c.boards[f].locked) { left.push(`${f}: locked`); continue; }
+            const text = await read(f);
+            let edits, what;
+            if (f === file) edits = op.set ? [{ path: at.path, tag: sig.tag, ...op.set }] : [{ op: "replace", path: at.path, html: op.html }];
+            else {
+              const found = findSame(text, sig);
+              if (found.path) { edits = sameEdits(text, found.path, how); what = found.name; if (!edits.length) { left.push(`${f}: the same already`); continue; } }
+              else if (place && found.why === "none like it") {
+                const p = placeIn(text, place);
+                if (p.why) { left.push(`${f}: none like it, and ${p.why}`); continue; }
+                edits = [{ op: "insert", parent: p.parent, index: p.index, html: op.html }]; what = "put in";
+              } else { left.push(`${f}: ${found.why}${found.names ? ` (${found.names.join(", ")}): give boards and a closer find` : ""}`); continue; }
+            }
+            let next;
+            try { next = applyEdits(text, edits).text; } catch (e) { if (e instanceof ChangeError) { left.push(`${f}: ${e.message}`); continue; } throw e; }
+            if (next === text) { left.push(`${f}: the same already`); continue; }
+            const base = await baseOf(f);
+            htmls.set(f, next);
+            put({ op: "board.html", file: f, html: next, ...(base != null ? { base } : {}) });
+            changed.push(what && what !== "put in" && f !== file ? f : what === "put in" ? `${f} (put in)` : f);
+          }
+          return same.push({ element: labelOf(src, at.path), changed, ...(left.length ? { left } : {}) });
+        }
         case "page.add": {
           if (!isObj(op.page)) fail("page is an object");
           const strange = Object.keys(op.page).find((k) => !["name", "id"].includes(k));
@@ -308,7 +357,7 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
     }
     noteCanvasWords(seen, aid, c.notes);
     const bases = Object.fromEntries([...htmls].map(([f, html]) => [f, seen.wrote(a.id, dir + f, contentHash(html))]));
-    return say({ done: list.length, ...(newBoards.length ? { boards: newBoards } : {}), ...(added.length ? { notes: added } : {}), ...(pages.length ? { pages } : {}), ...(groups.length ? { groups } : {}), ...(htmls.size ? { bases } : {}), ...(freed.length ? { note: `let go of what is on another page now: ${listed(freed)}` } : {}), ...(said.length ? { said } : {}), url: artifactLink(a.id, newBoards.length ? `#artboard-${encodeURIComponent(newBoards[0])}` : "") });
+    return say({ done: list.length, ...(newBoards.length ? { boards: newBoards } : {}), ...(added.length ? { notes: added } : {}), ...(pages.length ? { pages } : {}), ...(groups.length ? { groups } : {}), ...(htmls.size ? { bases } : {}), ...(freed.length ? { note: `let go of what is on another page now: ${listed(freed)}` } : {}), ...(same.length ? { same } : {}), ...(said.length ? { said } : {}), url: artifactLink(a.id, newBoards.length ? `#artboard-${encodeURIComponent(newBoards[0])}` : "") });
   }
 
   async function deck_ops({ id: aid, ops: list }) {
