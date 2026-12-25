@@ -85,6 +85,11 @@ test("on a phone: a button's fill in its bar with a palette that fits, a delete 
   for (let i = 0; i < 60 && /#b4441c/.test(await file()); i++) await wait(100);
   assert.doesNotMatch(await file(), /#b4441c/, "the button has another fill");
   assert.match(await file(), /color: ?#fff/, "its words keep their colour");
+  // Link opens at its first press, with its own window (it loads after the page)
+  await tap(await until(middle('#el-bar [data-b="link"]'), "Link in the bar"));
+  await until(`!!document.querySelector('.pop input[type="url"]')`, "the address to type");
+  await tap(await until(middle('#el-bar [data-b="link"]'), "Link again"));
+  await until(`!document.querySelector(".pop")`, "closed by its second press");
   // the card: picked, deleted from its bar's menu; it says so and Undo brings it back
   await tap([20, 780]);      // (beside the artboard: nothing picked, no bar over the card)
   await quick(await at(200, 300));

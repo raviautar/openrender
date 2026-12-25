@@ -595,7 +595,7 @@ export function initInspect(D, { readOnly = false } = {}) {
         el.classList.add("list");
         for (const [name, v] of [["Left", "left"], ["Centre", "center"], ["Right", "right"], ["Justify", "justify"]]) el.append(popItem(`${icon(alignIcon(v), 15)}${name}`, (c["text-align"] === v || (v === "left" && c["text-align"] === "start")), () => commit({ style: { "text-align": v } }, "Align")));
       }); break;
-      case "link": if (D.kind === "slides") more.linkPop(anchor); else linkPop(anchor); break;
+      case "link": if (D.kind === "slides") more.linkPop(anchor); else TEXT().then((m) => m.linkPop({ I, D, E, textual, commit, commitEdits, closePop, pop, popItem, linkTyped }, anchor)); break;
       case "lock": commit({ attrs: { "data-oa-locked": I.node?.locked ? null : "" } }, I.node?.locked ? "Unlock" : "Lock", { lockToggle: true }); break;
       case "comment": comment(); break;
       case "ask": askAgent(); break;
@@ -625,38 +625,6 @@ export function initInspect(D, { readOnly = false } = {}) {
     return true;
   }
   const whereOf = (file) => (D.whereOf ? D.whereOf(file) : `in ${D.canvas.boards[file]?.title || file.replace(/\.dc\.html$/, "")}`);
-
-  // Where a link goes: another artboard (Play goes there when it is clicked, as a prototype's link in Figma) or an
-  // address. Words that are no link yet become one as a whole (E.linkWords); a box or a picture goes inside one, so all
-  // of it takes the click (E.linkWhole).
-  function linkPop(anchor) {
-    if (!I.src) { toast("A script made this element: ask your agent to change it"); return; }
-    const file = I.file, src = I.src, isA = I.info.tag === "a", words = !isA && textual() && !!I.node?.words;
-    const go = (to, label = "Link") => {
-      closePop();
-      if (isA) return commit({ attrs: { href: to } }, label);
-      const plain = { plain: /^#play-/.test(to || "") };      // a link to an artboard keeps the look (a prototype's)
-      return commitEdits(file, (text) => (words ? E.linkWords(text, src, to || "", plain) : E.linkWhole(text, src, to || "", plain)), to ? label : "Remove link");
-    };
-    pop(anchor, (el) => {
-      el.classList.add("form", "list");
-      const now = I.info.attrs?.href || "", boards = Object.entries(D.canvas.boards).filter(([f, b]) => f !== file && b.page === D.canvas.boards[file]?.page);
-      if (boards.length) {
-        const note = document.createElement("p");
-        note.className = "pop-note";
-        note.textContent = "Goes to, when played";
-        el.append(note);
-        for (const [f, b] of boards) el.append(popItem(`${icon("frame", 15)} ${esc(b.title || f.replace(/\.dc\.html$/, ""))}`, now === `#play-${f}`, () => go(`#play-${f}`, "Link to artboard")));
-      }
-      el.insertAdjacentHTML("beforeend", `<label class="pop-field"><span>${boards.length ? "Or an address" : "Destination"}</span><input type="url" placeholder="https://…" value="${esc(/^#play-/.test(now) ? "" : now)}"></label>`);
-      const input = el.querySelector("input");
-      input.addEventListener("keydown", (e) => {
-        e.stopPropagation();
-        if (e.key === "Enter") { const to = linkTyped(input.value); if (to === false) return; go(to); }
-        if (e.key === "Escape") closePop();
-      });
-    });
-  }
 
   // ---------- pop-overs under the bar's buttons
 
