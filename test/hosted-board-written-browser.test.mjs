@@ -136,12 +136,13 @@ test("hosted: his own edit in a board never loads it again, in the window he typ
     for (const type of ["rawKeyDown", "keyUp"]) await b.send("Input.dispatchKeyEvent", { type, key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers: 4, ...(type === "rawKeyDown" ? { commands: ["selectAll"] } : {}) }, A.S);
     await b.send("Input.insertText", { text: "His words" }, A.S);
     await wait(200);
+    const c0 = A.checks.length;      // nothing is checked while he types, so the next check is one after his words went out
     for (const type of ["rawKeyDown", "keyUp"]) await b.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, A.S);
     await A.until(`!!document.querySelector('#el-bar')`, "the heading picked");
     const file = async () => (await fetch(`${s.url}/api/artifacts/${d.id}/files/project/w.dc.html`)).text();
     for (let i = 0; i < 60 && !(await file()).includes("His words"); i++) await wait(100);
     assert.ok((await file()).includes("His words"), "his words are written");
-    const before = (await A.loads()).length, c0 = A.checks.length;
+    const before = (await A.loads()).length;
     // a few checks go by: window A doesn't load w again and he still has it picked; window B shows his words
     await B.until(`(${B.words("w.dc.html")}).then((w) => w === "His words")`, "his words in his other window");
     await wait(5000);

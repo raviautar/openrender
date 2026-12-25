@@ -17,6 +17,7 @@ export const WRITING_MS = 6000;       // how long after its last write an agent 
 export const READING_MS = 45000;      // how long after its last read an agent still counts as at work (it can think half a minute)
 const READ_SAY_MS = 6000;             // "is reading" this long after a read, then "is working"
 const BUSY_MS = 10 * 60000;           // asked something and never said done (its Stop hook didn't run): at work this long at most
+const QUIET_MS = 120000;              // and asked but not heard from this long (stopped by hand, no done comes): not at work any more
 const MARK_MS = 2600;                 // how long an outline stays
 const FRESH_MS = 24 * 3600 * 1000;    // a change older than this gets no card when the page opens
 const SEEN_MS = 3000;                 // a card this long on the screen has been seen: it doesn't come again on the next open
@@ -43,6 +44,7 @@ export function createLive({ now = () => Date.now(), seen = { get: () => null, s
   const reading = new Map();          // agent name -> {agent, at, short}: read here and hasn't written since
   const wrote = new Map();            // agent name -> when it last wrote here
   const busy = new Map();             // agent name -> {agent, at}: asked something (its hook) and not done yet
+  const heardOf = new Map();          // agent name -> when it was last heard from here (a read, a write, asked)
   const readUntil = (r) => r.until || r.at + (r.short ? READ_SAY_MS : READING_MS);
   const fresh = new Set();            // the changes whose card may show
   let loaded = false;
@@ -84,6 +86,8 @@ export function createLive({ now = () => Date.now(), seen = { get: () => null, s
   }
 
   function event(evt, { mine = false } = {}) {
+    const from = evt.agent || evt.change?.agent;
+    if (from) heardOf.set(nameOf(from), now());
     // An agent read this: at work here, before any write of its own.
     // (Once it has written, a read is it looking at what it did, or about to end: "is reading" for a moment, not "working".)
     // (It sent something: a write's own event comes a moment later, so "working" holds a second and a half, then goes.)
@@ -113,19 +117,19 @@ export function createLive({ now = () => Date.now(), seen = { get: () => null, s
     const t = now();
     for (const [id, w] of writing) if (w.until <= t) writing.delete(id);
     for (const [k, r] of reading) if (readUntil(r) <= t) reading.delete(k);
-    for (const [k, b] of busy) if (t - b.at > BUSY_MS) busy.delete(k);
+    for (const [k, b] of busy) if (t - b.at > BUSY_MS || t - Math.max(b.at, heardOf.get(k) || 0) > QUIET_MS) busy.delete(k);
     const at = [...writing.values()];
-    const waiting = changes.filter((c) => fresh.has(c.id) && open(c) && !writing.has(c.id));
+    // While an agent is still at work on what he asked (its hooks said asked, not done yet, and it was heard from lately), its
+    // own cards wait till it's done: between two writes far apart the card came up for a moment and went again at the next.
+    const waiting = changes.filter((c) => fresh.has(c.id) && open(c) && !writing.has(c.id) && !busy.has(nameOf(c.agent)));
     const rd = [...reading.entries()].filter(([k]) => !at.some((w) => nameOf(w.agent) === k));
     for (const k of busy.keys()) if (!rd.some(([x]) => x === k) && !at.some((w) => nameOf(w.agent) === k)) rd.push([k, { at: -Infinity }]);
     return {
       writing: at.length ? { names: [...new Set(at.map((w) => nameOf(w.agent)))], where: at.length === 1 ? whereOf(at[0].places) : "", place: at.at(-1).places.at(-1) || null } : null,
       reading: !at.length && rd.length ? { names: rd.map(([k]) => k), fresh: rd.some(([, r]) => t - r.at < READ_SAY_MS), ...(rd.length === 1 && rd[0][1].where && t - rd[0][1].at < READ_SAY_MS ? { where: rd[0][1].where } : {}) } : null,
       undone,
-      // While an agent is still at work on what he asked (its hooks said asked, not done yet), its cards wait till it's
-      // done: between two writes far apart the card came up for a moment and went again at the next write.
-      card: busy.size ? null : waiting[0] || null,
-      more: busy.size ? 0 : Math.max(0, waiting.length - 1),
+      card: waiting[0] || null,
+      more: Math.max(0, waiting.length - 1),
     };
   }
 
@@ -136,7 +140,7 @@ export function createLive({ now = () => Date.now(), seen = { get: () => null, s
     next() {
       const t = now(), until = [...writing.values()].map((w) => w.until - t);
       for (const r of reading.values()) until.push(t - r.at < READ_SAY_MS ? r.at + READ_SAY_MS - t : readUntil(r) - t);
-      for (const b of busy.values()) until.push(b.at + BUSY_MS - t);
+      for (const [k, b] of busy) until.push(Math.min(b.at + BUSY_MS, Math.max(b.at, heardOf.get(k) || 0) + QUIET_MS) - t);
       return until.length ? Math.max(0, Math.min(...until)) : null;
     },
     shown(ids) { keep("shown", ids); },

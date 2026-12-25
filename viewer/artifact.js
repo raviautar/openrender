@@ -7,7 +7,7 @@ import { systemItem, systemRow, defaultItem, readDefaults } from "./ds-choose.js
 import { setSystemUsed } from "./system-use.js";
 import { initBroken } from "./broken.js";
 import { guardLinkDrops } from "./link-drop.js";
-import { api, takePrefetch, onEvents, icon, inkOf, typeMark, esc, decoded, openMenu, confirmDialog, toast, TYPES, oneOf, openNewMenu, alsoNew, leaveOut, relTime, noteChanged, SHOWN_VERSION, touchOnly } from "./ui.js";
+import { api, onEvents, icon, inkOf, typeMark, esc, decoded, openMenu, confirmDialog, toast, TYPES, oneOf, openNewMenu, alsoNew, leaveOut, relTime, noteChanged, SHOWN_VERSION, touchOnly } from "./ui.js";
 import { createThreads, statusOf } from "./threads.js";
 import { initChat } from "./chat.js";
 import { initFind, boardWords } from "./find.js";
@@ -31,6 +31,7 @@ import { changeIcon } from "./icon-pick.js";
 import { initFullScreen, canFill } from "./full-screen.js";
 import { hereNow, signFrom, askedHere } from "./said.js";
 import { knowing, newsOf } from "./known.js";
+import { firstAnswers } from "./first-answers.js";
 
 const $ = (s) => document.querySelector(s);
 const id = decoded(location.pathname.split("/")[2] || "");
@@ -56,11 +57,14 @@ let A = null;            // the artifact
 let HOME = "/", HOSTED = false;
 // What this page has read of the render on the hosted site, told by the site's answers, its own saves' among them.
 const known = knowing(), news = newsOf(), READ_ALL_MS = 10 * 60e3;      // everything is read again this often, whatever the site says
-let events = null, readAll = Date.now(), readingRev = null;
+let events = null, readAll = Date.now(), readingRev = null, opened = false;
 // His other windows on the site hear of a save at once, in the browser itself: after a quiet while they ask only rarely.
 const windows = typeof BroadcastChannel === "function" ? new BroadcastChannel("or-saved") : null;
 if (windows) windows.onmessage = () => events?.now(5000);
-{ const plain = window.fetch; window.fetch = async function (...a) { const r = await plain.apply(this, a); if (known.answered(r.headers?.get?.("x-openrender-rev"))) windows?.postMessage(id); return r; }; }
+// The answers the hosted site sent with the page, until something is written.
+const first = firstAnswers();
+known.read(first.rev);
+{ const plain = window.fetch; window.fetch = async function (...a) { const kept = first.take(...a); if (kept) return kept; const r = await plain.apply(this, a); const did = known.answered(r.headers?.get?.("x-openrender-rev"), a[0]); if (did) windows?.postMessage(id); if (did === "to read") events?.now(0); return r; }; }
 let FIRST_READ = false;  // nobody had opened this render before this page (agent-live.js: no card for how it came)
 let OPENED_AS = null;    // whose account the page was opened with, {id, email}, when /api/info says (the hosted site)
 fetch("/api/info").then((r) => r.json()).then((i) => {
@@ -106,7 +110,7 @@ for (const el of document.querySelectorAll("[data-icon]")) el.innerHTML = icon(e
 // An export is light, whatever the computer that takes it prefers.
 if (EXPORTING) { document.body.classList.add("exporting"); document.documentElement.dataset.theme = "light"; }
 
-start().catch((e) => showGone("Couldn't open this render", `Reload the page to try again. It said: ${e.message}`)).finally(() => document.body.classList.remove("opening"));
+start().catch((e) => showGone("Couldn't open this render", `Reload the page to try again. It said: ${e.message}`)).finally(() => { opened = true; document.body.classList.remove("opening"); });
 
 // The render as it is on the server now; on the hosted site, which asks every few seconds, only when it changed.
 // at: the render's updatedAt as just read; a design or a whiteboard reads itself again only once that has moved on.
@@ -114,8 +118,7 @@ const reread = (at) => (HOSTED && design?.refreshIfChanged ? design.refreshIfCha
 
 async function start() {
   try {
-    const pre = takePrefetch("meta");
-    A = await (pre ? pre.catch(() => api.get(id)) : api.get(id));
+    A = await api.get(id);
   } catch (e) {
     showGone("Nothing here", `There's no render at this address. It may have been deleted${HOSTED ? "" : ": look in the Trash"}.`);
     return;
@@ -168,7 +171,8 @@ async function start() {
     if (known.has(says.rev) && Date.now() - readAll < READ_ALL_MS) return void reread(A.updatedAt);
     if (HOSTED && says.rev != null && says.rev === readingRev) return;      // on its way already: a sign and the clock came together
     readingRev = says.rev;
-    const was = A.updatedAt;
+    first.over();
+    const was = A.updatedAt, ready = opened;
     const read = Promise.all([reloadMeta().then((ok) => {
       making?.check(A);
       // what agents changed is read when something did
@@ -176,9 +180,13 @@ async function start() {
       return Promise.resolve(reread(A.updatedAt)).then(() => ok);
     }), threads.load()]);
     timer?.load();
-    if (HOSTED) read.then(([ok, there]) => { if (ok && there !== false) { known.read(says.rev); readAll = Date.now(); } }, () => {}).then(() => { if (readingRev === says.rev) readingRev = null; });
+    if (HOSTED) read.then(([ok, there]) => { if (ok && there !== false && ready) { known.read(says.rev); readAll = Date.now(); } }, () => {}).then(() => { if (readingRev === says.rev) readingRev = null; });
     return read;
-  }, (there) => { if (!HOSTED) serverState(there); else if (there) lookForNewer(); }, { of: id });
+  }, (there, says) => {
+    if (!HOSTED) serverState(there); else if (there) lookForNewer();
+    // written while the page was on its way here: what is still to be read is read from the server, the rest at the next hello
+    if (says?.rev != null && !known.has(says.rev)) first.over();
+  }, { of: id });
   // Share keeps its place in the bar while the artifact loads, so the buttons beside it don't jump when it shows.
   const shareBtn = $("#share-btn");
   if (TYPES[A.type]) { shareBtn.hidden = false; shareBtn.style.visibility = "hidden"; }
@@ -914,7 +922,7 @@ async function reloadMeta() {
     // unless another account was signed in meanwhile, which doesn't see this render.
     if (!HOSTED || deleting || !($("#gone").hidden || otherAccount) || !/^no artifact /.test(e?.message || "")) return;
     if (OPENED_AS) {
-      const now = await fetch("/api/info").then((r) => r.json()).then((i) => i.user, () => null);
+      const now = await fetch("/api/info", { cache: "no-store" }).then((r) => r.json()).then((i) => i.user, () => null);
       if (!now?.id) return;                 // signed out, or no answer: the next read says
       if (now.id !== OPENED_AS.id) {
         if (!otherAccount) showGone("Another account is signed in", `This render is open as ${OPENED_AS.email || "someone else"}, and this browser is now signed in as ${now.email || "another account"}. Sign in ${OPENED_AS.email ? `as ${OPENED_AS.email}` : "with the first account"} again in another tab and it goes on here, with anything not saved yet.`);

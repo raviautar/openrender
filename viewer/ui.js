@@ -243,16 +243,6 @@ async function req(method, url, body) {
 }
 const enc = encodeURIComponent;
 
-// Data a server started fetching from the page itself (window.__orPre, the hosted site puts it there so the reads
-// don't wait for the scripts): taken once, then the page reads as usual. null when there's none.
-export function takePrefetch(key) {
-  const pre = typeof window !== "undefined" ? window.__orPre : null;
-  const p = pre && pre[key];
-  if (!p) return null;
-  delete pre[key];
-  return p;
-}
-
 export const api = {
   list: () => req("GET", "/api/artifacts"),
   get: (id) => req("GET", `/api/artifacts/${enc(id)}`),
@@ -309,7 +299,7 @@ export function onEvents(handler, onReconnect = () => {}, onState = () => {}, { 
       visits = "rev" in says;
       heard = Date.now();
       tells = false;
-      onState(true);
+      onState(true, says);
       if (lost) { lost = false; onReconnect(says); }
     });
     es.onerror = () => { lost = true; onState(false); if (mine.readyState === 2) setTimeout(look, 3000); };
