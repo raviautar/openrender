@@ -31,6 +31,7 @@
 
 ### Whiteboards
 
+- A picture or a video you add is no wider than what you see of the board, so on a phone all of it shows. It ran off the right side.
 - A click or a tap on the dot at a box's side offers the next box there, joined by an arrow; a second one makes it, ready to type in. Only dragging the dot did something.
 - A picture you add puts the pen away, so dragging it moves it. The pen drew a line across it.
 - With the arrow or another tool in hand, the bar of what you picked before is out of the way. On a phone it lay over the next note, and no arrow could start there.
@@ -48,6 +49,7 @@
 - The contrast shown by a colour counts only the grounds it is said to carry words on, not those it says never to use.
 - ⌘Z pressed right after a file, a component or a set is deleted or added takes that back. Until it was saved, it took back the change before.
 - A colour, size or part you added stays there once when the answer to its save got lost on the way. It could say that the name was used already, and that your change wasn't saved.
+- The same design system open in two tabs without a line, and both closed: what was changed in each is saved at the next visit. The second one's changes took the place of the first's.
 
 ### The hosted site
 
@@ -93,6 +95,7 @@
 
 ### Designs
 
+- A picture added with nothing selected goes on the artboard when it is the only one in view, as on a phone, and so into its PNG and PDF. It went under the artboard.
 - Picking an empty design's first artboard on a phone brings the keyboard, and what you type replaces its heading.
 - On a phone or a tablet, an artboard's own buttons (···, open full window) can be pressed again. The artboard's name lay over them.
 - On a phone, a double tap on an artboard's words brings the keyboard, one tap when they are picked already, and a tap in them moves the caret; the text tool brings it too. The words looked open for typing and no keyboard came. Deleting something says so, with an Undo.
@@ -106,6 +109,7 @@
 - On a slow line, words typed right after a double-click on an artboard that is still loading go into it. They went nowhere.
 - Words typed in an artboard while its new version was still on its way (an agent had just changed it, on a slow line) stay; they went with the old one, and nothing could be typed there afterwards. An artboard that finds no connection says so and comes by itself once there is one; it stayed empty.
 - A new design your agent has just drawn fills the screens in view first, on the hosted site eight at a time: with fifteen screens in a row the last one in view was white for 3 to 4 seconds and is there after about 2.
+- Words on an artboard can be edited when the line has dropped, once that artboard was selected. It said only that OpenRender couldn't be reached.
 
 ### Slides
 
@@ -178,6 +182,7 @@
 
 ### Dashboards
 
+- A dashboard made from a sheet with a column for each month says when the sheet has the next month, and Make it again puts it on the page: the same link, its colours kept, one Undo. It went on showing the months it was made with, under a total that counted the new one.
 - A chart you add to a dashboard can be shown as bars, columns, a line, an area or a pie from the menu of its card, as the message says; Show as was there only after you had picked the chart inside the card.
 - On a phone, a dashboard's chart of four months names all four; it named every second one. A new dashboard has this.
 - Deleting a part of a dashboard says so once, with Undo; it said it twice.

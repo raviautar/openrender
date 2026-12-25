@@ -7,7 +7,7 @@
 // (/a/<id>/files/project/components/<C>/preview.html?frame=<theme>); a token edit reaches them at once by message.
 // The grammar, the compiler and the colour maths are viewer/ds-compile.js, shared with the server.
 
-import { icon, esc, decoded, toast, openMenu, relTime, confirmDialog, promptDialog, TYPES, openNewMenu, api, shownBottom, menuButton, touchOnly, whenUsed } from "./ui.js";
+import { icon, esc, decoded, toast, openMenu, relTime, confirmDialog, promptDialog, TYPES, openNewMenu, api, shownBottom, menuButton, touchOnly, use, whenUsed } from "./ui.js";
 import {
   parseTokens, compileCss, fontRules, colorIn, cleanName, contrastBadge, fmtRatio, toRgb, hexOf, rgbToHsv, hsvToRgb, checkColor,
   checkLength, firstFamily, styleCss, componentsOf, assetsOf, sectionsOf, authorPart, describeFile, GENERATED, NAME, sizeCap,
@@ -18,6 +18,7 @@ import {
   addSet, setTile, removeSet, safeName, dropPaths, typedName,
 } from "./ds-edits.js";
 import { createSaves } from "./ds-saves.js";
+import { leftHere } from "./left-here.js";
 import { createUndo, between, changedIn, differing } from "./ds-undo.js";
 import { parseDoc, docHtml } from "./doc-md.js";
 import { createEditor } from "./doc-editor.js";
@@ -29,7 +30,7 @@ import { draftStore, keepTyping, leftOver } from "./comment-drafts.js";
 import { jsonFrom, holdBack, waitOver } from "./save-wait.js";
 import { later } from "./later.js";
 
-const NAMES = later("./version-name.js");
+const NAMES = later("./version-name.js"), MORE = later("./ds-more.js", { rare: true, plain: true });
 let V = null;      // it, once the version history was opened
 
 const NO_NAME = "A name needs a letter from a to z, or a digit, in it";
@@ -140,10 +141,7 @@ export async function startDs(A, ctx = {}) {
     over: () => waitOver(S),
     dropped: (e) => toast(`${said(e)}, so your change to it wasn't saved`, { error: true, ms: 6000 }),
     merged: () => toast("You and somebody else changed the same words. Both versions are kept, one under the other.", { ms: 6000 }),
-    keep: A.readOnly ? null : {
-      get: () => JSON.parse(localStorage.getItem(`oa-ds-unsaved:${A.id}`) || "null"),
-      set: (v) => (v ? localStorage.setItem(`oa-ds-unsaved:${A.id}`, JSON.stringify(v)) : localStorage.removeItem(`oa-ds-unsaved:${A.id}`)),
-    },
+    here: A.readOnly ? null : leftHere(`oa-ds-unsaved:${A.id}`, CLIENT),
   });
   // What the person did here, to take back one by one (ds-undo.js): kept for this tab, over a reload too.
   const undoKey = `oa-ds-undo:${A.id}`;
@@ -181,7 +179,7 @@ export async function startDs(A, ctx = {}) {
     saves.take(d);
     // What a visit before couldn't save (the tab closed while OpenRender was away): put back, and saved once the page
     // is up (at the end).
-    back = A.readOnly ? null : saves.recover();
+    back = await saves.recover();
     derive(d);
     if (night && otherOf(S.model)) document.body.dataset.night = otherOf(S.model).name || otherOf(S.model).id;
     S.seq = d.seq;
@@ -1559,23 +1557,13 @@ export async function startDs(A, ctx = {}) {
   document.addEventListener("dragenter", (e) => { if (ro() || !e.dataTransfer?.types?.includes("Files")) return; e.preventDefault(); dragDepth++; dropEl.hidden = false; });
   document.addEventListener("dragover", (e) => { if (ro() || !e.dataTransfer?.types?.includes("Files")) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; });
   document.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; dropEl.hidden = true; } });
-  document.addEventListener("drop", async (e) => {
+  document.addEventListener("drop", (e) => {
     if (ro() || !e.dataTransfer?.types?.includes("Files")) return;
     e.preventDefault();
     dragDepth = 0; dropEl.hidden = true;
-    const out = [];
-    const entries = [...(e.dataTransfer.items || [])].map((it) => it.webkitGetAsEntry?.()).filter(Boolean);
-    const readDir = (dir) => new Promise((res) => { const r = dir.createReader(); const all = []; const next = () => r.readEntries((es) => { if (!es.length) res(all); else { all.push(...es); next(); } }, () => res(all)); next(); });
-    const fileOf = (en) => new Promise((res) => en.file(res, () => res(null)));
-    const targetGroup = e.target.closest?.(".ds-group[data-group]")?.closest('[data-sec="assets"]') ? e.target.closest(".ds-group").dataset.group : null;
-    async function walk(en, dirs) {
-      if (en.isDirectory) { for (const c of await readDir(en)) await walk(c, [...dirs, en.name]); return; }
-      const f = await fileOf(en);
-      if (f && !f.name.startsWith(".")) out.push({ file: f, dirs });
-    }
-    if (entries.length) for (const en of entries) await walk(en, []);
-    else for (const f of e.dataTransfer.files) out.push({ file: f });
-    uploadAll(dropPaths(out, targetGroup));
+    // (taken now: the browser empties dataTransfer once this is over)
+    const set = e.target.closest?.('[data-sec="assets"] .ds-group[data-group]')?.dataset.group, files = [...e.dataTransfer.files], all = [...(e.dataTransfer.items || [])].map((it) => it.webkitGetAsEntry?.()).filter(Boolean);
+    use(MORE, async (m) => uploadAll(dropPaths(await m.filesIn(all, files), set)));
   });
 
   // ---------- the title menu, export
@@ -1682,12 +1670,7 @@ export async function startDs(A, ctx = {}) {
   else if (h) requestAnimationFrame(() => go(h === "type" || h === "typography" ? "type" : h, { smooth: false }));
   void FAMS; void NAME;
 
-  if (back) saves.save().then((ok) => {
-    if (!ok) return;
-    const at = new Date(back.at), when = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    const n = back.stayed();
-    toast(`What you changed here ${at.toDateString() === new Date().toDateString() ? "at" : `on ${at.toLocaleDateString([], { weekday: "long" })} at`} ${when} wasn't saved then. It is now${n ? `, except ${n === 1 ? "a value" : `${n} values`} changed since somewhere else, which ${n === 1 ? "stays" : "stay"} as ${n === 1 ? "it is" : "they are"}` : ""}.`, { ms: n ? 12000 : 8000 });
-  });
+  if (back) saves.save().then((ok) => { if (ok) toast(back(), { ms: 10000 }); });
 
   return {
     // Nothing of its own yet: no colour, no type, no brand book, no component.
