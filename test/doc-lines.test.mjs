@@ -48,6 +48,14 @@ test("a line that can't be told waits, says which it was, and is found again whe
   assert.equal(serializeDoc(back), "Costs\n\nHeating 90 a month\n\nRent 400 a month\n");
 });
 
+test("a line taken out, words written elsewhere since, then Undo back to it: found in its old place, not the same words elsewhere; a version restored brings it back", () => {
+  const L = ["Costs", "Rent 300 a month", "Heating 90 a month", "Staff"], out = ["Costs", "Heating 90 a month", "Staff"], on = [...out, "On Monday"];
+  const lose = () => { const s = text(L, 1, "300", "400"); knowLines([s], doc(L)); carryLines([s], doc(L), doc(out)); carryLines([s], doc(out), doc(on)); assert.equal(lostLine(s), "Rent 300 a month"); return s; };
+  let s = lose(); carryLines([s], doc(on), doc([...L, "On Monday"])); assert.equal(lostLine(s), null); assert.equal(s.hint, 1); assert.equal(s.round, undefined);
+  s = lose(); carryLines([s], doc(on), doc([...on, "Rent 300 a month"])); assert.equal(lostLine(s), "Rent 300 a month", "the same words elsewhere, later: another line of his");
+  s = lose(); carryLines([s], doc(on), doc(["Rent 300 a month", "Other"]), undefined, { restored: true }); assert.equal(s.hint, 0);
+});
+
 test("a long doc: every line in bold, or a word replaced in all of them, and each is still itself, soon enough", () => {
   const L = Array.from({ length: 900 }, (_, i) => `Paragraph ${i} says what the lamps in room ${i * 7 % 90} cost, and who pays for the lamps there before summer comes. ${"More about it. ".repeat(i % 9)}`.trim());
   const was = doc(L), all = L.map((_, i) => i);
