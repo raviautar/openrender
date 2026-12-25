@@ -2,7 +2,8 @@
 // reads the months up to there; the total under the months goes on under it; one Undo takes all of it back.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
+import { applySheetOps, emptyBook, emptySheet, shiftSteps } from "../viewer/sheet-ops.js";
+import { startServer } from "./helpers.mjs";
 import { createEngine } from "../viewer/sheet-engine.js";
 
 const KINDS = ["Rent", "Food", "Fun", "Gas"];
@@ -78,4 +79,49 @@ test("a column of remarks, or one of another kind, joins the table and no more",
     const b = beside(names); typed(b, name); const S = b.m.sheets.s1;
     assert.equal(S.tables[0].range, "A1:D5"); assert.equal(S.charts[0].range, "A1:C5", String(name)); assert.equal(S.cells.D6, undefined);
   }
+});
+
+// ---------- the column put in by one window while another, that hadn't heard of it, writes
+
+// (page: what the other window has; it sends ops made on it, and takes back what it did)
+async function late(work) {
+  const S = await startServer({ watch: false, browser: null });
+  try {
+    const app = S.app, id = app.store.create({ type: "sheet", title: "Late" }).id;
+    const start = budget(); app.sheets.ops(id, [{ op: "sheet.rename", sheet: "s1", name: "Budget" }, { op: "sheet.add", id: "s2", name: "Overview" }, ...["s1", "s2"].map((sheet) => ({ op: "cells.put", sheet, cells: start.sheets[sheet].cells }))]);
+    const r0 = app.sheets.read(id), on = (by) => ({ seq: r0.seq, run: r0.run, by: [by] }), page = structuredClone({ book: r0.book, sheets: r0.sheets });
+    app.sheets.ops(id, [{ op: "cols.insert", sheet: "s1", at: "D", count: 1, widen: true }], { client: "page2", batch: "c1", on: on("page2") });
+    let n = 0;
+    const send = (ops) => { app.sheets.ops(id, ops, { client: "page", batch: `b${++n}`, on: on("page") }); return applySheetOps(page, ops).undo; };
+    await work({ send, live: () => app.sheets.live(id).model });
+  } finally { await S.stop(); }
+}
+test("a sum, a chart and a sum on another tab typed over the months meanwhile count the new month too; one over other rows doesn't", () => late(({ send, live }) => {
+  send([{ op: "cells.set", sheet: "s1", at: "F2", values: [["=MAX(B2:C2)"]] }, { op: "cells.set", sheet: "s1", at: "F3", values: [["=B3+C3"]] }, { op: "cells.set", sheet: "s1", at: "F4", values: [["=SUM(C4:C4)"]] },
+    { op: "cells.set", sheet: "s1", at: "A20", values: [["Paid", 1, 2, "=SUM(B20:C20)"]] }, { op: "chart.add", sheet: "s1", id: "late", type: "column", range: "A1:C5", at: "H1" }, { op: "cf.add", sheet: "s1", range: "B2:C5", rule: { kind: "gt", value: 150, fill: "#fde2e2" } },
+    { op: "cells.set", sheet: "s2", at: "A3", values: [["=SUM(Budget!B2:C5)"]] }]);
+  const m = live(), s = m.sheets.s1;
+  assert.equal(s.cells.E2.f, "=SUM(B2:D2)");
+  assert.deepEqual([s.cells.G2.f, s.cells.G3.f, s.cells.G4.f], ["=MAX(B2:D2)", "=B3+C3", "=SUM(C4:C4)"]);
+  assert.equal(s.cells.E20.f, "=SUM(B20:C20)", "the Paid line is no line of the table");
+  assert.equal(s.charts.find((c) => c.id === "late").range, "A1:D5"); assert.equal(s.cf[0].range, "B2:D5");
+  assert.equal(m.sheets.s2.cells.A3.f, "=SUM(Budget!B2:D5)");
+}));
+test("typed under rows of its own put in first: the rows the new month is counted over move along", () => late(({ send, live }) => {
+  send([{ op: "rows.insert", sheet: "s1", at: 1, count: 3 }, { op: "cells.set", sheet: "s1", at: "F9", values: [["=MAX(B9:C9)"]] }, { op: "cells.set", sheet: "s1", at: "F1", values: [["=MAX(B1:C1)"]] }]);
+  const c = live().sheets.s1.cells;
+  assert.deepEqual([c.E9.f, c.G9.f, c.G1.f], ["=SUM(E5:E8)", "=MAX(B9:D9)", "=MAX(B1:C1)"]);
+}));
+test("a formula cleared meanwhile and brought back by Undo counts the new month", () => late(({ send, live }) => {
+  const undo = send([{ op: "cells.clear", sheet: "s1", range: "E3" }]);
+  assert.equal(live().sheets.s1.cells.F3?.f, undefined);
+  send(undo);
+  assert.equal(live().sheets.s1.cells.F3.f, "=AVERAGE(B3:D3)");
+}));
+test("and an Undo waiting in the window that hears of the column", () => {
+  const m = budget(), { undo } = applySheetOps(m, [{ op: "cells.clear", sheet: "s1", range: "E3" }]), steps = [{ undo }];
+  const { changed } = applySheetOps(m, [{ op: "cols.insert", sheet: "s1", at: "D", count: 1, widen: true }]);
+  assert.deepEqual(changed.shifts[0].grew, [0, 5]);
+  shiftSteps(m, steps, changed.shifts[0]);
+  applySheetOps(m, steps[0].undo); assert.equal(m.sheets.s1.cells.F3.f, "=AVERAGE(B3:D3)");
 });

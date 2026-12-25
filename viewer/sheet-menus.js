@@ -7,7 +7,8 @@ import { icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, rel
 import { K } from "./keys.js";
 import { detailsItems } from "./details.js";
 import { parseRange, parseAddr, addr, rangeText, colName, colIndex, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
-import { FORMATS, formatValue, isDateFormat, toSerial, fromSerial, todayIn, LOCALES, englishCode } from "./sheet-format.js";
+import { FORMATS } from "./sheet-formats.js";
+import { formatValue, isDateFormat, toSerial, fromSerial, todayIn, LOCALES, englishCode } from "./sheet-format.js";
 import { headedBlock } from "./sheet-lines.js";
 import { DOCK_ICONS, svg } from "./sheet-dock.js";
 import { filterColumn as openFilter } from "./sheet-filter.js";

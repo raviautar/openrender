@@ -21,7 +21,7 @@ import { initDocArt } from "./doc-art-panel.js";
 import { initDocKeys } from "./doc-keys.js";
 import { initDocAt } from "./doc-at.js";
 import { askText } from "./doc-ask.js";
-import { wordsPicked } from "./tell-selected.js";
+import { wordsPicked } from "./said.js";
 import { K } from "./keys.js";
 import { FILES } from "./file-parts.js";
 import { fetchExport, picturesFor, tabTexts } from "./doc-send.js";

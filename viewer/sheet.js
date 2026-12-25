@@ -466,7 +466,7 @@ export async function startSheet(A, ctx) {
     }
     const parts = [...(cells.length ? [cells.length > 3 ? `${cells.slice(0, 2).join(", ")} and ${cells.length - 2} more formulas` : cells.join(", ")] : []), ...new Set(what)];
     const counts = parts.length && cols.length ? `Column${cols.length > 1 ? `s ${cols[0]} to ${cols.at(-1)} count` : ` ${cols[0]} counts`} in ${both(parts)} now.` : parts.length && rows.length ? `${rows.length > 1 ? `Rows ${rows[0] + 1} to ${rows.at(-1) + 1} count` : `Row ${rows[0] + 1} counts`} in ${both(parts)} now.` : "";
-    return [took, counts].filter(Boolean).join(" ");
+    return [cols[0] && counts ? "" : took, counts].filter(Boolean).join(" ");
   }
   // more ops that belong to the undo step just made (a table made from what was just typed, say); one of their own when
   // none was

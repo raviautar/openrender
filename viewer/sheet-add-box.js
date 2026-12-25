@@ -33,7 +33,7 @@ export async function offerAdd(X, rows, { at = null, more = [], note = "" } = {}
   }
   if (!list) return null;
   const to = {}, same = {};
-  let take = false, plan = planAdd(G.model, G.engine, list, given);
+  let take = false, both = false, plan = planAdd(G.model, G.engine, list, given);
   // rows without their names go in as they are, unless some of them would count twice
   if (!headed && plan.there + plan.differ.length < 2) {
     // (or stand a column off: words under a column of numbers, or a value past the last name with numbers under one of words)
@@ -46,7 +46,7 @@ export async function offerAdd(X, rows, { at = null, more = [], note = "" } = {}
   // the list pasted over itself: as it is, nothing changes
   if (headed && at && !plan.add && !plan.differ.length && at.r === list.g.r1 && at.c === list.g.c1) return null;
   // (and one emptied, the same columns in the same places: nothing to ask)
-  if (headed && at && !list.rows.length && at.r === list.g.r1 && !plan.spelled.some((x) => !x.sure) && plan.cols.every((x) => x.how === "same" && x.to === at.c + x.i)) return null;
+  if (headed && at && !list.rows.length && at.r === list.g.r1 && !plan.twice && !plan.spelled.some((x) => !x.sure) && plan.cols.every((x) => x.how === "same" && x.to === at.c + x.i)) return null;
   const still = X.still(), d = document.createElement("dialog");
   d.className = "oa-dialog sx-cf sx-add";
   d.setAttribute("aria-labelledby", "sx-add-title");
@@ -56,9 +56,10 @@ export async function offerAdd(X, rows, { at = null, more = [], note = "" } = {}
   function draw() {
     const p = plan, there = p.there - p.differ.length, odd = p.cols.filter((x) => !x.empty && !["same", "sum"].includes(x.how)), sure = p.spelled.filter((x) => x.sure), ask = p.spelled.filter((x) => !x.sure);
     const focus = d.contains(document.activeElement) ? document.activeElement.dataset?.k : null;
-    d.innerHTML = `<h2 id="sx-add-title">${p.add ? `Add ${rowsOf(p.add)} to the list on “${esc(list.tab)}”?` : p.differ.length ? `These rows are in the list on “${esc(list.tab)}” already` : `All ${rowsOf(p.there)} are in the list on “${esc(list.tab)}” already`}</h2>
+    d.innerHTML = `<h2 id="sx-add-title">${p.add ? `Add ${rowsOf(p.add)} to the list on “${esc(list.tab)}”?` : p.differ.length ? `These rows are in the list on “${esc(list.tab)}” already` : p.kin ? `All ${rowsOf(p.twice)} are on “${esc(p.kin)}” already` : `All ${rowsOf(p.there)} are in the list on “${esc(list.tab)}” already`}</h2>
       <ul>${note ? line(esc(note)) : ""}${p.add ? line(`They go in under row ${count(p.at)}${headed ? ", each column under its own name" : ""}.`) : ""}
       ${there ? line(p.add || p.differ.length ? `${rowsOf(there)} ${there > 1 ? "are" : "is"} in the list already, so ${there > 1 ? "they aren't" : "it isn't"} added again.` : "Nothing in them is new.") : ""}
+      ${p.twice ? line(`${p.add || both ? `${rowsOf(p.twice)} ${p.twice > 1 ? "are" : "is"} on “${esc(p.kin)}” already. ` : ""}${tick("both", both, `Have ${p.twice > 1 ? "them" : "it"} here too`)}`) : ""}
       ${p.differ.length ? line(`${rowsOf(p.differ.length)} ${p.differ.length > 1 ? "are" : "is"} there too, but read${p.differ.length > 1 ? "" : "s"} otherwise. The list keeps its own:
         <ul class="sx-add-odd">${p.differ.slice(0, 4).map((x) => `<li>Row ${x.r + 1}${x.key ? ` (${esc(x.key)})` : ""}: ${x.cells.map((y) => `${esc(y.name)} is <b>${esc(y.was)}</b>, <b>${esc(y.now)}</b> in the new rows`).join("; ")}</li>`).join("")}${p.differ.length > 4 ? `<li>and ${count(p.differ.length - 4)} more</li>` : ""}</ul>
         ${tick("take", take, `Change ${p.differ.length > 1 ? "them" : "it"} to what the new rows say`)}`) : ""}
@@ -92,12 +93,12 @@ export async function offerAdd(X, rows, { at = null, more = [], note = "" } = {}
     }, 30);
   }
   draw();
-  const again = () => { plan = planAdd(G.model, G.engine, list, given, { to, same, take }); draw(); };
+  const again = () => { plan = planAdd(G.model, G.engine, list, given, { to, same, take, both }); draw(); };
   return new Promise((done) => {
     let answer = "none";
     d.addEventListener("change", (e) => {
       const k = e.target.dataset.k;
-      if (e.target.dataset.i != null) { const v = e.target.value; to[e.target.dataset.i] = v === "" ? null : v === "new" ? "new" : Number(v); } else if (k === "take") take = e.target.checked; else same[k] = e.target.checked;
+      if (e.target.dataset.i != null) { const v = e.target.value; to[e.target.dataset.i] = v === "" ? null : v === "new" ? "new" : Number(v); } else if (k === "take") take = e.target.checked; else if (k === "both") both = e.target.checked; else same[k] = e.target.checked;
       again();
     });
     d.addEventListener("keydown", (e) => e.stopPropagation());
@@ -108,7 +109,7 @@ export async function offerAdd(X, rows, { at = null, more = [], note = "" } = {}
       if (!still() || !G.model.sheets[list.sid]) { done("none"); return; }
       // (somebody may have changed the list while the question stood there)
       const now = listFor(G.model, G.engine, headed ? rows[0] : list.names, { sid: list.sid });
-      if (now) { list = now; plan = planAdd(G.model, G.engine, list, given, { to, same, take }); }
+      if (now) { list = now; plan = planAdd(G.model, G.engine, list, given, { to, same, take, both }); }
       const p = plan;
       if (G.sid !== list.sid) X.switchSheet(list.sid);
       const g = { r1: p.at, c1: list.g.c1, r2: p.at + Math.max(1, p.add) - 1, c2: list.g.c2 + p.cols.filter((x) => x.to === "new").length };
@@ -116,7 +117,7 @@ export async function offerAdd(X, rows, { at = null, more = [], note = "" } = {}
         if (p.add) X.setSel(p.at, list.g.c1, { range: g });
         let hid = 0; for (let r = g.r1; r <= g.r2 && p.add; r++) if (G.hiddenRows?.has(r)) hid++;
         if (p.add) { let r = g.r1; while (r < g.r2 && G.hiddenRows?.has(r)) r++; X.reveal(r, g.c1); }
-        X.undoToast(p.add ? `${rowsOf(p.add)} added, row${p.add > 1 ? "s" : ""} ${count(p.at + 1)}${p.add > 1 ? ` to ${count(p.at + p.add)}` : ""}${hid ? `. The filter hides ${count(hid)} of them` : p.there ? `. ${count(p.there)} ${p.there > 1 ? "were" : "was"} there already` : ""}` : `${rowsOf(p.differ.length)} changed to what the new ones say`);
+        X.undoToast(p.add ? `${rowsOf(p.add)} added, row${p.add > 1 ? "s" : ""} ${count(p.at + 1)}${p.add > 1 ? ` to ${count(p.at + p.add)}` : ""}${hid ? `. The filter hides ${count(hid)} of them` : p.there ? `. ${count(p.there)} ${p.there > 1 ? "were" : "was"} there already` : p.twice && !both ? `. ${count(p.twice)} on “${p.kin}” left out` : ""}` : `${rowsOf(p.differ.length)} changed to what the new ones say`);
         done("added");
       } else done("none");
     });
