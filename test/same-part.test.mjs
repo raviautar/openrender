@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applyEdits, outerOf, nodeAt, parse } from "../viewer/board-source.js";
 import { pick, describe, findSame, sameEdits, placeOf, placeIn, labelOf } from "../viewer/same-part.js";
+const E = (...a) => sameEdits(...a).edits;
 
 const board = (title, tab, extra = "") => `<!doctype html><html><head><script src="./support.js"></script></head><body><x-dc>
 <helmet><style>.bar{display:flex}</style></helmet>
@@ -33,10 +34,10 @@ test("a new header goes on with each board's own title, and what was the same on
   const p = pick(home, { find: "header" }).path, was = outerOf(home, p);
   const html = `<header class="bar dark"><span class="logo">Tide</span><h1 class="bar-title">Home</h1><button class="icon">?</button></header>`;
   const sp = findSame(swim, describe(home, p)).path;
-  const out = applyEdits(swim, sameEdits(swim, sp, { html, was })).text;
+  const out = applyEdits(swim, E(swim, sp, { html, was })).text;
   assert.match(out, /<header class="bar dark"><span class="logo">Tide<\/span><h1 class="bar-title">Swim times<\/h1><button class="icon">\?<\/button><\/header>/);
   // keep: false puts its words as given
-  assert.match(applyEdits(swim, sameEdits(swim, sp, { html, was, keep: false })).text, /bar-title">Home</);
+  assert.match(applyEdits(swim, E(swim, sp, { html, was, keep: false })).text, /bar-title">Home</);
   // everything else on the board as it was
   assert.equal(out.replace(/<header[\s\S]*?<\/header>/, ""), swim.replace(/<header[\s\S]*?<\/header>/, ""));
 });
@@ -44,13 +45,13 @@ test("a new header goes on with each board's own title, and what was the same on
 test("a tab bar keeps which tab is current on each board, and where each tab leads", () => {
   const p = pick(home, { find: "nav.tabs" }).path, was = outerOf(home, p);
   const html = was.replace(/class="tabs"/, 'class="tabs pill"').replace(/>Me</, ">You<");
-  const sp = findSame(swim, describe(home, p)).path, out = outerOf(applyEdits(swim, sameEdits(swim, sp, { html, was })).text, sp);
+  const sp = findSame(swim, describe(home, p)).path, out = outerOf(applyEdits(swim, E(swim, sp, { html, was })).text, sp);
   assert.match(out, /class="tabs pill"/);
   assert.match(out, /href="Swim\.dc\.html" class="tab active">Swim</);
   assert.match(out, /href="Home\.dc\.html" class="tab">Home</);
   assert.match(out, />You</);
   // word for word the same (keep: false): still each board's own current tab and links
-  const same = outerOf(applyEdits(swim, sameEdits(swim, sp, { html, was, keep: false })).text, sp);
+  const same = outerOf(applyEdits(swim, E(swim, sp, { html, was, keep: false })).text, sp);
   assert.match(same, /href="Swim\.dc\.html" class="tab active">Swim</);
 });
 
@@ -59,7 +60,7 @@ test("a button: the one like it, not any button; a style change in place", () =>
   assert.match(labelOf(home, p), /button\.btn\.primary/);
   const sp = findSame(swim, describe(home, p)).path;
   assert.match(outerOf(swim, sp), /Book now/);
-  const out = applyEdits(swim, sameEdits(swim, sp, { set: { style: { "border-radius": "999px" } } })).text;
+  const out = applyEdits(swim, E(swim, sp, { set: { style: { "border-radius": "999px" } } })).text;
   assert.match(outerOf(out, sp), /style="border-radius: 999px"/);
   assert.match(pick(home, { find: "button" }).why, /2 match button/);
 });
@@ -80,9 +81,64 @@ test("changed by hand already: words most boards share take the new ones, a boar
   const p = pick(home, { find: "header" }).path;
   const edited = `<header class="bar"><span class="logo">Tide</span><h1 class="bar-title">Home</h1></header>`;
   const others = [swim, board("Lanes", 2)].map((t) => outerOf(t, findSame(t, describe(home, p)).path));
-  const out = applyEdits(swim, sameEdits(swim, findSame(swim, describe(home, p)).path, { html: edited, was: others })).text;
+  const out = applyEdits(swim, E(swim, findSame(swim, describe(home, p)).path, { html: edited, was: others })).text;
   assert.match(out, /<span class="logo">Tide<\/span><h1 class="bar-title">Swim times<\/h1>/);
   // with only one other board nothing tells shared from own: its words stay
-  const one = applyEdits(swim, sameEdits(swim, findSame(swim, describe(home, p)).path, { html: edited, was: others.slice(0, 1) })).text;
+  const one = applyEdits(swim, E(swim, findSame(swim, describe(home, p)).path, { html: edited, was: others.slice(0, 1) })).text;
   assert.match(one, /logo">Tidepool<.*Swim times/s);
+});
+
+// What a tester found: words with icons and marks, links that aren't leaves, a board's own extras, look-alikes.
+const page = (inner) => `<!doctype html><html><body><x-dc><div class="screen">${inner}</div></x-dc></body></html>`;
+const tabs = (on, more = "") => `<nav class="tabs">${["Home", "Swim", "Me"].map((t, i) => `<a href="${t}.dc.html" class="tab${i === on ? " active" : ""}"${i === on ? ' aria-current="page"' : ""}><svg width="16" height="16"></svg><span>${t}</span></a>`).join("")}${more}</nav>`;
+const go = (from, to, find, edit, keep) => {
+  const p = pick(from, { find }).path, was = outerOf(from, p), html = edit(was), f = findSame(to, describe(from, p));
+  if (!f.path) return { why: f.why };
+  const r = sameEdits(to, f.path, { html, was, keep });
+  return r.why ? r : { out: outerOf(applyEdits(to, r.edits).text, f.path) };
+};
+
+test("a tab bar of icons and words: each board keeps its own current tab and links", () => {
+  const r = go(page(tabs(0)), page(tabs(1)), "nav.tabs", (h) => h.replace('class="tabs"', 'class="tabs pill"'));
+  assert.match(r.out, /<a href="Swim\.dc\.html" class="tab active" aria-current="page"><svg[^>]*><\/svg><span>Swim<\/span><\/a>/);
+  assert.match(r.out, /<a href="Home\.dc\.html" class="tab"><svg/);
+  assert.doesNotMatch(r.out.replace(/<a href="Swim[^>]*>/, ""), /aria-current/);
+});
+
+test("words with an icon or marks in them are one piece: kept whole", () => {
+  const a = page(`<header class="bar"><h1 class="t"><svg width="9" height="9"></svg> Home</h1></header><main><p>a</p></main>`);
+  const b = page(`<header class="bar"><h1 class="t"><svg width="9" height="9"></svg> Swim times</h1></header><main><p>b</p></main>`);
+  assert.match(go(a, b, "header", (h) => h.replace('class="bar"', 'class="bar dark"')).out, /<h1 class="t"><svg width="9" height="9"><\/svg> Swim times<\/h1>/);
+  const c = page(`<header class="bar"><h1 class="t">Your <em>day</em></h1></header>`), d = page(`<header class="bar"><h1 class="t">My <em>bookings</em></h1></header>`);
+  assert.match(go(c, d, "header", (h) => h.replace("Your", "Good")).out, /<h1 class="t">My <em>bookings<\/em><\/h1>/);
+});
+
+test("what a board has of its own and the new one hasn't: left alone, and said why", () => {
+  // a fourth tab
+  assert.match(go(page(tabs(0)), page(tabs(1, '<a href="Set.dc.html" class="tab"><span>Settings</span></a>')), "nav.tabs", (h) => h.replace("tabs", "tabs pill")).why, /its own words “Settings” would go/);
+  // its own picture in a header
+  const pic = (src) => page(`<header class="bar"><img src="../assets/${src}" alt=""><h1>T</h1></header>`);
+  assert.match(go(pic("pool.png"), pic("lane.png"), "header", (h) => h.replace('class="bar"', 'class="bar dark"')).why, /its own picture \(lane\.png\) would go/);
+  // words it has where the picked one has none
+  const note = (t) => page(`<header class="bar"><h1>Hours</h1><p class="sub">${t}</p></header>`);
+  assert.match(go(note(""), note("Closed on Monday"), "header", (h) => h.replace('class="bar"', 'class="bar dark"')).why, /“Closed on Monday” would go/);
+  // word for word on purpose: then it is made the same
+  assert.ok(go(page(tabs(0)), page(tabs(1, '<a href="Set.dc.html" class="tab"><span>Settings</span></a>')), "nav.tabs", (h) => h.replace("tabs", "tabs pill"), false).out);
+});
+
+test("a button, a field or a table is the same one only by its classes, or its shape and words; what a press does stays", () => {
+  const btn = (cls, t, more = "") => page(`<main><button class="${cls}"${more}>${t}</button></main>`);
+  assert.equal(go(btn("btn primary", "Book a lane"), btn("link", "Log out"), "button", (h) => h).why, "none like it");
+  assert.match(go(btn("btn primary", "Book a lane"), btn("btn", "Log out", ' onclick="out()"'), "button", (h) => h.replace("primary", "primary big")).why, /what a press on it does \(onclick\) would go/);
+  const field = (type, cls) => page(`<main><input type="${type}" class="${cls}"></main>`);
+  assert.equal(go(field("search", "f"), field("tel", "f"), "input", (h) => h).why, "none like it");
+  const table = (rows) => page(`<main><table><tbody>${rows.map((r) => `<tr><td>${r}</td></tr>`).join("")}</tbody></table></main>`);
+  assert.equal(go(table(["Lane 1 £4", "Lane 2 £5"]), table(["Mon 6 to 22", "Tue 6 to 22"]), "table", (h) => h).why, "none like it");
+});
+
+test("a label put in front: each piece still lands on its own words", () => {
+  const a = page(`<header class="bar"><span class="t">Home</span><span class="t">3 lanes</span></header>`);
+  const b = page(`<header class="bar"><span class="t">Swim</span><span class="t">9 lanes</span></header>`);
+  const r = go(a, b, "header", (h) => h.replace('<span class="t">Home', '<span class="t">Back</span><span class="t">Home'));
+  assert.match(r.out, /<span class="t">Back<\/span><span class="t">Swim<\/span><span class="t">9 lanes<\/span><\/header>/);
 });

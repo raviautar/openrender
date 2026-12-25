@@ -275,7 +275,12 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
             if (f === file) edits = op.set ? [{ path: at.path, tag: sig.tag, ...op.set }] : [{ op: "replace", path: at.path, html: op.html }];
             else {
               const found = findSame(text, sig);
-              if (found.path) { edits = sameEdits(text, found.path, how); what = found.name; if (!edits.length) { left.push(`${f}: the same already`); continue; } }
+              if (found.path) {
+                const r = sameEdits(text, found.path, how);
+                if (r.why) { left.push(`${f}: ${r.why}; change it on its own if it should`); continue; }
+                edits = r.edits; what = found.name;
+                if (!edits.length) { left.push(`${f}: the same already`); continue; }
+              }
               else if (place && found.why === "none like it") {
                 const p = placeIn(text, place);
                 if (p.why) { left.push(`${f}: none like it, and ${p.why}`); continue; }

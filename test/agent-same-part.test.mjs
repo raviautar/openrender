@@ -87,3 +87,19 @@ test("board.same on a board the user changed since: the agent's next whole board
   await assert.rejects(other.call("design_ops", { id, ops: [{ op: "board.html", file: "Swim", html: "<p>Over</p>" }] }), /board\.same changed it/);
   assert.match(await file(id, "Swim"), /Lanes open at six/);
 });
+
+test("a board that would lose something of its own is left alone, said under left; word for word (keep: false) it goes", async () => {
+  const t = connect("Claude");
+  const { id } = JSON.parse(await t.call("create_artifact", { type: "design", title: "Own" }));
+  const add = (name, html) => ({ op: "board.add", name, html, w: 390, h: 844 });
+  const tabs = (more = "") => `<div class="screen"><main><p>x</p></main><nav class="tabs"><a href="Home.dc.html" class="tab">Home</a><a href="Swim.dc.html" class="tab">Swim</a>${more}</nav></div>`;
+  await t.call("design_ops", { id, ops: [add("Home", tabs()), add("Swim", tabs()), add("Me", tabs('<a href="Me.dc.html" class="tab" onclick="out()">Log out</a>'))] });
+  const me = await file(id, "Me");
+  const r = JSON.parse(await t.call("design_ops", { id, ops: [{ op: "board.same", file: "Home", find: "nav.tabs", html: `<nav class="tabs pill"><a href="Home.dc.html" class="tab">Home</a><a href="Swim.dc.html" class="tab">Swim</a></nav>` }] }));
+  assert.deepEqual(r.same[0].changed.sort(), ["Home.dc.html", "Swim.dc.html"]);
+  assert.equal(r.same[0].left.length, 1);
+  assert.match(r.same[0].left[0], /^Me\.dc\.html: its own words “Log out” and what a press on it does \(onclick\) would go; change it on its own if it should$/);
+  assert.equal(await file(id, "Me"), me);
+  const w = JSON.parse(await t.call("design_ops", { id, ops: [{ op: "board.same", file: "Home", find: "nav.tabs", html: `<nav class="tabs pill"><a href="Home.dc.html" class="tab">Home</a><a href="Swim.dc.html" class="tab">Swim</a></nav>`, keep: false }] }));
+  assert.ok(w.same[0].changed.includes("Me.dc.html"), JSON.stringify(w.same[0]));
+});
