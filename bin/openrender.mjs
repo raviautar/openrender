@@ -78,9 +78,9 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
                                            as zip or css; code as its own file, svg, png, stl, 3mf or step; an animation as
                                            html (plays by itself), mp4, mov, gif, zip (its frames, clear background), json, srt, vtt or png
                                            (the frame at --time)
-  openrender import <file> [title]         a deck from a PowerPoint file (.pptx), a doc from a Word, Markdown or text file,
-                                           a design from a picture or a .zip that export source made, or a design system
-                                           from a Figma tokens .json; prints its id, its URL and what didn't come along
+  openrender import <file> [title]         a deck from a PowerPoint file (.pptx), a doc from a Word or Markdown file, a design
+                                           from a picture or a .zip that export source made, or a design system from a
+                                           Figma tokens .json; prints its id, its URL and what didn't come along
   openrender import <file> [title] [--into id] [--sheet s] [--text]   a sheet from an Excel (.xlsx), .csv or .tsv file, or
                                            new tabs in the sheet --into names (--sheet: a CSV into that tab, when it's
                                            empty; --text: its fields stay text, like 7.50)

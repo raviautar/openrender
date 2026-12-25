@@ -234,7 +234,7 @@ export async function startDash(A, ctx = {}) {
     tb.setAttribute("aria-label", "Dashboard tools");
     tb.innerHTML = `<button type="button" class="icon-btn" data-tool="select" aria-pressed="true" aria-label="Select" data-tip="Select  V" data-tip-pos="top">${icon("cursor", 16)}</button>
       <button type="button" class="icon-btn" data-tool="pencil" aria-pressed="false" aria-label="Edit words" data-tip="Edit words  E" data-tip-pos="top" ${A.readOnly ? "disabled" : ""}>${icon("edit", 16)}</button>
-      ${A.readOnly ? "" : `<button type="button" class="icon-btn dx-add" aria-label="Add" aria-haspopup="menu" data-tip="Add a chart, a figure, a text or a filter" data-tip-pos="top">${icon("plus", 16)}</button>`}
+      ${A.readOnly ? "" : `<button type="button" class="icon-btn dx-add" aria-label="Add" aria-haspopup="menu" data-tip="Add a chart, a figure, a text or a filter" data-tip-pos="top" hidden>${icon("plus", 16)}</button>`}
       <button type="button" class="icon-btn dx-undo" aria-label="Undo" data-tip="Undo your last edit" data-tip-pos="top" hidden>${icon("undo", 16)}</button>
       <span class="sep"></span>
       <button type="button" class="text-btn ask" data-tip="Ask your agent about this dashboard" data-tip-pos="top">${icon("sparkle", 15)}<span>Ask agent</span></button>`;
@@ -243,7 +243,7 @@ export async function startDash(A, ctx = {}) {
       if (!b) return;
       if (b.dataset.tool) setTool(b.dataset.tool);
       else if (b.classList.contains("dx-undo")) undoPencil();
-      else if (b.classList.contains("dx-add")) openMenu(b, [{ head: "Add" }, ...addItems(S.pick?.part ? S.pick : null)]);
+      else if (b.classList.contains("dx-add")) openMenu(b, addItems(S.pick?.part ? S.pick : null));
       else if (b.classList.contains("ask")) ctx.chat?.()?.open(aboutText(S.pick));
     });
     $(".dx-updated").addEventListener("click", () => reloadData());
@@ -808,6 +808,8 @@ export async function startDash(A, ctx = {}) {
     if (was === "pencil" && t !== "pencil") S.pencilDown = Date.now();
     S.tool = t;
     for (const b of document.querySelectorAll(".dx-toolbar [data-tool]")) b.setAttribute("aria-pressed", String(b.dataset.tool === t));
+    const add = $(".dx-add");
+    if (add) add.hidden = t !== "pencil";      // adding is editing: it comes with the pencil
     document.body.classList.toggle("dx-pencil", t === "pencil");
     post(S.frame, { t: "mode", mode: frameMode() });
     closeCard();
@@ -1220,6 +1222,7 @@ export async function startDash(A, ctx = {}) {
       card = `<section class="card" id="${id}">\n<p>Words of your own: pick Edit words and write here.</p>\n</section>`;
     }
     const text = now.slice(0, at) + `\n${card}` + now.slice(at, end) + (lines.length ? `${lines.join("\n")}\n` : "") + now.slice(end);
+    if (kind !== "text" && S.tool === "pencil") setTool("select");      // what is added is there to be looked at and changed by its menu
     if (await writePage(now, text, "add", kind === "text" ? "Text added: Edit words writes in it" : `${kind === "chart" ? "Chart" : "Figure"} added. Its menu changes it`)) S.showWhenReady = id;
   }
   // what Add offers: a chart or a figure of each number column, a text, a filter by each word column

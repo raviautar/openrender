@@ -73,7 +73,7 @@ test("a chart dragged by its grip before the other, the others making room; wide
 test("Add by hand: a chart of a column by a sensible one, a figure and a text, the agent's look; a first filter on a dashboard without one counts only what it lets through", { skip, timeout: 180000 }, async () => {
   await journey(async (J) => {
     const { page, onPage, row } = await made(J);
-    const add = async (...path) => { await J.click(`document.querySelector(".dx-add")`, "Add on the toolbar"); for (const p of path) await J.click(row(p), p); };
+    const add = async (...path) => { if (await J.run(`document.querySelector(".dx-add").hidden`)) await J.click(`document.querySelector('.dx-toolbar [data-tool="pencil"]')`, "the pencil"); await J.click(`document.querySelector(".dx-add")`, "Add on the toolbar"); for (const p of path) await J.click(row(p), p); };
     await add("Chart", "Cost");
     await J.server(page, (p) => /dash\.draw\("hand1", \(el\) => chart\(el, "hand1", \{"type":"bars","label":"Room","series":\[\{"field":"Cost"/.test(p), "a chart of Cost by Room, bars, the way the page draws its own");
     await J.toast(/Chart added/, "a line says so");

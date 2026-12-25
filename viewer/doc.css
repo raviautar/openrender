@@ -92,7 +92,9 @@ body.doc-viewing-version .doc-margin { visibility: hidden; }
 .doc-blocks .tx { min-height: 1.6em; white-space: pre-wrap; word-break: break-word; outline: 0; }
 /* What a folded heading or a closed toggle hides stays hidden whatever kind of line it is: lists, headings and callouts
    set their own display further down, and at the same weight the later rule would win. */
-.doc-blocks .hidden { display: none !important; }
+.doc-blocks .hidden:not(.by-fold) { display: none !important; }
+/* What only a folded heading hides is printed: folding is how the page is read on screen, as in Google Docs and Word. */
+@media not print { .doc-blocks .hidden.by-fold { display: none !important; } }
 /* A long doc (doc-editor.js longDoc): lines far from the view aren't laid out until they come near; printed whole. */
 .doc-blocks.long > .blk { content-visibility: auto; contain-intrinsic-size: auto 28px; }
 @media print { .doc-blocks.long > .blk { content-visibility: visible; } }

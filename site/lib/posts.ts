@@ -14,7 +14,7 @@ export const posts: Post[] = [
 <p>Now you can sign in and keep your renders hosted. Every design, doc and whiteboard you make while signed in is stored for you, and only you can see it. Nobody else can list it, open it or guess its link.</p>
 <ul><li>Sign in with Google or a link by email, and you're in. No password to remember.</li><li>Your renders are listed in one place, newest first.</li><li>Open one and it's the same OpenRender page you know: live, editable, with comments and versions.</li></ul>
 <h2>What stays the same</h2>
-<p>Local OpenRender is still one Node process, no account, no npm packages. The file formats are the same in both, so a render can move between your disk and your account.</p>
+<p>Local OpenRender is still one Node process, no account, no npm packages. Designs, slides, sheets and docs can move between your disk and your account as files.</p>
 <p>It's free while it's in beta. <a href="/signup">Start here</a>.</p>`,
   },
   {

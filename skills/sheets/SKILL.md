@@ -98,7 +98,7 @@ The user can filter and sort just for themselves too. You don't see that, and it
 
 `fill_from_source {id, url, at}` (or `path` for a file on this computer; CLI `openrender sheet-fill <id> <url|file> --at A1`) fills a range with a CSV, a TSV, or JSON that is a list of objects: the columns' names first, then the rows. The sheet remembers where it came from, and the user gets a refresh button beside the range. Use it rather than `set_cells` when the data will change.
 
-- Refresh with `fill_from_source {id, source}` (the id or range `get_sheet` lists under "Filled from elsewhere"; for a file give `path` again; CLI `openrender sheet-refresh <id> [source]`). It is read when someone asks, or by itself while the sheet is open: `source.update` with `every` (minutes, 0 for only when asked), in `edit_sheet`.
+- Refresh with `fill_from_source {id, source}` (the id or range `get_sheet` lists under "Filled from elsewhere"; for a file give `path` again; CLI `openrender sheet-refresh <id> [source]`). It is read when someone asks. One from a web address can also be read by itself while the sheet is open: `source.update` with `every` (minutes, 0 for only when asked), in `edit_sheet`.
 - A refresh replaces what is in its range, also what someone typed there, and keeps the formats. Put your formulas beside or above the range, not in it.
 - When it would write over cells outside the range, or rows or columns put inside it, nothing is written and you are told which. Ask the user before `over: true`.
 - Private and local addresses are refused unless the user listed the host in `OPENRENDER_DATA_HOSTS`. Never put a key or password in an address: everyone who can open the sheet sees it.
@@ -130,5 +130,5 @@ Then `look_at {id, sheet}`: text cut off at a column's edge, a chart on top of c
 ## Good to know
 
 - A comment's anchor has `anchor.sheet` (the tab's id), `anchor.sheetName`, `anchor.cell` (like `B6`), and the cell's shown `anchor.value` and `anchor.formula`. Read around it with `get_sheet {id, sheet, range, formulas: true}`; the rest is the comments skill. A comment goes along when its row or column moves or is sorted. `gone: true` means its row or column was deleted.
-- `export_artifact` saves it as Excel (every tab, formulas, charts, tables, drop-downs and conditional colours; the answer lists what Excel can't hold) or CSV (one tab: `sheet`; only the rows of a saved view: `view`, whose name is in the file's).
+- `export_artifact` saves it as Excel (every tab, formulas, charts, tables, drop-downs and conditional colours; the answer lists what Excel can't hold) or as CSV, TSV or PDF (one tab: `sheet`; only the rows of a saved view: `view`, whose name is in the file's). That Excel file, changed by somebody and brought in with `import_file`, comes back onto this sheet, for the user to take or leave.
 - On disk a sheet is `project/sheet.json` (tabs, locale, time zone, named ranges) and one `project/sheets/<id>.json` per tab, one cell per line.

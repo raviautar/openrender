@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { openDoc, fire } from "./doc-dom.mjs";
-import { looksLikeMarkdown } from "../viewer/doc-md.js";
+import { looksLikeMarkdown, plainOf } from "../viewer/doc-md.js";
 import { setTimeout as wait } from "node:timers/promises";
 
 const paste = (d, text) => fire(d.root, "paste", { clipboardData: { getData: (k) => (k === "text/plain" ? text : ""), files: [] } });
@@ -52,4 +52,16 @@ test("a long paste: a line says it takes a few seconds before the work holds the
   // the browser lays out only the lines near the view (doc.css .long); a short doc is drawn whole
   assert.ok(d.root.classList.contains("long"), "a long doc");
   assert.ok(!openDoc("Start\n").root.classList.contains("long"), "a short one isn't");
+});
+
+test("⌘⇧V pastes the words exactly as written: no Markdown read into them, no look from a web page", () => {
+  const d = openDoc("x\n");
+  d.caret(0, 1);
+  fire(d.root, "keydown", { key: "V", metaKey: true, shiftKey: true });
+  paste(d, "Totals for **Q1**\n# not a heading");
+  assert.deepEqual(d.E.blocks.map((b) => [b.type, plainOf(b)]), [["p", "xTotals for **Q1**"], ["p", "# not a heading"]]);
+  // the next paste, a plain ⌘V, reads its look again
+  d.caret(1, 0);
+  paste(d, "Some **bold** words");
+  assert.match(d.md(), /^Some \*\*bold\*\* words/m);
 });
