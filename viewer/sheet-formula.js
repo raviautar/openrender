@@ -81,6 +81,42 @@ export function sheetRef(name) {
   return /^[A-Za-z_][A-Za-z0-9_.]*$/.test(name) && !parseAddr(name) && !/^(TRUE|FALSE)$/i.test(name) ? name : `'${String(name).replace(/'/g, "''")}'`;
 }
 
+// A table's cells by their name: Table1[Amount], Table1[[#This Row],[Amount]] ... t: {sheet, g, header, totals, cols}, the
+// table; at: {sheet, r}, where the formula is. null when it has no such column. A cell of the formula's own row is one of
+// the row it is copied to, too.
+function tableCells(t, inner, at) {
+  const lower = (s) => String(s).toLowerCase();
+  let here = false;
+  const un = (s) => s.replace(/'(.)/g, "$1").trim();
+  const items = inner.includes("[") ? [...inner.matchAll(/([,:]?)\s*\[((?:[^\[\]']|'.)*)\]/g)].map((m) => [m[1], un(m[2])]) : inner.trim() ? [["", un(inner)]] : [];
+  const head = t.g.r1, r1 = t.g.r1 + t.header, r2 = t.g.r2 - t.totals;
+  let lo = null, hi = null, c1 = null, c2 = null;
+  const rows = (a, b) => { lo = lo == null ? a : Math.min(lo, a); hi = hi == null ? b : Math.max(hi, b); };
+  for (let [sep, x] of items) {
+    if (x.startsWith("@")) { rows(at.r, at.r); here = true; x = un(x.slice(1).replace(/^\s*\[(.*)\]\s*$/, "$1")); if (!x) continue; }
+    const k = lower(x);
+    if (k === "#all") rows(t.g.r1, t.g.r2); else if (k === "#data") rows(r1, r2); else if (k === "#headers") rows(head, head); else if (k === "#totals") rows(t.g.r2, t.g.r2); else if (k === "#this row") { rows(at.r, at.r); here = true; }
+    else {
+      const i = t.cols.findIndex((n) => lower(n) === k);
+      if (i < 0) return null;
+      if (c1 == null) c1 = c2 = t.g.c1 + i; else if (sep === ":") c2 = t.g.c1 + i; else { c1 = Math.min(c1, t.g.c1 + i); c2 = Math.max(c2, t.g.c1 + i); }
+    }
+  }
+  const g = { r1: lo ?? r1, r2: hi ?? r2, c1: c1 ?? t.g.c1, c2: c2 ?? t.g.c2 };
+  const cell = (r, c) => `$${colName(c)}${here && g.r1 === g.r2 ? "" : "$"}${r + 1}`;
+  return `${lower(t.sheet) === lower(at.sheet) ? "" : sheetRef(t.sheet) + "!"}${cell(g.r1, g.c1)}${g.r1 === g.r2 && g.c1 === g.c2 ? "" : ":" + cell(g.r2, g.c2)}`;
+}
+const TABLE_RE = /"(?:[^"]|"")*"|'(?:[^']|'')*'!|([\p{L}_\\][\p{L}\p{N}_.\\?]*)?\[((?:[^\[\]']|'.|\[(?:[^\[\]']|'.)*\])*)\]/gu;
+// The formula with every Table1[Amount] in it as cells. find(name, in small letters): the table; [@Amount] is one of own, the
+// table the formula stands in. What names no table or no column of it stays.
+export function tableRefs(s, find, at, own = null) {
+  return s.replace(TABLE_RE, (m, name, inner) => {
+    if (inner == null || (name == null && !/^\s*@/.test(inner))) return m;
+    const t = name == null ? own : find(name.toLowerCase());
+    return (t && tableCells(t, inner, at)) ?? m;
+  });
+}
+
 // ---------- tokens
 
 export const ERRORS = ["#DIV/0!", "#REF!", "#NAME?", "#VALUE!", "#N/A", "#NUM!", "#NULL!", "#SPILL!", "#CALC!", "#CYCLE!", "#ERROR!"];
@@ -92,7 +128,13 @@ const SHEET = "(?:'((?:[^']|'')+)'|([A-Za-z_][A-Za-z0-9_.]*))!";
 // a run of tabs (a 3D reference): Jan:Dec!C2, 'Jan 2025:Dec 2025'!C2
 const SHEETS = "(?:'((?:[^']|'')+)'|([A-Za-z_][A-Za-z0-9_.]*)(?::([A-Za-z_][A-Za-z0-9_.]*))?)!";
 const REF_RE = new RegExp(`(?:${SHEETS})?(?:(${CELL}(?::${CELL})?)|(${COLS})|(${ROWS}))`, "y");
+// from a cell to the end of its column or row, as Google Sheets writes it: A2:A, A2:C, C2:2
+const OPEN_RE = new RegExp(`(?:${SHEETS})?(${CELL}:\\$?(?:[A-Za-z]{1,3}|[0-9]{1,7}))(?![A-Za-z0-9_(.!\\\\$:])`, "y");
 const SHEET_REF_ERR = new RegExp(`${SHEET}#REF!`, "iy");
+// a range without the empty cells at its start (A1.:A9), its end (A1:.A9) or both (A1.:.A9)
+const END = `(?:${CELL}|\\$?[A-Za-z]{1,3}|\\$?[0-9]{1,7})`;
+const TRIM_RE = new RegExp(`(?:${SHEETS})?(${END})(\\.:\\.?|:\\.)(${END})(?![A-Za-z0-9_(.!\\\\$:])`, "y");
+const TRIMS = [":", ".:", ":.", ".:."];
 const NUM_RE = /(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?/y;
 const IDENT_RE = /[\p{L}_\\][\p{L}\p{N}_.\\]*/uy;
 const AFTER_REF = /[A-Za-z0-9_(.!\\]/;
@@ -108,8 +150,16 @@ function refParts(body) {
   });
 }
 
+// The short words a LET or a LAMBDA in this text gives a value to: A1:x is up to what x is there, not to column X.
+function ownWords(s) {
+  const out = new Set();
+  if (/\b(?:LET|LAMBDA)\s*\(/i.test(s)) for (const m of s.matchAll(/(?<=[(,]\s*)[A-Za-z]{1,3}(?=\s*,)/g)) out.add(m[0].toLowerCase());
+  return out;
+}
+
 export function tokenize(text) {
   const s = String(text ?? "");
+  const words = s.includes(":") ? ownWords(s) : null, trims = s.includes(":.") || s.includes(".:");
   const out = [];
   let i = s.startsWith("=") ? 1 : 0;
   const push = (type, start, end, extra) => { const t = { type, text: s.slice(start, end), start, end }; if (extra) Object.assign(t, extra); out.push(t); };
@@ -133,7 +183,18 @@ export function tokenize(text) {
       if (m) { push("err", i, i + m[0].length, { value: m[0].toUpperCase() }); i += m[0].length; continue; }
     }
     // A reference, unless what follows makes it a name or a function (LOG10( is a function, not column LOG row 10).
-    const rm = at(REF_RE, s, i);
+    const tm = trims && at(TRIM_RE, s, i);
+    if (tm) {
+      const parts = refParts(`${tm[4]}:${tm[6]}`), [a, b] = parts, sheet = tm[1] != null ? tm[1].replace(/''/g, "'") : tm[2] ?? null;
+      const kind = a.c != null && a.r != null ? (b.c != null && b.r != null ? "range" : "open") : a.c != null && b.r == null ? "cols" : a.r != null && b.c == null ? "rows" : null;
+      if (kind && parts.every((p) => (p.c == null || (p.c >= 0 && p.c < MAX_COLS)) && (p.r == null || (p.r >= 0 && p.r < MAX_ROWS)))) {
+        push("ref", i, i + tm[0].length, { sheet, ...(tm[3] != null ? { sheetTo: tm[3] } : {}), kind, parts, trim: TRIMS.indexOf(tm[5]), quoted: tm[1] != null });
+        i += tm[0].length; continue;
+      }
+    }
+    let rm = words && at(OPEN_RE, s, i);
+    const open = !!rm && !words.has(rm[4].slice(rm[4].indexOf(":") + 1).toLowerCase());
+    if (!open) rm = at(REF_RE, s, i);
     if (rm) {
       const end = i + rm[0].length;
       const next = s[end] || "";
@@ -143,7 +204,7 @@ export function tokenize(text) {
         const quoted = rm[1] != null ? rm[1].replace(/''/g, "'") : null, cut = quoted?.indexOf(":") ?? -1;
         const sheet = quoted != null ? (cut > 0 ? quoted.slice(0, cut) : quoted) : rm[2] != null ? rm[2] : null;
         const sheetTo = cut > 0 ? quoted.slice(cut + 1) : rm[3] != null ? rm[3] : null;
-        const kind = rm[4] ? (parts.length > 1 ? "range" : "cell") : rm[5] ? "cols" : "rows";
+        const kind = open ? "open" : rm[4] ? (parts.length > 1 ? "range" : "cell") : rm[5] ? "cols" : "rows";
         const okCols = parts.every((p) => p.c == null || (p.c >= 0 && p.c < MAX_COLS));
         const okRows = parts.every((p) => p.r == null || (p.r >= 0 && p.r < MAX_ROWS));
         if (okCols && okRows) { push("ref", i, end, { sheet, ...(sheetTo != null ? { sheetTo } : {}), kind, parts, quoted: rm[1] != null }); i = end; continue; }
@@ -198,12 +259,53 @@ export function refRange(tok) {
   const [a, b] = tok.parts;
   if (tok.kind === "cell") return { r1: a.r, c1: a.c, r2: a.r, c2: a.c };
   if (tok.kind === "range") return { r1: Math.min(a.r, b.r), c1: Math.min(a.c, b.c), r2: Math.max(a.r, b.r), c2: Math.max(a.c, b.c) };
+  if (tok.kind === "open") return b.r == null ? { r1: a.r, c1: Math.min(a.c, b.c), r2: MAX_ROWS - 1, c2: Math.max(a.c, b.c) } : { r1: Math.min(a.r, b.r), c1: a.c, r2: Math.max(a.r, b.r), c2: MAX_COLS - 1 };
   if (tok.kind === "cols") return { r1: 0, c1: Math.min(a.c, b.c), r2: MAX_ROWS - 1, c2: Math.max(a.c, b.c) };
   return { r1: Math.min(a.r, b.r), c1: 0, r2: Math.max(a.r, b.r), c2: MAX_COLS - 1 };
 }
 
+// A formula as a person or an agent wrote it, in the form it is kept in: commas between arguments, points in numbers.
+// dec: the decimal mark of the sheet's language. With a ; between arguments, as where numbers have a decimal comma, a
+// comma between digits is that comma and {1\2;3\4} has \ between columns; without one it is only outside every function
+// (=A1*1,5), as ROUND(1,5) may be either. The marks an Excel file puts before a newer function (_xlfn.XLOOKUP) go. A
+// formula in that form already stays as it is.
+export function ownForm(text, dec = ".") {
+  const s = String(text);
+  if (!s.startsWith("=") || !(s.includes(";") || (dec === "," && s.includes(",")) || /_xl/i.test(s))) return s;
+  // what is in quotes stays; each other piece with the brackets it stands in: "f" a function's, "(" a plain one, "{" an array
+  const parts = [];
+  let i = 0, stack = "", semi = false, last = "";
+  while (i < s.length) {
+    const ch = s[i];
+    if (ch === '"' || ch === "'") { let j = i + 1; while (j < s.length && s[j] !== ch) j++; parts.push({ s: s.slice(i, j + 1) }); i = j + 1; last = ch; continue; }
+    if (ch === "(") stack += /[\p{L}\p{N}_.)]/u.test(last) ? "f" : "(";
+    else if (ch === "{") stack += "{";
+    const word = /^[\p{L}\p{N}_.$]+/u.exec(s.slice(i, i + 300))?.[0] ?? ch;
+    parts.push({ s: word, in: stack, plain: true });
+    if (ch === ";" && !stack.includes("{")) semi = true;
+    if (ch === ")" || ch === "}") stack = stack.slice(0, -1);
+    i += word.length;
+    if (word.trim()) last = word.at(-1);
+  }
+  const digits = (p) => !!p?.plain && /^\d+$/.test(p.s), slashes = semi && parts.some((p) => p.plain && p.s === "\\" && p.in.includes("{"));
+  return parts.map((p, k) => {
+    if (!p.plain) return p.s;
+    const array = p.in.includes("{");
+    if (p.s === ";") return array ? p.s : ",";
+    if (p.s === "\\" && array && semi) return ",";
+    if (p.s === "," && /^\d+(?:[eE]\d*)?$/.test(parts[k + 1]?.plain ? parts[k + 1].s : "")) {
+      const before = parts[k - 1], at = array ? semi && (slashes || dec === ",") : semi || (dec === "," && !p.in.includes("f"));
+      if (at && (digits(before) || (semi && !array && before?.plain && /[-+*/^&=<>;(]/.test(before.s)))) return ".";
+    }
+    return p.s.replace(/^(?:_xlfn\.|_xlws\.|_xludf\.|_xlpm\.|_xleta\.)+(?=.)/i, "");
+  }).join("");
+}
+
+// "A2:A" or "C2:2" as text -> its range, or null.
+export function parseOpen(s) { const [t, more] = tokenize(`=${String(s).trim()}`); return t?.kind === "open" && !more ? refRange(t) : null; }
+
 // What a formula has that doesn't belong there, with the way it goes for the two that come up most.
-const odd = (t) => `unexpected ${t.text}${t.text === ";" ? " (arguments go with commas)" : t.text === "[" ? " (Table[Column] isn't read here: give the cells, like B2:B9)" : ""}`;
+const odd = (t) => `unexpected ${t.text}${t.text === ";" ? " (arguments go with commas)" : t.text === "[" ? " (no table and column of that name: give the cells, like B2:B9)" : ""}`;
 export function parse(text) {
   const all = tokenize(text), toks = all.filter((t) => t.type !== "ws");
   const apart = new Set();      // what stands after a space
@@ -280,6 +382,7 @@ export function parse(text) {
       if (n.type !== "comma") throw new ParseError(odd(n));
     }
   }
+  const constant = (e) => ["num", "str", "bool", "err"].includes(e.t) || (e.t === "neg" && constant(e.a));
   function primary() {
     const t = take();
     if (!t) throw new ParseError("the formula ends too soon");
@@ -291,7 +394,8 @@ export function parse(text) {
       const g = refRange(t);
       const to = t.sheetTo != null ? { sheetTo: t.sheetTo } : {};
       if (t.kind === "cell") return { t: "ref", sheet: t.sheet, ...to, r: g.r1, c: g.c1 };
-      return { t: "range", sheet: t.sheet, ...to, ...g };
+      const range = { t: "range", sheet: t.sheet, ...to, ...g }, how = { t: "num", v: t.trim };
+      return t.trim ? { t: "fn", name: "TRIMRANGE", args: [range, how, how] } : range;
     }
     if (t.type === "name") return { t: "name", name: t.name };
     if (t.type === "fn") {
@@ -312,17 +416,20 @@ export function parse(text) {
     if (t.text === "[" && peek()?.type === "name" && toks[p + 1]?.text === "]") { const n = take(); take(); return { t: "name", name: n.name, opt: true }; }
     if (t.type === "lb") {
       const rows = [[]];
+      let made = false;
       for (;;) {
         const n = peek();
         if (!n) throw new ParseError("missing }");
         if (n.type === "rb") { take(); break; }
         if (n.type === "comma") { take(); continue; }
         if (n.type === "semi") { take(); rows.push([]); continue; }
-        const e = unary();
-        if (!["num", "str", "bool", "err", "neg"].includes(e.t)) throw new ParseError("an array holds constants");
+        const e = compare();
+        if (!constant(e)) made = true;
         rows[rows.length - 1].push(e);
       }
-      return { t: "arr", rows };
+      // {A2:A3;A4:A5} and {A2:A9,C2:C9*2}: ranges put under and beside each other, as Google Sheets has it
+      const put = (name, args) => (args.length === 1 ? args[0] : { t: "fn", name, args });
+      return made ? put("VSTACK", rows.filter((r) => r.length).map((r) => put("HSTACK", r))) : { t: "arr", rows };
     }
     throw new ParseError(odd(t));
   }
@@ -341,7 +448,7 @@ function partText(p) {
 export function refTokenText(tok) {
   const both = tok.sheetTo != null && `${tok.sheet}:${tok.sheetTo}`;
   const sheet = both ? (sheetRef(tok.sheet) === tok.sheet && sheetRef(tok.sheetTo) === tok.sheetTo ? both : `'${both.replace(/'/g, "''")}'`) + "!" : tok.sheet != null ? sheetRef(tok.sheet) + "!" : "";
-  return sheet + tok.parts.map(partText).join(":");
+  return sheet + tok.parts.map(partText).join(TRIMS[tok.trim || 0]);
 }
 
 // fn(tok) -> new text for the reference, or undefined to keep it.
@@ -419,6 +526,13 @@ export function shiftFormula(text, { sheet, axis, at, count, to = null, here }) 
     if (t.kind === (axis === "rows" ? "cols" : "rows")) return undefined;   // whole columns don't move on rows
     const parts = t.parts.map((p) => ({ ...p }));
     const prefix = t.sheet != null ? sheetRef(t.sheet) + "!" : "";
+    // A2:A has a first row and no last one: what is taken out of it leaves the rest
+    if (t.kind === "open" && parts[1][key] == null) {
+      const p = parts[0], i = to != null ? moveSpan(p[key], key === "r" ? MAX_ROWS - 1 : MAX_COLS - 1, at, count, to)[0] : shiftIndex(p[key], at, count) ?? at;
+      if (i === p[key]) return undefined;
+      p[key] = i;
+      return i >= (key === "r" ? MAX_ROWS : MAX_COLS) ? prefix + "#REF!" : refTokenText({ ...t, parts });
+    }
     if (to != null) {
       if (t.kind === "cell") { const i = shiftIndex(parts[0][key], at, count, to); if (i === parts[0][key]) return undefined; parts[0][key] = i; return refTokenText({ ...t, parts }); }
       const [a, b] = parts[0][key] <= parts[1][key] ? parts : [parts[1], parts[0]], [lo, hi] = moveSpan(a[key], b[key], at, count, to);
@@ -491,6 +605,7 @@ export function shiftFormulaRun(text, { sheet, axis, here, marks, put = false, i
     }
     if (t.kind === "cell") { const i = index(parts[0][key]); if (i == null) return prefix + "#REF!"; set(parts[0], i); return changed ? refTokenText({ ...t, parts }) : undefined; }
     const [a, b] = parts;
+    if (t.kind === "open" && b[key] == null) { set(a, index(kept(a[key], 1))); return changed ? refTokenText({ ...t, parts }) : undefined; }
     if (!b || a[key] == null || b[key] == null) return undefined;
     const first = a[key] <= b[key] ? a : b, second = first === a ? b : a, lo = kept(first[key], 1), hi = kept(second[key], -1);
     if (lo > hi) return prefix + "#REF!";

@@ -7,7 +7,7 @@
 import { parse, addr, rangeText, sheetRef, moveFormula, rewriteRefs, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
 import { createEngine } from "./sheet-engine.js";
 import { applySheetOps } from "./sheet-ops.js";
-import { FUNCS, FUNC_NAMES } from "./sheet-funcs.js";
+import { FUNCS, FUNC_NAMES, noFunction } from "./sheet-funcs.js";
 import { amountIn } from "./sheet-read.js";
 import { parseInput, isDateFormat } from "./sheet-format.js";
 
@@ -369,7 +369,10 @@ function noName(X, f, ast, setF) {
   look(ast);
   const change = (from, to) => f.split(/("(?:[^"]|"")*")/).map((s, i) => (i % 2 ? s : s.replace(new RegExp(`(?<![\\w.])${from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w.])`, "gi"), to))).join("");
   if (fn) {
-    const like = MEANT[fn] || closest(fn, FUNC_NAMES);
+    // one that can't be here (IMPORTRANGE, IMAGE) says what to do instead; one of another program's, which it is here
+    const told = noFunction(fn);
+    if (/ isn't here: /.test(told)) return { say: told };
+    const like = MEANT[fn] || closest(fn, FUNC_NAMES) || /Did you mean (\S+)\?/.exec(told)?.[1];
     return { say: `There's no function called ${fn}.${like ? ` ${like} is one.` : ""}`, fixes: like ? [setF(`Make it ${like}`, change(fn, like))] : [] };
   }
   if (word) {

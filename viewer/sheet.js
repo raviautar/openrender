@@ -11,7 +11,7 @@
 
 import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, say, relTime, touchOnly, keyboardUp, keyboardBar, shownTop, shownBottom } from "./ui.js";
 import { K, pressed } from "./keys.js";
-import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, parse, refRange, shiftFormula, moveFormula, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
+import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, parse, ownForm, refRange, shiftFormula, moveFormula, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { editText, typedDay, displayGeneral, formatValue, isDateFormat, parseInput, todayIn, nowIn, LOCALES } from "./sheet-format.js";
 import { FUNCS, FUNC_NAMES } from "./sheet-funcs.js";
 import { sheetSystem } from "./sheet-system.js";
@@ -1226,7 +1226,7 @@ export async function startSheet(A, ctx) {
     const pos = el.selectionStart, text = el.value;
     const word = /[A-Za-z][A-Za-z0-9_.]*$/.exec(text.slice(0, pos));
     const before = word ? text.slice(0, pos - word[0].length) : "";
-    const fnPos = word && /[=(,;+\-*/^&<>:\s]$/.test(before);
+    const fnPos = word && /[=(,;{+\-*/^&<>:\s]$/.test(before);
     let html = "";
     // words after the =: "total of cost where status is paid", as the formula it is
     const said = pos === text.length ? X.said.formula(text) : null;
@@ -1947,7 +1947,7 @@ export async function startSheet(A, ctx) {
     const el = G.editing.from === "bar" ? inputEl : edText;
     const before = el.value.slice(0, el.selectionStart).replace(/\s+$/, "");
     if (G.editing.point && el.selectionStart === G.editing.point.end) return true;
-    return /[=(,;+\-*/^&<>:]$/.test(before);
+    return /[=(,;{+\-*/^&<>:]$/.test(before);
   }
   function startPoint(h, e) {
     const E = G.editing;
@@ -2692,7 +2692,7 @@ export async function startSheet(A, ctx) {
   // A cell still open when the page goes is saved as it stands; one that can't be (a formula half typed, a protected
   // cell) asks first.
   const typed = () => { const E = G.editing; return !!E && edText.value !== E.orig; };
-  const savable = () => { const E = G.editing, t = closeBrackets(edText.value); if (E.gone || isProtected(E.r, E.c, E.sid)) return false; if (t.startsWith("=") && t.length > 1) try { parse(t); } catch { return false; } return true; };
+  const savable = () => { const E = G.editing, t = closeBrackets(edText.value); if (E.gone || isProtected(E.r, E.c, E.sid)) return false; if (t.startsWith("=") && t.length > 1) try { parse(ownForm(t, (LOCALES[G.model.book.locale] || LOCALES["en-US"]).dec)); } catch { return false; } return true; };
   bindSaveQueue(Q, {
     before() { if (typed() && savable()) commitEdit(); },
     draft() { if (!typed() || !savable()) return null; const E = G.editing; return [{ op: "cells.set", sheet: E.sid, at: addr(E.r, E.c), values: [[closeBrackets(edText.value)]] }]; },

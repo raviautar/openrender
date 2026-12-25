@@ -25,8 +25,8 @@
 // LAMBDA or deep in names that name each other, and a cell made out of nothing that has to be kept. Calls of a LAMBDA
 // go DEPTH deep, then #NUM!. Counting steps, not time, the page and the server give up at the same formula.
 
-import { parse, parseAddr, parseRange, addr, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
-import { FUNCS, Ref, isRef, isErr, E, err, toNum, toStr, scalar, compareValues, pick, longest, argRange, Lambda, OMITTED, resized, power } from "./sheet-funcs.js";
+import { parse, parseAddr, parseRange, parseOpen, addr, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
+import { FUNCS, PIVOT_VALUE_KINDS, Ref, isRef, isErr, E, err, toNum, toStr, scalar, compareValues, pick, longest, argRange, Lambda, OMITTED, resized, power } from "./sheet-funcs.js";
 import { criterion } from "./sheet-values.js";
 import { forget } from "./sheet-kept.js";
 import { filteredRows, foldedLines, totalsRow } from "./sheet-ops.js";
@@ -569,6 +569,13 @@ export function createEngine(model, opts = {}) {
     // a cell's own format
     fmtOf: (sid, r, c) => fmtOf(sid, r, c),
     formulaAt: (sid, r, c) => sheets.get(sid)?.cells.get(KEY(r, c))?.f || null,
+    // two values by an operator, as a formula has them: + - * / ^ = <> < > <= >=
+    op: (o, x, y) => op(o, x, y),
+    // the formula that fills a cell, with all it fills: {f, r1, c1, r2, c2, v: its rows}, or null
+    filledBy(ref) {
+      const S = sheets.get(ref.sheet), k = KEY(ref.r1, ref.c1), own = S?.cells.get(k), rec = own?.f ? own : S?.spills.get(k);
+      return rec ? { f: rec.f, r1: rec.r, c1: rec.c, r2: rec.area?.r2 ?? rec.r, c2: rec.area?.c2 ?? rec.c, v: rec.arr || [[rec.v]] } : null;
+    },
     // a reference worked out, not written: what is in it is read from now on
     uses(ref) { if (reading) reading.push({ sid: ref.sheet, r1: ref.r1, c1: ref.c1, r2: ref.r2, c2: ref.c2 }); return ref; },
     sheets: () => (model.book?.sheets || []).map((s) => ({ id: s.id, name: s.name })),
@@ -577,7 +584,7 @@ export function createEngine(model, opts = {}) {
       const t = String(text).trim(), hash = t.endsWith("#"), is = names.get(t.toLowerCase());
       if (is) return is.ast ? null : new Ref(is.sid, is.r1, is.c1, is.r2, is.c2);
       const m = /^(?:'((?:[^']|'')+)'|([^!']+))!(.+)$/.exec(t), own = m ? byName.get((m[1] != null ? m[1].replace(/''/g, "'") : m[2]).toLowerCase()) : sid;
-      const g = own && parseRange((m ? m[3] : t).replace(/#$/, ""));
+      const g = own && (parseRange((m ? m[3] : t).replace(/#$/, "")) || parseOpen(m ? m[3] : t));
       return g ? (hash ? spillOf(new Ref(own, g.r1, g.c1)) : new Ref(own, g.r1, g.c1, g.r2, g.c2)) : null;
     },
     // 0 shown, 1 hidden by a filter everyone sees, whatever else hides it too, 2 hidden by hand or in a closed group
@@ -812,19 +819,22 @@ export function createEngine(model, opts = {}) {
     return out;
   }
 
+  // IFERROR(x) with nothing for the error leaves the cell empty; anything else that comes to nothing is 0.
+  const maybeEmpty = (n) => n.t === "fn" && (((n.name === "IFERROR" || n.name === "IFNA") && n.args.length === 1) || n.args.some(maybeEmpty));
+  const none = (ast) => (maybeEmpty(ast) ? null : 0);
   // A formula's result: a value, or an array that spills.
-  function result(v) {
+  function result(v, ast) {
     if (isRef(v)) v = v.single ? valueAt(v.sheet, v.r1, v.c1) : read(v);
     if (Array.isArray(v)) {
       const meta = v.meta;
       v = v.map((row) => row.map((x) => (isRef(x) ? (x.single ? valueAt(x.sheet, x.r1, x.c1) : E.CALC) : Array.isArray(x) || x instanceof Lambda ? E.CALC : x)));
       if (!v.length || !v[0].length) return { v: E.CALC };
       step(v.length * (v[0].length * 2 + 4));
-      if (v.length === 1 && v[0].length === 1) return { v: v[0][0] ?? 0 };
+      if (v.length === 1 && v[0].length === 1) return { v: v[0][0] ?? none(ast) };
       if (meta) v.meta = meta;
-      return { v: v[0][0] ?? 0, arr: v };
+      return { v: v[0][0] ?? none(ast), arr: v };
     }
-    if (v == null) return { v: 0 };
+    if (v == null) return { v: none(ast) };
     if (v instanceof Lambda) return { v: v.native ? E.NAME : E.CALC };
     if (typeof v === "number" && !Number.isFinite(v)) return { v: E.NUM };
     return { v };
@@ -841,7 +851,7 @@ export function createEngine(model, opts = {}) {
     try {
       let out = ev(ast, rec);
       if (far.again) { far.again = false; roll = 0; if (uses) uses.length = 0; out = ev(ast, rec); }
-      return result(out);
+      return result(out, ast);
     } catch (e) {
       if (e instanceof Stop && left >= 0) throw e;         // the server's own time
       return { v: e instanceof Stop ? E.ERROR : e instanceof RangeError ? E.NUM : E.VALUE };
@@ -902,7 +912,7 @@ export function createEngine(model, opts = {}) {
       }
       if (blocked) { rec.v = E.SPILL; rec.want = { r2, c2 }; anchor(S, rec, rec.want); }
       else {
-        rec.v = out.arr[0][0] ?? 0;
+        rec.v = out.v;
         rec.arr = out.arr; rec.area = { r2, c2 };
         for (let r = rec.r; r <= r2; r++) for (let c = rec.c; c <= c2; c++) if (r !== rec.r || c !== rec.c) S.spills.set(KEY(r, c), rec);
         anchor(S, rec, rec.area);
@@ -1226,13 +1236,20 @@ export function createEngine(model, opts = {}) {
         return nodeFmt(n.args.at(-1), inner, depth);
       }
       if (PART_FNS.has(n.name)) return colFrom(n, 0, rec);
-      const shows = FUNCS[n.name]?.shows;
+      const { shows, is } = FUNCS[n.name] || {};
+      if (is) return nodeFmt({ t: "bin", op: is, a: n.args[0], b: n.args[1] }, rec, depth);      // ADD(A1,B1) shows as A1+B1 does
+      if (shows === "money") return `${loc(X.locale).cur}#,##0.00`;
+      if (n.name === "GETPIVOTDATA") {
+        // the look of its figures, when it has one kind of them
+        const g = n.args[1] && areaOf(n.args[1], rec), p = g && X.filledBy({ sheet: g.sid, r1: g.r1, c1: g.c1 });
+        return p?.v.meta?.colFmt && parsed(p.f).args.filter((x, i) => i % 2 && x.t === "str" && PIVOT_VALUE_KINDS.includes(x.v.toLowerCase())).length === 1 ? p.v.meta.colFmt.at(-1) : null;
+      }
       if (shows === "currency") {
         // as the money among its arguments, never as its rate; with no format to go by, an amount is written as one
         const list = (FMT_ARGS[n.name] || ((a) => a))(n.args).map(of), f = list.find(isMoney) || blend(list);
         return f && !isPercentFormat(f) && !dateKind(f) ? (/0\.0/.test(f) ? f : f.replace("#,##0", "#,##0.00")) : "#,##0.00";      // cents, as in Excel, also on a loan of $80,000
       }
-      if (typeof shows === "string") return shows === "percent" ? "0.00%" : shows === "time" ? "h:mm AM/PM" : shows === "datetime" ? `${bookDate()} h:mm AM/PM` : bookDate();
+      if (typeof shows === "string") return shows === "percent" ? "0.00%" : shows === "time" ? "h:mm AM/PM" : shows === "datetime" || (shows === "moment" && typeof rec.v === "number" && rec.v % 1) ? `${bookDate()} h:mm AM/PM` : bookDate();
       if (shows) return blend(shows.map((i) => of(n.args[i])));
       if (DATE_FNS.has(n.name)) return dateIn(n, rec, depth) || bookDate();
       if (n.name === "NOW") return `${bookDate()} h:mm AM/PM`;

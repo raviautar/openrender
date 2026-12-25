@@ -74,8 +74,8 @@ function steps(k, s) {
   return clean(k * s);
 }
 const KEEPS = { shows: [0] };
-num("CEILING", "value, factor", "Rounds up to a multiple of a factor.", (n, s) => (n === 0 || s === 0 ? 0 : n > 0 && s < 0 ? E.NUM : toStep(n, s, Math.ceil)), KEEPS);
-num("FLOOR", "value, factor", "Rounds down to a multiple of a factor.", (n, s) => (n === 0 ? 0 : s === 0 ? E.DIV0 : n > 0 && s < 0 ? E.NUM : toStep(n, s, Math.floor)), KEEPS);
+num("CEILING", "value, [factor]", "Rounds up to a multiple of a factor (1 when left out).", (n, s = 1) => (n === 0 || s === 0 ? 0 : n > 0 && s < 0 ? E.NUM : toStep(n, s, Math.ceil)), KEEPS);
+num("FLOOR", "value, [factor]", "Rounds down to a multiple of a factor (1 when left out).", (n, s = 1) => (n === 0 ? 0 : s === 0 ? E.DIV0 : n > 0 && s < 0 ? E.NUM : toStep(n, s, Math.floor)), KEEPS);
 const upTo = (n, s = 1) => (s === 0 ? 0 : toStep(n, Math.abs(s), Math.ceil)), downTo = (n, s = 1) => (s === 0 ? 0 : toStep(n, Math.abs(s), Math.floor));
 const stepped = (name, args, desc, fn) => def(name, args, desc, gaps(ofNums(args.split(",").length, fn)), KEEPS);
 stepped("CEILING.MATH", "value, [factor], [mode]", "Rounds up to a multiple; with a mode, negative numbers go away from zero.", (n, s, m) => (m && n < 0 ? downTo(n, s) : upTo(n, s)));
