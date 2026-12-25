@@ -28,7 +28,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 // with the browsers it started counted: test/run-lanes.test.mjs checks that one that starts its own is here.)
 export const ONE_AT_A_TIME = [
   "link-drop-browser.test.mjs", "undo-inside-browser.test.mjs",
-  "code-empty-browser.test.mjs", "design-habits-browser.test.mjs", "canvas-gone-browser.test.mjs", "comment-adopt-browser.test.mjs", "agent-away-browser.test.mjs", "made-from-board-browser.test.mjs", "hosted-board-written-browser.test.mjs",
+  "code-empty-browser.test.mjs", "part-browser.test.mjs", "design-habits-browser.test.mjs", "canvas-gone-browser.test.mjs", "comment-adopt-browser.test.mjs", "agent-away-browser.test.mjs", "made-from-board-browser.test.mjs", "hosted-board-written-browser.test.mjs",
   "versions-compare-browser.test.mjs", "versions-bar-browser.test.mjs", "doc-by-hand-browser.test.mjs", "doc-lists-totals-browser.test.mjs", "doc-together-browser.test.mjs", "doc-tab-undo-browser.test.mjs", "doc-put-back-browser.test.mjs", "doc-split-twice-browser.test.mjs",
   "comment-reply-at-once-browser.test.mjs",
   "design-heading-dblclick-browser.test.mjs",
@@ -37,7 +37,7 @@ export const ONE_AT_A_TIME = [
   "deck-numbers-browser.test.mjs",
   "doc-beside-browser.test.mjs",
   "import-many-browser.test.mjs", "tabs-browser.test.mjs", "note-kind-browser.test.mjs", "parts-late-browser.test.mjs", "comment-gone-browser.test.mjs", "comment-near-pin-browser.test.mjs", "board-press-browser.test.mjs", "board-caption-move-browser.test.mjs", "layers-move-browser.test.mjs", "rename-undo-browser.test.mjs", "phone-canvas-browser.test.mjs", "agent-card-comment-browser.test.mjs", "design-start-browser.test.mjs", "comment-offline-browser.test.mjs", "comment-thumb-browser.test.mjs", "agent-card-seen-browser.test.mjs",
-  "look.test.mjs", "exports-out.test.mjs", "host-export.test.mjs", "keys-design.test.mjs", "agent-docs.test.mjs",
+  "look-doc-pages-browser.test.mjs", "look-phone-browser.test.mjs", "look.test.mjs", "exports-out.test.mjs", "host-export.test.mjs", "keys-design.test.mjs", "agent-docs.test.mjs",
   "canvas-buttons-browser.test.mjs", "slides.test.mjs", "slide-buttons-browser.test.mjs", "slides-habits-browser.test.mjs", "slides-drop-browser.test.mjs", "deck-back-browser.test.mjs", "phone-deck-browser.test.mjs", "page-head.test.mjs",
   "cdp.test.mjs", "sheet-buttons-browser.test.mjs", "doc-buttons-browser.test.mjs", "doc-viewing-browser.test.mjs", "doc-end-browser.test.mjs", "page-file.test.mjs",
   "dash-buttons-browser.test.mjs", "agent-sheets.test.mjs", "design-files.test.mjs", "host-agent.test.mjs",

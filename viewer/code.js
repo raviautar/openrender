@@ -15,6 +15,7 @@ import { LANGUAGES, languageOf } from "./code-langs.js";
 import { renderOf, followRender } from "./tabs.js";
 import { keptCount, many, runtimeInfo } from "./render-call.js";
 import { merge3, diffLines, hunks } from "./code-diff.js";
+import { setParam } from "./part-params.js";
 import { mdPage } from "./md-page.js";
 import { askText } from "./doc-ask.js";
 import { wordsPicked } from "./tell-selected.js";
@@ -96,8 +97,8 @@ export async function startCode(A, ctx = {}) {
       ${btn("cv-copy", icon("copy", 16), "Copy the code")}${btn("cv-download", icon("download", 16), "Download")}${btn("cv-reload", icon("refresh", 16), "Reload")}${btn("cv-full", icon("fullscreen", 16), "Full screen")}`);
     $(".cv-seg", left).addEventListener("click", (e) => { const b = e.target.closest("[data-view]"); if (b) setView(b.dataset.view); });
     $(".cv-lang", left).addEventListener("click", (e) => openMenu(e.currentTarget, languageItems()));
-    $("#cv-undo")?.addEventListener("click", () => { S.ed?.undo(); S.ed?.focus(); });
-    $("#cv-redo")?.addEventListener("click", () => { S.ed?.redo(); S.ed?.focus(); });
+    $("#cv-undo")?.addEventListener("click", () => { if (byStep()) return step(true); S.ed?.undo(); S.ed?.focus(); });
+    $("#cv-redo")?.addEventListener("click", () => { if (byStep()) return step(false); S.ed?.redo(); S.ed?.focus(); });
     $("#cv-copy")?.addEventListener("click", copyCode);
     $("#cv-download")?.addEventListener("click", (e) => { const items = exportItems(); if (items.length === 1) items[0].onSelect(); else openMenu(e.currentTarget, items, { align: "right" }); });
     $("#cv-reload")?.addEventListener("click", () => run({ again: true }));
@@ -118,7 +119,7 @@ export async function startCode(A, ctx = {}) {
     lang.disabled = ro();
     lang.innerHTML = `<span>${esc(languageOf(S.c.language)?.name || "Plain text")}</span>${ro() ? "" : icon("down", 13)}`;
     const ed = $(".cv-edit", right);
-    if (ed) ed.hidden = S.view !== "code" || ro();
+    if (ed) ed.hidden = !(S.view === "code" || byStep()) || ro();
     const reload = $("#cv-reload"), full = $("#cv-full");
     if (reload) reload.hidden = S.view !== "preview";
     if (full) full.hidden = S.view !== "preview";
@@ -137,7 +138,7 @@ export async function startCode(A, ctx = {}) {
   }
   function syncUndo() {
     const u = $("#cv-undo"), r = $("#cv-redo");
-    if (u) { u.disabled = !S.ed?.canUndo(); r.disabled = !S.ed?.canRedo(); }
+    if (u) { u.disabled = byStep() ? !steps.done.length : !S.ed?.canUndo(); r.disabled = byStep() ? !steps.undone.length : !S.ed?.canRedo(); }
   }
   function state(text) {
     const el = $(".cv-state", left);
@@ -221,6 +222,44 @@ export async function startCode(A, ctx = {}) {
     state();
     return ok;
   }
+  // ---------- a 3D part's parameters: one changed beside the part goes into its code, a step of Undo each
+
+  const steps = { done: [], undone: [] };
+  const byStep = () => kind() === "part" && S.view === "preview";
+  let paramTurn = Promise.resolve();
+  const keepParam = (name, value, o) => (paramTurn = paramTurn.then(() => putParam(name, value, o)).catch((e) => toast(`Not saved: ${e.message}`, { error: true })));
+  async function putParam(name, value, { step = true } = {}) {
+    if (ro() || bare) return;
+    if (S.dirty || S.saving) await flush();
+    for (let again = 0; ; again++) {
+      const set = setParam(S.c.text, name, value), was = S.c.hash;
+      if (!set) return toast(`“${name}” is worked out in the code, so this change stays on this page only. Ask your agent to change it.`, { ms: 7000 });
+      let r;
+      try { r = await req("PUT", base, { text: set.text, base: was, client: CLIENT }); } catch (e) { if (e.status !== 409 || again > 1) throw e; await bringIn(); continue; }
+      S.c = { ...S.c, ...clean(r), text: set.text };
+      // the part shown is this one already
+      if (S.ran === was) { S.ran = r.hash; if (S.frame?.hash === was) S.frame.hash = r.hash; }
+      S.ed?.setText(set.text, { external: true });
+      if (step) { steps.done.push({ name, from: set.was, to: value }); steps.undone = []; }
+      bar(); fire("render"); report();
+      return;
+    }
+  }
+  function step(back) {
+    const s = (back ? steps.done : steps.undone).pop();
+    if (!s || ro()) return;
+    (back ? steps.undone : steps.done).push(s);
+    const v = back ? s.from : s.to;
+    tell("param-set", { name: s.name, value: v });
+    keepParam(s.name, v, { step: false });
+    syncUndo();
+  }
+  addEventListener("keydown", (e) => {
+    if (!(e.metaKey || e.ctrlKey) || e.altKey || e.key.toLowerCase() !== "z" || !byStep() || e.defaultPrevented || e.target?.closest?.("input, textarea, [contenteditable]")) return;
+    e.preventDefault();
+    step(!e.shiftKey);
+  });
+
   // What a write answers, as the fields read() gives.
   const clean = (r) => ({ hash: r.hash, version: r.version, kind: r.kind, language: r.language, file: r.file, problem: r.problem, external: r.external, refused: r.refused, untouched: false });
   function took(c, { outside = false } = {}) {
@@ -415,7 +454,7 @@ export async function startCode(A, ctx = {}) {
       show(f);
       if (S.view === "preview" && !bare) { note.hidden = false; note.innerHTML = `<span>The render is still starting.</span><button type="button" class="btn small" data-k="stop">Stop it</button>`; }
     }, SLOW_MS);
-    el.src = `/a/${enc(A.id)}/run/?${new URLSearchParams({ h: S.c.hash, ...(version ? { v: version } : {}), ...(bare ? { card: 1 } : {}), ...(dark() && kind() === "mermaid" ? { theme: "dark" } : {}), ...(again ? { r: Date.now() } : {}) })}`;
+    el.src = `/a/${enc(A.id)}/run/?${new URLSearchParams({ h: S.c.hash, ...(version ? { v: version } : {}), ...(bare ? { card: 1 } : {}), ...(dark() && (kind() === "mermaid" || kind() === "part") ? { theme: "dark" } : {}), ...(kind() === "part" ? { ...(bare && new URLSearchParams(location.search).get("views") === "4" ? { views: 4 } : {}), ...(S.cam ? { cam: S.cam.join() } : {}) } : {}), ...(again ? { r: Date.now() } : {}) })}`;
     if (K1().runs) bridge(f).finally(() => { if (S.next === f) pv.append(el); }); else pv.append(el);
     showProblem();
   }
@@ -455,7 +494,8 @@ export async function startCode(A, ctx = {}) {
           drop(f); if (S.frame === f) S.frame = null; if (S.next === f) S.next = null;
           mem.set(null);
           addError({ kind: "left", message: "The render keeps loading itself again, so it stopped." });
-        }
+        // a part takes a moment to make: its page is there from the start and says so
+        } else if (kind() === "part" && !S.frame && !bare) show(f);
         return;
       case "ready":
         if (f.ready) return;
@@ -485,6 +525,11 @@ export async function startCode(A, ctx = {}) {
         S.scroll = { x: num(m.x, 0), y: num(m.y, 0), z: Math.min(100, Math.max(0.01, num(m.z, 1))) };
         return fire("view");
       }
+      // A 3D part: how it is turned (kept over a new version of it), a parameter let go of, ⌘Z in it, and what came out.
+      case "cam": if (S.frame === f && Array.isArray(m.at) && (m.at.length === 3 || m.at.length === 4) && m.at.every(Number.isFinite)) S.cam = m.at.map(Number); return;
+      case "param": if (S.frame === f && kind() === "part" && typeof m.name === "string" && m.name.length < 200 && ["number", "string", "boolean"].includes(typeof m.value) && String(m.value).length <= 200) keepParam(m.name, m.value); return;
+      case "step": if (S.frame === f && byStep()) step(m.back === true); return;
+      case "made": f.made = m; return;
       case "view": if (typeof m.z === "number" && m.z > 0 && m.z < 100) $(".cv-zval", stage).textContent = `${Math.round(m.z * 100)}%`; return;
       case "at": case "exported": case "part": case "typed": {
         const a = typeof m.id === "string" ? S.asks.get(m.id) : null;
@@ -617,7 +662,8 @@ export async function startCode(A, ctx = {}) {
       const f = S.frame, end = bare && watch && f?.loadedAt != null ? f.loadedAt + watch * 1000 : Infinity;
       const errors = (S.c.problem ? [S.c.problem] : S.errors.filter((e) => e.frame !== f || e.at == null || e.at <= end).sort((a, b) => (a.kind === "blocked") - (b.kind === "blocked"))).map(({ kind: k, message, line, col }) => ({ kind: k, message, line, col }));
       const watched = S.frame?.since ? Math.floor((Date.now() - S.frame.since) / 1000) : 0;
-      send({ hash: S.c.hash, errors, watched, ...(bare ? { by: "server" } : {}) });
+      const m = S.frame?.made, made = m && kind() === "part" ? { made: { size: m.size, volume: m.volume, solids: m.solids, parts: m.parts, gap: m.gap } } : {};
+      send({ hash: S.c.hash, errors, watched, ...made, ...(bare ? { by: "server" } : {}) });
       if (bare && watch && watched >= watch) window.openRenderWatched = true;
       else if (bare && errors.some((e) => e.kind !== "blocked")) setTimeout(() => { window.openRenderWatched = true; }, 400);
     }, bare ? 0 : 250);
@@ -675,17 +721,19 @@ export async function startCode(A, ctx = {}) {
   const fileName = (ext) => `${safeFileName(A.title).slice(0, 80)}.${ext}`;
   async function picture(as) {
     await setView("preview");
-    const r = await ask("export", { as }, 15000);
+    const r = await ask("export", { as }, kind() === "part" ? 90000 : 15000);
     if (as === "svg" && r?.ok === true && typeof r.svg === "string") return saveBlob(new Blob([r.svg], { type: "image/svg+xml" }), fileName("svg"));
     if (as === "png" && r?.ok === true && r.png instanceof Blob && r.png.size < 100 * 1024 * 1024) return saveBlob(new Blob([r.png], { type: "image/png" }), fileName("png"));
+    if (r?.ok === true && r.file instanceof Blob && r.file.size < 300 * 1024 * 1024) return saveBlob(new Blob([r.file], { type: "application/octet-stream" }), fileName(as));
     toast(words(r?.error, 200) || "The picture isn't drawn yet. Fix its error first, then download it.", { error: true, ms: 5000 });
   }
   // For an agent's export the server opens the bare page and asks it for the picture a person would save (lib/page-file.mjs).
   if (bare) window.openRenderFile = async (as) => {
-    const r = await ask("export", { as }, 15000);
+    const r = await ask("export", { as }, kind() === "part" ? 70000 : 15000);
     if (as === "svg" && r?.ok === true && typeof r.svg === "string") return { text: r.svg };
-    if (as === "png" && r?.ok === true && r.png instanceof Blob && r.png.size < 100 * 1024 * 1024) {
-      return { data: await new Promise((done) => { const f = new FileReader(); f.onload = () => done(String(f.result).split(",")[1]); f.readAsDataURL(r.png); }) };
+    const blob = r?.ok === true && (as === "png" ? r.png : r.file);
+    if (blob instanceof Blob && blob.size < 100 * 1024 * 1024) {
+      return { data: await new Promise((done) => { const f = new FileReader(); f.onload = () => done(String(f.result).split(",")[1]); f.readAsDataURL(blob); }) };
     }
     return { error: words(r?.error, 200) || "the picture isn't drawn: fix the render's error first" };
   };
@@ -700,6 +748,9 @@ export async function startCode(A, ctx = {}) {
     const own = { label: `Download .${ext}`, icon: "download", desc: kind() === "mermaid" ? "The diagram's text" : undefined, onSelect: async () => { if (S.dirty) await flush(); location.href = `${base}/download${version ? `?version=${enc(version)}` : ""}`; filesStay(); } };
     if (kind() === "svg") return [own, { label: "Download as PNG", icon: "image", onSelect: () => picture("png") }];
     if (kind() === "mermaid") return [{ label: "Download as SVG", icon: "image", onSelect: () => picture("svg") }, { label: "Download as PNG", icon: "image", onSelect: () => picture("png") }, own];
+    if (kind() === "part") return [
+      { label: "STL", icon: "download", desc: "For 3D printing", onSelect: () => picture("stl") }, { label: "3MF", icon: "download", desc: "For 3D printing, with its colours and names", onSelect: () => picture("3mf") },
+      { label: "STEP", icon: "download", desc: "For CAD: exact, not triangles", onSelect: () => picture("step") }, { label: "PNG", icon: "image", desc: "The part as it is turned now", onSelect: () => picture("png") }, own];
     // A Markdown file goes out as a doc does (lib/docs.mjs): with its headings, tables and code laid out.
     if (md() && !version) return [{ label: "Word", icon: "doc", onSelect: () => asDoc("docx") }, { label: "PDF", icon: "download", onSelect: () => asDoc("pdf") }, { label: "HTML", icon: "code", desc: "One file that opens anywhere", onSelect: () => asDoc("html") }, "-", own];
     return [own];
@@ -1022,7 +1073,7 @@ export async function startCode(A, ctx = {}) {
     }, 150);
   }
 
-  const restyle = () => { S.ed?.setDark(dark()); if (kind() === "mermaid" && S.ran) { S.ran = null; if (S.view === "preview") run(); } };
+  const restyle = () => { S.ed?.setDark(dark()); if (kind() === "part") tell("theme", { dark: dark() }); if (kind() === "mermaid" && S.ran) { S.ran = null; if (S.view === "preview") run(); } };
   matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", restyle);
   new MutationObserver(restyle).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   addEventListener("pagehide", () => { mem.set(null); });
@@ -1044,7 +1095,7 @@ export async function startCode(A, ctx = {}) {
     // The words picked, for his agent (tell-selected.js)
     selectedWords() { const p = picked(); return p ? [`the words ${wordsPicked(p.words)} on ${p.last > p.line ? `lines ${p.line} to ${p.last}` : `line ${p.line}`}`] : []; },
     flush, unsaved: () => S.dirty || !!S.saving || !!S.conflict,       // agent-live.js waits for them before it undoes anything
-    history: { get canUndo() { return !!S.ed?.canUndo(); }, get canRedo() { return !!S.ed?.canRedo(); }, undo: () => S.ed?.undo(), redo: () => S.ed?.redo() },
+    history: { get canUndo() { return byStep() ? !!steps.done.length : !!S.ed?.canUndo(); }, get canRedo() { return byStep() ? !!steps.undone.length : !!S.ed?.canRedo(); }, undo: () => (byStep() ? step(true) : S.ed?.undo()), redo: () => (byStep() ? step(false) : S.ed?.redo()) },
     _state: S,
   };
 }

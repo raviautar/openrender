@@ -19,7 +19,7 @@
 // a time once the canvas rests. Pan and zoom move two layers (the canvas and the board names) and do the rest
 // once per frame. ?perf shows the numbers.
 
-import { icon, typeMark, esc, decoded, toast, confirmDialog, openMenu, menuOpen, SHOWN_VERSION, artifactFileUrl, artifactReadUrl, takePrefetch } from "./ui.js";
+import { icon, typeMark, esc, decoded, toast, confirmDialog, openMenu, menuOpen, SHOWN_VERSION, artifactFileUrl, artifactReadUrl } from "./ui.js";
 import { statusOf } from "./threads.js";
 import { applyOps, invertOps, normalize, randomId, pageOfItem, duplicatePageOps, changedBy, withWas, shownOn } from "./canvas-ops.js";
 import { initPageList } from "./page-list.js";
@@ -131,7 +131,6 @@ export async function startDesign(artifact) {
     Object.defineProperty(S, "pending", { get: () => save.Q.pending, configurable: true });
     Object.assign(api, { writeBoard: save.writeBoard, boardText: save.boardText });
     back = await save.start();
-    if (back.saved || back.refused.length) takePrefetch("canvas")?.catch(() => {});      // read before those were in
   }
   const waits = EXPORTING || SHOWN_VERSION ? null : waitsFor(S.a);
   // (Said also when the design can't be read now: what was refused isn't kept any more.)
@@ -163,8 +162,7 @@ async function fetchCanvas() {
 }
 
 async function loadData() {
-  const pre = SHOWN_VERSION ? null : takePrefetch("canvas");
-  const j = await (pre ? pre.catch(() => fetchCanvas()) : fetchCanvas());
+  const j = await fetchCanvas();
   S.server = normalize(j.canvas);
   S.rev = j.rev;
   rebuildData();
@@ -182,14 +180,9 @@ function boardUrl(file) {
 async function loadBackgrounds() {
   if (SHOWN_VERSION) return;
   try {
-    const pre = takePrefetch("backgrounds");
-    let bg = pre ? await pre.catch(() => null) : null;
-    if (!bg) {
-      const res = await fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/canvas/backgrounds`);
-      if (!res.ok) return;
-      bg = await res.json();
-    }
-    Object.assign(S.bg, bg);
+    const res = await fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/canvas/backgrounds`);
+    if (!res.ok) return;
+    Object.assign(S.bg, await res.json());
     for (const f of Object.keys(S.shown?.boards || {})) if (!(f in S.bg)) S.bg[f] = "#fff";
     for (const it of S.items.values()) it.el.style.background = S.bg[it.file] || "#fff";
   } catch {}

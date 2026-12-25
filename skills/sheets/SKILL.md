@@ -1,6 +1,6 @@
 ---
 name: sheets
-description: Build and change spreadsheets in OpenRender while the user edits the same sheet. Use for a sheet, spreadsheet, budget, tracker, model with formulas, chart or pivot table, comments on a cell, or an Excel or CSV file in or out.
+description: Build and change spreadsheets in OpenRender while the user edits the same sheet. Use for a sheet, budget, shift plan, schedule, tracker, model with formulas, chart or pivot table, comments on a cell, or an Excel or CSV file in or out.
 ---
 
 # Sheets in OpenRender
@@ -22,7 +22,7 @@ Follow the openrender skill's loop; read with `get_sheet`, write with `set_cells
 
 Prefer formulas over numbers you worked out yourself: a total is `=SUM(B2:B9)`, not 1,240, so it stays right when the user changes a value.
 
-A file the user has goes in whole, not typed over: `import_file {path}` makes a sheet from an Excel, CSV or TSV file, with `id` it adds tabs to that one (`sheet` fills an empty tab). A CSV is read as typed, so 7.50 becomes 7.5 and =1+2 a formula (a code like 007 stays as it is): `text: true` keeps every field as written. Tell the user what the answer says didn't come in.
+A file the user has goes in whole, not typed over: `import_file {path}` makes a sheet from an Excel, CSV or TSV file, with `id` it adds tabs to that one (`sheet` fills an empty tab). A CSV is read as typed, so 7.50 is the number 7.5 (a column with two decimals all through shows them) and =1+2 a formula (a code like 007 stays as it is): `text: true` keeps every field as written. Tell the user what the answer says didn't come in.
 
 ## Protected cells
 
@@ -30,9 +30,9 @@ A file the user has goes in whole, not typed over: `import_file {path}` makes a 
 
 ## Formulas
 
-References are `A1`, `$A$1` (fixed when copied), `A1:C9`, whole columns `B:B` and rows `2:2`, another tab `Sheet2!A1` or `'My data'!A1:B4`, and named ranges. Operators: `+ - * / ^ &` (joins text), `= <> < > <= >=`, `%`.
+References are `A1`, `$A$1` (fixed when copied), `A1:C9`, whole columns `B:B` and rows `2:2`, `A2:A` (to the end of the column), a table's cells `Costs[Amount]`, another tab `Sheet2!A1` or `'My data'!A1:B4`, and named ranges. Operators: `+ - * / ^ &` (joins text), `= <> < > <= >=`, `%`.
 
-There are 508 functions: Excel's, under their Excel names, and PIVOT. `sheet_functions {search: "XLOOKUP"}` (CLI: `openrender sheet-functions xlookup`) says what one takes and does, and finds them by a word ("date", "regex", "loan"). Not there: FORECAST.ETS, GETPIVOTDATA, IMAGE, STOCKHISTORY, WEBSERVICE, the CUBE functions and Google's QUERY. An unknown name gives `#NAME?` and the formula stays as typed.
+There are 536 functions: Excel's, under their Excel names, Google's own (QUERY, ISBETWEEN, TO_DATE, COUNTUNIQUEIFS) and PIVOT. `sheet_functions {search: "XLOOKUP"}` (CLI: `openrender sheet-functions xlookup`) says what one takes and does, and finds them by a word ("date", "regex", "loan"). Not there: FORECAST.ETS, IMAGE, STOCKHISTORY, GOOGLEFINANCE, IMPORTRANGE, WEBSERVICE and the CUBE functions. An unknown name gives `#NAME?` and the formula stays as typed.
 
 - LET names a step, LAMBDA makes a function: `=LET(t, SUM(B2:B9), t/COUNT(B2:B9))`, `=MAP(A2:A9, LAMBDA(x, x*2))`, with REDUCE, SCAN, BYROW, BYCOL and MAKEARRAY.
 - `name.set {name: "WithTax", ref: "=LAMBDA(x, x*1.21)"}` gives the workbook a function of its own: `=WithTax(B2)`.

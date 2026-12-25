@@ -11,6 +11,7 @@ import { selectedNow } from "./selected.mjs";
 import { userOn } from "./user-on.mjs";
 import crypto from "node:crypto";
 import { replacedList } from "../lib/unseen-words.mjs";
+import { nothingIn } from "../lib/parts.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isUtf8 } from "node:buffer";
 import { shown } from "./show-file.mjs";
@@ -20,7 +21,7 @@ import { makeCopier } from "./copy.mjs";
 import { OPS_TOOLS, makeOpsTools, noteCanvasWords } from "./ops-tools.mjs";
 import { HOW, READS } from "./how.mjs";
 import { nextStep } from "./next-step.mjs";
-import { KIND, kindWords } from "./kinds.mjs";
+import { KIND, kindWords, giveLink } from "./kinds.mjs";
 import { nearText, spotsOf, looseSpots } from "../viewer/near-text.js";
 export { STICKY_FILLS, NOTE_KINDS };
 export { downloaded } from "./file-tools.mjs";
@@ -40,7 +41,7 @@ import { MOTION_TOOLS, makeMotionTools, motionFile, motionBrief, timesToSee, war
 import { kindOf } from "../viewer/code-kinds.js";
 import { languageOf } from "../viewer/code-langs.js";
 import { HOME_TOOLS, makeHomeTools } from "./home-tools.mjs";
-import { makeSeen, baseArg, MEANT, isStale, staleText, unreadText, whoChanged } from "./seen.mjs";
+import { makeSeen, baseArg, MEANT, isStale, staleText, goneText, unreadText, whoChanged } from "./seen.mjs";
 import { readArgs, nearest } from "./args.mjs";
 import { say } from "./say.mjs";
 import { localFile } from "./local-file.mjs";
@@ -123,7 +124,7 @@ export const TOOLS = [
   },
   {
     name: "create_artifact",
-    description: "Make an artifact; give the user its link at once, they see it fill. A web page, React, SVG, Mermaid, code file: create_code.",
+    description: "Make an artifact; give the user its link at once, they see it fill. A web page, React, SVG, Mermaid, 3D part, code file: create_code.",
     inputSchema: obj({
       type: { type: "string", enum: ["design", "whiteboard", "doc", "slides", "sheet", "dashboard", "design-system", "motion"] },
       title: { type: "string" },
@@ -131,7 +132,7 @@ export const TOOLS = [
       design_system: { type: ["string", "null"], description: "Its id; else the user's default; null: none." },
       made_from: { type: "string" },
     }, ["type"]),
-    reads: { type: { type: "string", enum: ["design", "whiteboard", "doc", "slides", "sheet", "dashboard", "data", "design-system", "code", "html", "react", "svg", "mermaid", "motion"] }, kind: { type: "string", enum: ["html", "react", "svg", "mermaid", "code"] }, language: { type: "string" } },
+    reads: { type: { type: "string", enum: ["design", "whiteboard", "doc", "slides", "sheet", "dashboard", "data", "design-system", "code", "html", "react", "svg", "mermaid", "motion"] }, kind: { type: "string", enum: ["html", "react", "svg", "mermaid", "part", "code"] }, language: { type: "string" } },
   },
   {
     name: "get_artifact",
@@ -544,22 +545,22 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       if (motion != null && type !== "motion") throw new ToolError("motion goes with type motion");
       const file = motion == null ? null : motionFile(motion, ToolError);      // a file that isn't right makes nothing
       const isCode = type === "code" || !!kindOf(type);
-      if (!isCode && (kind != null || language != null)) throw new ToolError("kind and language are for create_code: a web page, a React component, an SVG, a Mermaid diagram or a code file");
+      if (!isCode && (kind != null || language != null)) throw new ToolError("kind and language are for create_code: a web page, a React component, an SVG, a Mermaid diagram, a 3D part or a code file");
       if (language != null && !languageOf(language)) throw new ToolError(`unknown language ${JSON.stringify(language)}; give a name or an extension, like python or .py`);
       let a = await client.call("POST", "/api/artifacts", { type, ...(title == null ? {} : { title }), ...(kind == null ? {} : { kind }), ...(language == null ? {} : { language }), ...(system === undefined ? {} : { designSystem: system }), ...(from == null ? {} : { from }), ...(guess ? { fromGuess: guess } : {}) });
       if (a.type === "code") {
         const c = await client.call("GET", `/api/artifacts/${enc(a.id)}/code`);
-        return pretty({ id: a.id, type: a.type, kind: c.kind, language: c.language, title: a.title, hash: c.hash, url: artifactLink(a.id), tell: "Give the user this link; the page updates live while you work. Write its text with edit_code {code} and this hash as base." });
+        return pretty({ id: a.id, type: a.type, kind: c.kind, language: c.language, title: a.title, hash: c.hash, url: artifactLink(a.id), tell: `${giveLink(artifactLink(a.id))}; the page updates live while you work. Write its text with edit_code {code} and this hash as base.` });
       }
       if (a.type === "motion") {
         let m = await client.call("GET", `/api/artifacts/${enc(a.id)}/motion`);
         if (file) {
           try { m = await client.call("PUT", `/api/artifacts/${enc(a.id)}/motion`, { motion: file, base: m.hash, as: "agent", name: agent() || "Agent", client: "mcp" }); } catch (e) { throw new ToolError(`Made ${a.id} (${artifactLink(a.id)}), but its file wasn't written: ${e.message}. Write it with write_motion.`); }
         }
-        return pretty({ id: a.id, type: a.type, title: a.title, base: seen.wrote(a.id, "project/motion.json", m.hash), ...(file ? { length: m.length, scenes: m.scenes } : {}), ...(m.warnings ? { warnings: warned(m.warnings) } : {}), ...(file ? { look_at_times: timesToSee(file) } : {}), ...(a.designSystem ? { designSystem: a.designSystem, build_with: "Its colours and type come from this design system: var(--ground), var(--ink), var(--muted), var(--accent), fonts heading and body, and every other name get_motion lists." } : {}), url: artifactLink(a.id), tell: `Give the user this link; the page updates live while you work. ${file ? `${m.warnings ? "Put the warnings right, then look" : "Nothing looks wrong on paper. Look"} at it: look_at with these times.` : "Write it with write_motion; the motion skill says how."}` });
+        return pretty({ id: a.id, type: a.type, title: a.title, base: seen.wrote(a.id, "project/motion.json", m.hash), ...(file ? { length: m.length, scenes: m.scenes } : {}), ...(m.warnings ? { warnings: warned(m.warnings) } : {}), ...(file ? { look_at_times: timesToSee(file) } : {}), ...(a.designSystem ? { designSystem: a.designSystem, build_with: "Its colours and type come from this design system: var(--ground), var(--ink), var(--muted), var(--accent), fonts heading and body, and every other name get_motion lists." } : {}), url: artifactLink(a.id), tell: `${giveLink(artifactLink(a.id))}; the page updates live while you work. ${file ? `${m.warnings ? "Put the warnings right, then look" : "Nothing looks wrong on paper. Look"} at it: look_at with these times.` : "Write it with write_motion; the motion skill says how."}` });
       }
       if (system && a.designSystem !== system) a = await client.call("PATCH", `/api/artifacts/${enc(a.id)}`, { designSystem: system });      // a server that makes renders its own way
-      return pretty({ id: a.id, type: a.type, title: a.title, url: artifactLink(a.id), ...(a.designSystem ? { designSystem: a.designSystem, build_with: a.type === "doc" ? "It uses this design system: its headings and words show in the system's fonts and its links in its accent. Write Markdown as usual." : a.type === "sheet" ? await sheetSystemLine(client, a.id) : a.type === "data" ? `It uses this design system: ${DASH_ON}` : a.type === "whiteboard" ? `It uses this design system: a fill or color can be var(--name) of its colours, and its words are in the system's font. Its names: get_design_system ${a.designSystem}.` : `It uses this design system${system === undefined ? ", the user's default for new ones" : ""}: read it with get_design_system ${a.designSystem} and build with its var(--name) tokens, type classes and components' classes (a component's markup: path api/components/<Comp>.md).` } : {}), tell: "Give the user this link; the page updates live while you work." });
+      return pretty({ id: a.id, type: a.type, title: a.title, url: artifactLink(a.id), ...(a.designSystem ? { designSystem: a.designSystem, build_with: a.type === "doc" ? "It uses this design system: its headings and words show in the system's fonts and its links in its accent. Write Markdown as usual." : a.type === "sheet" ? await sheetSystemLine(client, a.id) : a.type === "data" ? `It uses this design system: ${DASH_ON}` : a.type === "whiteboard" ? `It uses this design system: a fill or color can be var(--name) of its colours, and its words are in the system's font. Its names: get_design_system ${a.designSystem}.` : `It uses this design system${system === undefined ? ", the user's default for new ones" : ""}: read it with get_design_system ${a.designSystem} and build with its var(--name) tokens, type classes and components' classes (a component's markup: path api/components/<Comp>.md).` } : {}), tell: `${giveLink(artifactLink(a.id))}; the page updates live while you work.` });
     },
 
     async get_artifact({ id: aid }) {
@@ -649,7 +650,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       let buf = await readBytes(aid, path, true);
       // a design system's files are named without project/ everywhere else
       if (buf == null && !path.startsWith("project/") && (await getArtifact(aid)).type === "design-system") { buf = await readBytes(aid, `project/${path}`, true); if (buf != null) path = `project/${path}`; }
-      if (buf == null) throw new ToolError(await noFile(aid, path));
+      if (buf == null) { seen.note(aid, path, null); throw new ToolError(await noFile(aid, path)); }
       const note = `base: ${seen.note(aid, path, contentHash(buf))}`;
       return shown(buf, note);
     },
@@ -669,11 +670,12 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       const theme = THEME_CSS.test(path) && (await getArtifact(aid)).type === "slides", old = theme ? await readBytes(aid, path) : null;
       if (from == null) {
         const cur = await readBytes(aid, path);
-        if (cur?.length && !cur.equals(body)) throw new ToolError(unreadText(path, how, "write_file", /^assets\//.test(path) ? "A new picture can take a name of its own instead." : ""));
+        if (cur?.length && !cur.equals(body) && !nothingIn((await getArtifact(aid)).type, path, cur.toString("utf8"))) throw new ToolError(unreadText(path, how, "write_file", /^assets\//.test(path) ? "A new picture can take a name of its own instead." : ""));
         from = contentHash(cur);
       }
       let r;
       try { r = await writeBytes(aid, path, body, from); } catch (e) {
+        if (isStale(e) && (await readBytes(aid, path).catch(() => "")) == null) { seen.note(aid, path, null); throw new ToolError(goneText(path, "write_file")); }
         if (isStale(e)) throw new ToolError(staleText(path, how, "write_file"));
         throw e;
       }
@@ -905,7 +907,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   Object.assign(handlers, makeChangeTools({ when, client, artifactLink, agent, ToolError }).handlers);
   const slides = makeSlideTools({ client, artifactLink, agent, ToolError, seen });
   Object.assign(handlers, slides.handlers);
-  Object.assign(handlers, makeOpsTools({ ToolError, seen, artifactLink, who: (aid, path) => whoChanged(client, aid, seen.when(aid, path), agent() || "Agent"), canvas: { loadCanvas, ops, readBytes, boardHtml, boards: { file: boardFile, patch: boardPatch, spot: freeSpot, copier } }, deck: slides.deck }).handlers);
+  Object.assign(handlers, makeOpsTools({ ToolError, seen, artifactLink, local: platform !== "hosted", who: (aid, path) => whoChanged(client, aid, seen.when(aid, path), agent() || "Agent"), canvas: { loadCanvas, ops, readBytes, boardHtml, boards: { file: boardFile, patch: boardPatch, spot: freeSpot, copier } }, deck: slides.deck }).handlers);
   // What turn_into made is this connection's own write: its slides and tabs count as read, so the next write needs no read first.
   const madeHere = async (id, type) => { if (platform === "hosted") return; if (type === "slides") await handlers.get_deck({ id, html: true }); else if (type === "doc") await handlers.get_doc({ id }); };
   Object.assign(handlers, makeTurnTools({ client, artifactLink, agent, ToolError, made: madeHere }).handlers);
@@ -1020,7 +1022,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     const parts = r?.content ? r.content : typeof r === "string" ? [{ type: "text", text: r }] : [{ type: "text", text: r.text }, { type: "text", text: r.note }];
     // How to build this kind, the first time this connection makes or reads one (on the hosted site, where each call
     // stands alone, when it makes one).
-    const kind = name === "create_artifact" ? (given.type === "dashboard" ? "data" : given.type) : name === "create_code" ? (["svg", "mermaid", "code"].includes(given.kind) ? null : "code") : platform === "hosted" || given.report || given.path != null ? null : READS[name];
+    const kind = name === "create_artifact" ? (given.type === "dashboard" ? "data" : given.type) : name === "create_code" ? (["svg", "mermaid", "code"].includes(given.kind) ? null : given.kind === "part" ? "part" : "code") : name === "get_code" && /^.*\bkind: part\b|"kind": "part"/m.test(parts[0]?.text?.slice(0, 400) || "") ? "part" : platform === "hosted" || given.report || given.path != null ? null : READS[name];
     if (HOW[kind] && !told.has(kind)) {
       told.add(kind);
       // What create_artifact and create_code answer is JSON: the how goes in it.
@@ -1064,7 +1066,7 @@ const LIST = unbased(JSON.parse(JSON.stringify(ALL).replaceAll(` ${MEANT}`, "").
 // Each call to the hosted site stands alone, so nothing is remembered of what was read: the base always goes along.
 // And there are no files of the person's computer to take, no code renders and animations, no default design system, and no
 // refusal that a confirm would answer.
-const NOT_HOSTED = [" A web page, React, SVG, Mermaid, code file: create_code.", ", code file|svg|png, animation html|json|srt|vtt|png.",
+const NOT_HOSTED = [" A web page, React, SVG, Mermaid, 3D part, code file: create_code.", ", code file|svg|png|stl|3mf|step, animation html|json|srt|vtt|png.",
  " Give its path on this computer, or the file itself as content or base64 with name.", ", a deck or an animation use", "slide.html {slide, html}"];
 const FOR_HOSTED = ["", ".", " Give name (its path if known) for an address to curl it to once, then upload: that address. Small: content or base64 with name.", " or a deck use", "slide.html {slide, html, base: get_deck's with html and slide}"];
 const HOSTED = JSON.parse(NOT_HOSTED.reduce((s, x, i) => s.replace(x, FOR_HOSTED[i]), JSON.stringify(ALL).replaceAll(MEANT, "Always give it.").replaceAll("Your last reads' when left out.", "Always give them."))).map((t) => {
