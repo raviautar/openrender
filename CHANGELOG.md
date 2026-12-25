@@ -48,6 +48,7 @@
 
 ### The hosted site
 
+- The Trash on a phone shows the day each render is gone for good (it was cut off) and the box to pick it with.
 - Share starts with Export, its choices open, since a link opens a render only for you; the link is below it.
 - A new sheet takes the name of the file you bring into it, and a new deck its first heading, as on your computer.
 - An empty Your renders lets you choose a file. It only said to drop one, which a phone can't.

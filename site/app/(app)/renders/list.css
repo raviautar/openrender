@@ -236,7 +236,7 @@
 @media (max-width: 560px) {
   .app-trash .app-trash-row { flex-wrap: wrap; }
   .app-trash .app-kind { display: none; }
-  .app-trash .app-name .app-summary { display: block; }   /* two untitled ones differ only in their dates */
+  .app-trash .app-name .app-summary { display: block; white-space: normal; }   /* two untitled ones differ only in their dates; the last, when it is gone for good, was cut off */
   .app-trash-acts { width: 100%; }
   .app-trash-acts > * { flex: 1; }   /* the two side by side, each half the row */
 }
@@ -311,6 +311,7 @@
 /* No hover on a phone's list: the boxes come with Select in a render's ··· menu, and stay while some are picked. */
 @media (hover: none), (max-width: 800px) {
   .app-renders:not(.app-picking) .app-pick { display: none; }
+  .app-trash .app-pick { opacity: 1; }      /* (in the Trash they were a gap before the name: there, a tap on a row picks it) */
 }
 @media (max-width: 800px) {
   .app-pickbar { left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); transform: none; max-width: none; flex-wrap: wrap; gap: 6px 8px; padding: 8px 6px 8px 14px; }
