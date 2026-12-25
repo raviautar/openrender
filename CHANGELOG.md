@@ -32,6 +32,7 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 - Sheets on a phone: what looks off after a file comes in is said over the width of the screen, and leaves half of the sheet in sight.
 - A range filled from a file no longer offers to refresh every 15 minutes where nothing can read that file again. An agent that asks for it hears why.
 - Make chart on a list of orders draws the amount by month, or by a column of few names; it drew a line through every order number.
+- ⌥= under a list that isn't filled in yet adds up all its rows, so the total is right once they are; it took only the rows that had a number.
 - Sort takes the whole of an export that ends with its total. An empty row in it and a total under it made it sort the rows before that empty row only, without a word.
 
 ### Dashboards
@@ -70,6 +71,7 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 - Docs on a phone or a tablet: a picture tapped opens its menu (describe it, its size, replace it, delete it); a tap picked it and offered nothing.
 - Docs out to Word: a picture centred and kept with its caption, highlights as Word's own highlight (Word's No Color takes them off), figure and table numbers in captions as Word's numbering fields, a short bold line kept with the lines under it, and comments in Word's comment style.
 - Docs on paper (PDF): margins as a printed document has them (20 mm top, 18 mm bottom), the fonts the doc shows on screen instead of the server's, a Contents title and a Notes title over the footnotes, note numbers in the text's colour, the subtitle and captions in their own look, square pictures, and a size within half a point of the paragraph's (a slip in a Word file) no longer makes words jump mid-sentence. The length told to an agent counts the new margins.
+- Out to Word, a word replaced in a Word file by two people (one took it out, another put the new one in) keeps each one's name on their half, not both under one.
 
 ### Slides
 
@@ -81,6 +83,7 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 - One more layout, Big numbers. A slide with words can change its layout, and Look gives the whole deck its font, colours and background, with one Undo.
 - Several slides picked in the strip move, copy and delete together. Find has Replace, in the words and in the notes. ⌘G groups, Tab moves a bullet in, ⌘K links.
 - Presenting: your phone shows the notes, the time, and Back and Next (on the hosted site, or when your phone can reach your OpenRender). B makes the screen black and W white until you go on. Rehearse times each slide against the talk's length. A reload goes on at the same slide, and Copy link to present from here opens the show there. A film on a slide plays and pauses with a click, or by itself when its slide shows if it is set to, and stops when the slide goes.
+- Presenting: D or the pen in the bar draws on the slide; E wipes its lines and Esc stops drawing. When the connection goes in the middle of a talk, the show goes on with the slides it has (up to twelve are kept loaded), and a slide it doesn't have says so while the show stays where it is.
 - A deck made from a doc says when the doc changed since, and takes in its new words slide by slide. It never writes over a slide you worked on.
 - A comment pinned on a slide's words follows them.
 - An older version names the slides that are new, gone, moved or changed, and on a slide which words and boxes.

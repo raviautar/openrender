@@ -11,7 +11,7 @@
 // Names and titles over the numbers stay out (viewer/sheet-lines.js reads them, as for a sort), years over columns of
 // figures too. A cell that adds up the ones before it counts instead of them, so nothing is counted twice: under two
 // subtotals the sum is of those two. An average or a count in the way is left out; a text or an error among the numbers
-// doesn't end them.
+// doesn't end them, and neither do rows of the same list that have no number yet (as Excel takes them).
 
 import { addr, rangeText, refsIn } from "./sheet-formula.js";
 import { regionAround } from "./sheet-ops.js";
@@ -62,6 +62,8 @@ function above(at, see, first = 0) {
     const bold = (k) => kindOf(see, k, c) === "text" && !!S.cells[addr(k, c)]?.s?.b;
     const got = walk((k) => kindOf(see, k, c), (k) => ofLine(see, k, c, true), (k) => bold(k) || years(k), top, r);
     if (!got.length || (out.length && !got.every((x) => x.total))) break;
+    // rows of the list under its last number, still empty in this column: in the sum, for when they are filled in
+    if (!out.length && !got.at(-1).total && got.at(-1).b === r && g.r2 > r) got.at(-1).b = Math.min(g.r2, at.r - 1);
     out.unshift(...got);
     if (!got.every((x) => x.total)) break;
     r = b.r1 - 1;       // only subtotals: the ones of the blocks above count too

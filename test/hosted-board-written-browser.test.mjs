@@ -66,6 +66,12 @@ test("hosted: an agent's write to an open board is drawn within seconds, without
     const third = await api("POST", `/api/artifacts/${d.id}/canvas/ops`, { ops: [{ op: "board.html", file: "w.dc.html", html: page("Third words") }], client: "mcp", as: "agent", name: "Claude" }, AGENT);
     assert.ok(!third.error, JSON.stringify(third));
     await until(`(${shown}).then((w) => w === "Third words")`, "board.html on the open board");
+    // someone else adds a board (the canvas changes): drawn, and the open board keeps its frame, not loaded again
+    await run(`window.__f = document.querySelector('.board[data-file="w.dc.html"] iframe'); window.__loads = 0; window.__f.addEventListener("load", () => window.__loads++)`);
+    await api("POST", `/api/artifacts/${d.id}/canvas/ops`, { ops: [{ op: "board.add", file: "x.dc.html", entry: { x: 500, y: 0, w: 390, h: 400, title: "X" }, html: page("Another") }], client: "mcp", as: "agent", name: "Claude" }, AGENT);
+    await until(`!!document.querySelector('.board[data-file="x.dc.html"]')`, "the new board drawn");
+    await wait(1500);
+    assert.equal(await run(`document.querySelector('.board[data-file="w.dc.html"] iframe') === window.__f && window.__loads === 0`), true, "the open board's frame stays as it was");
   } finally {
     b.close();
     await s.stop();

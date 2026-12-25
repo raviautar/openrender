@@ -245,7 +245,7 @@ class Channel {
   }
   close() { channels.delete(this); }
 }
-function show({ media = () => false, fullScreen = true, drawMs = 1, popup = {} } = {}) {
+function show({ media = () => false, fullScreen = true, drawMs = 1, popup = {}, never = () => false } = {}) {
   channels.clear();
   lag = 0;
   const { document: doc } = makeWindow();
@@ -269,7 +269,7 @@ function show({ media = () => false, fullScreen = true, drawMs = 1, popup = {} }
         const out = w.reply?.(m);
         if (out !== undefined) setTimeout(() => { for (const fn of [...(on.message || [])]) fn({ source: e.contentWindow, data: { source: "oa-board", type: "reply", req: m.req, data: out } }); }, 1);
       } };
-      Object.defineProperty(e, "src", { get: () => e._src, set(v) { e._src = v; setTimeout(() => { for (const fn of [...(on.message || [])]) fn({ source: e.contentWindow, data: { source: "oa-board", type: "ready" } }); }, drawMs); } });
+      Object.defineProperty(e, "src", { get: () => e._src, set(v) { e._src = v; if (never(v)) return; setTimeout(() => { for (const fn of [...(on.message || [])]) fn({ source: e.contentWindow, data: { source: "oa-board", type: "ready" } }); }, drawMs); } });
     }
     return e;
   };
@@ -361,6 +361,50 @@ test("B or . makes the room's screen black, W or , white; the same key or any wa
   assert.equal(blank(), "white");
   w.key(",");
   assert.equal(blank(), null);
+  room.close();
+});
+
+test("the connection gone in the middle of a talk: the slides there go on; one that can't load says so, and the show stays where it is", async () => {
+  const w = show({ never: (src) => /slide-e/.test(src) });
+  const was = globalThis.fetch;
+  globalThis.fetch = async () => { throw new TypeError("Failed to fetch"); };
+  try {
+    const room = play();
+    await until(() => w.count() === "1 / 5");
+    w.key("End");
+    await until(() => w.$(".pl-say"), 9000);
+    assert.match(w.$(".pl-say").textContent, /Slide 5 can't load: the connection is gone/);
+    assert.equal(w.count(), "1 / 5");
+    assert.ok(![...w.doc.querySelectorAll(".pl-frame")].some((f) => /slide-e/.test(f._src)), "the frame that didn't load is gone, to be loaded again later");
+    // the slides loaded beforehand still go
+    w.key("ArrowRight");
+    await until(() => w.count() === "2 / 5");
+    w.key("ArrowRight");
+    await until(() => w.count() === "3 / 5");
+    room.close();
+  } finally { globalThis.fetch = was; }
+});
+
+test("D or the pen draws on the slide: a click there draws and doesn't go on; D again, or Esc, stops drawing", async () => {
+  const w = show();
+  const room = play();
+  await until(() => w.count() === "1 / 5");
+  const pen = w.$('[data-a="draw"]'), inkEl = w.$(".pl-ink");
+  w.key("d");
+  assert.match(w.$(".player").className, /drawing/);
+  assert.equal(pen.getAttribute("aria-pressed"), "true");
+  w.click(inkEl, { clientX: 100, clientY: 20 });
+  await sleep(20);
+  assert.equal(w.count(), "1 / 5", "drawing, a click doesn't go on");
+  w.key("Escape");
+  assert.doesNotMatch(w.$(".player").className, /drawing/);
+  assert.ok(w.$(".player"), "Esc while drawing stops drawing, not the show");
+  w.click(pen);
+  assert.equal(pen.getAttribute("aria-pressed"), "true");
+  w.key("D");
+  assert.equal(pen.getAttribute("aria-pressed"), "false");
+  w.click(inkEl, { clientX: 100, clientY: 20 });
+  await until(() => w.count() === "2 / 5");
   room.close();
 });
 
