@@ -4,6 +4,7 @@
 
 import { tellLeft, askDateOrder, isSheetFile, keepAside } from "./design-files.js";
 import { icon, esc, openMenu, closeMenu, toast, confirmDialog, shownBottom, touchOnly } from "./ui.js";
+import { askName, nameLine, nameNow } from "./version-name.js";
 import { K } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText } from "./sheet-formula.js";
 import { chartData, chartSvg, autoTitle, CHART_LABELS } from "./sheet-chart.js";
@@ -43,7 +44,7 @@ export function createSide(X) {
   let dirty = true;
 
   function chartsOf() { return G.sheet()?.charts || []; }
-  function themeColors() { return { ink: css("--ink"), muted: css("--muted"), line: css("--line"), bg: css("--surface") }; }
+  function themeColors() { const S = G.system; return { ink: css("--ink"), muted: css("--muted"), line: css("--line"), bg: css("--surface"), ...(S?.charts ? { colours: S.charts } : {}), ...(S?.look?.font ? { font: S.font } : {}) }; }
   function renderCharts() {
     const list = chartsOf();
     const keep = new Set(list.map((c) => c.id));
@@ -291,13 +292,16 @@ export function createSide(X) {
       const dated = d.labelCol && /\d{4}|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b|\/|-/i.test(d.labels.join(" "));
       type = dated || n > 12 ? "line" : d.series.length === 1 && n <= 6 && d.series[0].values.every((v) => v == null || v >= 0) ? "pie" : "bar";
     }
+    putChart(type, range, group, d);
+  }
+  function putChart(type, range, group, d = chartData(G.engine, G.sid, { range, group }, null, G.sheet())) {
     const title = autoTitle(d);
     const out = apply([{ op: "chart.add", type, range, title, auto: true, ...(group ? { group } : {}) }]);
     if (!out) return;
     chartSel = out.results[0]?.id || null;
     renderCharts();
     const ch = chartsOf().find((c) => c.id === chartSel);
-    if (ch) { const p = parseAddr(ch.at); X.reveal(p.r, Math.min(p.c + 3, 16383)); }
+    if (ch) { const p = parseAddr(ch.at); X.reveal(p.r, Math.min(p.c + 4, 16383)); }
     X.undoToast("Chart added");
   }
   // A chart as a person would draw it: of a whole table (lead), the money they lead with, not every number column on one
@@ -704,6 +708,9 @@ export function createSide(X) {
     panel.open = null;
     await loadHistory();
   }
+  // The sheet changed, here or elsewhere: the open list again, once it is quiet, so "current" is the current one.
+  let historyTimer = 0;
+  function historySoon() { if (panel?.kind !== "history") return; clearTimeout(historyTimer); historyTimer = setTimeout(loadHistory, 1000); }
   async function loadHistory() {
     if (!panel || panel.kind !== "history") return;
     try { panel.versions = await X.req("GET", `${X.base}/versions`); } catch (e) { toast(e.message, { error: true }); }
@@ -719,14 +726,16 @@ export function createSide(X) {
   }
   function renderHistory() {
     if (!panel || panel.kind !== "history") return;
-    panel.el.innerHTML = `<div class="dp-head"><span class="title">Version history</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div><div class="dp-list"></div>`;
+    const at = panel.el.querySelector(".dp-list")?.scrollTop || 0;
+    panel.el.innerHTML = `<div class="dp-head"><span class="title">Version history</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>${nameNow(panel.versions, X.A.readOnly)}<div class="dp-list"></div>`;
+    panel.el.querySelector(".ver-name-btn")?.addEventListener("click", async () => { if (await askName(X.A.id, panel.versions[0])) renderHistory(); });
     const box = panel.el.querySelector(".dp-list");
     if (!panel.versions.length) box.innerHTML = `<p class="dp-empty">Versions show up here as the sheet is edited.</p>`;
     panel.versions.forEach((v, i) => {
       const it = document.createElement("button");
       it.type = "button";
       it.className = "dp-item ver" + (panel.open === v.id || (!panel.open && v.current) ? " on" : "");
-      it.innerHTML = `<div class="ver-when">${esc(day(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
+      it.innerHTML = `${nameLine(v)}<div class="ver-when">${esc(day(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
         <div class="mc-head"><span class="avatar" style="background:${avatarColor(v.author)}">${face(v.author)}</span><span class="name">${esc((v.authors?.length ? v.authors : v.author ? [v.author] : []).map(shown).map((a) => (a.name || "") + (a.kind === "agent" ? " (agent)" : "")).join(", "))}</span></div>
         ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : v.undoOf ? `<div class="dp-n">${v.undid ? `Undid ${esc(v.undid)}'s change` : `Put back ${esc(v.putBack)}'s change`}</div>` : ""}
         ${v.changes ? `<div class="dp-n ver-what">Changed ${esc(v.changes)}</div>` : ""}`;
@@ -745,6 +754,7 @@ export function createSide(X) {
         box.append(take);
       }
     });
+    box.scrollTop = at;
     panel.el.querySelector(".dp-close").addEventListener("click", closePanel);
   }
   // A version's change taken back: each cell it changed goes back to what it held before, where it still holds what this
@@ -1018,7 +1028,7 @@ export function createSide(X) {
     if (opts.scope === "sel") { if (!opts.ranges) { const o = openedOn?.sid === G.sid ? openedOn : { ranges: X.selRanges().map(X.clip), sid: G.sid }; opts.ranges = o.ranges; opts.sid = o.sid; } } else delete opts.ranges;
     const fold = (t) => (opts.matchCase ? t : t.toLowerCase()), needle = fold(q);
     const fits = (t) => !!t && (opts.whole ? fold(t) === needle : fold(t).includes(needle));
-    const out = [];
+    const out = []; let total = 0;
     for (const at of scopes(opts)) {
       const sid = at.sheet, S = G.model.sheets[sid], hits = [], skip = new Set(at.skip || []), gs = at.range?.map((g) => parseRange(g));
       for (const [a, cell] of Object.entries(S.cells)) {
@@ -1030,12 +1040,14 @@ export function createSide(X) {
         else if (opts.formulas && cell.f && fits(cell.f)) hits.push({ p, a, t: cell.f });
       }
       hits.sort((x, y) => x.p.r - y.p.r || x.p.c - y.p.c);
-      for (const { a, p, t } of hits.slice(0, 2000)) {
+      total += hits.length;
+      for (const { a, p, t } of hits.slice(0, 20000)) {
         const h = { sid, a, ...p, label: `${a}: ${t}`, pageName: G.model.book.sheets.length > 1 ? X.sheetName(sid) : null, go: () => { if (!h.a) return; if (G.sid !== sid) X.switchSheet(sid); X.setSel(h.r, h.c); X.reveal(h.r, h.c); } };
         out.push(h);
       }
     }
     found = { hits: out, opts };
+    if (total > out.length) out.total = total;      // (the bar counts them all, and steps through the first ones)
     return out;
   }
   // The match that comes after another, tab by tab in the order find goes through them.
@@ -1053,7 +1065,7 @@ export function createSide(X) {
     const out = X.apply(ops.filter((op, i) => found[i].list.length));
     if (!out) return null;
     const n = list.reduce((s, x) => s + x.n, 0);
-    if (all) X.undoToast(`Replaced ${n} in ${list.length} cell${list.length === 1 ? "" : "s"}.${said}`);
+    if (all) X.undoToast(`Replaced ${n.toLocaleString("en-US")} in ${list.length.toLocaleString("en-US")} cell${list.length === 1 ? "" : "s"}.${said}`);
     return n;
   }
 
@@ -1085,7 +1097,7 @@ export function createSide(X) {
   renderCharts();
   return {
     place, changed, moved, sheetShown, selChanged, escape, hover, cellClicked, copySelected,
-    filterClicked, addChart, commentOn, openThread, openPanel, closePanel, threadsLoaded: () => { rebuildMarks(); renderPanel(); },
-    openHistory, loadHistory, versionClosed, cellHistory, importFile, openExport, exportItems, findIn, findOpened, findAfter, replaceIn,
+    showChart: (id) => { selectChart(id); bringChart(id); }, filterClicked, addChart, putChart, commentOn, openThread, openPanel, closePanel, threadsLoaded: () => { rebuildMarks(); renderPanel(); },
+    openHistory, loadHistory, historySoon, versionClosed, cellHistory, importFile, openExport, exportItems, findIn, findOpened, findAfter, replaceIn,
   };
 }

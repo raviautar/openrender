@@ -4,6 +4,7 @@
 import { KINDS, KIND_ORDER } from "./code-kinds.js";
 import { once } from "./asked-once.js";
 import { composedKeys, longPress, menuTakesPress } from "./touch-press.js";
+import { ownIcon } from "./render-icon.js";
 
 // A menu hint that is a keyboard shortcut ("⌘Z", "⇧1", "Ctrl+Z", "C"), hidden on a phone; other hints (values, sizes) stay.
 const KEY_HINT = /^(?:[⌘⇧⌥⌃⌫⌦↵⏎⇥]|Ctrl\+|Alt\+|Shift\+|[A-Z0-9]$|Esc$|Del)/;
@@ -27,6 +28,8 @@ const P = {
   pause: '<path d="M9 6.5v11M15 6.5v11"/>',
   reset: '<path d="M5.5 12a6.5 6.5 0 1 0 2-4.7"/><path d="M5 4.5v3.8h3.8"/>',
   video: '<rect x="3.5" y="6" width="12.5" height="12" rx="2"/><path d="m16 10.5 4.5-2.5v8L16 13.5"/>',
+  mic: '<rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/>',
+  record: '<circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/>',
   person: '<circle cx="12" cy="7.5" r="3"/><path d="M6 20v-3.5a6 6 0 0 1 12 0V20"/>',
   bullets: '<path d="M9.5 6.5h10M9.5 12h10M9.5 17.5h10"/><circle cx="5" cy="6.5" r="1" fill="currentColor" stroke="none"/><circle cx="5" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="5" cy="17.5" r="1" fill="currentColor" stroke="none"/>',
   search: '<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>',
@@ -206,6 +209,16 @@ export const alsoNew = (items) => { moreNew = items; };
 export const openNewMenu = (anchor) => openMenu(anchor, [...newItems(makeNew), ...moreNew()]);
 export const codeItems = (make) => KIND_ORDER.map((k) => ({ label: KINDS[k].one, desc: KINDS[k].about, onSelect: () => make("code", k) }));
 
+// A render's mark in a list: the icon picked for it (render-icon.js), else its kind's in the kind's colour. markOf: on the
+// kind's ground, as typeMark.
+export function inkOf(a, size = 16) {
+  const own = ownIcon(a);
+  return `<span class="type-ink${own ? " own-icon" : ""}" data-type="${esc(a.type)}"${own ? ` style="--s:${size}px"` : ""}>${own || icon(TYPES[a.type] ? a.type : "copy", size)}</span>`;
+}
+export function markOf(a, size = 22, iconSize = 14) {
+  const own = ownIcon(a);
+  return own ? `<span class="type-mark own-icon" data-type="${esc(a.type)}" style="--s:${iconSize}px;width:${size}px;height:${size}px">${own}</span>` : typeMark(a.type, size, iconSize);
+}
 export function typeMark(type, size = 22, iconSize = 14) {
   return `<span class="type-mark" data-type="${esc(type)}" style="width:${size}px;height:${size}px">${icon(type, iconSize)}</span>`;
 }
@@ -229,16 +242,6 @@ async function req(method, url, body) {
   return data;
 }
 const enc = encodeURIComponent;
-
-// Data a server started fetching from the page itself (window.__orPre, the hosted site puts it there so the reads
-// don't wait for the scripts): taken once, then the page reads as usual. null when there's none.
-export function takePrefetch(key) {
-  const pre = typeof window !== "undefined" ? window.__orPre : null;
-  const p = pre && pre[key];
-  if (!p) return null;
-  delete pre[key];
-  return p;
-}
 
 export const api = {
   list: () => req("GET", "/api/artifacts"),
@@ -277,16 +280,28 @@ export const artifactReadUrl = (id, part) => (SHOWN_VERSION ? `/api/artifacts/${
 // being started again): that one is asked for again too.
 const HIDDEN_MS = 10000, LOOK_MS = 10000, QUIET_MS = 70000;
 // onState(there): the server doesn't answer, or does again.
-export function onEvents(handler, onReconnect = () => {}, onState = () => {}) {
-  let es = null, lost = false, stopped = false, hideTimer = null, heard = 0, tells = true, looked = Date.now();
+//
+// The hosted site has no stream to hold: it says hello, closes, and says after how long to come again, longer the longer
+// nothing changed. of: the render this page shows; its hello then says what there is to read (onReconnect gets it, {} from
+// one that doesn't say). A page he comes back to asks at once, and .now() does (an agent's sign came another way).
+export function onEvents(handler, onReconnect = () => {}, onState = () => {}, { of = null } = {}) {
+  let es = null, lost = false, stopped = false, hideTimer = null, heard = 0, tells = true, looked = Date.now(), visits = false;
   const open = () => {
     if (es || stopped) return;
-    const mine = es = new EventSource("/api/events");
+    const mine = es = new EventSource(of ? `/api/events?of=${enc(of)}` : "/api/events");
     heard = Date.now();
     tells = true;         // until it says hello: one that never does is dead too
     es.onmessage = (m) => { heard = Date.now(); try { handler(JSON.parse(m.data)); } catch {} };
     es.addEventListener("ping", () => { heard = Date.now(); tells = true; });
-    es.addEventListener("hello", () => { heard = Date.now(); tells = false; onState(true); if (lost) { lost = false; onReconnect(); } });
+    es.addEventListener("hello", (m) => {
+      let says = {};
+      try { const j = JSON.parse(m.data); if (j && typeof j === "object") says = j; } catch {}
+      visits = "rev" in says;
+      heard = Date.now();
+      tells = false;
+      onState(true, says);
+      if (lost) { lost = false; onReconnect(says); }
+    });
     es.onerror = () => { lost = true; onState(false); if (mine.readyState === 2) setTimeout(look, 3000); };
   };
   const anew = () => { if (es) { shut(); open(); } };
@@ -296,7 +311,11 @@ export function onEvents(handler, onReconnect = () => {}, onState = () => {}) {
     if (es && document.visibilityState !== "hidden" && (es.readyState === 2 || gap > 4 * LOOK_MS || (tells && t - heard > QUIET_MS))) anew();
   };
   const looking = setInterval(look, LOOK_MS);
+  // now(gap): once in gap ms at most (a sign comes with every step of an agent's), and the last one is never left out.
+  let soon = 0;
+  const now = (gap = 1000) => { if (visits && es && !soon) soon = setTimeout(() => { soon = 0; anew(); }, Math.max(0, gap - (Date.now() - heard))); };
   addEventListener("online", anew);
+  addEventListener("focus", () => now());
   const shut = () => {
     if (!es) return;
     es.close();
@@ -321,7 +340,7 @@ export function onEvents(handler, onReconnect = () => {}, onState = () => {}) {
   // then: until somebody looks at it, it neither holds a connection nor asks the server every few seconds.
   if (document.visibilityState === "hidden") lost = true;
   else open();
-  return () => { stopped = true; clearInterval(looking); leaving(); };
+  return Object.assign(() => { stopped = true; clearInterval(looking); clearTimeout(soon); leaving(); }, { now });
 }
 
 // ---------- times

@@ -1,13 +1,13 @@
 ---
 name: slides
-description: Build and change slide decks in OpenRender while the user edits and presents them. Use for slides, a deck, a presentation, a pitch or a talk in OpenRender, comments on a slide, or exporting a deck to PDF, PNG or PowerPoint, or bringing a PowerPoint file in.
+description: Build and change slide decks in OpenRender while the user edits and presents them. Use for slides, a deck, a presentation, a pitch or a talk, comments on a slide, or exporting a deck to PDF, PNG or PowerPoint, or bringing a PowerPoint file in.
 ---
 
 # Slides in OpenRender
 
 A deck is a row of slides. Each slide is one HTML file, 1920 × 1080 (16:9), 1440 × 1080 (4:3) or, in an imported deck, the file's own shape with 1080 on its short side (`size` in `get_deck`), that loads the deck's `theme.css`. The user types on slides, adds and reorders them, writes notes and presents while you work.
 
-Follow the loop in the openrender skill. Here you read with `get_deck` (each slide's number, id, layout, words in reading order and notes) before every change, and write with the tools below. After each slide, `look_at {id, slide}`: it shows the slide and names words that are cut off, lie on others, or leave it half empty.
+Follow the loop in the openrender skill. Here you read with `get_deck` (each slide's number, id, layout, words in reading order and notes) before every change, and write with the tools below. `look_at {id, slide}` shows a slide and names words that are cut off, lie on others, or leave it half empty: look at the first one before the others follow its look, then at all of them with `slide: "all"`, and again only at those you changed.
 
 ## Layouts
 
@@ -78,14 +78,14 @@ A number from a sheet, alone or in a sentence: an element with only it, written 
 - A copy to work from: `add_slide {id, copy_of: "3"}` lands after slide 3; `from` names another deck it is in.
 - `deck_ops {id, ops}` for many slides at once, all or none, for sections, and for another layout on a slide that is still empty: `[{"op": "section.add", "name": "Results", "slides": ["4", "5"]}, {"op": "section.update", "id": "Intro", "name": "Start"}, {"op": "slide.layout", "slide": "6", "layout": "quote"}, {"op": "slide.update", "slide": "7", "skip": true}]`.
 - `deck_ops {id, ops}` moves and removes: `{op: "slide.move", slide, after | to}`, `{op: "slide.remove", slide}`.
-- `{"op": "deck.update", size?, background?}`: 16:9, 4:3 or a size like `1728x1080` (placed things move and scale), or the slide background. The fonts, colours and text styles of every slide are `project/theme.css` (`write_file` or `edit_file`); change it for the whole deck rather than one slide's styles.
+- `{"op": "deck.update", size?, background?, theme_css?}`: 16:9, 4:3 or a size like `1728x1080` (placed things move and scale), or the slide background. The fonts, colours and text styles of every slide are `project/theme.css` (`write_file` or `edit_file`); change it for the whole deck rather than one slide's styles.
 - `turn_into {id, to: "doc"}` makes a doc with a section per slide: its heading, lists, tables, pictures and drawings, the notes quoted under a bold Notes line, skipped slides last. `to: "design"` makes one board per slide, four to a row. A doc, a whiteboard or a dashboard turned into slides lands here as a first draft: give each slide a heading that says its point, cut what can go in the notes, and look at every slide.
 
 A slide is named by its id, its file or its number (`"3"`).
 
 ## A good deck
 
-- Make the theme this talk's first: `edit_file` `project/theme.css` for `--font` (with its `@import`), `--ink`, `--ink-2`, `--accent` and `--slide-bg`. The deck starts with a neutral placeholder theme; the openrender skill's "first draft" has examples of choices.
+- Make the theme this talk's first: `{"op": "deck.update", "theme_css": ":root { ... }"}` with `--font` (and its `@import`), `--ink`, `--ink-2`, `--accent` and `--slide-bg` changes those and keeps the rest. The deck starts with a neutral placeholder theme; the openrender skill's "first draft" has examples of choices.
 
 - A heading that says the slide's point as a sentence ("Churn fell by half"), not a label ("Churn").
 - Few words on the slide; what you'd say goes in the notes.

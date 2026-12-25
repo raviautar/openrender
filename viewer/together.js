@@ -1,7 +1,8 @@
 // Renders that belong together: what one agent session made, from the session its tools send (lib/store.mjs related), and
 // what was made from what (a copy, a doc turned into a deck). The home page lists what a session made (?together=).
 
-import { api, icon, openMenu, oneOf, TYPES } from "./ui.js";
+import { api, icon, inkOf, openMenu, oneOf, TYPES } from "./ui.js";
+import { ownIcon } from "./render-icon.js";
 import { openRender } from "./tabs.js";
 
 export const togetherUrl = (session) => `/?together=${encodeURIComponent(session)}`;
@@ -23,6 +24,7 @@ export function relatedSections(r) {
   const once = (list) => (list || []).filter((a) => !seen.has(a.id) && seen.add(a.id));
   return [
     ["Made from", once(r?.from ? [r.from] : [])],
+    ["Uses this design system", once(r?.used)],
     ["Made from it", once(r?.made)],
     ["Also made in the same agent session", once(r?.together)],
   ].filter(([, list]) => list.length);
@@ -32,13 +34,14 @@ export const relatedCount = (r) => relatedSections(r).reduce((n, [, list]) => n 
 export function initRelated(A, { home = () => true, changed = () => {} } = {}) {
   let rel = null, btn = null, timer = null;
   const go = (a) => () => openRender(a);       // Cmd+click: beside, in the row
-  const items = () => {
+  // only: "used", those that use this design system
+  const items = (only = null) => {
     const out = [];
-    for (const [head, list] of relatedSections(rel)) {
-      out.push({ head });
-      for (const a of list) out.push({ label: a.title, icon: TYPES[a.type] ? a.type : "copy", hint: a.archivedAt ? "Archived" : !a.url ? "Deleted" : TYPES[a.type] ? oneOf(a) : "", disabled: !a.url, onSelect: go(a) });
+    for (const [head, list] of only ? [[null, rel?.[only] || []]] : relatedSections(rel)) {
+      if (head) out.push({ head });
+      for (const a of list) out.push({ label: a.title, ...(ownIcon(a) ? { iconHtml: inkOf(a, 16) } : { icon: TYPES[a.type] ? a.type : "copy" }), hint: a.archivedAt ? "Archived" : !a.url ? "Deleted" : TYPES[a.type] ? oneOf(a) : "", disabled: !a.url, onSelect: go(a) });
     }
-    if (rel?.together?.length && A.session && home()) out.push("-", { label: "Show them on the home page", icon: "home", onSelect: () => { location.href = togetherUrl(A.session); } });
+    if (!only && rel?.together?.length && A.session && home()) out.push("-", { label: "Show them on the home page", icon: "home", onSelect: () => { location.href = togetherUrl(A.session); } });
     return out;
   };
   function draw() {
@@ -62,7 +65,7 @@ export function initRelated(A, { home = () => true, changed = () => {} } = {}) {
     try { now = await api.related(A.id, fresh); } catch { return; }       // (a server from before this, or no answer: as it was)
     if (!now || typeof now !== "object" || JSON.stringify(now) === JSON.stringify(rel)) return;
     const known = (a) => !!a && typeof a.title === "string";
-    rel = { from: known(now.from) ? now.from : null, made: (now.made || []).filter(known), together: (now.together || []).filter(known) };
+    rel = { from: known(now.from) ? now.from : null, made: (now.made || []).filter(known), together: (now.together || []).filter(known), used: (now.used || []).filter(known) };
     draw();
     changed();
   }
@@ -72,7 +75,8 @@ export function initRelated(A, { home = () => true, changed = () => {} } = {}) {
   return {
     items,
     count: () => relatedCount(rel),
-    // Another one was made, renamed or deleted.
-    onEvent(evt) { if (/^(created|deleted|renamed)$/.test(evt.type)) { clearTimeout(timer); timer = setTimeout(load, 300); } },
+    used: () => rel?.used || null,
+    // Another one was made, renamed or deleted; on a design system, one began to use it.
+    onEvent(evt) { if (/^(created|deleted|renamed)$/.test(evt.type) || (A.type === "design-system" && evt.type === "changed" && evt.id !== A.id && /(^|\/)(artifact|look)\.json$/.test(evt.path || ""))) { clearTimeout(timer); timer = setTimeout(load, 300); } },
   };
 }

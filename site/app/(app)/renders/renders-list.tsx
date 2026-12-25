@@ -11,7 +11,7 @@ import {
 import type { HostFound, HostSearch } from "@/lib/supabase/host.mjs";
 import { usePicks, PickBox, PickBar, SureButton } from "./pick-bar";
 import { eachOf, many, postFor, said } from "./picks.mjs";
-import { AFTER_CHANGE, freshList, keepPlaces, LOOK_EVERY, newsOf, STILL_BELOW, type Held } from "./fresh.mjs";
+import { AFTER_CHANGE, freshList, keepPlaces, lookIn, newsOf, STILL_BELOW, type Held } from "./fresh.mjs";
 import { searchOn } from "./search-on.mjs";
 import { DropToImport, ImportFile } from "../import-file";
 import { NewRender } from "../new-render";
@@ -112,7 +112,7 @@ const VIEW_ICON: Record<View, React.ReactNode> = {
   list: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h11" /></svg>,
 };
 const CHOICE_KEY = "or-renders-choice";
-const NOTHING_FOUND = { q: "", hits: new Map<string, HostFound>(), total: 0, unread: 0, stuck: false, failed: false, day: "", inDay: false, near: false };
+const NOTHING_FOUND = { q: "", hits: new Map<string, HostFound>(), total: 0, unread: 0, stuck: false, failed: false, day: "", inDay: false, named: 0, near: false };
 
 // The list: pinned renders first, find by name or by what's inside, filter and sort, and a ··· menu on each card.
 // Deleting is done at once, with Undo (it goes to the trash first).
@@ -194,7 +194,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
       .then((r) => (r.ok ? (r.json() as Promise<HostSearch>) : Promise.reject(new Error(String(r.status)))));
     const t = setTimeout(() => {
       // Past the newest renders: asked again while it gets further (search-on.mjs).
-      searchOn(get, (j) => setAnswer({ q: term, hits: new Map(j.results.map((r) => [r.id, r])), total: j.total, unread: j.unread || 0, stuck: !!j.stuck, failed: false, day: j.day || "", inDay: !!j.results[0]?.day, near: !!j.results[0]?.near }), () => ctl.signal.aborted)
+      searchOn(get, (j) => setAnswer({ q: term, hits: new Map(j.results.map((r) => [r.id, r])), total: j.total, unread: j.unread || 0, stuck: !!j.stuck, failed: false, day: j.day || "", inDay: j.results.some((r) => r.day), named: j.named || 0, near: !!j.results[0]?.near }), () => ctl.signal.aborted)
         .catch((e) => { if (e?.name !== "AbortError" && !ctl.signal.aborted) setAnswer({ ...NOTHING_FOUND, q: term, failed: true }); });
     }, 350);
     return () => { clearTimeout(t); ctl.abort(); };
@@ -212,9 +212,11 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => setItems(initial), [initial]);
   // A render an agent made, or changed, shows here without a reload: a look when the page is shown again or gets the
-  // focus back (back from the terminal), and every little while it stays shown.
+  // focus back (back from the terminal), when another window of theirs saved something, and every little while it stays
+  // shown, less often the longer nothing changes. The line about an agent's new ones asks only when something did.
+  const [moves, setMoves] = useState(0);
   useEffect(() => {
-    let stop = false, last = 0, seen: string | null = null;
+    let stop = false, last = 0, seen: string | null = null, moved = Date.now(), was: string | null = null;
     const look = async () => {
       if (stop || document.hidden || Date.now() - last < AFTER_CHANGE || Date.now() - changed.current.at < AFTER_CHANGE) return;
       last = Date.now();
@@ -222,7 +224,9 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
       // First how many there are and the newest change (well under a KB); the whole list (some 50 KB for 200) only when
       // that is another.
       const stamp = await fetch("/api/renders?stamp=1").then((x) => (x.ok ? x.text() : null)).catch(() => null);
-      if (stop || stamp == null || stamp === seen) return;
+      if (stop || stamp == null) return;
+      if (stamp !== was) { if (was != null) setMoves((n) => n + 1); was = stamp; moved = Date.now(); }
+      if (stamp === seen) return;
       const fresh = await fetch("/api/renders").then((x) => (x.ok ? x.json() : null)).catch(() => null);
       if (stop || !Array.isArray(fresh) || n !== changed.current.n) return;
       seen = stamp;
@@ -231,17 +235,21 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
       else { setPending(null); setItemsNow((list) => freshList(list, next, gone.current)); setAsOf(Date.now()); }
     };
     const shown = () => { if (!document.hidden) look(); };
+    let every: ReturnType<typeof setTimeout>;
+    const again = () => { every = setTimeout(async () => { await look(); if (!stop) again(); }, lookIn(Date.now() - moved)); };
+    again();
+    const windows = typeof BroadcastChannel === "function" ? new BroadcastChannel("or-saved") : null;
+    if (windows) windows.onmessage = () => { if (Date.now() - last > 5000) look(); };
     // Back at the top with nothing in hand: what waited comes in.
     const scrolled = () => { const p = pendingNow.current; if (p && !still.current()) { setPending(null); setItemsNow((list) => freshList(list, keepPlaces(p, held.current), gone.current)); setAsOf(Date.now()); } };
     const net = () => setOffline(!navigator.onLine);
     net();
-    const every = setInterval(look, LOOK_EVERY);
     addEventListener("focus", look);
     addEventListener("scroll", scrolled, { passive: true });
     addEventListener("online", net);
     addEventListener("offline", net);
     document.addEventListener("visibilitychange", shown);
-    return () => { stop = true; clearInterval(every); removeEventListener("focus", look); removeEventListener("scroll", scrolled); removeEventListener("online", net); removeEventListener("offline", net); document.removeEventListener("visibilitychange", shown); };
+    return () => { stop = true; clearTimeout(every); windows?.close(); removeEventListener("focus", look); removeEventListener("scroll", scrolled); removeEventListener("online", net); removeEventListener("offline", net); document.removeEventListener("visibilitychange", shown); };
   }, []);
 
   const kinds = useMemo(() => kindsOf(items), [items]);
@@ -486,7 +494,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     <>
       <DropToImport />
       {/* What his agents start while this page is open: one quiet line, at the bottom. */}
-      <MadeLine onMade={() => { changed.current = { ...changed.current, at: 0 }; dispatchEvent(new Event("focus")); }} />
+      <MadeLine moves={moves} onMade={() => { changed.current = { ...changed.current, at: 0 }; dispatchEvent(new Event("focus")); }} />
       {/* His renders first: the name of the page, the search, one button for filters and order, and New. Nothing to find
           or filter until there are renders. */}
       {items.length > 0 && <div className="app-tools" ref={tools}>
@@ -554,7 +562,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
       {/* A day asked for ("tuesday", "last week"): which day it is taken to be, above what was made, changed or opened then. */}
       {answered && found.day && shown.length > 0 && (() => {
         const on = /^(today|yesterday|last week|this week)$/.test(found.day) ? found.day : `on ${found.day}`;
-        return <p className="app-trash-foot app-found-day">{found.inDay ? `Made, changed or opened ${on}:` : `With those words, in what was made, changed or opened ${on}:`}</p>;
+        return <p className="app-trash-foot app-found-day">{`${found.named ? `Named “${term}” first, then ${found.inDay ? "" : "those words in what was "}made` : found.inDay ? "Made" : "With those words, in what was made"}, changed or opened ${on}:`}</p>;
       })()}
       {/* Nothing had the words as typed: what came are names close to them, and that is said above them. */}
       {answered && !found.day && found.near && shown.length > 0 && <p className="app-trash-foot app-found-day">Nothing has “{term}”. Names close to it:</p>}
@@ -600,7 +608,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
                 {prev
                   ? <span className="app-thumb app-thumb-real" data-kind={r.type} aria-hidden="true">{prev}</span>
                   : <span className="app-thumb" data-kind={r.type} aria-hidden="true"><i /><i /><i /></span>}
-                <span className="app-ico" data-kind={r.type} aria-hidden="true">{ICON[r.type] || ICON.doc}</span>
+                <span className="app-ico" data-kind={r.type} aria-hidden="true">{r.card?.icon ? <span className="app-own">{r.card.icon}</span> : ICON[r.type] || ICON.doc}</span>
                 <span className="app-kind">{r.pinned && <svg className="app-pin" viewBox="0 0 16 16" role="img" aria-label="Pinned"><title>Pinned</title><path d={PIN} /></svg>}{kindLabel(r.type)}</span>
                 <span className="app-name">
                   {renaming === r.id
@@ -613,7 +621,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
                           if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setRenaming(null); backTo(r.id); }
                         }}
                         onBlur={(e) => { if (document.hasFocus()) rename(r, e.currentTarget.value); }} />   /* a switch to another window isn't leaving */
-                    : <span className="app-title" title={name(r, local)}>{hit?.title === r.title && titled(r) ? <Marked text={r.title} marks={hit.titleMarks} /> : name(r, local)}</span>}
+                    : <span className="app-title" title={name(r, local)}>{r.card?.icon ? <span className="app-own" aria-hidden="true">{r.card.icon} </span> : null}{hit?.title === r.title && titled(r) ? <Marked text={r.title} marks={hit.titleMarks} /> : name(r, local)}</span>}
                   {!hit?.hits.length && r.summary && r.summary.trim().toLowerCase() !== (r.title || "").trim().toLowerCase()   // a doc's first line is often its title
                     ? <span className="app-summary" title={r.summary}>{r.summary}</span> : null}
                 </span>
@@ -648,7 +656,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
       {/* The way to deleted renders from the list itself (on a phone the sidebar's Trash isn't a tab). */}
       {items.length > 0 && <p className="app-trash-foot"><a href="/trash" className="app-side-link">Trash</a>: deleted renders wait there for {TRASH_DAYS} days.</p>}
       <PickBar n={picks.size} shown={shown.length} onAll={picks.all} onClear={picks.clear}>
-        {picks.size > 1 && picks.size <= 12 && <button type="button" className="app-chip" onClick={() => { location.href = openTogether(items.filter((x) => picks.has(x.id)).map((x) => ({ id: x.id, type: x.type, title: name(x), ...(x.card?.job ? { session: x.card.job } : {}) }))); }}>Open together</button>}
+        {picks.size > 1 && picks.size <= 12 && <button type="button" className="app-chip" onClick={() => { location.href = openTogether(items.filter((x) => picks.has(x.id)).map((x) => ({ id: x.id, type: x.type, title: name(x), ...(x.card?.icon ? { icon: x.card.icon } : {}), ...(x.card?.job ? { session: x.card.job } : {}) }))); }}>Open together</button>}
         {(() => { const some = items.filter((x) => picks.has(x.id)), pin = some.some((x) => !x.pinned); return <button type="button" className="app-chip" disabled={busy} onClick={() => pinMany(pin)}>{pin ? "Pin" : "Unpin"}</button>; })()}
         <SureButton label="Delete" sure={`Sure? Delete ${picks.size}`} disabled={busy} onYes={removeMany} />
       </PickBar>

@@ -1,7 +1,7 @@
 // Types for fresh.mjs (plain JavaScript so the tests run it in Node).
 
 export function freshList<T extends { id: string }>(list: T[], fresh: T[], gone: Set<string>): T[];
-export const LOOK_EVERY: number;
+export function lookIn(quiet: number): number;
 export const AFTER_CHANGE: number;
 export type Held = Map<string, { updatedAt: string; openedAt?: string | null; at: number }>;
 export function keepPlaces<T extends { id: string; updatedAt: string; openedAt?: string | null }>(fresh: T[], held: Held, slack?: number): T[];

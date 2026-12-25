@@ -14,6 +14,7 @@ body.ds-noheader #ds-stage { top: 0; }
 #ds-comments-split { display: inline-flex; align-items: center; }
 #ds-comments-split .caret { width: 16px; margin-left: -3px; }
 .ds-sections-btn { display: none; }
+.one-bar .ds-back1 { display: none; }      /* on a phone they are the first rows of ··· (phone-bar.js) */
 
 #ds-stage { position: fixed; top: var(--bars-h); left: 0; right: 0; bottom: 0; z-index: 1; display: grid; grid-template-columns: 232px minmax(0, 1fr); background: var(--stage); }
 body.ds-panel-open #ds-stage, body.is-ds.chat-open #ds-stage { right: 360px; }

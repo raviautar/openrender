@@ -1,11 +1,11 @@
 ---
 name: code
-description: Make and change web pages, React components, SVGs, Mermaid diagrams and code files in OpenRender, running live while the user watches. Use for a small web page or app, an interactive component, a drawing, a flowchart or other diagram as text, a snippet or script to keep, or an error a render shows.
+description: Make and change web pages, React components, SVGs, Mermaid diagrams, 3D parts (CAD, STL, STEP) and code files in OpenRender, live as the user watches. Use for a small web page or app, an interactive component, a drawing, a flowchart or other diagram as text, a snippet or script to keep, or an error a render shows.
 ---
 
 # Code in OpenRender
 
-A code render is one text: a web page, a React component, an SVG, a Mermaid diagram or a file in any language. The first four run live on the user's page. The user can edit the text beside you, compare versions, and comment on a line or on a spot in the preview.
+A code render is one text: a web page, a React component, an SVG, a Mermaid diagram, a 3D part or a file in any language. The first five run live on the user's page. The user can edit the text beside you, compare versions, and comment on a line or on a spot in the preview.
 
 ## Which kind
 
@@ -14,6 +14,7 @@ A code render is one text: a web page, a React component, an SVG, a Mermaid diag
 | `html` | A page, a game, a small tool. Start here when nothing points elsewhere |
 | `react` | Something with state and parts, or one that wants charts, icons or shadcn/ui |
 | `svg` | A picture, a logo, an icon |
+| `part` | A thing to print or build: a bracket, a box, a knob. Turned, measured, taken out as STL, 3MF or STEP |
 | `mermaid` | A flowchart, sequence, state, class, ER, Gantt or other diagram, written as text |
 | `code` | A file to read or copy: a script, a query, a config. It is shown, not run |
 
@@ -21,7 +22,7 @@ Several screens side by side are a design, writing is a doc, numbers from data a
 
 ## The loop
 
-1. `create_code {kind, title, code}` makes it and writes it. Give the user the link it returns.
+1. `create_code {kind, title, code}` makes it and writes it. A page of more than a screen goes up in parts: this first call has the styles and the first screen, whole and in its final look, and `edit_code` adds the rest under it. Give the user the link it returns before you go on.
 2. `get_code {id, run: true}` runs it for 3 s (`wait` for longer) and says, by line, what fails or shows nothing. Fix it and check again. `look_at {id}` shows it a second after it loads (`width: 390` as on a phone; `part` for further down).
    To prove that it works, make a copy with a script at the end that clicks and types, and writes each result on the page; `look_at` the copy, then delete it. Nobody is there in these runs: the page has no focus, Claude and tools are refused, and `storage` reads what is saved but keeps nothing. Say what you didn't try.
 3. Before every later change, `get_code {id}`. It gives the whole text, its `hash`, who wrote last and the last run. The user may have edited it.
@@ -48,11 +49,35 @@ A page people look at gets a direction before its first line: its colours, fonts
 - Tailwind v3 classes work, the ones in square brackets too. There is no config file.
 - It can import these, and nothing else. They're all here, so it works offline:
   - `react` 18, `react-dom`, `lucide-react` 0.383, `clsx`, `tailwind-merge`, `class-variance-authority`
-  - `recharts` 2, `d3` 7, `chart.js` 4, `plotly.js` 2, `react-plotly.js`
-  - `lodash` 4, `mathjs` 14, `papaparse`, `xlsx`, `mammoth`, `three` 0.128 (r128), `tone` 14, `@tensorflow/tfjs` 4
+  - `recharts` 2, `d3` 7, `chart.js` 4, `plotly.js` 2, `react-plotly.js` (every kind of chart but those on map tiles)
+  - `lodash` 4, `mathjs` 14, `papaparse`, `xlsx`, `mammoth`, `three` 0.128 (r128) with its add-ons (`three/addons/controls/OrbitControls.js`, loaders, passes), `tone` 14, `@tensorflow/tfjs` 4
   - `@/lib/utils`, and shadcn/ui under `@/components/ui/`: accordion, alert, alert-dialog, avatar, badge, breadcrumb, button, card, checkbox, collapsible, context-menu, dialog, dropdown-menu, hover-card, input, label, menubar, navigation-menu, pagination, popover, progress, radio-group, scroll-area, select, separator, sheet, skeleton, slider, switch, table, tabs, textarea, toggle, toggle-group, tooltip
 - Types are fine: send `language: "tsx"`.
 - For the user's own site: `window.storage` and `window.claude` exist only here, so fall back (`window.storage ?? ...`) and say what they need to install.
+
+## A 3D part
+
+Kind `part`: a thing to print or build, made from code with replicad (exact geometry, so STEP comes out as well as STL and 3MF). The person turns it, reads its sizes, clicks a face or an edge to measure it, and changes its parameters beside it: a change goes into the code, one Undo each.
+
+```js
+import { drawRoundedRectangle, drawCircle } from "replicad";
+export const params = { width: { value: 60, min: 30, max: 120, about: "Outside" }, wall: { value: 2, min: 1, max: 5, step: 0.5 }, feet: true };
+export default function tray({ width, wall, feet }) {
+  let t = drawRoundedRectangle(width, 40, 6).sketchOnPlane("XY").extrude(20).shell(wall, (f) => f.inPlane("XY", 20));
+  if (feet) for (const x of [-width / 3, width / 3]) t = t.fuse(drawCircle(4).translate(x, 0).sketchOnPlane("XY", -2).extrude(2.5));
+  return t;
+}
+```
+
+- params: what the person changes beside the part, each a plain value or {value, min, max, step, options, label, unit, about}; with min and max it has a slider. Every size they may want goes in, written as a number; what follows from others is worked out in the function
+- Outlines: drawRectangle(w, h), drawRoundedRectangle(w, h, r), drawCircle(r), drawPolysides(r, sides), drawText(text, {fontSize}), all round [0, 0]; draw([x, y]).hLine(d).vLine(d).lineTo([x, y]).sagittaArcTo([x, y], bulge).customCorner(r).close(). They take .cut .fuse .intersect .translate(x, y) .rotate(degrees) .fillet(r) .offset(d)
+- Solids: outline.sketchOnPlane("XY" | "XZ" | "YZ", offset).extrude(h), towards +z, -y or +x; .revolve() of an outline on "XZ" with x of 0 or more; sketch.loftWith(sketch); makeCylinder(r, h, [x, y, z], [0, 0, 1]), makeSphere(r), makeBox(corner, corner). They take .cut .fuse .intersect .translate(x, y, z) .rotate(degrees, [x, y, z], axis) .mirror("XY")
+- .fillet(r, (e) => e.inDirection("Z")) or .chamfer: edges by inDirection, inPlane("XY", z), ofLength, ofCurveType("CIRCLE"), containsPoint([x, y, z]), either([...]), not(...). .shell(wall, (f) => f.inPlane("XY", top)) hollows it, that face open
+- translate, rotate, mirror and scale use the shape up: shape.clone().translate(...) when it is needed again
+- So that it closes: joined solids overlap a little, a cutter goes 1 mm past the face it cuts, corners are rounded in the outline, and a fillet comes last, with room at both ends of its edge
+- Several pieces: return [{shape, name: "Lid", color: "#c2410c"}, ...], set apart as they are printed; clearance between pieces that fit: 0.2 to 0.4 mm
+- `get_code {id, run: true}` says its size, its volume and a gap in its surface, with the line it comes from. `look_at {id}` shows it from above, the front, the side and at an angle, with its sizes. Hold them against what was asked, then say the size in your answer.
+- `export_artifact {id, format}`: `stl` or `3mf` for printing (3MF keeps names and colours), `step` for a CAD program, `png`.
 
 ## What no page or component can do
 

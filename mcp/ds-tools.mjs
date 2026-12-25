@@ -4,7 +4,7 @@
 
 import { GENERATED, TEXT_EXT, unwritten } from "../viewer/ds-compile.js";
 import { contentHash } from "../lib/base.mjs";
-import { makeSeen, isStale, staleText, unreadText } from "./seen.mjs";
+import { makeSeen, isStale, staleText, goneText, unreadText } from "./seen.mjs";
 import { syncFolder, syncLines } from "./ds-sync.mjs";
 import { localFile } from "./local-file.mjs";
 import { shown } from "./show-file.mjs";
@@ -41,7 +41,7 @@ export const DS_TOOLS = [
   },
   {
     name: "use_design_system",
-    description: "Put a design, deck, doc, whiteboard, animation or web page on a design system, so var(--name) and its classes work. Without id: the one new designs and decks start on; change only if asked.",
+    description: "Put a render of any kind on a design system, so var(--name) and its classes work. Without id: the one new designs and decks start on; change only if asked.",
     inputSchema: obj({ id, system: { type: ["string", "null"], description: "Its id; null for none." } }),
   },
   {
@@ -65,7 +65,17 @@ function untouchedIndex(text) {
   try { const j = JSON.parse(text); return !j.libraries?.length && !j.groups?.length && !Object.keys(j.assetGroups || {}).length && Object.keys(j).every((k) => ["v", "layout", "title", "namespace", "libraries", "groups", "assetGroups", "lastChange"].includes(k)); } catch { return false; }
 }
 
-export const noFontLine = (list) => `no font file here for ${list.join(" and ")}: who doesn't have ${list.length === 1 ? "it" : "them"} sees the next font of the family. upload_design_system_asset puts one in (fonts/<file>)`;
+// What a dashboard on a system has of it.
+export const DASH_ON = "its page takes the system's colours, fonts and corners, and the system's own names work in it: write var(--name), never a value copied from it, and its type styles' and components' classes, so the page follows the system. The names: get_design_system with path api/tokens.md.";
+// What an agent needs of the system a sheet is on: its colours as the sheet takes them. "" when it is on none.
+export async function sheetSystemLine(client, aid) {
+  let s = null;
+  try { s = await client.call("GET", `/api/artifacts/${encodeURIComponent(aid)}/system`); } catch {}
+  if (!s?.designSystem || !s.sheet) return "";
+  return `It uses the design system “${s.title}” (${s.designSystem}): the cells are in its font and the charts in its colours by themselves. Give a fill or a text colour as the system's #hex; it follows when the system changes: ${s.sheet.colors.slice(0, 40).map((c) => `${c.name} ${c.value}`).join(", ")}.`;
+}
+
+export const noFontLine = (list) => `no font file here for ${list.join(" and ")}: ${list.length === 1 ? "it comes" : "they come"} from Google Fonts where it has ${list.length === 1 ? "it" : "them"} (no @import needed), else the next font of the family shows. upload_design_system_asset puts a file in (fonts/<file>)`;
 
 export function makeDsTools({ client, artifactLink, agent, ToolError, platform, seen = makeSeen() }) {
   const as = () => ({ as: "agent", name: agent() || "Agent" });
@@ -97,7 +107,7 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       await dsOf(aid);
       if (typeof path !== "string" || !path) throw new ToolError("path is needed, e.g. README.md");
       const p = path.replace(/^project\//, "");
-      const buf = await client.call("GET", `${base(aid)}/file?path=${enc(p)}`, null, { raw: true });
+      const buf = await client.call("GET", `${base(aid)}/file?path=${enc(p)}`, null, { raw: true }).catch((e) => { if (e.status === 404) seen.note(aid, `project/${p}`, null); throw e; });
       const note = `base: ${seen.note(aid, `project/${p}`, contentHash(buf))}`;
       return shown(buf, note, "export_artifact with format zip saves every file");
     },
@@ -127,15 +137,21 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       }
       let r;
       try { r = await client.call("POST", `${base(aid)}/files`, { files, bases, ...(note ? { note } : {}), client: "mcp", ...as() }); } catch (e) {
-        if (isStale(e)) throw new ToolError(`${staleText(/^(.*?) changed since/.exec(e.message)[1], how, "write_design_system", "None of the files were written.")}`);
+        const p = isStale(e) && /^(.*?) changed since/.exec(e.message)[1];
+        if (p && files[p] !== null && (await now(aid, p).catch(() => "")) == null) { seen.note(aid, `project/${p}`, null); throw new ToolError(goneText(p, "write_design_system", "None of the files were written.")); }
+        if (p) throw new ToolError(staleText(p, how, "write_design_system", "None of the files were written."));
         throw e;
       }
+      for (const p of r.removed || []) seen.note(aid, `project/${p}`, null);
       for (const [p, h] of Object.entries(r.hashes || {})) {
         if (r.wrote.includes(p)) seen.wrote(aid, `project/${p}`, h); else seen.advance(aid, `project/${p}`, r.before?.[p], h);
       }
       const out = [`Wrote ${r.wrote.length} file${r.wrote.length === 1 ? "" : "s"}${r.removed.length ? `, removed ${r.removed.length}` : ""} · ${artifactLink(aid)}`];
       if (r.wrote.length) out.push(`wrote: ${r.wrote.join(", ")}`);
       if (r.removed.length) out.push(`removed: ${r.removed.join(", ")}`);
+      // (a call to the hosted site remembers nothing of this one, and its next write of these files needs them)
+      const next = platform === "hosted" ? Object.fromEntries(Object.entries(r.hashes || {}).filter(([p]) => r.wrote.includes(p) && !GENERATED(p) || p === "README.md")) : {};
+      if (Object.keys(next).length) out.push(`bases, to write them again: ${JSON.stringify(next)}`);
       for (const s of r.skipped || []) out.push(`${s.kept ? "note" : "not kept"}: ${s.path}: ${s.reason}`);
       if (r.generated?.length) out.push(`generated: ${r.generated.join(", ")}`);
       out.push(r.drops?.length ? `${r.drops.length} value${r.drops.length === 1 ? "" : "s"} skipped (fix them in tokens.json):` : "Nothing skipped: every value in tokens.json is used.");
@@ -161,6 +177,7 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       const q = new URLSearchParams({ path: p, client: "mcp", as: "agent", name: agent() || "Agent", base: from, ...(family ? { family } : {}) });
       let r;
       try { r = await client.call("POST", `${base(aid)}/upload?${q}`, buf, { type: "application/octet-stream" }); } catch (e) {
+        if (isStale(e) && (await now(aid, p).catch(() => "")) == null) { seen.note(aid, `project/${p}`, null); throw new ToolError(goneText(p, "upload_design_system_asset")); }
         if (isStale(e)) throw new ToolError(staleText(p, "Look at it with get_design_system and its path, ask the user which one to keep", "upload_design_system_asset"));
         throw e;
       }
@@ -171,18 +188,19 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       return lines.join("\n");
     },
     async use_design_system({ id: aid, system }) {
-      if ((aid == null || aid === "") && platform === "hosted") throw new ToolError("id is needed: a design's or a deck's");
       if (aid == null || aid === "") return this.set_default_design_system({ system });
       if (system === undefined) throw new ToolError("system is needed: a design system's id, or null for none");
       if (system != null && (await client.call("GET", `/api/artifacts/${enc(system)}`)).type !== "design-system") throw new ToolError(`${system} is not a design system: list_artifacts {type: "design-system"} lists them`);
-      const was = (await client.call("GET", `/api/artifacts/${enc(aid)}`)).designSystem ?? null;
+      const now = await client.call("GET", `/api/artifacts/${enc(aid)}`), was = now.designSystem ?? now.uses?.id ?? null;
       const a = await client.call("PATCH", `/api/artifacts/${enc(aid)}`, { designSystem: system ?? null, ...as() });
       const back = was === (system ?? null) ? "" : ` It had ${was ? `${was} before` : "none before"}; undo_change doesn't take this back, use_design_system with system: ${was ? `"${was}"` : "null"} does.`;
       if (system && a.type === "doc") return `${a.title} uses the design system ${system} now: its headings and words are in the system's fonts and its links in its accent, and a change to the system reaches the open doc. Its Markdown stays as it is.${back}`;
+      if (system && a.type === "data") return `${a.title} uses the design system ${system} now: ${DASH_ON}${back}`;
+      if (system && a.type === "sheet") return `${a.title}: ${await sheetSystemLine(client, aid)}${back}`;
       if (system && a.type === "whiteboard") return `${a.title} uses the design system ${system} now: a fill or color can be var(--name) of its colours, and a change to the system reaches the board; its words are in the system's font. Put var(--name) in place of colours you copied from it.${back}`;
-      if (system && a.type === "code") return `${a.title} uses the design system ${system} now: its tokens come first in the page, so var(--name) and its type classes work, and a change to the system reaches the open page. Use them in place of colours of its own. Its font files don't load in a page: name a web font as well.${back}`;
+      if (system && a.type === "code") return `${a.title} uses the design system ${system} now: its tokens come first in the page, so var(--name) and its type classes work, and a change to the system reaches the open page. Use them in place of colours of its own. Its font files don't load in a page; a font it only names comes from Google Fonts there too.${back}`;
       if (system && a.type === "motion") return `${a.title} uses the design system ${system} now: var(--name) and its fonts work in it. A name in the animation's own theme still wins, so take those out with edit_motion: doc.set {set: {theme: null}}.${back}`;
-      return (system ? `${a.title} uses the design system ${system} now: its tokens.css loads first in every ${a.type === "slides" ? "slide" : "board"}, so var(--name) works there. Read it with get_design_system ${system}.` : `${a.title} uses no design system now.`) + back;
+      return (system ? `${a.title} uses the design system ${system} now: its tokens.css loads first in every ${a.type === "slides" ? "slide" : "board"}, so var(--name), its type classes and its components' classes work there. Read it with get_design_system ${system}, and a component's markup with path api/components/<Comp>.md.` : `${a.title} uses no design system now.`) + back;
     },
     async set_default_design_system({ system } = {}) {
       const d = system === undefined ? await client.call("GET", "/api/defaults") : await client.call("PUT", "/api/defaults", { designSystem: system });

@@ -1,0 +1,80 @@
+// Words picked on a Markdown file's page are found again in the file, marks and links and all, and the other way round
+// (viewer/md-words.js); and each block of the page says the line of the file it starts on (viewer/doc-md.js).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { align, inFile, onPage } from "../viewer/md-words.js";
+import { parseDoc, docHtml } from "../viewer/doc-md.js";
+
+const TEXT = `---
+title: x
+---
+
+# Garden *club* plan
+
+See [the list](https://example.com/list) and **bold words** here, 2 \\* 3 &amp; more <https://a.example/x>.
+A second line of it with ![pic](a.png) after.
+
+- [x] Seeds for **spring**
+- [ ] Tools
+  - spades _and_ forks
+1. One
+2. Two
+
+| Bed | Crop |
+| --- | --- |
+| 1 | Beans **big** |
+
+\`\`\`sh
+npm start -- --x
+echo hi
+\`\`\`
+
+> Meets in \`May\`.
+> And June.
+
+Setext head
+===
+
+Last words.
+`;
+
+test("each block says the line it starts on, on the page too", () => {
+  const at = new Map(), blocks = parseDoc(TEXT, at), lines = TEXT.split("\n");
+  const first = blocks.map((b) => lines[at.get(b)]);
+  assert.deepEqual(first, ["---", "# Garden *club* plan", "See [the list](https://example.com/list) and **bold words** here, 2 \\* 3 &amp; more <https://a.example/x>.",
+    "- [x] Seeds for **spring**", "- [ ] Tools", "  - spades _and_ forks", "1. One", "2. Two", "| Bed | Crop |", "```sh", "> Meets in `May`.", "Setext head", "Last words."]);
+  const html = docHtml(blocks, { lines: at });
+  assert.deepEqual([...html.matchAll(/<([a-z]\w*)[^>]* data-l="(\d+)"|<([a-z]\w*) data-l="(\d+)"/g)].map((m) => `${m[1] || m[3]} ${m[2] || m[4]}`),
+    ["pre 1", "h1 5", "p 7", "li 10", "li 11", "li 12", "li 13", "li 14", "table 16", "pre 20", "blockquote 25", "h1 28", "p 31"]);
+  assert.ok(!docHtml(parseDoc(TEXT)).includes("data-l"), "nothing more in a doc's own HTML");
+});
+
+test("words on the page are found in the file, and back", () => {
+  const raw = TEXT.split("\n").slice(6, 8).join("\n"), shown = "See the list and bold words here, 2 * 3 & more https://a.example/x. A second line of it with  after.";
+  const words = (w) => { const a = shown.indexOf(w), r = inFile(raw, shown, a, a + w.length); return r && raw.slice(...r); };
+  assert.equal(words("the list"), "the list");
+  assert.equal(words("bold words here"), "bold words** here");
+  assert.equal(words("2 * 3 & more"), "2 \\* 3 &amp; more");
+  assert.equal(words("https://a.example/x"), "https://a.example/x");
+  assert.equal(words("with  after"), "with ![pic](a.png) after");
+  const from = raw.indexOf("bold words**"), back = onPage(raw, shown, from, from + "bold words** here".length);
+  assert.equal(shown.slice(...back), "bold words here");
+  assert.equal(onPage(raw, shown, raw.indexOf("https://example.com"), raw.indexOf("/list)")), null, "a link's address shows nothing");
+});
+
+test("a list's mark, a table's bars, a quote's and a fence are not words", () => {
+  const all = (raw, shown) => { const r = inFile(raw, shown, 0, shown.length); return r && raw.slice(...r); };
+  assert.equal(all("- [x] Seeds for **spring**", "Seeds for spring"), "Seeds for **spring");
+  assert.equal(all("12. One", "One"), "One");
+  assert.equal(all("### Plan", "Plan"), "Plan");
+  assert.equal(all("> Meets in `May`.\n> And June.", "Meets in May. And June."), "Meets in `May`.\n> And June.");
+  const table = "| Bed | Crop |\n| --- | --- |\n| 1 | Beans **big** |", cells = "BedCrop1Beans big";
+  const a = cells.indexOf("Beans"), r = inFile(table, cells, a, cells.length);
+  assert.equal(table.slice(...r), "Beans **big");
+  assert.equal(all("```sh\nnpm start -- --x\necho hi\n```", "npm start -- --x\necho hi"), "npm start -- --x\necho hi");
+  assert.equal(all("Something else", "Other words"), null, "never a guess");
+  // long lines and odd marks end, and soon
+  const t = Date.now();
+  align("[".repeat(20000) + "x", "x"); align("<".repeat(20000) + "x", "x"); align("> ".repeat(20000) + "x", "x");
+  assert.ok(Date.now() - t < 3000, `${Date.now() - t} ms`);
+});

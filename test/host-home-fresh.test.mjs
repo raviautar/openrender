@@ -2,7 +2,7 @@
 // comes in, what was sent to the Trash from the page stays out, and an unchanged list stays the same list.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { freshList } from "../site/app/(app)/renders/fresh.mjs";
+import { freshList, lookIn } from "../site/app/(app)/renders/fresh.mjs";
 
 const r = (id, more = {}) => ({ id, type: "design", title: id, updatedAt: "2026-12-01T10:00:00Z", ...more });
 
@@ -52,4 +52,8 @@ test("hosted: the stamp is another when a render is made, changed or deleted, th
   assert.notEqual(three.at, two.at, "a change is a newer time");
   await ann.call("DELETE", `/api/artifacts/${b}`);
   assert.equal((await h.stamp(...as)).n, 1);
+});
+
+test("the home asks every 5 s while things change, and less often once nothing has for a while", () => {
+  assert.deepEqual([0, 119e3, 121e3, 14 * 60e3, 16 * 60e3, 10 * 3600e3].map(lookIn), [5000, 5000, 10000, 10000, 20000, 20000]);
 });

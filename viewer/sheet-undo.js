@@ -121,7 +121,7 @@ export function undoSheet(S, op, { setCell, meta, fits = () => true }) {
     if (same(cur ?? (kind === "frozen" ? 0 : {}), next)) return;
     tell();
     S[kind] = { ...S[kind] };
-    if (isObj(next) && !filled(next)) delete S[kind][k]; else S[kind][k] = next;
+    if ((isObj(next) && !filled(next)) || (k === "colsSet" && !next)) delete S[kind][k]; else S[kind][k] = next;
   });
   // What goes, goes first, then what only changes: a part that comes back may take the place either leaves.
   for (const kind of LISTS) for (const turn of ["goes", "changes", "comes"]) each(kind, (k, w, n) => {

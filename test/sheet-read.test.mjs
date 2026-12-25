@@ -67,7 +67,7 @@ test("negatives: brackets, a printed minus sign; a note and an area code stay te
   assert.deepEqual(column(["700", "(5)", "1,200", "(500)"]).v, [700, -5, 1200, -500]);
   assert.deepEqual(column(["see (1)", "(1)", "(2)"]).v, ["see (1)", "(1)", "(2)"]);
   assert.deepEqual(column(["(020)", "(030)"]).v, ["(020)", "(030)"]);
-  const a = column(["500-", "20"]); assert.deepEqual(a.v, ["500-", 20]); assert.match(a.said[0], /500- stays text/);
+  const a = column(["500-", "20"]); assert.deepEqual(a.v, [-500, 20]); assert.match(a.said[0], /500- was read as a negative number/);
 });
 
 test("our own formats with brackets come back from our own CSV", () => {
@@ -189,4 +189,14 @@ test("a Dutch file in a new sheet shows as the file writes it (€ 1.234,50, 03-
     const de = make(); S.app.sheets.importFile(de, Buffer.from("a;b\n03.01.2026;2,5\n04.01.2026;3,25\n"), { format: "csv", name: "d.csv" });
     assert.deepEqual([S.app.sheets.info(fr).locale, S.app.sheets.info(de).locale], ["fr-FR", "de-DE"]);
   } finally { await S.stop(); }
+});
+
+test("a file's column whose numbers all have as many decimals keeps them: 3.20 stays 3.20; a thousand, a mixed column and codes stay as they were", () => {
+  const read = (rows, lang = "en-US", places = true) => readColumns(rows, lang, { places }).rows;
+  const rows = [["Item", "Price", "Mixed", "People", "Whole"], ["a", "3.20", "1.5", "1,230", "1"], ["b", "-131.25", "2.25", "2,400", "2"], ["c", "", "3", "3,100", "3"]];
+  const got = read(rows);
+  assert.deepEqual(got.map((r) => r[1]), ["Price", { v: 3.2, fmt: "0.00" }, { v: -131.25, fmt: "0.00" }, ""]);
+  assert.deepEqual(got.map((r) => r.slice(2)), rows.map((r) => r.slice(2)));
+  assert.deepEqual(read(rows, "en-US", false), rows, "only for a file");
+  assert.deepEqual(read([["Prijs"], ["3,20"], ["4,55"]], "nl-NL").slice(1), [[{ v: 3.2, fmt: "0.00" }], [{ v: 4.55, fmt: "0.00" }]]);
 });

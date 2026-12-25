@@ -1,6 +1,8 @@
 // The emoji ":" offers in a doc, kept here so it works offline: each with its name first (as other apps call it), then
 // words it is also found by. No DOM.
 
+import { oneEmoji } from "./render-icon.js";
+
 const LIST = `😀 grinning smile happy|😃 smiley happy joy|😄 smile happy laugh|😁 grin beam|😆 laughing lol haha|😅 sweat_smile relief phew|🤣 rofl rolling laugh|😂 joy tears laugh lol|🙂 slightly_smiling fine|🙃 upside_down silly
 😉 wink|😊 blush smile shy|😇 innocent angel halo|🥰 smiling_hearts love adore|😍 heart_eyes love|🤩 star_struck wow excited|😘 kissing_heart kiss|😋 yum tasty food|😛 tongue playful|😜 winking_tongue crazy
 🤪 zany goofy crazy|🤑 money_face rich|🤗 hugs hug|🤭 hand_over_mouth oops giggle|🤫 shushing quiet secret|🤔 thinking hmm consider|🤐 zipper_mouth secret|🤨 raised_eyebrow doubt suspicious|😐 neutral_face meh|😑 expressionless
@@ -62,3 +64,6 @@ export function findEmoji(q, n = 8) {
 }
 // :name: written out whole.
 export const emojiNamed = (name) => EMOJI.find((e) => e.name === name) || EMOJI.find((e) => e.also.includes(name)) || null;
+// What was typed or asked for as a render's icon: an emoji as it is, a word as ":" knows it as its emoji ("rocket",
+// "chart"); null when it is neither.
+export const iconFrom = (v) => oneEmoji(v) || emojiNamed(String(v ?? "").trim().replace(/^:|:$/g, "").toLowerCase().replace(/[\s-]+/g, "_"))?.ch || null;

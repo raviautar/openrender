@@ -86,9 +86,9 @@ test("the column numbers of a whole row", () => {
   assert.equal(said(e.value("s1", 2, 1)), 3);
 });
 
-test("what the first functions gave stays: an argument left out is passed over, and too many or too few is no error", () => {
+test("what the first functions gave stays: an argument left out is passed over where texts are joined and a 0 among numbers, and too many or too few is no error", () => {
   const cells = { A1: { v: 5 }, A2: { v: -1 } };
-  for (const [f, v] of [['=CONCATENATE("a",,"b")', "ab"], ['=TEXTJOIN("-",FALSE,"a",,"b")', "a--b"], ["=MIN(A1,)", 5], ["=COUNT(A1,)", 1], ["=AVERAGE(,A2)", -1], ["=AND(,TRUE)", false],
+  for (const [f, v] of [['=CONCATENATE("a",,"b")', "ab"], ['=TEXTJOIN("-",FALSE,"a",,"b")', "a--b"], ["=MIN(A1,)", 0], ["=COUNT(A1,)", 2], ["=AVERAGE(,A2)", -0.5], ["=AND(,TRUE)", false],
     ["=LEN()", 0], ["=LEN(A1,A2)", 1], ["=ROUND(2.345,1,9)", 2.3], ["=TODAY(1)>0", true], ['=IFS(A1>1,"big",A2)', "big"], ['=IFERROR(A1,0,"x")', 5],
     ["=SUM(INDEX(A1:C5,0,1,1))", 4], ["=INDEX(A1:C5,1,1,2)", "#REF!"]]) {
     const e = createEngine(book({ ...cells, Z1: { f } }));

@@ -1,13 +1,13 @@
 ---
 name: design
-description: Make or change an OpenRender design canvas (pages, phone and web boards, notes, tweaks). Use when the user asks for screens, a flow, a mockup, a landing page or a clickable prototype in OpenRender, or to change one.
+description: Make or change an OpenRender design canvas (pages, phone and web boards, notes, tweaks). Use when the user asks for screens, a flow, a mockup, a poster, a menu, a landing page or a clickable prototype, or to change one.
 ---
 
 # Designing in OpenRender
 
 A design is a canvas with pages. Each page holds boards (one screen or web page each, real HTML) and notes (stickies, text, arrows, shapes) around them.
 
-Follow the loop in the openrender skill. Read with `get_canvas` and `read_file`; its `selected` is what the user has picked in the open page, which "this", "these" and "those" mean. Write boards and notes with `design_ops` (`board.add`, `note.add`, several in one call), change part of a board with `edit_file {id, path: "project/Home.dc.html", edits}`, or its place, title or whole html with `board.update` and `board.html`; `note.update {id, set}` and `note.remove {id}` once notes are there. After each board, `look_at {id, board}`: it shows the board and names words that are cut off or lie on others. Look at the whole page (`look_at {id}`) before you say it's done.
+Follow the loop in the openrender skill. Read with `get_canvas` and `read_file`; its `selected` is what the user has picked in the open page, which "this", "these" and "those" mean. Write boards and notes with `design_ops` (`board.add`, `note.add`, several in one call), change part of a board with `edit_file {id, path: "project/Home.dc.html", edits}`, or its place, title or whole html with `board.update` and `board.html`; `note.update {id, set}` and `note.remove {id}` once notes are there. `look_at {id, board}` shows a board and names words that are cut off or lie on others: look at the first one before the others follow its look, at the others together when they are all there, and at the whole page (`look_at {id}`) once.
 
 ## Start
 
@@ -125,7 +125,7 @@ The user also edits inside boards (words, styles, links, tables, moving and grou
 
 ## Using a design system
 
-When the user has a design system (`list_artifacts`, type `design-system`) or asks for one, `use_design_system {id, system}`, or name it when you make the design: `create_artifact {type: "design", design_system}`. When `create_artifact` answers with a `designSystem` you didn't ask for, it is the user's default: build with it. Its tokens.css then loads first in every board, with its fonts: use `var(--name)` for colours, spacing, radii and shadows, and its type styles as classes (`class="body"`), never the raw values. Its components don't load in a board: write their markup out from the component's card, with the same tokens. Read it first with `get_design_system` (the README is the brand book) and the cards of the components you use. `get_canvas` names the system a design uses.
+When the user has a design system (`list_artifacts`, type `design-system`) or asks for one, `use_design_system {id, system}`, or name it when you make the design: `create_artifact {type: "design", design_system}`. When `create_artifact` answers with a `designSystem` you didn't ask for, it is the user's default: build with it. Its tokens.css then loads first in every board, with its fonts: use `var(--name)` for colours, spacing, radii and shadows, and its type styles as classes (`class="body"`), never the raw values. Its components' classes load too when the system has them (`components/bundle.css`): copy the markup from the component's card (`api/components/<Comp>.md`) with its class names, and it follows the system; without them write the markup out with the same tokens. A part every board has, a header or a tab bar, gets its look as a class in `components/bundle.css`, and each board carries only `<header class="app-header">` with its own words: asked to change it, change the class once, not every board. Read it first with `get_design_system` (the README is the brand book) and the cards of the components you use. `get_canvas` names the system a design uses.
 
 ## Tweaks
 

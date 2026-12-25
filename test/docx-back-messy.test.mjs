@@ -38,13 +38,28 @@ function inWord(buf) {
 const exported = async (id) => Buffer.from(await (await fetch(`${S.url}/api/artifacts/${id}/doc/export?format=docx`)).arrayBuffer());
 
 
-test("words changed in Word without tracking them: a new doc to compare, the doc itself untouched", async () => {
+test("words changed in Word without tracking them: onto the doc as suggestions apart, said as untracked, the doc itself untouched", async () => {
   const a = await j("POST", "/api/artifacts", { type: "doc", title: "Second spot" });
   await j("PUT", `/api/artifacts/${a.id}/doc/tabs/t1`, { markdown: MD });
   const files = readZip(inWord(await exported(a.id))), d = files.find((f) => f.name === "word/document.xml");
   d.data = Buffer.from(d.data.toString("utf8").replace("on drills.", "on drills and saws."));
   const r = await (await fetch(`${S.url}/api/artifacts/import?file=plan-mila.docx`, { method: "POST", body: zip(files) })).json();
-  assert.notEqual(r.id, a.id, "not onto the doc, where only her tracked change would have come");
+  assert.equal(r.id, a.id, "back onto its doc: what went out is kept, so her untracked words are told apart");
+  assert.ok(r.back && r.untracked >= 1, JSON.stringify(r));
+  assert.equal((await j("GET", `/api/artifacts/${a.id}/doc/tabs/t1`)).markdown, MD, "nothing taken yet");
+  const items = (await j("GET", `/api/artifacts/${a.id}/doc/suggestions`)).items || [];
+  assert.ok(items.some((s) => s.untracked && JSON.stringify(s).includes("and saws")), JSON.stringify(items));
+});
+
+test("words changed without tracking in a Word file whose copy isn't kept here: a new doc to compare, the doc untouched", async () => {
+  const a = await j("POST", "/api/artifacts", { type: "doc", title: "Second spot" });
+  await j("PUT", `/api/artifacts/${a.id}/doc/tabs/t1`, { markdown: MD });
+  const files = readZip(inWord(await exported(a.id))), d = files.find((f) => f.name === "word/document.xml");
+  d.data = Buffer.from(d.data.toString("utf8").replace("on drills.", "on drills and saws."));
+  const fsm = await import("node:fs"), pathm = await import("node:path");
+  fsm.rmSync(pathm.join(S.dataDir, "artifacts", a.id, "doc", ".sent-history"), { recursive: true, force: true });
+  const r = await (await fetch(`${S.url}/api/artifacts/import?file=plan-mila.docx`, { method: "POST", body: zip(files) })).json();
+  assert.notEqual(r.id, a.id);
   assert.ok(!r.back);
   assert.match((await j("GET", `/api/artifacts/${r.id}/doc/tabs/t1`)).markdown, /drills and saws/, "the untracked words are in the new doc");
   assert.equal((await j("GET", `/api/artifacts/${a.id}/doc/tabs/t1`)).markdown, MD);
@@ -58,7 +73,7 @@ test("the same file brought back twice: its changes wait once, and no copy is ma
   const count = (await j("GET", "/api/artifacts")).length;
   const r1 = await (await fetch(`${S.url}/api/artifacts/import?file=x.docx`, { method: "POST", body: back })).json();
   const r2 = await (await fetch(`${S.url}/api/artifacts/import?file=x.docx`, { method: "POST", body: back })).json();
-  const r3 = await (await fetch(`${S.url}/api/artifacts/${a.id}/doc/word`, { method: "POST", body: back })).json();
+  const r3 = await (await fetch(`${S.url}/api/artifacts/${a.id}/doc/word?back=1`, { method: "POST", body: back })).json();
   assert.deepEqual([r1.suggestions, r1.comments], [1, 1]);
   assert.deepEqual([r2.id, r2.back, r2.suggestions, r2.comments, r2.already], [a.id, true, 0, 0, true]);
   assert.deepEqual([r3.back, r3.already], [true, true], "dropped on the doc again: said, not its words put in");

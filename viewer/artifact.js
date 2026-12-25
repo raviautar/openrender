@@ -3,10 +3,11 @@
 // Live from /api/events.
 
 import { importItems } from "./design-files.js";
-import { systemItem, defaultItem, readDefaults } from "./ds-choose.js";
+import { systemItem, systemRow, defaultItem, readDefaults } from "./ds-choose.js";
+import { setSystemUsed } from "./system-use.js";
 import { initBroken } from "./broken.js";
 import { guardLinkDrops } from "./link-drop.js";
-import { api, takePrefetch, onEvents, icon, typeMark, esc, decoded, openMenu, confirmDialog, toast, TYPES, oneOf, openNewMenu, alsoNew, leaveOut, relTime, noteChanged, SHOWN_VERSION, touchOnly } from "./ui.js";
+import { api, onEvents, icon, inkOf, typeMark, esc, decoded, openMenu, confirmDialog, toast, TYPES, oneOf, openNewMenu, alsoNew, leaveOut, relTime, noteChanged, SHOWN_VERSION, touchOnly } from "./ui.js";
 import { createThreads, statusOf } from "./threads.js";
 import { initChat } from "./chat.js";
 import { initFind, boardWords } from "./find.js";
@@ -22,10 +23,15 @@ import { tellSelected } from "./tell-selected.js";
 import { countView, handoffItem, detailsItems, initToolbarToggle, loadStorage } from "./details.js";
 import { initVersions } from "./versions.js";
 import { installItems, initApp, serverState, lookForNewer } from "./install.js";
+import { initNotices } from "./notices.js";
 import { initRelated } from "./together.js";
 import { initTabs, initMaking } from "./tabs.js";
+import { ownIcon, ownIconUrl } from "./render-icon.js";
+import { changeIcon } from "./icon-pick.js";
 import { initFullScreen, canFill } from "./full-screen.js";
 import { hereNow, signFrom, askedHere } from "./said.js";
+import { knowing, newsOf } from "./known.js";
+import { firstAnswers } from "./first-answers.js";
 
 const $ = (s) => document.querySelector(s);
 const id = decoded(location.pathname.split("/")[2] || "");
@@ -49,6 +55,16 @@ const FOUND = (() => {
 let A = null;            // the artifact
 // Where Home goes: "/" here, Your renders on the hosted site (its /api/info says so with home).
 let HOME = "/", HOSTED = false;
+// What this page has read of the render on the hosted site, told by the site's answers, its own saves' among them.
+const known = knowing(), news = newsOf(), READ_ALL_MS = 10 * 60e3;      // everything is read again this often, whatever the site says
+let events = null, readAll = Date.now(), readingRev = null, opened = false;
+// His other windows on the site hear of a save at once, in the browser itself: after a quiet while they ask only rarely.
+const windows = typeof BroadcastChannel === "function" ? new BroadcastChannel("or-saved") : null;
+if (windows) windows.onmessage = () => events?.now(5000);
+// The answers the hosted site sent with the page, until something is written.
+const first = firstAnswers();
+known.read(first.rev);
+{ const plain = window.fetch; window.fetch = async function (...a) { const kept = first.take(...a); if (kept) return kept; const r = await plain.apply(this, a); const did = known.answered(r.headers?.get?.("x-openrender-rev"), a[0]); if (did) windows?.postMessage(id); if (did === "to read") events?.now(0); return r; }; }
 let FIRST_READ = false;  // nobody had opened this render before this page (agent-live.js: no card for how it came)
 let OPENED_AS = null;    // whose account the page was opened with, {id, email}, when /api/info says (the hosted site)
 fetch("/api/info").then((r) => r.json()).then((i) => {
@@ -64,6 +80,7 @@ let threads = null;      // comments and chat (threads.js)
 let comments = null, chat = null, panel = null, find = null, timer = null;
 let live = null;         // an agent at work, and undoing what it did (agent-live.js)
 let together = null;     // what it was made from, what was made from it, what its agent session made (together.js)
+let notices = null;                  // a notice from the computer when an agent is done (notices.js)
 let tabs = null, making = null;      // the renders open in this browser tab, and the note while an agent makes it (tabs.js)
 let full = null;         // full screen (full-screen.js)
 let versions = null;     // the version history of a design, a whiteboard or a deck (versions.js)
@@ -93,7 +110,7 @@ for (const el of document.querySelectorAll("[data-icon]")) el.innerHTML = icon(e
 // An export is light, whatever the computer that takes it prefers.
 if (EXPORTING) { document.body.classList.add("exporting"); document.documentElement.dataset.theme = "light"; }
 
-start().catch((e) => showGone("Couldn't open this render", `Reload the page to try again. It said: ${e.message}`)).finally(() => document.body.classList.remove("opening"));
+start().catch((e) => showGone("Couldn't open this render", `Reload the page to try again. It said: ${e.message}`)).finally(() => { opened = true; document.body.classList.remove("opening"); });
 
 // The render as it is on the server now; on the hosted site, which asks every few seconds, only when it changed.
 // at: the render's updatedAt as just read; a design or a whiteboard reads itself again only once that has moved on.
@@ -101,8 +118,7 @@ const reread = (at) => (HOSTED && design?.refreshIfChanged ? design.refreshIfCha
 
 async function start() {
   try {
-    const pre = takePrefetch("meta");
-    A = await (pre ? pre.catch(() => api.get(id)) : api.get(id));
+    A = await api.get(id);
   } catch (e) {
     showGone("Nothing here", `There's no render at this address. It may have been deleted${HOSTED ? "" : ": look in the Trash"}.`);
     return;
@@ -131,27 +147,46 @@ async function start() {
   }
   bindBar();
   systemId = A.designSystem || null;
+  if (systemId && !BARE && !A.readOnly && (A.type === "design" || A.type === "slides")) readSystem().then(setSystemUsed, () => {});
   // a picture of it: light, without the bars, no visit, and nothing to wait for that never ends
   if (BARE) { document.body.classList.add("picture"); document.documentElement.dataset.theme = "light"; } else countView(id);
   loadStorage(id);
   try { const c = JSON.parse(sessionStorage.getItem("oa-copied") || "null"); if (c?.id === id) { sessionStorage.removeItem("oa-copied"); toast(c.says, { ms: c.ms || 6000 }); } } catch {}
-  if (!BARE) { initApp(A); A.installItems = () => (HOSTED ? [] : installItems(A)); }
-  if (!BARE) { together = initRelated(A, { home: () => !HOSTED }); A.related = () => together.items(); A.relatedCount = () => together.count(); }
+  if (!BARE) {
+    initApp(A);
+    notices = initNotices({ A, hosted: HOSTED, toast, open: (n) => { location.hash = n.chat ? "#chat" : n.thread ? `#comment-${encodeURIComponent(n.thread)}` : ""; } });
+    A.installItems = () => [...(HOSTED ? [] : installItems(A)), ...notices.item()];
+  }
+  if (!BARE) { together = initRelated(A, { home: () => !HOSTED, changed: renderUsed }); A.related = () => together.items(); A.relatedCount = () => together.count(); }
   if (!BARE) { tabs = initTabs(A); making = initMaking(A); }
   if (A.type !== "design-system" && A.type !== "code" && A.type !== "motion") initToolbarToggle(A.type);
   threads = createThreads(id);
-  if (!BARE) onEvents(onEvent, () => {
-    const was = A.updatedAt;
-    tabs?.check();
-    reloadMeta().then(() => {
+  if (!BARE) events = onEvents(onEvent, (says) => {
+    // The hosted site comes by here every few seconds and says what there is to read (viewer/known.js): other renders of
+    // theirs that changed (the design system, a sheet a page draws from), and whether anybody else wrote in this one. A
+    // part that was in the middle of an edit then looks for itself now.
+    const { changed, made } = says.others ? news(says.others) : { changed: [], made: true };
+    for (const other of changed) onEvent({ type: "changed", id: other });
+    if (made) tabs?.check();
+    if (known.has(says.rev) && Date.now() - readAll < READ_ALL_MS) return void reread(A.updatedAt);
+    if (HOSTED && says.rev != null && says.rev === readingRev) return;      // on its way already: a sign and the clock came together
+    readingRev = says.rev;
+    first.over();
+    const was = A.updatedAt, ready = opened;
+    const read = Promise.all([reloadMeta().then((ok) => {
       making?.check(A);
-      // The hosted site comes by here every few seconds: what agents changed is read when something did.
+      // what agents changed is read when something did
       if (!HOSTED || A.updatedAt !== was) live?.load();
-      return reread(A.updatedAt);
-    });
-    threads.load();
+      return Promise.resolve(reread(A.updatedAt)).then(() => ok);
+    }), threads.load()]);
     timer?.load();
-  }, (there) => { if (!HOSTED) serverState(there); else if (there) lookForNewer(); });
+    if (HOSTED) read.then(([ok, there]) => { if (ok && there !== false && ready) { known.read(says.rev); readAll = Date.now(); } }, () => {}).then(() => { if (readingRev === says.rev) readingRev = null; });
+    return read;
+  }, (there, says) => {
+    if (!HOSTED) serverState(there); else if (there) lookForNewer();
+    // written while the page was on its way here: what is still to be read is read from the server, the rest at the next hello
+    if (says?.rev != null && !known.has(says.rev)) first.over();
+  }, { of: id });
   // Share keeps its place in the bar while the artifact loads, so the buttons beside it don't jump when it shows.
   const shareBtn = $("#share-btn");
   if (TYPES[A.type]) { shareBtn.hidden = false; shareBtn.style.visibility = "hidden"; }
@@ -171,7 +206,7 @@ async function start() {
     design.hooks.ask = (what) => chat.open(typeof what === "string" ? what : aboutText(what, host));
     tellSelected(A, () => {
       const I = D.inside?.state, b = I?.active && I.run != null && I.file && D.canvas?.boards?.[I.file];
-      if (b) return [`${D.inside.describe()} in the artboard ${b.title || I.file} (${I.file})`];
+      if (b) return pickedIn(D.inside, `in the artboard ${b.title || I.file} (${I.file})`);
       return namesCut(window.openRender?.selection || [], host);
     });
     design.hooks.commentElement = (file, x, y, element) => talk.then((c) => c.commentOnElement(file, x, y, element));
@@ -204,6 +239,7 @@ async function start() {
     startTalk(host);
     design.hooks.commentElement = (file, x, y, element) => talk.then((c) => c.commentOnElement(file, x, y, element));
     design.hooks.ask = (text) => chat.open(text);
+    tellSelected(A, () => { const on = design.pickedOn?.(); return on ? pickedIn(on.inside, `on slide ${on.n} (${on.id})`) : []; });
     design.hooks.setThumbnail = (file) => setThumbnail(file, "This slide is the thumbnail now");
     sidePanel(() => design.panelHost(), { onPanel, duplicate, ask: (text) => chat.open(text), systemChanged: () => systemSoon(0) });
     find = initFind({ search: (q) => design.findIn(q) });
@@ -230,6 +266,7 @@ async function start() {
       renamed: (a) => { Object.assign(A, a); renderBar(); },
     });
     if (A.designSystem) systemSoon(0);
+    tellSelected(A, () => design.selectedWords());
     find = initFind({ search: (q) => design.findIn(q), replace: A.readOnly ? null : (q, w, all, hit) => design.replaceIn(q, w, all, hit), closed: () => design.refocus?.() });
   } else if (A.type === "sheet") {
     await threads.load();
@@ -237,6 +274,7 @@ async function start() {
     $("#chat-btn").hidden = false;
     chat = initChat(threads, { onPanel });
     design = await mod.startSheet(A, { threads, onPanel, chat: () => chat, renamed: (a) => { Object.assign(A, a); renderBar(); } });
+    if (A.designSystem) systemSoon(0);
     tellSelected(A, () => design.selectedWords?.() || []);
     find = initFind({
       search: async (q, o) => design.findIn(q, o), replace: A.readOnly ? null : design.replaceIn, after: design.findAfter, opened: () => design.findOpened?.(), closed: () => design.refocus?.(), placeholder: "Find in the sheet",
@@ -248,6 +286,7 @@ async function start() {
     $("#chat-btn").hidden = false;
     chat = initChat(threads, { onPanel });
     design = await mod.startDash(A, { threads, onPanel, hosted: () => HOSTED, chat: () => chat, renamed: (a) => { Object.assign(A, a); renderBar(); } });
+    tellSelected(A, () => design.selectedWords());
     find = initFind({ search: (q) => design.findIn(q) });
     showBroken(design);
   } else if (A.type === "design-system") {
@@ -262,11 +301,13 @@ async function start() {
     const mod = await import("./code.js");
     design = await mod.startCode(A, { threads, chat: () => chat, comments: () => comments, versions: () => versions, newMenu: openNewMenu, renamed: (a) => { Object.assign(A, a); renderBar(); } });
     startTalk(design.commentHost());
+    tellSelected(A, () => design.selectedWords());
     find = { open: (q) => design.find(q, q && FOUND?.near) };
   } else if (A.type === "motion") {
     await threads.load();
     design = await (await import("./motion.js")).startMotion(A, { threads, chat: () => chat, comments: () => comments, versions: () => versions, newMenu: openNewMenu });
     startTalk(design.commentHost());
+    tellSelected(A, () => design.selectedWords());
     find = initFind({ search: (q) => design.findIn(q) });
   } else {
     showStageMessage("This needs a newer OpenRender", "It was made in a version that knows this kind of render. Update OpenRender to open it; nothing of it is lost.");
@@ -279,7 +320,7 @@ async function start() {
   if (design && !A.readOnly && ["design", "whiteboard", "slides", "code", "motion"].includes(A.type)) versions = initVersions(A, { onPanel, where: versionHash, onRestored: () => live?.restored?.() });
   // A page's own line can open it ("Version history has it"): oa-versions.
   document.addEventListener("oa-versions", () => versions?.open());
-  if (design) part("live").then((m) => { live = m.initAgentLive(A, { design, firstRead: FIRST_READ, comments: agentTalk, reread: async () => { if (HOSTED) await reread(); } }); if (HOSTED && !BARE) listenSigns(A.id, (e) => live?.onEvent(e)); }).catch((e) => console.error("what agents changed:", e));
+  if (design) part("live").then((m) => { live = m.initAgentLive(A, { design, firstRead: FIRST_READ, comments: agentTalk, reread: async () => { if (HOSTED) await reread(); } }); if (HOSTED && !BARE) listenSigns(A.id, (e) => { live?.onEvent(e); notices?.sign(e); events?.now(); }); }).catch((e) => console.error("what agents changed:", e));
   if (design && canFill(A.type) && !BARE) full = initFullScreen(A.type);
   if (FOUND && find) showFound();
   if (BARE) document.fonts.ready.then(() => { document.body.dataset.ready = "1"; });
@@ -486,6 +527,8 @@ function exportCtx() {
       return sel.length === 1 ? sel[0].slice(2) : null;
     },
     playing: () => !!D?.play?.file,
+    saved: () => design?.settled?.(),
+    picked: () => (A.type === "whiteboard" ? window.openRender?.selection || [] : []),
     boards: () => (D && !D.inside?.active && !D.play?.file ? D.E.selection().filter((k) => k.startsWith("b:")).map((k) => k.slice(2)) : []),
     png: (what, name) => exportPng(A.id, what, name),
   };
@@ -551,6 +594,11 @@ async function listenSigns(id, fn) {
   } catch {}
 }
 
+// The elements picked in an artboard or on a slide, by name, and where that is.
+function pickedIn(inside, where) {
+  const all = inside.describeAll();
+  return all.length > 20 ? [...all.slice(0, 19).map((w) => `${w} ${where}`), `and ${all.length - 19} more`] : all.map((w) => `${w} ${where}`);
+}
 // The first 19 by name with their ids, and how many more (⌘A on a big board is named in a moment, twice a second).
 function namesCut(keys, host) {
   return keys.length > 20 ? [...namesOf(keys.slice(0, 19), host, { ids: true }), `and ${keys.length - 19} more`] : namesOf(keys, host, { ids: true });
@@ -563,8 +611,13 @@ function renderBar() {
   const mark = $("#type-mark");
   mark.hidden = false;
   mark.dataset.type = A.type;
-  mark.innerHTML = icon(A.type, 16);
-  mark.title = oneOf(A);
+  const own = ownIcon(A);
+  mark.classList.toggle("own-icon", !!own);
+  if (own) mark.textContent = own; else mark.innerHTML = icon(A.type, 16);
+  mark.disabled = A.readOnly;
+  mark.setAttribute("aria-label", A.readOnly ? oneOf(A) : `${oneOf(A)}: change its icon`);
+  mark.dataset.tip = A.readOnly ? oneOf(A) : `${oneOf(A)}. Change its icon`;
+  tabIcon(own);
   const btn = $("#title-btn"), text = $("#title-text");
   btn.hidden = A.readOnly;
   text.hidden = !A.readOnly;
@@ -583,6 +636,18 @@ function renderBar() {
   renderBase();
   renderSystem();
 }
+
+// The browser tab's icon and OpenRender's own tab: the page came with the one it had (lib/page-head.mjs); picked or taken
+// off since, here or by an agent, they follow.
+let tabMark;
+function tabIcon(own) {
+  const before = tabMark, el = document.querySelector('link[rel="icon"]');
+  tabMark = own;
+  if (before === undefined || own === before) return;
+  if (el) { el.type = own ? "image/svg+xml" : "image/png"; el.href = own ? ownIconUrl(own) : `/viewer/icons/${A.type}-192.png`; }
+  tabs?.again(A);
+}
+const pickItsIcon = () => { if (!A.readOnly) changeIcon(A, (a) => { Object.assign(A, { icon: undefined }, a); renderBar(); }); };
 
 // What a copy was made from, beside its title: a link while that one exists, its name alone once it's gone.
 // A phone's bar has no room: there it's under Details in the ··· menu (details.js).
@@ -606,6 +671,24 @@ function renderSystem() {
   el.title = u ? "The design system it uses" : `From the code folder ${s.name}${s.at ? `, synced ${relTime(s.at) === "now" ? "just now" : relTime(s.at)}` : ""}. Your edits here stay when it's synced again.`;
 }
 
+// On a design system: how many renders use it, and which. A change here shows in all of them.
+function renderUsed() {
+  const list = A.type === "design-system" ? together?.used() || [] : [];
+  let el = $("#used-in");
+  if (!list.length) { el?.remove(); return; }
+  if (!el) {
+    el = document.createElement("button");
+    el.type = "button";
+    el.id = "used-in";
+    el.className = "text-btn based-on";
+    el.setAttribute("aria-haspopup", "menu");
+    el.title = "What you change here shows in all of them";
+    el.addEventListener("click", () => openMenu(el, together.items("used"), { label: "Uses this design system" }));
+    ($("#uses-system") || $("#based-on") || $("#together-btn") || $(".title-wrap")).after(el);
+  }
+  el.textContent = `Used in ${list.length} ${list.length === 1 ? "render" : "renders"}`;
+}
+
 function bindBar() {
   alsoNew(() => ["-", systemItem(), "-", ...importItems()]);
   initPhoneBar({ sheet: A.type === "sheet", history: () => design?.history });
@@ -619,6 +702,8 @@ function bindBar() {
     $("#back-btn").addEventListener("click", () => history.back());
   }
   $("#title-btn").addEventListener("click", startRename);
+  $("#type-mark").addEventListener("click", pickItsIcon);
+  A.iconItem = () => (A.readOnly ? [] : [{ label: "Icon…", iconHtml: inkOf(A, 16), onSelect: pickItsIcon }]);
   $("#more-btn").addEventListener("click", (e) => moreMenu(e.currentTarget));
   // Docs, sheets, dashboards and design systems add their own New ▾ beside ···; the rest get the same one here.
   if (A.type === "design" || A.type === "whiteboard" || A.type === "slides") {
@@ -636,7 +721,7 @@ async function moreMenu(anchor) {
       refresh: () => design.refresh().then(() => toast("Refreshed")),
       fullItem: full?.item(),
       agentChanges: live?.has ? () => live.openChanges() : null,
-      turnItems: (more) => turnItems(A, { chat: () => chat, ...more }),
+      turnItems: (more) => [...turnItems(A, { chat: () => chat, ...more }), ...systemRow(A, anchor, () => systemSoon(0))],
     });
   }
   // As on Claude: when, (our) Version history, Export and hand-off, Edit and View, then Pin, Rename,
@@ -664,9 +749,9 @@ async function moreMenu(anchor) {
     items.push("-");
   }
   items.push({ label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: togglePin });
-  if (!A.readOnly) items.push({ label: "Rename", icon: "edit", onSelect: startRename });
+  if (!A.readOnly) items.push({ label: "Rename", icon: "edit", onSelect: startRename }, ...A.iconItem());
   items.push({ label: A.readOnly ? "Duplicate to edit" : "Duplicate", icon: "copy", onSelect: duplicate });
-  if (design) items.push(...turnItems(A, { chat: () => chat, before: async () => design.settled?.() }));
+  if (design) items.push(...turnItems(A, { chat: () => chat, before: async () => design.settled?.() }), ...systemRow(A, anchor, () => systemSoon(0)));
   if (design && A.type !== "slides" && !touchOnly()) items.push({ label: "Refresh", icon: "refresh", onSelect: () => design?.refresh().then(() => toast("Refreshed")) });
   if (design) items.push({ label: "Details", icon: "layers", items: detailsItems(A, { pins: { hidden: pinsHidden, set: hidePins }, toolbar: true,
     // Copy link and Open chat under Details, as in every other kind's ···
@@ -828,15 +913,16 @@ const nameAt = `/api/artifacts/${encodeURIComponent(id)}`;
 let otherAccount = false;      // the page says that another account is signed in
 async function reloadMeta() {
   try {
-    Object.assign(A, { uses: undefined, synced: undefined }, withName(nameAt, await api.get(id)));
+    Object.assign(A, { uses: undefined, synced: undefined, icon: undefined }, withName(nameAt, await api.get(id)));
     if (otherAccount) { otherAccount = false; $("#gone").hidden = true; }
     renderBar();
+    return true;
   } catch (e) {
     // The hosted site has no live "deleted" event: the read it does every few seconds finding nothing says the same,
     // unless another account was signed in meanwhile, which doesn't see this render.
     if (!HOSTED || deleting || !($("#gone").hidden || otherAccount) || !/^no artifact /.test(e?.message || "")) return;
     if (OPENED_AS) {
-      const now = await fetch("/api/info").then((r) => r.json()).then((i) => i.user, () => null);
+      const now = await fetch("/api/info", { cache: "no-store" }).then((r) => r.json()).then((i) => i.user, () => null);
       if (!now?.id) return;                 // signed out, or no answer: the next read says
       if (now.id !== OPENED_AS.id) {
         if (!otherAccount) showGone("Another account is signed in", `This render is open as ${OPENED_AS.email || "someone else"}, and this browser is now signed in as ${now.email || "another account"}. Sign in ${OPENED_AS.email ? `as ${OPENED_AS.email}` : "with the first account"} again in another tab and it goes on here, with anything not saved yet.`);
@@ -858,19 +944,23 @@ let metaTimer = null;
 // pictures of boards are taken again.
 
 let systemId = null, systemTimer = null;
+const ON_SYSTEM = ["design", "slides", "motion", "code", "whiteboard", "doc", "sheet"];      // (a dashboard's look names its own)
+const readSystem = async () => (await fetch(`/api/artifacts/${encodeURIComponent(id)}/system`)).json();
 function systemSoon(ms = 120) {
-  if (!["design", "slides", "motion", "code", "whiteboard", "doc"].includes(A.type)) return;
+  if (!ON_SYSTEM.includes(A.type)) return;
   clearTimeout(systemTimer);
   systemTimer = setTimeout(pushSystem, ms);
 }
 async function pushSystem() {
   let sy;
-  try { sy = await (await fetch(`/api/artifacts/${encodeURIComponent(id)}/system`)).json(); } catch { return; }
+  try { sy = await readSystem(); } catch { return; }
   systemId = sy.designSystem || null;
   A.designSystem = systemId;
   A.uses = systemId && sy.title ? { id: systemId, title: sy.title, url: `/a/${encodeURIComponent(systemId)}` } : undefined;
   renderSystem();
   if (A.type === "doc") return docSystem(sy);
+  if (A.type === "sheet") return design?.systemChanged(sy.sheet || null);
+  setSystemUsed(sy);
   // A web page's frame is sealed off from this server: it gets the tokens themselves.
   let css = null;
   if (A.type === "code" && sy.href) try { css = await (await fetch(sy.href, { cache: "no-store" })).text(); } catch { return; }
@@ -880,21 +970,23 @@ async function pushSystem() {
 }
 
 // A doc on a design system: its headings and words in the system's faces, as its serif and its sans (a face picked in
-// the doc's Style still wins), from its font files or else Google Fonts, as the doc's own serif comes; its links and
-// marks in the system's accent, on light paper only.
+// the doc's Style still wins), from its font files or else Google Fonts, as the doc's own serif comes; its words,
+// headings, lines, links and marks in the system's colours, on light paper only. Its exports take the same (lib/doc-look.mjs).
 const PLAIN_FONTS = /^(system-ui|-apple-system|blinkmacsystemfont|ui-[a-z-]+|sans-serif|serif|monospace|cursive|arial|arial black|helvetica( neue)?|georgia|times( new roman)?|verdana|tahoma|trebuchet ms|courier( new)?|segoe ui|roboto|menlo|consolas|sf pro( text| display)?|inherit)$/i;
 function docSystem(sy) {
   let el = document.getElementById("oa-doc-system");
   const v = sy.designSystem && sy.vars ? sy.vars : null;
   if (!v) { el?.remove(); return; }
   if (!el) { el = document.createElement("style"); el.id = "oa-doc-system"; document.head.append(el); }
+  const charts = Object.keys(v).filter((k) => /^doc-chart-\d+$/.test(k));
+  el.dataset.paper = JSON.stringify({ ink: v.ink, ink2: v["ink-2"], line: v.line, charts: charts.map((k) => v[k]) });
   const ok = (x) => typeof x === "string" && x && !/[{};<>\\]/.test(x);
   const decl = (keys) => keys.filter((k) => ok(v[k])).map((k) => `--${k}: ${v[k]};`).join(" ");
   const own = new Set([...(sy.fontFaces || "").matchAll(/font-family:\s*["']?([^"';]+)/g)].map((m) => m[1].trim().toLowerCase()));
   const families = [...new Set(["doc-serif", "doc-sans"].filter((k) => ok(v[k])).map((k) => v[k].split(",")[0].trim().replace(/^["']|["']$/g, "")))]
     .filter((f) => f && !PLAIN_FONTS.test(f) && !own.has(f.toLowerCase()) && /^[A-Za-z0-9 ]+$/.test(f));
-  const google = families.length ? `@import url("https://fonts.googleapis.com/css2?${families.map((f) => `family=${f.replace(/ /g, "+")}:wght@400;500;600;700`).join("&")}&display=swap");\n` : "";
-  const colours = decl(["doc-link", "accent"]);
+  const google = families.length && !/^@import /.test(sy.fontFaces || "") ? `@import url("https://fonts.googleapis.com/css2?${families.map((f) => `family=${f.replace(/ /g, "+")}:wght@400;500;600;700`).join("&")}&display=swap");\n` : "";
+  const colours = decl(["doc-link", "accent", "ink", "ink-2", "doc-head", "line", "surface-2", ...charts]);
   el.textContent = `${google}${sy.fontFaces || ""}
 body.is-doc .doc-page { ${decl(["doc-serif", "doc-sans"])} }
 ${colours ? `:root[data-theme="light"] body.is-doc .doc-page { ${colours} }
@@ -922,8 +1014,8 @@ function onEvent(evt) {
     if (!deleting) showGone("This render was deleted", "It's in the Trash now, where you can restore it.", HOSTED);
     return;
   }
-  // a version named or its name taken off (a doc's Version history)
-  if (evt.type === "versions") { design?.onVersions?.(evt); return; }
+  // a version named or its name taken off (Version history)
+  if (evt.type === "versions") { versions?.changed(); design?.onVersions?.(evt); return; }
   if (evt.type === "sheet-back") { design?.onBack?.(evt); return; }
   if (evt.type === "renamed" && evt.title) {
     A.title = evt.title;
@@ -934,7 +1026,7 @@ function onEvent(evt) {
     // an earlier version restored, here or in another tab: the agent's card goes (agent-live.js)
     if (evt.restored) live?.restored?.();
     if (evt.path === "artifact.json") {
-      if (["design", "slides", "motion", "code", "whiteboard", "doc"].includes(A.type)) api.get(id).then((a) => { if ((a.designSystem || null) !== systemId) systemSoon(0); }).catch(() => {});
+      if (ON_SYSTEM.includes(A.type)) api.get(id).then((a) => { if ((a.designSystem || null) !== systemId) systemSoon(0); }).catch(() => {});
       clearTimeout(metaTimer);
       metaTimer = setTimeout(() => { if ($("#title-input").hidden) reloadMeta(); }, 100);
       return;

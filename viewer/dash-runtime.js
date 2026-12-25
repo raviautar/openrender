@@ -472,7 +472,9 @@
     }
     for (const td of root.querySelectorAll("td[data-oa-field]")) td.classList.add("oa-cell");
     if (sel) {
-      // what is picked says what it says now, without asking for the panel again
+      // what is picked says what it says now, without asking for the panel again; drawn anew (the panel that opens beside
+      // the page makes it narrower), it is the same cell or figure in the new drawing
+      if (!sel.el.isConnected) sel.el = drawnAgain(sel.info) || sel.el;
       const info = sel.el.isConnected ? infoOf(sel.el) : null;
       if (!info || ["value", "shown", "row", "off"].some((k) => info[k] !== sel.info[k])) { if (info) sel.info = info; post({ t: "repick", info }); }
     }
@@ -1285,6 +1287,14 @@
     return null;
   }
 
+  // The cell or the figure a new drawing has in place of the one that was picked.
+  function drawnAgain(was) {
+    const same = (el) => { const now = infoOf(el); return now.kind === was.kind && now.elId === was.elId && now.source === was.source && now.field === was.field && JSON.stringify(now.key ?? null) === JSON.stringify(was.key ?? null) && (was.key?.length || now.row === was.row); };
+    if (was.kind === "cell") return [...rootEl().querySelectorAll("td[data-oa-field]")].find((el) => tableCells.has(el) && tableCells.get(el).field === was.field && same(el)) || null;
+    if (was.kind === "figure") return [...rootEl().querySelectorAll(".oa-fig")].find((el) => sourceOf(el) === was.source && same(el)) || null;
+    return null;
+  }
+
   // key: picked with the keyboard, where the bar leads to the source too (a click opens it by itself)
   function select(el, { quiet = false, key = false } = {}) {
     sel = el ? { el, info: infoOf(el), key } : null;
@@ -1786,6 +1796,22 @@
     if (theme) document.documentElement.dataset.theme = theme;
     rerunAll();
   }
+  // The app's toolbar floats over the end of the page: one longer than its frame goes on that far. Not on paper.
+  let room = 0;
+  const endRoom = () => {
+    const d = document.documentElement, on = room > 0 && d.scrollHeight - (d.hasAttribute("data-oa-room") && !d.classList.contains("oa-print") ? room : 0) > d.clientHeight + 1;
+    if (on !== d.hasAttribute("data-oa-room")) d.toggleAttribute("data-oa-room", on);
+  };
+  function setRoom(px) {
+    if (px === room) return;
+    let st = document.getElementById("dash-room");
+    if (!st) {
+      document.head.append(st = Object.assign(document.createElement("style"), { id: "dash-room" }));
+      if (globalThis.ResizeObserver) { const ro = new ResizeObserver(() => endRoom()); ro.observe(document.body); ro.observe(document.documentElement); }
+    }
+    room = px; st.textContent = `@media screen{html[data-oa-room]:not(.oa-print){padding-bottom:${px}px!important}}`;
+    endRoom();
+  }
   function hl(source) {
     for (const el of document.querySelectorAll(".oa-hl")) el.classList.remove("oa-hl");
     if (!source) return;
@@ -1912,6 +1938,55 @@
       (x.type === "checkbox" || x.type === "radio" ? x.checked !== x.defaultChecked : String(x.value || "") !== String(x.defaultValue || ""))));
   }
 
+  // ---------------------------------------------------------------- the page, or one part of it, as a picture
+
+  // What the page shows, drawn again by this browser inside an <svg> and read off a canvas: no server is needed, and nothing
+  // is fetched for it. id: that part alone. fonts: @font-face rules with the fonts in them. -> a PNG, twice the size.
+  async function picture(id, fonts) {
+    const doc = document.documentElement, part = id ? document.getElementById(id) : null;
+    if (id && !part) throw new Error("that part isn't on the page any more");
+    // (a page shorter than its window ends where its last part does)
+    const root = rootEl(), pad = root ? parseFloat(getComputedStyle(root).paddingBottom) || 0 : 0, foot = root ? Math.ceil(Math.max(0, ...[...root.children].map((el) => el.getBoundingClientRect().bottom)) + window.scrollY + Math.max(pad, 20)) : 0;
+    const W = doc.clientWidth, H = Math.max(foot ? Math.min(doc.scrollHeight, foot) : doc.scrollHeight, 1), copy = doc.cloneNode(true), LIVE = "canvas, input, textarea, select, details";
+    const now = [...copy.querySelectorAll(LIVE)];
+    // A copy has no drawing on its canvases and nothing that was typed or picked.
+    [...doc.querySelectorAll(LIVE)].forEach((el, i) => {
+      const to = now[i];
+      if (el.tagName === "CANVAS") {
+        const img = document.createElement("img"), s = getComputedStyle(el);
+        for (const a of el.attributes) if (!/^(width|height)$/.test(a.name)) img.setAttribute(a.name, a.value);
+        img.style.width = s.width; img.style.height = s.height;
+        try { img.src = el.toDataURL("image/png"); } catch {}
+        to.replaceWith(img);
+      } else if (el.tagName === "SELECT") [...el.options].forEach((o, k) => to.options[k]?.toggleAttribute("selected", o.selected));
+      else if (el.tagName === "TEXTAREA") to.textContent = el.value;
+      else if (el.tagName === "INPUT") { if (/^(checkbox|radio)$/.test(el.type)) to.toggleAttribute("checked", el.checked); else if (!/^(file|password)$/.test(el.type)) to.setAttribute("value", el.value); }
+    });
+    for (const el of copy.querySelectorAll("script, noscript, template, link, meta, title, iframe, video, audio, object, embed, .oa-ui")) el.remove();
+    const own = document.createElement("style");
+    // (a drawing that comes in stands where it ends up)
+    own.textContent = `${fonts || ""}\n*, *::before, *::after { animation-duration: 0s !important; animation-delay: 0s !important; animation-fill-mode: forwards !important; transition: none !important; caret-color: transparent !important }`;
+    copy.querySelector("head").append(own);
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), room = document.createElementNS("http://www.w3.org/2000/svg", "foreignObject");
+    // The page's :root is the drawing itself now, so it has the root's marks and its size of letters.
+    for (const a of copy.attributes) if (/^(class|style|lang|dir|data-[\w-]+)$/.test(a.name)) svg.setAttribute(a.name, a.value);
+    for (const el of [svg, copy]) el.classList.remove("oa-sources", "oa-pencil", "oa-print");
+    svg.style.fontSize = getComputedStyle(doc).fontSize;
+    for (const el of [svg, room]) { el.setAttribute("width", W); el.setAttribute("height", H); }
+    room.append(copy); svg.append(room);
+    const img = new Image();
+    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(svg).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, ""))}`;
+    await img.decode();
+    const b = part ? part.getBoundingClientRect() : null, box = b ? { x: Math.floor(b.left + window.scrollX), y: Math.floor(b.top + window.scrollY), w: Math.ceil(b.width) + 1, h: Math.ceil(b.height) + 1 } : { x: 0, y: 0, w: W, h: H };
+    const k = Math.min(2, 16000 / box.w, 16000 / box.h, Math.sqrt(120e6 / (box.w * box.h)));
+    const cv = document.createElement("canvas"), c = cv.getContext("2d");
+    cv.width = Math.round(box.w * k); cv.height = Math.round(box.h * k);
+    const ground = [document.body, doc].map((el) => getComputedStyle(el).backgroundColor).find((v) => v && v !== "transparent" && !/,\s*0\)$/.test(v));
+    c.fillStyle = ground || "#ffffff"; c.fillRect(0, 0, cv.width, cv.height);
+    c.scale(k, k); c.drawImage(img, -box.x, -box.y, W, H);
+    return new Promise((ok, no) => cv.toBlob((x) => (x ? ok(x) : no(new Error("the picture came out empty"))), "image/png"));
+  }
+
   // ---------------------------------------------------------------- messages from the app page
 
   window.addEventListener("message", (e) => {
@@ -1923,6 +1998,7 @@
       case "data": for (const [id, raw] of Object.entries(m.results || {})) receive(id, raw); break;
       case "params": setVals = dict(copyOf(m.params || {})); rerunAll(); break;
       case "mode": setMode(m.mode); if ("arrange" in m) { arrangeOn = !!m.arrange; placeGrips(); } break;
+      case "room": setRoom(Number(m.px) || 0); break;
       case "look": setLook(m.css, m.theme); setTimeout(() => threadMarks(pins), 50); break;
       case "clear": select(null, { quiet: true }); break;
       case "select": { const el = m.el ? document.getElementById(m.el) : null; if (el) { el.scrollIntoView({ block: "center" }); select(el); } break; }
@@ -1936,6 +2012,7 @@
       // what the page shows, for Turn into (viewer/dash-take.js, put in only then)
       case "take": window.__oaTake?.(busy).then((page) => post({ t: "taken", page }), (e) => post({ t: "taken", error: String(e && e.message || e) })); break;
       case "afterprint": printOff(); break;
+      case "picture": picture(m.part, m.fonts).then((png) => post({ t: "pictured", n: m.n, png }), (e) => post({ t: "pictured", n: m.n, error: String(e && e.message || e) })); break;
       case "embed": embed(m.part); break;
       case "rpc": { const r = rpcs.get(m.id); if (r) { rpcs.delete(m.id); m.ok ? r.resolve(m.result || {}) : r.reject(new Error(m.error || "not saved")); } break; }
       case "save": saveNow(); post({ t: "saved" }); break;

@@ -41,6 +41,19 @@ test("well-formed markup passes the checks", async () => {
   assert.deepEqual(dom.run("JSON.stringify(window.__oaFormatChecks())"), "[]");
 });
 
+test("a letter: well formed passes; without a name, with too many figures or as one block it is said", async () => {
+  const fig = '<figure class="letter-fig"><div data-draw="m"></div><figcaption>Kilos a month.</figcaption></figure>';
+  const good = page(`<article class="letter" lang="en" data-read><div class="letter-head"><span>From the club</span><span>1 July</span></div><p>Dear members,</p><p>June gave us 412 kilos.</p>${fig}<p>In August we need two more people.</p><p class="letter-sign">Ann</p></article>`, { head: '<meta name="dash-form" content="freeform">' });
+  await tick();
+  assert.equal(good.run("JSON.stringify(window.__oaFormatChecks())"), "[]");
+  const bad = page(`<article class="letter" id="note"><p>${"All of it in one go. ".repeat(60)}</p>${fig.repeat(4)}</article>`, { head: '<meta name="dash-form" content="dashboard">' });
+  await tick();
+  const out = JSON.parse(bad.run("JSON.stringify(window.__oaFormatChecks())"));
+  assert.ok(out.every((x) => x.where === "#note" || /head/.test(x.where)), JSON.stringify(out));
+  const said = out.map((x) => x.what).join("\n");
+  for (const re of [/a letter ends with who it is from/, /told in paragraphs/, /three small figures at most; this one has 4/, /a few sentences; this one has \d+ characters/, /a letter is <meta name="dash-form" content="freeform">/]) assert.match(said, re);
+});
+
 test("the checks name what's wrong, and the report carries them", async () => {
   const dom = page(`<div class="vs"><div class="vs-ch"><a href="#">x</a></div><div class="vs-ch"></div><div class="vs-caps"><p class="vs-cap">one</p><p class="vs-cap" hidden>two</p><p class="vs-cap">three</p></div><div class="vs-controls"><button class="vs-mk">A</button></div></div>
     <div class="scrolly"><section class="scrolly-step">only one</section></div><p data-read>a</p><p data-read>b</p>`, { runtime: true, head: '<meta name="dash-form" content="dashboard">' });

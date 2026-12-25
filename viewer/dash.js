@@ -9,6 +9,7 @@
 // dataset's source loads again, a look restyles at once, saved rows reload every source that reads them.
 
 import { LINK_DROP_SAID } from "./link-drop.js";
+import { askName, nameButton, nameLine, nameNow, verLabel } from "./version-name.js";
 import { icon, esc, decoded, toast, say, openDialogOrMenu, openMenu, relTime, confirmDialog, TYPES, openNewMenu, api, shownBottom, menuButton, touchOnly } from "./ui.js";
 import { preparePage, sourceRight, plainError } from "./dash-html.js";
 import { lookCss, BASE_CSS, FONT_LINK, LOOKS, DEFAULT_LOOK, CHART_PALETTES, PAGE_COLORS, FONTS, TEXT_SIZES, resolveLook, lookName } from "./dash-looks.js";
@@ -18,8 +19,10 @@ import { attachRuntime } from "./render-host.js";
 import { webHref } from "./links.js";
 import { own } from "./own.js";
 import { saveDraft as saveAsking, startDraft } from "./dash-drafts.js";
+import { partAt, cutOf, lastPart, without, withFilter, handPlan, firstFilter, isWide, widened, WIDE } from "./dash-hand.js";
 import { saveOn, savePencil as sendPencil, pageView, placeEdits, saveFile } from "./dash-saves.js";
 import { keepAside } from "./design-files.js";
+import { save as saveBlob } from "./share.js";
 import { decodeText, freeId, withFonts, pageErrors, sourceNote, cutRows, docsToSend, frameScript } from "./dash-page.js";
 import { initAreas, keepFocus, alongChoices, frameKeys } from "./dash-keys.js";
 import { keepTrying, isLater, checkFile, jsonFrom } from "./save-wait.js";
@@ -51,7 +54,7 @@ const ask = (method, url, body, type, limit) => jsonFrom(url, {
 
 let LIBS = null;
 function libs() {
-  if (!LIBS) LIBS = Promise.all(["dash-d3", "dash-runtime", "dash-formats", "render-bridge", "chart-say", "dash-read"].map((f) => `/viewer/${f}.js`).map((u) => fetch(u).then((r) => { if (!r.ok) throw new Error(`${u} didn't load`); return r.text(); })))
+  if (!LIBS) LIBS = Promise.all(["dash-d3", "dash-runtime", "dash-formats", "render-bridge", "chart-say", "dash-read"].map((f) => new URL(`./${f}.js`, import.meta.url).href).map((u) => fetch(u).then((r) => { if (!r.ok) throw new Error(`${u} didn't load`); return r.text(); })))
     .then(([d3, runtime, formats, bridge, say, read]) => [d3, frameScript(say, runtime, read), formats, bridge]);
   return LIBS;
 }
@@ -123,13 +126,14 @@ function day(iso) {
   return `${d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(d.getFullYear() !== n.getFullYear() ? { year: "numeric" } : {}) })} at ${t}`;
 }
 // the formats a draft can take, as Properties lists them (lib/dash-files.mjs has the same)
-const FORMATS = { dashboard: "Dashboard", scrollyteller: "Scrollyteller", "visual-short": "Visual short", "visual-analysis": "Visual analysis" };
+const FORMATS = { dashboard: "Dashboard", scrollyteller: "Scrollyteller", "visual-short": "Visual short", "visual-analysis": "Visual analysis", letter: "Letter" };
 const fsvg = (d) => `<svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const FI = {
   dashboard: fsvg('<rect x="4" y="4.5" width="16" height="15" rx="2"/><path d="M4 10h16M10.5 10v9.5"/>'),
   scrollyteller: fsvg('<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M8.5 8h7M8.5 11.5h7M8.5 15h4"/>'),
   "visual-short": fsvg('<circle cx="12" cy="12" r="8"/><path d="m10.2 8.8 5 3.2-5 3.2z"/>'),
   "visual-analysis": fsvg('<path d="M4.5 4.5v15h15"/><path d="m7.5 15 3.5-4 3 2.5 4.5-6"/>'),
+  letter: fsvg('<path d="M6 3.5h12v17H6z"/><path d="M9 7.5h3M9 11h6M9 14h6M12.5 17.5H15"/>'),
 };
 const ago = (iso) => { const r = relTime(iso); return r === "now" ? "now" : r; };
 const DI = {
@@ -192,7 +196,7 @@ export async function startDash(A, ctx = {}) {
   if (H.has("params") && asked) { try { const v = JSON.parse(H.get("params")); if (v && typeof v === "object" && !Array.isArray(v)) S.setVals = v; } catch {} }
   if (taking) {
     try { const v = JSON.parse(H.get("take") || "{}"); if (v && typeof v === "object" && !Array.isArray(v)) S.setVals = v; } catch {}
-    formats += "\n" + await fetch("/viewer/dash-take.js").then((r) => (r.ok ? r.text() : ""));
+    formats += "\n" + await fetch(new URL("./dash-take.js", import.meta.url)).then((r) => (r.ok ? r.text() : ""));
   }
   const hash = decoded(location.hash.slice(1));
   if (hash && !/^(comment-|chat$|sheet=|tab=)/.test(hash) && !bare) { S.embed = hash; document.body.classList.add("dx-embed"); }
@@ -232,7 +236,7 @@ export async function startDash(A, ctx = {}) {
       if (b.dataset.tool) setTool(b.dataset.tool);
       else if (b.classList.contains("dx-undo")) undoPencil();
       else if (b.classList.contains("dx-add")) openMenu(b, [{ head: "Add" }, ...addItems(S.pick?.part ? S.pick : null)]);
-      else if (b.classList.contains("ask")) ctx.chat?.()?.open("");
+      else if (b.classList.contains("ask")) ctx.chat?.()?.open(aboutText(S.pick));
     });
     $(".dx-updated").addEventListener("click", () => reloadData());
     $("#dx-refresh-more").addEventListener("click", (e) => openMenu(e.currentTarget, refreshItems()));
@@ -264,6 +268,9 @@ export async function startDash(A, ctx = {}) {
   // ---------- frames
 
   const frames = new Set();
+  // The bottom toolbar floats over the page: one that scrolls goes on this far under its end, so its last row can be read.
+  const roomBelow = () => { const r = document.querySelector(".dx-toolbar")?.getBoundingClientRect?.(); return r?.height ? Math.round(innerHeight - r.top + 12) : 0; };
+  new MutationObserver(() => { for (const f of frames) if (f.ready && !f.version) post(f, { t: "room", px: roomBelow() }); }).observe(document.body, { attributes: true, attributeFilter: ["class"] });
   const post = (f, msg) => { try { f?.el.contentWindow?.postMessage({ oa: "dash", ...msg }, "*"); } catch {} };
   const live = () => S.frame;
   let onReport = () => {};
@@ -311,7 +318,7 @@ export async function startDash(A, ctx = {}) {
     el.srcdoc = html;
     return f;
   }
-  function dropFrame(f) { if (!f) return; if (SPEAK?.f === f) stopSpeaking(); f.rt?.detach(); frames.delete(f); f.el.remove(); }
+  function dropFrame(f) { if (!f) return; if (SPEAK?.f === f) stopSpeaking(); f.rt?.detach(); frames.delete(f); f.el.remove(); if (S.lifting === f) lifted(null); }
 
   // ---------- reading aloud: the frame sends the words of its data-read element, a paragraph at a time; the voice is
   // this page's (a sandboxed frame has no voice of its own). Only where the browser has a voice for the language.
@@ -373,6 +380,8 @@ export async function startDash(A, ctx = {}) {
   const flush = (f) => new Promise((done) => { f.saved = done; post(f, { t: "save" }); setTimeout(done, 1000); }).then(() => pencilQ);
   async function swapIn(f) {
     if (S.next !== f) return;
+    // a part is held in the page that shows: the new one waits (let go, the page is drawn again as it is by then)
+    if (S.lifting) { S.liftHeld = true; return; }
     const old = S.frame;
     if (S.unsaved && S.unsaved.f === old) { savePencil(old, []); return; }
     if (S.tool === "pencil" && old?.ready) {
@@ -527,7 +536,7 @@ export async function startDash(A, ctx = {}) {
       case "ready":
         f.ready = true; f.embeddable = m.embeddable || [];
         if (f === S.next) swapIn(f);
-        if (!f.version) { sendPins(); post(f, { t: "mode", mode: frameMode(), arrange: canArrange(f) }); }
+        if (!f.version) { sendPins(); post(f, { t: "mode", mode: frameMode(), arrange: canArrange(f) }); post(f, { t: "room", px: roomBelow() }); }
         // a part just added: in view and picked
         if (!f.version && !f.draft && S.showWhenReady) { post(f, { t: "select", el: S.showWhenReady }); S.showWhenReady = null; }
         if (taking) post(f, { t: "take" });
@@ -536,11 +545,12 @@ export async function startDash(A, ctx = {}) {
       case "pick": if (!f.version) onPick(m.info, !!m.key); break;
       case "link-drop": toast(LINK_DROP_SAID, { ms: 8000 }); break;
       case "drop": droppedOnPage([...(m.files || [])].filter((x) => x instanceof File).slice(0, 10), !f.version && !f.draft); break;
+      case "pictured": pictures.get(m.n)?.(m); pictures.delete(m.n); break;
       case "repick": if (!f.version) onRepick(m.info); break;
       case "bar": if (!f.version) onBar(m.action, m.info, f); break;
-      case "lift": if (f === live()) lifted(!!m.on); break;
-      case "arrange": if (f === live() && canArrange(f)) arrangePart(m); else lifted(false); break;
-      case "size": if (f === live() && canArrange(f)) sizePart(m); else lifted(false); break;
+      case "lift": if (f === live()) lifted(m.on ? f : null); break;
+      case "arrange": if (f === live() && canArrange(f)) arrangePart(m); else lifted(null); break;
+      case "size": if (f === live() && canArrange(f)) sizePart(m); else lifted(null); break;
       case "at": if (m.at) f.at = m.at; if ("y" in m) f.y = m.y; break;
       case "settled": if (f === onShow() && !bare) say(m.text); break;
       case "typing": f.typing = true; break;   // words typed that the frame hasn't sent yet
@@ -721,15 +731,16 @@ export async function startDash(A, ctx = {}) {
   // while an earlier version shows, and while the person's own change is on its way.
   const contentOf = (d) => JSON.stringify([d.files, d.datasets, d.params, d.look, d.meta, d.settings, d.drafts]);
   const occupied = () => !!(S.versionFrame || S.unsaved || pencilBusy || looksWaiting || writes.open || S.lifting);
-  let seenAt = A.updatedAt;
-  async function refreshIfChanged() {
-    if (occupied()) return;
+  let seenAt = A.updatedAt, readFor = null;      // readFor: the render's time all of it was read for
+  async function refreshIfChanged(at) {
+    if (occupied() || (at != null && at === readFor)) return;
     const sent = writes.sent;
     let now;
     try { now = await req("GET", base); } catch { return; }
     if (occupied() || sent !== writes.sent) return;
     const moved = A.updatedAt !== seenAt, drafts = S.docs.drafts;
     seenAt = A.updatedAt;
+    readFor = at ?? null;
     if (contentOf(now) !== contentOf(S.docs) || (now.seq || 0) > (S.frame?.seq || 0)) {
       take(now);
       if (S.draft && !same(drafts?.[S.draft.id], now.drafts?.[S.draft.id])) showDraft();
@@ -988,17 +999,11 @@ export async function startDash(A, ctx = {}) {
     openMenu(null, [{ head: "Show as" }, ...items], atOf(info, true));
   }
   // A chart's card across the whole row, or back beside the others: its opening tag in the page gets grid-column 1 / -1.
-  const WIDE = "grid-column:1/-1";
-  function cardTag(text, id) {
-    if (!/^[\w-]+$/.test(id || "")) return null;
-    const m = new RegExp(`<section\\b[^>]*\\bid="${id}"[^>]*>`).exec(text);
-    return m ? { tag: m[0], at: m.index, wide: m[0].includes(WIDE) } : null;
-  }
+  const cardTag = (text, id) => { const p = partAt(text, id); return p?.name === "section" ? { ...p, wide: isWide(p.tag) } : null; };
   async function setWide(id, on) {
     const now = S.docs.files?.["index.html"] || "", c = cardTag(now, id);
     if (!c || c.wide === on) return;
-    const tag = on ? (/\sstyle="/.test(c.tag) ? c.tag.replace(/\sstyle="/, ` style="${WIDE};`) : c.tag.replace(/>$/, ` style="${WIDE}">`)) : c.tag.replace(new RegExp(`${WIDE};?`), "").replace(/\sstyle=""/, "");
-    const text = now.slice(0, c.at) + tag + now.slice(c.at + c.tag.length);
+    const text = now.slice(0, c.at) + widened(c.tag, on) + now.slice(c.at + c.tag.length);
     const r = await swapPage(text, S.docs.bases?.[PAGE], "change");
     if (!r) return;
     await showPage(text, [...S.undo, { before: now, base: r.bases?.[PAGE] }], [], on ? "Across the whole width" : "Beside the others again");
@@ -1012,8 +1017,8 @@ export async function startDash(A, ctx = {}) {
     return -1;
   }
   function cardPlaces(text, id) {
-    const c = cardTag(text, id), end = c ? sectionEnd(text, c.at) : -1;
-    if (end < 0) return null;
+    const c = cardTag(text, id), end = c?.end;
+    if (!c) return null;
     const gap = /^\s*/.exec(text.slice(end))[0].length, next = text.startsWith("<section", end + gap) ? end + gap : -1;
     const ws = /\s*$/.exec(text.slice(0, c.at))[0].length, prevEnd = text.slice(0, c.at - ws).endsWith("</section>") ? c.at - ws : -1;
     let prev = -1;
@@ -1069,6 +1074,7 @@ export async function startDash(A, ctx = {}) {
       ...(kinds || card ? ["-"] : []),
       ...((filters) => filters?.left.length ? [{ label: "Filter by", icon: "filter", items: filters.left.map((col) => ({ label: col, disabled: !can, onSelect: () => (filters.fresh ? addFirstFilter(col) : addFilter(col)) })) }, "-"] : [])(filterPlan(text) || firstFilter(text)),
       ...(info.source && !bare ? [{ label: "Source", icon: "data", onSelect: () => showSource(info) }] : []),
+      ...(info.part || info.elId ? [{ label: "Copy as picture", icon: "image", onSelect: () => copyPicture(info.part || info.elId) }, { label: "Download picture", icon: "download", onSelect: () => savePicture(info.part || info.elId, titleOf(info.source)) }] : []),
       { label: "Comment", icon: "comment", onSelect: () => newComment(info) },
       { label: "Ask agent", icon: "sparkle", onSelect: () => ctx.chat?.()?.open(aboutText(info)) },
       ...(can ? ["-", { label: "Add", icon: "plus", items: addItems(info) }] : []),
@@ -1086,21 +1092,6 @@ export async function startDash(A, ctx = {}) {
   // ---------- arranging by hand: a part dragged to another place, made wider or narrower, deleted, or added (the frame's
   // grips, viewer/dash-runtime.js). Each is a change to the page's own file by the ids around it, one step for Undo; a
   // part the page's file doesn't hold as markup (its script makes it) says so in one line and offers Ask agent.
-  const inScript = (text, i) => { const a = text.lastIndexOf("<script", i), b = text.lastIndexOf("</script", i); return a > b; };
-  function partAt(text, id) {
-    if (!/^[\w-]+$/.test(id || "")) return null;
-    const re = new RegExp(`<([a-zA-Z][\\w-]*)\\b[^>]*\\bid="${id}"[^>]*>`, "g");
-    let m;
-    while ((m = re.exec(text)) && inScript(text, m.index));
-    if (!m) return null;
-    const name = m[1].toLowerCase();
-    if (/^(script|style|html|body|head)$/.test(name)) return null;
-    const tags = new RegExp(`<${name}\\b|</${name}\\s*>`, "gi");
-    tags.lastIndex = m.index;
-    let depth = 0, x;
-    while ((x = tags.exec(text))) { if (x[0][1] === "/") { if (--depth === 0) return { at: m.index, end: tags.lastIndex, tag: m[0], name }; } else depth++; }
-    return null;
-  }
   const canArrange = (f) => !!f && !A.readOnly && !bare && !S.embed && !f.version && !f.draft;
   function keepFrame() { const steps = [S.undo, S.redo]; redraw(); [S.undo, S.redo] = steps; showUndo(); }
   function cantArrange(info, what) {
@@ -1127,8 +1118,6 @@ export async function startDash(A, ctx = {}) {
     await showPage(text, [...S.undo, { before: now, base: r.bases?.[PAGE] }], [], said);
     return true;
   }
-  // a part with the line break after it
-  const cutOf = (text, p) => ({ at: p.at, end: text[p.end] === "\n" ? p.end + 1 : p.end });
   // Let go, the move is made on the page as the server has it: on the hosted site, with no live events, what an agent
   // wrote while the part was held hasn't been read (refreshIfChanged waits while a part is held), and a move made on
   // the page from before it was refused as changed since, and lost.
@@ -1136,7 +1125,7 @@ export async function startDash(A, ctx = {}) {
     try { const now = await req("GET", base); if (contentOf(now) !== contentOf(S.docs)) S.docs = now; } catch {}
   }
   async function arrangePart({ id, before, after }) {
-    lifted(false, true);
+    lifted(null, true);
     await readAfterLift();
     const now = S.docs.files?.["index.html"] || "", me = partAt(now, id), b = before && partAt(now, before), a = !b && after && partAt(now, after), to = b || a;
     if (!me || !to || (to.at >= me.at && to.at < me.end)) { cantArrange({ elId: id }, "moved"); return; }
@@ -1145,7 +1134,7 @@ export async function startDash(A, ctx = {}) {
     await writePage(now, text, "move", "Moved");
   }
   async function sizePart({ id, span }) {
-    lifted(false, true);
+    lifted(null, true);
     await readAfterLift();
     const now = S.docs.files?.["index.html"] || "", p = partAt(now, id);
     if (!p) { cantArrange({ elId: id }, "resized"); return; }
@@ -1158,46 +1147,19 @@ export async function startDash(A, ctx = {}) {
   async function removePart(info) {
     const id = info.part || info.elId, now = S.docs.files?.["index.html"] || "", p = partAt(now, id);
     if (!p) { cantArrange(info, "deleted"); return; }
-    const cut = cutOf(now, p);
-    let text = now.slice(0, cut.at) + now.slice(cut.end);
-    // one added by hand takes its lines in the script along
-    if (/^hand\d+$/.test(id)) {
-      const mine = new RegExp(`^\\s*dash\\.(calc|draw)\\("${id}(_\\w+)?"`), lines = text.split("\n"), out = [];
-      for (let i = 0; i < lines.length; i++) {
-        if (!mine.test(lines[i])) { out.push(lines[i]); continue; }
-        // a calc goes on to its fn: line
-        if (/^\s*dash\.calc\(/.test(lines[i]) && /^\s*fn:/.test(lines[i + 1] || "")) i++;
-      }
-      text = out.join("\n");
-    }
+    const { text } = without(now, id);
     if (await writePage(now, text, "delete", "Deleted")) toast("Deleted", { action: { label: "Undo", onClick: () => takeBack() } });
   }
   // While a part is held, what an agent writes waits: the page isn't drawn again under the pointer. Let go, the move is
   // made on the page as it is by then (by its ids), and what the agent wrote shows with it.
-  function lifted(on, done = false) {
-    S.lifting = on;
-    if (!on && S.liftHeld) { S.liftHeld = false; if (!done) keepFrame(); }
+  function lifted(by, done = false) {
+    S.lifting = by;          // the frame the part is held in
+    if (!by && S.liftHeld) { S.liftHeld = false; if (!done) keepFrame(); }
   }
 
   // ---------- adding by hand: a chart, a figure, a text, a filter, on a dashboard made from a sheet. What it is made of:
   // the sheet's columns as the page counts them (kept(): cols, words), their units (the table of every row), the label
   // and time its figures go by. A page that isn't one of those says so and offers Ask agent.
-  function handPlan(text) {
-    const counted = /dash\.draw\("counted", \(el\) => countedNote\(el, "([\w]+)"/.exec(text), rowsId = counted?.[1];
-    if (!rowsId) return null;
-    const keep = new RegExp(`dash\\.calc\\("${rowsId}", \\{inputs: \\["([\\w]+)"\\][^\\n]*\\n\\s*fn: \\(rows\\) => kept\\(rows, \\{ \\.\\.\\.(\\{[^\\n]*?\\}), other:`).exec(text);
-    let K = null;
-    try { K = keep && JSON.parse(keep[2]); } catch {}
-    if (!K || !Array.isArray(K.cols) || !Array.isArray(K.words)) return null;
-    const shown = rowsId.replace(/_rows$/, "_shown"), src = text.includes(`dash.calc("${shown}"`) ? shown : rowsId;
-    const units = {};
-    try { for (const c of JSON.parse(new RegExp(`rowsInto\\(el, "${src}", (\\[[^\\n]*?\\]), \\[`).exec(text)?.[1] || "[]")) if (c?.field) units[c.field] = c; } catch {}
-    const fig = /\.map\(\(m\) => headline\(rows, ("[^"\n]*"|null), m, ("[^"\n]*"|null|undefined)\)\)/.exec(text);
-    let figs = [];
-    try { figs = JSON.parse(/dash\.calc\("figures"[^\n]*\n\s*fn: \(rows\) => (\[[^\n]*?\])\.map\(\(m\) => headline/.exec(text)?.[1] || "[]"); } catch {}
-    const label = fig ? JSON.parse(fig[1] === "undefined" ? "null" : fig[1]) : K.words[0] || null, time = fig && fig[2] !== "undefined" ? JSON.parse(fig[2]) : null;
-    return { rowsId, raw: keep[1], src, words: K.words, nums: K.cols.filter((c) => !K.words.includes(c)), units, label, time, figs };
-  }
   const handId = (text) => { let n = 1; while (text.includes(`"hand${n}"`) || text.includes(`id="hand${n}"`)) n++; return `hand${n}`; };
   const byOf = (plan, field) => plan.figs.find((m) => m.field === field)?.by || (/\b(per|average|avg|mean|price|rate|score|margin|share|rating|age|temperature)\b/i.test(field) ? "mean" : "sum");
   const unitOf = (plan, field) => { const u = plan.units[field] || {}; return { ...(u.unit ? { unit: u.unit } : {}), ...(u.places != null ? { places: u.places } : {}) }; };
@@ -1221,9 +1183,7 @@ export async function startDash(A, ctx = {}) {
   function placeFor(text, info) {
     const p = info?.part ? partAt(text, info.part) : null;
     if (p) return p.end;
-    const ids = [...text.matchAll(/<section\b[^>]*\bid="([\w-]+)"[^>]*>/g)].filter((m) => !inScript(text, m.index));
-    const last = [...ids].reverse().find((m) => /\bdata-embeddable\b/.test(m[0])) || ids.at(-1);
-    return (last && partAt(text, last[1])?.end) ?? -1;
+    return lastPart(text);
   }
   async function addPart(kind, field, info) {
     const now = S.docs.files?.["index.html"] || "", plan = handPlan(now), at = placeFor(now, info), end = now.lastIndexOf("</script>");
@@ -1263,28 +1223,12 @@ export async function startDash(A, ctx = {}) {
   // The first filter on a dashboard made from a sheet without one: the list at the top, a calc of the rows it lets
   // through (X_shown, made of X_rows), and what drew from X_rows draws from those; the count and the list itself still
   // read every row.
-  function firstFilter(text) {
-    if (/picked\(rows, \{/.test(text)) return null;
-    const plan = handPlan(text);
-    if (!plan || plan.src !== plan.rowsId) return null;
-    const head = /<p class="note" id="counted"[^>]*><\/p>\n?/.exec(text) || /<h1\b[^>]*>[^\n]*<\/h1>\n?/.exec(text);
-    const calc = new RegExp(`dash\\.calc\\("${plan.rowsId}", [^\\n]*\\n[^\\n]*\\n`).exec(text);
-    if (!head || !calc) return null;
-    return { fresh: true, plan, head, calc, left: plan.words };
-  }
   async function addFirstFilter(col) {
     const now = S.docs.files?.["index.html"] || "", f = firstFilter(now);
     if (!f || !f.left.includes(col)) return;
-    const R = f.plan.rowsId, shown = R.replace(/_rows$/, "_shown");
-    let text = now.slice(0, f.head.index + f.head[0].length) + `<div class="filters" id="filters" role="group" aria-label="Filters">\n<label>${esc(col)} <select data-draw="pick1" aria-label="${esc(col)}"></select></label>\n</div>\n` + now.slice(f.head.index + f.head[0].length);
-    const c = new RegExp(`dash\\.calc\\("${R}", [^\\n]*\\n[^\\n]*\\n`).exec(text), cut = c.index + c[0].length;
-    // what read every row reads the rows the filter lets through (the count and the list keep every row)
-    const rest = text.slice(cut).replace(new RegExp(`inputs: \\["${R}"\\]`, "g"), `inputs: ["${shown}"]`).replace(new RegExp(`\\(el, "${R}"`, "g"), (m, i, all) => (/countedNote$/.test(all.slice(Math.max(0, i - 12), i)) ? m : `(el, "${shown}"`));
-    const head = text.slice(0, cut).replace(new RegExp(`data-source="${R}"`, "g"), (m, i, all) => (/id="counted"/.test(all.slice(Math.max(0, i - 60), i)) ? m : `data-source="${shown}"`));
-    text = head + `dash.calc("${shown}", {inputs: ["${R}"], title: "As filtered", description: "The rows the filters at the top let through.",\n  fn: (rows) => picked(rows, ${JSON.stringify({ pick1: col })})});\n` + rest;
-    const end = text.lastIndexOf("</script>");
-    text = text.slice(0, end) + `dash.draw("pick1", (el) => choices(el, "${R}", ${JSON.stringify(col)}, "pick1"));\n` + text.slice(end);
-    await writePage(now, text, "change", `A filter by ${col} is at the top`);
+    const { text, own } = withFilter(now, f, col, { esc });
+    if (!(await writePage(now, text, "change", `A filter by ${col} is at the top`)) || !own) return;
+    toast(`Filter added, but ${own === 1 ? "one calculation" : `${own} calculations`} here still ${own === 1 ? "counts" : "count"} every row`, { ms: 9000, action: { label: "Ask agent", onClick: () => ctx.chat?.()?.open(`Make every figure on this dashboard follow the filter by ${col}: `) } });
   }
   const titleOf = (id) => S.docs.datasets?.[id]?.title || S.calcs.find((c) => c.id === id)?.title || id || "";
 
@@ -1453,16 +1397,20 @@ export async function startDash(A, ctx = {}) {
     return S.panel;
   }
   let panelTimer = null;
-  function refreshPanel(why) {
+  const panelWhy = new Set();      // several within the moment: each reason counts, not the last alone
+  function refreshPanel(reason) {
     if (!S.panel) return;
     clearTimeout(panelTimer);
+    panelWhy.add(reason);
     panelTimer = setTimeout(() => {
+      const why = new Set(panelWhy);
+      panelWhy.clear();
       if (!S.panel) return;
       const on = document.activeElement, busy = S.panel.el.contains(on) && !!on.closest(TYPING);      // (a list that is open, words half typed)
       if (S.panel.kind === "sources" && !S.panel.editing && !busy) renderSources();
-      else if (S.panel.kind === "comments" && why === "comments") renderComments();
-      else if (S.panel.kind === "props" && why === "docs" && !busy) renderProps();
-      else if (S.panel.kind === "history" && why === "docs") loadHistory();
+      else if (S.panel.kind === "comments" && why.has("comments")) renderComments();
+      else if (S.panel.kind === "props" && why.has("docs") && !busy) renderProps();
+      else if (S.panel.kind === "history" && why.has("docs")) loadHistory();
     }, 60);
   }
 
@@ -2121,7 +2069,8 @@ export async function startDash(A, ctx = {}) {
   }
   function drawHistory() {
     const p = S.panel, box = document.createElement("div");
-    p.el.innerHTML = `<div class="dp-head"><span class="title" role="heading" aria-level="2">Version history</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>`;
+    p.el.innerHTML = `<div class="dp-head"><span class="title" role="heading" aria-level="2">Version history</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>${nameNow(p.versions, A.readOnly)}`;
+    p.el.querySelector(".ver-name-btn")?.addEventListener("click", async () => { if (await askName(A.id, p.versions[0]) && S.panel === p) drawHistory(); });
     box.className = "dp-list";
     p.el.append(box);
     if (!p.versions.length) box.innerHTML = `<p class="dp-empty"><strong>No versions yet</strong><br>Versions are saved automatically as the dashboard is edited.</p>`;
@@ -2131,7 +2080,7 @@ export async function startDash(A, ctx = {}) {
       it.className = "dp-item ver" + (p.open === v.id || (!p.open && v.current) ? " on" : "");
       it.dataset.ver = v.id;
       if (it.classList.contains("on")) it.setAttribute("aria-current", "true");
-      it.innerHTML = `<div class="ver-when">${esc(day(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
+      it.innerHTML = `${nameLine(v)}<div class="ver-when">${esc(day(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
         <div class="mc-head"><span class="avatar" style="background:${avatarColor(v.author)}">${face(v.author)}</span><span class="name">${esc((v.authors?.length ? v.authors : v.author ? [v.author] : []).map(shown).map((a) => (a.name || "") + (a.kind === "agent" ? " (agent)" : "")).join(", "))}</span></div>
         ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : v.remade ? `<div class="dp-n">Made the numbers again from the sheet</div>` : v.undoOf ? `<div class="dp-n">${v.undid ? `Undid ${esc(v.undid)}'s change` : `Put back ${esc(v.putBack)}'s change`}</div>` : ""}`;
       it.addEventListener("click", async () => {
@@ -2155,8 +2104,9 @@ export async function startDash(A, ctx = {}) {
     showOld();
     const bar = stage.querySelector(".dx-version");
     bar.hidden = false;
-    bar.innerHTML = `<span>Viewing the version of ${esc(day(v.at))} by ${esc((v.authors || [v.author]).map((a) => a?.name || "someone").join(", "))}, on today's data</span><span class="grow"></span><button type="button" class="btn dx-back-cur">Back to current</button>${A.readOnly ? "" : `<button type="button" class="btn dx-remix" aria-haspopup="menu">Remix</button><button type="button" class="btn primary dx-restore">Restore this version</button>`}`;
+    bar.innerHTML = `<span>Viewing ${v.name ? esc(verLabel(v, day)) : `the version of ${esc(day(v.at))}`} by ${esc((v.authors || [v.author]).map((a) => a?.name || "someone").join(", "))}, on today's data</span><span class="grow"></span>${nameButton(v, A.readOnly)}<button type="button" class="btn dx-back-cur">Back to current</button>${A.readOnly ? "" : `<button type="button" class="btn dx-remix" aria-haspopup="menu">Remix</button><button type="button" class="btn primary dx-restore">Restore this version</button>`}`;
     bar.querySelector(".dx-remix")?.addEventListener("click", (e) => remixMenu(e.currentTarget, v));
+    bar.querySelector(".ver-name-it")?.addEventListener("click", async () => { if (await askName(A.id, v)) { showVersion(v, data); loadHistory(); } });
     bar.querySelector(".dx-back-cur").addEventListener("click", () => { closeVersion(); if (S.panel?.kind === "history") { S.panel.open = null; loadHistory(); } });
     bar.querySelector(".dx-restore")?.addEventListener("click", async () => {
       try { await req("POST", `${base}/versions/${enc(v.id)}/restore`, {}); closeVersion(); catchUp(); toast("Restored. The page before is kept as a version too."); if (S.panel?.kind === "history") { S.panel.open = null; loadHistory(); } } catch (e) {
@@ -2238,10 +2188,38 @@ export async function startDash(A, ctx = {}) {
     } catch (e) { busy.remove(); toast(e.message, { error: true }); }
   }
 
+  // The page as it shows now (its filters as they are set), or one part of it, as a PNG its own frame draws
+  // (dash-runtime.js picture): the same here and on the hosted site.
+  const pictures = new Map();
+  let pictureN = 0;
+  async function pictureOf(part = null) {
+    const f = S.frame;
+    if (!f?.ready) throw new Error("the page is still loading");
+    const { fontFaces } = (await withFonts(sysLook(S.docs.look), readFont)) || {}, n = ++pictureN;
+    const got = new Promise((ok) => { pictures.set(n, ok); setTimeout(() => { if (pictures.delete(n)) ok({ error: "it took too long" }); }, 30000); });
+    post(f, { t: "picture", n, part, fonts: fontFaces || "" });
+    const r = await got;
+    if (!(r.png instanceof Blob)) throw new Error(/insecure|tainted|SecurityError/i.test(r.error) ? "this browser doesn't let a page be read as a picture. Chrome and Firefox do" : r.error || "the page gave no picture");
+    return r.png;
+  }
+  async function savePicture(part = null, name = null) {
+    const busy = toast("Taking the picture…", { ms: 40000 });
+    try { saveBlob(await pictureOf(part), `${(name || A.title || "dashboard").replace(/[\\/:*?"<>|]+/g, "_").slice(0, 80)}.png`); busy.remove(); toast("Exported"); }
+    catch (e) { busy.remove(); toast(`Couldn't make the picture: ${e.message}`, { error: true }); }
+  }
+  async function copyPicture(part) {
+    if (!navigator.clipboard || !window.isSecureContext) { toast("This address isn't https, so the browser keeps the clipboard shut. Download the picture instead.", { ms: 12000, action: { label: "Download", onClick: () => savePicture(part) } }); return; }
+    const busy = toast("Taking the picture…", { ms: 40000 }), png = pictureOf(part);
+    // (the clipboard is asked now, while the click counts; the picture follows)
+    try { await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]); busy.remove(); toast("Copied as a picture"); }
+    catch { busy.remove(); png.then(() => toast("This browser didn't let the picture onto the clipboard. Download it instead.", { error: true, ms: 12000, action: { label: "Download", onClick: () => savePicture(part) } }), (e) => toast(`Couldn't make the picture: ${e.message}`, { error: true })); }
+  }
+
   // For an agent's export the server opens the bare page and asks it for the file a person would get (lib/page-file.mjs).
-  if (bare) window.openRenderFile = async (as) => {
+  if (bare) window.openRenderFile = async (as, part = null) => {
     for (const end = Date.now() + 25000; !(S.frame?.ready && ["passed", "failed"].includes(S.report?.check?.state)) && Date.now() < end;) await new Promise((r) => setTimeout(r, 80));
     if (!S.frame?.ready) return { error: "the page didn't load in 25 seconds" };
+    if (as === "png") { const u = await dataUrl(await pictureOf(part)); return { data: u.slice(u.indexOf(",") + 1), left: [] }; }
     if (as === "html") { const left = []; return { text: await pageHtml(S.frame, left), left }; }
     const laid = new Promise((r) => { S.laidOut = () => r(true); setTimeout(() => r(false), 8000); });
     print();
@@ -2251,6 +2229,7 @@ export async function startDash(A, ctx = {}) {
     const ids = Object.keys(S.docs.datasets || {});
     return [
       { label: "Print or save as PDF", iconHtml: DI.print, hint: K("⌘P"), onSelect: () => print() },
+      { label: "Picture (PNG)", icon: "image", desc: "The whole page, as it shows now", onSelect: () => savePicture() },
       { label: "Download the page as HTML", icon: "download", onSelect: () => downloadHtml() },
       { label: "A source as CSV", icon: "table", disabled: !ids.length, items: ids.map((id) => ({ label: S.docs.datasets[id].title || id, onSelect: () => downloadCsv(id) })) },
     ];
@@ -2277,7 +2256,7 @@ export async function startDash(A, ctx = {}) {
         { label: "Redo", hint: K("⇧⌘Z"), disabled: !S.redo.length, onSelect: () => redoPencil() },
       ] }]),
       { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => Hh.togglePin() },
-      ...(A.readOnly ? [] : [{ label: "Rename", icon: "edit", onSelect: () => document.querySelector("#title-btn")?.click() }]),
+      ...(A.readOnly ? [] : [{ label: "Rename", icon: "edit", onSelect: () => document.querySelector("#title-btn")?.click() }]), ...(A.iconItem?.() || []),
       { label: "Duplicate", icon: "copy", onSelect: () => Hh.duplicate() },
       ...(Hh.turnItems?.({ info: Hh.info, before: pencilSaved, params: () => S.setVals }) || []),
       { label: toolbarHidden() ? "Show bottom toolbar" : "Hide bottom toolbar", icon: "eyeOff", hint: K("⌥⌘."), onSelect: () => toggleToolbar() },
@@ -2325,11 +2304,16 @@ export async function startDash(A, ctx = {}) {
   if (cm && threads) threads.load().then(() => openThread(cm[1]));
 
   return {
-    onChange, onOther, refresh, refreshIfChanged,
+    onChange, onOther, refresh, refreshIfChanged, onVersions: () => loadHistory(),
     history: { get canUndo() { return S.undo.length > 0; }, get canRedo() { return S.redo?.length > 0; }, undo: undoPencil, redo: redoPencil },
     closePanels() { closePanel(); },
     renamed: () => {},
     findIn,
+    // The part picked, for his agent (tell-selected.js): what Ask agent calls it, and its id on the page
+    selectedWords() {
+      const p = S.pick, w = p && aboutText(p).replace(/^About /, "").replace(/: $/, "").replace(/\s+/g, " ").slice(0, 150);
+      return w ? [`${w}${/^[\w-]{1,40}$/.test(p.el || "") ? ` (id ${p.el})` : ""}`] : [];
+    },
     exportItems,
     moreMenu,
     // The dashboard on show, when one of its scripts threw (broken.js): what its own report says.

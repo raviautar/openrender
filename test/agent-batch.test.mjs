@@ -107,7 +107,9 @@ test("design_ops: what is locked stays as it is until an op unlocks it, and the 
 test("design_ops: a board's html and its removal go by what was read", async () => {
   const { id } = await design(), fresh = connect("Other");
   const html = (t, more = {}) => t.call("design_ops", { id, ops: [{ op: "board.html", file: "Home", html: "<p>New</p>", ...more }] });
-  await assert.rejects(html(fresh), /isn't clear which state of it you worked from[\s\S]*call design_ops again[\s\S]*board.html {file, html, base}/);
+  // on the hosted site, where each request stands alone, a board never read is refused by the tool itself (on this computer
+  // the server is asked: agent-own-board.test.mjs)
+  await assert.rejects(html(makeTools({ client, link: (p) => p, agent: () => "Other", platform: "hosted" })), /isn't clear which state of it you worked from[\s\S]*call design_ops again[\s\S]*board.html {file, html, base}/);
   await fresh.call("read_file", { id, path: "project/Home.dc.html" });
   await person(id, "canvas", [{ op: "board.html", file: "Home.dc.html", html: "<p>By hand</p>" }]);
   await assert.rejects(html(fresh), /board Home\.dc\.html changed since you read it/);
@@ -208,7 +210,7 @@ test("deck_ops: guards and refusals", async () => {
   await no({ op: "section.update", id: "Nope", name: "Yes" }, /no section "Nope".*section\.add makes one/);
   await no({ op: "slide.update", slide: "2", layout: "quote" }, /it has no layout\. slide\.update takes/);
   await no({ op: "slide.move", slide: "2" }, /give after or to/);
-  await no({ op: "deck.update" }, /give size or background; the theme is project\/theme\.css/);
+  await no({ op: "deck.update" }, /give size, background or theme_css/);
   await no({ op: "slide.add" }, /add_slide does that/);
   await no({ op: "sections.set", sections: [] }, /unknown op/);
   assert.equal(JSON.stringify(await deckOf(id)), was);
@@ -394,4 +396,26 @@ test("a design system's picture is shown, as read_file shows it", async () => {
   const [pic, said, base] = await T.run("read_design_system_file", { id, path: "assets/Logos/mark.png" });
   assert.deepEqual([pic.type, pic.mimeType, said.text], ["image", "image/png", `(a picture, ${PNG.length} bytes)`]);
   assert.match(base.text, /^base: /);
+});
+
+test("design_ops: arrows sent before the boards and notes they join, in the same batch, are joined all the same", async () => {
+  const { id } = await ok("create_artifact", { type: "design", title: "Order" });
+  const r = await ok("design_ops", { id, ops: [
+    { op: "note.add", note: { kind: "arrow", x: 390, y: 400, x2: 470, y2: 400, from: "b:One", to: "b:Two.dc.html" } },
+    { op: "note.add", note: { kind: "arrow", x: 860, y: 400, x2: 940, y2: 400, from: "b:Two", to: "n:last" } },
+    { op: "board.add", name: "One", html: "<h1>One</h1>", x: 0, y: 0, w: 390, h: 844 },
+    { op: "board.add", name: "Two", html: "<h1>Two</h1>", x: 470, y: 0, w: 390, h: 844 },
+    { op: "note.add", id: "last", note: { kind: "sticky", x: 940, y: 300, text: "Done" } },
+  ] });
+  assert.ok(!r.error, JSON.stringify(r));
+  const c = await canvas(id), arrows = Object.values(c.notes).filter((n) => n.kind === "arrow").map((n) => [n.from, n.to]);
+  assert.deepEqual(arrows.sort(), [["b:One.dc.html", "b:Two.dc.html"], ["b:Two.dc.html", "n:last"]]);
+});
+
+test("design_ops: a note's id given inside the note, as get_canvas shows notes, is its id", async () => {
+  const { id } = await ok("create_artifact", { type: "design", title: "Ids" });
+  await ok("design_ops", { id, ops: [{ op: "note.add", note: { id: "homes", kind: "rect", x: 0, y: 0, w: 900, h: 900 } }, { op: "note.add", note: { kind: "arrow", x: 0, y: 950, x2: 100, y2: 950, from: "n:homes" } }] });
+  const c = await canvas(id);
+  assert.equal(c.notes.homes?.kind, "rect");
+  assert.equal(Object.values(c.notes).find((n) => n.kind === "arrow").from, "n:homes");
 });

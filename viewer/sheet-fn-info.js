@@ -3,7 +3,7 @@
 
 import { colName, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { dateKind, isPercentFormat } from "./sheet-format.js";
-import { def, E, isErr, isRef, isArr, Ref, Lambda, toArr, scalar, toNum, toStr, toBool, many, lift, firstErr, compareValues, pick } from "./sheet-values.js";
+import { F, def, E, isErr, isRef, isArr, Ref, Lambda, toArr, scalar, toNum, toStr, toBool, many, lift, firstErr, compareValues, pick } from "./sheet-values.js";
 
 const whole = (v, X) => { const n = toNum(scalar(v, X), X.locale); return isErr(n) ? n : Math.trunc(n); };
 // What a LAMBDA gives for one item: one value.
@@ -65,7 +65,8 @@ function grouped(t) {
 }
 // [1, 2] or -2 -> [[0, 1], [1, -1]...]
 const ordersOf = (v, X) => (v == null ? [] : toArr(v, X).flat().map((x) => toNum(x)).filter((k) => !isErr(k) && k).map((k) => [Math.abs(Math.trunc(k)) - 1, k < 0 ? -1 : 1]));
-// The groups in order, with their totals between them: [{key, idx, out, total}]. Each field sorts inside the one before
+// The groups in order, with their totals between them: [{key, idx, out, deep}], deep: of how many fields
+// a total is (the grand total of 0). Each field sorts inside the one before
 // it, so a group's rows stay together: a group goes by its name, or by its own totals where a value column is asked for.
 // depth: 0 no totals, 1 a grand total, 2 the groups' of the first field as well, 3 of the second too; below 0 above them.
 // flat: the fields have no hierarchy, the rows sort as rows.
@@ -76,7 +77,7 @@ function arranged(groups, n, order, depth, work, rows, flat) {
     for (const c of cols) { const k = compareValues(x.key[c], y.key[c]); if (k) return k; }
     return 0;
   };
-  const total = (label, idx) => ({ key: [...label, ...Array(n - label.length).fill("")], idx, total: true });
+  const total = (label, idx) => ({ key: [...label, ...Array(n - label.length).fill("")], idx, deep: label.length });
   const level = (list, l) => {
     if (l === n - 1) return list.sort(by([l]));
     const inner = grouped(list.map((g) => [g.key[l]])).map((g) => { const own = g.rows.map((i) => list[i]); return { key: own[0].key, own, idx: own.length > 1 ? own.flatMap((x) => x.idx) : own[0].idx }; });
@@ -88,64 +89,120 @@ function arranged(groups, n, order, depth, work, rows, flat) {
     });
   };
   const lines = flat ? groups.sort(by(Array.from({ length: n }, (_, c) => c))) : level(groups, 0);
-  const all = depth ? total([levels > 0 && !flat ? "Grand Total" : "Total"], rows) : null;
+  const all = depth ? { ...total([levels > 0 && !flat ? "Grand Total" : "Total"], rows), deep: 0 } : null;
   return !all ? lines : depth < 0 ? [all, ...lines] : [...lines, all];
 }
 // how deep the totals go: where nothing is asked, as deep as the groups of the first field
 const depthOf = (v, n, flat, X) => (v == null ? (n > 1 && !flat ? 2 : 1) : whole(v, X));
 const anyText = (t) => t[0]?.some((v) => typeof v === "string") && t.slice(1).some((row) => row.some((v) => typeof v === "number"));
-function summaryParts(values, fn, headersAsked, X) {
-  const vals = toArr(values, X), fns = fn instanceof Lambda ? [fn] : isArr(fn) ? fn.flat() : [];
-  if (!fns.length || fns.some((f) => !(f instanceof Lambda))) return null;
-  const h = headersAsked == null ? (anyText(vals) ? 1 : 0) : whole(headersAsked, X);
-  return { vals, fns, has: h === 1 || h === 3, show: h === 2 || h === 3 };
+// What is worked out for each group: one function, or several beside each other (HSTACK) or under each other (VSTACK, down),
+// with their names; a second row or column of texts gives them other names.
+function functionsOf(fn) {
+  if (fn instanceof Lambda) return { fns: [fn] };
+  const t = isArr(fn) ? fn : [], made = (list) => list.length > 0 && list.every((f) => f instanceof Lambda), said = (list) => list.every((x) => typeof x === "string");
+  const first = t.map((row) => row[0]), across = made(t[0] || []) && (t.length === 1 || t.length === 2 && said(t[1])), down = !across && made(first) && t.every((row) => row.length === 1 || row.length === 2 && said(row.slice(1)));
+  if (!across && !down) return null;
+  const fns = across ? t[0] : first, own = across ? t[1] : t[0].length > 1 && t.map((row) => row[1]);
+  return { fns, down, names: own || (fns.length > 1 ? fns.map((f) => f.native || "CUSTOM") : null) };
 }
+function summaryParts(values, fn, headersAsked, X) {
+  const vals = toArr(values, X), made = functionsOf(fn); if (!made) return null;
+  const h = headersAsked == null ? (anyText(vals) ? 1 : 0) : whole(headersAsked, X);
+  return { vals, m: vals[0].length, ...made, has: h === 1 || h === 3, show: h === 2 || h === 3 };
+}
+// The rows on top that say what is below: the names of the fields and values where they are shown, and of the functions where
+// there are several. times: how often the values stand beside each other, once for each column of a PIVOTBY.
+function namesOnTop(P, keys, shown, times = 1) {
+  const n = keys[0].length, called = (list, word) => (P.has ? list : list.map((_, c) => `${word} ${c + 1}`)), repeated = (row) => Array.from({ length: times }, () => row).flat();
+  const fields = shown ? called(keys[0], "Row Field") : Array(n).fill(""), values = shown && called(P.vals[0], "Value");
+  if (P.down) return shown ? [[...fields, "", ...repeated(values)]] : [];
+  const rows = [];
+  if (shown && (P.m > 1 || !P.names)) rows.push(P.fns.flatMap(() => values));
+  if (P.names) rows.push(P.names.flatMap((x) => Array(P.m).fill(x)));
+  return rows.map((row, i) => [...(i === rows.length - 1 ? fields : Array(n).fill("")), ...repeated(row)]);
+}
+// One line for a group's results, or one for each function: results: for each column its values, function after function.
+const linesOf = (P, key, results) => (!P.down ? [[...key, ...results.flat()]] : P.fns.map((_, f) => [...key, P.names?.[f] ?? "", ...results.flatMap((r) => r.slice(f * P.m, (f + 1) * P.m))]));
 def("GROUPBY", "row_fields, values, function, [field_headers], [total_depth], [sort_order], [filter_array], [field_relationship]", "Groups rows and sums up the values of each group.", (a, X) => {
   const P = summaryParts(a[1], a[2], a[3], X); if (!P) return isErr(a[2]) ? a[2] : E.VALUE;
   const keys = toArr(a[0], X); if (keys.length !== P.vals.length) return E.VALUE;
-  const from = P.has ? 1 : 0, head = P.has ? [keys[0], P.vals[0]] : null, keep = a[6] == null ? null : toArr(a[6], X).flat();
+  const from = P.has ? 1 : 0, keep = a[6] == null ? null : toArr(a[6], X).flat();
   const rows = []; for (let i = from; i < keys.length; i++) if (!keep || toBool(keep[keep.length === keys.length ? i : i - from] ?? false) === true) rows.push(i);
   if (!rows.length) return E.CALC;
-  const n = keys[0].length, m = P.vals[0].length, flat = a[7] == null ? 0 : whole(a[7], X), depth = depthOf(a[4], n, flat === 1, X); if (firstErr(flat, depth)) return firstErr(flat, depth);
+  const n = keys[0].length, m = P.m, flat = a[7] == null ? 0 : whole(a[7], X), depth = depthOf(a[4], n, flat === 1, X); if (firstErr(flat, depth)) return firstErr(flat, depth);
   if ((flat !== 0 && flat !== 1) || (flat && Math.abs(depth) > 1)) return E.VALUE;
   X.step(rows.length * (n + m * P.fns.length) * 2);
-  const all = rows.map((i) => [null, i]).map(([, i]) => i);
-  const work = (idx) => P.fns.flatMap((f) => Array.from({ length: m }, (_, c) => one(X.call(f, argsFor(f, idx.map((i) => [P.vals[i][c]]), () => all.map((i) => [P.vals[i][c]]))), X)));
+  const work = (idx) => results(P, idx, () => rows, X);
   const list = grouped(rows.map((i) => keys[i])).map((g) => ({ key: g.key, idx: g.rows.map((k) => rows[k]) }));
-  const lines = arranged(list, n, ordersOf(a[5], X), depth, work, rows, flat === 1).map((g) => [...g.key, ...(g.out || work(g.idx))]);
-  if (P.show || (a[3] == null && P.has)) { const names = head ? head : [Array.from({ length: n }, (_, c) => `Row Field ${c + 1}`), Array.from({ length: m }, (_, c) => `Value ${c + 1}`)]; lines.unshift([...names[0], ...P.fns.flatMap(() => names[1])]); }
-  return lines;
+  const lines = arranged(list, n, ordersOf(a[5], X), depth, work, rows, flat === 1).flatMap((g) => linesOf(P, g.key, [g.out || work(g.idx)]));
+  // names found, not asked for, show only where there are several to tell apart, as in Excel
+  return [...namesOnTop(P, keys, P.show || (a[3] == null && P.has && n > 1)), ...lines];
 }, { wide: true });
-// PERCENTOF is asked with the group and with all of them.
-const argsFor = (f, part, all) => (f.native === "PERCENTOF" || f.params?.length === 2 ? [part, all()] : [part]);
+// The rows idx put through each function, for each column of values. PERCENTOF, or a LAMBDA of two, is asked with the rows they are a part of too.
+const results = (P, idx, all, X) => P.fns.flatMap((f) => Array.from({ length: P.m }, (_, c) => {
+  const of = (list) => list.map((i) => [P.vals[i][c]]);
+  return idx.length ? one(X.call(f, f.native === "PERCENTOF" || f.params?.length === 2 ? [of(idx), of(all())] : [of(idx)]), X) : "";
+}));
 def("PIVOTBY", "row_fields, col_fields, values, function, [field_headers], [row_total_depth], [row_sort_order], [col_total_depth], [col_sort_order], [filter_array], [relative_to]", "Sums up values by rows and by columns.", (a, X) => {
+  if (a[1] == null) return F.GROUPBY.fn([a[0], a[2], a[3], a[4], a[5], a[6], a[9]], X);
   const P = summaryParts(a[2], a[3], a[4], X); if (!P) return isErr(a[3]) ? a[3] : E.VALUE;
   const rk = toArr(a[0], X), ck = toArr(a[1], X); if (rk.length !== P.vals.length || ck.length !== rk.length) return E.VALUE;
   const from = P.has ? 1 : 0, keep = a[9] == null ? null : toArr(a[9], X).flat();
   const rows = []; for (let i = from; i < rk.length; i++) if (!keep || toBool(keep[keep.length === rk.length ? i : i - from] ?? false) === true) rows.push(i);
   if (!rows.length) return E.CALC;
-  const n = rk[0].length, q = ck[0].length, f = P.fns[0], rd = depthOf(a[5], n, false, X), cd = depthOf(a[7], q, false, X);
-  if (firstErr(rd, cd)) return firstErr(rd, cd);
-  const work = (idx) => (idx.length ? one(X.call(f, argsFor(f, idx.map((i) => [P.vals[i][0]]), () => rows.map((i) => [P.vals[i][0]]))), X) : "");
+  const n = rk[0].length, q = ck[0].length, rd = depthOf(a[5], n, false, X), cd = depthOf(a[7], q, false, X), rel = a[10] == null ? 0 : whole(a[10], X);
+  if (firstErr(rd, cd, rel)) return firstErr(rd, cd, rel);
+  if (![0, 1, 2, 3, 4].includes(rel)) return E.VALUE;
+  const work = (idx) => results(P, idx, () => rows, X);
   const group = (t) => grouped(rows.map((i) => t[i])).map((g) => ({ key: g.key, idx: g.rows.map((k) => rows[k]) }));
-  const rl = arranged(group(rk), n, ordersOf(a[6], X), rd, (idx) => [work(idx)], rows), cl = arranged(group(ck), q, ordersOf(a[8], X), cd, (idx) => [work(idx)], rows);
-  X.step((rl.length + 1) * (cl.length + 1) * 4 + rows.length * 8);
-  X.step(rl.length * rows.length * 2);
-  const body = rl.map((g) => { const set = new Set(g.idx); return [...g.key, ...cl.map((h) => work(g.total && g.idx === rows ? h.idx : h.total && h.idx === rows ? g.idx : h.idx.filter((i) => set.has(i))))]; });
-  const heads = Array.from({ length: q }, (_, k) => [...Array(n).fill(""), ...cl.map((h) => h.key[k])]);
-  return [...heads, ...body];
+  const rl = arranged(group(rk), n, ordersOf(a[6], X), rd, work, rows), cl = arranged(group(ck), q, ordersOf(a[8], X), cd, work, rows);
+  X.step(((rl.length + 1) * (cl.length + 1) * 4 + rl.length * rows.length * 2) * P.fns.length * P.m + rows.length * 8);
+  const sets = new Map(), both = (x, y) => { if (x === rows) return y; if (y === rows) return x; if (!sets.has(y)) sets.set(y, new Set(y)); return x.filter((i) => sets.get(y).has(i)); };
+  // the group a line stands in: that of East for East, Pen; all rows for East
+  const parents = (t, size, seen = new Map()) => (g) => {
+    const up = (g.deep ?? size) - 1, k = keyOf(g.key.slice(0, Math.max(0, up)));
+    if (up < 1) return rows;
+    if (!seen.has(k)) seen.set(k, rows.filter((i) => keyOf(t[i].slice(0, up)) === k));
+    return seen.get(k);
+  };
+  const above = parents(rk, n), over = parents(ck, q);
+  // what a part is a part of: its column (0), its row (1), everything (2), its row's group of columns (3) or its column's group of rows (4)
+  const base = (g, h) => (rel === 0 ? h.idx : rel === 1 ? g.idx : rel === 2 ? rows : rel === 3 ? both(over(h), g.idx) : both(h.idx, above(g)));
+  const body = rl.flatMap((g) => linesOf(P, g.key, cl.map((h) => { let all = null; return results(P, both(h.idx, g.idx), () => (all ||= base(g, h)), X); })));
+  const each = P.down ? P.m : P.fns.length * P.m, left = Array(P.down ? n + 1 : n).fill("");
+  const heads = Array.from({ length: q }, (_, k) => [...left, ...cl.flatMap((h) => Array(each).fill(h.key[k]))]);
+  return [...heads, ...namesOnTop(P, rk, P.show || (a[4] == null && P.has && (n > 1 || q > 1)), cl.length), ...body];
 }, { wide: true });
 
 // ---------- finding cells
 
-def("OFFSET", "reference, rows, columns, [height], [width]", "The cells a number of rows and columns away from others.", (a, X) => {
-  const g = a[0]; if (isErr(g)) return g; if (!isRef(g)) return E.VALUE;
-  const dr = whole(a[1], X), dc = whole(a[2], X), h = a[3] == null ? g.rows : whole(a[3], X), w = a[4] == null ? g.cols : whole(a[4], X);
+const away = lift(([rows, columns, height, width, g], X) => {
+  const dr = whole(rows, X), dc = whole(columns, X), h = whole(height, X), w = whole(width, X);
   const bad = firstErr(dr, dc, h, w); if (bad) return bad;
   if (!h || !w) return E.REF;
   // a height or width below zero counts up or to the left
   const r = g.r1 + dr, c = g.c1 + dc, r1 = h < 0 ? r + h + 1 : r, c1 = w < 0 ? c + w + 1 : c, r2 = r1 + Math.abs(h) - 1, c2 = c1 + Math.abs(w) - 1;
-  return r1 < 0 || c1 < 0 || r2 >= MAX_ROWS || c2 >= MAX_COLS ? E.REF : X.uses(new Ref(g.sheet, r1, c1, r2, c2));
+  return r1 < 0 || c1 < 0 || r2 >= MAX_ROWS || c2 >= MAX_COLS ? E.REF : new Ref(g.sheet, r1, c1, r2, c2);
+}, 4);
+// What a list of references reads, told in few pieces: 10,000 rows, one under the other, are one.
+function usesAll(list, X) {
+  let at = null;
+  for (const g of list.flat().filter(isRef).sort((a, b) => a.c1 - b.c1 || a.c2 - b.c2 || a.r1 - b.r1)) {
+    if (at && g.c1 === at.c1 && g.c2 === at.c2 && g.r1 <= at.r2 + 1) { at.r2 = Math.max(at.r2, g.r2); continue; }
+    if (at) X.uses(at);
+    at = new Ref(g.sheet, g.r1, g.c1, g.r2, g.c2);
+  }
+  if (at) X.uses(at);
+}
+def("OFFSET", "reference, rows, columns, [height], [width]", "The cells a number of rows and columns away from others.", (a, X) => {
+  const g = a[0]; if (isErr(g)) return g; if (!isRef(g)) return E.VALUE;
+  const out = away([a[1] ?? 0, a[2] ?? 0, a[3] ?? g.rows, a[4] ?? g.cols, g], X);
+  // several places: a list of references, as INDIRECT gives (one row at a time, =SUBTOTAL(103,OFFSET(A2,ROW(A2:A99)-ROW(A2),0)),
+  // is how the rows a filter leaves are counted by a condition; it used to be the first row alone)
+  if (isErr(out)) return out;
+  if (isRef(out) || out.length * out[0].length === 1) { const to = isRef(out) ? out : out[0][0]; return isRef(to) ? X.uses(to) : to; }
+  usesAll(out, X);
+  return Object.assign(out, { refs: true });
 });
 const R1C1 = /^(?:(?:'((?:[^']|'')+)'|([^!']+))!)?R(\[-?\d+\]|\d+)?C(\[-?\d+\]|\d+)?(?::R(\[-?\d+\]|\d+)?C(\[-?\d+\]|\d+)?)?$/i;
 def("INDIRECT", "reference_text, [a1]", "The cells a text names: =INDIRECT(\"B\"&5) is B5.", (a, X) => {
