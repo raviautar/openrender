@@ -9,6 +9,7 @@
 - Notify me when my agent is done, under Details in the ··· menu: when an agent finishes or answers while you're in another window, your computer says so. Off until you turn it on; the browser asks then.
 - Slides: Export, Web page (.html): the deck as one file that plays in any browser, offline too, with its transitions and links, without your notes and skipped slides. Made without a browser on the server, so the hosted site has it too. Agents: export_artifact with format html.
 - Agents: export_artifact saves a sheet as PDF. Ask agent under a dashboard starts with the part you picked.
+- Agents: a comment can go on an element of an animation, or a spot of it at a time (it failed), and on an element of a web page by its id or its words.
 - On the site, an agent sees what you have selected on a sheet, a whiteboard or a design, and the slide you have in view, whichever of the site's servers answers it: the open page is asked, over the channel it already has open.
 - On the site, a Word, Excel or PowerPoint file, a picture or a font handed to an agent goes to an address of its own with one curl command (once, ten minutes, at most 4 MB, yours only), then lands as if you had dropped it: back on the render it came from, or as a new one.
 - On the site, an open render says "Claude is reading" and "is working" from the agent's first call, as it does locally: the site sends it over Supabase Realtime's broadcast on a name only the owner's page gets, after the agent's answer has gone.

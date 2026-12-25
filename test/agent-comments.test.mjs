@@ -10,6 +10,7 @@ import { startServer } from "./helpers.mjs";
 import { makeTools, ToolError } from "../mcp/tools.mjs";
 import { placesOf } from "../mcp/comment-tools.mjs";
 import { parseDoc } from "../viewer/doc-md.js";
+import { PIECE } from "./fixtures/motion.mjs";
 
 let S, T, other;
 before(async () => {
@@ -31,6 +32,33 @@ const refused = (name, args, ...res) => assert.rejects(T.call(name, args), (e) =
 const person = async (id, thread, text) => (await fetch(`${S.url}/api/artifacts/${id}/comments/${thread}/messages`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) })).json();
 // Where a new comment came to sit, as list_comments says it.
 const sits = async (id, on) => { const r = await ok("add_comment", { id, text: "Is this right?", on }); return (await ok("list_comments", { id, status: "all" })).find((t) => t.thread === r.thread); };
+
+test("a comment on an element of an animation, on one in a group, and on a spot at a time", async () => {
+  const { id } = await ok("create_artifact", { type: "motion", title: "Launch", motion: PIECE() });
+  let t = await sits(id, { element: "headline" });
+  assert.deepEqual([t.anchor.scene ?? t.anchor.board, t.anchor.x, t.anchor.y], ["hook", 960, 500], JSON.stringify(t.anchor));
+  assert.match(JSON.stringify(t.anchor), /Ship the idea/);
+  t = await sits(id, { element: "dot2" });                                   // its group's place counts
+  assert.deepEqual([t.anchor.scene ?? t.anchor.board, t.anchor.x, t.anchor.y], ["proof", 1060, 900]);
+  t = await sits(id, { time: 5, x: 100, y: 200 });                           // the second scene starts at 4
+  const raw = (await (await fetch(`${S.url}/api/artifacts/${id}/comments`)).json()).threads.find((x) => x.id === t.thread);
+  assert.deepEqual([raw.anchor.board, raw.anchor.x, raw.anchor.y, raw.anchor.t], ["proof", 100, 200, 1]);
+  await refused("add_comment", { id, text: "x", on: { element: "hedline" } }, /no element "hedline"/);
+  await refused("add_comment", { id, text: "x", on: { time: 1, x: 5000, y: 2 } }, /outside the frame, which is 1920 × 1080/);
+  await refused("add_comment", { id, text: "x", on: { cell: "B4" } }, /on has no cell for/);
+  await refused("add_comment", { id, text: "x", on: { x: 4, y: 4 } }, /\{element: its id\}, or \{time: seconds, x, y\}/);
+});
+
+test("a comment on an element of a web page: by its id or its words, on the line it is on", async () => {
+  const { id } = await ok("create_artifact", { type: "code", title: "Shop", kind: "html" });
+  await ok("write_code", { id, code: '<main>\n<h1 id="top">Seed shop</h1>\n<p>Open from May.</p>\n<p>Open on Sundays.</p>\n</main>\n' });
+  const line = async (on) => { return (await sits(id, on)).anchor; };
+  assert.deepEqual(await line({ element: "top" }), { line: 2, text: '<h1 id="top">Seed shop</h1>' });
+  assert.equal((await line({ element: "#top" })).line, 2);
+  assert.equal((await line({ element: "from May" })).line, 3);
+  await refused("add_comment", { id, text: "x", on: { element: "Open" } }, /"Open" is on 2 lines of the code; give \{line\}/);
+  await refused("add_comment", { id, text: "x", on: { element: "Closed" } }, /"Closed" is on no line of the code/);
+});
 
 test("a comment on a board, a note, a spot and an area of a design", async () => {
   const { id } = await ok("create_artifact", { type: "design", title: "App" });

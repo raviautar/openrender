@@ -18,8 +18,8 @@ test("Export, Web page: the file plays by itself", { skip, timeout: 120000 }, as
       { op: "slide.add", id: "three", html: slide('<h1 class="t-display">Thanks</h1><p data-oa-placeholder="Add a line"></p>'), transition: "fade" }, ...had] });
     assert.ok(!r.error, JSON.stringify(r).slice(0, 200));
     await J.open(`/a/${id}`, 1200);
-    const file = await J.download(() => J.menu("Export", "Web page (.html)"));
-    const f = typeof file === "string" ? file : file.path || path.join(J.downloads, file.name);
+    const got = await J.download(() => J.menu("Export", "Web page (.html)"), "Web page"), f = path.join(J.downloads, got.name);
+    fs.writeFileSync(f, got.bytes);
     assert.match(path.basename(f), /^Harvest.*\.html$/);
     assert.ok(fs.statSync(f).size > 20000);
 
