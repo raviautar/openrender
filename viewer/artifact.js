@@ -13,7 +13,7 @@ import { initPhoneBar } from "./phone-bar.js";
 import { tellSelected } from "./tell-selected.js";
 import { countView, initToolbarToggle } from "./page-first.js";
 import { serverInfo } from "./server-info.js";
-import { later, quiet } from "./later.js";
+import { later, soon, quiet } from "./later.js";
 import "./broken-heard.js";
 import { initRelated } from "./together.js";
 import { initTabs, initMaking } from "./tabs.js";
@@ -79,7 +79,8 @@ let versions = null;     // the version history of a design, a whiteboard or a d
 // The page's parts that come after its first look (viewer/later.js). For every kind: its menus, export and share (with
 // the notices and the server's own words), what agents changed, the chat and find. A kind's own are in its module's
 // parts: comments with their pins, the side panel, the version history. A press before a part is in is done once it is.
-const more = later("./artifact-more.js"), changes = later("./agent-live.js"), chatPart = later("./chat.js"), findPart = later("./find.js");
+const more = later("./artifact-more.js", { first: true, plain: true }), changes = later("./agent-live.js", { last: true }), chatPart = later("./chat.js"), findPart = later("./find.js");
+soon();
 // What artifact-more.js works with; it puts its notices here.
 const page = {
   id, toast, onPanel: (n) => onPanel(n), aboutText: (k, h) => aboutText(k, h), rename: () => startRename(), renamed: () => renderBar(),

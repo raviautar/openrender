@@ -1936,30 +1936,37 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     graphs.set(entry, out);
     return out;
   }
-  // What the page loads once it is quiet (viewer/later.js: later("./x.js"), those with first before the others), with what
-  // each brings itself: "a.js b.js | c.js" goes with the page, which then asks for them side by side.
+  // What the page loads once it is quiet (viewer/later.js: later("./x.js", { first: true })), part by part in the page's
+  // order, each with every file it brings beyond the first look: "a.js b.js | c.js || d.js", those with first before the "||".
   const lates = new Map();
   function laterThan(mods) {
     const key = mods.join(" ");
     if (lates.has(key)) return lates.get(key);
-    const at = new Set(mods), out = [[], []], left = [...mods];
+    const at = new Set(mods), parts = new Map(), left = [...mods];
     while (left.length) {
       let src;
       try { src = fs.readFileSync(path.join(repoRoot, left.shift()), "utf8"); } catch { continue; }
-      for (const [line] of src.matchAll(/^(?!\s*\/\/).*$/gm)) for (const [, f, first] of line.matchAll(/\blater\("\.\/([\w-]+\.js)"(, \{ first: true \})?\)/g)) {
-        for (const g of moduleGraph(f)) if (!at.has(g)) { at.add(g); out[first ? 0 : 1].push(g); left.push(g); }
+      for (const [line] of src.matchAll(/^(?!\s*\/\/).*$/gm)) for (const [, f, how = ""] of line.matchAll(/\blater\("\.\/([\w-]+\.js)"(?:, \{([^}]*)\})?\)/g)) {
+        if (parts.has(f) || /\brare: true/.test(how)) continue;
+        const files = moduleGraph(f).filter((g) => !at.has(g));
+        parts.set(f, { turn: /\bfirst: true/.test(how) ? 0 : /\blast: true/.test(how) ? 2 : 1, files });
+        left.push(...files);
       }
     }
-    const names = out.map((l) => l.map((f) => f.slice("/viewer/".length)).join(" ")).join(" | ");
+    const said = (turns) => [...parts.values()].filter((p) => turns.includes(p.turn) && p.files.length).sort((x, y) => x.turn - y.turn).map((p) => p.files.map((g) => g.slice("/viewer/".length)).join(" ")).join(" | ");
+    const names = `${said([0])} || ${said([1, 2])}`;
     lates.set(key, names);
     return names;
   }
   // The styles a kind's first look takes, beside its own: those of every page. The page names the others where they stand,
-  // without an address (data-href), and gives them one once it is quiet (viewer/later.js): it ends with all of them, in
-  // the order viewer/artifact.html has.
+  // without an address (data-href), and gives them one later (viewer/later.js): those its own later parts are drawn with
+  // (NEAR_STYLES: data-near) with the first of those, the rest at the end. It ends with all of them, in the order
+  // viewer/artifact.html has.
   const STYLES = ["theme", "artifact", "comments", "phone-bar", "tabs"];
   const KIND_STYLES = { whiteboard: ["whiteboard"], slides: ["slides"], doc: ["doc", "doc-art"], sheet: ["sheet"], data: ["dash"], "design-system": ["ds", "doc"] };
-  const laterStyles = (html, kind) => html.replace(/<link rel="stylesheet" href="([^"]*\/viewer\/([\w-]+)\.css)"/g, (link, url, name) => (STYLES.includes(name) || KIND_STYLES[kind]?.includes(name) ? link : `<link rel="stylesheet" data-href="${url}"`));
+  const NEAR_STYLES = { design: ["panel"], whiteboard: ["panel"], slides: ["panel"], doc: ["dash"], sheet: ["doc", "dash"], data: ["doc", "sheet"], "design-system": ["dash", "sheet"] };
+  const laterStyles = (html, kind) => html.replace(/<link rel="stylesheet" href="([^"]*\/viewer\/([\w-]+)\.css)"/g, (link, url, name) => (STYLES.includes(name) || KIND_STYLES[kind]?.includes(name) ? link
+    : `<link rel="stylesheet"${name === "agent-live" || NEAR_STYLES[kind]?.includes(name) ? " data-near" : ""} data-href="${url}"`));
   const KIND_MODULE = { design: "design.js", whiteboard: "whiteboard.js", slides: "slides.js", doc: "doc.js", sheet: "sheet.js", data: "dash.js", "design-system": "ds.js" };
 
   function withHeadStart(r, head, q, more) {

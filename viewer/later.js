@@ -8,19 +8,21 @@
 //   menus.when(fn)  fn(module) once it is in, whatever asked for it
 //   press(menus, (m) => m.open(...), { say, typing })   does it now, or as soon as the part is in; the latest press counts.
 //                  typing: what it opens has a box, and words typed meanwhile are for that (⌘F, then a word at once)
-//   soon()         the page has all it needs and draws: the first of them are on their way
+//   soon()         the page's own scripts are nearly in: the first of them are on their way right behind
 //   quiet()        the page can be used: load the rest
 //
-// A part loaded only when it is used, for what few open: later(file, { rare: true }). One nearly everybody sees (a sheet's
-// toolbar), before the others: { first: true }.
-// site/lib/supabase/host.mjs and test/page-weight read the names out of later("./x.js").
+// later(file, { first: true })  what is pressed first (the ··· menu, a sheet's menus, Present): before the others
+//                { last: true }  nobody presses it: after the others
+//                { rare: true }  loaded only when it is used, for what few open
+//                { plain: true } drawn with the styles the page has from the start: it waits for no others
+// site/lib/supabase/host.mjs and test/page-weight read these out of the files, so they are written just like this.
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const TRIES = [400, 1500];                    // a load that fails is tried again after these
 const parts = new Map();
 let isQuiet = false, filling = null, asking = 0;
 
-export function later(file, { rare = false, first = false } = {}) {
+export function later(file, { rare = false, first = false, last = false, plain = false } = {}) {
   const there = parts.get(file);
   if (there) return there;
   const url = new URL(file, import.meta.url).href;
@@ -28,18 +30,19 @@ export function later(file, { rare = false, first = false } = {}) {
   let mod = null, going = null, failed = 0;
   async function load() {
     asking++;
-    styles();
+    ahead(brings(file));
+    const dressed = styles();
     try {
       for (let n = 0; ; n++) {
         // some browsers keep a script that failed as failed: another address asks for it anew
-        try { const m = await import(failed > 1 ? `${url}?again=${failed}` : url); await styles(); return m; } catch (e) { failed++; if (n >= TRIES.length) throw e; await wait(TRIES[n]); }
+        try { const m = await import(failed > 1 ? `${url}?again=${failed}` : url); if (!plain) await dressed; return m; } catch (e) { failed++; if (n >= TRIES.length) throw e; await wait(TRIES[n]); }
       }
     } finally { asking--; }
   }
   const get = () => (mod ? Promise.resolve(mod) : going ||= load().then((m) => { going = null; mod = m; for (const f of waiting.splice(0)) f(m); return m; }, (e) => { going = null; if (isQuiet) again(); throw e; }));
   get.now = () => mod;
   get.when = (fn) => { if (mod) fn(mod); else waiting.push(fn); };
-  Object.assign(get, { rare, first });
+  Object.assign(get, { file, rare, turn: first ? 0 : last ? 2 : 1 });
   parts.set(file, get);
   if (isQuiet) fill();
   return get;
@@ -79,37 +82,49 @@ function keep(off) {
   };
 }
 
-// The rest, one after another, and never beside something somebody waits for.
+// The rest, one after another, each with the files of the one after it on their way behind it, and never beside something
+// somebody waits for: what is pressed then has the line nearly to itself.
 function fill() {
   filling ||= (async () => {
-    for (const get of [...parts.values()].sort((a, b) => b.first - a.first)) {
-      if (get.now() || get.rare) continue;
-      while (asking) await wait(60);
-      try { await get(); } catch { break; }      // no line: again() goes on
+    const left = () => [...parts.values()].filter((p) => !p.now() && !p.rare).sort((a, b) => a.turn - b.turn);
+    while (left().length) {
+      while (asking) await wait(40);
+      const [get, next] = left();
+      if (!get) break;
+      const loaded = get();
+      if (next) ahead(brings(next.file));
+      try { await loaded; } catch { return; }      // no line: again() goes on
     }
+    styles(true);
   })().finally(() => { filling = null; });
 }
 let timer = 0;
 function again() { clearTimeout(timer); timer = setTimeout(() => { if (isQuiet) fill(); }, 8000); timer?.unref?.(); }
 
 // The style files its first look goes without stand in the hosted page without an address (data-href, in their places
-// among the others): they get it with the first part that is asked for, and no part is drawn before them, unless they
-// take longer than STYLED. One that fails is asked for again.
+// among the others). Those its own later parts are drawn with (data-near) get it with the first part that is asked for,
+// and no part is drawn before them, unless they take longer than STYLED; the other kinds' (all) come last of everything.
+// One that fails is asked for again.
 const STYLED = 3000;
-let styled = null;
-const styles = () => (styled ||= Promise.race([wait(STYLED), Promise.all([...(globalThis.document?.querySelectorAll?.("link[data-href]") || [])].map(dress))]));
+let near = null, all = null;
+const bare = (which) => [...(globalThis.document?.querySelectorAll?.(which) || [])].map((l) => dress(l));
+function styles(every = false) {
+  near ||= Promise.race([wait(STYLED), Promise.all(bare("link[data-near]:not([href])"))]);
+  return every ? (all ||= Promise.all(bare("link[data-href]:not([href])"))) : near;
+}
 const dress = (l, n = 0) => new Promise((ok) => {
   l.onload = ok;
   l.onerror = async () => { await wait(TRIES[n] || 8000); const next = l.cloneNode(); l.replaceWith(next); dress(next, n + 1).then(ok); };
   l.href = l.dataset.href;
 });
 
-// Where the page came with the names of its later parts (the hosted site: "first ones | the rest"), they are asked for side
-// by side: each is then there when its turn comes, also what it brings itself. soon(): the first ones, as the page's own
-// scripts are all in and it draws; quiet() the rest, once those are there.
-const names = () => (globalThis.document?.querySelector?.('meta[name="oa-later"]')?.content || "").split("|").map((x) => x.split(" ").filter(Boolean));
+// The hosted page comes with the names of its later parts, in their order, each with every file it brings: "its own file
+// and the others | the next || the rest", the first ones before the "||". A part's files are asked for side by side.
+let named = null;
+const names = () => (named ||= (globalThis.document?.querySelector?.('meta[name="oa-later"]')?.content || "").split("||").map((half) => half.split("|").map((x) => x.split(" ").filter(Boolean)).filter((l) => l.length)));
+const brings = (file) => names().flat().find((l) => `./${l[0]}` === file) || [];
 const gone = new Set();
-function ahead(list = []) {
+function ahead(list) {
   for (const f of list) {
     if (gone.has(f)) continue;
     gone.add(f);
@@ -118,19 +133,11 @@ function ahead(list = []) {
     document.head.append(l);
   }
 }
-export const soon = () => ahead(names()[0]);
+export const soon = () => names()[0].forEach(ahead);
 
 export function quiet() {
   if (isQuiet) return;
-  const go = async () => {
-    isQuiet = true;
-    styles();
-    const [first, rest] = names();
-    ahead(first);
-    if (first?.length) await Promise.all([...parts.values()].filter((p) => p.first).map((p) => p().catch(() => {})));
-    ahead(rest);
-    fill();
-  };
+  const go = () => { isQuiet = true; styles(); fill(); };
   globalThis.addEventListener?.("online", () => { if (isQuiet) fill(); });
   if (typeof requestIdleCallback === "function") requestIdleCallback(go, { timeout: 1500 }); else setTimeout(go, 200);
 }

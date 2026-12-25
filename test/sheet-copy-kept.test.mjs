@@ -23,7 +23,7 @@ test("copied in an older version, pasted after Back to current: the old numbers 
   const old = JSON.parse(JSON.stringify({ book: G.model.book, sheets: G.model.sheets }));
   X.apply([{ op: "cells.set", sheet: "s1", at: "D1", values: [[1], [2], [3], [4], [5]] }]);
   await settle();
-  X.showVersion({ id: "v1", at: Date.now() - 60000, author: "You" }, old);
+  await X.showVersion({ id: "v1", at: Date.now() - 60000, author: "You" }, old);
   X.setSel(0, 3); X.setSel(4, 4, { extend: true });
   fire("copy");
   assert.match(board["text/plain"], /^59\.00\t118\n36\.00/);

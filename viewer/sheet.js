@@ -11,7 +11,7 @@
 // over the grid, comments on cells, version history, import and export.
 
 import { api, whenUsed, use, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, say, relTime, touchOnly, keyboardUp, keyboardBar, shownTop, shownBottom } from "./ui.js";
-import { later, soon } from "./later.js";
+import { later } from "./later.js";
 import { K, pressed } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, parse, ownForm, editForm, refRange, shiftFormula, moveFormula, bookHere, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { editText as plainEdit, typedDay, displayGeneral, formatValue, isDateFormat, parseInput, todayIn, nowIn, LOCALES } from "./sheet-format.js";
@@ -87,7 +87,7 @@ export const hooks = {};
 // What comes after the first look: the menus, the charts and the rest. Until it is in, X has these in their places. A
 // press waits for its part (use: the last press counts), unless another cell is selected by then; a call that only tells a
 // part of a change is left out, as each draws the sheet as it is when it is made.
-const LATE = hooks.parts = later("./sheet-parts.js", { first: true });
+const LATE = hooks.parts = later("./sheet-parts.js", { first: true, plain: true });
 function standIn(X) {
   const here = () => JSON.stringify([X.G.sid, X.G.sel]);
   const pressed = (part, what) => { const f = (...a) => { const at = here(); use(LATE, () => { if (here() === at && X[part][what] !== f) X[part][what](...a); }); }; return f; };
@@ -116,7 +116,6 @@ function standIn(X) {
 }
 
 export async function startSheet(A, ctx) {
-  soon();
   const base = `/api/artifacts/${enc(A.id)}/sheet`;
   document.body.classList.add("is-sheet");
   for (const s of ["#stage", "#toolbar", "#zoom", "#empty"]) { const el = $(s); if (el) el.hidden = true; }

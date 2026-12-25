@@ -7,7 +7,7 @@ import { firstLook } from "../site/lib/supabase/first-look.mjs";
 
 const page = async (w, p, url) => { const r = await w.host().handle({ method: "GET", url, headers: {}, body: null }, p.ctx); assert.equal(r.status, 200); return r.body.toString(); };
 const lookOf = (html) => /<div id="first-look"[\s\S]*?<\/div>\n(?=<link rel="stylesheet")/.exec(html)?.[0];
-const styles = (html) => [...html.matchAll(/<link rel="stylesheet" [^>]*>/g)].map((m) => m[0].replace(/\/at\/[^/]+/, "").replace(" data-href=", " href="));
+const styles = (html) => [...html.matchAll(/<link rel="stylesheet" [^>]*>/g)].map((m) => m[0].replace(/\/at\/[^/]+/, "").replace(/( data-near)? data-href=/, " href="));
 
 test("a sheet's page starts with its title and first rows, and its stylesheets come behind them", async (t) => {
   const w = hosted(t), a = w.person("ann"), id = await a.make("sheet", "Costs <b>&</b> more");
@@ -23,6 +23,21 @@ test("a sheet's page starts with its title and first rows, and its stylesheets c
   assert.deepEqual([...html.matchAll(/<link rel="stylesheet" href="[^"]*\/viewer\/([\w-]+)\.css"/g)].map((m) => m[1]), ["theme", "artifact", "comments", "sheet", "phone-bar", "tabs"], "only what a sheet's first look takes is asked for at once; the others have their address in data-href");
   assert.doesNotMatch(plain, /data-href/);
   for (const q of ["embed=1", "export=1", "version=v1"]) assert.doesNotMatch(await page(w, a, `/a/${id}?${q}`).catch(() => ""), /id="first-look"/, q);
+});
+
+test("the page names what comes after the first look, part by part: the ··· menu's first, each with all it brings, and the styles those are drawn with", async (t) => {
+  const w = hosted(t), a = w.person("ann");
+  const [sheet, doc] = await Promise.all([a.make("sheet", "Costs"), a.make("doc", "Plan")].map(async (id) => page(w, a, `/a/${await id}`)));
+  const parts = (html) => /<meta name="oa-later" content="([^"]*)"/.exec(html)[1].split("||").map((x) => x.split("|").map((l) => l.trim().split(" ")).filter((l) => l[0]));
+  const [first, rest] = parts(sheet);
+  assert.deepEqual(first.map((l) => l[0]), ["artifact-more.js", "sheet-parts.js"]);
+  assert.ok(first[0].includes("details.js") && first[1].includes("sheet-menus.js") && first[1].includes("sheet-side.js"), "with what each brings");
+  assert.ok(rest.some((l) => l[0] === "chat.js") && rest.at(-1)[0] === "agent-live.js", rest.map((l) => l[0]).join(" "));
+  const now = new Set([...sheet.matchAll(/rel="modulepreload" href="[^"]*\/([\w-]+\.js)"/g)].map((m) => m[1]));
+  assert.deepEqual([...first, ...rest].flat().filter((f) => now.has(f)), [], "nothing the page has from the start");
+  assert.deepEqual(parts(doc)[0].map((l) => l[0]), ["artifact-more.js"]);
+  assert.ok(parts(doc)[1].some((l) => l[0] === "doc-panels.js" && l.includes("versions.js")));
+  assert.deepEqual([...sheet.matchAll(/<link rel="stylesheet" data-near data-href="[^"]*\/viewer\/([\w-]+)\.css"/g)].map((m) => m[1]), ["doc", "dash", "agent-live"]);
 });
 
 const PAGE = '<html><head><title>x</title><link rel="stylesheet" href="/viewer/a.css">\n</head><body class="opening"><main></main></body></html>';
