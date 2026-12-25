@@ -185,3 +185,17 @@ test("he sorted, and of two rows the same she changed the first: the first of th
   assert.deepEqual([r.apart, r.clash], [[], []]);
   assert.deepEqual(line(live), ["Coffee 90", "Tea 95", "Rent 100", "Power 250", "Power 200"]);
 });
+test("she took one row out and typed another over to read just like it, and he changed the one she took out: a question, his figure stays", () => {
+  const sent = [["Coffee", 100], ["Rent", 300], ["Coffee", 200], ["Van", 80], ["Milk", 5]];
+  const live = book([HEAD, ["Coffee", 1327], ...sent.slice(1)]), before = read(live);
+  const r = take(book([HEAD, ...sent]), book([HEAD, sent[1], ["Coffee", 100], sent[3], sent[4]]), live);
+  assert.deepEqual(read(live), before);
+  assert.match(r.apart.map(apartLine).join("\n"), /Coffee, 200/);
+});
+test("a row of hers with the name of one she took out, put in over the row before it: not that one, where he wrote beside it", () => {
+  const sent = [["Power", 100, "paid"], ["Coffee", 90], ["Power", 100, "monthly"], ["Rent", 200], ["Power", 100], ["Rent", 100, "paid"]], N = ["Item", "Amount", "Note"];
+  const live = book([[...N, "Room"], ...sent.map((x, k) => [x[0], x[1], x[2] ?? null, k === 4 ? null : `Room ${k}`])]);
+  const r = take(book([N, ...sent]), book([N, sent[0], sent[1], ["Rent", 556], ["Power", 1882, "monthly"], sent[4], sent[5]]), live);
+  assert.equal(line(live).filter((x) => /^Rent 200 +Room 3$/.test(x)).length, 1);
+  assert.match(r.apart.map(apartLine).join("\n"), /Rent, 556/);
+});

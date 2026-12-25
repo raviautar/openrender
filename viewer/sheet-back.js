@@ -227,7 +227,7 @@ export function takeOps(cmp, file, live, pick = () => true, base = null) {
     if (stays.length) NR.a2b.forEach((z, x) => { if (z >= 0 && stays.some((l) => !blank(hereRow(z)?.get(l)))) more.add(x); });
     // certain where it is here: alone, or one of several that nobody touched here (then any of them will do)
     const calm = (x) => stillAt(x) >= 0 && !his.has(x) && !more.has(x);
-    const calmHere = new Map(), sureHere = (x) => { const g = NR.groupA.get(x); if (!g) return true; if (!calmHere.has(g)) calmHere.set(g, g.a.length <= g.b.length && g.a.every(calm)); return calmHere.get(g); };
+    const calmHere = new Map(), sureHere = (x) => { const g = NR.groupA.get(x); if (!g) return true; if (!calmHere.has(g)) calmHere.set(g, g.a.length <= g.b.length && g.a.every(calm) && g.b.every((z) => NR.b2a[z] >= 0)); return calmHere.get(g); };
     const calmGroup = new Map(), safe = (g) => { if (still) return true; if (!calmGroup.has(g)) calmGroup.set(g, g.a.every((x) => calm(x) && sureHere(x)) && !g.b.some(half)); return calmGroup.get(g); };
 
     const ask = [], hereSays = (list) => [...new Set(list)].filter((z) => z >= 0 && hereRow(z)).sort((p, q) => p - q).slice(0, 4).map((z) => ({ at: `row ${z + 1}`, says: rowSays(hereRow(z), locale) }));
@@ -269,7 +269,7 @@ export function takeOps(cmp, file, live, pick = () => true, base = null) {
     const colItem = (n, why, l) => ({ sid, tab, line: "column", why, at: `Column ${colName(n)}`, came: colSays(F.B, n), here: l >= 0 ? colHere(l) : [], cells: [] });
     for (let n = 0; n < C.nB; n++) {
       const c = C.b2a[n];
-      if (c < 0) { if (colTo[n] < 0 && (still || !C.blankB.has(n) || (n > 0 && colTo[n - 1] >= 0 && colTo[n + 1] === colTo[n - 1] + 1))) goCols.push(n); continue; }
+      if (c < 0) { if (colTo[n] < 0 && (still || !C.blankB.has(n))) goCols.push(n); continue; }
       if (gone(n)) colAsk.set(n, colItem(n, "gone", -1));
       else if (colVague(n)) colAsk.set(n, colItem(n, "which", colTo[n]));
     }

@@ -234,9 +234,15 @@ function matchRows(A, B, cols) {
       if (X.sorted) return;
       // as many left between the same two rows on both sides: typed over
       const now = steady(), ga = byGap(la.filter((i) => X.a2b[i] < 0), gapIn(now, 0)), gb = byGap(lb.filter((j) => X.b2a[j] < 0), gapIn(now, 1));
-      for (const [g, xs] of ga) { const ys = gb.get(g) || []; if (xs.length === ys.length) xs.forEach((i, k) => { if (K.length === 1 || xs.length === 1 || K.some((c) => c.a[i] && c.a[i] === c.b[ys[k]])) pair(X, i, ys[k]); }); }
+      for (const [g, xs] of ga) { const ys = gb.get(g) || []; if (xs.length === ys.length) xs.forEach((i, k) => { if (K.length === 1 || xs.length === 1 || K.some((c) => c.a[i] && c.a[i] === c.b[ys[k]])) { pair(X, i, ys[k]); G.join([i], [ys[k]]); } }); }
     };
   }
+  // how much of two rows is the same, 0 when it is less than a third or so
+  const share = (i, j) => {
+    let eq = 0, all = 0;
+    for (let k = 0; k < K.length; k++) { const p = K[k].a[i], q = K[k].b[j]; if (!p && !q) continue; const w = K[k].info[p || q].f || K[k].info[q || p].f ? 0.05 : names[k] ? 2 : 1; all += w; if (p === q) eq += w; }
+    return eq >= 0.3 * all && eq > 0.3 ? (0.9 * eq) / all : 0;
+  };
   // rows with something in them and no pair yet
   const alone = (keys, to) => keys.flatMap((k, r) => (k !== none && to[r] < 0 ? [r] : []));
   // the pairs so far that are in the same order on both sides
@@ -244,11 +250,6 @@ function matchRows(A, B, cols) {
   // Rows still in their order: those left between two that are certain go together as they follow each other, the most
   // alike in all, so that with nothing else changed what comes out reads as the other side does, row for row.
   if (!X.sorted) {
-    const share = (i, j) => {
-      let eq = 0, all = 0;
-      for (let k = 0; k < K.length; k++) { const p = K[k].a[i], q = K[k].b[j]; if (!p && !q) continue; const w = K[k].info[p || q].f || K[k].info[q || p].f ? 0.05 : names[k] ? 2 : 1; all += w; if (p === q) eq += w; }
-      return eq >= 0.3 * all && eq > 0.3 ? (0.9 * eq) / all : 0;
-    };
     const together = (i, j) => { pair(X, i, j); if (keys[0][i] !== keys[1][j]) G.join([i], [j]); };
     let weighs = 2000000;
     const align = (xs, ys) => {
@@ -287,6 +288,26 @@ function matchRows(A, B, cols) {
   rest?.();
   // of rows that are the same, the first here is the first there
   for (const [xs, ys] of twins) { const of = new Set(ys), on = xs.filter((i) => of.has(X.a2b[i])); on.map((i) => X.a2b[i]).sort((p, q) => p - q).forEach((j, k) => pair(X, on[k], j)); }
+  // A row that stands elsewhere word for word, while one much like it is missing where it stands now, or new where it
+  // stood: that one may have been typed over to read the same, and this one taken out or changed. Not certain, then. Nor
+  // is one that stands elsewhere and reads otherwise too, without a name of its own: it may be a new one.
+  if (!X.sorted) {
+    const kept = steady(), on = new Set(kept.map(([i]) => i)), far = [];
+    X.a2b.forEach((j, i) => { if (j >= 0 && !on.has(i)) far.push([i, j]); });
+    if (far.length) {
+      const inA = gapIn(kept, 0), inB = gapIn(kept, 1), odd = (keys, to, other) => keys.flatMap((k, r) => (k !== none && (to[r] < 0 || other[to[r]] !== k) ? [r] : []));
+      const oddA = byGap(odd(keys[0], X.a2b, keys[1]), inA), oddB = byGap(odd(keys[1], X.b2a, keys[0]), inB);
+      const other = ([i, j]) => { if (keys[0][i] !== keys[1][j] && !K.some((c, k) => names[k] && c.a[i] && c.a[i] === c.b[j])) G.join([i], [j]); };
+      for (const [i, j] of far) {
+        other([i, j]);
+        // (past one other row only: it may as well be that one that moved)
+        const p = inA(i), q = inB(j);
+        if (Math.abs(p - q) === 1) other(kept[Math.min(p, q)]);
+        for (const x of (oddA.get(inB(j)) || []).slice(0, 200)) if (x !== i && share(x, j)) G.join([i, x], [j]);
+        for (const y of (oddB.get(inA(i)) || []).slice(0, 200)) if (y !== j && share(i, y)) G.join([i], [j, y]);
+      }
+    }
+  }
   X.onlyA = la = alone(keys[0], X.a2b); X.onlyB = lb = alone(keys[1], X.b2a);
   G.done(X);
   const all = [];
