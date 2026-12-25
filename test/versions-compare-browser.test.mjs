@@ -112,14 +112,15 @@ test("compare any two versions: a doc's choice, a sheet's marks and tips, a deck
     t0 = Date.now();
     await run(`document.querySelectorAll(".vh-panel .dp-item")[1].click()`);
     const dsaid = await until(`document.querySelector(".vh-bar .vb-said")?.textContent`, 15000);
-    assert.match(dsaid, /^A slide new, a slide gone, a slide moved, a slide changed, from /);
+    assert.match(dsaid, /^Slide \d.* is new, slide \d.* is gone, slide \d has moved, slide \d has changed, from /);
+    assert.match(await until(`(() => { const t = document.querySelector(".vh-bar .vb-said")?.textContent || ""; return t.includes("“") ? t : ""; })()`), /^Slide \d “[^”]+” is new, slide \d “[^”]+” is gone/, "called by their titles");
     const inner = `document.querySelector(".vh-frame").contentDocument`;
     const marks = await until(`(() => { const d = ${inner}; const m = [...d.querySelectorAll(".strip-item")].map((li) => li.className.match(/v-[a-z-]+/g)?.join(" ") || "-"); return m.some((x) => x !== "-") ? m.join(", ") : ""; })()`);
     assert.equal(marks, "v-changed, -, v-new, v-gap-gone, v-moved");
     assert.match(await until(`document.querySelector(".vh-bar .vb-slide")?.textContent`), /On this slide: Text “Words on b” is now “Other words on b”/);
     // against now: the select in the bar, the frame marked again
     assert.match(await pick(1), /^The version before \/ Now/);
-    assert.match(await until(`(() => { const t = document.querySelector(".vh-bar .vb-said")?.textContent || ""; return t.includes("to Now") ? t : ""; })()`, 15000), /^Notes changed on a slide, from .* to Now$/);
+    assert.match(await until(`(() => { const t = document.querySelector(".vh-bar .vb-said")?.textContent || ""; return t.includes("to Now") ? t : ""; })()`, 15000), /^The notes of slide \d have changed, from .* to Now$/);
     // and a slide put in meanwhile is in Now when Now is picked again
     await pick(0);
     await until(`!(document.querySelector(".vh-bar .vb-said")?.textContent || "to Now").includes("to Now")`, 15000);
@@ -128,6 +129,6 @@ test("compare any two versions: a doc's choice, a sheet's marks and tips, a deck
     await dops({ op: "slide.add", id: "z", html: html("Late one", "Put in while the version was open") });
     await until(`document.querySelectorAll(".vh-panel .dp-item").length > ${listed}`, 15000);
     await pick(1);
-    assert.match(await until(`(() => { const t = document.querySelector(".vh-bar .vb-said")?.textContent || ""; return t.includes("to Now") ? t : ""; })()`, 15000), /^A slide new, notes changed on a slide, from .* to Now$/);
+    assert.match(await until(`(() => { const t = document.querySelector(".vh-bar .vb-said")?.textContent || ""; return t.includes("to Now") ? t : ""; })()`, 15000), /^Slide \d.* is new, the notes of slide \d have changed, from .* to Now$/);
   } finally { Date.now = real; b.close(); await s.stop(); await wait(500); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
 });
