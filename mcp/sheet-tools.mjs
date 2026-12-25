@@ -9,6 +9,7 @@ import path from "node:path";
 import { parseAddr, parseRange, rangeText, blocksOf } from "../viewer/sheet-formula.js";
 import { say } from "./say.mjs";
 import { selectedNow } from "./selected.mjs";
+import { sheetSystemLine } from "./ds-tools.mjs";
 import { FUNCS } from "../viewer/sheet-funcs.js";
 import { keptKind, agentKind, kindSaid } from "../viewer/chart-kinds.js";
 
@@ -75,19 +76,19 @@ export const SHEET_TOOLS = [
   },
   {
     name: "fill_from_source",
-    description: "Fill cells from a web address or a file, or refresh a source. Cells it would overwrite come back: ask, then over: true.",
+    description: "Fill cells from a web address or file, or refresh a source. Cells it would overwrite come back: ask, then over: true.",
     inputSchema: obj({ id, sheet, url: { type: "string" }, path: { type: "string" }, at: str("Else A1."), source: str("To refresh: its id."), format: { enum: ["csv", "tsv", "json"] }, over: { type: "boolean" }, base }, ["id"]),
   },
   {
     name: "edit_sheet",
     description: [
-      "In order, all or none; each takes sheet (else the first); | is or.",
-      "cells.set {at, values}, cells.clear {range}, cells.format {range, fmt?: 0.00|0%|yyyy-mm-dd|@, bold, italic, color, fill, size, align, wrap, type?: checkbox|dropdown|date|person, options?}, cells.borders {range, kind: all|outer|none}, cells.fill {from, to}, cells.copy {from, to}, cells.replace {find, replace}",
-      "rows|cols.insert|delete|group|ungroup|move|fold|resize|hide {at: 5|C, count?, to?, size?}, freeze {rows?, cols?}, merge|unmerge {range}",
-      "sheet.add|rename|move|duplicate|delete|hide|protect, protect.range {range, on}, sheet.print {landscape?, fit?: page}",
-      "table.add {range}, table.update|remove {table}, sort {range|table, by: [{col, desc?}]}, filter.set|clear {table, col, values?}, view.add|update|remove|apply, source.update|remove {source, url?, every?: minutes, 0: when asked}",
-      "chart.add {type: column|bar across|stacked|line|area|pie|donut|combo|waterfall|histogram|radar|scatter, range: \"A1:A9,C1:C9\" (or in rows), title?, group?: label|month}, chart.update|remove {chart}",
-      "cf.add {range, rule: {kind: scale|gt|lt|between|contains|eq|formula, value?, fill?}} (\"=B3\" on C3:C20: by row; formula \"=$G3>0\": rows), cf.remove, name.set|remove {name, ref}, book.update",
+      "In order, all or none; sheet: else the first; | is or.",
+      "cells.set {at, values}, cells.clear {range}, cells.format {range, fmt: 0.00|0%|yyyy-mm-dd|@, bold, italic, color, fill, size, align, wrap, type: checkbox|dropdown|date|person, options, note, link}, cells.borders {range, kind: all|outer|none}, cells.fill {from, to}, cells.copy {from, to}, cells.replace {find, replace}",
+      "rows|cols.insert|delete|group|ungroup|move|fold|resize|hide {at: 5|C, count?, to?, size?}, freeze {rows, cols}, merge|unmerge {range}",
+      "sheet.add|rename|move|duplicate|delete|hide|protect|color, protect.range {range, on}, sheet.print {landscape, fit: page}",
+      "table.add {range}, table.update|remove {table}, sort {range|table, by: [{col, desc?}]}, filter.set|clear {table, col, values}, view.add|update|remove|apply, source.update|remove {source, url?, every?: minutes, 0: when asked}",
+      "chart.add {type: column|bar across|stacked|line|area|pie|donut|combo|waterfall|histogram|radar|scatter, range: \"A1:A9,C1:C9\" (or in rows), title, group: label|month}, chart.update|remove {chart}",
+      "cf.add {range, rule: {kind: scale|bars|icons|gt|lt|between|contains|eq|formula, value, fill}} (\"=B3\" on C3:C20: by row; \"=$G3>0\": rows), cf.remove, name.set|remove {name, ref}, book.update",
       "pivot.add {from, rows: [field], values: [{field, by: sum|count|average}]}, pivot.update",
     ].join("\n"),
     inputSchema: obj({ id, ops: { type: "array", description: "[{op: rows.insert, at: 5}]", items: { type: "object" } }, base, over }, ["id", "ops"]),
@@ -155,10 +156,10 @@ const LINES = { insert: "at count", delete: "at count", move: "at count to", res
 const FORMAT = "bold italic underline strike color fill size align valign wrap", CHART = "type range title group stacked legend at w h labels head byRows hidden / dx dy auto id";
 const VIEW = "name table filters query sort / tables at id", PIVOT = "from rows cols values filters at name / range columns after id";
 export const TAKES = Object.fromEntries(Object.entries({
-  "cells.set": "at values raw / rows grow", "cells.clear": "range what", "cells.format": `range fmt ${FORMAT} type options / style protected strikethrough font b i u st al va bt bb bl br`,
+  "cells.set": "at values raw / rows grow", "cells.clear": "range what", "cells.format": `range fmt ${FORMAT} type options note link / style protected strikethrough font b i u st al va bt bb bl br`,
   "cells.borders": "range kind color style", "cells.fill": "from to / skip fromRows toRows grow", "cells.copy": "from to fromSheet values cut / skip fromRows toRows cells grow", "cells.replace": "find replace range all matchCase whole in / skip",
   ...Object.fromEntries(["rows", "cols"].flatMap((x) => Object.entries(LINES).map(([k, v]) => [`${x}.${k}`, `${v} / id widen fit`]))),
-  "sheet.add": "name at / id", "sheet.rename": "name", "sheet.move": "to / after", "sheet.duplicate": "name / id", "sheet.hide": "hidden", "sheet.protect": "on", "sheet.print": "landscape fit", "sheet.delete": "",
+  "sheet.add": "name at / id print color", "sheet.rename": "name", "sheet.move": "to / after", "sheet.duplicate": "name / id", "sheet.hide": "hidden", "sheet.protect": "on", "sheet.print": "landscape fit", "sheet.color": "color", "sheet.delete": "",
   freeze: "rows cols", merge: "range", unmerge: "range", sort: "range table by header / at col desc order c1 c2 follow",
   "table.add": "range name header / id auto own", "table.update": "table range name header / at grow", "table.remove": "table / at",
   "filter.set": "table col values test value value2 query / at", "filter.clear": "table col / at",
@@ -291,6 +292,7 @@ export function makeSheetTools({ client, artifactLink, agent, platform, ToolErro
         "",
         sheetTable(v, { full }),
       ];
+      if (a.designSystem && !version) { const line = await sheetSystemLine(client, aid); if (line) out.splice(out.indexOf(""), 0, line); }
       // the cells he has selected in the open sheet: "here", "these"
       if (!version && !a.readOnly) { const { selected } = await selectedNow(client, aid); if (selected) out.splice(out.indexOf(""), 0, `Selected: ${selected}`); }
       if (!full && v.rows.some((r) => r.some((x) => oneLine(x).length > CUT))) out.push("(… marks a text cut short: full: true gives it whole)");
@@ -311,6 +313,8 @@ export function makeSheetTools({ client, artifactLink, agent, platform, ToolErro
         out.push(`Protected (change these only when the user asks): ${[here, p.others.length ? `${here ? "and " : ""}cells on ${p.others.map((n) => `“${n}”`).join(", ")}` : ""].filter(Boolean).join(", ")}`);
       }
       if (v.names && Object.keys(v.names).length) out.push("Named ranges: " + Object.entries(v.names).map(([k, r]) => `${k} = ${r}`).join(", "));
+      if (v.notes) out.push("Notes: " + Object.entries(v.notes).map(([k, t]) => `${k} “${full ? t : oneLine(t).slice(0, 200)}”`).join("; "));
+      if (v.links) out.push("Links: " + Object.entries(v.links).map(([k, to]) => `${k} ${to}`).join("; "));
       if (v.cf?.length) out.push("Conditional formats: " + v.cf.map((f) => `${f.id} ${f.range} ${JSON.stringify(f.rule)}`).join("; "));
       if (v.pivots?.length) {
         out.push("", "Pivot tables (each is one PIVOT formula in its first cell; change it with pivot.update):");

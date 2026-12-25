@@ -4,11 +4,13 @@
 //
 //   fitCell(cell, bad)           the cell with every field of its kind ("14" as a size is 14), the same object when it
 //                                is. bad(words) is told of a field that doesn't fit, which is then left out
+//   fitLink(text, bad), linkOf(cell, {value, evalText})      a cell's link, and where a cell leads
 //   fitOptions(list, bad)        a dropdown's options: [{label, color?}], from names alone too
 //   fitSizes, fitFrozen, fitTable, fitChart, fitRule      the parts of a sheet's file
 
 import { parseAddr, addr, colIndex, colName, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
 import { own } from "./own.js";
+import { typedHref, webHref } from "./links.js";
 
 export const CHART_TYPES = ["bar", "line", "stacked", "column", "area", "pie", "scatter", "donut", "combo", "waterfall", "histogram", "radar"];
 // The kinds that came after the first seven are saved beside one of those ({type: "pie", kind: "donut"}), so a page or a
@@ -74,9 +76,39 @@ export function fitCell(cell, bad = quiet) {
   if (has("type") && !CELL_TYPES.includes(cell.type)) out.type = bad(`type is one of ${CELL_TYPES.join(", ")}`);
   if (has("options")) out.options = fitOptions(cell.options, bad);
   if (has("protected") && cell.protected !== true) out.protected = cell.protected ? true : undefined;
+  if (has("note") && (typeof cell.note !== "string" || !cell.note.trim() || cell.note.length > MAX_NOTE)) { if (typeof cell.note !== "string") bad("note is text"); out.note = typeof cell.note === "string" && cell.note.trim() ? cell.note.slice(0, MAX_NOTE) : undefined; }
+  if (has("link")) out.link = fitLink(cell.link, bad);
   return withFields(cell, out);
 }
+// A cell's note is as long as Excel lets one be; its link leads to a web address, a mail address, or cells of this book:
+// "#Prices!B4", "#B4", "#Sales" (a named range).
+export const MAX_NOTE = 32767;
+export function fitLink(v, bad = quiet) {
+  if (typeof v !== "string") return bad("link is text: an address, or #Sheet1!A1");
+  const t = v.trim();
+  if (!t) return undefined;
+  if (t.startsWith("#")) return t.length > 1 ? t.slice(0, 2000) : undefined;
+  const h = t.startsWith("/") ? null : typedHref(/^[^\s@:/]+@[^\s@:/]+\.[^\s@:/]+$/.test(t) ? `mailto:${t}` : t);
+  return h && h.length <= 8000 && !/\s/.test(h) ? h : bad("link is a web address, a mail address, or #Sheet1!A1");
+}
 
+// Where a cell leads: {href, own: true when the link is set on the cell}, or null. Else it is what =HYPERLINK(address, name)
+// leads to, or the words themselves when they are a whole web address.
+export const isLinkFormula = (f) => typeof f === "string" && /\bHYPERLINK\s*\(/i.test(f);
+export function linkOf(cell, { value, evalText }) {
+  if (!cell) return null;
+  const own = cell.link && fitLink(cell.link);
+  if (own) return { href: own, own: true };
+  // where the formula leads: the same one with each HYPERLINK giving its first part instead of its name
+  if (isLinkFormula(cell.f)) {
+    const to = evalText(cell.f.replace(/\bHYPERLINK\s*\(/gi, "CHOOSE(1,"));
+    const href = typeof to === "string" && /[.:#@]/.test(to) ? fitLink(to) : null;
+    return href ? { href } : null;
+  }
+  const v = cell.f ? value : cell.v;
+  const href = typeof v === "string" && v.length < 2000 ? webHref(v) : null;
+  return href ? { href } : null;
+}
 // ---------- the rest of a sheet's file
 
 // {B: {w, hidden?}} or {"2": {h, hidden?}}; a size alone is the width or the height.
@@ -131,6 +163,11 @@ export function fitChart(c) {
 export function fitRule(rule, bad = quiet) {
   const out = {};
   for (const k of ["value", "value2", "min", "max", "mid"]) if (own(rule, k) != null && !["string", "number", "boolean"].includes(typeof rule[k])) out[k] = bad(`the rule's ${k} is a number or text`);
-  for (const k of ["fill", "color"]) if (own(rule, k) != null && typeof rule[k] !== "string") out[k] = bad(`the rule's ${k} is text`);
+  for (const k of ["fill", "color", "name", "show", "icons"]) if (own(rule, k) != null && typeof rule[k] !== "string") out[k] = bad(`the rule's ${k} is text`);
+  for (const k of ["b", "i", "u", "st", "reverse", "bare", "stop"]) if (own(rule, k) != null && rule[k] !== true) out[k] = rule[k] ? true : undefined;
+  // a scale's colours, and where each begins: "min", "max", a number, "p50", "50%"
+  const hexes = (l) => Array.isArray(l) && (l.length === 2 || l.length === 3) && l.every((c) => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c));
+  if (own(rule, "colors") != null && !hexes(rule.colors)) out.colors = bad('the rule\'s colors are two or three: ["#f8696b", "#ffeb84", "#63be7b"]');
+  if (own(rule, "points") != null && !(Array.isArray(rule.points) && rule.points.length >= 2 && rule.points.length <= 5 && rule.points.every((p) => (typeof p === "number" ? Number.isFinite(p) : typeof p === "string" && /^(min|max|p\d+(\.\d+)?|\d+(\.\d+)?%)$/.test(p))))) out.points = bad('the rule\'s points are two to five of "min", "max", a number, "p50" or "50%"');
   return withFields(rule, out);
 }

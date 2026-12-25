@@ -529,8 +529,12 @@ export function chartMarks(c) {
 
 export const PAPER = { ink: "#1d2433", muted: "#5b6472", line: "#dfe3ea", bg: "#ffffff" };
 const KEY_LINE = 24;                 // how wide a line with dashes is in the key
-// The page's own colours: the picture changes with the theme without being drawn again.
-export const THEMED = { ink: "var(--ink)", muted: "var(--muted)", line: "var(--line)", bg: "var(--surface)" };
+// The page's own colours, and its design system's for the lines and bars (--doc-chart-1 and on: viewer/artifact.js docSystem):
+// the picture changes with the theme and the system without being drawn again.
+export const THEMED = { ink: "var(--ink)", muted: "var(--muted)", line: "var(--line)", bg: "var(--surface)", colours: PALETTE.map((c, i) => `var(--doc-chart-${i + 1}, ${c})`) };
+// On paper (an export, a copied picture) of a doc on a design system: {ink, ink2, line, charts}, what it has none of ours.
+export const paperOf = (look) => (!look ? PAPER : { ...PAPER, ...(look.ink ? { ink: look.ink } : {}), ...(look.ink2 ? { muted: look.ink2 } : {}), ...(look.line ? { line: look.line } : {}), ...(look.charts?.length ? { colours: chartColours(look.charts) } : {}) });
+export const chartColours = (own) => [...own, ...PALETTE.filter((c) => !own.includes(c))].slice(0, PALETTE.length);
 
 // Roughly how wide words are, for breaking a title and laying out the key (no DOM to ask): CJK takes a whole em.
 const wide = (s, size, k = 0.55) => Array.from(s).reduce((n, ch) => n + (/[\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFF60]|\p{Extended_Pictographic}/u.test(ch) ? 1 : /[il.,:;|!' ]/.test(ch) ? 0.3 : /[A-ZMW@%]/.test(ch) ? k * 1.22 : k), 0) * size;
@@ -576,7 +580,7 @@ export function chartPicture(text, { w = 640, theme = PAPER, font = "Public Sans
     for (const [name, i, line] of names) {
       const t = cut(String(name), Math.max(8, Math.floor((w - 2 * pad - 14) / 7))), n = 14 + wide(t, 12) + 18;
       if (x > pad && x + n - 18 > w - pad) { x = pad; y += 19; }
-      const fill = PALETTE[i % PALETTE.length], dash = c.type === "line" && DASHES[i % DASHES.length];
+      const fill = theme.colours?.[i % theme.colours.length] || PALETTE[i % PALETTE.length], dash = c.type === "line" && DASHES[i % DASHES.length];
       // (A line with dashes has them in the key too, so colour isn't all that tells two apart.)
       out.push(dash ? `<path d="M${x.toFixed(1)},${y - 4} h${KEY_LINE}" stroke="${fill}" stroke-width="2.2" stroke-dasharray="${dash}"/>` : `<rect x="${x.toFixed(1)}" y="${line ? y - 5.5 : y - 9}" width="10" height="${line ? 3 : 10}" rx="${line ? 1.5 : 2.5}" fill="${fill}"/>`);
       out.push(`<text x="${(x + (dash ? KEY_LINE + 5 : 15)).toFixed(1)}" y="${y}" font-size="12" fill="${theme.muted}">${esc(t)}</text>`);
@@ -628,12 +632,12 @@ export const svgUrl = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComp
 // yet shows its code, and with said (an export's) a line that says so. as: "words" for the clipboard, where other apps
 // take a table or code but no drawing.
 export const UNDRAWN = "This diagram isn't drawn here: above is its code.";
-export function artHtml(b, { pictures = null, pageWidth = 640, as = "picture", said = false } = {}) {
+export function artHtml(b, { pictures = null, pageWidth = 640, as = "picture", said = false, theme = PAPER } = {}) {
   const a = readArt(b), alt = artAlt(b, { beside: true });
   const cap = a.caption ? `<figcaption>${esc(a.caption)}</figcaption>` : "";
   const open = (cls) => `<figure class="art ${cls}"${a.width ? ` style="width:${a.width}%${cls === "diagram" ? `;--w:${a.width / 100}` : ""}"` : ""}>`;
   if (b.type === "chart") {
-    const p = as === "words" ? null : chartPicture(a, { w: Math.round((pageWidth * (a.width || 100)) / 100) });
+    const p = as === "words" ? null : chartPicture(a, { w: Math.round((pageWidth * (a.width || 100)) / 100), theme });
     const rest = p && undrawn(a);
     if (p) return `${open("chart")}${p.svg.replace("<svg ", `<svg role="img" aria-label="${esc(alt)}" `)}${cap}${rest ? `<figcaption>${esc(rest)}</figcaption>` : ""}</figure>\n<details class="nums"><summary>The numbers${a.title ? ` of “${esc(a.title)}”` : ""}</summary>${tableHtml(artTable(b))}</details>`;
     const rows = a.rows.map((r, i) => `<tr>${r.map((c) => (i ? `<td>${esc(c)}</td>` : `<th>${esc(c)}</th>`)).join("")}</tr>`).join("");

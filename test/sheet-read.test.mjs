@@ -67,7 +67,7 @@ test("negatives: brackets, a printed minus sign; a note and an area code stay te
   assert.deepEqual(column(["700", "(5)", "1,200", "(500)"]).v, [700, -5, 1200, -500]);
   assert.deepEqual(column(["see (1)", "(1)", "(2)"]).v, ["see (1)", "(1)", "(2)"]);
   assert.deepEqual(column(["(020)", "(030)"]).v, ["(020)", "(030)"]);
-  const a = column(["500-", "20"]); assert.deepEqual(a.v, ["500-", 20]); assert.match(a.said[0], /500- stays text/);
+  const a = column(["500-", "20"]); assert.deepEqual(a.v, [-500, 20]); assert.match(a.said[0], /500- was read as a negative number/);
 });
 
 test("our own formats with brackets come back from our own CSV", () => {

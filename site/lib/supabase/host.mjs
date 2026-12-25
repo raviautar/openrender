@@ -1177,11 +1177,11 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // session made the same day or so (session: the hosted MCP names one per conversation, x-openrender-made-in). Each look
   // reads artifact.json out of the person's other rows, so it is narrowed by when they were made and kept a minute.
   const relatedKept = new Map();     // "<user>/<render>" -> {at, out}
-  const RELATED_MS = 60000, RELATED_MAX = 30;
+  const RELATED_MS = 60000, RELATED_MAX = 30, USED_MAX = 100;
   async function related(supabase, user, id, fresh = false) {
     const key = `${user.id}/${id}`, kept = relatedKept.get(key);
     if (kept && !fresh && Date.now() - kept.at < RELATED_MS) return kept.out;
-    const { data: me, error } = await supabase.from("renders").select('id, created_at, meta:content->files->>"artifact.json"').eq("id", id).eq("owner_id", user.id).is("deleted_at", null).maybeSingle();
+    const { data: me, error } = await supabase.from("renders").select('id, kind, created_at, meta:content->files->>"artifact.json"').eq("id", id).eq("owner_id", user.id).is("deleted_at", null).maybeSingle();
     if (error) throw new HostError(502, error.message);
     if (!me) throw new HostError(404, `no artifact ${id}`);
     let a = {};
@@ -1196,14 +1196,20 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const made = Date.parse(me.created_at) || Date.now(), DAY = 86400000, iso = (t) => new Date(t).toISOString();
     const fromId = typeof a.origin?.duplicatedFrom === "string" && ID_RE.test(a.origin.duplicatedFrom) ? a.origin.duplicatedFrom : null;
     const session = typeof a.session === "string" && /^[\w-]{4,64}$/.test(a.session) ? a.session : null;
-    const [src, kids, mates] = await Promise.all([
+    // on a design system: what uses it (a dashboard names it in its look)
+    const using = (kinds, file) => supabase.from("renders").select("id, kind, title, created_at").eq("owner_id", user.id).is("deleted_at", null).in("kind", kinds)
+      .ilike(`content->files->>"${file}"`, `%"designSystem":%"${id.replace(/[\\%_]/g, (c) => "\\" + c)}"%`).order("created_at", { ascending: true }).limit(USED_MAX);
+    const none = { data: [] }, system = me.kind === "design-system";
+    const [src, kids, mates, users, dashes] = await Promise.all([
       fromId ? supabase.from("renders").select("id, kind, title").eq("id", fromId).is("deleted_at", null).maybeSingle() : { data: null },
       rows("duplicatedFrom", id, me.created_at),
-      session ? rows("session", session, iso(made - DAY), iso(made + DAY)) : { data: [] },
+      session ? rows("session", session, iso(made - DAY), iso(made + DAY)) : none,
+      system ? using(["design", "slides", "whiteboard", "doc"], "artifact.json") : none,
+      system ? using(["data"], "project/dash/look.json") : none,
     ]);
-    for (const r of [src, kids, mates]) if (r.error) throw new HostError(502, r.error.message);
+    for (const r of [src, kids, mates, users, dashes]) if (r.error) throw new HostError(502, r.error.message);
     const from = !fromId ? null : src.data ? card(src.data) : a.origin.title ? { id: fromId, title: String(a.origin.title), type: null, url: null } : null;
-    const out = { from, made: kids.data.map(card), together: mates.data.map((r) => ({ ...card(r), createdAt: r.created_at })) };
+    const out = { from, made: kids.data.map(card), together: mates.data.map((r) => ({ ...card(r), createdAt: r.created_at })), ...(system ? { used: [...users.data, ...dashes.data].sort((x, y) => String(x.created_at).localeCompare(String(y.created_at))).map(card) } : {}) };
     if (relatedKept.size > 500) relatedKept.delete(relatedKept.keys().next().value);
     relatedKept.set(key, { at: Date.now(), out });
     return out;
