@@ -4,7 +4,7 @@
 // FUNCS[name] = {args, desc, fn(args, X)}; see sheet-values.js for what a function gets.
 
 import { formatValue, toSerial, fromSerial, roundTo, calendarOrder, isDateFormat, textDay } from "./sheet-format.js";
-import { F, def, isErr, E, Ref, isRef, toArr, scalar, toNum, toStr, toBool, each, nums, eachNum, resized, least, most, many, lift, spread, firstErr, num1, asRead, finite, compareValues, wild, criterion, day, dateArgs, addMonths, lookupIn, textOf, longest } from "./sheet-values.js";
+import { F, def, isErr, E, Ref, isRef, toArr, scalar, toNum, toStr, toBool, each, nums, eachNum, resized, least, most, many, lift, spread, firstErr, num1, asRead, finite, power, compareValues, wild, criterion, day, dateArgs, addMonths, lookupIn, textOf, longest } from "./sheet-values.js";
 import { soFar, inOrder, lookUp, rowOf, countOf, eachMatch, cellsOf } from "./sheet-kept.js";
 
 export * from "./sheet-values.js";
@@ -74,7 +74,7 @@ def("INT", "value", "Rounds down to a whole number.", num1((n) => Math.floor(asR
 def("ABS", "value", "The number without its sign.", num1((n) => Math.abs(n)));
 def("SQRT", "value", "The square root.", num1((n) => (n < 0 ? E.NUM : Math.sqrt(n))));
 def("MOD", "dividend, divisor", "The remainder after dividing.", lift(([a, b]) => { const x = toNum(a), y = toNum(b); if (firstErr(x, y)) return firstErr(x, y); if (y === 0) return E.DIV0; return x - y * Math.floor(x / y); }, 2));
-def("POWER", "base, exponent", "A number raised to a power.", lift(([a, b]) => { const x = toNum(a), y = toNum(b); return firstErr(x, y) || finite(Math.pow(x, y)); }, 2));
+def("POWER", "base, exponent", "A number raised to a power.", lift(([a, b]) => { const x = toNum(a), y = toNum(b); return firstErr(x, y) || power(x, y); }, 2));
 def("EXP", "value", "e raised to a power.", num1((n) => finite(Math.exp(n))));
 def("LN", "value", "The natural logarithm.", num1((n) => (n <= 0 ? E.NUM : Math.log(n))));
 def("LOG10", "value", "The base-10 logarithm.", num1((n) => (n <= 0 ? E.NUM : Math.log10(n))));

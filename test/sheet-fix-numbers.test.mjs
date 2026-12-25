@@ -163,3 +163,18 @@ table("an argument left empty between commas is a 0", [[-5, null], [3, "=VLOOKUP
   ["=COUNT(1,B1,3)", 2],
   ["=AVERAGE(10,VLOOKUP(3,A2:C2,3,FALSE))", 10],
 ]);
+
+table("0 to the power 0 and below", [[0, 2]], [
+  ["=0^0", "#NUM!"], ["=A1^0", "#NUM!"], ["=0^-1", "#DIV/0!"], ["=POWER(0,0)", "#NUM!"], ["=POWER(A1,-2)", "#DIV/0!"], ["=0^2", 0], ["=B1^0", 1], ["=(-8)^2", 64], ["=(-8)^0.5", "#NUM!"],
+]);
+
+table("interest parts at a high rate over many periods keep their digits", [[null]], [
+  ["=CUMIPMT(12%,360,100000,1,360,0)", -4220000, 1e-9],           // the rate of a year where a month's was meant
+  ["=CUMPRINC(12%,360,100000,1,360,0)", -100000, 1e-9],
+  ["=IPMT(10%,340,360,100000)", -8648.694290689613, 1e-12],
+  ["=IPMT(10%,340,360,100000)+PPMT(10%,340,360,100000)-PMT(10%,360,100000)", 0],
+  ["=SUM(IPMT(12%,SEQUENCE(360),360,100000,5000))-PMT(12%,360,100000,5000)*360", 105000, 1e-9],
+  ["=CUMIPMT(12%,5000,100000,4999,5000,1)-SUM(IPMT(12%,{4999,5000},5000,100000,0,1))", 0],
+  ["=IPMT(12%,5000,5000,100000)", -100000 * 0.12 * 0.12 / 1.12, 1e-12],
+  ["=IPMT(5%/12,1,360,200000)", -200000 * 0.05 / 12, 0],
+]);

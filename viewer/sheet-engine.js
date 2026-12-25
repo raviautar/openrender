@@ -26,7 +26,7 @@
 // go DEPTH deep, then #NUM!. Counting steps, not time, the page and the server give up at the same formula.
 
 import { parse, parseAddr, parseRange, addr, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
-import { FUNCS, Ref, isRef, isErr, E, err, toNum, toStr, scalar, compareValues, pick, longest, argRange, Lambda, OMITTED, resized } from "./sheet-funcs.js";
+import { FUNCS, Ref, isRef, isErr, E, err, toNum, toStr, scalar, compareValues, pick, longest, argRange, Lambda, OMITTED, resized, power } from "./sheet-funcs.js";
 import { criterion } from "./sheet-values.js";
 import { filteredRows, foldedLines, totalsRow } from "./sheet-ops.js";
 import { formatValue, nowIn, toSerial, dateKind, elapsedFormat, finer, readAs, isPercentFormat, loc } from "./sheet-format.js";
@@ -768,7 +768,7 @@ export function createEngine(model, opts = {}) {
     if (o === "-") return sameNumber(a, b) ? 0 : a - b;
     if (o === "*") return a * b;
     if (o === "/") return b === 0 ? E.DIV0 : a / b;
-    if (o === "^") { const p = Math.pow(a, b); return Number.isFinite(p) ? p : E.NUM; }
+    if (o === "^") return power(a, b);
     return E.ERROR;
   }
   function binary(o, x, y) {
