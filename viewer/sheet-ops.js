@@ -112,7 +112,7 @@
 // changed and nothing else (sheet-undo.js); opts.undo === false leaves it out. opts.engine (sheet-engine.js, on the same
 // model) gives the values a sort or a pivot's headers go by; without it they are the cells' own.
 
-import { inBook, bracketNames, ownForm, tableRefs, parseAddr, parseRange, inRange, shiftIndex, moveSpan, addr, colName, colIndex, rangeText, parse, moveFormula, shiftFormula, shiftFormulaRun, runIndex, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
+import { inBook, bracketNames, ownForm, tableRefs, parseAddr, parseRange, inRange, shiftIndex, moveSpan, addr, colName, colIndex, rangeText, parse, tokenize, moveFormula, shiftFormula, shiftFormulaRun, runIndex, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { parseInput, isDateFormat, isPercentFormat, dateKind, finer, editText, loc, fromSerial, dayAndMonthNames } from "./sheet-format.js";
 import { readColumns } from "./sheet-read.js";
 import { compareValues, addMonths, FUNCS } from "./sheet-funcs.js";
@@ -557,6 +557,26 @@ function setCell(model, sid, a, cell, R) {
 // doesn't walk them all: a column none is right of, and the cells with a formula. Made at the first look, and kept
 // right by putCell, which every write to a sheet that is in use goes through (a new cells object starts anew).
 const KNOWN = new WeakMap();
+// A short name new to the book that something in it reads as a column so far (=SUM(A2:B) goes down to the end of column B;
+// with a name B it is A2 up to where B is): what reads it, in words, or null. A letter is always a column; two or three
+// are one as far as that sheet is filled, so =SUM(A1:End) can be there before the name End is.
+function readsColumn(model, n) {
+  if (!/^[a-z]{1,3}$/i.test(n) || Object.keys(model.book.names || {}).some((k) => k.toLowerCase() === n.toLowerCase())) return null;
+  const c = colIndex(n), word = new RegExp(`:\\s*\\$?${n}(?![\\w.$(!])`, "i");
+  const filled = (sheet, here) => { const s = sheet == null ? here : model.book.sheets.find((x) => x.name.toLowerCase() === sheet.toLowerCase())?.id, S = model.sheets[s]; return !!S && (n.length === 1 || c <= knownOf(S.cells).wide); };
+  const reads = (f, here) => {
+    if (typeof f !== "string" || f[0] !== "=" || !word.test(f)) return false;
+    try { return tokenize(f).some((t) => t.type === "ref" && t.kind === "open" && !t.trim && t.parts[1].r == null && t.parts[1].c === c && filled(t.sheet, here)); } catch { return false; }
+  };
+  const short = (f) => (f.length > 60 ? `${f.slice(0, 59)}…` : f);
+  for (const { id, name } of model.book.sheets) {
+    const S = model.sheets[id], on = model.book.sheets.length > 1 ? ` on “${name}”` : "";
+    for (const a of S ? knownOf(S.cells).formulas : []) if (reads(S.cells[a]?.f, id)) return `${short(S.cells[a].f)} in ${a}${on}`;
+    for (const x of S?.cf || []) for (const f of [x.rule?.value, x.rule?.value2]) if (reads(f, id)) return `the rule ${short(f)} on ${x.range}${on}`;
+  }
+  for (const [k, f] of Object.entries(model.book.names || {})) if (reads(f, model.book.sheets[0]?.id)) return `the name ${k} (${short(f)})`;
+  return null;
+}
 const knownOf = (cells) => {
   let k = KNOWN.get(cells);
   if (!k) { k = { wide: -1, formulas: new Set() }; for (const a in cells) { const p = parseAddr(a); if (p && p.c > k.wide) k.wide = p.c; if (cells[a]?.f) k.formulas.add(a); } KNOWN.set(cells, k); }
@@ -2510,6 +2530,8 @@ const OPS = {
     if (!isName(n) || parseAddr(n) || /^(TRUE|FALSE)$/i.test(n)) fail(parseAddr(n) ? `${n} can't be a name, it is a cell: ${n}_total would do` : `${JSON.stringify(n)} can't be a name: letters, digits, _ and . only, and a letter first`);
     const ref = ownForm(String(op.ref || "").trim(), loc(model.book.locale).dec);
     const low = n.toLowerCase();
+    const column = readsColumn(model, n);
+    if (column) fail(`${n} can't be a name: ${column} reads column ${n.toUpperCase()}, and would go to the name instead: ${n}_total would do`);
     const put = (text) => { R.book(); for (const k in model.book.names) if (k.length === n.length && k.toLowerCase() === low) delete model.book.names[k]; model.book.names[n] = text; };
     if (ref.startsWith("=")) {
       if (Object.hasOwn(FUNCS, n.toUpperCase())) fail(`${n} is a function already`);

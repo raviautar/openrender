@@ -45,6 +45,19 @@ test("a name given later is where the range ends from then on", () => {
   assert.equal(out.changed.book, true);
 });
 
+test("a name B isn't given while =SUM(A2:B) goes down to the end of column B: said, with a name that would do", () => {
+  const no = (f, n, more = {}) => { const m = book([f], {}); Object.assign(m.sheets.s1, more); const was = clone(m); let said = null; try { applySheetOps(m, [{ op: "name.set", name: n, ref: "Costs!B2" }]); } catch (e) { said = e.message; assert.deepEqual(m, was); } return said; };
+  assert.equal(no("=SUM(Costs!A2:B)", "B"), "B can't be a name: =SUM(Costs!A2:B) in D1 on “Sheet1” reads column B, and would go to the name instead: B_total would do");
+  assert.match(no("=SUM(A2:$B)", "b"), /^b can't be a name: =SUM\(A2:\$B\) in D1/);
+  assert.match(no("=1", "B", { cf: [{ id: "f1", range: "A1:A4", rule: { kind: "formula", value: "=A1=MAX(A$1:B)", at: "A1" } }] }), /the rule =A1=MAX\(A\$1:B\) on A1:A4/);
+  // two letters are a column as far as the sheet is filled, a word beyond it is the name meant
+  assert.match(no("=SUM(A2:AB)", "AB", { cells: { AC1: { v: 1 }, D1: { f: "=SUM(A2:AB)" } } }), /reads column AB/);
+  for (const [f, n] of [["=SUM(Costs!A1:End)", "End"], ["=SUM(A2:AB)", "AB"], ["=SUM(A:B)", "B"], ["=SUM(A2:B9)", "B"], ["=SUM(A2:BB)", "B"], ['="A2:B"&1', "B"], ["=LET(B,A3,SUM(A2:B))", "B"], ["=SUM(A2:B)", "Total"]]) assert.equal(no(f, n), null, `${f} and ${n}`);
+  // one that is there already can go elsewhere
+  const m = book(["=SUM(Costs!A1:B)"], { B: "Costs!$A$3" }); applySheetOps(m, [{ op: "name.set", name: "B", ref: "Costs!A2" }]);
+  assert.deepEqual(shown(m, 1), ["30"]);
+});
+
 test("rows and columns put in, taken out and moved, a tab renamed, a sort and a copy leave the name in the formula, and Undo gives back what was there", () => {
   for (const [ops, want, sums] of [
     [[{ op: "cols.insert", sheet: "s2", at: "B", count: 1 }], "=SUM(Costs!A1:End)", ["60", "6"]],
