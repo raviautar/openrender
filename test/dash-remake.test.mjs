@@ -108,7 +108,7 @@ test("a dashboard from before 22 Dec says its totals are off only when they are,
     assert.doesNotMatch(p.text("#lede"), /1,000 in all/, "the old count");
     assert.deepEqual((await d.get()).files, was.files, "nothing is changed by itself");
     bar().querySelector(".dx-again").click();
-    await until(() => /Sales comes to 1,000 in all/.test(p.text("#lede")), "the right total");
+    await until(() => /Sales come to 1,000 in all/.test(p.text("#lede")), "the right total");
     const now = await d.get();
     assert.equal(now.old, undefined);
     assert.equal(now.files["index.html"], was.files["index.html"], "the page and its edit stay");
@@ -144,18 +144,18 @@ test("the other reading of a total, clicked on the page, is kept with the dashbo
   const made = await api("POST", `/api/artifacts/${sh.id}/turn-into`, { to: "data" }), b = `/api/artifacts/${made.id}/dash`;
   let p = await openPage({ a: made });
   // by hand: 120 + 210 + 270 = 600
-  await until(() => /Sales comes to 600 in all/.test(p.text("#lede") || ""), "the likely reading");
+  await until(() => /Sales come to 600 in all/.test(p.text("#lede") || ""), "the likely reading");
   p.el("#counted button.other").click();
   // 600 + 650 = 1,250, with Total a row
-  await until(() => /Sales comes to 1,250 in all/.test(p.text("#lede") || ""), "the other reading");
+  await until(() => /Sales come to 1,250 in all/.test(p.text("#lede") || ""), "the other reading");
   await until(async () => JSON.stringify((await api("GET", b)).params?.other) === '["Total"]', "kept with the dashboard");
   p.close();
   p = await openPage({ a: made });
-  await until(() => /Sales comes to 1,250 in all/.test(p.text("#lede") || ""), "the other reading after a reload");
+  await until(() => /Sales come to 1,250 in all/.test(p.text("#lede") || ""), "the other reading after a reload");
   assert.match(p.text("#counted"), /“Total” 650 is counted as a row\. Leave it out as a total/);
   // and back: the click again leaves it out, kept too
   p.el("#counted button.other").click();
-  await until(() => /Sales comes to 600 in all/.test(p.text("#lede") || ""), "the likely reading again");
+  await until(() => /Sales come to 600 in all/.test(p.text("#lede") || ""), "the likely reading again");
   await until(async () => JSON.stringify((await api("GET", b)).params?.other) === "[]", "kept with the dashboard again");
   p.close();
 });

@@ -79,7 +79,7 @@ let threads = null;      // comments and chat (threads.js)
 let comments = null, chat = null, panel = null, find = null, timer = null;
 let live = null;         // an agent at work, and undoing what it did (agent-live.js)
 let together = null;     // what it was made from, what was made from it, what its agent session made (together.js)
-const chatHost = { onPanel: (n) => onPanel(n), title: () => A.title, notify: () => notices?.item()[0] };
+const chatHost = { onPanel: (n) => onPanel(n), title: () => A.title, notify: () => notices?.item()[0], tour: (...m) => design?.tour?.(...m) };
 let notices = null;                  // a notice from the computer when an agent is done (notices.js)
 let tabs = null, making = null;      // the renders open in this browser tab, and the note while an agent makes it (tabs.js)
 let full = null;         // full screen (full-screen.js)
@@ -158,7 +158,7 @@ async function start() {
     A.installItems = () => [...(HOSTED ? [] : installItems(A)), ...notices.item()];
   }
   if (!BARE) { together = initRelated(A, { home: () => !HOSTED, changed: renderUsed }); A.related = () => together.items(); A.relatedCount = () => together.count(); }
-  if (!BARE) { tabs = initTabs(A); making = initMaking(A); }
+  if (!BARE) { tabs = initTabs(A); making = initMaking(A, () => design); }
   if (A.type !== "design-system" && A.type !== "code" && A.type !== "motion") initToolbarToggle(A.type);
   threads = createThreads(id);
   if (!BARE) events = onEvents(onEvent, (says) => {

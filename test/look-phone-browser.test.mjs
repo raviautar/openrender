@@ -27,6 +27,14 @@ test("look_at says what runs off the side on a phone, and nothing when all fits"
     assert.doesNotMatch(said, /Every bike/, "a table that scrolls in its own box is fine");
     await T.call("edit_file", { id, path: "project/files/index.html", edits: [{ find: '<svg width="520"', replace: '<svg width="100%"' }] });
     assert.doesNotMatch(await look(id), /On a phone/);
+    // a drawing made 760 wide and shrunk to fit: nothing runs off, and its words are 6 px high; names a day under a narrow axis
+    const chart = (w) => `<div class="card"><h2>Hours so far</h2><svg width="100%" viewBox="0 0 ${w} 90">${["Jan 2026", "Feb 2026", "Mar 2026", "Apr 2026", "May 2026", "Jun 2026"].map((m, i) => `<text x="${10 + i * (w - 80) / 5}" y="80" font-size="12">${m}</text>`).join("")}</svg></div>`;
+    await T.call("write_file", { id, path: "project/files/index.html", content: chart(760) });
+    assert.match(await look(id), /On a phone \(390 px wide\) these can't be read: the drawing in “Hours so far”: its words are 6 px high, since it is drawn wider than its place and shrunk \(draw it as wide as its element, el\.clientWidth, with fewer names\)\. width: 390 shows it/);
+    await T.call("write_file", { id, path: "project/files/index.html", content: chart(200) });
+    assert.match(await look(id), /these can't be read: the drawing in “Hours so far”: “Jan 2026”, “Feb 2026”, “Mar 2026”, “Apr 2026” stand over each other \(leave some out\)/);
+    await T.call("write_file", { id, path: "project/files/index.html", content: chart(360) });
+    assert.doesNotMatch(await look(id), /On a phone/);
     const web = JSON.parse(await T.call("create_code", { kind: "html", title: "Menu", code: '<!doctype html><html><head><meta name="viewport" content="width=device-width"></head><body style="margin:0"><h1 style="white-space:nowrap;font-size:60px">Our whole long menu for today</h1></body></html>' }));
     assert.match(await look(web.id), /On a phone \(390 px wide\) this runs off the side: “Our whole long menu for today”, by \d+ px/);
   } finally { await s.stop(); }

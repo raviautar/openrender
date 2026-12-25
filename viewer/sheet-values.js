@@ -276,13 +276,26 @@ function wildOf(pattern) {
     },
   };
 }
+// A pattern that only asks for one run of letters (*word*, word*, *word), as sheet-kept.js looks for it in a column's
+// texts written one after the other between two \0: that run, with the \0 where the text has to start or end. Else null.
+export function runOf(pattern) {
+  const parts = [""];
+  for (let i = 0; i < pattern.length; i++) {
+    const ch = pattern[i];
+    if (ch === "?" || ch === "\0") return null;
+    if (ch === "~" && /[*?~]/.test(pattern[i + 1] || "")) parts[parts.length - 1] += pattern[++i];
+    else if (ch === "*") parts.push(""); else parts[parts.length - 1] += ch;
+  }
+  const words = parts.filter(Boolean);
+  return words.length !== 1 ? null : (parts[0] ? "\0" : "") + small(words[0]) + (parts.at(-1) ? "\0" : "");
+}
 // In small letters, as long as it was ("İ" has two).
-function small(s) { const t = s.toLowerCase(); return t.length === s.length ? t : s.split("").map((c) => (c.toLowerCase().length === 1 ? c.toLowerCase() : c)).join(""); }
+export function small(s) { const t = s.toLowerCase(); return t.length === s.length ? t : s.split("").map((c) => (c.toLowerCase().length === 1 ? c.toLowerCase() : c)).join(""); }
 // A test for one cell. An equals condition on a number also takes text that reads as that number; "=" and "<>" alone ask
 // whether the cell is empty, "" also takes empty text; an empty criterion cell is 0. A number joined to a sign has the 15
 // digits a text gets (">="&A1 with 9:15 in A1 is ">=0.385416666666667", a hair above 9:15), so those are what is compared.
 // The test says what it goes by, for sheet-kept.js: `one`, the only value it takes (`also`: or this number), or `side`, 1 when it takes the numbers
-// from one on up and -1 when it takes those down from one.
+// from one on up and -1 when it takes those down from one, or `like`, the pattern a text has to fit.
 const only = (one, test) => Object.assign(test, { one });
 export function criterion(c, locale) {
   if (isErr(c) || typeof c === "boolean") return only(c, (v) => v === c);
@@ -306,7 +319,7 @@ export const folded = (s) => s.toLowerCase();
 export function sameText(s) {
   const re = /[*?~]/.test(s) ? wild(s) : null, low = folded(s);
   // in small letters a text is as long as it was, or longer
-  return re ? (v) => typeof v === "string" && re.test(v) : only(s, (v) => typeof v === "string" && v.length <= low.length && folded(v) === low);
+  return re ? Object.assign((v) => typeof v === "string" && re.test(v), { like: s }) : only(s, (v) => typeof v === "string" && v.length <= low.length && folded(v) === low);
 }
 export const cmpOp = (op, k) => (op === "<" ? k < 0 : op === ">" ? k > 0 : op === "<=" ? k <= 0 : op === ">=" ? k >= 0 : op === "=" ? k === 0 : k !== 0);
 

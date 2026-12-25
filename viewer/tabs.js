@@ -17,7 +17,7 @@
 //
 //   const tabs = initTabs(A)        on a render's page, once A is read; tabs.onEvent(evt), tabs.check() after a read
 //   const made = initMade()         on the home page: the line alone
-//   initMaking(A) -> {onEvent, check(A)}  the note on a render being made
+//   initMaking(A, page) -> {onEvent, check(A)}  the note on a render being made: its title, what it will show, who makes it
 //
 // The list's rules are plain functions (land, beside, join, close, move, fit) the tests run without a page.
 
@@ -463,26 +463,40 @@ export const EMPTY = {
   motion: () => shown(document.querySelector(".mo-note")),
   sheet: () => shown(document.querySelector(".sx-strip")),
   doc: () => { const e = document.querySelector(".doc-editor"); return !!e && !e.innerText.trim() && !e.querySelector("img, table, hr, .atom"); },
+  // these know it themselves (blank() of dash.js, ds.js and code.js)
+  data: (page) => !!page?.blank?.(),
+  "design-system": (page) => !!page?.blank?.(),
+  code: (page) => !!page?.blank?.(),
 };
+// Shown as a frame with its title and what it will show, not as a small note: the ones whose empty page has no title of its own.
+const FRAMED = new Set(["design", "whiteboard", "slides", "motion", "data", "design-system", "code"]);
+const CALLED = { slides: "deck", motion: "animation", data: "dashboard", "design-system": "design system", html: "web page", react: "component", svg: "picture", mermaid: "diagram", part: "3D part", code: "file" };
 
-export function initMaking(a) {
-  let el = null, every = 0;
+// page(): the kind's own module, once it runs.
+export function initMaking(a, page = () => null) {
+  let el = null, every = 0, drawn = "";
   const empty = EMPTY[a.type];
-  const off = () => { el?.remove(); el = null; document.body.classList.remove("oa-making"); };
+  const off = () => { el?.remove(); el = null; drawn = ""; document.body.classList.remove("oa-making"); };
   const on = () => {
-    if (el) return;
-    el = document.createElement("div");
-    el.className = "making-note";
-    el.setAttribute("role", "status");
-    const what = ({ slides: "deck", motion: "animation" })[a.type] || a.type;
-    el.innerHTML = `<div class="card">${inkOf(a, 22)}<p class="mk-says">${esc(a.agent || "Your agent")} is making this ${esc(what)}</p><p class="mk-sub">It shows here as it comes.</p></div>`;
-    document.body.append(el);
+    const key = JSON.stringify([a.title, a.about, a.agent]);
+    if (el && drawn === key) return;
+    drawn = key;
+    if (!el) {
+      el = document.createElement("div");
+      el.className = "making-note";
+      el.setAttribute("role", "status");
+      document.body.append(el);
+    }
+    const what = CALLED[a.type === "code" ? a.kind : a.type] || a.type, says = `${esc(a.agent || "Your agent")} is making this ${esc(what)}`;
+    el.innerHTML = FRAMED.has(a.type) && a.title && !/^Untitled/.test(a.title)
+      ? `<div class="card mk-frame"><p class="mk-title">${esc(a.title)}</p>${a.about ? `<p class="mk-about">${esc(a.about)}</p>` : ""}<div class="mk-foot">${inkOf(a, 18)}<p class="mk-says">${says}</p><p class="mk-sub">It shows here as it comes.</p></div></div>`
+      : `<div class="card">${inkOf(a, 22)}<p class="mk-says">${says}</p><p class="mk-sub">It shows here as it comes.</p></div>`;
     document.body.classList.add("oa-making");
   };
   // looked at every second while it may be being made: the page fills by itself as the agent writes
   const look = () => {
     if (!empty || !beingMade(a)) { off(); clearInterval(every); every = 0; return; }
-    if (empty()) on(); else off();
+    if (empty(page())) on(); else off();
   };
   if (empty && beingMade(a)) { every = setInterval(look, 1000); setTimeout(look, 300); }
   return {

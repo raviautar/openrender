@@ -218,9 +218,15 @@ function runOf(p, q) {
   return null;
 }
 const LABEL = { size: 13, pad: 7, h: 20 };
-const labelBox = (text) => { const ls = String(text).split("\n"); return { w: Math.max(...ls.map((l) => wordsWide(l, LABEL.size))) + 2 * LABEL.pad, h: LABEL.h + (ls.length - 1) * LABEL.size * 1.35 }; };
+// A label is read with the words it stands between: four fifths of the smaller of its two ends', 13 px at least, 40 at most.
+export function labelSize(it, itemOf) {
+  const of = (e) => { const o = e?.item != null ? itemOf(e.item) : null; return o && ["shape", "sticky", "text"].includes(o.kind) ? Number(o.size || o.textSize) || 16 : null; };
+  const ends = [of(it.from), of(it.to)].filter(Boolean);
+  return ends.length ? Math.max(LABEL.size, Math.min(40, Math.round(Math.min(...ends) * 0.8))) : LABEL.size;
+}
+const labelBox = (text, size = LABEL.size) => { const ls = String(text).split("\n"), k = size / LABEL.size; return { w: Math.max(...ls.map((l) => wordsWide(l, size))) + 2 * LABEL.pad * k, h: LABEL.h * k + (ls.length - 1) * size * 1.35 }; };
 
-// The routes of a page's connectors seen together. list: [{id, it, pts}] in drawing order, pts from route(); boxes: the
+// The routes of a page's connectors seen together. list: [{id, it, pts, size?}] in drawing order, pts from route(), size its label's; boxes: the
 // items they run around. Where two that share no end run along the same line, the later one's run moves beside it. A
 // label goes halfway, or as near to that as it has its own line to itself. Returns Map id -> points; points.label is
 // where the label goes when that isn't halfway. A route with nothing on top of it comes back as it is.
@@ -269,7 +275,7 @@ export function layConnectors(list, boxes = []) {
   if (runs) for (const c of all) c.pts.slice(1).forEach((q, i) => { const p = c.pts[i]; runs.put({ x: Math.min(p.x, q.x), y: Math.min(p.y, q.y), w: Math.abs(p.x - q.x), h: Math.abs(p.y - q.y) }, { c, p, q }); });
   for (const c of all) {
     if (c.it.label) {
-      const size = labelBox(c.it.label), mid = midpoint(c.pts);
+      const size = labelBox(c.it.label, c.size), mid = midpoint(c.pts);
       const boxAt = (p) => ({ x: p.x - size.w / 2, y: p.y - size.h / 2, w: size.w, h: size.h });
       const wide = (b) => ({ x: b.x - 2, y: b.y - 2, w: b.w + 4, h: b.h + 4 });
       const clear = (p) => { const b = boxAt(p), w = wide(b); return !runs.some(w, (r) => r.c !== c && touches(r.p, r.q, w)) && !labels.some(b, (l) => over(l, b)); };

@@ -12,8 +12,9 @@ import { sendBox, sendsOnEnter, leftOver } from "./send-box.js";
 const ASIDE = / \(request: [^()]*\)/g;
 export const readChatWords = (title) => `Read the chat on ‘${String(title || "this render").replace(/\s+/g, " ").trim().slice(0, 120)}’ in OpenRender.`;
 
-// title(): the render's name; notify(): the row that turns notices on or off (notices.js), or nothing where they can't be.
-export function initChat(threads, { onPanel = () => {}, title = () => "", notify = () => null } = {}) {
+// title(): the render's name; notify(): the row that turns notices on or off (notices.js), or nothing where they can't be;
+// tour(thread, message): shows the guided tour a message brings along (a sheet's, sheet-tour.js).
+export function initChat(threads, { onPanel = () => {}, title = () => "", notify = () => null, tour = () => {} } = {}) {
   const btn = document.querySelector("#chat-btn");
   let panel = null, drawn = {};
   const COPY = `${icon("copy", 14)}Copy`;
@@ -63,6 +64,7 @@ export function initChat(threads, { onPanel = () => {}, title = () => "", notify
         const words = readChatWords(title());
         Promise.resolve(navigator.clipboard?.writeText(words)).then(() => { b.innerHTML = `${icon("check", 14)}Copied`; setTimeout(() => { if (b.isConnected) b.innerHTML = COPY; }, 1600); }, () => toast(words, { ms: 10000 }));
       }
+      if (b?.dataset.do === "tour") tour(b.dataset.t, b.dataset.m);
       if (b?.dataset.do === "notify") Promise.resolve(notify()?.onSelect()).then(render, () => {});
     });
     let busy = false;
@@ -120,7 +122,8 @@ export function initChat(threads, { onPanel = () => {}, title = () => "", notify
       html += `<div class="chat-msg ${agent ? "agent" : "person"}">
         <div class="c-who"><span class="avatar" style="--av:${avatarColor(m.author)}">${agent ? icon("sparkle", 11) : face(m.author)}</span>
           <span class="name">${esc(shown(m.author)?.name || "")}</span>${agent ? '<span class="agent-tag">agent</span>' : ""}<span class="time">${m.waiting ? "Waiting for the connection" : esc(shortTime(m.at))}</span></div>
-        <div class="bubble">${esc(m.text.replace(ASIDE, ""))}</div>
+        <div class="bubble">${esc(m.text.replace(ASIDE, ""))}</div>${m.tour?.steps?.length ? `
+        <button type="button" class="btn chat-tour" data-do="tour" data-t="${esc(t.id)}" data-m="${esc(m.id)}">${icon("play", 13)}Start the tour<small>${m.tour.steps.length} step${m.tour.steps.length === 1 ? "" : "s"}</small></button>` : ""}
       </div>`;
     }
     // Nobody answered the last message yet: nothing reads it until the agent is asked to.

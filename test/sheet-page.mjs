@@ -42,7 +42,7 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export async function until(fn, ms = 20000) { const t = Date.now(); while (!(await fn())) { if (Date.now() - t > ms) throw new Error("waited too long for " + fn); await sleep(10); } }
 
 // {page, at: the sheet's address, agent(ops): someone else's edit, cells(sid), stop()}
-export async function openSheet(ops, { before = () => {}, threads: more = {} } = {}) {
+export async function openSheet(ops, { before = () => {}, threads: more = {}, ctx = {} } = {}) {
   document.body.innerHTML = BODY;
   heard.clear();
   s = await startServer({ watch: false });
@@ -51,8 +51,8 @@ export async function openSheet(ops, { before = () => {}, threads: more = {} } =
   await post(`${at}/ops`, { ops });
   await before(a, post);
   const { startSheet } = await import("../viewer/sheet.js");
-  const threads = { load: async () => {}, comments: () => [], all: () => [], list: () => [], subscribe() {}, threads: [], get: () => null, state: { user: { name: "You" }, threads: [] }, ...more };
-  const page = await startSheet({ ...a }, { threads, user: "You", onPanel() {} });
+  const threads = { load: async () => {}, comments: () => [], chats: () => [], all: () => [], list: () => [], subscribe() {}, threads: [], get: () => null, state: { user: { name: "You" }, threads: [] }, ...more };
+  const page = await startSheet({ ...a }, { threads, user: "You", onPanel() {}, ...ctx });
   return {
     page, at, post, stop: () => s.stop(), app: s.app,
     agent: async (list) => { const r = await post(`${at}/ops`, { ops: list, as: "agent", name: "A", client: "agent" }); return { r, hear: (x = {}) => page.onChange("project/sheet.json", { seq: r.seq, run: r.run, sheets: r.sheets, client: "agent", ...x }) }; },

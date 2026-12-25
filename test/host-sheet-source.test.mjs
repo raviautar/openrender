@@ -6,11 +6,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { hosted } from "./fake-supabase.mjs";
+import { READ_WAIT } from "../lib/sheets.mjs";
 
 process.env.OPENRENDER_FSYNC ??= "0";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-let hits = 0, now = 0, most = 0, hold = null;
-const feed = http.createServer(async (q, r) => { hits++; now++; most = Math.max(most, now); try { if (hold) await hold; } finally { now--; } r.writeHead(200, { "content-type": "text/csv" }); r.end("Name,Amount\nRent,100\nFood,31\n"); });
+let hits = 0, now = 0, most = 0, hold = null, slow = null;      // slow: [{name, go}], each answered when the test says so
+const feed = http.createServer(async (q, r) => { hits++; now++; most = Math.max(most, now); try { if (hold) await hold; if (slow) await new Promise((go) => slow.push({ name: q.url.split("?")[1], go })); } finally { now--; } r.writeHead(200, { "content-type": "text/csv" }); r.end("Name,Amount\nRent,100\nFood,31\n"); });
 await new Promise((ok) => feed.listen(0, "127.0.0.1", ok));
 feed.unref();
 const URL = `http://127.0.0.1:${feed.address().port}/costs.csv`;
@@ -128,4 +129,57 @@ test("readings of slow addresses: two of a person's at a time and four in all, e
   const t0 = Date.now();
   for (const x of await Promise.all(more(ann, s, 6, 200))) assert.equal(x.status, 200, JSON.stringify(x.body));
   assert.ok(Date.now() - t0 < 20000, `${Date.now() - t0} ms`);
+});
+
+test("the turns go round by person: one who asks for a slow address after somebody's ten has the next turn that ends", async (t) => {
+  const w = hosted(t), [ann, bob, cy] = ["ann", "bob", "cy"].map((n) => w.person(n)), at = new Map();
+  for (const o of [ann, bob, cy]) at.set(o, await sheetWith(o));
+  const read = (who, name) => who.call("POST", `${at.get(who).at}/pull`, { url: `${URL}?${name}` });
+  const until = async (n) => { for (let i = 0; i < 100 && slow.length < n; i++) await sleep(20); await sleep(60); return slow.slice(0).map((x) => x.name); };
+  slow = []; const all = [];
+  try {
+    for (const n of ["ann1", "ann2"]) all.push(read(ann, n)); await until(2);
+    for (const n of ["bob1", "bob2"]) all.push(read(bob, n)); await until(4);
+    for (let i = 3; i <= 8; i++) all.push(read(ann, `ann${i}`)); await sleep(150);
+    all.push(read(cy, "cy1")); await sleep(150);
+    assert.equal(slow.length, 4, "four in all");
+    slow.find((x) => x.name === "ann1").go();
+    assert.equal((await until(5))[4], "cy1");
+  } finally { const s = slow; slow = null; for (const x of s) x.go(); }
+  assert.deepEqual((await Promise.all(all)).map((x) => x.status), Array(all.length).fill(200));
+});
+
+test("a wait for a turn ends by itself: a person and an agent are told in a sentence and nothing is written; a timed reading is asked for again when due", async (t) => {
+  const w = hosted(t), ann = w.person("ann"), bob = w.person("bob"), cy = w.person("cy"), a = await sheetWith(ann), b = await sheetWith(bob), c = await sheetWith(cy);
+  const late = "The addresses before this one are slow. Nothing was changed; try again in a minute.", rev = (await cy.call("GET", c.at)).body.seq, all = [], ms = READ_WAIT.ms;
+  assert.equal(ms, 20000);
+  slow = [];
+  try {
+    for (const [o, x] of [[ann, a], [bob, b]]) for (const n of [1, 2]) all.push(o.call("POST", `${x.at}/pull`, { url: `${URL}?${n}` }));
+    for (let i = 0; i < 100 && slow.length < 4; i++) await sleep(20);
+    READ_WAIT.ms = 300;
+    const r = await Promise.all([cy.call("POST", `${c.at}/pull`, { url: `${URL}?cy` }), cy.call("POST", `${c.at}/sources/${c.src}/refresh`, { author: "Claude" })]);
+    assert.deepEqual(r.map((x) => [x.status, x.body.error]), [[429, late], [429, late]]);
+    assert.equal(slow.length, 4, "it was never read");
+    // timed ones have turns of their own, two: the third isn't read, isn't said to be, and is read the next time
+    const more = await sheetWith(ann), first = [tick(ann, a), tick(ann, more)];
+    for (let i = 0; i < 100 && slow.length < 6; i++) await sleep(20);
+    const third = await tick(cy, c);
+    assert.deepEqual([third.status, third.body.skip, third.body.checked], [200, true, undefined], JSON.stringify(third.body));
+    all.push(...first);
+  } finally { const s = slow; slow = null; READ_WAIT.ms = ms; for (const x of s) x.go(); }
+  assert.deepEqual((await Promise.all(all)).map((x) => x.status), Array(all.length).fill(200));
+  assert.equal((await cy.call("GET", c.at)).body.seq, rev);
+  const again = await tick(cy, c);
+  assert.equal(again.status, 200); assert.ok(!again.body.skip, JSON.stringify(again.body).slice(0, 200));
+});
+
+test("the rows a dashboard reads from a sheet come with the cells they stand in, for a press on a number, also after rows were put in", async (t) => {
+  const w = hosted(t), ann = w.person("ann"), id = await ann.make("sheet"), at = `/api/artifacts/${id}/sheet/ops`;
+  await ann.call("POST", at, { ops: [{ op: "cells.set", at: "B2", values: [["Order", "Status", "Amount"], ["O-1", "Open", 45], ["O-2", "Done", 80], ["O-3", "Open", 20], ["O-4", "Done", 12]] }] });
+  const d = (await ann.call("POST", `/api/artifacts/${id}/turn-into`, { to: "data" })).body.id, name = Object.keys((await ann.call("GET", `/api/artifacts/${d}/dash`)).body.datasets)[0];
+  const place = async () => { const { place: p, rows } = (await ann.call("POST", `/api/artifacts/${d}/dash/source/${name}`, {})).body; return [p.artifact, p.cols, p.rows, rows.length]; };
+  assert.deepEqual(await place(), [id, ["B", "C", "D"], [[3, 4]], 4]);
+  await ann.call("POST", at, { ops: [{ op: "rows.insert", at: 1, count: 2 }] });
+  assert.deepEqual(await place(), [id, ["B", "C", "D"], [[5, 4]], 4]);
 });

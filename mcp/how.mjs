@@ -19,9 +19,9 @@ Make the theme this talk's first (deck.update theme_css: --font, --ink, --accent
   whiteboard: `${ITEMS}
 In the user's style: create_artifact with design_system, or use_design_system {id, system}, and a fill or color can be var(--name) of the system's colours, so the board follows the system; its words take its font. Don't copy its colours.`,
   data: `How a dashboard is built (edit_dashboard, paths and their data):
-files/index.html {text}: the page; .js and .css files beside it load when it names them (edit_file changes part of one, write_file {from} takes one drafted in a file: project/files/index.html)
+files/index.html {text}: the page; .js and .css files it names load beside it (edit_file changes part of one, write_file {from} takes a drafted file: project/files/index.html)
 datasets/<id> {title, description?, link?, source}: source is {kind: "file", url, name, format: csv|tsv|json|text, more?: [{url, name}], key?: [columns]} (upload_dashboard_file gives the url; more and key take later exports: the data skill), {kind: "sheet", artifact, sheet?, range?}, {kind: "url", url, format?, headers?}, {kind: "sqlite", file, query} or {kind: "store", path}. {{name}} in a url, range or query is a filter, with source.rules {name: {enum | pattern | type: number, minimum?, maximum? | items, minItems?, maxItems?}}
-dash/meta {title, lang?}, dash/params {name: default}, dash/look {system: {name: Harbor|Iris|Sky|Default look}, tweaks?: {chartColors, pageColor, font, corners, textSize}}: make it this business's (its name, its colours in chartColors, its currency); no data: sample rows with the page saying so at the top, or ask when the numbers are the point
+dash/meta {title, lang?}, dash/params {name: default}, dash/look {system: {name: Harbor|Iris|Sky|Default look}, tweaks?: {chartColors, pageColor, font, corners, textSize}}: make it this business's (name, colours in chartColors, currency); no data: sample rows, said at the top, or ask when the numbers are the point
 data/<collection>/<doc>: a saved row; under data/users/ only data/users/me/...
 The page, here for a source invoices and dash/params {today: "2026-04-15"} (plain scripts, no imports; d3 and dash are there; look_at with steps uses it):
 <meta name="dash-one-writer"><style>.card{background:var(--color-panel);border:1px solid var(--color-border-line);border-radius:var(--cds-radius);padding:var(--cds-pad-lg)}</style>
@@ -34,7 +34,7 @@ dash.calc("total", {inputs: ["late"], fn: (rows) => d3.sum(rows, (r) => r.Amount
 dash.draw("total", (el) => { const t = dash.data("total"); el.textContent = t.status === "ok" ? eur(t.data) : t.message || "…"; });
 dash.draw("late", (el) => d3.select(el).selectAll("tr").data(dash.data("late").data || []).join("tr").selectAll("td").data((r) => [r.Client, eur(r.Amount)]).join("td").text(String));
 </script>
-dash.data(id): {status: ok|loading|error|missing, data, columns, message}. Dates and a CSV's numbers are text as shown (give a sheet's dates yyyy-mm-dd, and they compare). dash.setParams({today}) sets a filter. A calc or drawing runs again when what it read changes. The check compares each marked number with its data. A chart: data-source on its box, your own SVG with d3 in var(--dash-chart-1) to 8, and dash.describe(el, {type, title}, {labels, series: [{name, values}]}). The first screen answers what was asked: who or what, by name with its amount; for a choice, what each option brings, with what that rests on beside it. Under it: what was counted and left out.
+dash.data(id): {status: ok|loading|error|missing, data, columns, message}. Dates and a CSV's numbers are text as shown (a sheet's dates in yyyy-mm-dd compare). dash.setParams({today}) sets a filter. Calcs and drawings rerun when what they read changes. The check compares marked numbers with their data. A chart: data-source on its box, your own SVG with d3, no wider than el.clientWidth (a phone shrinks it), in var(--dash-chart-1) to 8, and dash.describe(el, {type, title}, {labels, series: [{name, values}]}). The first screen answers what was asked: who or what, by name with its amount; for a choice, what each option brings and rests on. Under it: what was counted and left out. No two cards of the same numbers.
 drafts/<draft>/...: a proposal the person saves or discards, started by new_draft {kind, from?}.`,
   code: `A page people look at: ${DIRECTION} Its choices as CSS variables at the top.
 Data between visits: window.storage, text only (localStorage doesn't last), this render's alone (pages that share data are one page with views):
@@ -76,10 +76,11 @@ Big type (headlines from 110 px, nothing under 36), one idea a scene, 2 to 5 s e
 tokens.json: {"color": {"themes": [{"id": "light", "name": "Light"}, {"id": "dark", "name": "Dark"}], "tokens": [{"name": "ink", "value": {"light": "#14202E", "dark": "#EEF2F7"}, "usage": "Body copy on surface"}, {"name": "focus", "value": "{ink}"}]}, "type": {"families": {"sans": "\\"Work Sans\\", system-ui, sans-serif"}, "groups": [{"name": "Text", "family": "sans", "styles": [{"name": "body", "fontSize": 16, "lineHeight": 1.5, "fontWeight": 400}]}]}, "spacing": {"tokens": [{"name": "space-1", "value": 4}]}}; radius, shadow (a value per theme) and any other family are like spacing, but there a length says its unit: "1px". A name is var(--name), a type style is the class .name; colours are hex, rgb() or another as {name}; fix what's refused
 README.md, the brand book: its idea, rules naming tokens; other *.md are sections
 components/bundle.css: the components' classes, made of var(--name), with every state
-components/<Comp>/preview.html (line 1: <!-- @dsCard group="Actions" height=88 -->; shown 700 wide, states side by side, a hover as a class too: .btn.is-hover) and README.md (first sentence: the summary); components/bundle.js for scripts (sets window.<namespace>), lib/*.js; components/Cover/preview.html is the cover: the look in use, 960 wide, 240 to 360 high
+components/<Comp>/preview.html (line 1: <!-- @dsCard group="Actions" height=88 -->; shown 700 wide, states side by side, a hover as a class too: .btn.is-hover) and README.md (first sentence: the summary); components/Cover/preview.html is the cover: the look in use, 960 wide, 240 to 360 high
 design-system.json: title, namespace, group order; fonts/<file> (joins tokens.json), assets/<Group>/<file>
 tokens.css, manifest.json, api/ are generated.
-Screenshots go in first (assets/Screens/1.png): the answer measures colours, boxes, corners.`,
+A logo's name: <text> in its typeface in assets/Logo/*.svg becomes outlines; don't draw letters.
+Screenshots go in first (assets/Screens/1.png): the answer measures them.`,
 };
 
 // The kind of artifact a tool reads, for the first read of one on a connection. A design system is read far more often to

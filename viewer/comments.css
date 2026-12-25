@@ -206,6 +206,8 @@ body.chat-open .c-panel { right: 370px; }
 }
 .chat-msg.person .bubble { background: var(--accent-soft); border-bottom-right-radius: 4px; }
 .chat-msg.agent .bubble { border-bottom-left-radius: 4px; }
+.chat-tour { align-self: flex-start; margin-top: 6px; }
+.chat-tour small { color: var(--muted); font-size: 12px; font-weight: 400; }
 .chat-msg.person .c-who { flex-direction: row-reverse; }
 .chat-foot { border-top: 1px solid var(--line); padding: 10px 12px 12px; }
 .chat-box {

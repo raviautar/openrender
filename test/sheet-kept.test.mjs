@@ -51,6 +51,7 @@ function formula(R, n, hows) {
   const at = rangesOf(R, n, hows);
   const key = R.one([(r) => `A${r}`, (r) => `B${r}`, (r) => `C${r}`, (r) => `A${r}&""`, ...['"north"', "5", '"5"', "0.3", "29", "TRUE", '"a*"', '"~*"', "0", "D1"].map((x) => () => x)]);
   const sign = R.one(["", "", "", "=", "<>", ">", ">=", "<", "<="]), when = (r) => (sign ? `"${sign}"&${key(r)}` : key(r));
+  const piece = R.one(["LEFT(A#,1)", "LEFT(A#,2)", "RIGHT(A#,2)", "A#", '"o"', '"1"', '"~*"', '"N"', '"zz"']), round = R.one([['"*"&', '&"*"'], ["", '&"*"'], ['"*"&', ""], ['"?"&', '&"*"'], ['"a*"&', ""]]), like = (r) => round[0] + piece.replace("#", r) + round[1];
   const plain = R.one(['""', '"="', '"<>"', '"*o*"', '">2"', '"<>5"', '"=5"', "#N/A", "TRUE", '"x"']);
   const head = R.one(["B1", "C1", "B1:C2"]), total = R.one(["SUM", "MAX", "COUNT", "MIN", "AVERAGE", "COUNTA", "MEDIAN"]), late = (r) => `INDIRECT("${R.one(["K$1:K$" + n, "K$1:K" + Math.max(r, 2), "K:K"])}")`, match = R.one([0, 0, 1, -1, 2]), way = R.one([1, -1]);
   return R.one([
@@ -94,6 +95,19 @@ function formula(R, n, hows) {
     (r) => `=INDEX(${at(r, "B")},MATCH(${key(r)},${at(r, "A")},0))`,
     (r) => `=SUM(COUNTIF(${at(r, "A")},{"north",5,">3"}))`,
     (r) => `=SUMPRODUCT((${at(r, "A")}=A${r})*1)`,
+    (r) => `=SUMPRODUCT((${at(r, "A")}=${key(r)})*(${at(r, "C")}${R.one(["=", "<>", ">", "<="])}C${r})*${at(r, "B")})`,
+    (r) => `=SUMPRODUCT(--(${key(r)}=${at(r, "C")}),${at(r, "B")},${at(r, "B")})`,
+    (r) => `=SUMPRODUCT((${at(r, "B")}>B${r})*1)+1`,
+    (r) => `=SUMPRODUCT(${at(r, "B")}*(${at(r, "A")}=A${r})*1.21,${at(r, "C")})`,
+    (r) => `=SUMPRODUCT((${at(r, "B")}=B${r})*(${at(r, "B")}*${at(r, "B")}),--(${at(r, "A")}<>"north"))`,
+    (r) => `=SUMPRODUCT(${at(r, "A")}=A${r},${at(r, "B")})&"/"&SUMPRODUCT((${at(r, "A")}=A${r})*2,2*3)`,
+    // a part of a text: somewhere in it, at its start, at its end, and with signs taken as they are
+    (r) => `=COUNTIF(${at(r, "A")},${like(r)})&"/"&SUMIF(${at(r, "A")},${like(r)},${at(r, "B")})&"/"&COUNTIFS(${at(r, "A")},${like(r)},${at(r, "C")},C${r})`,
+    (r) => `=IFERROR(VLOOKUP(${like(r)},${at(r, "A", "C")},2,FALSE),"none")&"/"&IFERROR(MATCH(${like(r)},${at(r, "C")},0),"none")`,
+    (r) => `=XLOOKUP(${like(r)},${at(r, "A")},${at(r, "B")},"none",2,${way})&"/"&IFERROR(XMATCH(${like(r)},${at(r, "C")},2,${way}),"none")`,
+    // the nearest number, of a list in any order
+    (r) => `=XLOOKUP(B${r}+${R.one([0.5, -0.5, 0])},${at(r, "B")},${at(r, "A")},"none",${R.one([1, -1])},${way})`,
+    (r) => `=IFERROR(XMATCH(B${r}*1.01,${at(r, "B")},${R.one([1, -1])},${way}),"none")`,
     // of cells that its text doesn't show, so they may be worked out after it, and it once more
     (r) => `=${total}(${late(r)})`,
     (r) => `=COUNTIF(${late(r)},K${r})&"/"&SUMIF(${late(r)},K${r})`,
