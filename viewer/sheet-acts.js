@@ -1,10 +1,11 @@
 // OpenRender sheet page: what a key, the toolbar and the menus alike do to the selected cells: a style, a format, rows and
 // columns put in or taken out. It is there from the page's first look, so ⌘B does the same before the toolbar is drawn.
 //
-//   createActs(X) -> {style(), format(patch), toggleStyle(key), insertLines(), deleteLines(), toggleFormulas(),
-//                     formatRuns(g), shownRuns()}                          X: the page's controller (viewer/sheet.js)
+//   createActs(X) -> {style(), format(patch), toggleStyle(key), decimals(by), insertLines(), deleteLines(), toggleFormulas(),
+//                     askAgent(extra, end), clipFormat(g), shownSel()}      X: the page's controller (viewer/sheet.js)
 
-import { colName, rangeText, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
+import { addr, colName, rangeText, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
+import { changeDecimals } from "./sheet-format.js";
 
 const FULL_R = MAX_ROWS - 1, FULL_C = MAX_COLS - 1;
 
@@ -62,7 +63,20 @@ export function createActs(X) {
     if (list.length > 1) X.setSel(cols ? 0 : list.at(-1)[0], cols ? list.at(-1)[0] : G.sel.c);
   }
 
+  function decimals(by) {
+    const v = G.engine.value(G.sid, G.sel.r, G.sel.c);
+    const f = changeDecimals(X.cell(G.sel.r, G.sel.c)?.fmt || G.engine.fmtOf(G.sid, G.sel.r, G.sel.c), by, typeof v === "number" ? v : null);
+    format({ fmt: f });
+  }
+
+  // What is picked, said in the agent's chat box.
+  function askAgent(extra = "", end = ": ") {
+    const g = X.clip(X.selRange());
+    const where = g.r1 === g.r2 && g.c1 === g.c2 ? `cell ${addr(g.r1, g.c1)}` : `range ${rangeText(g)}`;
+    X.ctx.chat()?.open(`In the sheet “${X.sheetName()}”, ${where}${extra}${end}`);
+  }
+
   function toggleFormulas() { G.showFormulas = !G.showFormulas; grid.schedule(); }
 
-  return { style, format, toggleStyle, insertLines, deleteLines, toggleFormulas, clipFormat, shownSel };
+  return { style, format, toggleStyle, insertLines, deleteLines, toggleFormulas, decimals, askAgent, clipFormat, shownSel };
 }

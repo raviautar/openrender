@@ -5,7 +5,7 @@
 // paragraphs into this doc where it stands there (one Undo each); Take out takes one of this doc's out. Switch sides
 // opens the other one with this one beside it, to take the other way. On a phone the two take turns on the screen.
 //
-//   initBeside({A, E, stage, req, toast, say, onClose})  -> {open(otherId), close(), items(), openFromHash()}
+//   initBeside({A, E, stage, req, toast, say, onClose})  -> {open(otherId), close(), items()}
 
 import { parseDoc, readText, TEXT_TYPES } from "./doc-md.js";
 import { diffBlocks } from "./doc-edits.js";
@@ -264,7 +264,5 @@ export function initBeside({ A, E, stage, req, toast, say = () => {}, tabOf = ()
   function showThat() { if (!S.other) return; S.phoneThat = true; document.body.classList.add("beside-that"); }
 
   // The page's address asks for one (Switch sides, a reload): read now, before the page puts its tab there.
-  const asked = /(?:^#|&)beside=([^&]+)/.exec(location.hash)?.[1];
-  function openFromHash() { if (asked) open(decodeURIComponent(asked)); }
-  return { open, close, items, changed, tabOpened, openFromHash, showThat, get other() { return S.other; } };
+  return { open, close, items, changed, tabOpened, showThat, get other() { return S.other; } };
 }

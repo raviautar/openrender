@@ -7,8 +7,7 @@
 // same way, without moving the caret. doc-sync.js has the saves and the tabs, doc-merge.js the merge, doc-history.js
 // Undo.
 
-import { api, icon, esc, toast, say, openMenu, relTime, TYPES, openNewMenu, glide, menuOpen, menuButton, touchOnly } from "./ui.js";
-import { compareSelect, changesButton, setChanges, wireChanges, legend } from "./versions.js";
+import { api, icon, esc, toast, say, openMenu, relTime, TYPES, openNewMenu, glide, menuOpen, menuButton, touchOnly, whenUsed, use } from "./ui.js";
 import { parseDoc, headings, readText, plainOf, plainRuns, slug, hashText, TEXT_TYPES } from "./doc-md.js";
 import { spliceRuns } from "./doc-edits.js";
 import { createEditor, withIds, onMac } from "./doc-editor.js";
@@ -17,21 +16,21 @@ import { webPicture, isMedia } from "./doc-pictures.js";
 import { mostFor, fitsHere } from "./import-kinds.js";
 import { initDocBars, DI } from "./doc-bars.js";
 import { initDocSide, wordsAtPress } from "./doc-side.js";
-import { initBeside } from "./doc-beside.js";
+import { later } from "./later.js";
 import { initDocArt } from "./doc-art-panel.js";
 import { initDocKeys } from "./doc-keys.js";
 import { initDocAt } from "./doc-at.js";
 import { askText } from "./doc-ask.js";
 import { wordsPicked } from "./tell-selected.js";
 import { K } from "./keys.js";
-import { tellLeft, importItems } from "./design-files.js";
+import { FILES } from "./file-parts.js";
 import { fetchExport, picturesFor, tabTexts } from "./doc-send.js";
-import { detailsItems, handoffItem } from "./details.js";
 import { pinchPage, noPageZoom } from "./pinch.js";
 import { saveName, withName, renamed } from "./names.js";
 
 const $ = (s) => document.querySelector(s);
 const enc = encodeURIComponent;
+const BESIDE = later("./doc-beside.js");
 const DEFAULT_TITLE = "Untitled document";
 
 let leaving = false;     // the page is going (pagehide comes before it's hidden)
@@ -175,7 +174,7 @@ export async function startDoc(A, ctx) {
   const art = initDocArt({ E, stage, page: { readOnly: reading, suggesting: () => D.mode === "suggest", menu: (bid, anchor) => bars.blockMenu(bid, anchor), describe: (bid) => bars.altCard(bid) } });
   const comment = (bid = art.picked(true)) => side.startComment(bid);
 
-  // This doc beside another (doc-beside.js).
+  // This doc beside another (doc-beside.js): after the first look, or at once when the address asks for it.
   // (a picture taken from the other doc: its file copied into this one, under a name of its own)
   const bring = async (otherId, src) => {
     const r = await fetch(`/a/${enc(otherId)}/files/${src.split("/").map(enc).join("/")}`);
@@ -185,11 +184,12 @@ export async function startDoc(A, ctx) {
     if (!put.ok) throw new Error(put.statusText);
     return `assets/${name}`;
   };
-  beside = initBeside({ A, E, stage, req, toast, say, tabOf: () => D.info.tabs.find((t) => t.id === D.tab), tabs: () => D.info.tabs, bring });
+  const asked = /(?:^#|&)beside=([^&]+)/.exec(location.hash)?.[1];
+  BESIDE.when((m) => { beside = m.initBeside({ A, E, stage, req, toast, say, tabOf: () => D.info.tabs.find((t) => t.id === D.tab), tabs: () => D.info.tabs, bring }); });
   const side = initDocSide({
     E, threads: ctx.threads, id: A.id, window: CLIENT, margin, stage, origin, readOnly: () => !!D.version || A.readOnly,
     tab: () => D.tab, tabs: () => D.info.tabs, tabTitle: () => D.info.tabs.find((t) => t.id === D.tab)?.title || "",
-    goTab: (t) => openTab(t), onPanel: (w) => ctx.onPanel(w), onPanelClosed: () => syncCommentsBtn(),
+    goTab: (t) => openTab(t), onPanel: (w) => ctx.onPanel(w), onPanelNow: () => syncCommentsBtn(),
     flush: () => flush(), own, ask: (text) => ctx.chat()?.open(text),
     openVersion: (o) => openVersion(o), closeVersion: () => closeVersion(), canName: () => !A.readOnly,
   });
@@ -1128,7 +1128,8 @@ export async function startDoc(A, ctx) {
 
   // ---------- versions shown read-only
 
-  function openVersion({ v, html, summary, restore, tab, label, compare = null, name = null, putBack = null }) {
+  function openVersion({ v, html, summary, restore, tab, label, compare = null, name = null, putBack = null, parts }) {
+    const { compareSelect, changesButton, setChanges, wireChanges, legend } = parts;      // (versions.js, which the panel brought)
     D.version = v;
     E.readOnly = true;
     stage.querySelector(".doc-editor").hidden = true;
@@ -1136,7 +1137,7 @@ export async function startDoc(A, ctx) {
     const box = stage.querySelector(".doc-version");
     box.hidden = false;
     box.innerHTML = `<div class="doc-blocks">${html}</div>`;
-    // A part of it back in today's doc (doc-side.js putBack).
+    // A part of it back in today's doc (doc-panels.js putBack).
     box.onclick = putBack ? (e) => { const b = e.target.closest(".vb-put"); if (b) putBack(Number(b.dataset.vk), b.dataset.was === "1"); } : null;
     for (const [sel, word] of [[".blk.v-add", "Added: "], [".blk.v-del", "Removed: "], [".blk.v-chg", "Changed: "], ["ins.v-w", "added "], ["del.v-w", "removed "]]) for (const el of box.querySelectorAll(sel)) el.insertAdjacentHTML("afterbegin", `<span class="sr-only">${word}</span>`);
     const bar = stage.querySelector(".doc-version-bar");
@@ -1192,7 +1193,7 @@ export async function startDoc(A, ctx) {
   if (D.mode !== "edit") setMode(D.mode, { quiet: true });
   if (!A.readOnly) await sync.strays(D.info.tabs.map((t) => t.id), (tid, d) => goOn(d.title, (t) => `“${t}” was deleted before words you wrote in it were saved. They are in a new tab.`));
   renderOutline();
-  beside.openFromHash();
+  if (asked) whenUsed(BESIDE()).then(() => beside.open(decodeURIComponent(asked))).catch((e) => toast(e.message, { error: true }));
   await side.loadSuggestions();
   ctx.threads.load().then(() => {
     side.refresh();
@@ -1371,7 +1372,7 @@ export async function startDoc(A, ctx) {
     await flush();
     const busy = toast("Exporting…", { ms: 60000 });
     try {
-      const res = await fetchExport(base, f, D.tab, { paper: side.paperOf?.() });
+      const [res, { tellLeft }] = await Promise.all([fetchExport(base, f, D.tab, { paper: side.paperOf?.() }), whenUsed(FILES())]);
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || res.statusText);
       const m = /filename\*=UTF-8''([^;]+)/i.exec(res.headers.get("content-disposition") || "");
       const url = URL.createObjectURL(await res.blob());
@@ -1397,14 +1398,14 @@ export async function startDoc(A, ctx) {
       ...(H.agentChanges ? [{ label: "What agents changed", icon: "sparkle", onSelect: () => H.agentChanges() }] : []),
       "-",
       { label: "Export", icon: "download", items: side.exportItems(H.info || {}) },
-      { label: beside.other ? "Close side by side" : "Side by side with another doc…", icon: "split", onSelect: async () => { if (beside.other) beside.close(); else openMenu(anchor, await beside.items(), { label: "Side by side with" }); } },
+      { label: beside?.other ? "Close side by side" : "Side by side with another doc…", icon: "split", onSelect: () => use(BESIDE, async () => { if (beside.other) beside.close(); else openMenu(anchor, await beside.items(), { label: "Side by side with" }); }) },
       ...(A.readOnly ? [] : [{ label: "Bring in a Word file", icon: "doc", items: [
         { label: "Here, where the cursor is…", onSelect: () => wordIn("here") },
         { label: "At the end…", onSelect: () => wordIn("end") },
         "-",
-        ...importItems().filter((x) => /Word/.test(x.label)).map((x) => ({ ...x, label: "As a new doc…", iconHtml: undefined })),
+        ...H.importItems().filter((x) => /Word/.test(x.label)).map((x) => ({ ...x, label: "As a new doc…", iconHtml: undefined })),
       ] }]),
-      ...[handoffItem(A)].filter(Boolean),
+      ...[H.handoffItem(A)].filter(Boolean),
       "-",
       { label: "Edit", icon: "undo", items: [
         { label: "Undo", hint: K("⌘Z"), disabled: !E.canUndo && !tabBack, onSelect: () => E.undo() },
@@ -1425,7 +1426,7 @@ export async function startDoc(A, ctx) {
       ...(H.turnItems?.({ info: H.info, before: async () => { await flush(); return !sync.dirty; }, sends: async () => picturesFor(await tabTexts(base)) }) || []),
       // A phone reloads its own way (pull down), as on the other kinds.
       ...(touchScreen() ? [] : [{ label: "Refresh", icon: "refresh", onSelect: () => H.refresh() }]),
-      { label: "Details", icon: "layers", items: detailsItems(A, { toolbar: true, extra: [
+      { label: "Details", icon: "layers", items: H.detailsItems(A, { toolbar: true, extra: [
         { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${origin()}/a/${enc(A.id)}${D.info.tabs.length > 1 ? `#tab=${enc(D.tab)}` : ""}`).then(() => toast("Link copied")) },
         { label: "Open chat", icon: "chat", onSelect: () => ctx.chat()?.open("") },
       ] }) },

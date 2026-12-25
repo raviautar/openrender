@@ -6,9 +6,9 @@
 // event stream's `changed`), the page reads the sheets it names and takes in what differs, keeping the cell being
 // typed. Undo and redo are ops too: each change keeps the ops that put back what it changed.
 //
-// The parts: sheet-grid.js draws; sheet-acts.js does what a key or the toolbar does to the selected cells; and after the
-// first look (sheet-parts.js) sheet-menus.js holds the bottom toolbar and the menus, sheet-side.js the charts over the
-// grid, comments on cells, version history, import and export.
+// The parts: sheet-grid.js draws; sheet-dock.js is the bottom toolbar; sheet-acts.js does what a key or the toolbar does to
+// the selected cells; and after the first look (sheet-parts.js) sheet-menus.js holds the menus, sheet-side.js the charts
+// over the grid, comments on cells, version history, import and export.
 
 import { api, whenUsed, use, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, say, relTime, touchOnly, keyboardUp, keyboardBar, shownTop, shownBottom } from "./ui.js";
 import { later, soon } from "./later.js";
@@ -27,6 +27,7 @@ import { fillCrosses, headedBlock } from "./sheet-lines.js";
 import { othersSince, rebase, stillToSend, never, sortSteps, rowAfter, Lost } from "./sheet-follow.js";
 import { createGrid, REF_COLORS, openingZoom } from "./sheet-grid.js";
 import { createActs } from "./sheet-acts.js";
+import { createDock } from "./sheet-dock.js";
 import { createChecks } from "./sheet-checks.js";
 import { totalRow } from "./sheet-totals.js";
 import { plainWords } from "./sheet-plain-words.js";
@@ -82,17 +83,16 @@ export function cycleRef(v, p) {
 // The page's controller, and what comes after its first look, for the tests.
 export const hooks = {};
 
-// What comes after the first look: the toolbar, the menus and the rest. Until it is in, X has these in their places. A
+// What comes after the first look: the menus, the charts and the rest. Until it is in, X has these in their places. A
 // press waits for its part (use: the last press counts), unless another cell is selected by then; a call that only tells a
 // part of a change is left out, as each draws the sheet as it is when it is made.
-const BAR = later("./sheet-menus.js", { first: true });                       // the toolbar and the menus
-const LATE = hooks.parts = later("./sheet-parts.js", { first: true });        // the rest (and those, were they not in yet)
+const LATE = hooks.parts = later("./sheet-parts.js", { first: true });
 function standIn(X) {
   const here = () => JSON.stringify([X.G.sid, X.G.sel]);
   const pressed = (part, what) => { const f = (...a) => { const at = here(); use(LATE, () => { if (here() === at && X[part][what] !== f) X[part][what](...a); }); }; return f; };
   const then = (part, what) => { const f = (...a) => { const at = here(); LATE.when(() => { if (here() === at && X[part][what] !== f) X[part][what](...a); }); }; return f; };
   const all = (part, how, names) => Object.fromEntries(names.split(" ").map((n) => [n, how(part, n)])), told = () => () => {};
-  X.menus = { ...all("menus", told, "updateDock place closePop showStrip"), ...all("menus", pressed, "sheetList nameMenu newMenu titleMenu headerMenu cellMenu atMenu pickOption datePicker filterColumn splitColumn tabMenu") };
+  X.menus = { ...all("menus", told, "place closePop"), ...all("menus", pressed, "dockAct sheetList nameMenu newMenu titleMenu headerMenu cellMenu atMenu pickOption datePicker filterColumn splitColumn tabMenu") };
   X.side = { ...all("side", told, "changed moved sheetShown selChanged place escape historySoon loadHistory versionClosed closePanel copySelected"), ...all("side", then, "cellClicked"), ...all("side", pressed, "openPanel openThread commentOn openHistory openExport importFile printTab dropped") };
   X.pivot = { ...all("pivot", told, "changed sheetShown"), ...all("pivot", then, "clicked") };
   X.notes = {
@@ -208,7 +208,7 @@ export async function startSheet(A, ctx) {
     if (!d || !g || !d.height || !(d.top > g.top && d.top < g.bottom)) return 0;
     return g.bottom - d.top;
   };
-  G.system = sheetSystem({ redraw: () => { X.grid?.schedule(); X.side?.changed(); X.menus?.updateDock(); } });
+  G.system = sheetSystem({ redraw: () => { X.grid?.schedule(); X.side?.changed(); X.dock?.update(); } });
   const grid = createGrid(G, stage.querySelector(".sx-grid"));
 
   // the controller the menus and side parts use
@@ -241,6 +241,8 @@ export async function startSheet(A, ctx) {
   const redrawAll = () => { seeRows({ sort: true }); grid.layout(); updateBars(); };
   standIn(X);
   X.acts = createActs(X);
+  X.askAgent = X.acts.askAgent;
+  X.dock = createDock(X);
   mine.load(h0.get("view"));
   seeRows({ sort: true });
   grid.layout();
@@ -1590,7 +1592,7 @@ export async function startSheet(A, ctx) {
       inputEl.readOnly = G.readOnly;
     }
     updateSum();
-    X.menus.updateDock();
+    X.dock.update();
     X.side.selChanged();
     updateEmpty();
   }
@@ -1717,7 +1719,7 @@ export async function startSheet(A, ctx) {
   function updateEmpty() {
     const S = G.sheet();
     const empty = !G.readOnly && S && !Object.keys(S.cells).length && !(S.charts || []).length && !G.editing;
-    X.menus.showStrip(empty);
+    X.dock.strip(empty);
   }
 
   // ---------- the pointer on the grid
@@ -2886,26 +2888,14 @@ export async function startSheet(A, ctx) {
   renderTabs();
   updateBars();
   mine.draw();
-  // The toolbar as soon as it is there; the menus, which have rows of every part, when all of them are.
-  let menus = null;
-  const bar = (m) => {
-    if (menus) return;
-    menus = m.createMenus(X);
-    for (const k of ["updateDock", "place", "closePop", "showStrip"]) X.menus[k] = menus[k];
-    updateBars();
-  };
-  X.whole = (fn) => (LATE.now() ? fn() : use(LATE, fn));
-  BAR.when(bar);
   LATE.when((m) => {
     for (const t of ["dragover", "drop"]) document.removeEventListener(t, drop);
-    bar(m);
     m.createParts(X, { redraw: redrawAll });
-    X.menus = menus;
     updateBars();
     grid.schedule();
     if (G.editing) suggest();
   });
-  for (const part of [BAR, LATE]) part().catch(() => {});      // (asked for again once the page is quiet: viewer/later.js)
+  LATE().catch(() => {});      // (asked for again once the page is quiet: viewer/later.js)
   // a cell linked from a dashboard by what it shows (#sheet=…&look=85 cash): the first one on the tab, read down the columns
   const look = h0.get("look");
   if (look != null && look !== "") {

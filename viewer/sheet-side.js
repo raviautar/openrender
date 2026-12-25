@@ -2,7 +2,7 @@
 // their cells), the table's button, comments on cells (a mark in the cell's corner, the thread beside the cell, the
 // Comments panel), version history and a cell's own history, and import and export.
 
-import { later } from "./later.js";
+import { FILES, keepAside } from "./file-parts.js";
 import { icon, esc, openMenu, closeMenu, toast, confirmDialog, shownBottom, touchOnly, whenUsed } from "./ui.js";
 import { fitsHere, tooBig, isSheetFile } from "./import-kinds.js";
 import { askName, nameLine, nameNow } from "./version-name.js";
@@ -30,9 +30,7 @@ const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n
 
 const PRINT_ICON = '<svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V4.5h10V9M7 16.5H5.5a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1h13a1 1 0 0 1 1 1v5.5a1 1 0 0 1-1 1H17M7 13.5h10v6H7z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
 
-// What takes a file in and says what stayed out (viewer/design-files.js): loaded with the first file, or once the page is quiet.
-const FILES = later("./design-files.js"), files = () => whenUsed(FILES());
-const ownRender = (f) => files().then((m) => m.keepAside(f)).catch((e) => toast(e.message, { error: true }));
+const files = () => whenUsed(FILES());
 
 export function createSide(X) {
   const { G, grid, apply, ctx } = X;
@@ -956,8 +954,8 @@ export function createSide(X) {
     if (files.length > 1) { toast("One file at a time", { error: true }); return; }
     const f = files[0];
     if (!f) return;
-    if (!isSheetFile(f)) { ownRender(f); return; }
-    if (G.readOnly) { ownRender(f); return; }
+    if (!isSheetFile(f)) { keepAside(f); return; }
+    if (G.readOnly) { keepAside(f); return; }
     if (emptyBook()) { importHere(f); return; }
     // this sheet's own Excel file, come back: its changes beside it, nothing to ask
     let why = "";
@@ -969,7 +967,7 @@ export function createSide(X) {
       } catch {}
     }
     const a = await confirmDialog({ title: `Import ${f.name}`, body: `${why ? `${why}.` : "This sheet has something in it already."} Put the file in a new tab here, or in a sheet of its own?`, confirm: "New tab here", other: "Sheet of its own" });
-    if (a === true) importHere(f); else if (a === "other") ownRender(f);
+    if (a === true) importHere(f); else if (a === "other") keepAside(f);
   }
   // The rows as they are on this screen: the view's own, or what the filters everyone has leave. null when every row shows
   // in the sheet's order.

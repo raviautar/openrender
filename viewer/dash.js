@@ -21,13 +21,12 @@ import { own } from "./own.js";
 import { saveDraft as saveAsking, startDraft } from "./dash-drafts.js";
 import { partAt, cutOf, lastPart, without, withFilter, handPlan, firstFilter, isWide, widened, sized, WIDE } from "./dash-hand.js";
 import { saveOn, savePencil as sendPencil, pageView, placeEdits, saveFile } from "./dash-saves.js";
-import { keepAside } from "./design-files.js";
-import { save as saveBlob } from "./share.js";
+import { keepAside } from "./file-parts.js";
+import { save as saveBlob } from "./save-file.js";
 import { decodeText, freeId, withFonts, pageErrors, sourceNote, cutRows, docsToSend, frameScript } from "./dash-page.js";
 import { initAreas, keepFocus, alongChoices, frameKeys } from "./dash-keys.js";
 import { keepTrying, isLater, checkFile, jsonFrom } from "./save-wait.js";
 import { draftStore, keepTyping, leftOver } from "./comment-drafts.js";
-import { detailsItems, handoffItem } from "./details.js";
 import { hideToolbar, toolbarHidden } from "./page-first.js";
 import { keepFresh, minutesOf, everyText, INTERVALS } from "./dash-refresh.js";
 
@@ -2305,7 +2304,7 @@ export async function startDash(A, ctx = {}) {
       ...(Hh.agentChanges ? [{ label: "What agents changed", icon: "sparkle", onSelect: () => Hh.agentChanges() }] : []),
       "-",
       { label: "Export", icon: "download", items: exportItems() },
-      handoffItem(A),
+      Hh.handoffItem(A),
       "-",
       ...(A.readOnly ? [] : [{ label: "Edit", icon: "undo", items: [
         { label: "Undo", hint: K("⌘Z"), disabled: !S.undo.length, onSelect: () => undoPencil() },
@@ -2321,7 +2320,7 @@ export async function startDash(A, ctx = {}) {
       ...(Hh.fullItem ? [Hh.fullItem] : []),
       { label: "Refresh", icon: "refresh", items: refreshItems() },
       { label: "Reload the page", icon: "refresh", onSelect: () => refresh().then(() => toast("Reloaded")) },
-      { label: "Details", icon: "layers", items: detailsItems(A, { pins: { hidden: () => !!S.pinsHidden, set: (on) => { S.pinsHidden = on; sendPins(); } }, toolbar: true, extra: [
+      { label: "Details", icon: "layers", items: Hh.detailsItems(A, { pins: { hidden: () => !!S.pinsHidden, set: (on) => { S.pinsHidden = on; sendPins(); } }, toolbar: true, extra: [
         { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${location.origin}/a/${enc(A.id)}`).then(() => toast("Link copied")) },
         { label: "Open chat", icon: "chat", onSelect: () => ctx.chat?.()?.open("") },
         { label: "Find", icon: "search", hint: K("⌘F"), onSelect: () => Hh.find?.() },

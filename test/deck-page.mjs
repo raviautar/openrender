@@ -238,6 +238,7 @@ export async function openDeck(base, id, { storage = memoryStorage(), net = "up"
     }
     const mod = await import(`../viewer/slides.js?visit=${++visits}`);
     page.deck = await mod.startSlides({ id, type: "slides" }, {});
+    await mod.hooks.parts();           // presenting, charts and the rest are there
   });
   return page;
 }

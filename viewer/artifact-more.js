@@ -80,6 +80,7 @@ export async function moreMenu(P, anchor) {
   if ((A.type === "doc" || A.type === "sheet" || A.type === "data" || A.type === "design-system" || A.type === "code" || A.type === "motion") && design?.moreMenu) {
     const defaults = A.type === "design-system" && !A.readOnly ? await readDefaults() : null;
     return design.moreMenu(anchor, {
+      detailsItems, handoffItem, importItems,
       systemItems: defaults ? [defaultItem(A, defaults)] : A.type === "motion" ? newLookItem(A, () => design.refresh()) : [],
       info: await serverInfo(), find: () => find?.open(), duplicate: duplicateIt, togglePin: pin, remove: removeIt,
       refresh: () => design.refresh().then(() => toast("Refreshed")),

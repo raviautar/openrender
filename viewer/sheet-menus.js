@@ -3,12 +3,13 @@
 // "@" menu, dropdown options, the date picker, tables (sort, filter, which rows to show), conditional formats, named
 // ranges and charts.
 
-import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, relTime, TYPES, openNewMenu, shownBottom, subSpot } from "./ui.js";
+import { icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, relTime, openNewMenu, shownBottom, subSpot } from "./ui.js";
 import { K } from "./keys.js";
 import { detailsItems } from "./details.js";
 import { parseRange, parseAddr, addr, rangeText, colName, colIndex, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
-import { FORMATS, formatValue, changeDecimals, isDateFormat, toSerial, fromSerial, todayIn, LOCALES, englishCode } from "./sheet-format.js";
+import { FORMATS, formatValue, isDateFormat, toSerial, fromSerial, todayIn, LOCALES, englishCode } from "./sheet-format.js";
 import { headedBlock } from "./sheet-lines.js";
+import { DOCK_ICONS, svg } from "./sheet-dock.js";
 import { filterColumn as openFilter } from "./sheet-filter.js";
 import { tableFrom } from "./sheet-table.js";
 import { PASTES } from "./sheet-paste.js";
@@ -16,16 +17,13 @@ import { planSort, dryRun, valueChanges, sayChanges } from "./sheet-sort.js";
 import { repeatsIn, deleteRows, splitPlan } from "./sheet-tidy.js";
 import { tableAt, mergeAt, regionAround, ruleLook } from "./sheet-ops.js";
 import { isCheck } from "./sheet-check.js";
-import { avatarColor, initial, face, shown } from "./threads.js";
+import { avatarColor, face, shown } from "./threads.js";
 
 const FULL_R = MAX_ROWS - 1, FULL_C = MAX_COLS - 1;
-const svg = (p, size = 16) => `<svg class="i" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
 // icons of the sheet's own (ui.js has the shared ones)
-export const SI = {
+const SI = {
+  ...DOCK_ICONS,
   strike: '<path d="M5 12h14M16 7.5c-.6-1.8-2.2-2.8-4.2-2.8-2.4 0-4.1 1.3-4.1 3.2 0 1.2.6 2 1.8 2.6M8 16.2c.5 2 2.2 3.1 4.4 3.1 2.6 0 4.4-1.4 4.4-3.5 0-.6-.1-1.1-.4-1.5"/>',
-  textColor: '<path d="M7 17 12 5l5 12M8.8 13h6.4"/><path d="M5 20.5h14" stroke-width="2.6"/>',
-  fill: '<path d="m6 11 6.5-6.5 6 6-6.5 6.5z"/><path d="M6 11h12.5"/><path d="M19.5 15.5s1.5 1.8 1.5 2.8a1.5 1.5 0 0 1-3 0c0-1 1.5-2.8 1.5-2.8z"/>',
-  borders: '<rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M4 12h16M12 4v16" stroke-dasharray="2 2"/>',
   bAll: '<rect x="4" y="4" width="16" height="16"/><path d="M4 12h16M12 4v16"/>',
   bOuter: '<rect x="4" y="4" width="16" height="16"/><path d="M4 12h16M12 4v16" stroke-dasharray="1.5 2" opacity=".5"/>',
   bInner: '<path d="M4 12h16M12 4v16"/><rect x="4" y="4" width="16" height="16" stroke-dasharray="1.5 2" opacity=".5"/>',
@@ -35,22 +33,6 @@ export const SI = {
   bRight: '<path d="M20 4v16"/><rect x="4" y="4" width="16" height="16" stroke-dasharray="1.5 2" opacity=".5"/>',
   bNone: '<rect x="4" y="4" width="16" height="16" stroke-dasharray="1.5 2" opacity=".5"/>',
   pivot: '<rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M4 9h16M9 4v16"/><path d="M13 13.5h4.5m0 0-1.6-1.6m1.6 1.6-1.6 1.6M12.5 14v3.5m0 0-1.6-1.6m1.6 1.6 1.6-1.6" />',
-  table: '<rect x="4" y="5" width="16" height="14" rx="1.5"/><path d="M4 10h16M10 10v9"/><path d="M15.5 13.5l1.5 1.5 2.5-3" />',
-  chart: '<path d="M4 20h16"/><rect x="5.5" y="11" width="3" height="6" rx=".8"/><rect x="10.5" y="5.5" width="3" height="11.5" rx=".8"/><rect x="15.5" y="8.5" width="3" height="8.5" rx=".8"/>',
-  num: '<path d="M4.5 8.5 6 7.5v9M10 9c.4-1 1.3-1.5 2.2-1.5 1.2 0 2 .8 2 1.8 0 2-4.3 3.5-4.3 7.2h4.5M17 7.8c.5-.3 1-.4 1.6-.4 1.1 0 1.9.7 1.9 1.7s-.9 1.8-2 1.8c1.3 0 2.2.8 2.2 1.9 0 1.2-1 2-2.3 2-.7 0-1.3-.2-1.8-.6"/>',
-  dropdown: '<rect x="3.5" y="6" width="17" height="12" rx="2.5"/><path d="m13.5 11 2 2 2-2"/>',
-  calendar: '<rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
-  checkbox: '<rect x="4.5" y="4.5" width="15" height="15" rx="3"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
-  decLess: '<path d="M4 16h.01" stroke-width="2.6"/><path d="M9 12a2 2 0 1 1 4 0v3a2 2 0 1 1-4 0z"/><path d="M15 9l-2.5 2.5L15 14M12.5 11.5H21" transform="translate(-1 7) scale(.85)"/>',
-  decMore: '<path d="M3.5 14h.01" stroke-width="2.6"/><path d="M7 10.5a1.8 1.8 0 1 1 3.6 0v3a1.8 1.8 0 1 1-3.6 0zM12.5 10.5a1.8 1.8 0 1 1 3.6 0v3a1.8 1.8 0 1 1-3.6 0z"/><path d="M15 18.5h6M19 16.5l2 2-2 2"/>',
-  dollar: '<path d="M12 3.5v17M16 7.5c-.5-1.3-1.9-2-3.8-2-2.3 0-3.7 1.1-3.7 2.8 0 4 7.8 2.3 7.8 6.4 0 1.8-1.6 3-4 3-2 0-3.6-.8-4.2-2.3"/>',
-  percent: '<path d="M18.5 5.5l-13 13"/><circle cx="7.5" cy="7.5" r="2.3"/><circle cx="16.5" cy="16.5" r="2.3"/>',
-  wrap: '<path d="M4.5 6.5h15M4.5 12h12a3 3 0 0 1 0 6H12"/><path d="m14 15.5-2.5 2.5 2.5 2.5M4.5 17.5h4"/>',
-  overflow: '<path d="M4.5 6.5h15M4.5 12h15M4.5 17.5h9"/><path d="m16.5 15 3 2.5-3 2.5"/>',
-  clip: '<path d="M4.5 6.5h15M4.5 12h11M4.5 17.5h11M19.5 9.5v11"/>',
-  vTop: '<path d="M5 4.5h14M12 20V8.5M8.5 12 12 8.5l3.5 3.5"/>',
-  vMiddle: '<path d="M5 12h14M12 3.5v5M12 20.5v-5M9.5 6l2.5 2.5L14.5 6M9.5 18l2.5-2.5 2.5 2.5"/>',
-  vBottom: '<path d="M5 19.5h14M12 4v11.5M8.5 12l3.5 3.5 3.5-3.5"/>',
   merge: '<rect x="3.5" y="5" width="17" height="14" rx="1.5"/><path d="M8 12h8M10 9.5 7.5 12l2.5 2.5M14 9.5l2.5 2.5-2.5 2.5"/>',
   freeze: '<rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M4 9h16M9 4v16" stroke-width="2.4"/>',
   sortUp: '<path d="M7 18V6M4 9l3-3 3 3M13 7h7M13 12h5M13 17h3"/>',
@@ -63,8 +45,6 @@ export const SI = {
   name: '<path d="M4.5 7.5h15M4.5 12h9M4.5 16.5h6"/><path d="m15 17 1.5-4.5 4.5-1.5-4.5-1.5L15 5"/>',
   sizeA: '<path d="M4 18 8.5 6h1L14 18M5.6 14h6.8M17 9v8M14.5 11.5 17 9l2.5 2.5"/>',
   upload: '<path d="M12 15V4.5M7.5 9 12 4.5 16.5 9"/><path d="M5 14v4.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V14"/>',
-  csv: '<path d="M6.5 3.5h7l4.5 4.5v11.5a1 1 0 0 1-1 1H6.5a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1z"/><path d="M8.5 12h7M8.5 15.5h7M12 10v8"/>',
-  excel: '<rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="m8.5 8.5 7 7M15.5 8.5l-7 7"/>',
 };
 const si = (n, size = 16) => svg(SI[n] || "", size);
 
@@ -176,78 +156,27 @@ export function createMenus(X) {
   const sel = () => X.selRange();
   const ranges = () => X.selRanges().map((g) => rangeText(X.clip(g)));
   const curCell = () => X.cell(G.sel.r, G.sel.c);
-  const { style: curStyle, format: fmtRanges, toggleStyle, toggleFormulas, clipFormat, shownSel } = X.acts;
+  const { style: curStyle, format: fmtRanges, toggleStyle, toggleFormulas, clipFormat, shownSel, decimals } = X.acts, askAgent = X.askAgent;
 
-  // ---------- the bottom toolbar
-
-  const dock = document.createElement("div");
-  dock.className = "sx-dock";
-  dock.setAttribute("role", "toolbar");
-  dock.setAttribute("aria-label", "Format");
-  document.body.append(dock);
-  const strip = document.createElement("div");
-  strip.className = "sx-strip";
-  strip.hidden = true;
-  // Ask agent is already on the bar under it, so the empty sheet's strip only offers the imports.
-  strip.innerHTML = `<button type="button" class="text-btn" data-s="csv">${si("csv", 15)}Import CSV</button><span class="sep"></span><button type="button" class="text-btn" data-s="xlsx">${si("excel", 15)}Import from Excel</button>`;
-  document.body.append(strip);
-  strip.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-s]");
-    if (!b) return;
-    X.side.importFile(b.dataset.s);
-  });
-  function showStrip(on) { strip.hidden = !on; }
-
-  const B = (a, ic, tip, { caret = false, wide = false, text = null, pressed = null } = {}) =>
-    `<button type="button" class="icon-btn${caret || text ? " wide" : ""}" data-a="${a}" aria-label="${esc(tip)}" data-tip="${esc(tip)}" data-tip-pos="top"${pressed != null ? ` aria-pressed="${pressed}"` : ""}>${text != null ? `<span class="tx">${esc(text)}</span>` : (SI[ic] ? si(ic) : icon(ic, 16))}${caret ? icon("down", 11) : ""}</button>`;
-  let dockKind = "";
-  // A range whose cells are numbers more than anything else (whole columns of amounts under their names): the bar's
-  // money and percent buttons, as for one number. Up to 2,000 cells of what the tab uses are looked at.
-  function mostlyNumbers(g) {
-    const b = G.engine.bounds(G.sid), r2 = Math.min(g.r2, b.rows - 1), c2 = Math.min(g.c2, b.cols - 1);
-    let nums = 0, other = 0, seen = 0;
-    for (let r = g.r1; r <= r2 && seen < 2000; r++) for (let c = g.c1; c <= c2 && seen < 2000; c++, seen++) {
-      const v = G.engine.value(G.sid, r, c);
-      if (typeof v === "number") nums++; else if (v != null && v !== "") other++;
-    }
-    return nums > other;
-  }
-  const dockRoom = () => innerWidth - (innerWidth > 640 && document.body.classList.contains("sx-panel-open") || innerWidth > 640 && document.body.classList.contains("chat-open") ? 360 : 0);
-  function updateDock() {
-    if (G.viewing || X.A.readOnly) { dock.hidden = true; return; }
-    dock.hidden = false;
+  function mergedHere() { return !!mergeAt(G.sheet(), G.sel.r, G.sel.c); }
+  function toggleMerge() {
     const g = sel();
-    const many = G.sel.ranges.length > 1 || g.r1 !== g.r2 || g.c1 !== g.c2;
-    const v = G.engine.value(G.sid, G.sel.r, G.sel.c);
-    const kind = typeof v === "number" && !curCell()?.type || many && mostlyNumbers(g) ? "number" : many ? "range" : "cell";
-    const st = curStyle();
-    const align = st.al === "center" ? "alignCenter" : st.al === "right" ? "alignRight" : "alignLeft";
-    // A narrow window (a phone), or the room left beside an open panel (an iPad upright), keeps the bar on screen:
-    // borders, table, chart and the kind's own buttons go to ···.
-    const narrow = dockRoom() <= 640;
-    dock.classList.toggle("narrow", narrow);
-    dock.dataset.kind = kind;
-    let html = B("b", "bold", `Bold  ${K("⌘B")}`, { pressed: !!st.b }) + B("i", "italic", `Italic  ${K("⌘I")}`, { pressed: !!st.i }) + B("u", "underline", "Underline", { caret: true, pressed: !!(st.u || st.st) })
-      + B("align", align, "Align", { caret: true }) + `<span class="sep"></span>`
-      + `<button type="button" class="icon-btn swatch" data-a="color" aria-label="Text colour" data-tip="Text colour" data-tip-pos="top">${si("textColor")}<span class="bar" style="background:${esc(G.system?.hue(st.color) || st.color || "currentColor")}"></span></button>`
-      + `<button type="button" class="icon-btn swatch" data-a="fill" aria-label="Fill" data-tip="Fill" data-tip-pos="top">${si("fill")}<span class="bar" style="background:${esc(G.system?.hue(st.fill) || st.fill || "transparent")}"></span></button>`
-      + (narrow ? "" : B("borders", "borders", "Borders") + B("table", "table", "Table") + B("chart", "chart", "Chart")) + `<span class="sep"></span>`
-      + B("numfmt", "num", "Number format", { caret: true });
-    if (narrow) { /* in ··· */ }
-    else if (kind === "number") html += B("decLess", "decLess", "Fewer decimal places") + B("decMore", "decMore", "More decimal places") + B("dollar", "dollar", "Currency") + B("percent", "percent", "Percent");
-    else if (kind === "range") html += B("size", null, "Font size", { caret: true, text: String(st.size || 10) }) + B("wrap", st.wrap === "wrap" ? "wrap" : st.wrap === "clip" ? "clip" : "overflow", "Text wrapping", { caret: true }) + B("valign", st.va === "top" ? "vTop" : st.va === "middle" ? "vMiddle" : "vBottom", "Vertical align", { caret: true });
-    else html += B("dropdown", "dropdown", "Dropdown") + B("person", "person", "Person") + B("date", "calendar", "Date") + B("checkbox", "checkbox", "Checkbox");
-    html += `<span class="sep"></span>` + B("more", "more", "More") + `<span class="sep"></span><button type="button" class="text-btn sx-ask" data-a="ask">${icon("sparkle", 15)}Ask agent</button>`;
-    if (html !== dockKind) { dock.innerHTML = html; dockKind = html; }
+    if (mergedHere()) { apply([{ op: "unmerge", range: rangeText(mergeAt(G.sheet(), G.sel.r, G.sel.c)) }]); return; }
+    if (X.blockRuns().length > 1) { toast("You sorted these rows just for you, and in the sheet they don't lie together, so they can't be merged.", { error: true }); return; }
+    if (g.r1 === g.r2 && g.c1 === g.c2) { toast("Select two or more cells to merge"); return; }
+    const filled = [];
+    for (let r = g.r1; r <= Math.min(g.r2, g.r1 + 200); r++) for (let c = g.c1; c <= Math.min(g.c2, g.c1 + 50); c++) if ((r !== g.r1 || c !== g.c1) && G.engine.value(G.sid, r, c) != null) filled.push(1);
+    const go = () => apply([{ op: "merge", range: rangeText(X.clip(g)) }]);
+    const still = X.still();
+    if (filled.length) confirmDialog({ title: "Merge cells?", body: "Merging keeps only the top left cell's value.", confirm: "Merge" }).then((y) => y && still() && go()); else go();
   }
-  dock.addEventListener("mousedown", (e) => { if (e.target.closest("button")) e.preventDefault(); });
-  dock.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-a]");
-    if (!b) return;
-    if (G.editing) X.commitEdit();
-    const a = b.dataset.a;
+
+  // ---------- what the bottom toolbar opens (viewer/sheet-dock.js)
+
+  // a: the button's data-a; b: the button, or the one in its place since
+  function dockAct(a, b) {
+    if (!b.isConnected) b = X.dock.el.querySelector(`[data-a="${a}"]`) || X.dock.el;
     const act = {
-      b: () => toggleStyle("b"), i: () => toggleStyle("i"),
       u: () => openMenu(b, [
         { label: "Underline", icon: "underline", checked: !!curStyle().u, hint: K("⌘U"), onSelect: () => toggleStyle("u") },
         { label: "Strikethrough", iconHtml: si("strike"), checked: !!curStyle().st, hint: K("⇧⌘X"), onSelect: () => toggleStyle("st") },
@@ -264,9 +193,6 @@ export function createMenus(X) {
       ]),
       color: () => colours(b, "color"), fill: () => colours(b, "fill"), borders: () => borders(b),
       table: () => tableButton(b), chart: () => chartMenu(b), numfmt: () => numberFormat(b),
-      decLess: () => decimals(-1), decMore: () => decimals(1),
-      dollar: () => fmtRanges({ fmt: /[$]/.test(curCell()?.fmt || "") ? null : "$#,##0.00" }),
-      percent: () => fmtRanges({ fmt: /%/.test(curCell()?.fmt || "") ? null : "0%" }),
       size: () => openMenu(b, SIZES.map((n) => ({ label: String(n), checked: (curStyle().size || 10) === n, onSelect: () => fmtRanges({ style: { size: n === 10 ? null : n } }) }))),
       wrap: () => openMenu(b, [
         { label: "Overflow", iconHtml: si("overflow"), checked: !curStyle().wrap, onSelect: () => fmtRanges({ style: { wrap: null } }) },
@@ -280,7 +206,7 @@ export function createMenus(X) {
       ]),
       dropdown: () => setType("dropdown"), person: () => setType("person"), date: () => setType("date"), checkbox: () => setType("checkbox"),
       more: () => openMenu(b, [
-        ...(dock.classList.contains("narrow") ? narrowItems(b, dock.dataset.kind) : []),
+        ...(X.dock.el.classList.contains("narrow") ? narrowItems(b, X.dock.el.dataset.kind) : []),
         { label: "Insert rows", iconHtml: si("insRow"), items: insertRowItems() },
         { label: "Insert columns", iconHtml: si("insCol"), items: insertColItems() },
         { label: mergedHere() ? "Unmerge cells" : "Merge cells", iconHtml: si("merge"), onSelect: () => toggleMerge() },
@@ -289,11 +215,9 @@ export function createMenus(X) {
         "-",
         { label: "More actions", icon: "more", onSelect: () => { const r = b.getBoundingClientRect(); cellMenu(r.left, r.top - 8, true); } },
       ]),
-      ask: () => askAgent(),
     }[a];
-    // (what opens a menu with the other parts' rows in it waits for them, right after the page's first look)
-    if (act) ["more", "table", "chart"].includes(a) ? X.whole(act) : act();
-  });
+    act?.();
+  }
   // What a narrow bar leaves out, first in its ··· menu.
   function narrowItems(b, kind) {
     const st = curStyle();
@@ -322,32 +246,6 @@ export function createMenus(X) {
     );
     return [...items, "-"];
   }
-  addEventListener("resize", () => updateDock());
-  // a side panel or the chat opening or closing changes the room the bar has (sheet.css: 360px beside it)
-  new MutationObserver(() => updateDock()).observe(document.body, { attributes: true, attributeFilter: ["class"] });
-  function decimals(by) {
-    const v = G.engine.value(G.sid, G.sel.r, G.sel.c);
-    const f = changeDecimals(curCell()?.fmt || G.engine.fmtOf(G.sid, G.sel.r, G.sel.c), by, typeof v === "number" ? v : null);
-    fmtRanges({ fmt: f });
-  }
-  function mergedHere() { return !!mergeAt(G.sheet(), G.sel.r, G.sel.c); }
-  function toggleMerge() {
-    const g = sel();
-    if (mergedHere()) { apply([{ op: "unmerge", range: rangeText(mergeAt(G.sheet(), G.sel.r, G.sel.c)) }]); return; }
-    if (X.blockRuns().length > 1) { toast("You sorted these rows just for you, and in the sheet they don't lie together, so they can't be merged.", { error: true }); return; }
-    if (g.r1 === g.r2 && g.c1 === g.c2) { toast("Select two or more cells to merge"); return; }
-    const filled = [];
-    for (let r = g.r1; r <= Math.min(g.r2, g.r1 + 200); r++) for (let c = g.c1; c <= Math.min(g.c2, g.c1 + 50); c++) if ((r !== g.r1 || c !== g.c1) && G.engine.value(G.sid, r, c) != null) filled.push(1);
-    const go = () => apply([{ op: "merge", range: rangeText(X.clip(g)) }]);
-    const still = X.still();
-    if (filled.length) confirmDialog({ title: "Merge cells?", body: "Merging keeps only the top left cell's value.", confirm: "Merge" }).then((y) => y && still() && go()); else go();
-  }
-  function askAgent(extra = "", end = ": ") {
-    const g = X.clip(sel());
-    const where = g.r1 === g.r2 && g.c1 === g.c2 ? `cell ${addr(g.r1, g.c1)}` : `range ${rangeText(g)}`;
-    X.ctx.chat()?.open(`In the sheet “${X.sheetName()}”, ${where}${extra}${end}`);
-  }
-  X.askAgent = askAgent;
 
   // ---------- colours and borders
 
@@ -1259,9 +1157,8 @@ export function createMenus(X) {
 
   function place() { if (pop?.el && pop.anchor === null && pop.follow) pop.place(); }
 
-  updateDock();
   return {
-    updateDock, showStrip, place, atMenu, pickOption, datePicker, headerMenu, cellMenu, tabMenu, sheetList, nameMenu, newMenu, titleMenu, splitColumn,
+    dockAct, place, atMenu, pickOption, datePicker, headerMenu, cellMenu, tabMenu, sheetList, nameMenu, newMenu, titleMenu, splitColumn,
     tableMenu, tableMenuAt, filterColumn, closePop, editOptions,
   };
 }

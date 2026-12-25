@@ -6,7 +6,7 @@ import { systemLook, inSystem, withValues } from "../viewer/chart-system.js";
 import { chartHtml, lookOf, specOf } from "../viewer/slide-chart.js";
 import { drawCharts, chartTags } from "../viewer/chart-from.js";
 import { inkOn, PALETTE } from "../viewer/chart-draw.js";
-import { chartsOnSystem } from "../viewer/deck-looks.js";
+import { chartsOnSystem } from "../viewer/deck-look-charts.js";
 
 const THEME = ":root { --ink: #10222b; --ink-2: #4a5d66; --line: #d5dee2; --accent: #0f7173; --font: 'Manrope', sans-serif; }";
 const sy = { vars: { ink: "#10222b", accent: "#0f7173" }, kit: { colors: [{ name: "tide", value: "#0f7173" }, { name: "buoy.red", value: "#d1495b" }, { name: "sand", value: "#f6f1e7" }], charts: ["tide", "buoy.red"] } };
@@ -61,7 +61,7 @@ test("the editor's preview shows the colours as they are now, by no name of the 
   assert.ok(specOf(/data-oa-chart="([^"]*)"/.exec(html)[1].replace(/&quot;/g, '"')));
 });
 
-// A deck's charts from before a change of its system (deck-looks.js chartsOnSystem).
+// A deck's charts from before a change of its system (deck-look-charts.js).
 const kitHad = { ...sy, kit: { ...sy.kit, had: { "#0f7173": "tide", "#d1495b": "buoy.red", "#f6f1e7": "sand", "#224488": "tide" } } };
 const nowLook = () => ({ ...systemLook(lookOf(THEME), kitHad), slideW: 1920 });
 const drawnOff = async (more) => (await drawCharts(tag(spec(more)), { look: { ...off, slideW: 1920 } })).html;
