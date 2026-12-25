@@ -121,6 +121,7 @@
 
 ### Sheets
 
+- Return after a tab's new name no longer empties the cell you had picked: the line it types went into that cell and took the place of what was there. The same after a filter or a chart asked for in words.
 - Pick an empty cell and ask for a chart: it is of the one list on the tab, and stands where you picked. It only said to select the numbers first.
 - A row you put in right under the names of a list is counted by every total that reads those rows. On an invoice the total took it in and the VAT by rate gave a wrong amount or an error.
 - A row typed under a list whose columns are named by a month, a year or a week number (Jan 26, 2026, 1) counts in the totals, the colours and the other tabs. Only the chart took it in; the totals left it out without a word.
