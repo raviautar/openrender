@@ -49,7 +49,7 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 - Word files come in as docs: headings with their numbers, lists, tables, pictures, footnotes, equations, headers and footers, comments with their replies, and tracked changes as suggestions by who made them. They go back out the same way, on A4 or Letter, with page numbers, a table of contents, Word's own highlights and numbered captions. A Word file can also go into the open doc at the cursor.
 - A Word file of your doc that a colleague changed comes back onto that doc: changes as suggestions, comments as comments, your words as they are until you accept. Changes made without tracking come too. What isn't certain waits apart, says why, and Accept all leaves it.
 - Suggestions are smaller: one cell, one row, one paragraph at a time, by you, an agent or a Word file. One whose words you changed since isn't put in over yours.
-- Version history compares any two versions. Each paragraph, list or table that isn't in today's doc has Put back, and each paragraph of an agent's change has an Undo of its own.
+- Version history compares any two versions. Each paragraph, list or table that isn't in today's doc, or was changed since, has Put back, and each paragraph of an agent's change has an Undo of its own.
 - Two docs side by side, marked against each other, with Take this and Take out for a paragraph.
 - A comment can go on a picture, a chart, a table's row or words in a cell. When an agent rewrites the words a comment is on, the comment goes onto the new ones.
 - You and an agent in one doc: your caret stays in your own line, ⌘Z takes back only your own change, and two changes to one table lose no word. A deleted tab comes back with ⌘Z.
