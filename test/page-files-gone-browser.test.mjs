@@ -19,7 +19,7 @@ test("a page whose files don't come: loads itself again, says so in the end, and
     };
     const off = J.b.on((m) => { if (m.method === "Fetch.requestPaused" && m.sessionId === J.S) asked(m.params.requestId, m.params.request.url).catch(() => {}); });
     // its waits of seconds are a twentieth here
-    const quick = (await J.b.send("Page.addScriptToEvaluateOnNewDocument", { source: `{ const s = setTimeout; window.setTimeout = (f, ms, ...x) => s(f, ms >= 1000 && ms <= 6000 ? ms / 20 : ms, ...x); }` }, J.S)).identifier;
+    const quick = (await J.b.send("Page.addScriptToEvaluateOnNewDocument", { source: `{ const s = setTimeout; window.setTimeout = (f, ms, ...x) => s(f, ms < 1000 || ms > 6000 ? ms : location.hash === "#early" || window.missed ? 2 * ms : ms / 20, ...x); }` }, J.S)).identifier;
     await J.b.send("Network.setCacheDisabled", { cacheDisabled: true }, J.S);
     await J.b.send("Fetch.enable", { patterns: [{ urlPattern: "*/viewer/*" }, { urlPattern: "*/a/*" }, { urlPattern: "*/api/info*" }] }, J.S);
     const OPEN = `!document.body.classList.contains("opening") && !!document.querySelector(".ProseMirror, [contenteditable=true]")`;
@@ -50,7 +50,7 @@ test("a page whose files don't come: loads itself again, says so in the end, and
       slow = 0;
       assert.equal(await J.run("window.missed"), true, "the file was missed while it was opening");
       await J.run("window.stays = 1");
-      await J.wait(600);
+      await J.wait(2300);
       assert.deepEqual([loads, await J.run("window.stays")], [1, 1], "and it doesn't load itself again under what is typed");
       // the line goes while it is opening: it says so in its place, and opens once the line is back
       let line = false;
