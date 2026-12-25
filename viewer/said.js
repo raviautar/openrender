@@ -20,3 +20,10 @@ export function signFrom(e, id) {
 }
 // A question of an agent's server, as the page answers it: one with a question id the site makes.
 export const askedHere = (e) => e?.type === "where" && typeof e.q === "string" && /^[a-z0-9]{1,16}$/.test(e.q);
+
+// Words picked in a text, for that list: whole when short, else how they begin and end, on one line. The server keeps 200
+// characters of each (lib/http.mjs).
+export function wordsPicked(words, max = 110) {
+  const w = String(words || "").replace(/\s+/g, " ").trim(), a = Math.round(max * 0.6);
+  return w.length <= max ? `“${w}”` : `“${w.slice(0, a).trimEnd()} … ${w.slice(w.length - (max - a)).trimStart()}”`;
+}

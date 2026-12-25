@@ -42,3 +42,22 @@ test("a page that opens with nothing picked says so: what a page that is gone ha
 test("a read-only page says nothing", () => {
   assert.equal(tellSelected({ id: "d1", readOnly: true }, () => ["x"], { send: () => { throw new Error("sent"); } }), null);
 });
+
+test("on a slow line one goes at a time, the newest after it; only a page that is going asks for it to be kept", async () => {
+  const was = globalThis.fetch, asked = [], answer = [];
+  let t;
+  globalThis.fetch = (url, o) => { asked.push([JSON.parse(o.body).items, !!o.keepalive]); return new Promise((r) => answer.push(r)); };
+  try {
+    let items = ["one"];
+    const doc = { ...target(), visibilityState: "visible", hasFocus: () => true }, win = target();
+    t = tellSelected({ id: "d1" }, () => items, { doc, win, every: 10, hold: 5 });
+    await wait(60); items = ["two"]; await wait(60); items = ["three"]; await wait(60);
+    assert.deepEqual(asked, [[["one"], false]], "the others wait for its answer");
+    answer[0]({ ok: true }); await wait(20);
+    assert.deepEqual(asked.slice(1), [[["three"], false]], "the newest, not the one in between");
+    items = ["four"]; await wait(40); win.fire("pagehide");
+    assert.deepEqual(asked.slice(2), [[[], true]], "going: nothing is picked here any more, at once");
+    answer[1]({ ok: true }); await wait(20);
+    assert.equal(asked.length, 3, "and nothing after it");
+  } finally { t?.stop(); globalThis.fetch = was; }
+});

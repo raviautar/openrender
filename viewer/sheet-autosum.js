@@ -1,5 +1,5 @@
 // OpenRender sheets: AutoSum (⌥=), what a person would add up in a cell: the numbers above it, else the ones left of it.
-// No DOM here.
+// No DOM here but in sum(), the press.
 //
 //   sumFor(at, see) -> "B2:B9" | "B5,B10" | null      the cells a sum in the cell at {r, c} would take
 //   sumsFor(g, see) -> {puts: [{r, c, f}], taken: ["B10"]}      a block selected: a sum under each of its columns of
@@ -14,6 +14,8 @@
 // doesn't end them, and neither do rows of the same list that have no number yet (as Excel takes them).
 
 import { addr, rangeText, refsIn } from "./sheet-formula.js";
+import { isDateFormat } from "./sheet-format.js";
+import { toast, touchOnly } from "./ui.js";
 import { regionAround } from "./sheet-ops.js";
 import { linesOf } from "./sheet-lines.js";
 
@@ -103,4 +105,24 @@ export function sumsFor(g, see) {
   // both: the corner adds up the sums under the columns
   if (row && col) put(g.r2, g.c2, said(before({ r: g.r2, c: g.c2 }, { ...see, value: (r, c) => (r === g.r2 && puts.some((x) => x.r === r && x.c === c) ? 1 : value(r, c)) }, g.c1)));
   return { puts, taken };
+}
+
+// The press itself: ready in the cell for Enter; several cells selected: their sums at once. The rest are sheet.js's own.
+export async function sum({ G, X, several, selRange, startEdit, cancelEdit, edText, isProtected, guard, apply, widen }) {
+  const see = { S: G.sheet(), value: (r, c) => G.engine.value(G.sid, r, c), date: (r, c) => isDateFormat(G.engine.fmtOf(G.sid, r, c) || "") };
+  if (!several() || G.readOnly) {
+    const { r, c } = G.sel, refs = sumFor({ r, c }, see), go = () => {
+      // (a phone: at once, as its number pad has no Return)
+      if (refs && touchOnly()) { cancelEdit(); if (apply([{ op: "cells.set", at: addr(r, c), values: [[`=SUM(${refs})`]] }])) { widen(G.sheet(), r, c); X.undoToast(`Added up ${refs}`); } return; }
+      startEdit({ text: `=SUM(${refs || ""})`, origin: "type" }); if (G.editing && !refs) edText.setSelectionRange(5, 5);
+    };
+    if (G.readOnly || !isProtected(r, c)) go(); else if (await guard([{ r1: r, c1: c, r2: r, c2: c }])) go();
+    return;
+  }
+  const { puts, taken } = sumsFor(X.clip(selRange()), see);
+  if (!puts.length) { toast(taken.length ? `${taken[0]} holds something already, so nothing was added up there` : "Select numbers to add them up", { error: true }); return; }
+  if (!(await guard(puts.map(({ r, c }) => ({ r1: r, c1: c, r2: r, c2: c }))))) return;
+  if (!apply(puts.map(({ r, c, f }) => ({ op: "cells.set", at: addr(r, c), values: [[f]] })))) return;
+  for (const { r, c } of puts) widen(G.sheet(), r, c);
+  if (taken.length) toast(`${taken.slice(0, 3).join(", ")}${taken.length > 3 ? ` and ${taken.length - 3} more` : ""} ${taken.length > 1 ? "hold" : "holds"} something already and stayed`);
 }
