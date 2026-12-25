@@ -270,6 +270,9 @@ body.notes-off #slide-notes { display: none; }
 .player .pl-stage { position: absolute; inset: 0; overflow: hidden; touch-action: pan-y pinch-zoom; }   /* a swipe sideways is ours */
 .player.with-notes .pl-stage { bottom: var(--pl-notes, 22vh); }
 .player .pl-box { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; background: #000; }
+.player .pl-blank { position: absolute; inset: 0; z-index: 3; background: #000; cursor: none; }
+.player .pl-blank.is-white { background: #fff; }
+.pr-blank { margin: 0 0 8px; padding: 6px 10px; border-radius: 8px; background: var(--soft, #eef1f6); font-size: 13px; }
 .player .pl-frame { position: absolute; inset: 0; border: 0; display: block; visibility: hidden; pointer-events: none; background: #fff; }
 .player .pl-frame.on { visibility: visible; }
 .player .pl-notes {
