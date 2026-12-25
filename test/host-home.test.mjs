@@ -209,12 +209,12 @@ test("hosted search: weeks back and months on the person's clock; a day with wor
   const rye = await ann.find("rye three weeks ago", "&tz=0");
   assert.deepEqual([ids(rye), rye.day, rye.total], [[a], "3 weeks ago", 1], "the words in that week's renders");
   assert.equal(lists() - before, 1, "one pass over the renders, not one for that week's and one for all");
-  // "monday rye": rye in Monday's renders first, then the name with all the words, from long ago
+  // "monday rye": the one named so first (search's rule), then rye in Monday's renders
   const name = new Date(at(sinceMonday + 18)).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" });
   Object.assign(row(a), { created_at: old, updated_at: at(((today.getUTCDay() - new Date(at(sinceMonday + 18)).getUTCDay() + 7) % 7) || 7) });
   Object.assign(row(c), { title: `${name} rye plan` });
   const both = await ann.find(`${name} rye`, "&tz=0");
-  assert.deepEqual([ids(both), both.results.map((x) => !!x.then), both.total], [[a, c], [true, false], 2], "that day's first, then the name as typed");
+  assert.deepEqual([ids(both), both.results.map((x) => !!x.then), both.total, both.named], [[c, a], [false, true], 2, 1], "the name as typed first, then that day's");
   const month = new Date(at(sinceMonday + 18)).toLocaleDateString("en-US", { month: "long", timeZone: "UTC" });
   Object.assign(row(a), { created_at: at(sinceMonday + 18) });
   const m = await ann.find(`in ${month.toLowerCase()}`, "&tz=0");
