@@ -12,6 +12,10 @@ import { journey, skip } from "./journey-kit.mjs";
 const V = path.join(path.dirname(fileURLToPath(import.meta.url)), "../viewer");
 // every part some file asks for with later("./x.js")
 const LATE = new Set(fs.readdirSync(V).filter((f) => f.endsWith(".js") && f !== "later.js").flatMap((f) => [...fs.readFileSync(path.join(V, f), "utf8").matchAll(/\blater\("\.\/([\w-]+\.js)"/g)].map((m) => m[1])));
+// what a kind's page starts with (its imports, and theirs) comes with it, also when another file asks for it later
+const START = { sheet: "sheet.js", slides: "slides.js", design: "design.js", whiteboard: "whiteboard.js", doc: "doc.js", data: "dash.js", "design-system": "ds.js" };
+const withIt = (f, got = new Set()) => { if (!got.has(f)) { got.add(f); for (const m of fs.readFileSync(path.join(V, f), "utf8").matchAll(/^(?:import|export) [^"]*?from "\.\/([\w-]+\.js)"/gm)) withIt(m[1], got); } return got; };
+const lateFor = (type) => { const first = withIt(START[type]); return new Set([...LATE].filter((f) => !first.has(f))); };
 
 const file = (J, a, f) => fetch(`${J.s.url}/a/${a.id}/files/project/${f}`).then((r) => r.text()).then((t) => t.replace(/<[^>]+>/g, " ").replace(/\s+/g, " "));
 const inFrame = (J, sel, fx, fy) => J.run(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.left + r.width * ${fx}, r.top + r.height * ${fy}]; })()`);
@@ -46,13 +50,20 @@ const KINDS = {
     type: async (J) => { await J.click(`document.querySelector(".doc-editor .blk")`, "its first line"); await J.type("Doors at five"); },
     kept: async (J, a) => (await J.call(`/api/artifacts/${a.id}/doc/tabs/${(await J.call(`/api/artifacts/${a.id}/doc`)).tabs[0].id}`)).markdown, word: "Doors at five",
   },
-  data: { there: `!!document.querySelector("iframe")?.offsetWidth` },
+  data: {
+    make: async (J, a) => {
+      const from = await J.call("/api/artifacts", { type: "sheet", title: "Bread" });
+      await J.call(`/api/artifacts/${from.id}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["Bread", "Sold"], ["Rye", 12], ["Spelt", 9]] }] });
+      await J.call(`/api/artifacts/${a.id}/dash/start`, { artifact: from.id });
+    },
+    there: `!!document.querySelector("iframe")?.offsetWidth`,
+  },
   "design-system": { there: `(document.querySelector("#ds-stage")?.innerText || "").trim().length > 40` },
 };
 
 for (const [type, K] of Object.entries(KINDS)) test(`${type}: used in its first second, the rest of its page held back, then cut off once`, { skip, timeout: 60000 }, async () => {
   await journey(async (J) => {
-    const a = await J.call("/api/artifacts", { type, title: "Bread week" });
+    const a = await J.call("/api/artifacts", { type, title: "Bread week" }), LATE = lateFor(type);
     await K.make?.(J, a);
     // "slow": its first files take 80 ms each, the late ones don't come; "cut": the late ones fail; "on": all come
     let line = "slow", held = [];
@@ -90,7 +101,7 @@ for (const [type, K] of Object.entries(KINDS)) test(`${type}: used in its first 
 // A button that comes late, or one whose words change, moves the others away from under a press.
 for (const [type, K] of Object.entries(KINDS)) test(`${type}: its buttons stay where they are when the rest of the page comes in, and the arrow by Comment has its menu at once`, { skip, timeout: 60000 }, async () => {
   await journey(async (J) => {
-    const a = await J.call("/api/artifacts", { type, title: "Bread week" });
+    const a = await J.call("/api/artifacts", { type, title: "Bread week" }), LATE = lateFor(type);
     await K.make?.(J, a);
     let on = false; const held = [], pass = (m) => J.b.send("Fetch.continueRequest", { requestId: m.requestId }, J.S).catch(() => {});
     const off = J.b.on((e) => {
