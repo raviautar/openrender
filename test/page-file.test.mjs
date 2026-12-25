@@ -43,7 +43,7 @@ test("a dashboard's source as CSV, and a code file as itself", async () => {
   const c = await saved({ id: dash, format: "csv" });
   assert.match(path.basename(c.at), /^Harbour _ sales - sales( \(\d+\))?\.csv$/);
   assert.match(c.body.toString(), /month,boats\r?\nJan,12/);
-  await refused("export_artifact", { id: dash, format: "csv", source: "nope", path: out }, /no source nope: sales/);
+  await refused("export_artifact", { id: dash, format: "csv", source: "nope", path: out }, /no source nope: give source, one of sales/);
   await refused("export_artifact", { id: dash, format: "xlsx", path: out }, /a dashboard exports as html, pdf, csv, not xlsx/);
   const { id } = await ok("create_code", { kind: "code", language: "python", title: "Tides", code: "print('tide')\n" });
   const f = await saved({ id });

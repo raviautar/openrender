@@ -85,7 +85,7 @@ A slide is named by its id, its file or its number (`"3"`).
 
 ## A good deck
 
-- Make the theme this talk's first: `edit_file` `project/theme.css` for `--font` (with its `@import`), `--ink`, `--ink-2`, `--accent` and `--slide-bg`. The deck starts with a neutral placeholder theme; the openrender skill's "first draft" has examples of choices.
+- Make the theme this talk's first: `set_deck {theme_css: ":root { ... }"}` with `--font` (and its `@import`), `--ink`, `--ink-2`, `--accent` and `--slide-bg` changes those and keeps the rest. The deck starts with a neutral placeholder theme; the openrender skill's "first draft" has examples of choices.
 
 - A heading that says the slide's point as a sentence ("Churn fell by half"), not a label ("Churn").
 - Few words on the slide; what you'd say goes in the notes.
