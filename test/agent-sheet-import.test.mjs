@@ -71,7 +71,7 @@ const PLAIN = { Plan: { xml: rows(["Item", "Cost"], ["Tea", 3], ["Total", "=SUM(
 test("a CSV becomes a new sheet named after the file, typed as a person would type it", async () => {
   const said = await ok("import_sheet", { path: put("July runs.csv", "Day,Km,Share\n2026-07-01,7.5,12%\n007,=1+2,\"a, b\"\n") }), id = idIn(said);
   assert.match(said, /^Made the sheet "July runs" \([\w-]+\) from July runs\.csv, 3 rows\n\/a\//);
-  assert.match(said, /Tab: s1 “Sheet1” A1:C3/);
+  assert.match(said, /Tab: s1 “July runs” A1:C3/);
   assert.doesNotMatch(said, /Tell the user|undo_change/);
   const v = await values(id);
   assert.deepEqual(v.rows.slice(1), [["2026-07-01", "7.5", "12%"], ["007", "3", "a, b"]]);
@@ -128,7 +128,7 @@ test("rows somebody moves after the file came in, or after a first write, are no
 test("into a sheet that is there: an empty tab is filled, one that holds something never is", async () => {
   const { id } = JSON.parse(await ok("create_artifact", { type: "sheet", title: "Book" }));
   const a = put("a.csv", "A\n1\n"), b = put("Sheet1.csv", "B\n2\n");
-  assert.match(await ok("import_sheet", { path: a, id }), /Added to "Book" .*a\.csv, 2 rows\n.*\nTab: s1 “Sheet1” A1:A2/);
+  assert.match(await ok("import_sheet", { path: a, id, sheet: "Sheet1" }), /Added to "Book" .*a\.csv, 2 rows\n.*\nTab: s1 “Sheet1” A1:A2/);
   const said = await ok("import_sheet", { path: b, id, sheet: "Sheet1" });
   assert.match(said, /“Sheet1” holds something, so the file has a tab of its own/);
   assert.match(said, /tab “Sheet1” is now “Sheet1 2”/);

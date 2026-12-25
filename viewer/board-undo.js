@@ -120,7 +120,8 @@ function revertItem(it, { was, now }, can) {
   const done = new Set(units.flat());
   for (const unit of units) {
     const keys = unit.filter((k) => k in now);
-    if (locked && keys.some((k) => k !== "parent")) continue;
+    // (an arrow is on the page of what it joins, locked or not)
+    if (locked && keys.some((k) => k !== "parent" && !(k === "page" && it.kind === "connector"))) continue;
     if (keys.every((k) => same(it[k], now[k]))) for (const k of keys) if (can(k, was[k] ?? null)) put(k, was[k]);
   }
   for (const k of Object.keys(now)) {

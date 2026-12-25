@@ -141,8 +141,20 @@ test("a CSV with more rows than a call takes arguments comes in, and one with to
   const up = (csv) => j("POST", `/api/artifacts/${a.id}/sheet/import?format=csv&sheet=s1&name=long.csv`, csv, "text/csv");
   const imp = await up("n\n" + "1\n".repeat(N));
   assert.deepEqual([imp.status, imp.data.rows, imp.data.cols], [200, N + 1, 1], JSON.stringify(imp.data));
-  const many = await up("1\n".repeat(500001));
-  assert.deepEqual([many.status, many.data.error], [413, "the file has more than 500,000 cells. Split it into smaller files."]);
+  const many = await up("1\n".repeat(1000001));
+  assert.deepEqual([many.status, many.data.error], [413, "the file has more than 1,000,000 cells. Split it into smaller files."]);
+});
+
+test("a CSV of over half a million cells comes in whole, as one step", async () => {
+  const a = (await j("POST", "/api/artifacts", { type: "sheet", title: "Export" })).data, rows = 75000, cols = 7;
+  const csv = `${Array.from({ length: cols }, (_, c) => `col ${c}`).join(",")}\n` + Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => r * 10 + c).join(",")).join("\n") + "\n";
+  const seq = async () => (await j("GET", `/api/artifacts/${a.id}/sheet`)).data.seq, was = await seq();
+  assert.ok(Number.isInteger(was));
+  const imp = await j("POST", `/api/artifacts/${a.id}/sheet/import?format=csv&sheet=s1&name=export.csv`, csv, "text/csv");
+  assert.deepEqual([imp.status, imp.data.rows, imp.data.cols], [200, rows + 1, cols], JSON.stringify(imp.data).slice(0, 300));
+  assert.equal(await seq(), was + 1, "one step, so one Undo");
+  const out = String((await j("GET", `/api/artifacts/${a.id}/sheet/export?format=csv`)).data).replace(/^\ufeff/, "").replace(/\r\n/g, "\n");
+  assert.ok(out.trim() === csv.trim(), `every cell where it was: ${out.length} and ${csv.length}`);
 });
 
 test("xlsx export and import through the API: a fresh book takes the file's sheets", async () => {

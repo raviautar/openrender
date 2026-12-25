@@ -9,10 +9,10 @@
 // The parts: sheet-grid.js draws; sheet-menus.js holds the bottom toolbar and the menus; sheet-side.js the charts over
 // the grid, comments on cells, version history, import and export.
 
-import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, say, relTime, touchOnly, keyboardUp, keyboardBar, shownTop } from "./ui.js";
+import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, say, relTime, touchOnly, keyboardUp, keyboardBar, shownTop, shownBottom } from "./ui.js";
 import { K, pressed } from "./keys.js";
-import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, parse, refRange, shiftFormula, moveFormula, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
-import { editText, displayGeneral, formatValue, isDateFormat, parseInput, todayIn, nowIn, LOCALES } from "./sheet-format.js";
+import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, parse, ownForm, refRange, shiftFormula, moveFormula, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
+import { editText, typedDay, displayGeneral, formatValue, isDateFormat, parseInput, todayIn, nowIn, LOCALES } from "./sheet-format.js";
 import { FUNCS, FUNC_NAMES } from "./sheet-funcs.js";
 import { sheetSystem } from "./sheet-system.js";
 import { createEngine } from "./sheet-engine.js";
@@ -26,9 +26,12 @@ import { createGrid, REF_COLORS, openingZoom } from "./sheet-grid.js";
 import { createMenus, SI } from "./sheet-menus.js";
 import { createSide } from "./sheet-side.js";
 import { createNotes } from "./sheet-notes.js";
+import { createSaid } from "./sheet-saidbox.js";
 import { createPivotPanel } from "./sheet-pivot-panel.js";
 import { createWhose } from "./sheet-whose.js";
 import { createFix, plainWords } from "./sheet-fix.js";
+import { createTrace } from "./sheet-trace.js";
+import { createTryout } from "./sheet-try.js";
 import { createMine } from "./sheet-mine.js";
 import { createGroups } from "./sheet-groups.js";
 import { createSources } from "./sheet-source.js";
@@ -38,12 +41,14 @@ import { shown } from "./threads.js";
 import { compareBooks, compareValues, tabChanged, marksFor, cellText } from "./sheet-compare.js";
 import { takeOps, writtenIn, apartLine } from "./sheet-back.js";
 import { compareSelect, changesButton, setChanges, wireChanges, legend } from "./versions.js";
+import { askName, nameButton, verLabel as called } from "./version-name.js";
 
 const enc = encodeURIComponent;
 const $ = (s, el = document) => el.querySelector(s);
 const CLIENT = "page-" + Math.random().toString(36).slice(2, 10);
 const rid = (p) => p + Math.random().toString(36).slice(2, 9);
 const FULL_R = MAX_ROWS - 1, FULL_C = MAX_COLS - 1;
+const TRYING = "You're trying other numbers. Keep them, or close the panel, to edit the sheet.";
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 async function req(method, url, body) {
@@ -193,6 +198,8 @@ export async function startSheet(A, ctx) {
   const mine = X.mine = createMine(X, { button: foot.querySelector(".sx-views"), redraw: ({ sort }) => { seeRows({ sort }); grid.layout(); updateBars(); } });
   X.whose = createWhose(X);
   X.fix = createFix(X);
+  X.trace = createTrace(X);
+  X.tryout = createTryout(X);
   mine.load(h0.get("view"));
   seeRows({ sort: true });
   grid.layout();
@@ -208,6 +215,7 @@ export async function startSheet(A, ctx) {
   const side = createSide(X);
   const pivot = createPivotPanel(X);
   const notes = X.notes = createNotes(X);
+  X.said = createSaid(X);
   // The rows of a tab its filters hide, for an op that leaves them alone.
   X.hiddenRows = (sid) => { const S = G.model.sheets[sid], set = sid === G.sid ? G.hiddenRows : S ? filteredRows(S, sid, (id, r, c) => G.engine.show(id, r, c)) : new Set(); return set.size ? { skip: [...set].map((r) => r + 1) } : {}; };
   hooks.X = X;
@@ -362,7 +370,7 @@ export async function startSheet(A, ctx) {
   // ops on the model; record: an undo step; returns {results, undo, changed} or null when the ops are refused
   // tell: false leaves what rows put in took in (out.grewSaid) to the caller's own line, so one step has one Undo toast
   function apply(ops, { record = true, sel = null, refused = "", tell = true } = {}) {
-    if (G.readOnly) { toast(G.viewing ? "This is an older version. Restore it, or go back to the current one, to edit." : "This sheet is read-only"); return null; }
+    if (G.readOnly) { toast(G.viewing ? (G.viewing.trying ? TRYING : "This is an older version. Restore it, or go back to the current one, to edit.") : "This sheet is read-only"); return null; }
     ops = withIds(ops);
     // what the cells written under the data make grow is a step of its own, after them (growStep)
     if (record) ops = ops.map((o) => (GROWS.has(o.op) && o.grow === undefined && !(o.op === "cells.copy" && o.cut) ? { ...o, grow: false } : o));
@@ -550,6 +558,7 @@ export async function startSheet(A, ctx) {
       // Someone else's write came before ours: what ours did (a copy of a tab, say) may be other than what it did here.
       if (r.seq !== SY.seq + 1) SY.stale = { all: true };
       SY.seq = Math.max(SY.seq, r.seq);
+      side.historySoon();
     }
     if (!Q.size && !SY.stale && !SY.reading) { SY.base = SY.seq; SY.also = null; }      // nobody else wrote, and all of ours is in
     if (!Q.size) refetch();
@@ -631,6 +640,7 @@ export async function startSheet(A, ctx) {
       takeIn(d, want);
       // A read of some sheets says nothing of a write to another one: that one's own event does.
       SY.seq = Math.max(SY.seq, want.all || want.every ? d.seq || 0 : want.seq);
+      side.historySoon();
     }
   }
   // What others moved since the last read: our steps back and forward, the selection and what was copied go to where
@@ -1085,7 +1095,7 @@ export async function startSheet(A, ctx) {
   const keyboardMoved = () => { requestAnimationFrame(inKeyboardView); clearTimeout(kbLater); kbLater = setTimeout(inKeyboardView, 400); };
   for (const t of ["resize", "scroll"]) { window.visualViewport?.addEventListener(t, keyboardMoved); addEventListener(t, keyboardMoved); }
   function startEdit({ text = null, origin = "edit", caretEnd = true, from = "cell" } = {}) {
-    if (G.readOnly) { toast(G.viewing ? "This is an older version" : "This sheet is read-only"); return; }
+    if (G.readOnly) { toast(G.viewing ? (G.viewing.trying ? TRYING : "This is an older version") : "This sheet is read-only"); return; }
     const r = G.sel.r, c = G.sel.c;
     const cell = X.cell(r, c);
     if (cell?.type === "checkbox" && text == null) { toggleCheck(r, c); return; }
@@ -1153,7 +1163,7 @@ export async function startSheet(A, ctx) {
     }
     return out;
   }
-  G.typedRefs = () => (G.editing?.formula ? refsOf(edText.value).filter((x) => x.sid === G.sid) : []);
+  G.typedRefs = () => (G.editing?.formula ? refsOf(edText.value).filter((x) => x.sid === G.sid) : X.trace?.refs() || []);
   function paintHl(el, text, refs) {
     let html = "", at = 0;
     for (const r of refs) { html += esc(text.slice(at, r.start)) + `<span style="color:${r.color}">${esc(text.slice(r.start, r.end))}</span>`; at = r.end; }
@@ -1226,10 +1236,15 @@ export async function startSheet(A, ctx) {
     const pos = el.selectionStart, text = el.value;
     const word = /[A-Za-z][A-Za-z0-9_.]*$/.exec(text.slice(0, pos));
     const before = word ? text.slice(0, pos - word[0].length) : "";
-    const fnPos = word && /[=(,;+\-*/^&<>:\s]$/.test(before);
+    const fnPos = word && /[=(,;{+\-*/^&<>:\s]$/.test(before);
     let html = "";
-    const inWords = ctx.chat?.() && plainWords(text, knownName);
-    if (fnPos && word[0].length >= 1) {
+    // words after the =: "total of cost where status is paid", as the formula it is; else, and beside it, the agent writes it
+    const said = pos === text.length ? X.said.formula(text) : null, inWords = ctx.chat?.() && plainWords(text, knownName);
+    if (said) {
+      suggestIndex = Math.min(suggestIndex, inWords ? 1 : 0);
+      html = `<button type="button" class="${suggestIndex ? "" : "key"}" data-said="${esc(said.f)}"><span class="label two"><span><b>${esc(said.say)}</b></span><span class="desc">${esc(said.f)}</span></span></button>`;
+      sugg.classList.add("list");
+    } else if (fnPos && word[0].length >= 1) {
       const w = word[0].toUpperCase();
       const list = FUNC_NAMES.filter((n) => n.startsWith(w)).slice(0, 8);
       if (list.length && !(list.length === 1 && list[0] === w && text[pos] === "(")) {
@@ -1239,10 +1254,11 @@ export async function startSheet(A, ctx) {
         sugg.classList.add("list");
       }
     }
-    // Plain words are no formula: the agent writes it, first in the list, so Return hands them over.
+    // Plain words are no formula: the agent writes it, first in the list, so Return hands them over (under a formula read from them).
     if (inWords) {
       if (!html) { suggestIndex = 0; sugg.classList.add("list"); }
-      html = `<button type="button" class="${suggestIndex === 0 ? "key" : ""}" data-ask><span class="ask-ic">${icon("sparkle", 14)}</span><span class="label two"><span><b>Ask agent</b> for “${esc(inWords)}”</span><span class="desc">It writes the formula into ${addr(E.r, E.c)}. Nothing is sent before you send it.</span></span></button>${html}`;
+      const ask = `<button type="button" class="${suggestIndex === (said ? 1 : 0) ? "key" : ""}" data-ask><span class="ask-ic">${icon("sparkle", 14)}</span><span class="label two"><span><b>Ask agent</b> for “${esc(inWords)}”</span><span class="desc">It writes the formula into ${addr(E.r, E.c)}. Nothing is sent before you send it.</span></span></button>`;
+      html = said ? html + ask : ask + html;
     }
     if (!html) {
       sugg.classList.remove("list");
@@ -1259,17 +1275,27 @@ export async function startSheet(A, ctx) {
     sugg.hidden = false;
     const r = (E.from === "bar" ? $(".sx-field") : ed).getBoundingClientRect();
     sugg.style.left = Math.min(r.left, innerWidth - 340) + "px";
-    sugg.style.top = (r.bottom + 4) + "px";
+    // above the cell where there is no room under it
+    const h = sugg.offsetHeight, room = shownBottom() - 8;
+    sugg.style.top = (r.bottom + 4 + h > room && r.top - 4 - h > 8 ? r.top - 4 - h : r.bottom + 4) + "px";
   }
-  sugg.addEventListener("mousedown", (e) => { e.preventDefault(); const b = e.target.closest("[data-fn], [data-ask]"); if (b) pick(b); });
-  const knownName = (n) => Object.keys(G.model.book.names).some((x) => x.toLowerCase() === n.toLowerCase()) || Object.values(G.model.sheets).some((S) => (S.tables || []).some((t) => t.name?.toLowerCase() === n.toLowerCase()));
-  function pick(b) {
+  sugg.addEventListener("mousedown", (e) => { e.preventDefault(); const b = e.target.closest("[data-fn], [data-said], [data-ask]"); if (b) pickSugg(b); });
+  function pickSugg(b) {
+    if (b.dataset.said) { pickSaid(b.dataset.said); return; }
     if (b.dataset.fn) { pickFn(b.dataset.fn); return; }
     const E = G.editing, words = plainWords(edText.value, knownName);
     suggestIndex = 0;
     cancelEdit();
     if (E && words) X.fix.wanted(words, E.r, E.c);
   }
+  // the formula in the place of the words, to look at: Enter once more puts it in the cell
+  function pickSaid(f) {
+    const el = G.editing?.from === "bar" ? inputEl : edText;
+    el.value = f;
+    el.setSelectionRange(f.length, f.length);
+    onEditInput(el);
+  }
+  const knownName = (n) => Object.keys(G.model.book.names).some((x) => x.toLowerCase() === n.toLowerCase()) || Object.values(G.model.sheets).some((S) => (S.tables || []).some((t) => t.name?.toLowerCase() === n.toLowerCase()));
   function pickFn(name) {
     const el = G.editing?.from === "bar" ? inputEl : edText;
     const pos = el.selectionStart, w = sugg.dataset.word || "";
@@ -1287,9 +1313,9 @@ export async function startSheet(A, ctx) {
     e.stopPropagation();
     // Keys of a word being composed (Japanese, Chinese, Korean) are the keyboard's: its Enter ends the word, not the cell.
     if (e.isComposing || e.keyCode === 229) return;
-    const list = !sugg.hidden && sugg.classList.contains("list") ? [...sugg.querySelectorAll("[data-fn], [data-ask]")] : null;
+    const list = !sugg.hidden && sugg.classList.contains("list") ? [...sugg.querySelectorAll("[data-fn], [data-said], [data-ask]")] : null;
     if (list && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); suggestIndex = (suggestIndex + (e.key === "ArrowDown" ? 1 : list.length - 1)) % list.length; suggest(); return; }
-    if (list && (e.key === "Tab" || e.key === "Enter")) { e.preventDefault(); pick(list[suggestIndex]); return; }
+    if (list && (e.key === "Tab" || e.key === "Enter")) { e.preventDefault(); pickSugg(list[suggestIndex] || list[0]); return; }
     // Escape leaves the cell as it was, suggestions open or not (as in Excel and Google Sheets).
     if (e.key === "Escape") { e.preventDefault(); cancelEdit(); return; }
     if (e.key === "Enter" && (e.altKey || e.ctrlKey && !MAC)) {
@@ -1366,7 +1392,7 @@ export async function startSheet(A, ctx) {
     }
     const put = () => {
       if (E.gone) { toast(`Not saved: the row or column you were typing in was deleted meanwhile. You had typed: ${text}`, { error: true, ms: 15000 }); return true; }
-      const cell = G.model.sheets[E.sid]?.cells[addr(E.r, E.c)], val = cell?.fmt === "@" && !text.startsWith("=") ? { v: text } : text;
+      const cell = G.model.sheets[E.sid]?.cells[addr(E.r, E.c)], val = cell?.fmt === "@" && !text.startsWith("=") ? { v: text } : dayIn(text, cell) || text;
       // someone else's words that arrived in this cell while it was open here: said, with a way back, not lost unseen
       const now = cell ? editText(cell, G.model.book.locale) : "", theirs = now !== "" && now !== E.orig && now !== text && cell ? { ...cell } : null;
       const shownWas = theirs && G.engine.show(E.sid, E.r, E.c).text;
@@ -1383,6 +1409,8 @@ export async function startSheet(A, ctx) {
     focusSink();
     return ok;
   }
+  // "3 Mar" typed in a cell without a format of its own, or one of dates, is that day
+  const dayIn = (text, cell) => { const d = cell?.type || (cell?.fmt && !isDateFormat(cell.fmt)) ? null : typedDay(text, G.model.book.locale); return d && { v: d.v, fmt: cell?.fmt || d.fmt }; };
   // Today as the sheet's language writes a date (3/12/2027), where the sheet is.
   function today() {
     const locale = G.model.book.locale || "en-US";
@@ -1398,7 +1426,7 @@ export async function startSheet(A, ctx) {
     cancelEdit();
     if (runs.reduce((n, g) => n + (g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1), 0) > 100000) { toast("That's more than 100,000 cells: pick fewer, or fill with the handle", { error: true }); return; }
     if (!(await guard(runs))) return;
-    const one = (r, c) => (text.startsWith("=") ? moveFormula(text, r - E.r, c - E.c) : text);
+    const one = (r, c) => (text.startsWith("=") ? moveFormula(text, r - E.r, c - E.c) : dayIn(text, X.cell(r, c)) || text);
     apply(runs.map((g) => ({ op: "cells.set", at: addr(g.r1, g.c1), values: Array.from({ length: g.r2 - g.r1 + 1 }, (_, i) => Array.from({ length: g.c2 - g.c1 + 1 }, (_, j) => one(g.r1 + i, g.c1 + j))) })));
     focusSink();
   }
@@ -1498,11 +1526,12 @@ export async function startSheet(A, ctx) {
     side.selChanged();
     updateEmpty();
   }
-  function refsOfStatic(text) {
+  function refsOfStatic(text, sid = G.sid) {
     const keep = G.editing;
-    G.editing = { sid: G.sid };
+    G.editing = { sid };
     try { return refsOf(text); } finally { G.editing = keep; }
   }
+  X.refsIn = refsOfStatic;
   function rangeName(g) {
     if (g.r1 === 0 && g.r2 >= FULL_R) return g.c1 === g.c2 ? `${colName(g.c1)}:${colName(g.c2)}` : `${colName(g.c1)}:${colName(g.c2)}`;
     if (g.c1 === 0 && g.c2 >= FULL_C) return `${g.r1 + 1}:${g.r2 + 1}`;
@@ -1728,19 +1757,6 @@ export async function startSheet(A, ctx) {
     if (dx || dy) autoScroll = setInterval(() => { sc.scrollLeft += dx * 24; sc.scrollTop += dy * 24; dragTo(e.clientX, e.clientY); }, 30);
   });
   // Hovering a cell that shows an error: what the error means, in a line.
-  const ERR_SAYS = {
-    "#DIV/0!": "It divides by zero, or by an empty cell.",
-    "#NAME?": "It uses a name the sheet doesn't know: check the function's spelling.",
-    "#REF!": "It points to a cell, row, column or tab that was deleted.",
-    "#VALUE!": "A value of the wrong kind, like text where a number goes.",
-    "#N/A": "The lookup found nothing.",
-    "#CALC!": "There's nothing to show: no rows are left, or a LAMBDA wasn't given its values.",
-    "#NUM!": "A number out of range, or a LAMBDA that calls itself without end.",
-    "#SPILL!": "Its result needs the cells below and to the right to be empty.",
-    "#CYCLE!": "The formula leads back to its own cell.",
-    "#ERROR!": "The formula can't be read: check its brackets, commas and quotes.",
-    "#NULL!": "Two ranges that don't meet.",
-  };
   let errTipEl = null;
   // What a total leaves out without a word (engine leftOut()): a line for the text it skips, one for amounts it nets.
   const where = (x) => (x.sid === G.sid ? "" : sheetRef(sheetName(x.sid)) + "!") + addr(x.r, x.c);
@@ -1776,9 +1792,7 @@ export async function startSheet(A, ctx) {
       errTipEl.style.top = (e.clientY + 18) + "px";
       return;
     }
-    const v = h && h.area === "cell" && !G.editing ? G.engine.value(G.sid, h.r, h.c) : null;
-    const code = v && typeof v === "object" && v.error;
-    const lo = !code && h && (h.area === "cell" || h.area === "leftout") && !G.editing ? G.engine.leftOutKnown?.(G.sid, h.r, h.c) : null;
+    const lo = h && (h.area === "cell" || h.area === "leftout") && !G.editing ? G.engine.leftOutKnown?.(G.sid, h.r, h.c) : null;
     if (lo) {
       if (!errTipEl) { errTipEl = document.createElement("div"); errTipEl.className = "sx-errtip"; document.body.append(errTipEl); }
       errTipEl.replaceChildren(...leftOutSays(lo).map((x) => { const d = document.createElement("div"), b = document.createElement("b"); b.textContent = x.head; if (x.head) d.append(b, " "); d.append(x.more); return d; }));
@@ -1786,30 +1800,9 @@ export async function startSheet(A, ctx) {
       errTipEl.style.top = (e.clientY + 18) + "px";
       return;
     }
-    if (!code) { errTipEl?.remove(); errTipEl = null; return; }
-    const { say } = errSays(h.r, h.c);
-    if (!errTipEl) { errTipEl = document.createElement("div"); errTipEl.className = "sx-errtip"; document.body.append(errTipEl); }
-    errTipEl.innerHTML = `<b>${esc(code)}</b> ${esc(say)}`;
-    errTipEl.style.left = Math.min(e.clientX + 14, innerWidth - 300) + "px";
-    errTipEl.style.top = (e.clientY + 18) + "px";
+    // (an error says what is wrong in a card one can press: viewer/sheet-notes.js)
+    errTipEl?.remove(); errTipEl = null;
   }
-  // What the error a cell shows means, in a line: {code, say}, or null.
-  function errSays(r, c) {
-    const code = G.engine.value(G.sid, r, c)?.error;
-    if (!code) return null;
-    let say = ERR_SAYS[code] || "The formula gives an error.";
-    if (code === "#ERROR!") { const f = X.cell(r, c)?.f; try { if (f) { parse(f); say = "It takes too long to work out."; } } catch {} }
-    if (code === "#NAME?") {
-      const f = String(X.cell(r, c)?.f || "");
-      const unknown = [...f.matchAll(/([A-Za-z][A-Za-z0-9_.]*)\s*\(/g)].map((m) => m[1].toUpperCase()).find((n) => !FUNCS[n] && !Object.keys(G.model.book.names).some((x) => x.toUpperCase() === n));
-      if (unknown) {
-        const like = { AVG: "AVERAGE", MEAN: "AVERAGE", CONCATENATE: "CONCAT", LEN: "LEN", COUNTA: "COUNTA", AVERAGEA: "AVERAGE" }[unknown] || FUNC_NAMES.find((n) => n.startsWith(unknown.slice(0, 3)));
-        say = `There's no function called ${unknown}.` + (like ? ` Did you mean ${like}?` : "");
-      }
-    }
-    return { code, say };
-  }
-  X.errSays = errSays;
   sc.addEventListener("pointerleave", (e) => { if (e.pointerType !== "touch") { errTip(null); notes.leave(); } });
   // A finger has no hover: a tap on the cell says what its error means, until the next tap, a scroll or typing.
   function tapTip(h, e) {
@@ -1979,7 +1972,7 @@ export async function startSheet(A, ctx) {
     const el = G.editing.from === "bar" ? inputEl : edText;
     const before = el.value.slice(0, el.selectionStart).replace(/\s+$/, "");
     if (G.editing.point && el.selectionStart === G.editing.point.end) return true;
-    return /[=(,;+\-*/^&<>:]$/.test(before);
+    return /[=(,;{+\-*/^&<>:]$/.test(before);
   }
   function startPoint(h, e) {
     const E = G.editing;
@@ -2480,7 +2473,7 @@ export async function startSheet(A, ctx) {
   };
   G.filteredTables = () => (G.sheet().tables || []).filter((t) => { const x = mine.seen(t); return x.query || Object.keys(x.filters || {}).length; }).map((t) => parseRange(t.range)).filter(Boolean);
   const drawn = [];
-  G.afterDraw = () => { if (G.editing) placeEditor(); side.place(); X.fix.place(); menus.place(); groups.place(); for (const fn of drawn) fn(); };
+  G.afterDraw = () => { if (G.editing) placeEditor(); side.place(); X.fix.place(); X.trace.place(); X.tryout.place(); menus.place(); groups.place(); for (const fn of drawn) fn(); };
   G.onScroll = () => { closeMenu(); errTip(null); };
 
   // ---------- versions: an older one shown read-only
@@ -2488,6 +2481,7 @@ export async function startSheet(A, ctx) {
   // list: the versions, newest first, so it can be compared with the one before, now, or another.
   async function showVersion(v, data, list = []) {
     if (G.editing) commitEdit();
+    X.tryout.close();
     if (!G.viewing) G.viewing = { liveModel: G.model, liveEngine: G.engine, cache: new Map() };
     G.viewing.v = v;
     G.viewing.data = data;
@@ -2503,9 +2497,16 @@ export async function startSheet(A, ctx) {
     bar.hidden = false;
     const when = new Date(v.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
     const who = shown(v.author)?.name || "someone";
-    bar.innerHTML = `<span class="sx-vwhat" title="The version of ${esc(when)} by ${esc(who)}">${esc(when)} · ${esc(who)}</span><span class="grow"></span>${changesButton()}${list.length > 1 ? compareSelect(list, v, "", verLabel) : ""}<button type="button" class="btn sx-putback" title="The selected cells as they are in this version, in today's sheet; the rest stays as it is now">Put these cells back</button><button type="button" class="btn sx-back">Back to current</button><button type="button" class="btn primary sx-restore" title="Restore this version">Restore</button>`;
+    bar.innerHTML = `<span class="sx-vwhat" title="The version of ${esc(when)} by ${esc(who)}">${esc(called(v, () => when))} · ${esc(who)}</span><span class="grow"></span>${changesButton()}${list.length > 1 ? compareSelect(list, v, "", verLabel) : ""}${nameButton(v, A.readOnly)}<button type="button" class="btn sx-putback" title="The selected cells as they are in this version, in today's sheet; the rest stays as it is now">Put these cells back</button><button type="button" class="btn sx-back">Back to current</button><button type="button" class="btn primary sx-restore" title="Restore this version">Restore</button>`;
     bar.querySelector(".vb-cmp select")?.addEventListener("change", (e) => compareWith(e.target.value));
     wireChanges(bar);
+    bar.querySelector(".ver-name-it")?.addEventListener("click", async (e) => {
+      const b = e.currentTarget;
+      if (!await askName(A.id, v)) return;
+      b.textContent = v.name ? "Rename" : "Name";
+      bar.querySelector(".sx-vwhat").textContent = `${called(v, () => when)} · ${who}`;
+      side.loadHistory();
+    });
     bar.querySelector(".sx-back").addEventListener("click", () => closeVersion());
     bar.querySelector(".sx-putback").addEventListener("click", () => putBack());
     bar.querySelector(".sx-restore").addEventListener("click", async () => {
@@ -2517,7 +2518,7 @@ export async function startSheet(A, ctx) {
     side.changed({ cells: new Map(), sheets: new Set(), structure: new Set([G.sid]), book: true });
     compareWith("");
   }
-  const verLabel = (x) => (x.current ? "Now" : new Date(x.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }));
+  const verLabel = (x) => (x.current ? "Now" : called(x, (at) => new Date(at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })));
   // The version shown marked against the one before it (against ""), now, or another: changed cells, rows and columns
   // put in or taken out (sheet-compare.js), said in the bar; a cell's old and new words on hover.
   async function compareWith(against) {
@@ -2621,6 +2622,21 @@ export async function startSheet(A, ctx) {
   }
   X.showVersion = showVersion;
   X.closeVersion = closeVersion;
+  // Another model in the sheet's place for a while, read-only, while the sheet itself takes in what others write
+  // (sheet-try.js). closeVersion brings the sheet back.
+  X.swapIn = (model, how = {}) => {
+    if (G.editing) commitEdit();
+    G.viewing = { liveModel: G.model, liveEngine: G.engine, cache: new Map(), ...how };
+    G.versionMarks = null;
+    G.model = model;
+    G.engine = createEngine(model);
+    document.body.classList.add("sx-viewing");
+    renderBackBar();
+    seeRows({ sort: true });
+    grid.layout(); renderTabs(); updateBars(); mine.draw();
+    side.changed({ cells: new Map(), sheets: new Set(), structure: new Set([G.sid]), book: true });
+  };
+  X.swapBack = closeVersion;
   X.putBack = putBack;
 
   // ---------- an Excel file of this sheet, come back changed (lib/sheets.mjs cameBack)
@@ -2657,6 +2673,7 @@ export async function startSheet(A, ctx) {
     let d;
     try { d = await req("GET", `${base}/back/${enc(bid)}`); } catch (e) { toast(e.message, { error: true }); loadBacks(); return; }
     if (G.editing) commitEdit();
+    X.tryout.close();
     if (!G.viewing) G.viewing = { liveModel: G.model, liveEngine: G.engine, cache: new Map() };
     const V = G.viewing;
     V.v = { id: bid, at: d.at }; V.list = []; V.against = "";
@@ -2733,7 +2750,7 @@ export async function startSheet(A, ctx) {
   // A cell still open when the page goes is saved as it stands; one that can't be (a formula half typed, a protected
   // cell) asks first.
   const typed = () => { const E = G.editing; return !!E && edText.value !== E.orig; };
-  const savable = () => { const E = G.editing, t = closeBrackets(edText.value); if (E.gone || isProtected(E.r, E.c, E.sid)) return false; if (t.startsWith("=") && t.length > 1) try { parse(t); } catch { return false; } return true; };
+  const savable = () => { const E = G.editing, t = closeBrackets(edText.value); if (E.gone || isProtected(E.r, E.c, E.sid)) return false; if (t.startsWith("=") && t.length > 1) try { parse(ownForm(t, (LOCALES[G.model.book.locale] || LOCALES["en-US"]).dec)); } catch { return false; } return true; };
   bindSaveQueue(Q, {
     before() { if (typed() && savable()) commitEdit(); },
     draft() { if (!typed() || !savable()) return null; const E = G.editing; return [{ op: "cells.set", sheet: E.sid, at: addr(E.r, E.c), values: [[closeBrackets(edText.value)]] }]; },
@@ -2780,6 +2797,7 @@ export async function startSheet(A, ctx) {
     selectedWords,
     // an Excel file of it came back, or one was taken or left (lib/http.mjs)
     onBack: (evt) => loadBacks(evt),
+    onVersions: () => side.loadHistory(),
     refresh: () => refetch(true),
     // The hosted site comes by every few seconds (viewer/artifact.js). Once the render's time moved: the cells changed
     // since (the whole tabs when that can't be told), and what came back beside it (an Excel file brought in on Your

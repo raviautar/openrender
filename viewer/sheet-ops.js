@@ -58,7 +58,8 @@
 //                                                  every formula, merge, chart, table, rule, size and frozen line goes along
 //   rows.resize | cols.resize {sheet, at, count?, size | null}; rows.hide | cols.hide {sheet, at, count?, hidden}
 //   cols.fit {sheet, ranges: ["A1:C9"]}            columns nobody sized, made as wide as the cells there need: a
-//                                                  number that shows ###, text cut off by the next cell (sheet-fit.js)
+//                                                  number that shows ###, text cut off by the next cell (sheet-fit.js);
+//                                                  edge: text stops at the ranges' edge too (a file brought in)
 //   rows.group | cols.group {sheet, at, count?, id?}   a group to fold, a level deeper where there is one already;
 //   rows.ungroup | cols.ungroup {sheet, at, count?}   a level less; rows.fold | cols.fold {sheet, group? | at?, count?, closed}
 //                                                  close or open that group, the innermost at that line, the ones those
@@ -111,8 +112,8 @@
 // changed and nothing else (sheet-undo.js); opts.undo === false leaves it out. opts.engine (sheet-engine.js, on the same
 // model) gives the values a sort or a pivot's headers go by; without it they are the cells' own.
 
-import { parseAddr, parseRange, inRange, shiftIndex, moveSpan, addr, colName, colIndex, rangeText, parse, moveFormula, shiftFormula, shiftFormulaRun, runIndex, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
-import { parseInput, isDateFormat, dateKind, finer, editText, fromSerial, dayAndMonthNames } from "./sheet-format.js";
+import { ownForm, tableRefs, parseAddr, parseRange, inRange, shiftIndex, moveSpan, addr, colName, colIndex, rangeText, parse, moveFormula, shiftFormula, shiftFormulaRun, runIndex, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
+import { parseInput, isDateFormat, dateKind, finer, editText, loc, fromSerial, dayAndMonthNames } from "./sheet-format.js";
 import { readColumns } from "./sheet-read.js";
 import { compareValues, addMonths, FUNCS } from "./sheet-funcs.js";
 import { chartParts, partsText, partsProblem, madeByRows, shiftChart, renameInChart, dropFromChart, moveInChart } from "./sheet-chart-range.js";
@@ -231,10 +232,25 @@ export function normalizeBook(b) {
   if (b?.names && typeof b.names === "object") for (const [k, v] of Object.entries(b.names)) if (typeof v === "string" && isName(k)) out.names[k] = v;
   return out;
 }
-export function normalizeSheet(s) {
+// own: s is nobody else's (just read from its file), so its cells are taken as they are when none of them needs fitting:
+// putting 480,000 of them in an object once more took longer than reading the file.
+const NAMED = /^[A-Z]{1,2}[1-9]\d{0,5}$/;       // (a name further out goes the long way)
+function fine(cells) {
+  for (const a in cells) {
+    const c = cells[a];
+    if (!NAMED.test(a) || !c || typeof c !== "object" || Array.isArray(c)) return false;
+    for (const k in c) {
+      const v = c[k], t = typeof v;
+      if (k === "v" ? !(t === "string" || t === "boolean" || (t === "number" && Number.isFinite(v))) : k === "fmt" ? t !== "string" : k === "f" ? t !== "string" || v.length < 2 || v[0] !== "=" : fitCell(c) !== c) return false;
+    }
+  }
+  return true;
+}
+export function normalizeSheet(s, { own = false } = {}) {
   const out = emptySheet();
   if (!s || typeof s !== "object") return out;
-  if (s.cells && typeof s.cells === "object") for (const [a, c] of Object.entries(s.cells)) { const p = parseAddr(a), fit = p && fitCell(c); if (fit) out.cells[addr(p.r, p.c)] = fit; }
+  if (own && s.cells && typeof s.cells === "object" && !Array.isArray(s.cells) && fine(s.cells)) out.cells = s.cells;
+  else if (s.cells && typeof s.cells === "object") for (const [a, c] of Object.entries(s.cells)) { const p = parseAddr(a), fit = p && fitCell(c); if (fit) out.cells[addr(p.r, p.c)] = fit; }
   out.cols = fitSizes(s.cols, "cols");
   out.rows = fitSizes(s.rows, "rows");
   out.frozen = fitFrozen(s.frozen);
@@ -284,7 +300,10 @@ function wrongPart(kind, k, x) {
 // A sheet's file, one cell per line, so a person or an agent can read it and a diff shows what changed.
 export function sheetText(s) {
   const lines = ["{", '  "cells": {'];
-  const keys = Object.keys(s.cells || {}).sort((a, b) => { const x = parseAddr(a), y = parseAddr(b); return x.r - y.r || x.c - y.c; });
+  let keys = Object.keys(s.cells || {});
+  // Row by row. Each address is read once, and mostly they are in order: a long sheet is written out with every edit.
+  const at = keys.map((k) => { const p = parseAddr(k); return p.r * 1e5 + p.c; });
+  if (at.some((x, i) => i && x < at[i - 1])) keys = keys.map((_, i) => i).sort((a, b) => at[a] - at[b]).map((i) => keys[i]);
   keys.forEach((k, i) => lines.push(`    ${JSON.stringify(k)}: ${JSON.stringify(s.cells[k])}${i < keys.length - 1 ? "," : ""}`));
   lines.push("  },");
   const rest = ["cols", "rows", "frozen", "merges", "tables", "charts", "cf", "protectedRanges", ...["groups", "views", "sources"].filter((k) => s[k]?.length)];
@@ -581,14 +600,14 @@ function cellFromValue(old, val, { raw, locale }) {
       if (k === "fmt") fmtWord(v);
       if (v === null) delete c[k]; else c[k] = clone(v);
     }
-    if (c.f != null) { if (typeof c.f !== "string" || !c.f.startsWith("=")) fail("f is a formula that starts with ="); delete c.v; }
+    if (c.f != null) { if (typeof c.f !== "string" || !c.f.startsWith("=")) fail("f is a formula that starts with ="); c.f = ownForm(c.f, loc(locale).dec); delete c.v; }
     if ("v" in val && val.v !== null) delete c.f;
     return c;
   }
   if (typeof val === "number") { if (!Number.isFinite(val)) fail("a number must be finite"); delete c.f; c.v = val; return c; }
   if (typeof val === "boolean") { delete c.f; c.v = val; return c; }
   if (typeof val !== "string") fail("a value is a number, text, true/false, null or a cell object");
-  if (val.startsWith("=") && val.length > 1) { delete c.v; c.f = val; return c; }
+  if (val.startsWith("=") && val.length > 1) { delete c.v; c.f = ownForm(val, loc(locale).dec); return c; }
   delete c.f;
   if (raw || c.fmt === "@") { c.v = val; return c; }
   if (c.type === "checkbox") { c.v = /^(true|1|yes|x|✓)$/i.test(val.trim()); return c; }
@@ -626,6 +645,16 @@ export function formatAbove(S, r, c) {
   const fmt = up[0]?.fmt;
   if (!fmt || fmt === "General" || fmt === "@" || isDateFormat(fmt)) return null;
   return up.every((x) => x && x.fmt === fmt && (typeof x.v === "number" || !!x.f)) ? fmt : null;
+}
+
+// Table1[Amount] and [@Amount] in a formula typed at (r, c) of the sheet s, as the cells they are now.
+function tableNames(model, s, r, c, f) {
+  const all = [];
+  for (const { id, name } of model.book.sheets) for (const t of model.sheets[id]?.tables || []) {
+    const S = model.sheets[id], g = parseRange(t.range), header = t.header === false ? 0 : 1;
+    all.push({ id, sheet: name, name: String(t.name || "").toLowerCase(), g, header, totals: g.r2 > g.r1 + header && totalsRow(S, g.r2, g.c1, g.c2) ? 1 : 0, cols: Array.from({ length: Math.min(g.c2 - g.c1 + 1, 1000) }, (_, i) => String(S.cells[addr(g.r1, g.c1 + i)]?.v ?? "").trim()) });
+  }
+  return tableRefs(f, (name) => all.find((t) => t.name === name), { sheet: s.name, r }, all.find((t) => t.id === s.id && inRange(t.g, r, c)));
 }
 
 // ---------- a row written right under the data
@@ -1769,6 +1798,7 @@ const OPS = {
       const a = addr(r, c);
       if (val === undefined) return;
       let nc = cellFromValue(S.cells[a], val, { raw: !!op.raw, locale: model.book.locale });
+      if (nc?.f?.includes("[") && nc.f !== S.cells[a]?.f) nc = { ...nc, f: tableNames(model, s, r, c, nc.f) };
       if (!op.raw && !S.cells[a] && nc && (nc.v != null || nc.f)) nc = withLook(nc, colLook(S, c));
       if (!op.raw && !S.cells[a] && typeof nc?.v === "number" && !nc.fmt && !nc.f) { const fmt = formatAbove(S, r, c); if (fmt) nc = { ...nc, fmt }; }
       if (nc !== S.cells[a]) setCell(model, s.id, a, nc, R);
@@ -2078,7 +2108,7 @@ const OPS = {
     for (const text of op.ranges) {
       const g = { ...rangeOf(text) };
       for (const spill of spillsOf(opts.engine, s.id, S, g)) { g.r2 = Math.max(g.r2, spill.r2); g.c2 = Math.max(g.c2, spill.c2); }
-      const wide = fitColumns({ S, g, engine: opts.engine, sid: s.id });
+      const wide = fitColumns({ S, g, engine: opts.engine, sid: s.id, box: op.edge === true ? g : null });
       if (!wide.size) continue;
       R.meta(s.id);
       S.cols ||= {};
@@ -2468,7 +2498,7 @@ const OPS = {
   "name.set"(model, op, R) {
     const n = String(op.name || "");
     if (!isName(n) || parseAddr(n) || /^(TRUE|FALSE)$/i.test(n)) fail(parseAddr(n) ? `${n} can't be a name, it is a cell: ${n}_total would do` : `${JSON.stringify(n)} can't be a name: letters, digits, _ and . only, and a letter first`);
-    const ref = String(op.ref || "").trim();
+    const ref = ownForm(String(op.ref || "").trim(), loc(model.book.locale).dec);
     const put = (text) => { R.book(); for (const k of Object.keys(model.book.names)) if (k.toLowerCase() === n.toLowerCase()) delete model.book.names[k]; model.book.names[n] = text; };
     if (ref.startsWith("=")) {
       if (Object.hasOwn(FUNCS, n.toUpperCase())) fail(`${n} is a function already`);
@@ -2514,8 +2544,9 @@ const OPS = {
     fitRule(clean, fail);
     // a formula, written for the range's first cell: each cell compares with what it gives for that cell ("=B3")
     if (rule.kind !== "contains" && rule.kind !== "scale") for (const k of BOUNDS) if (isFormula(rule[k])) {
-      try { parse(rule[k]); } catch (e) { fail(`the rule's ${k} ${rule[k]} can't be read: ${e.message}`); }
-      clean[k] = rule[k]; clean.at = addr(g.r1, g.c1);
+      clean[k] = ownForm(rule[k], loc(model.book.locale).dec);
+      try { parse(clean[k]); } catch (e) { fail(`the rule's ${k} ${rule[k]} can't be read: ${e.message}`); }
+      clean.at = addr(g.r1, g.c1);
     }
     // a number as typed: "10%", "$500", a date
     if (["gt", "lt", "between"].includes(rule.kind)) for (const k of rule.kind === "between" ? ["value", "value2"] : ["value"]) {

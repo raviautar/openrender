@@ -302,6 +302,7 @@ dialog.oa-files-dialog .oa-cleared li > span:first-child { flex: 1 1 260px; }
 /* (--kb: what a phone's keyboard covers, ui.js; the margin adds to whatever bottom a view gives it) */
 .toasts { position: fixed; left: 50%; bottom: 24px; margin-bottom: var(--kb, 0px); transform: translateX(-50%); z-index: 90; display: grid; gap: 8px; justify-items: center; pointer-events: none;
   width: max-content; max-width: min(560px, calc(100vw - 24px)); }      /* (at left: 50% a toast wrapped at half the screen: four lines on a phone) */
+body:has(> .menu) .toasts { z-index: 39; }      /* under an open menu: "Renamed. Undo" lay over a phone's Delete, and took the tap */
 .toast {
   padding: 8px 14px; border-radius: 9px; background: var(--tip-bg); color: var(--tip-ink); font-size: 13px;
   box-shadow: var(--shadow-menu); animation: toast-in 0.18s ease-out;

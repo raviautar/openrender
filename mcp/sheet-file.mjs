@@ -47,12 +47,13 @@ export async function importSheet({ call, name, path: from, sent = null, id = nu
   if (format === "xlsx" && (sheet || text)) throw new Err(`${sheet ? "sheet" : "text"} is for a CSV or TSV file: an Excel file brings its own tabs, each value as it is stored`);
   if (!id && sheet) throw new Err("sheet is a tab of the sheet that id names; leave it out for a new sheet");
   if (id && title) throw new Err("title names a new sheet; with id the file goes into that one, and organize_artifact renames it");
-  // An Excel file of a sheet here, come back: onto that sheet as the changes made in it, not a new one (lib/xlsx-back.mjs)
+  // An Excel file of a sheet here, come back: onto that sheet as the changes made in it, not a new one (lib/xlsx-back.mjs),
+  // unless it was given a title of its own: last month's file as this month's
   let why = "";
   if (!id && format === "xlsx") {
     let home = null;
     try { home = readBack(buf).source; } catch {}
-    if (home) try { home = await call("GET", `/api/artifacts/${enc(home)}`); if (home.type !== "sheet" || home.readOnly) home = null; } catch { home = null; }
+    if (home) try { home = await call("GET", `/api/artifacts/${enc(home)}`); if (home.type !== "sheet" || home.readOnly || (title && String(title).trim().toLowerCase() !== String(home.title).trim().toLowerCase())) home = null; } catch { home = null; }
     if (home) {
       const r = await call("POST", `/api/artifacts/${enc(home.id)}/sheet/import?${new URLSearchParams({ format, file, as: "agent", name, back: "1" })}`, buf, "application/octet-stream");
       if (!r.notBack) return { ...r, id: home.id, title: home.title, url: home.url, made: false, file };
@@ -104,7 +105,7 @@ function cameBackLines(r, link) {
     ...kept, link].join("\n");
   const cells = r.cells.map((c) => `${c.at} on “${c.tab}”: ${c.was} → ${c.now}`), moved = [r.lines > (r.gone?.length || 0) && "with the rows and columns they put in", r.gone?.length && "before the ones they took out go"].filter(Boolean), takes = cells.length || r.gone?.length || r.plan?.length || !apart.length;
   return [
-    `It came back onto "${r.title}" (${r.id}), the sheet it was sent from, as ${who}'s changes, kept beside it: nothing in the sheet changed. The user takes or leaves them on the sheet (Look at it, Take all).`,
+    `It came back onto "${r.title}" (${r.id}), the sheet it was sent from, as ${who}'s changes, kept beside it: nothing in the sheet changed. The user takes or leaves them on the sheet (Look at it, Take all). Meant as a new sheet? import_file again with a title of its own.`,
     link,
     `${said}, from the sheet as it was sent.${cells.length ? ` Where each goes in the sheet now${moved.length ? ` (${moved.join(", ")})` : ""}:` : ""}`,
     ...listed(cells), ...(r.more ? [`- and ${r.more} more`] : []),

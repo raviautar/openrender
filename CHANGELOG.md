@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- On the site, a render opens with far fewer questions: its page brings the first answers with it (its words, canvas or slides, its comments). Opened again on a slow phone, a doc of 80 pages is there in 1.4 s (it took 3.6), a deck of 60 slides in 0.8 s (2.0). A deck asked for each of its slides by itself, 97 requests; now 14.
+- On the site, a first visit loads a quarter less script, and a dashboard's own files are kept by the browser.
 - New: a 3D part, a kind of code render. An agent writes it with replicad (exact geometry), you turn it, read its sizes, click a face or an edge to measure it, and change its sizes with sliders beside it: each change goes into the code and takes one ⌘Z. It comes out as STL and 3MF for printing and as STEP for a CAD program. A gap in its surface that a printer would trip over is said, with the line it comes from. On your own computer only; the site doesn't keep code renders.
 - React components: a page with shadcn's table and a button no longer loses all its styles. It came out as plain text down the left side, without a word, whenever two kinds of bracket classes met on one page.
 - React components: every kind of Plotly chart draws (gauges, radar, candlesticks, sankey, sunburst, waterfall, tables and 17 more came out as something else), and 3D, maps and bars go in one render. three has its OrbitControls, loaders, passes and 60 more add-ons under the names people import them by.
@@ -16,6 +18,13 @@
 - Code: words picked on a Markdown file's page have Comment and Ask agent beside them, as in its source; several comments, in several files of a job, go to your agent in one line. Comment mode on the page lands on the line you click, and the marks show on the page.
 - A render can have an icon of its own, an emoji: click the mark beside its title, or Icon… in the ··· menu. It shows on the browser's tab, on home, in search, in the tabs and on the installed app. An agent sets it with organize_artifact.
 - Sheets: a picked cell that shows an error has a button beside it: what the error means, and Ask agent to fix it. A formula typed in plain words ("=total of north column") offers your agent first, instead of saving #NAME?.
+- Sheets: Where it comes from, in a cell's right-click menu: what a result is made of, each part by its name on the sheet ("Beans, Kilos") with its value and its colour on the grid, and what reads the cell. A click follows it, down to what was typed, with a way back.
+- Sheets: Try other numbers, in the same menu: a slider for a number, or for the numbers behind a result, and what comes of it, before and after. The whole sheet works with them; nothing in it changes until Keep these numbers, which is one Undo.
+- Sheets: a CSV of up to a million cells comes in whole, as one step; over 500,000 it had to be split first. (The hosted site takes 500,000.)
+- Dashboards: a fifth format, Letter: the numbers told in a page of words, with a small chart or two, and as a plain page in print.
+- Animations: Export, Frames for a video editor: a PNG for each frame with a clear background, in a .zip with the sound beside them, for DaVinci Resolve, Premiere or After Effects. All of it or one scene.
+- Animations: Add, Record: your voice, talked while the animation plays from where you are; your camera, round in the corner over every scene; or your screen, as a scene of its own. One Undo takes it out. The browser asks first, and the recording stays on this OpenRender.
+- Version history: a version of any kind can have a name ("Sent to Anna"), as a doc's could: Name the current version, or Name while you look at an older one. A named version stays when old ones are thinned, and what is changed after it is a version of its own. Your agent sees the names in list_versions.
 - Notify me when my agent is done, under Details in the ··· menu: when an agent finishes or answers while you're in another window, your computer says so. Off until you turn it on; the browser asks then.
 - Slides: Export, Web page (.html): the deck as one file that plays in any browser, offline too, with its transitions and links, without your notes and skipped slides. Made without a browser on the server, so the hosted site has it too. Agents: export_artifact with format html.
 - Agents: export_artifact saves a sheet as PDF. Ask agent under a dashboard starts with the part you picked.
@@ -25,6 +34,10 @@
 - Dashboards: Export, Picture (PNG), and a right click on a chart or figure has Copy as picture and Download picture. The page draws it itself, so the hosted site has it too.
 - Dashboards: a cell you picked stays picked when Sources opens beside it, and the number over the tallest column of a chart made from a sheet is no longer cut off.
 - Code on a phone: the top bar fits (it ran over the edge with comments waiting for your agent), and a map drawn with Plotly is no longer said to be empty.
+- On the site, typing in a cell of a long sheet is saved in about a second. In one of 40,000 rows each edit took 5 to 14 seconds and was sent up twice.
+- On the site, an older version you put back shows in the open page at once, and so does a sheet whose file your agent wrote whole.
+- On the site, an agent whose token was deleted or cut off is told that, with the page where you make a new one.
+- On a phone, the note at the bottom ("Renamed. Undo") no longer lies over a menu's last rows: a tap on Delete there undid the rename. An empty design's first artboards fit the screen.
 - On the site, a page left open asks one small question every five seconds, not four and more, and less often once nothing has changed for a while. An agent's change shows within a second of its answer (it took up to five), and your other window on the same render hears of a save at once.
 - On the site, an open design, deck or dashboard follows its design system, or the sheet or doc it was made from, when that changes in another tab; it did only after a reload.
 - On the site, changes sent at the same moment (an agent's calls side by side, your save beside them) are all saved. When each went to a server of its own, a third one was refused with "changed somewhere else meanwhile".

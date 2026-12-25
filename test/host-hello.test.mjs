@@ -17,7 +17,7 @@ test("the hello says the render's revision; the page's own saves aren't news, an
   assert.equal(known.has((await hello()).rev), true);
   for (const v of ["one", "two", "three"]) {
     const r = good(await a.call("POST", `${at}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [[v]] }] }), v);
-    known.answered(r.headers["x-openrender-rev"]);
+    known.answered(r.headers["x-openrender-rev"], `${at}/sheet/ops`);
   }
   const mine = await hello();
   assert.ok(mine.rev > first.rev);
@@ -26,7 +26,7 @@ test("the hello says the render's revision; the page's own saves aren't news, an
   const theirs = await hello();
   assert.equal(known.has(theirs.rev), false);
   // a save of the page's own on top of it doesn't hide it
-  known.answered(good(await a.call("POST", `${at}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["four"]] }] }), "four").headers["x-openrender-rev"]);
+  known.answered(good(await a.call("POST", `${at}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["four"]] }] }), "four").headers["x-openrender-rev"], `${at}/sheet/ops`);
   assert.equal(known.has((await hello()).rev), false);
   known.read((await hello()).rev);
   assert.equal(known.has((await hello()).rev), true);
@@ -71,18 +71,33 @@ test("another render of the person's that changed is named, never someone else's
 });
 
 test("what this page knows: its own saves join up in any order, a gap is somebody else's", () => {
-  const k = knowing();
+  const k = knowing(), ops = "/api/artifacts/x/deck/ops";
   k.read(10);
-  k.answered("11-12");
+  k.answered("11-12", ops);
   assert.equal(k.has(12), false);
-  k.answered("10-11");
+  k.answered("10-11", ops);
   assert.equal(k.has(12), true);
-  k.answered("13-14");              // somebody wrote 13
+  k.answered("13-14", ops);              // somebody wrote 13
   assert.equal(k.has(14), false);
   k.read(13);
   assert.equal(k.has(14), true);
   assert.equal(k.has(15), false);
   assert.equal(k.has(null), false);
-  for (const odd of [null, "", "14-14", "x", "15"]) k.answered(odd);
+  for (const odd of [null, "", "14-14", "x", "15"]) assert.equal(k.answered(odd, ops), null);
   assert.equal(k.has(15), false);
+});
+
+test("what this page saved but doesn't draw itself is news to it: a version put back, a file brought in, an agent's change undone", () => {
+  const at = "/api/artifacts/x";
+  for (const url of [`${at}/canvas/ops`, `${at}/board/ops`, `${at}/deck/ops`, `${at}/sheet/ops`, `${at}/doc/tabs/t1`, `${at}/dash/write`, `${at}/ds/upload?path=a.woff2&client=c`, `${at}/comments/c1/replies`, `${at}/files/assets/a.png`]) {
+    const k = knowing(); k.read(5);
+    assert.equal(k.answered("5-6", url), "drawn", url);
+    assert.equal(k.has(6), true, url);
+  }
+  for (const url of [`${at}/versions/v1/restore`, `${at}/sheet/versions/v1/restore`, `${at}/dash/versions/v1/restore`, `${at}/doc/tabs/t1/versions/v1/restore`, `${at}/sheet/import?format=xlsx`, "/api/artifacts/import?file=talk.pptx", `${at}/doc/word`, `${at}/changes/c1/undo`, at, new URL(`http://x${at}/versions/v1/restore`)]) {
+    const k = knowing(); k.read(5);
+    assert.equal(k.answered("5-6", url), "to read", String(url));
+    assert.equal(k.has(6), false, String(url));
+    assert.equal(k.answered("5-5", url), null);
+  }
 });

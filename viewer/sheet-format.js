@@ -574,6 +574,15 @@ export function parseDate(s, locale = "en-US", dmy = null) {
   return x && { v: (x.day || 0) + (x.time || 0), fmt: x.fmt };
 }
 
+// A day someone types without its year, or a month with it, a space between (3 Mar, March 3, Jan 2026), as Excel and Google
+// Sheets take them: this year's, the first of the month. Only for what is typed in a cell: in a file it stays as written,
+// and MARCH1, 1-2 and 3/2026 are codes too. null for anything else.
+export function typedDay(text, locale = "en-US") {
+  const t = String(text).trim().replace(/\s+/g, " "), day = /^(\d{1,2})\.? \p{L}{3,10}\.?$/u.test(t), name = /^\p{L}{3,10}\.? (\d{1,2}|\d{4})$/u.test(t);
+  const d = day || name ? readDate(t, locale, { loose: true }) : null;
+  return d?.day == null || d.time != null ? null : { v: d.day, fmt: / \d{4}$/.test(t) ? "mmm yyyy" : day ? "d mmm" : "mmm d" };
+}
+
 // The number a text stands for in a formula (="05"+1, MONTH("5-Jul"), VALUE("(5)")), or null: what it is when it is typed,
 // and besides that what is kept as typed in a cell for its look, a number with a 0 in front, a day without its year.
 export function textNumber(s, locale = reading) {
