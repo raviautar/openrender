@@ -5,6 +5,7 @@
 ### The hosted site
 
 - On the hosted site, search finds a render by the colours it shows ("blue", "plum"), as it does on your computer. A render gets its colours the next time it is saved.
+- A render opened in the minutes the site gets a new version opens by itself. Its page could stay empty until it was reloaded, and so could a dashboard's picture in Your renders.
 
 ## 0.17.0, 25 December 2026
 
