@@ -4,6 +4,7 @@
 
 ### The hosted site
 
+- A render opens about a second sooner on a slow phone, sheets and slides most of all. Menus, side panels and the like come right after: one you press before it is there opens as soon as it is, and when the connection drops the page says so and offers to try again.
 - On the hosted site, search finds a render by the colours it shows ("blue", "plum"), as it does on your computer. A render gets its colours the next time it is saved.
 
 ## 0.17.0, 25 December 2026
