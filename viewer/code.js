@@ -19,7 +19,7 @@ import { setParam } from "./part-params.js";
 import { mdPage } from "./md-page.js";
 import { said } from "./md-words.js";
 import { askText } from "./doc-ask.js";
-import { wordsPicked } from "./tell-selected.js";
+import { wordsPicked } from "./said.js";
 import { later } from "./later.js";
 
 // What of the page comes after its first look (viewer/later.js).
