@@ -41,3 +41,28 @@ test("a whole theme.css too; one that says nothing new of it leaves what the use
   assert.equal(r.background, undefined);
   assert.equal(await ground(id), "#223344");
 });
+
+test("set_deck takes the theme's variables alone and keeps its text styles; the first slide on the plain theme says how", async () => {
+  const id = await deck(), css = async () => T.call("read_file", { id, path: "project/theme.css" });
+  const first = JSON.parse(await T.call("add_slide", { id, layout: "title", text: { title: "Talk" } }));
+  assert.match(first.next, /plain theme.*set_deck \{theme_css: ":root \{ --font: /);
+  assert.equal(JSON.parse(await T.call("add_slide", { id, layout: "closing" })).next, undefined, "said once");
+  const r = JSON.parse(await T.call("set_deck", { id, theme_css: '@import url("https://fonts.googleapis.com/css2?family=Oswald:wght@400;700&display=swap");\n:root { --font: "Oswald", sans-serif; --ink: #14323d; --slide-bg: #f4f1ea; --rope: 6px }\n.t-eyebrow2 { color: red }' }));
+  assert.deepEqual([r.theme, r.background], ["written, the rest of the theme kept", "#f4f1ea"]);
+  const now = await css();
+  assert.match(now, /--font: "Oswald", sans-serif;/); assert.match(now, /--ink: #14323d;/); assert.match(now, /--rope: 6px;/); assert.match(now, /--ink-2: #4a5470;/);
+  assert.equal((now.match(/--ink:/g) || []).length, 1, "in place, not a second time");
+  assert.match(now, /\.t-h1 \{ font-size: 96px/); assert.match(now, /\.t-eyebrow2 \{ color: red \}\s*$/);
+  assert.ok(now.indexOf("family=Oswald:wght@400;700&display=swap") < now.indexOf(":root"), "an import comes before the rules");
+  // changed again in the same chat, and in a new one that hasn't read it: only its own variables move
+  await T.call("set_deck", { id, theme_css: ":root{--accent:#d9480f}" });
+  assert.match(await css(), /--accent: #d9480f;/); assert.match(await css(), /--ink: #14323d;/);
+  // a whole theme is still written whole
+  const whole = ":root{--ink:#000}\nbody.slide{padding:0}\n.t-h1{font-size:90px}.t-h2{font-size:60px}.t-body{font-size:30px}";
+  assert.equal(JSON.parse(await T.call("set_deck", { id, theme_css: whole })).theme, "written");
+  assert.ok((await css()).startsWith(whole));
+  // a deck that has its look says nothing
+  const own = await deck();
+  await T.call("set_deck", { id: own, theme_css: ":root{--ink:#222}" });
+  assert.equal(JSON.parse(await T.call("add_slide", { id: own, layout: "title" })).next, undefined);
+});
