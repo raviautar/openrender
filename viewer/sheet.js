@@ -352,7 +352,8 @@ export async function startSheet(A, ctx) {
       if (save && v && v !== sheetName(sid)) apply([{ op: "sheet.rename", sheet: sid, name: v }]);
       renderTabs(); focusSink();
     };
-    input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.isComposing || e.keyCode === 229) return; if (e.key === "Enter") finish(true); if (e.key === "Escape") finish(false); });
+    // (Return stops here: the cell has the keyboard by then, and got the new line it types)
+    input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.isComposing || e.keyCode === 229) return; if (e.key === "Enter") { e.preventDefault(); finish(true); } if (e.key === "Escape") finish(false); });
     input.addEventListener("blur", () => finish(true));
   }
   X.renameTab = renameTab;
