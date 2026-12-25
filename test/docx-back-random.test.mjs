@@ -78,7 +78,7 @@ function session(buf) {
     },
     join(a, b) {
       if (used.has(a) || used.has(b)) return null; used.add(a); used.add(b);
-      const re = new RegExp(`(<w:t xml:space="preserve">${lines[a].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})</w:t></w:r></w:p><w:p>(?:<w:pPr>(?:(?!</w:pPr>).)*</w:pPr>)?<w:r>(?:<w:rPr>(?:(?!</w:rPr>).)*</w:rPr>)?<w:t xml:space="preserve">${lines[b].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`);
+      const re = new RegExp(`(<w:t xml:space="preserve">${lines[a].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})</w:t></w:r></w:p><w:p(?: [^>]*)?>(?:<w:pPr>(?:(?!</w:pPr>).)*</w:pPr>)?<w:r>(?:<w:rPr>(?:(?!</w:rPr>).)*</w:rPr>)?<w:t xml:space="preserve">${lines[b].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`);
       if (!re.test(doc)) return null;
       doc = doc.replace(re, `$1 ${lines[b]}`);
       return { kind: "join", now: `${lines[a]} ${lines[b]}`, want: (x) => x.sgs.length > 0 };

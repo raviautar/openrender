@@ -36,6 +36,19 @@ test("out to Word again: a replace keeps both names, a picture is centred and ke
   assert.match(out, /SEQ Figure/, "the figure's number is a field");
 });
 
+test("the contents list has its page numbers at once: each line's page, rising, about where Word puts it", async () => {
+  const { docx } = await import("../lib/docx.mjs");
+  const { parseDoc } = await import("../viewer/doc-md.js");
+  const md = "[[toc]]\n\n" + Array.from({ length: 12 }, (_, i) => `## Part ${i + 1}\n\n` + "A line of words about the plan that runs on for a while. ".repeat(40) + "\n").join("\n") + "\n<!-- pagebreak -->\n\n## After the break\n\nLast words.\n";
+  const z = await docx("Plan", parseDoc(md));
+  const x = readZip(z).find((f) => f.name === "word/document.xml").data.toString("utf8");
+  const pages = [...x.matchAll(/PAGEREF _Heading\d+ \\h <\/w:instrText><\/w:r><w:r><w:fldChar w:fldCharType="separate"\/><\/w:r><w:r><w:t>(\d+)<\/w:t>/g)].map((m) => Number(m[1]));
+  assert.equal(pages.length, 13);
+  assert.ok(pages.every((n, i) => n >= 1 && (i === 0 || n >= pages[i - 1])), pages.join(" "));
+  assert.ok(pages[11] >= 6 && pages[11] <= 10, pages.join(" "));
+  assert.equal(pages[12], pages[11] + 1, "after a page break: the next page");
+});
+
 test("a caption's number that Word would count otherwise goes out as it reads, not as a field Word fills in anew", async () => {
   const words = ["Figure 1: Oven", "Table 2.1 Costs", "Figure 3: Shop", "Table 2024 results", "Figure 2a: Door", "Figure 2: Van", "Table 1 Staff"];
   const buf = file({

@@ -68,7 +68,7 @@ test("the doc's HTML has MathML and its Word file real equations", async () => {
   const docx = Buffer.from(await (await fetch(`${S.url}/api/artifacts/${a.id}/doc/export?format=docx`)).arrayBuffer());
   const xml = unzipped(docx, "word/document.xml");
   assert.match(xml, /xmlns:m="http:\/\/schemas.openxmlformats.org\/officeDocument\/2006\/math"/);
-  assert.match(xml, /<w:p>(<w:pPr>.*?<\/w:pPr>)?<m:oMathPara><m:oMath><m:sSub>/);
+  assert.match(xml, /<w:p(?: w14:paraId="[0-9A-F]{8}")?>(<w:pPr>.*?<\/w:pPr>)?<m:oMathPara><m:oMath><m:sSub>/);
   assert.ok(!/\\beta/.test(xml), "no raw LaTeX in the Word file");
   // An agent's check names LaTeX it can't read.
   await post(`/api/artifacts/${a.id}/doc/tabs/t1`, { markdown: "$$\nx = \\foo{y}\n$$\n" }, "PUT");
