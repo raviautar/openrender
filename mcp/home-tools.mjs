@@ -32,7 +32,7 @@ export const HOME_TOOLS = [
   },
   {
     name: "edit_folder",
-    description: "Make, rename, move or delete a folder on the home page; delete only when the user asks.",
+    description: "Make, rename, move or delete a folder on the home page; delete only when asked.",
     inputSchema: obj({
       action: { type: "string", enum: ["create", "update", "delete"] },
       folder: str("update, delete: id or name."), name: { type: "string" },

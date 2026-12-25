@@ -28,8 +28,8 @@ test("a page of a board as an .svg: everything on it, words at their own size, i
   t.after(() => s.stop());
   const call = async (method, p, body, type = "application/json") => { const r = await fetch(s.url + p, { method, headers: body == null ? {} : { "content-type": type }, body: body == null ? undefined : type === "application/json" ? JSON.stringify(body) : body }); return { status: r.status, headers: r.headers, buf: Buffer.from(await r.arrayBuffer()) }; };
   const id = JSON.parse((await call("POST", "/api/artifacts", { type: "whiteboard", title: "Garden" })).buf).id, at = `/api/artifacts/${id}`;
-  const up = JSON.parse((await call("POST", `${at}/assets?name=bed.png`, PNG, "image/png")).buf);
-  const src = up.src || up.path || `assets/${up.name}`;
+  const src = "assets/0123456789abcdef0123456789abcdef.png";                     // named by its bytes, as the page does
+  assert.equal((await call("PUT", `${at}/files/${src}`, PNG, "application/octet-stream")).status, 200);
   const put = await call("POST", `${at}/board/ops`, { ops: [...OPS, { op: "item.add", id: "p", item: { kind: "image", src, x: 700, y: 200, w: 80, h: 80 } }] });
   assert.equal(put.status, 200, String(put.buf));
 

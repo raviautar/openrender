@@ -1929,7 +1929,9 @@
   async function picture(id, fonts) {
     const doc = document.documentElement, part = id ? document.getElementById(id) : null;
     if (id && !part) throw new Error("that part isn't on the page any more");
-    const W = doc.clientWidth, H = Math.max(doc.scrollHeight, 1), copy = doc.cloneNode(true), LIVE = "canvas, input, textarea, select, details";
+    // (a page shorter than its window ends where its last part does)
+    const root = rootEl(), pad = root ? parseFloat(getComputedStyle(root).paddingBottom) || 0 : 0, foot = root ? Math.ceil(Math.max(0, ...[...root.children].map((el) => el.getBoundingClientRect().bottom)) + window.scrollY + Math.max(pad, 20)) : 0;
+    const W = doc.clientWidth, H = Math.max(foot ? Math.min(doc.scrollHeight, foot) : doc.scrollHeight, 1), copy = doc.cloneNode(true), LIVE = "canvas, input, textarea, select, details";
     const now = [...copy.querySelectorAll(LIVE)];
     // A copy has no drawing on its canvases and nothing that was typed or picked.
     [...doc.querySelectorAll(LIVE)].forEach((el, i) => {
