@@ -93,11 +93,11 @@ const SHEET = [
     ["menu", "Menu of the cell", "⇧F10"]]],
   ["Cells", [["edit", "Edit the cell", "↵", "F2"], ["clear", "Empty the cells", "⌫"], ["choose", "Open its dropdown, date or filter", "⌥↓"], ["bold", "Bold", "⌘B"], ["italic", "Italic", "⌘I"], ["underline", "Underline", "⌘U"], ["strike", "Strikethrough", "⇧⌘X"],
     ["fillDown", "Fill down", "⌘D"], ["fillRight", "Fill right", "⌘R"], ["sum", "Add up the numbers above, or to the left", "⌥="], ["insert", "Insert as many rows or columns as are selected", "⌥⌘="], ["remove", "Delete the rows or columns selected", "⌥⌘-"],
-    ["today", "Today's date", "⌘;"], ["now", "The time now", "⇧⌘;"], ["tick", "Tick the checkbox", "Space"], ["at", "A date, person or render", "@"]]],
+    ["today", "Today's date", "⌘;"], ["now", "The time now", "⇧⌘;"], ["tick", "Tick the checkbox", "Space"], ["at", "A date, person or render", "@"], ["note", "Note", "⇧F2"], ["link", "Link", "⌘K"], ["openLink", "Open the link", "⌥↵"]]],
   ["How a number shows", [["asNumber", "With two decimals", "⌃⇧1"], ["asTime", "As a time", "⌃⇧2"], ["asDate", "As a date", "⌃⇧3"], ["asMoney", "As money", "⌃⇧4"], ["asPercent", "As a percent", "⌃⇧5"], ["asScience", "Scientific, 1.23E+03", "⌃⇧6"]]],
   ["While typing in a cell", [["done", "Done, and one cell down", "↵"], ["fillTyped", "Into every selected cell", "⌘↵"], ["newline", "New line in the cell", "⌥↵"], ["dollar", "Fix a reference in a formula: $A$1", "F4"], ["cancel", "Leave it as it was", "Esc"]]],
   ["General", [...UNDO, ["cut", "Cut", "⌘X"], ["copy", "Copy", "⌘C"], ["paste", "Paste", "⌘V"], ["pasteValues", "Paste the values only", "⇧⌘V"], ["pasteFormats", "Paste the formats only", "⌥⌘V"], ["formulas", "Show formulas, and back", "⌃`"],
-    ["comment", "Comment on the cell", "⌥⌘M"], ...ALWAYS, ["replace", "Find and replace", "⇧⌘H"], ["print", "Print the tab as you see it", "⌘P"], FULL, ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."], HELP]],
+    ["comment", "Comment on the cell", "⌥⌘M"], ["find", "Find", "⌘F"], ["search", "Search every render", "⇧⌘K"], ["replace", "Find and replace", "⇧⌘H"], ["print", "Print the tab as you see it", "⌘P"], FULL, ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."], HELP]],
 ];
 const DATA_WALK = [...AREAS, ["next", "Next figure, chart, table or field", "⇥"], ["prev", "The one before", "⇧⇥"], ["in", "Go in: a figure’s source and comments, a chart’s numbers, a table’s cells", "↵"],
   ["cells", "One cell along, inside a table", "Arrows"], ["rowEnds", "First or last cell of the row", "Home", "End"],
@@ -156,7 +156,7 @@ const TABLES = { motion: MOTION, design: DESIGN, whiteboard: WHITEBOARD, slides:
 const LOOKS = new Set(["area", "areaBack", "next", "prev", "in", "up", "menu", "nextBoard", "prevBoard", "copy", "all", "find", "search", "comment", "copyLink", "copyPng", "help", "full",
   "select", "hand", "nextSlide", "prevSlide", "first", "last", "ask", "copyProps", "print", "cancel", "leave", "nextPage", "prevPage",
   "move", "extend", "jump", "cellNext", "cellPrev", "cellUp", "rowStart", "rowEnd", "jumpExtend", "sheetStart", "sheetEnd", "pageDown", "pageUp", "row", "column",
-  "inside", "rowExtend", "sheetExtend", "toCell", "tabNext", "tabPrev", "formulas"]);
+  "inside", "rowExtend", "sheetExtend", "toCell", "tabNext", "tabPrev", "formulas", "openLink"]);
 export function keyList(kind, { readOnly = false } = {}) {
   if (readOnly && kind === "doc") return DOC_READ;
   if (readOnly && kind === "data") return DATA_READ;

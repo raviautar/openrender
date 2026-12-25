@@ -86,7 +86,7 @@ test("upload, write datasets and the page in one batch, then query a source with
     ],
   });
   assert.deepEqual(w.written, ["dash/meta", "dash/params", "datasets/rides", "datasets/live", "files/index.html"]);
-  assert.match(w.next, /get_dashboard_report/);
+  assert.match(w.next, /get_dashboard with report: true/);
   const q = await C.ok("query_source", { id, dataset: "rides", limit: 2 });
   assert.equal(q.status, "ok");
   assert.equal(q.rows, 3);

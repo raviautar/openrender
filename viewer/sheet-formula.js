@@ -202,6 +202,8 @@ export function refRange(tok) {
   return { r1: Math.min(a.r, b.r), c1: 0, r2: Math.max(a.r, b.r), c2: MAX_COLS - 1 };
 }
 
+// What a formula has that doesn't belong there, with the way it goes for the two that come up most.
+const odd = (t) => `unexpected ${t.text}${t.text === ";" ? " (arguments go with commas)" : t.text === "[" ? " (Table[Column] isn't read here: give the cells, like B2:B9)" : ""}`;
 export function parse(text) {
   const all = tokenize(text), toks = all.filter((t) => t.type !== "ws");
   const apart = new Set();      // what stands after a space
@@ -275,7 +277,7 @@ export function parse(text) {
       const n = take();
       if (!n) throw new ParseError("missing )");
       if (n.type === "rp") return args;
-      if (n.type !== "comma") throw new ParseError(`unexpected ${n.text}`);
+      if (n.type !== "comma") throw new ParseError(odd(n));
     }
   }
   function primary() {
@@ -322,12 +324,12 @@ export function parse(text) {
       }
       return { t: "arr", rows };
     }
-    throw new ParseError(`unexpected ${t.text}`);
+    throw new ParseError(odd(t));
   }
 
   if (!toks.length) throw new ParseError("the formula is empty");
   const ast = compare();
-  if (p < toks.length) throw new ParseError(`unexpected ${toks[p].text}`);
+  if (p < toks.length) throw new ParseError(odd(toks[p]));
   return ast;
 }
 
