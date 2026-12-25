@@ -210,9 +210,11 @@ test("the page: asked says working at once, until it reads, writes or is done", 
   t += 60000;
   assert.equal(L.view().writing, null);
   assert.deepEqual(L.view().reading, { names: ["Claude"], fresh: false }, "a minute on, still working: it isn't done");
+  assert.equal(L.view().card, null, "its card waits till it's done: no card coming up between two writes");
   L.event({ type: "agent", state: "done", agent: claude });
   t += 2000;
   assert.equal(L.view().reading, null, "done: gone");
+  assert.equal(L.view().card?.id, "c1", "done: now its card");
   // asked and never done (its Stop hook didn't run): gone after ten minutes
   L.event({ type: "agent", state: "asked", agent: claude });
   t += 9 * 60000;
@@ -312,4 +314,73 @@ test("no node, an old node, or nothing to do: the hook commands end at once and 
       }
     }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("where: with his message the agent is handed the slide he has in view on a deck it worked on, and nothing otherwise", async () => {
+  const post = (p, b, h = {}) => fetch(S.url + p, { method: "POST", headers: { "content-type": "application/json", ...h }, body: JSON.stringify(b) }).then((r) => r.json());
+  const d = await post("/api/artifacts", { type: "slides", title: "Shed talk" });
+  await post(`/api/artifacts/${d.id}/deck/ops`, { ops: [
+    { op: "slide.add", id: "one", html: `<h2 class="t-h2">A shed for six bikes</h2>` },
+    { op: "slide.add", id: "two", html: `<h2 class="t-h2">What it costs</h2>` },
+  ] });
+  const session = "a-session-on-a-deck", asker = askerOf(session);
+  // nothing marked: the hook says nothing and asks nobody
+  let h = await hook("where", session);
+  assert.equal(h.code, 0); assert.equal(h.out, "");
+  markSession(asker, S.url, ENV);
+  // marked, but the session worked on no deck he has open: nothing
+  h = await hook("where", session);
+  assert.equal(h.out, "");
+  // the agent read the deck; he is on slide two and just put a picture there
+  await fetch(`${S.url}/api/artifacts/${d.id}/deck`, { headers: { "x-openrender-session": "s-mcp-where", "x-openrender-agent": "Claude", "x-openrender-asker": asker } });
+  await post(`/api/artifacts/${d.id}/viewing`, { slide: "two", did: "Add picture" });
+  h = await hook("where", session);
+  assert.equal(h.code, 0);
+  assert.match(h.out, new RegExp(`^OpenRender: The user has slide 2 \\(two\\) of ${d.id} in view now; their last step there: Add picture on slide 2, \\d+ s ago\\. .*change only it`));
+  assert.ok(h.ms < 1500, `it took ${h.ms} ms`);
+  assert.ok(!/add vat/.test(h.out), "nothing of what he typed");
+  // his message before was sent on slide two (asked); now he is on slide one and sends another: slide one is meant
+  await post("/api/agent/at-work", { asker, state: "asked" });
+  await post(`/api/artifacts/${d.id}/viewing`, { slide: "one" });
+  assert.match((await hook("where", session)).out, /^OpenRender: The user has slide 1 \(one\)/);
+  // another session: nothing of this one's
+  markSession(askerOf("another-session"), S.url, ENV);
+  assert.equal((await hook("where", "another-session")).out, "");
+  // the server answers only a hash
+  assert.equal((await fetch(`${S.url}/api/agent/where`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ asker: "../x" }) })).status, 400);
+  // Claude Code runs it with his message, and waits for it (its words go with the message)
+  const hk = JSON.parse(fs.readFileSync(new URL("../hooks/hooks.json", import.meta.url), "utf8")).hooks.UserPromptSubmit[0].hooks;
+  const w = hk.find((x) => /at-work\.mjs" where/.test(x.command));
+  assert.ok(w, "a where hook"); assert.notEqual(w.async, true);
+});
+
+test("asked, then it goes to a render it hadn't worked on: that one shows it at work from then until done, also between its calls", async () => {
+  const mk = async (title) => (await fetch(S.url + "/api/artifacts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "design", title }) })).json();
+  const old = await mk("Before"), fresh = await mk("New this turn");
+  const asker = askerOf("7d1e0000-0000-4000-8000-00000000beef"), head = { "x-openrender-session": "s-mcp-7", "x-openrender-agent": "Claude", "x-openrender-asker": asker };
+  await fetch(`${S.url}/api/artifacts/${old.id}/canvas`, { headers: head });
+  await wait(100);
+  heard.length = 0;
+  await fetch(`${S.url}/api/agent/at-work`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ asker, state: "asked" }) });
+  assert.ok(await until(() => heard.some((e) => e.type === "agent" && e.state === "asked" && e.id === old.id)));
+  // its first call on the new one: told asked there, once
+  await fetch(`${S.url}/api/artifacts/${fresh.id}/canvas`, { headers: head });
+  await fetch(`${S.url}/api/artifacts/${fresh.id}/canvas`, { headers: head });
+  assert.ok(await until(() => heard.some((e) => e.type === "agent" && e.state === "asked" && e.id === fresh.id)));
+  await wait(100);
+  assert.equal(heard.filter((e) => e.type === "agent" && e.state === "asked" && e.id === fresh.id).length, 1);
+  // done: both hear it
+  heard.length = 0;
+  await fetch(`${S.url}/api/agent/at-work`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ asker, state: "done" }) });
+  assert.ok(await until(() => [old.id, fresh.id].every((id) => heard.some((e) => e.type === "agent" && e.state === "done" && e.id === id))));
+  // after done, a call is no turn: nothing said
+  heard.length = 0;
+  await fetch(`${S.url}/api/artifacts/${fresh.id}/canvas`, { headers: head });
+  await wait(200);
+  assert.deepEqual(heard.filter((e) => e.type === "agent" && e.state === "asked"), []);
+  // asked before it went anywhere here: the first render it goes to is told
+  const first = askerOf("7d1e0000-0000-4000-8000-00000000f00d"), other = await mk("First of the session");
+  await fetch(`${S.url}/api/agent/at-work`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ asker: first, state: "asked" }) });
+  await fetch(`${S.url}/api/artifacts/${other.id}/canvas`, { headers: { ...head, "x-openrender-session": "s-mcp-8", "x-openrender-asker": first } });
+  assert.ok(await until(() => heard.some((e) => e.type === "agent" && e.state === "asked" && e.id === other.id && e.agent.name === "Claude")));
 });

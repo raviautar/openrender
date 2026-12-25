@@ -13,7 +13,7 @@ Follow the openrender skill's loop; read with `get_dashboard`, write with `edit_
 
 1. `create_artifact {type: "data", title}` and give the link.
 2. `upload_dashboard_file {id, from}` for a file they gave you (`from`: its path on this computer), then a `datasets/<id>` per source. Look at the columns and a few rows with `query_source {id, dataset}` before you draw.
-3. Write `files/index.html`, with the datasets, the filters' defaults and the title in the same batch.
+3. Write `files/index.html`, with the datasets, the filters' defaults and the title in the same batch. A page you drafted in a file on this computer goes in with `write_file {id, path: "project/files/index.html", from}`, not typed a second time.
 4. `get_dashboard {id, report: true}` runs the page (on the user's open page, or OpenRender's own browser) and says what threw or looks wrong. Fix it until the check passes, also with other filters: `params: {region: "EMEA"}`.
 5. `look_at {id}` (`params` too), and `width: 390` for a phone. A check says nothing of how it looks.
 
