@@ -111,13 +111,16 @@ test("on a dark page: a header on a light fill, an amount in Excel's blue and a 
 
 test("looks from Excel: an accounting sign at the left and its number at the right, words in pieces, centred over empty cells, made to fit", async () => {
   const acc = '_-€ * #,##0.00_-;-€ * #,##0.00_-;_-€ * "-"??_-;_-@_-';
+  // (what few sheets have is drawn by a file of its own, sheet-grid-looks.js: in after the first of them)
+  const PIECES = { op: "cells.put", sheet: "s1", cells: { B2: { v: "Due: soon", rt: [{ t: "Due: ", b: true }, { t: "soon", color: "#c00000" }] } } };
+  await drawn([PIECES], "x");
   const d = await drawn([
     { op: "cells.set", at: "B1", values: [[{ v: 5, fmt: acc }, { v: "n/a", fmt: acc }]] },
-    { op: "cells.put", sheet: "s1", cells: { B2: { v: "Due: soon", rt: [{ t: "Due: ", b: true }, { t: "soon", color: "#c00000" }] } } },
+    PIECES,
     { op: "cells.set", at: "B3", values: [["Quarter"]] }, { op: "cells.format", range: "B3:D3", style: { al: "center", ac: true } },
     { op: "cells.set", at: "B4", values: [[LONG]] }, { op: "cells.format", range: "B4", style: { wrap: "shrink" } },
     { op: "cells.set", at: "B5", values: [["one two three four five"]] }, { op: "cells.format", range: "B5", style: { jy: "justify", wrap: "wrap" } }, { op: "rows.resize", at: 5, size: 80 },
-  ], "Quarter");
+  ], "soon");
   const x = (t) => Math.round(d.of(t)[0]?.x), B = HW + W;
   assert.ok(x(" €") - B < 8, `the sign at the left: ${x(" €")}`);
   assert.equal(x("5.00 "), B + W - 5, "the number at the right");
