@@ -25,7 +25,7 @@ const base = str(`From get_motion. ${MEANT}`);
 export const MOTION_TOOLS = [
   {
     name: "get_motion",
-    description: "An animation: size, length, scenes with their elements and words, captions, sounds, what looks wrong, base.",
+    description: "An animation: length, scenes with their elements and words, captions, sounds, what looks wrong, base.",
     inputSchema: obj({
       id, scenes: { type: "array", items: { type: "string" }, description: "These in full." },
       whole: { type: "boolean", description: "The whole file." }, version: { type: "string" },
@@ -33,7 +33,7 @@ export const MOTION_TOOLS = [
   },
   {
     name: "edit_motion",
-    description: "Change parts of an animation, all or none: [{op: \"el.set\", el: \"title\", set: {text: \"Hi\"}}]: doc.set, scene.add|set|put|remove|move|trim|stretch, el.add|set|shift|remove|move, key.set|move|remove, caption.*, sound.* (the motion skill).",
+    description: "Change parts of an animation, all or none: [{op: \"el.set\", el: \"title\", set: {text: \"Hi\"}}]: doc.set, scene.add|set|put|remove|move|trim|stretch, el.add|set|shift|remove|move, key.set|move|remove, caption.*, sound.*.",
     inputSchema: obj({ id, ops: { type: "array", items: { type: "object" } }, captions: str("All anew: SRT, VTT, plain lines."), base }, ["id"]),
   },
   {
