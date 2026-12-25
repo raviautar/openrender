@@ -1131,7 +1131,7 @@ export async function startSheet(A, ctx) {
     if (cell?.type === "checkbox" && text == null) { toggleCheck(r, c); return; }
     const start = text ?? editText(cell, G.model.book.locale);
     G.editing = { r, c, sid: G.sid, origin, formula: start.startsWith("="), inCell: true, point: null, from, orig: editText(cell, G.model.book.locale) };
-    errTip(null);
+    errTip(null); X.notes.close();
     edText.value = start;
     inputEl.value = start;
     ed.hidden = false;
@@ -1867,13 +1867,9 @@ export async function startSheet(A, ctx) {
     errTipEl?.remove(); errTipEl = null;
   }
   sc.addEventListener("pointerleave", (e) => { if (e.pointerType !== "touch") { errTip(null); notes.leave(); } });
-  // A finger has no hover: a tap on the cell says what its error means, until the next tap, a scroll or typing.
-  function tapTip(h, e) {
-    errTip(null);
-    const done = new AbortController();
-    sc.addEventListener("pointercancel", () => done.abort(), { signal: done.signal });   // a swipe
-    sc.addEventListener("pointerup", (u) => { done.abort(); if (Math.hypot(u.clientX - e.clientX, u.clientY - e.clientY) <= 8) { errTip(h, e); notes.tap(h); } }, { signal: done.signal });
-  }
+  // A finger has no hover: a tap on the cell (it has lifted by now) shows its note, its link and what its error means,
+  // until the next tap, a scroll or typing.
+  function tapTip(h, e) { errTip(null); errTip(h, e); notes.tap(h); }
   function dragTo(x, y) {
     const h = grid.hit(x, y);
     if (!drag) return;

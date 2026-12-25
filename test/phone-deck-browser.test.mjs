@@ -157,6 +157,13 @@ test("a dashboard on a phone: the tools step aside while he reads down, and are 
   assert.ok(await run(`document.querySelector(".dx-toolbar").getBoundingClientRect().top >= innerHeight - 1 || getComputedStyle(document.querySelector(".dx-toolbar")).opacity === "0"`), "nothing of it over the figures");
   await swipe(300, 420);
   await until(`!${away}`, "a little up: back", 60);
+  // an agent writes the page anew: the new frame goes to where he was, and that is no reading down
+  const now = await (await fetch(`${s.url}/api/artifacts/${a.id}/dash`)).json();
+  await run(`window.__was = document.querySelector(".dx-frame"), 1`);
+  await post(`/api/artifacts/${a.id}/dash/write`, { writes: [{ op: "set", path: "files/index.html", data: { text: now.files["index.html"].replace(/<h1([^>]*)>[^<]*/, "<h1$1>Rooms by night") }, base: now.bases["files/index.html"] }] });
+  await until(`document.querySelectorAll(".dx-frame").length === 1 && document.querySelector(".dx-frame") !== window.__was`, "the page drawn anew", 160);
+  await sleep(900);
+  assert.equal(await run(away), false, "the tools stay as they were");
 }));
 
 test("a design system on a phone: Add and the small buttons as big as a fingertip, a row's buttons in sight", { skip, timeout: 90000 }, () => phone(async ({ post, open, until, run }) => {

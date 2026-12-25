@@ -275,7 +275,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   })();
   // A chart or a number from a sheet says when the sheet no longer has it, with one click to take it in; slides other than
   // the shown one too: once for the whole deck, one click takes them all (chart-line.js).
-  const behind = chartLine({ stage, id: A.id, readOnly, slide: () => (S.view === "grid" || !current() ? null : { ...current(), hash: S.hashes?.[current().file] ?? null }), slides: () => slides().map((x) => ({ ...x, hash: S.hashes?.[x.file] ?? null })), run: (ops, label) => run(ops, label), look: () => chartLook(), slideW: () => S.w, shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); } });
+  const behind = chartLine({ stage, id: A.id, readOnly, slide: () => (S.view === "grid" || !current() ? null : { ...current(), hash: S.hashes?.[current().file] ?? null }), slides: () => slides().map((x) => { const hash = S.hashes?.[x.file] ?? null; return { ...x, hash, plain: hash != null && S.plain?.get(x.file) === hash }; }), run: (ops, label) => run(ops, label), look: () => chartLook(), slideW: () => S.w, shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); } });
   const imported = importedLine({ stage, id: A.id, deck: () => S.deck, shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); }, go: (sid) => { const i = indexOf(sid); if (i < 0) return; if (S.view === "grid") setView_("one"); go(i); } });
   const box = el("div", { class: "slide-box board" });
   world.append(box);
@@ -1303,6 +1303,8 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       for (const s of slides()) markDirty(s.file);
     }
     if (j.hashes) S.hashes = j.hashes;
+    // the slides with nothing from a sheet, by the hash they had when the server said so
+    if (j.hashes && j.fromSheets) S.plain = new Map(Object.entries(j.hashes).filter(([f]) => !j.fromSheets.includes(f)));
     if (j.theme !== undefined) S.theme = j.theme;
     if (j.rev) S.deckRev = j.rev;
     const i = id ? indexOf(id) : -1;

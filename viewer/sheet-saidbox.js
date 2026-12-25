@@ -12,8 +12,8 @@ import { todayIn } from "./sheet-format.js";
 import { tableAt } from "./sheet-ops.js";
 import { tableFrom } from "./sheet-table.js";
 
-// What reads the words (sheet-said.js): loaded with the first field or the first =. Until it is there nothing is read
-// from them, and Enter asks the agent.
+// What reads the words (sheet-said.js): loaded with the first field or the first =. Until it is there the line says so,
+// and Enter waits for it; when it can't be loaded, Enter asks the agent.
 let readTable = null, said = null, loading = null;
 const load = () => (loading ||= import("./sheet-said.js").then((m) => { ({ readTable, said } = m); }, () => { loading = null; }));
 
@@ -48,14 +48,16 @@ export function createSaid(X) {
       const hide = !text || plain(x?.say ? x : null, text);
       line.hidden = hide;
       line.innerHTML = hide ? "" : x?.say ? `<b>${esc(x.say)}</b><span>Enter ${chart ? "changes it" : want === "chart" ? "makes it" : want === "rule" ? "adds it" : "shows them"}</span>`
-        : `<span>${esc(T ? x.why ? `${x.why[0].toUpperCase()}${x.why.slice(1)}.` : "" : "There is no table with column names around this cell.")}${agent() ? " Enter asks your agent." : ""}</span>`;
+        : !said && loading ? "<span>Reading your words…</span>"
+        : `<span>${esc(!said ? "Your words can't be read here now." : T ? x.why ? `${x.why[0].toUpperCase()}${x.why.slice(1)}.` : "" : "There is no table with column names around this cell.")}${agent() ? " Enter asks your agent." : ""}</span>`;
     };
     input.addEventListener("input", look);
     if (!said) load().then(() => { if (said && input.isConnected && input.value.trim()) look(); });
     // true when it was done
-    const go = () => {
+    const go = (waited = false) => {
       const text = input.value.trim();
       if (!text) return false;
+      if (!said && !waited) { load().then(() => { if (input.isConnected) go(true); }); return true; }
       look();
       if (x?.say) { const done = x; close(); act(done); return true; }
       if (!agent()) return false;
