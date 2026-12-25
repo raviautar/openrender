@@ -11,6 +11,7 @@
 
 import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle, placeUnder, barLeft, onPanels, keyboardUp, shownBottom } from "./ui.js";
 import { randomId, BLANK_BOARD, relinkNames, retype, BOX_KINDS } from "./canvas-ops.js";
+import { textHash } from "./board-source.js";
 import { drawNote, noteBox, kindOf, penPoints, strokeWidth, textStyle, boxStyle, isBox, FILL, FILL_NAMES, stickyFill, PEN_STROKE, PEN_WIDTH, LABEL_PAD } from "./notes.js";
 import { pressed as keysOf, modOf, bracketOf } from "./keys.js";
 import { inRows } from "./walk.js";
@@ -1550,7 +1551,7 @@ export function initEdit(D) {
     let html;
     try { html = files.length ? await D.boardHtmls(files) : {}; } catch (e) { toast(`Couldn't delete it: ${e.message}`, { error: true }); return; }
     // What went meanwhile (an agent deleted it) needs no op.
-    const ops = gone.filter((k) => itemOf(k, S.data)).map((k) => keyType(k) === "board" ? { op: "board.remove", file: keyName(k) } : { op: "note.remove", id: keyName(k) });
+    const ops = gone.filter((k) => itemOf(k, S.data)).map((k) => keyType(k) === "board" ? { op: "board.remove", file: keyName(k), ...(typeof html[keyName(k)] === "string" ? { was: { html: textHash(html[keyName(k)]) } } : {}) } : { op: "note.remove", id: keyName(k) });
     // Out of sight (the view was moved away from what stayed selected): it says so, with an Undo, since nothing on the
     // screen changed.
     const vw = stage.clientWidth, vh = stage.clientHeight, view = { x: -S.tx / S.z, y: -S.ty / S.z, w: vw / S.z, h: vh / S.z };
@@ -2366,7 +2367,7 @@ export function initEdit(D) {
       const ed = E.editing, text = ed?.ta.value.replace(/\s+$/, "");
       if (!text?.trim()) return null;
       if (ed.isNew) return [{ op: "note.add", id: (ed.newId ||= newNoteId()), note: { ...ed.note, text } }];
-      return S.data.notes[ed.id] && text !== (ed.note.text || "").replace(/\s+$/, "") ? [{ op: "note.update", id: ed.id, set: { text } }] : null;
+      return S.data.notes[ed.id] && text !== (ed.note.text || "").replace(/\s+$/, "") ? [{ op: "note.update", id: ed.id, set: { text }, was: { text: ed.note.text || "" } }] : null;
     },
     viewChanged() { if (E.sel.size) renderOverlay(false); },
     pageChanged() {

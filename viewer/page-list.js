@@ -301,7 +301,7 @@ export function initPageList(host) {
     const wasHere = ids.includes(host.current());
     // Where it stood, so the page that takes its place (or the one before it, when it was last) opens next.
     const at = host.pages().findIndex((p) => p.id === page.id);
-    if (host.commit([{ op: "page.remove", id: page.id, force: true, ...(host.saw ? { was: host.saw(ids) } : {}) }], { label: "Delete page", ...opts }) && wasHere) {
+    if (host.commit([{ op: "page.remove", id: page.id, force: true, ...(host.saw ? { was: host.saw(ids, opts) } : {}) }], { label: "Delete page", ...opts }) && wasHere) {
       const left = host.pages();
       const sibs = page.parent ? left.find((p) => p.id === page.parent) : null;
       const near = left[Math.min(Math.max(at, 0), left.length - 1)];

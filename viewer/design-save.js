@@ -36,9 +36,14 @@ export function createDesignSave({ S, id, client, toast, read, reload, commit, d
       const { files = [], undoing, kept = [] } = b.meta;
       for (const f of files) S.waiting.delete(f);
       S.ackSeq = Math.max(S.ackSeq, j.seq || 0);
-      S.rev = j.rev;
+      // Somebody else wrote right before this: read again below, and until then this page isn't up to date (S.rev).
+      const behind = S.rev != null && j.prev != null && j.prev !== S.rev;
+      if (!behind) S.rev = j.rev;
       try { S.server = applyEdits(S.server, b.ops, { defaultPage: S.pageId }).canvas; } catch {}
-      saved(files);
+      // Things went that this page hadn't seen yet: its Undo brings back those, not what it knew of them.
+      if (j.undo && b.meta.entry && !undoing) b.meta.entry.inverse = j.undo;
+      // (Written while the server was away: a frame loaded meanwhile shows the artboard without it.)
+      saved(b.meta.file && (b.meta.late || b.meta.recovered) ? [...files, b.meta.file] : files);
       // It went through before, and others may have gone on since; or the server left something as it is that this page
       // took for its own: an agent wrote it a moment before.
       const theirs = undoing && (j.kept || []).some((k) => !kept.includes(k));
@@ -47,7 +52,7 @@ export function createDesignSave({ S, id, client, toast, read, reload, commit, d
       // someone else's (canvas-ops.js note.update was): said, and read again.
       const said = (j.results || []).map((r) => r?.note).filter(Boolean), merged = (j.results || []).some((r) => r?.merged);
       if (said.length) toast([...new Set(said)].join("; "), { ms: 10000 });
-      if (j.repeated || theirs || merged) await reload();
+      if (j.repeated || theirs || merged || behind) await reload();
     },
     async onRefused(message, [b], { status }) {
       const why = plain(message);

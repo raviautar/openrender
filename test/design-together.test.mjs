@@ -1,0 +1,125 @@
+// Two people in one design, neither having the other's change yet: what goes unseen with something deleted is said, and
+// Undo brings that back too, as it says; a save right after somebody else's leaves the page knowing it isn't up to date;
+// words put in an artboard while the server was away show once they are in; Redo leaves others' words as they are, once.
+// Orders found by design-random.test.mjs, on a real server with its page.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { startServer } from "./helpers.mjs";
+import { DESIGN } from "./design-random.test.mjs";
+import { createDesignSave } from "../viewer/design-save.js";
+import { applyEdits, undoOp } from "../viewer/canvas-undo.js";
+import { invertOps, normalize, shownOn, withWas } from "../viewer/canvas-ops.js";
+import { textHash } from "../viewer/board-source.js";
+
+let srv;
+before(async () => { srv = await startServer({ watch: false, browser: null }); });
+after(() => srv.stop());
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(fn, ms = 5000) { const t = Date.now(); while (!(await fn())) { if (Date.now() - t > ms) throw new Error(`waited too long for ${fn}`); await sleep(2); } }
+const memory = () => { const m = new Map(); return { get length() { return m.size; }, key: (i) => [...m.keys()][i] ?? null, getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }; };
+const html = (t) => `<!doctype html><html><head><script src="./support.js"></script></head><body><x-dc><h1>${t}</h1></x-dc></body></html>`;
+const note = (text, x, more = {}) => ({ page: "p1", x, y: 0, w: 180, h: 180, text, ...more }), entry = (title, more = {}) => ({ page: "p1", x: 0, y: 600, w: 390, h: 300, title, ...more });
+const START = [
+  { op: "page.add", page: { id: "p2", name: "Two" } }, { op: "note.add", id: "n1", note: note("kiwi", 0) },
+  { op: "note.add", id: "n2", note: note("plum", 0, { page: "p2" }) }, { op: "board.add", file: "two.dc.html", entry: entry("Two", { page: "p2" }), html: html("grape") },
+  { op: "board.add", file: "one.dc.html", entry: entry("One"), html: html("fig") },
+];
+async function design() {
+  const call = async (method, p, body) => { const r = await fetch(srv.url + p, { method, headers: { "content-type": "application/json" }, body: body && JSON.stringify(body) }), j = await r.json(); assert.ok(r.ok, JSON.stringify(j)); return j; };
+  const id = (await call("POST", "/api/artifacts", { type: "design", title: "Together" })).id;
+  const theirs = (...ops) => call("POST", `/api/artifacts/${id}/canvas/ops`, { ops });
+  await theirs(...START);
+  return { id, theirs, now: async () => (await call("GET", `/api/artifacts/${id}/canvas`)).canvas, file: async (f) => { const r = await fetch(`${srv.url}/a/${id}/files/project/${f}`); return r.ok ? r.text() : null; } };
+}
+let tabs = 0;
+async function open(id) {
+  const p = { name: `tab${++tabs}`, client: `tab-${tabs}`, told: [], noted() {}, session: memory(), fetch: (u, o) => fetch(srv.url + u, o) };
+  p.toast = (m) => { p.told.push(String(m)); return { remove() {} }; };
+  p.get = async (u) => { const r = await p.fetch(`/api/artifacts/${id}/${u}`); if (!r.ok) throw new Error(String(r.status)); return r.json(); };
+  p.queue = { fetch: p.fetch, storage: memory(), wait: () => 5, timeout: () => 3000, openNow: async () => new Set() };
+  const on = DESIGN.open({ id, K: DESIGN, R: () => 0.5, say() {} }, p);
+  await on.start();
+  p.saved = () => until(() => !on.busy());
+  return Object.assign(on, { p, told: p.told, saved: p.saved });
+}
+
+for (const [what, late, del, has] of [
+  ["a note's words", { op: "note.update", id: "n1", set: { text: "kiwi late" } }, () => ({ op: "note.remove", id: "n1" }), (c) => c.notes.n1?.text === "kiwi late"],
+  ["words in an artboard", { op: "board.html", file: "one.dc.html", html: html("fig late") }, () => DESIGN.removeBoard("one.dc.html", html("fig")), (c, f) => !!c.boards["one.dc.html"] && f["one.dc.html"] === html("fig late")],
+  ["a note on a page", { op: "note.add", id: "n9", note: note("late", 400, { page: "p2" }) }, (c) => DESIGN.removePage(c, "p2", { "two.dc.html": html("grape") }), (c) => c.notes.n9?.text === "late" && c.notes.n2?.text === "plum"],
+  ["words in a note on a page", { op: "note.update", id: "n2", set: { text: "plum late" } }, (c) => DESIGN.removePage(c, "p2", { "two.dc.html": html("grape") }), (c) => c.notes.n2?.text === "plum late"],
+  ["words in an artboard on a page", { op: "board.html", file: "two.dc.html", html: html("grape late") }, (c) => DESIGN.removePage(c, "p2", { "two.dc.html": html("grape") }), (c, f) => c.boards["two.dc.html"]?.page === "p2" && f["two.dc.html"] === html("grape late")],
+]) test(`${what}, put there while it is deleted elsewhere: said, and Undo brings it back`, async () => {
+  const d = await design(), P = await open(d.id), all = async () => [await d.now(), { "one.dc.html": await d.file("one.dc.html"), "two.dc.html": await d.file("two.dc.html") }];
+  await d.theirs(late);
+  assert.ok(P.commit([del(P.S.data)], { html: { "one.dc.html": html("fig"), "two.dc.html": html("grape") } }));
+  await P.saved();
+  assert.ok(!has(...await all()), "it went");
+  assert.equal(P.told.length, 1, P.told.join(" | "));
+  assert.match(P.told[0], /went with .*since.*Undo brings it back/);
+  P.undo();
+  await P.saved();
+  assert.ok(has(...await all()), JSON.stringify(await all()));
+  P.stop();
+});
+
+test("nothing new on it: deleted without a word", async () => {
+  const d = await design(), P = await open(d.id);
+  P.commit([DESIGN.removePage(P.S.data, "p2", { "two.dc.html": html("grape") }), DESIGN.removeBoard("one.dc.html", html("fig")), { op: "note.remove", id: "n1" }]);
+  await P.saved();
+  assert.deepEqual(P.told, []);
+  assert.deepEqual(Object.keys((await d.now()).notes), []);
+  P.stop();
+});
+
+test("an edit saved right after somebody else's that this page hasn't heard of: it reads theirs", async () => {
+  const d = await design(), P = await open(d.id);
+  await d.theirs({ op: "note.add", id: "n7", note: note("theirs", 500) });
+  P.commit([{ op: "note.update", id: "n1", set: { x: 40 } }]);
+  await P.saved();
+  assert.equal(P.S.data.notes.n7?.text, "theirs");
+  P.stop();
+});
+
+test("... and while that can't be read, it knows it isn't up to date, so the next look reads it (the hosted site's)", async () => {
+  const d = await design(), P = await open(d.id), { fetch: real } = P.p;
+  const rev = P.S.rev;
+  await d.theirs({ op: "note.add", id: "n7", note: note("theirs", 500) });
+  P.p.fetch = async (u, o) => { if (!o?.method) throw new TypeError("fetch failed"); return real(u, o); };
+  P.commit([{ op: "note.update", id: "n1", set: { x: 40 } }]);
+  await P.saved();
+  assert.equal(P.S.rev, rev);
+  P.p.fetch = real;
+  await P.poll("later");
+  assert.equal(P.S.data.notes.n7?.text, "theirs");
+  P.stop();
+});
+
+test("words put in an artboard while the server is away: once they are in, the artboard is drawn again, as it may show it without them", async () => {
+  let away = true;
+  const S = { data: normalize({ v: 2 }), server: normalize({ v: 2 }), rev: "a", waiting: new Set(), ackSeq: 0, pageId: "p1" }, drawn = [];
+  const save = createDesignSave({ S, id: "x", client: "tab", toast() {}, commit() {}, reload: async () => {}, read: async () => html("fig"), saved: (f) => drawn.push(...f),
+    queue: { storage: memory(), wait: () => 5, openNow: async () => new Set(), fetch: async () => { if (away) throw new TypeError("fetch failed"); return { ok: true, status: 200, json: async () => ({ rev: "b", prev: "a", seq: 1, results: [{}] }) }; } } });
+  const r = await save.writeBoard("one.dc.html", html("fig mine"), textHash(html("fig")));
+  assert.ok(r.ok);
+  assert.deepEqual(drawn, []);
+  away = false;
+  await until(() => !save.Q.size);
+  assert.deepEqual(drawn, ["one.dc.html"]);
+  save.Q.stop();
+});
+
+test("Redo of words typed in a note after somebody else wrote in it: theirs stay, once", () => {
+  let c = normalize({ v: 2, pages: [{ id: "p1", name: "One" }], boards: {}, notes: { n1: note("plan", 0) } });
+  const mine = [withWas(c, { op: "note.update", id: "n1", set: { text: "plan mine" } })], back = invertOps(c, mine);
+  c = applyEdits(c, mine).canvas;
+  c = applyEdits(c, [undoOp(back, mine)]).canvas;
+  c = applyEdits(c, [{ op: "note.update", id: "n1", set: { text: "plan theirs" } }]).canvas;
+  c = applyEdits(c, [undoOp(mine, back)]).canvas;
+  assert.equal(c.notes.n1.text, "plan theirs mine");
+});
+
+test("what a page shows of a page of it", () => {
+  const c = normalize({ v: 2, pages: [{ id: "p1", name: "One" }], boards: { "a.dc.html": entry("A") }, notes: { n1: note("kiwi", 0), l: { kind: "arrow", page: "p1", x: 0, y: 0, x2: 9, y2: 9, label: "to" } } });
+  assert.deepEqual(shownOn(c, "p1", { "a.dc.html": "h" }), { "n:n1": "kiwi", "n:l": "to", "b:a.dc.html": "h" });
+});

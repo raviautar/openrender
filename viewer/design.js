@@ -21,7 +21,7 @@
 
 import { icon, typeMark, esc, decoded, toast, confirmDialog, openMenu, menuOpen, SHOWN_VERSION, artifactFileUrl, artifactReadUrl, takePrefetch } from "./ui.js";
 import { statusOf } from "./threads.js";
-import { applyOps, invertOps, normalize, randomId, pageOfItem, duplicatePageOps, changedBy, withWas } from "./canvas-ops.js";
+import { applyOps, invertOps, normalize, randomId, pageOfItem, duplicatePageOps, changedBy, withWas, shownOn } from "./canvas-ops.js";
 import { initPageList } from "./page-list.js";
 import { textHash } from "./board-source.js";
 import { drawNote, place, noteBox, kindOf } from "./notes.js";
@@ -125,7 +125,7 @@ export async function startDesign(artifact) {
       S, id: S.a.id, client: CLIENT, toast, commit, dropped: (meta) => { dropBatch(meta); fire("undo"); }, onState: notice,
       reload: async () => { if (S.data) await reloadData(); },
       read: async (file) => (await boardHtmls([file]))[file] ?? null,
-      saved(files) { keepHistory(); for (const f of files) { const it = S.items.get(f); if (it) reloadFrame(it); } if (S.data) scheduleLive(); },
+      saved(files) { keepHistory(); for (const f of files) boardAsSaved(f); if (S.data) scheduleLive(); },
     });
     Object.defineProperty(S, "pending", { get: () => save.Q.pending, configurable: true });
     Object.assign(api, { writeBoard: save.writeBoard, boardText: save.boardText });
@@ -866,6 +866,11 @@ function boardFileChanged(path) {
   if (it?.frame && api.inside?.state?.editing && api.inside.state.file === file) S.reloadAfterEdit = file;
   else if (it?.frame) reloadFrame(it);
   if (P?.file === file) P.reload();
+}
+// An artboard this page wrote is on the server: drawn from there, after the words being typed in it, if any.
+function boardAsSaved(file) {
+  const it = S.items.get(file);
+  if (api.inside?.state?.editing && api.inside.state.file === file) S.reloadAfterEdit = file; else if (it) reloadFrame(it);
 }
 // A board's file changed: its picture shows what it was until the new one is in, so a zoom keeps its live frame.
 function pictureOld(path) {
@@ -1775,6 +1780,7 @@ function pageList() {
     async removeOpts(ids) {
       return { html: await boardHtmls(ids.flatMap((pid) => boardsFor(pid).map(({ file }) => file))) };
     },
+    saw: ([id], { html }) => shownOn(S.data, id, Object.fromEntries(Object.entries(html).map(([f, t]) => [f, textHash(t)]))),
   });
   return PL;
 }
