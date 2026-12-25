@@ -716,6 +716,19 @@ test("page: find and replace with Match case and Whole words, as in Word; ⌘G s
   assert.deepEqual(d.lines(), ["Dogs and cat food. Concatenate the cat list."]);
 });
 
+test("page: after Replace all, closing Find leaves the caret before the new words, none of them picked", async () => {
+  const S = server({ t1: "On Tuesday we go.\n\nBack on Tuesday.\n" }), d = await openPage(S), id = d.E.blocks[0].id;
+  d.E.setSel({ bid: id, off: 3 }, { bid: id, off: 10 });
+  assert.equal(await d.page.replaceIn("Tuesday", "Thursday", true), 2);
+  d.page.refocus();
+  const sel = d.E.getSel();
+  assert.deepEqual([sel.collapsed, sel.a.off], [true, 3]);
+  // closed without a replace, what was picked is picked still
+  d.E.setSel({ bid: id, off: 3 }, { bid: id, off: 11 });
+  d.page.refocus();
+  assert.equal(d.E.getSel().collapsed, false);
+});
+
 test("page: a suggestion whose very figure he changed since says what is there now; Accept all leaves it, Accept on its card puts it in over his", async () => {
   const S = server({ t1: "The rent is 870 a month.\n\nOrder the lamps.\n" });
   const ag = { name: "Agent", kind: "agent" };

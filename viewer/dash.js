@@ -30,7 +30,7 @@ import { initAreas, keepFocus, alongChoices, frameKeys } from "./dash-keys.js";
 import { keepTrying, isLater, down, checkFile, jsonFrom } from "./save-wait.js";
 import { draftStore, keepTyping, leftOver } from "./comment-drafts.js";
 import { hideToolbar, toolbarHidden } from "./page-first.js";
-import { keepFresh, minutesOf, everyText, INTERVALS } from "./dash-refresh.js";
+import { dataAge, keepFresh, minutesOf, everyText, INTERVALS } from "./dash-refresh.js";
 
 const $ = (s) => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -554,10 +554,13 @@ export async function startDash(A, ctx = {}) {
       toast(minutes ? `${everyText(minutes)} while the page is open` : "Refreshes only when it opens");
     } catch (e) { toast(e.message, { error: true }); }
   }
+  // "The data last changed today at 15:31. Its last date is Feb 28, 2026", for one that reads a sheet or a file
+  const aged = (age) => (age?.all ? `The data last changed ${day(age.at).replace(/^[TY]/, (c) => c.toLowerCase())}${age.to ? `. Its last date is ${new Date(`${age.to}T00:00`).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" })}` : ""}` : "");
   function refreshItems() {
     const at = every(), list = INTERVALS.some(([m]) => m === at) ? INTERVALS : [...INTERVALS, [at, everyText(at)]].sort((x, y) => x[0] - y[0]);
     return [
       { head: `Last refreshed ${day(S.refreshedAt).replace(/^[TY]/, (c) => c.toLowerCase())}` },
+      ...[aged(dataAge(S.docs.datasets, S.results))].filter(Boolean).map((head) => ({ head })),
       { label: "Refresh now", icon: "refresh", onSelect: () => reloadData() },
       "-",
       ...list.map(([m, label]) => ({ label, checked: m === at, disabled: A.readOnly, onSelect: () => { if (m !== at) setEvery(m); } })),
@@ -806,17 +809,13 @@ export async function startDash(A, ctx = {}) {
   function renderSub() {
     if (bare) return;
     showOld();
-    const times = Object.values(S.docs.datasets || {}).map((d) => d.updated?.at).filter(Boolean);
-    // a file is as old as when it was added, however often it is read
-    for (const [id, r] of S.results) if (r?.at && S.docs.datasets?.[id]?.source?.kind !== "file") times.push(r.at);
-    times.push(A.updatedAt);
-    const last = times.filter(Boolean).sort().at(-1);
+    const age = dataAge(S.docs.datasets, S.results), last = age?.at || A.updatedAt;
     const u = $(".dx-updated");
     if (u) {
       const n = every();
       const at = new Date(S.refreshedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
-      u.textContent = S.away ? `Not refreshed since ${at}` : n ? `Refreshed ${at}` : `Updated ${last ? ago(last) === "now" ? "now" : ago(last) : "now"}`;
-      u.dataset.tip = n ? `${everyText(n)}. Load every source again` : "Load every source again";
+      u.textContent = S.away ? `Not refreshed since ${at}` : n ? `Refreshed ${at}` : `Updated ${last ? ago(last) : "now"}`;
+      u.dataset.tip = [n && everyText(n), aged(age), "Load every source again"].filter(Boolean).join(". ");
       u.setAttribute("aria-label", `${u.textContent}. ${u.dataset.tip}`);
     }
     const n = Object.keys(S.docs.datasets || {}).length + S.calcs.length;
@@ -1581,7 +1580,8 @@ export async function startDash(A, ctx = {}) {
       } catch (e) { toast(`Couldn't add “${f.name}”: ${e.message}`, { ms: 5000 }); }
     }
     if (!added.length) return;
-    toast(added.length > 1 ? "Files added. Ask your agent to draw them on the page." : "File added. Ask your agent to draw it on the page.", { ms: 5000 });
+    if (canStart()) toast(added.length > 1 ? "Files added. Nothing is drawn from them yet." : "File added. Nothing is drawn from it yet.", { ms: 12000, action: { label: added.length > 1 ? "Draw the last one" : "Draw it", onClick: async () => { closePanel(); (await starter()).added(added.at(-1)); } } });
+    else toast(added.length > 1 ? "Files added. Ask your agent to draw them on the page." : "File added. Ask your agent to draw it on the page.", { ms: 5000 });
     renderSub();
     if (S.docs.datasets?.[added.at(-1)]) openSources({ view: added.at(-1) });
     else refreshPanel("docs");
@@ -1604,6 +1604,7 @@ export async function startDash(A, ctx = {}) {
   }
   async function dropped(files, here = true) {
     if (!files.length || document.querySelector("dialog[open]")) return;
+    if (here && files.length === 1 && /\.xlsx$/i.test(files[0].name) && canStart()) return (await starter()).file(files[0]);
     const isData = (f) => /\.(csv|tsv|json|txt)$/i.test(f.name), data = here && !A.readOnly && !S.embed && !bare ? files.filter(isData) : [];
     if (data.length) addFiles(data);
     for (const f of files) if (!data.includes(f)) await keepAside(f);
@@ -2075,6 +2076,7 @@ export async function startDash(A, ctx = {}) {
   oldBar.hidden = true;
   stage.append(oldBar);
   function showOld() {
+    showStart();
     const old = S.docs.old;
     const on = !!old && !bare && !S.embed && !S.oldLater && !S.versionFrame && !S.draft;
     const key = on ? JSON.stringify(old) : "";
@@ -2092,6 +2094,17 @@ export async function startDash(A, ctx = {}) {
       + `<button type="button" class="btn dx-later">Not now</button>${can ? `<button type="button" class="btn primary dx-again">${old.recount ? "Count again" : "Make the numbers again"}</button>` : ""}`;
     oldBar.querySelector(".dx-later").addEventListener("click", () => { S.oldLater = true; showOld(); });
     oldBar.querySelector(".dx-again")?.addEventListener("click", (e) => { e.currentTarget.disabled = true; remake().finally(() => { const b = oldBar.querySelector(".dx-again"); if (b) b.disabled = false; }); });
+  }
+  // ---------- nothing drawn yet: it says how a dashboard starts from a file or a sheet (dash-start.js)
+  const START = later("./dash-start.js", { rare: true });
+  const blank = () => { const f = S.docs.files || {}; return Object.keys(f).join() === "index.html" && /<p id="lede" data-dash-hint>/.test(String(f["index.html"]?.text ?? f["index.html"])); };
+  let startOf = null;
+  const starter = () => (startOf ||= START().then((m) => { const x = m.dashStart({ id: A.id, now: () => S.docs, post: postDash, catchUp }); stage.append(x.el); return x; }, (e) => { startOf = null; throw e; }));
+  const canStart = () => blank() && !A.readOnly && !bare && !S.embed && !S.versionFrame && !S.draft && !Object.keys(S.docs.params || {}).length;
+  async function showStart() {
+    if (!startOf && !canStart()) return;
+    const x = await starter().catch(() => null);
+    if (x && !(x.el.hidden = !canStart())) x.show();
   }
   async function remake() {
     const from = S.docs.old?.title;
@@ -2445,7 +2458,7 @@ export async function startDash(A, ctx = {}) {
   return {
     onChange, onOther, refresh, refreshIfChanged, onVersions: () => loadHistory(),
     // Its page is still the one a new dashboard starts with (lib/dash-files.mjs starterPage).
-    blank: () => /<p id="lede" data-dash-hint>/.test(String(S.docs.files?.["index.html"]?.text ?? S.docs.files?.["index.html"] ?? "")),
+    blank,
     history: { get canUndo() { return S.undo.length > 0; }, get canRedo() { return S.redo?.length > 0; }, undo: undoPencil, redo: redoPencil },
     closePanels() { closePanel(); },
     renamed: () => {},

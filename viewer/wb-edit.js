@@ -1978,7 +1978,8 @@ export function initBoardEdit(D) {
       taken.push(box);
       near = { x: box.x + w + 24 + w / 2, y: box.y + h / 2 };      // the next one beside it
     }
-    if (ops.length && D.commit(ops, { label: "Picture" })) setSel(ids);
+    // (the pen is put away: a drag on the picture moves it, it draws nothing on it)
+    if (ops.length && D.commit(ops, { label: "Picture" })) { if (page === S.pageId && !["select", "hand"].includes(E.tool)) setTool("select"); setSel(ids); }
     return true;
   }
   function imageSize(file) {

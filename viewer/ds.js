@@ -15,7 +15,7 @@ import {
 import {
   tokenOf, styleOf, usedNames, freshName, freshStyle, addToken, removeToken, renameToken, setPlain, setValue, setUsage,
   addTheme, renameTheme, removeTheme, addStyle, setStyle, removeStyle, removeGroup, setFamily, removeFamily, removeFont,
-  addSet, setTile, removeSet, safeName, dropPaths,
+  addSet, setTile, removeSet, safeName, dropPaths, typedName,
 } from "./ds-edits.js";
 import { createSaves } from "./ds-saves.js";
 import { createUndo, between, changedIn, differing } from "./ds-undo.js";
@@ -31,6 +31,8 @@ import { later } from "./later.js";
 
 const NAMES = later("./version-name.js");
 let V = null;      // it, once the version history was opened
+
+const NO_NAME = "A name needs a letter from a to z, or a digit, in it";
 
 const $ = (s, r = document) => r.querySelector(s);
 const enc = encodeURIComponent;
@@ -1173,8 +1175,8 @@ export async function startDs(A, ctx = {}) {
     } else if (act === "add-family") {
       const nm = await promptDialog({ title: "Add a family", label: "Name, like sans or serif", placeholder: "sans", confirm: "Next" });
       if (!nm) return;
-      const key = cleanName(nm)?.toLowerCase();
-      if (!key) { toast("Use letters, digits, _ . and - in a family's name", { error: true }); return; }
+      const key = typedName(nm)?.toLowerCase();
+      if (!key) { toast(NO_NAME, { error: true }); return; }
       if (S.model.type.families[key]) { toast(`${key} is used already`, { error: true }); return; }
       const stack = await promptDialog({ title: `The ${key} family`, label: "Fonts, first choice first", value: '"Source Sans 3", system-ui, sans-serif', confirm: "Add" });
       if (!stack) return;
@@ -1258,9 +1260,9 @@ export async function startDs(A, ctx = {}) {
     el.classList.remove("bad"); el.title = "";
     if (act === "rename") {
       const fam = el.dataset.fam;
-      const nn = cleanName(el.value);
-      if (!nn) return bad("Use letters, digits, _ . and - in a name, starting with a letter or digit");
-      if (nn === name) return;
+      const nn = typedName(el.value);
+      if (!nn) return bad(NO_NAME);
+      if (nn === name) { el.value = name; return; }
       if (usedNames(S.raw).has(nn)) return bad(`${nn} is used already`);
       setTokens((raw) => renameToken(raw, fam, name, nn), [sectionOfFam(fam), "colors"], { label: name, rename: [fam, name, nn] });
     } else if (act === "color") {
@@ -1465,7 +1467,7 @@ export async function startDs(A, ctx = {}) {
       const k = e.target.dataset.k;
       if (!k) return;
       let v = e.target.value.trim();
-      if (k === "name") { v = cleanName(v); if (!v) { toast("Use letters, digits, _ . and - in a style's name", { error: true }); return; } }
+      if (k === "name") { v = typedName(v); if (!v) { toast(NO_NAME, { error: true }); return; } }
       else if (v === "") v = undefined;
       else if (["fontSize", "lineHeight", "fontWeight"].includes(k) && /^-?\d+(\.\d+)?$/.test(v)) v = Number(v);
       if (!setTokens((raw) => setStyle(raw, name, k, v), ["type"], { label: name })) return;

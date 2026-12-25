@@ -18,7 +18,7 @@ const done = () => dispatchEvent(new Event("focus"));
 
 const ACCEPT = ".pptx,.ppsx,.potx,.pptm,.ppsm,.potm,.zip,.md,.markdown,.txt,.xlsx,.csv,.tsv,.docx,.json,.tokens,.png,.jpg,.jpeg,.gif,.webp,.svg";
 
-export function ImportFile({ className }: { className: string }) {
+export function ImportFile({ className, label = "Import files…" }: { className: string; label?: string }) {
   const pick = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
   return (
@@ -32,7 +32,7 @@ export function ImportFile({ className }: { className: string }) {
           if (pick.current) pick.current.value = "";
         }}
       />
-      <button type="button" className={className} onClick={() => pick.current?.click()}>Import files…</button>
+      <button type="button" className={className} onClick={() => pick.current?.click()}>{label}</button>
       {error && <p role="alert" className="app-error" style={{ flexBasis: "100%", margin: 0 }}>{error}</p>}
     </>
   );

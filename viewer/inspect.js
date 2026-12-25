@@ -15,6 +15,7 @@ import { icon, esc, toast, placeUnder, barLeft, barRoom, onPanels } from "./ui.j
 import * as B from "./board-source.js";
 import { htmlHref } from "./links.js";
 import { touchKeyboard } from "./pinch.js";
+import { later } from "./later.js";
 import * as E from "./board-edits.js";
 import { initInspectMore } from "./inspect-more.js";
 import { answerFrom, textFrom, isLater, keepTrying } from "./save-wait.js";
@@ -26,6 +27,7 @@ const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 const K = (s) => (IS_MAC ? s : s.replace(/⇧/g, "Shift+").replace(/⌥/g, "Alt+").replace(/⌘/g, "Ctrl+"));
 export const TEXT_STYLES = [["Heading 1", 32, 700], ["Heading 2", 24, 700], ["Heading 3", 20, 600], ["Body", 16, 400], ["Small", 13, 400]];
 export const SWATCHES = ["#111827", "#1b2a4a", "#475569", "#94a3b8", "#e2e8f0", "#ffffff", "#2f6bff", "#7b61ff", "#d6409f", "#e5484d", "#f76b15", "#f5b800", "#30a46c", "#0d9488"];
+const TEXT = later("./inspect-text.js");
 const TEXT_ROLES = new Set(["Heading", "Text", "Link", "Button"]);
 const pathKey = (p) => (p ? p.join(".") : "");
 
@@ -550,12 +552,20 @@ export function initInspect(D, { readOnly = false } = {}) {
 
   const alignIcon = (a) => ({ center: "alignCenter", right: "alignRight", end: "alignRight", justify: "alignJustify" }[a] || "alignLeft");
 
+  // On a line of a list these menus start with the way to every line of it (inspect-text.js).
   function barAction(what, anchor) {
+    showBar(what, anchor);
+    if (I.pop && I.node && !I.also?.length && (I.info?.tag === "li" || I.node.display === "list-item") && /^(textstyle|color|align|decoration)$/.test(what)) TEXT().then((m) => m.allLines({ I, model, more, popItem, placePop, again: (b) => showBar(what, b) }, what));
+  }
+  function showBar(what, anchor) {
     const c = cs();
     switch (what) {
       case "textstyle": if (D.textStylePop) { pop(anchor, (el) => D.textStylePop(el, { info: I.info, commit, closePop, ownStyles })); break; } pop(anchor, (el) => {
         el.classList.add("list");
         const now = textStyleNow();
+        const row = el.appendChild(document.createElement("div"));
+        row.className = "size-row";
+        TEXT().then((m) => m.sizeRow(row, now.size, { commit, closePop, merge: `size:${I.file}:${pathKey(I.run)}` }));
         ownStyles(el);
         for (const [name, size, weight] of systemUsed()?.styles.length ? [] : TEXT_STYLES) el.append(popItem(`${name}<span class="num">${size}</span>`, now.name === name, () => commit({ style: { "font-size": size + "px", "font-weight": String(weight) } }, "Text style")));
       }); break;
@@ -658,11 +668,13 @@ export function initInspect(D, { readOnly = false } = {}) {
     build(el);
     document.body.append(el);
     anchor.setAttribute("aria-expanded", "true");
-    I.pop = { el, anchor };
+    I.pop = { el, anchor, stays: !!el.querySelector(".size-row") };
     placePop();
     el.querySelector("input, button")?.focus({ preventScroll: true });
   }
   function placePop() {
+    // (the bar is drawn anew after a change: the size's window goes on at the new one's button)
+    if (I.pop.stays && !I.pop.anchor.isConnected) { const b = I.bar?.querySelector(`[data-b="${I.pop.anchor.dataset.b}"]`); if (b) { I.pop.anchor = b; b.setAttribute("aria-expanded", "true"); } }
     const { el, anchor } = I.pop;
     if (!anchor.isConnected) { closePop(); return; }
     placeUnder(el, anchor);
@@ -775,6 +787,9 @@ export function initInspect(D, { readOnly = false } = {}) {
       const r = await ask(file, "apply", { path: t.run, change: patch });
       if (pathKey(t.run) === pathKey(run)) info = r;
     }
+    // (several picked: each one's box is where it is now)
+    const also = I.also;
+    if (also?.length && targets.length > 1) (await ask(file, "rects", { paths: also.map((o) => o.run) }) || []).forEach((r, i) => { if (r) also[i].rect = r; });
     if (info && I.active && I.file === file && pathKey(I.run) === pathKey(run)) {
       I.info = info;
       if (patch.attrs && "data-oa-locked" in patch.attrs && I.node) I.node.locked = patch.attrs["data-oa-locked"] != null;

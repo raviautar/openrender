@@ -3,7 +3,7 @@
 // dash-page.test.mjs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { keepFresh, minutesOf, everyText, INTERVALS } from "../viewer/dash-refresh.js";
+import { dataAge, keepFresh, minutesOf, everyText, INTERVALS } from "../viewer/dash-refresh.js";
 import { startServer } from "./helpers.mjs";
 
 function page({ minutes = 5 } = {}) {
@@ -77,4 +77,13 @@ test("the server keeps the interval beside the other settings, and says what one
       if (r.status === 400) assert.match(r.error, /whole minutes from 1 to 1440/);
     }
   } finally { await s.stop(); }
+});
+
+test("how old the figures are: a sheet's of its last change, a file's of when it came in, the others of when they were read", () => {
+  const sheet = { source: { kind: "sheet" } }, file = { source: { kind: "file" }, updated: { at: "2026-01-02T10:00:00Z" } }, url = { source: { kind: "url" }, updated: { at: "2026-02-27T10:00:00Z" } }, now = "2026-03-01T09:00:00Z";
+  const of = (d) => dataAge(Object.fromEntries(d.map(([id, x]) => [id, x])), new Map(d.map(([id, , r]) => [id, r])));
+  assert.deepEqual(of([["a", sheet, { at: now, came: "2026-02-03T08:00:00Z", place: { to: "2026-01-31" } }], ["b", sheet, { at: now, came: "2026-02-01T08:00:00Z", place: {} }]]), { at: "2026-02-03T08:00:00Z", to: "2026-01-31", all: true });
+  assert.deepEqual(of([["a", file, { at: now }]]), { at: "2026-01-02T10:00:00Z", all: true });
+  assert.deepEqual(of([["a", file, { at: now }], ["b", url, { at: now }]]), { at: now, all: false });
+  assert.equal(of([["a", sheet, { status: "loading" }]]), null);
 });

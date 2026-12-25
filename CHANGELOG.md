@@ -4,6 +4,7 @@
 
 ### In every render
 
+- On a phone, ··· opens at the first press while the keyboard is up; the first press only closed the keyboard.
 - What an agent makes shows its title and a line on what it will show from the first second, dashboards, design systems and web pages too, in place of "No data yet" or an empty page.
 - Your agent's closing message is short: the link, and what you have to check first. After a small change it is two lines on what is different, without the same questions again.
 - The heading of what your agent makes is the answer: "Under twelve? Take the short course" in place of "Which course is for you?", with the chart under it showing the number the heading names. Fewer pages come out on a pale grey ground, and it offers a file for others once, not after every change.
@@ -11,6 +12,7 @@
 - A page your agent makes says each thing once; the date, the price and the promise came back in a strip of facts and at the end. People are shown by their things or as one simple figure.
 - Ask your agent where a render is on your computer and it tells you the folder; it didn't know, and made a copy nobody asked for. ··· > Details > Storage copies the folder's path, and `openrender show` prints it. Only on the computer OpenRender runs on.
 - Ask your agent what changed since yesterday and it says what looks different: "the buttons on 14 screens went from round to square". It said it couldn't tell, and missed a change to a style the screens share.
+- Search finds a render by what your agent said it is about when it made it: "allotment" finds "De Groene Hoek: the club app", though the word stands nowhere on it.
 - What your agent makes takes its colours and the way it is drawn from the subject. Much of it came out deep green, with a flat drawing under the heading.
 - A message at the bottom (“Deleted 3 things. Undo”) no longer lies on what you press or type: it stands above a sheet’s tools, an animation’s bar and a deck’s notes, and goes to the top while you write where it would be. The line over a slide about a PowerPoint that came back keeps off the tool bar of the words you picked.
 - On a phone, the name of the agent at work stays inside its place at the top; a long one ran over the comment button.
@@ -21,6 +23,7 @@
 
 ### Whiteboards
 
+- A picture you add puts the pen away, so dragging it moves it. The pen drew a line across it.
 - When Undo can't take something back because an agent or somebody else changed it a moment before, the board says so. It just came back.
 - A column or row you add to a table is on the board once. When the board was read again in the same moment it could show twice, until the next change.
 - A board for a retro or a workshop comes ready to work on: the question on top, what you told as stickies, blank stickies to write on, votes laid out.
@@ -28,6 +31,7 @@
 
 ### Design systems
 
+- A colour, type style or font family takes a name as you type it: "Moss green" becomes Moss-green. It was refused. On a phone, the window for a type style fits the screen.
 - A name in a logo your agent makes is drawn in its real typeface, from Google Fonts or the kit's own .ttf or .woff, so it looks the same in a picture, in print and on a sign. Only the typeface's name is asked of Google Fonts, never your words.
 - Ask your agent for a brand kit or a house style and it makes a design system, with its page open in a few seconds, and draws the shirts, the van and the sign with it. It sometimes made a loose design, which nothing made later could use.
 - The contrast shown by a colour counts only the grounds it is said to carry words on, not those it says never to use.
@@ -36,6 +40,10 @@
 
 ### The hosted site
 
+- Share starts with Export, its choices open, since a link opens a render only for you; the link is below it.
+- A new sheet takes the name of the file you bring into it, and a new deck its first heading, as on your computer.
+- An empty Your renders lets you choose a file. It only said to drop one, which a phone can't.
+- An artboard cut off in the wrong place (a tag or a style that is never closed) no longer holds the server when the list of changes is asked for: 6 seconds at 120 KB, minutes at a megabyte, for everybody on it.
 - A dashboard you only open stays where it is in Your renders, with its date and the agent's name. It said it was edited just now and went to the top, each time.
 - Connect your agent says when your agent has come in, with something to ask it first right there, and what to do when a line doesn't work; Cursor is named, and where each agent keeps its file. An empty Your renders starts with connecting your agent, and takes a file you drop on it.
 - A chat on a render says when no agent is connected to your account yet, with the way to connect one. It said it was waiting for one.
@@ -47,6 +55,7 @@
 
 ### Docs
 
+- On a phone, deleting a line, a table or a picture says so, with an Undo beside it.
 - On the hosted site, an agent that replaces a section of a doc is told which lines somebody else wrote there went with it, and how to bring them back. It wasn't told, so words you had just typed could go without a word.
 - Tabs in a Word file stay tabs, in the doc, on paper and back out to Word, so opening hours and other columns made with tabs line up; a tab put in or taken out in a file that comes back is a change. They came in as spaces.
 - A Word file of a doc gives each paragraph its own id. When it comes back, a change to one of two lines that read the same goes to its own line, where the id and the words agree; where they point at different lines, it waits.
@@ -64,6 +73,8 @@
 
 ### Designs
 
+- On a phone or a tablet, an artboard's own buttons (···, open full window) can be pressed again. The artboard's name lay over them.
+- An artboard's background is in its properties (··· > Size and background…), and Text size has − and + beside the sizes. With the text or a drawing tool in hand, no bar lies over the place you press.
 - Ask for the journeys of an app and its screens stand on the canvas by name before they are drawn, so you can say what is missing. A screen that is merged or moved to another page leaves no hole in its row.
 - A comment on a screen that went to another page is listed there, not on the page it was made on.
 - On an artboard that still shows its picture, the first double-click on its words opens them for typing, as on any other.
@@ -71,6 +82,7 @@
 
 ### Slides
 
+- On a phone, one tap on a new slide's title brings the keyboard; it looked ready to type and nothing came. Text size, colour and alignment have "All 4 lines" for a list, so its points change together.
 - Changes to a deck that couldn't be saved on your last visit and go in a little after you open it again are on the page as they were saved. Notes or the order of slides could stay as they were until the next change.
 - Find and Replace in a deck read every slide's words in one request: on the site, where each request waits for the one before, a deck of 120 took seven seconds when the server was busy.
 - A PowerPoint you bring in keeps its own masters, layouts and theme: it goes out on them again, a new slide can be made on any of its layouts by name (Section Header, Comparison), and such a slide gets that layout's background, footer and bullets.
@@ -80,7 +92,10 @@
 
 ### Sheets
 
+- On a phone, Return goes on to the next cell with the keyboard up, so a whole column can be typed; it closed after every cell. The number pad has a ↓ for it. A deleted row or column says so, with an Undo.
 - Next month's file for a list you have: paste it under the list, over it, or drop the file on the sheet, and it asks once before it adds. Each column goes under its own name, also when one is new, renamed or stands elsewhere; rows that are in the list already aren't added again; a row that now says something else and a customer written a little differently are shown to you. Totals, pivots, charts, colour rules and dashboards take the new rows in, the message says which rows they are and how many your filter hides, and one Undo takes all of it back. The rows went in as they came, with their names once more in the middle and the values a column off, or into a sheet of their own, and the totals stayed last month's without a word. Your agent does the same with a CSV.
+- Rows pasted under a list without their names, a column off (words under Total, a figure past the last column), are asked about first. They went in without a word.
+- An agent's pivot table is no longer written over a cell that holds something; it could take the place of a column's name.
 - Pasting many rows under a long list no longer stops the page: 300 rows under 1,000 took 6 seconds.
 - Import a file into an open sheet, and the message has an Undo (⌘Z too): its tabs go with their charts, rules and names, the empty tab it replaced comes back, and Redo brings the file in again. An agent’s undo of an import works too when the tabs read each other.
 - A CSV with amounts as India writes them (12,34,567.50, ₹1,00,000, Rs. 950/-) comes in as numbers, shown the way the file writes them; they were left out of every sum.
@@ -108,6 +123,8 @@
 
 ### Dashboards
 
+- A new dashboard starts from a file or a sheet without an agent: choose one and the page is there, with its totals and charts; a file becomes a sheet, and the page follows it. It said "No data yet", also after a file was added.
+- The bar over a dashboard says how old its data is: “Updated yesterday” is when the sheet or the file behind it last changed, and pointing at it (··· > Refresh on a phone) gives that time and the last date in the data. It said “Updated now” each time it was opened, also over last month's figures. Print says it too.
 - A dashboard made from a sheet in one currency: when rows in another one turn up later, each has a total of its own and the charts stay in the first, instead of adding them up.
 - A dashboard made from a list of members leaves out who has left, when a column says so (Left, Status, Active), and says how many, with a click to count them too.
 - Press a number on a dashboard and it names the cells it comes from: which rows of which sheet, with “Show in the sheet”. It works on a page an agent wrote too; a number that isn’t tied to any data says so.

@@ -3,7 +3,7 @@
 // "@" menu, dropdown options, the date picker, tables (sort, filter, which rows to show), conditional formats, named
 // ranges and charts.
 
-import { icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, relTime, openNewMenu, shownBottom, subSpot } from "./ui.js";
+import { icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, relTime, openNewMenu, shownBottom, subSpot, touchOnly } from "./ui.js";
 import { K } from "./keys.js";
 import { detailsItems } from "./details.js";
 import { parseRange, parseAddr, addr, rangeText, colName, colIndex, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
@@ -95,6 +95,12 @@ const PRINT_ICON = '<svg class="i" width="16" height="16" viewBox="0 0 24 24" ar
 
 export function createMenus(X) {
   const { G, grid, apply } = X;
+  // Rows or columns deleted from a menu: on a phone, which has no keys for it, with an Undo in reach, as on a whiteboard.
+  function goes(ops) {
+    const out = apply(ops), n = ops.reduce((k, o) => k + (o.count || 1), 0), what = ops[0].op === "cols.delete" ? "column" : "row";
+    if (out && touchOnly()) X.undoToast(`Deleted ${n === 1 ? `1 ${what}` : `${n} ${what}s`}`);
+    return out;
+  }
   const $ = (s, el = document) => el.querySelector(s);
 
   // ---------- a popover of our own (a menu with a field, a grid of colours, a small form)
@@ -567,7 +573,7 @@ export function createMenus(X) {
   function deleteItems() {
     const { at, n } = rowsSel(), cs = colsSel();
     const g = sel();
-    const del = (...ops) => async () => { if (await X.guard(ops[0].op === "rows.delete" ? X.blockRuns() : [g])) { if (apply(ops)) X.setSel(Math.min(g.r1, FULL_R), Math.min(g.c1, FULL_C)); } };
+    const del = (...ops) => async () => { if (await X.guard(ops[0].op === "rows.delete" ? X.blockRuns() : [g])) { if (goes(ops)) X.setSel(Math.min(g.r1, FULL_R), Math.min(g.c1, FULL_C)); } };
     return [
       { label: someApart() ? `Delete these ${X.blockRows().length} rows` : `Delete ${n === 1 ? `row ${at}` : `rows ${at} to ${at + n - 1}`}`, onSelect: del(...goRows({ op: "rows.delete" })) },
       { label: `Delete ${cs.n === 1 ? `column ${colName(cs.at)}` : `columns ${colName(cs.at)} to ${colName(cs.at + cs.n - 1)}`}`, onSelect: del({ op: "cols.delete", at: colName(cs.at), count: cs.n }) },
@@ -820,7 +826,7 @@ export function createMenus(X) {
     const items = isCol ? [
       { label: `Insert ${plural(n, "column")} left`, iconHtml: si("insCol"), onSelect: () => apply([{ op: "cols.insert", at: colName(g.c1), count: n }]) },
       { label: `Insert ${plural(n, "column")} right`, iconHtml: si("insCol"), onSelect: () => apply([{ op: "cols.insert", at: colName(g.c2 + 1), count: n }]) },
-      { label: `Delete ${name}`, icon: "trash", onSelect: async () => { if (await X.guard([g])) apply([{ op: "cols.delete", at: colName(g.c1), count: n }]); } },
+      { label: `Delete ${name}`, icon: "trash", onSelect: async () => { if (await X.guard([g])) goes([{ op: "cols.delete", at: colName(g.c1), count: n }]); } },
       { label: `Hide ${name}`, icon: "eyeOff", onSelect: () => apply([{ op: "cols.hide", at: colName(g.c1), count: n, hidden: true }]) },
       ...(hiddenNear ? [{ label: "Show hidden columns", iconHtml: si("eye"), onSelect: () => { const ops = []; for (let c = Math.max(0, g.c1 - 1); c <= g.c2 + 1; c++) if (S.cols?.[colName(c)]?.hidden) ops.push({ op: "cols.hide", at: colName(c), hidden: false }); apply(ops); } }] : []),
       { label: "Resize column", icon: "sizeText", onSelect: async () => { const still = X.still(), v = await promptDialog({ title: `Width of ${name}`, label: "Pixels", value: String(grid.colW(g.c1) || 92), confirm: "Resize" }); if (v && Number(v) > 0 && still()) X.applyFit([{ op: "cols.resize", at: colName(g.c1), count: n, size: Math.round(Number(v)) }], { cols: [[g.c1, g.c2]] }); } },
@@ -834,7 +840,7 @@ export function createMenus(X) {
     ] : [
       { label: `Insert ${plural(n, "row")} above`, iconHtml: si("insRow"), onSelect: () => apply([{ op: "rows.insert", at: g.r1 + 1, count: n, widen: true }]) },
       { label: `Insert ${plural(n, "row")} below`, iconHtml: si("insRow"), onSelect: () => apply([{ op: "rows.insert", at: g.r2 + 2, count: n, widen: true }]) },
-      { label: `Delete ${name}`, icon: "trash", onSelect: async () => { if (await X.guard(X.blockRuns())) apply(goRows({ op: "rows.delete" })); } },
+      { label: `Delete ${name}`, icon: "trash", onSelect: async () => { if (await X.guard(X.blockRuns())) goes(goRows({ op: "rows.delete" })); } },
       { label: `Hide ${name}`, icon: "eyeOff", onSelect: () => apply(goRows({ op: "rows.hide", hidden: true })) },
       ...(hiddenNear ? [{ label: "Show hidden rows", iconHtml: si("eye"), onSelect: () => { const ops = []; for (let r = Math.max(0, g.r1 - 1); r <= g.r2 + 1; r++) if (S.rows?.[r + 1]?.hidden) ops.push({ op: "rows.hide", at: r + 1, hidden: false }); apply(ops); } }] : []),
       { label: "Resize row", icon: "sizeText", onSelect: async () => { const still = X.still(), v = await promptDialog({ title: `Height of ${name}`, label: "Pixels", value: String(grid.rowH(g.r1) || 23), confirm: "Resize" }); if (v && Number(v) > 0 && still()) apply([{ op: "rows.resize", at: g.r1 + 1, count: n, size: Math.round(Number(v)) }]); } },

@@ -157,6 +157,8 @@ export function planAdd(model, engine, list, given, { to = {}, same = {}, take =
   // (a column someone gave to another than was found: the one found there first gives way)
   for (const x of cols) if (typeof x.to === "number" && !Object.hasOwn(to, x.i) && cols.some((y) => y !== x && y.to === x.to && Object.hasOwn(to, y.i))) { x.to = null; x.how = "out"; }
   const into = cols.filter((x) => typeof x.to === "number"), used = new Set(into.map((x) => x.to));
+  // values of another kind than the column they land in has: a column more or less in the file, and its rows came without names
+  const crossed = into.map((x) => ({ x, o: own.find((o) => o.c === x.to), f: file[x.i] })).filter(({ o, f }) => o.kind && f.kind && o.kind !== f.kind && o.full >= 0.5).map(({ o, f }) => ({ name: o.name, has: o.kind, gets: f.kind, v: f.cells.find((x) => has(x.v))?.v }));
   for (const x of cols) x.left = own.filter((o) => o.name && (!used.has(o.c) || o.c === x.to)).map((o) => ({ c: o.c, name: o.name }));
 
   // ---------- names spelled otherwise, and which rows are there
@@ -210,6 +212,9 @@ export function planAdd(model, engine, list, given, { to = {}, same = {}, take =
       fresh = match(was, open(), rest); near.push(...was.filter((x) => x.hit));
     }
   }
+  // (a name asked about counts in the rows that go in; one of a row that is there but for it is said with that row)
+  for (const x of spelled) if (!x.sure) x.n = theirs.filter((y) => !y.hit && y.keys[x.at] === keyOf(x.from)).length;
+  for (let i = spelled.length - 1; i >= 0; i--) if (!spelled[i].n) spelled.splice(i, 1);
   const sameAs = (c, v) => (typeof v === "string" ? spelled.find((s) => s.c === c && sameName(s.from) === sameName(v) && (s.sure ? s.from === v && same[`${c}:${v}`] !== false : same[`${c}:${s.from}`])) : null)?.to;
   const shows = (v, fmt) => (!has(v) ? "nothing" : typeof v === "number" ? formatValue(v, fmt || "General", locale).text.trim() : String(v));
   const differ = near.map((x) => ({ r: x.hit.r, key: code != null ? shows(x.cells[pairs[code].i].v) : null, cells: pairs.flatMap((p, n) => {
@@ -259,5 +264,5 @@ export function planAdd(model, engine, list, given, { to = {}, same = {}, take =
   if (take) for (const x of differ) for (const y of x.cells) ops.push({ op: "cells.set", sheet: sid, at: addr(x.r, y.c), values: [[{ v: y.v }]] });
   // a value in a column worked out here that isn't what the formula gives, in the rows both have, is no matter of the rows
   const missing = own.filter((o) => o.name && !o.sum && !used.has(o.c) && o.full >= 0.8).map((o) => o.name);
-  return { cols, add: n, there: theirs.length - n, blank, totals, differ, spelled: spelled.map(({ at, both, ...x }) => x), missing, at: start, rows: theirs.length, ops };
+  return { cols, add: n, there: theirs.length - n, blank, totals, differ, spelled: spelled.map(({ at, both, ...x }) => x), missing, crossed, at: start, rows: theirs.length, ops };
 }

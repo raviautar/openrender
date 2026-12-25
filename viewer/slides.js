@@ -1394,7 +1394,8 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const first = find(layers, ["Heading"]) || find(layers, ["Text"]);
     if (!first || curFile() !== file || inside.state.editing) return;
     await inside.select(file, first.run);
-    if (curFile() === file) inside.editText();
+    // (a phone raises its keyboard only in a tap: the words are picked, and a tap on them types)
+    if (curFile() === file && !touchOnly()) inside.editText();
   }
   async function duplicateSlide(i) {
     const id = randomId(8), from = slides()[i].id;

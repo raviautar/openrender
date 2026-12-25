@@ -1914,6 +1914,7 @@ export function initEdit(D) {
         { label: "Move to page", icon: "layers", items: pageItems() },
         "-",
         { label: "Rename", icon: "rename", hint: "F2", disabled: many, onSelect: () => rename(file) },
+        ...(D.hooks.openPanel ? [{ label: "Size and background…", icon: "sliders", disabled: many, onSelect: () => D.hooks.openPanel("properties") }] : []),
         { label: "Set as thumbnail", icon: "image", disabled: many, onSelect: () => D.hooks.setThumbnail?.(file) },
       );
     } else items.push("-", copyAs, "-");

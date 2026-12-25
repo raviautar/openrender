@@ -178,3 +178,32 @@ test("a design system on a phone: Add and the small buttons as big as a fingerti
   const small = await run(`[...document.querySelectorAll('.ds-btn, .ds-ib')].filter((b) => b.getBoundingClientRect().width > 0).map((b) => { const r = b.getBoundingClientRect(); return [b.className, b.dataset.act, Math.round(r.width), Math.round(r.height), getComputedStyle(b).opacity]; }).filter((x) => x[3] < 40 || (x[0] === "ds-ib" && x[2] < 40) || x[4] === "0")`);
   assert.deepEqual(small, [], "every one at least 40 px, none hidden till hover");
 }));
+
+test("a new slide on a phone: one tap on its title brings the keyboard, and a size goes to every point at once", { skip, timeout: 120000 }, () => phone(async ({ s, post, open, run, until, box, tap }) => {
+  const id = await deck(post), texts = async () => (await (await fetch(`${s.url}/api/artifacts/${id}/deck?texts=1`)).json());
+  await open(`/a/${id}`);
+  await until(`!!document.querySelector('.slide-box iframe.on.ready')`, "the deck drawn");
+  await tap(".strip-add button");
+  await until(`!!document.querySelector('.layout-card[data-layout="bullets"]:not(.small)')`, "the layouts");
+  await tap(`document.querySelector('.layout-card[data-layout="bullets"]:not(.small)')`);
+  const words = await until(`(() => { const e = document.querySelector(".in-box:not(.also)"); return e && e.getBoundingClientRect().width > 100 && document.querySelectorAll(".strip-item").length === 3; })()`, "its title picked");
+  assert.ok(words);
+  assert.equal(await run(`document.querySelectorAll(".inspect-editing").length`), 0, "not typing yet: no tap brought the keyboard");
+  await tap(`document.querySelector(".in-box:not(.also)")`);
+  await until(`document.activeElement?.className === "kb-catcher"`, "the keyboard, from that one tap");
+  await run(`document.execCommand("insertText", false, "What we need")`);
+  await sleep(300);
+  await run(`document.activeElement.blur()`);      // the keyboard's Done
+  await until(`!document.querySelector(".inspect-editing")`, "the typing over");
+  const file = await (async () => { for (let i = 0; i < 100; i++) { const d = await texts(), hit = Object.entries(d.texts).find(([, t]) => t.includes("What we need")); if (hit) return hit[0]; await sleep(50); } assert.fail("the title typed isn't saved"); })();
+  await sleep(600);      // the slide goes back to its whole size
+  // the first point, by its place on the slide
+  await tap(`(() => { const r = document.querySelector(".slide-box").getBoundingClientRect(), at = [r.left + r.width * 0.12, r.top + r.height * 0.235]; return { getBoundingClientRect: () => ({ left: at[0], top: at[1], right: at[0], bottom: at[1], width: 0, height: 0, x: at[0], y: at[1] }) }; })()`);
+  await until(`/Body/.test(document.querySelector('#el-bar [data-b="textstyle"]')?.textContent || "")`, "the point picked");
+  await tap('#el-bar [data-b="textstyle"]');
+  await until(`/All 3 lines/.test(document.querySelector(".pop .all-lines")?.textContent || "")`, "the row for every line");
+  await tap(".pop .all-lines");
+  await until(`document.querySelectorAll(".in-box.also").length === 2 && !document.querySelector(".all-lines") && !!document.querySelector(".pop .st-item")`, "all of them picked, the menu still there");
+  await tap(`[...document.querySelectorAll(".pop .st-item")].find((x) => /Lead/.test(x.textContent))`);
+  for (let i = 0; ; i++) { const n = ((await texts()).texts[file].match(/class="t-lead oa-bullet"|class="oa-bullet t-lead"/g) || []).length; if (n === 3) break; assert.ok(i < 100, `${n} of 3 points took the size`); await sleep(50); }
+}));

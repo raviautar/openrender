@@ -286,3 +286,13 @@ test("pivot.add with sheet naming an empty tab that isn't the data's: it goes in
   const r3 = applySheetOps(m, [{ op: "pivot.add", sheet: "Sheet1", from: "A1:D6", rows: ["Day"], values: ["Mins"] }], opts);
   assert.equal(r3.results[0].name, "Pivot table");
 });
+
+test("a pivot isn't written over a cell that holds something: at without a tab is on the data's own", () => {
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["Shop", "Kind", "Sales"], ["Delft", "a", 3], ["Gouda", "b", 4]] }, { op: "sheet.add", id: "s2", name: "Overview" }]);
+  const add = (at) => applySheetOps(m, [{ op: "pivot.add", from: "Sheet1!A1:C3", rows: ["Shop"], values: [{ field: "Sales", by: "sum" }], at }]);
+  assert.throws(() => add("B1"), /B1 on “Sheet1” holds "Kind", and a pivot table there would write over it\. Give an empty cell/);
+  assert.equal(m.sheets.s1.cells.B1.v, "Kind");
+  add("Overview!B1"); assert.match(m.sheets.s2.cells.B1.f, /^=PIVOT/);
+  assert.throws(() => add("Overview!B1"), /holds a pivot table already: change it with pivot\.update/);
+});

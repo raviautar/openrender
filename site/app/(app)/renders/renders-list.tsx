@@ -638,7 +638,7 @@ export function RendersList({ initial, now, agent = true }: { initial: Render[];
             : !looksInside(term) ? `Type ${lettersToGo(term) > 1 ? "two more letters" : "one more letter"} and search looks inside your renders too.`
             : found.failed ? "No name matches, and we couldn't look inside your renders just now. Try again in a moment."
             : "Try another word, or clear the search."}</p>
-          {!items.length && <p className="app-empty-help">Have a file already? Drop it here: Word, PowerPoint, Excel, CSV, Markdown or a picture.</p>}
+          {!items.length && <p className="app-empty-help">Have a file already? <ImportFile className="app-word-button" label="Choose it" /><span className="app-can-drop"> or drop it here</span>: Word, PowerPoint, Excel, CSV, Markdown or a picture.</p>}
           {items.length > 0 && <button type="button" className="app-chip" onClick={on ? clearFilters : () => setQ("")}>{on ? "Clear filters" : "Clear search"}</button>}
         </div>
       ) : (
