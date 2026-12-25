@@ -179,21 +179,22 @@ def("HLOOKUP", "search_key, range, index, [is_sorted]", "Looks along the first r
 }));
 // A lookup goes along one row or column and gives from cells that lie just as long beside it: anything else is a slip in a
 // range, and would give the figure of another row. A whole column next to a list worked out from one ends where that ends.
-const sizeOf = (v, t) => (isRef(v) ? [v.rows, v.cols] : [t.length, t[0]?.length || 0]), endless = (v) => isRef(v) && (v.rows > 200000 || v.cols > 2000);
-function lookupFault(from, into, look, res, match, search) {
+const sizeOf = (v, X) => { if (isRef(v)) return [v.rows, v.cols]; const t = toArr(v, X); return [t.length, t[0]?.length || 0]; };
+const endless = (v) => isRef(v) && (v.rows > 200000 || v.cols > 2000);
+function lookupFault(from, into, match, search, X) {
   const bad = firstErr(from, into, match, search); if (bad) return bad;
-  const [R, C] = sizeOf(from, look), [r, c] = sizeOf(into, res);
+  const [R, C] = sizeOf(from, X), [r, c] = sizeOf(into, X);
   if ((R > 1 && C > 1) || ![-1, 0, 1, 2].includes(match) || ![-2, -1, 1, 2].includes(search)) return E.VALUE;
   if ((endless(from) && !isRef(into)) || (endless(into) && !isRef(from))) return null;
   return (R > 1 ? r === R : C > 1 ? c === C : r === 1 || c === 1) ? null : E.VALUE;
 }
 def("XLOOKUP", "search_key, lookup_range, result_range, [if_not_found], [match_mode], [search_mode]", "Finds a value and gives what sits beside it.", spread((i) => i === 0, (a, X) => {
   const key = scalar(a[0], X); if (isErr(key)) return key;
+  const mm = a[4] == null ? 0 : toNum(scalar(a[4], X)), sm = a[5] == null ? 1 : toNum(scalar(a[5], X));
+  const fault = lookupFault(a[1], a[2], mm, sm, X); if (fault) return fault;
   const look = toArr(a[1], X), res = toArr(a[2], X);
   const vertical = look.length > 1 || (look[0]?.length || 0) === 1;
   const list = vertical ? look.map((r) => r[0]) : look[0];
-  const mm = a[4] == null ? 0 : toNum(scalar(a[4], X)), sm = a[5] == null ? 1 : toNum(scalar(a[5], X));
-  const fault = lookupFault(a[1], a[2], look, res, mm, sm); if (fault) return fault;
   let i = -1;
   const order = sm < 0 ? [...list.keys()].reverse() : [...list.keys()];
   if (mm === 2 && typeof key === "string") { const re = wild(key); i = order.find((k) => typeof list[k] === "string" && re.test(list[k])) ?? -1; }
@@ -216,8 +217,8 @@ def("XLOOKUP", "search_key, lookup_range, result_range, [if_not_found], [match_m
 }));
 def("MATCH", "search_key, range, [type]", "The position of a value in a row or column.", spread((i) => i === 0, (a, X) => {
   const key = scalar(a[0], X); if (isErr(key)) return key;
+  if (sizeOf(a[1], X).every((n) => n > 1)) return E.NA;
   const t = toArr(a[1], X);
-  if (sizeOf(a[1], t).every((n) => n > 1)) return E.NA;
   const list = t.length > 1 ? t.map((r) => r[0]) : t[0] || [];
   const type = a[2] === undefined ? 1 : toNum(scalar(a[2], X)); if (isErr(type)) return type;
   const i = lookupIn(list, key, type > 0 ? 1 : type < 0 ? -1 : 0);
