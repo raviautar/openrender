@@ -43,6 +43,8 @@ export async function offerAdd(X, rows, { at = null, more = [], note = "" } = {}
     return (await confirmDialog({ title: "Paste a column off?", body: `${word[0].toUpperCase()}${word.slice(1)} would stand under “${x.name}”, where the list has ${kind[x.has]}${l.length > 1 ? `, and ${l.length - 1} more column${l.length > 2 ? "s are" : " is"} off too` : ""}. Copy the rows with their names on top, and each column goes under its own.`, confirm: "Paste as it is" })) ? "as" : "none";
   }
   if (!plan.rows) return null;
+  // the list pasted over itself: as it is, nothing changes
+  if (headed && at && !plan.add && !plan.differ.length && at.r === list.g.r1 && at.c === list.g.c1) return null;
   const still = X.still(), d = document.createElement("dialog");
   d.className = "oa-dialog sx-cf sx-add";
   d.setAttribute("aria-labelledby", "sx-add-title");
