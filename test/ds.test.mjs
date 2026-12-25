@@ -707,7 +707,17 @@ test("a design or a deck uses a system: its tokens.css first in every board; a d
   const dash = (await call("POST", "/api/artifacts", { type: "data" })).id;
   assert.equal((await call("PATCH", `/api/artifacts/${design}`, { designSystem: sys })).designSystem, sys);
   await call("PATCH", `/api/artifacts/${deck}`, { designSystem: sys });
-  assert.equal((await call("PATCH", `/api/artifacts/${dash}`, { designSystem: sys })).status, 400, "a dashboard's look names it");
+  // a dashboard's is in its look: put there, and taken out, with what the person picked in its Properties kept
+  await call("POST", `/api/artifacts/${dash}/dash/write`, { writes: [{ op: "set", path: "dash/look", data: { system: { name: "Sky" }, tweaks: { corners: 4 } } }] });
+  assert.equal((await call("PATCH", `/api/artifacts/${dash}`, { designSystem: "nope" })).status, 400);
+  assert.equal((await call("PATCH", `/api/artifacts/${dash}`, { designSystem: sys, title: "Numbers" })).designSystem, sys);
+  const seen = await call("GET", `/api/artifacts/${dash}`), dashLook = async () => (await call("GET", `/api/artifacts/${dash}/dash`)).look;
+  assert.deepEqual([seen.title, seen.uses.id], ["Numbers", sys]);
+  assert.deepEqual([(await dashLook()).system.designSystem, (await dashLook()).tweaks, (await dashLook()).names.light["ink"]], [sys, { corners: 4 }, "#14202e"]);
+  await call("PATCH", `/api/artifacts/${dash}`, { designSystem: null });
+  assert.deepEqual(await dashLook(), { system: { name: "Default look" }, tweaks: { corners: 4 } });
+  const born = await call("POST", "/api/artifacts", { type: "data", title: "Born on it", designSystem: sys });
+  assert.equal((await call("GET", `/api/artifacts/${born.id}`)).uses.id, sys);
   assert.equal((await call("PATCH", `/api/artifacts/${design}`, { designSystem: design })).status, 400, "only a design system");
   const shim = (await call("GET", `/a/${design}/files/project/support.js`, null, { raw: true })).buf.toString();
   assert.match(shim, new RegExp(`/api/artifacts/${sys}/ds/tokens\\.css`));

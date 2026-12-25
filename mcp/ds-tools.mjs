@@ -41,7 +41,7 @@ export const DS_TOOLS = [
   },
   {
     name: "use_design_system",
-    description: "Put a design, deck, doc, sheet, whiteboard, animation or web page on a design system, so var(--name) and its classes work. Without id: the one new designs and decks start on; change only if asked.",
+    description: "Put a render of any kind on a design system, so var(--name) and its classes work. Without id: the one new designs and decks start on; change only if asked.",
     inputSchema: obj({ id, system: { type: ["string", "null"], description: "Its id; null for none." } }),
   },
   {
@@ -65,6 +65,8 @@ function untouchedIndex(text) {
   try { const j = JSON.parse(text); return !j.libraries?.length && !j.groups?.length && !Object.keys(j.assetGroups || {}).length && Object.keys(j).every((k) => ["v", "layout", "title", "namespace", "libraries", "groups", "assetGroups", "lastChange"].includes(k)); } catch { return false; }
 }
 
+// What a dashboard on a system has of it.
+export const DASH_ON = "its page takes the system's colours, fonts and corners, and the system's own names work in it: write var(--name), never a value copied from it, so the page follows the system. The names: get_design_system with path api/tokens.md.";
 // What an agent needs of the system a sheet is on: its colours as the sheet takes them. "" when it is on none.
 export async function sheetSystemLine(client, aid) {
   let s = null;
@@ -181,10 +183,11 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       if (aid == null || aid === "") return this.set_default_design_system({ system });
       if (system === undefined) throw new ToolError("system is needed: a design system's id, or null for none");
       if (system != null) await dsOf(system);
-      const was = (await client.call("GET", `/api/artifacts/${enc(aid)}`)).designSystem ?? null;
+      const now = await client.call("GET", `/api/artifacts/${enc(aid)}`), was = now.designSystem ?? now.uses?.id ?? null;
       const a = await client.call("PATCH", `/api/artifacts/${enc(aid)}`, { designSystem: system ?? null, ...as() });
       const back = was === (system ?? null) ? "" : ` It had ${was ? `${was} before` : "none before"}; undo_change doesn't take this back, use_design_system with system: ${was ? `"${was}"` : "null"} does.`;
       if (system && a.type === "doc") return `${a.title} uses the design system ${system} now: its headings and words are in the system's fonts and its links in its accent, and a change to the system reaches the open doc. Its Markdown stays as it is.${back}`;
+      if (system && a.type === "data") return `${a.title} uses the design system ${system} now: ${DASH_ON}${back}`;
       if (system && a.type === "sheet") return `${a.title}: ${await sheetSystemLine(client, aid)}${back}`;
       if (system && a.type === "whiteboard") return `${a.title} uses the design system ${system} now: a fill or color can be var(--name) of its colours, and a change to the system reaches the board; its words are in the system's font. Put var(--name) in place of colours you copied from it.${back}`;
       if (system && a.type === "code") return `${a.title} uses the design system ${system} now: its tokens come first in the page, so var(--name) and its type classes work, and a change to the system reaches the open page. Use them in place of colours of its own. Its font files don't load in a page; a font it only names comes from Google Fonts there too.${back}`;
