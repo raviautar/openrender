@@ -74,6 +74,7 @@
 ### Designs
 
 - On a phone or a tablet, an artboard's own buttons (···, open full window) can be pressed again. The artboard's name lay over them.
+- On a phone, a double tap on an artboard's words brings the keyboard, one tap when they are picked already, and a tap in them moves the caret. The words looked open for typing and no keyboard came.
 - An artboard's background is in its properties (··· > Size and background…), and Text size has − and + beside the sizes. With the text or a drawing tool in hand, no bar lies over the place you press.
 - Ask for the journeys of an app and its screens stand on the canvas by name before they are drawn, so you can say what is missing. A screen that is merged or moved to another page leaves no hole in its row.
 - A comment on a screen that went to another page is listed there, not on the page it was made on.
@@ -83,7 +84,7 @@
 
 ### Slides
 
-- On a phone, one tap on a new slide's title brings the keyboard; it looked ready to type and nothing came. Text size, colour and alignment have "All 4 lines" for a list, so its points change together.
+- On a phone, one tap on a new slide's title brings the keyboard; it looked ready to type and nothing came. Text size, colour and alignment have "All 4 lines" for a list, so its points change together. A slide's menu says Move left and Move right there, as the slides stand.
 - Changes to a deck that couldn't be saved on your last visit and go in a little after you open it again are on the page as they were saved. Notes or the order of slides could stay as they were until the next change.
 - Find and Replace in a deck read every slide's words in one request: on the site, where each request waits for the one before, a deck of 120 took seven seconds when the server was busy.
 - A PowerPoint you bring in keeps its own masters, layouts and theme: it goes out on them again, a new slide can be made on any of its layouts by name (Section Header, Comparison), and such a slide gets that layout's background, footer and bullets.

@@ -886,7 +886,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   function clearDrop() { dropAt = null; for (const x of stripList.querySelectorAll(".drop-before, .drop-after")) x.classList.remove("drop-before", "drop-after"); }
 
   function slideMenu(i) {
-    const s = slides()[i];
+    const s = slides()[i], row = innerWidth <= 720 || S.view === "grid";      // the slides stand side by side
     const ro = readOnly;
     return [
       ...(ro || !hooks.ask ? [] : [{ label: "Ask agent", icon: "sparkle", onSelect: () => askAgent(i) }, "-"]),
@@ -901,8 +901,8 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       { label: "Add slide after", icon: "plus", disabled: ro, onSelect: () => addSlide("blank", { after: s.id }) },
       "-",
       { label: "Move", icon: "up", disabled: ro, items: [
-        { label: "Move up", icon: "up", disabled: i === 0, onSelect: () => moveSlide(s.id, -1) },
-        { label: "Move down", icon: "down", disabled: i === slides().length - 1, onSelect: () => moveSlide(s.id, 1) },
+        { label: row ? "Move left" : "Move up", icon: row ? "left" : "up", disabled: i === 0, onSelect: () => moveSlide(s.id, -1) },
+        { label: row ? "Move right" : "Move down", icon: row ? "right" : "down", disabled: i === slides().length - 1, onSelect: () => moveSlide(s.id, 1) },
         { label: pickedIds().includes(s.id) ? `Move ${pickedIds().length} slides to…` : "Move to…", icon: "hash", disabled: slides().length < 2, onSelect: () => moveSlideTo(s.id) },
       ] },
       "-",

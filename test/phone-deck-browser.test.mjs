@@ -206,4 +206,12 @@ test("a new slide on a phone: one tap on its title brings the keyboard, and a si
   await until(`document.querySelectorAll(".in-box.also").length === 2 && !document.querySelector(".all-lines") && !!document.querySelector(".pop .st-item")`, "all of them picked, the menu still there");
   await tap(`[...document.querySelectorAll(".pop .st-item")].find((x) => /Lead/.test(x.textContent))`);
   for (let i = 0; ; i++) { const n = ((await texts()).texts[file].match(/class="t-lead oa-bullet"|class="oa-bullet t-lead"/g) || []).length; if (n === 3) break; assert.ok(i < 100, `${n} of 3 points took the size`); await sleep(50); }
+  // its slides stand side by side: the menu of one says left and right
+  const item = (t) => `[...document.querySelectorAll('[role="menuitem"]')].find((x) => x.textContent.trim().startsWith(${JSON.stringify(t)}))`;
+  await run(`document.querySelector(".strip-item.on .strip-more").click()`);
+  await until(`!!${item("Move")}`, "the slide's menu");
+  await run(`${item("Move")}.click()`);
+  await until(`!!${item("Move left")} && !!${item("Move right")} && !${item("Move up")}`, "Move left and Move right");
+  await run(`${item("Move left")}.click()`);
+  await until(`document.querySelector(".strip-item.on")?.dataset.file === document.querySelectorAll(".strip-item")[1].dataset.file && ${JSON.stringify(file)}.endsWith(document.querySelectorAll(".strip-item")[1].dataset.file.split("/").pop())`, "the new slide one place to the left");
 }));
