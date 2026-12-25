@@ -898,7 +898,7 @@ export async function startMotion(A, ctx = {}) {
       try {
         if (as === "speech") {
           const bad = await sound.load({ ...m(), sounds: [{ id: "voice", src, at: 0 }] }), w = sound.samples(src);
-          return w ? { text: JSON.stringify({ spans: talk(w.data, w.rate) }) } : { error: bad[src] || "its sound can't be read" };
+          return w ? { text: JSON.stringify({ spans: talk(w.data, w.rate), seconds: w.data.length / w.rate }) } : { error: bad[src] || "its sound can't be read" };
         }
         const x = m(), [W, H] = x.size, w = as === "gif" ? Math.min(W, 480) : W, h = 2 * Math.round((w * H) / W / 2), o = { m: x, from: 0, to: L.total, w, h, picture, sound };
         // Not before the page has loaded and drawn it once, with its fonts: that would load it again over this.

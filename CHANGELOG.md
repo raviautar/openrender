@@ -15,6 +15,7 @@
 - Animations: Export, Video with a clear background (MOV): everything but the background, with its sound, to lay over a film in Final Cut, Premiere, DaVinci Resolve or Keynote.
 - Animations: Add, All captions: all of them in one card, as a text with a line for each. Paste what is said and it is cut into captions and timed to the pauses in your voice on the timeline; nothing is sent anywhere. Change words there and the others keep their times. Recorded your voice after writing them? “Fit the captions to it” does that.
 - Animations: an agent makes the MP4, the GIF and the MOV with a clear background too, and gives captions as plain lines, timed to a voice in the animation.
+- Animations: an agent without the skill's files is told how one is written when it makes its first; it used to find out from refusals.
 - Animations: ⌘C, ⌘V, ⌘D and S (split) work on a sound and on a caption; they did nothing. An effect used more than once has one row on the timeline.
 - On the site, a render opens with far fewer questions: its page brings the first answers with it (its words, canvas or slides, its comments). Opened again on a slow phone, a doc of 80 pages is there in 1.4 s (it took 3.6), a deck of 60 slides in 0.8 s (2.0). A deck asked for each of its slides by itself, 97 requests; now 14.
 - On the site, a first visit loads a quarter less script, and a dashboard's own files are kept by the browser.
