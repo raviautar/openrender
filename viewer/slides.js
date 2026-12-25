@@ -102,9 +102,9 @@ export async function startSlides(A, { readOnly = !!A.readOnly, renamed = null }
     if (!rest.length) return;
     toast(notes ? `Speaker notes from your last visit weren't saved, as they or the slide changed since. You wrote: “${notes.length > 300 ? notes.slice(0, 299) + "…" : notes}”` : `Some changes from your last visit couldn't be saved: ${plain(why)}`, { error: true, ms: notes ? 20000 : 8000 });
   }
-  const removedHere = new Set();     // slides deleted from this window: nothing more is said when they go
+  const removedHere = new Set();     // slides that go from this window, deleted or their adding undone: nothing more is said then
   function send(ops, meta = {}) {
-    for (const o of ops) if (o?.op === "slide.remove") removedHere.add(o.slide);
+    for (const o of ops) if (o?.op === "slide.remove" || o?.op === "undo.added") removedHere.add(o.slide); else if (o?.op === "undo.removed") removedHere.delete(o.slide.id);
     const b = Q.add(ops, meta);
     if (document.visibilityState === "hidden") Q.keep();   // a page put away may be closed without a word
     return b;

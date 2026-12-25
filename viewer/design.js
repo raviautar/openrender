@@ -136,7 +136,7 @@ export async function startDesign(artifact, { hosted = false } = {}) {
       reload: async () => { if (S.data) await reloadData(); },
       read: async (file, ms) => (await boardHtmls([file], { there: true, ms }))[file] ?? null,
       saved(files) { keepHistory(); for (const f of files) boardAsSaved(f); if (S.data) scheduleLive(); },
-      wrote: ownBoards,
+      asks: (f) => (api.frameReady(f) ? frameAsks(f) : NaN), wrote: ownBoards,
     });
     Object.defineProperty(S, "pending", { get: () => save.Q.pending, configurable: true });
     Object.assign(api, { writeBoard: save.writeBoard, boardText: save.boardText, keepWords: save.keepWords });
