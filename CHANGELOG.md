@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Slides: a PowerPoint file that comes back changes the card or cell she changed, known by the lines round it and, in a table, by its row and column, not by counting: two cards that both said 12%, swapped here after it was sent, or two rows sorted here, get her 14% on the one she changed, and the line says which ("the one after “North”"). Nothing she changed is let go before you have seen it: a change goes from the line only when it is really in the slide at its place, not because the same words stand elsewhere. A second file from "Microsoft Office User", or with no name, no longer throws away the first one's changes. Where it isn't sure (two rows exactly alike, a heading with a line break, a list inside a list) the line says it couldn't find the place and leaves it to you. A deck of 100 slides comes back in milliseconds when one word changed (it held the server 17 s), and a big change lets others through while it reads.
 - On a phone: a design system's Add and small buttons are 40 px, and a row's buttons show without a hover.
 - On the site, a render opens with far fewer questions: its page brings the first answers with it (its words, canvas or slides, its comments). Opened again on a slow phone, a doc of 80 pages is there in 1.4 s (it took 3.6), a deck of 60 slides in 0.8 s (2.0). A deck asked for each of its slides by itself, 97 requests; now 14.
 - On the site, a first visit loads a quarter less script, and a dashboard's own files are kept by the browser.
