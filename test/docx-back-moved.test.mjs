@@ -125,3 +125,21 @@ test("a line moved right beside a line she rewrote (TBD to Budget): never both, 
     if (!waits) assert.deepEqual(now, hers);
   }
 });
+
+test("the same when lines around it changed here since: what belongs together is told by the file as it went out", async () => {
+  const lines = ["Costs", "Rent in Delft", "TBD", "We hire 4 people.", "Rent 1.250 a month", "Drills and paint."], hers = ["Costs", "Rent in Delft", "TBD", "Budget 1.250 a month", "We hire 4 people.", "Drills and paint."];
+  for (const tracked of [false, true]) for (const his of [lines.with(2, "Noor does it"), ["Costs", "TBD", "His own line.", "We hire 4 people.", "Rent in Delft", "Rent 1.250 a month", "Drills and paint."], lines.toSpliced(3, 0, "His own line.").with(2, "Noor does it")]) {
+    const { now } = await session(lines, hers, { tracked, his });
+    for (const t of ["We hire 4 people.", "Drills and paint.", ...his.filter((v) => !lines.includes(v))]) assert.equal(now.filter((v) => v === t).length, 1, `${t}: ${JSON.stringify(now)} (tracked ${tracked})`);
+    assert.equal(now.filter((t) => / 1\.250 a month$/.test(t)).length, 1, `the rent once, in his form or hers: ${JSON.stringify(now)} (tracked ${tracked})`);
+  }
+});
+
+test("two lines that differ in a figure change places: both figures stay, or it waits", async () => {
+  const lines = ["Intro.", "The shop in Delft costs 900 a month.", "The shop in Gouda costs 1.250 a month.", "Paint.", "The shop in Gouda costs 1.250 a month.", "The shop in Gouda costs 500 a month."], hers = [lines[0], lines[1], lines[5], lines[3], lines[4], lines[2]];
+  for (const tracked of [false, true]) {
+    const { now } = await session(lines, hers, { tracked });
+    assert.equal(now.filter((t) => / 500 /.test(t)).length, 1, `${JSON.stringify(now)} (tracked ${tracked})`);
+    assert.equal(now.filter((t) => / 1\.250 /.test(t)).length, 2, `${JSON.stringify(now)} (tracked ${tracked})`);
+  }
+});
