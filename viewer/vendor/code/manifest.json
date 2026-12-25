@@ -514,6 +514,18 @@
    "licence": "MIT",
    "needs": []
   },
+  "plotly.js-geo-dist-min": {
+   "file": "plotly-all.js",
+   "version": "2.35.3",
+   "licence": "MIT",
+   "needs": []
+  },
+  "plotly.js-gl3d-dist-min": {
+   "file": "plotly-all.js",
+   "version": "2.35.3",
+   "licence": "MIT",
+   "needs": []
+  },
   "plotly.js/dist/plotly": {
    "file": "plotly.js",
    "version": "2.35.3",
@@ -590,6 +602,566 @@
    "licence": "MIT",
    "needs": []
   },
+  "three/examples/jsm/controls/DragControls.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/controls/FirstPersonControls.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/controls/FlyControls.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/controls/MapControls.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/controls/OrbitControls.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/controls/PointerLockControls.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/controls/TrackballControls.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/controls/TransformControls.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/curves/CurveExtras.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/effects/OutlineEffect.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/environments/RoomEnvironment.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/exporters/GLTFExporter.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/exporters/OBJExporter.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/exporters/STLExporter.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/geometries/ConvexGeometry.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/geometries/DecalGeometry.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/geometries/ParametricGeometry.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/geometries/RoundedBoxGeometry.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/geometries/TextGeometry.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/libs/stats.module.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/lines/Line2.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/lines/LineGeometry.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/lines/LineMaterial.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/lines/LineSegments2.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/lines/LineSegmentsGeometry.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/loaders/FontLoader.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/loaders/GLTFLoader.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/loaders/OBJLoader.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/loaders/PLYLoader.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/loaders/RGBELoader.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/loaders/STLLoader.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/loaders/SVGLoader.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/math/ConvexHull.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/math/ImprovedNoise.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/math/MeshSurfaceSampler.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/math/SimplexNoise.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/objects/Lensflare.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/objects/Reflector.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/objects/Refractor.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/objects/Sky.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/objects/Water.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/objects/Water2.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/postprocessing/AfterimagePass.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/postprocessing/BokehPass.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/postprocessing/EffectComposer.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/postprocessing/FilmPass.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/postprocessing/GlitchPass.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/postprocessing/MaskPass.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/postprocessing/OutlinePass.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/postprocessing/Pass.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/postprocessing/RenderPass.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/postprocessing/SMAAPass.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/postprocessing/SSAOPass.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/postprocessing/ShaderPass.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/postprocessing/UnrealBloomPass.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/renderers/CSS2DRenderer.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/renderers/CSS3DRenderer.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/shaders/AfterimageShader.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/shaders/BokehShader.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/shaders/CopyShader.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/shaders/DigitalGlitch.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/shaders/FilmShader.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/shaders/GammaCorrectionShader.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/shaders/LuminosityHighPassShader.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/shaders/SMAAShader.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/shaders/SSAOShader.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/shaders/VignetteShader.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/utils/BufferGeometryUtils.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/utils/SceneUtils.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
+  "three/examples/jsm/utils/SkeletonUtils.js": {
+   "file": "three-addons.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": [
+    "three"
+   ]
+  },
   "tone": {
    "file": "tone.js",
    "version": "14.9.17",
@@ -600,18 +1172,6 @@
    "file": "xlsx.js",
    "version": "0.20.3",
    "licence": "Apache-2.0",
-   "needs": []
-  },
-  "plotly.js-gl3d-dist-min": {
-   "file": "plotly-gl3d.js",
-   "version": "2.35.3",
-   "licence": "MIT",
-   "needs": []
-  },
-  "plotly.js-geo-dist-min": {
-   "file": "plotly-geo.js",
-   "version": "2.35.3",
-   "licence": "MIT",
    "needs": []
   }
  },
@@ -682,6 +1242,12 @@
    "version": "5.7.2",
    "licence": "MIT"
   },
+  "plotly-all.js": {
+   "bytes": 4961446,
+   "sha256": "2936cdfb77f0aaeaf8db75a440bf8636ddf99cee75e253926df20a6cab10573c",
+   "version": "2.35.3",
+   "licence": "MIT"
+  },
   "plotly.js": {
    "bytes": 1396907,
    "sha256": "8027e871f06decf5d2de3cbdd4e0e1d7b3a7a5d5bdb0d93f7de8937e1a456cf3",
@@ -723,8 +1289,8 @@
    "licence": "MIT"
   },
   "tailwind.js": {
-   "bytes": 315329,
-   "sha256": "393ac485677e3c416f3351673782a67555a0e0a9de5f08f0147e33c1d108a60b",
+   "bytes": 315338,
+   "sha256": "722097ac55edab8a2d5de1f623ee9037dcdb0e042358b04152c000379786c4e6",
    "version": "3.4.19",
    "licence": "MIT"
   },
@@ -733,6 +1299,12 @@
    "sha256": "41394336031cfb1e68cccf39ece1e1a3cadff00db20b80e8b0b5dc124a1375f7",
    "version": "4.22.0",
    "licence": "Apache-2.0"
+  },
+  "three-addons.js": {
+   "bytes": 447081,
+   "sha256": "aa3c7eea97d12ddb66f595123c0e50184607c9d13b08a675a70be048f3c57baf",
+   "version": "0.128.0",
+   "licence": "MIT"
   },
   "three.js": {
    "bytes": 598862,
@@ -751,18 +1323,6 @@
    "sha256": "cc60f7abfaa5a4e29d0193a1cd05c34e4da9d4c8a4ce56a11d55c228ba385e5a",
    "version": "0.20.3",
    "licence": "Apache-2.0"
-  },
-  "plotly-gl3d.js": {
-   "bytes": 1696044,
-   "sha256": "01caf4ab21a6caebc8127b5186a5eb12b61b21e1c8edeefd5d1b0701e29dc654",
-   "version": "2.35.3",
-   "licence": "MIT"
-  },
-  "plotly-geo.js": {
-   "bytes": 1598071,
-   "sha256": "b08957e80939080f4c1d075bb2ec4c6ce458ccf6c406287fe81efbb96701fb51",
-   "version": "2.35.3",
-   "licence": "MIT"
   }
  }
 }
