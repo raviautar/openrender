@@ -179,3 +179,38 @@ test("a doughnut, a radar and a filled area from PowerPoint", async () => {
   const a = read(`<c:areaChart><c:grouping val="standard"/>${ser("Visits", [1, 2, 3])}<c:axId val="1"/><c:axId val="2"/></c:areaChart>`);
   assert.deepEqual([a.chart.type, a.chart.solid], ["area", true]);
 });
+
+// A legend on the right in PowerPoint stays on the right: in the spec, in the drawing (a column beside the plot, which
+// gives up its width) and in the chart written back.
+test("a legend on the right comes in, is drawn and goes back out on the right", async () => {
+  const { chartOf, chartPicture } = await import("../lib/pptx-chart.mjs");
+  const { chartPart } = await import("../lib/pptx-chart-out.mjs");
+  const { readXml } = await import("../lib/xml-read.mjs");
+  const { emptyTheme, mapOf } = await import("../lib/pptx-look.mjs");
+  const ser = (i, name, vals) => `<c:ser><c:idx val="${i}"/><c:order val="${i}"/><c:tx><c:v>${name}</c:v></c:tx><c:cat><c:strLit><c:ptCount val="3"/>${["North", "South", "West"].map((l, k) => `<c:pt idx="${k}"><c:v>${l}</c:v></c:pt>`).join("")}</c:strLit></c:cat><c:val><c:numLit><c:ptCount val="3"/>${vals.map((v, k) => `<c:pt idx="${k}"><c:v>${v}</c:v></c:pt>`).join("")}</c:numLit></c:val></c:ser>`;
+  const read = (inner, pos) => chartOf(readXml(`<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><c:chart><c:plotArea>${inner}</c:plotArea><c:legend>${pos}<c:overlay val="0"/></c:legend></c:chart></c:chartSpace>`), { scheme: emptyTheme().scheme, map: mapOf(null) });
+  const bars = `<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>${ser(0, "Plan", [4, 6, 5])}${ser(1, "Actual a long way over its plan this year", [5, 7, 3])}<c:axId val="1"/><c:axId val="2"/></c:barChart>`;
+  const c = read(bars, '<c:legendPos val="r"/>');
+  assert.equal(c.chart.legend, "right");
+  assert.equal(read(bars, '<c:legendPos val="t"/>').chart.legend, "top");
+  assert.equal(read(bars, '<c:legendPos val="b"/>').chart.legend, undefined, "along the bottom is ours without a word");
+  // drawn: the names stand right of every bar, and the long one is cut
+  const svg = chartSvg(c.chart, c.data, { w: 480, h: 260, colours: c.colours });
+  const names = [...svg.matchAll(/<text x="([\d.]+)" y="([\d.]+)" font-size="11"[^>]*>([^<]*)<\/text>/g)].filter((m) => /Plan|Actual/.test(m[3]));
+  assert.equal(names.length, 2);
+  const bar = Math.max(...[...svg.matchAll(/<(?:rect|path)[^>]*\bx="([\d.]+)"[^>]*\bwidth="([\d.]+)"/g)].filter((m) => !/rx="2"/.test(m[0]) && Number(m[2]) < 480).map((m) => Number(m[1]) + Number(m[2])));
+  assert.ok(names.every((m) => Number(m[1]) > bar), `names at ${names.map((m) => m[1])} right of the plot (to ${bar})`);
+  assert.notEqual(names[0][2], names[1][2], "one name a line");
+  assert.match(names[1][3], /…$/);
+  assert.ok(Number(names[1][1]) + 120 < 480);
+  // a pie with its legend on the right: the pie stays left of the names
+  const p = read(`<c:pieChart><c:varyColors val="1"/>${ser(0, "Share", [5, 3, 2])}</c:pieChart>`, '<c:legendPos val="r"/>');
+  const pie = chartPicture(p, { w: 600, h: 300, pt: 1, ink: "#000000", muted: "#555555", line: "#dddddd", font: "Arial" });
+  const keyX = Math.min(...[...pie.matchAll(/<rect x="([\d.]+)"[^>]*width="9"/g)].map((m) => Number(m[1])));
+  const circle = [...pie.matchAll(/M([\d.]+),([\d.]+) L/g)][0], r = /A([\d.]+),/.exec(pie);
+  assert.ok(Number(circle[1]) + Number(r[1]) < keyX, "the pie ends before the legend starts");
+  // written back: PowerPoint's legend on the right
+  const out = chartPart({ ...c.chart, ...c.data, colours: c.colours }, { when });
+  assert.match(out.xml, /<c:legend><c:legendPos val="r"\/>/);
+  assert.match(chartPart({ ...c.chart, legend: undefined, ...c.data }, { when }).xml, /<c:legendPos val="b"\/>/);
+});

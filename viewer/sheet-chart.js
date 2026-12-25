@@ -9,7 +9,7 @@ import { textDay, sameName, spellings } from "./sheet-table.js";
 import { isDateFormat, isPercentFormat, dateKind, fromSerial } from "./sheet-format.js";
 import { textWidth } from "./sheet-fit.js";
 import { chartParts, rowSeries, GONE } from "./sheet-chart-range.js";
-import { chartSvg as drawChart, histogramBins, monthName, PALETTE } from "./chart-draw.js";
+import { chartSvg as drawChart, histogramBins, monthName, PALETTE, LEGEND_AROUND, legendAround } from "./chart-draw.js";
 
 // The drawing itself is shared with docs.
 export { PALETTE, CHART_LABELS, niceScale, withUnit } from "./chart-draw.js";
@@ -270,13 +270,18 @@ function legendTry(items, w, most, longest) {
 const LEGEND_LINE = 16;
 
 // The chart as SVG text, w by h. The legend goes along the bottom, on as many lines as its names take; the plot above it
-// gives up the room.
+// gives up the room. A chart's legend: "right" or "left" (a column beside the plot) or "top" (lines under the title) stands
+// there instead, as it did in PowerPoint or Excel.
 export function chartSvg(chart, d, o) {
   if (chart.auto) chart = { ...chart, title: titleOf(chart, d) };      // a title that follows the data
   if (!d.series.length) return drawChart(chart, { ...d, empty: emptyWords(chart, d) }, o);
   const w = Number(o.w) > 0 ? Number(o.w) : 400, h = Number(o.h) > 0 ? Number(o.h) : 240;
   const pie = chart.type === "pie" || chart.type === "donut", names = pie ? d.labels.map((n, i) => [n, i]).filter(([, i]) => d.series[0].values[i] > 0) : d.series.map((s, i) => [s.name, i]).slice(chart.type === "scatter" && d.xNumbers ? 1 : 0);      // a scatter's x is no series; the others keep their colours
   if (chart.legend === false || chart.type === "waterfall" || chart.type === "histogram" || (!pie && names.length < 2) || !names.length) return drawChart(chart, d, o);
+  if (LEGEND_AROUND.has(chart.legend)) {
+    return legendAround(chart.legend, names, (s) => drawChart({ ...chart, legend: false, title: "" }, d, { ...o, ...s }), { w, h, title: chart.title ?? "", ink: o.ink, muted: o.muted, bg: o.bg, font: o.font,
+      colour: (i) => o.colours?.[i % o.colours.length] || PALETTE[i % PALETTE.length], wide: (s) => textWidth(s, 11), lines: legendLines });
+  }
   const lines = legendLines(names, w, h), room = 8 + lines.length * LEGEND_LINE;
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const muted = esc(o.muted ?? "#5b6886"), bg = o.bg && o.bg !== "transparent" ? `<rect width="${w}" height="${h}" fill="${esc(o.bg)}"/>` : "";
