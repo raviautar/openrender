@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Design systems: Undo no longer stops at a value that is only written in another order. A colour you added, whose light value you cleared and brought back, stayed there at the next Undo as if somebody else had changed it.
 - Docs: a Word file you bring in a second time no longer offers what you accepted or rejected the first time. A word they had added, accepted twice, stood in the doc twice. It says how many of its changes were decided before, and offers only what is new in it.
 - Docs: accepting a suggestion that replaces a whole table no longer takes away a figure you changed in that table since. In a table of more than a few rows the old figure came back without a word; now the suggestion says its words are no longer there, and the table stays yours.
 - Dashboards: an agent that puts one with colours of its own on a design system is told the right way back, Undo of its change, which brings those colours back. It was told to take the system off, which left the dashboard with neither.

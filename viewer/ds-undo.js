@@ -10,13 +10,12 @@
 // another window) changed since stays as it is, and is counted. An edit made with the same `merge` right after another is
 // the same step: a colour dragged through the picker is one Undo.
 
-import { mergeJson } from "./ds-saves.js";
+import { mergeJson, same } from "./ds-saves.js";
 import { renameToken } from "./ds-edits.js";
 
 const STEPS = 100, KEEP_CHARS = 400_000;
 const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
 const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const keyOf = (x) => x.id ?? x.name;
 const named = (a) => Array.isArray(a) && a.every((x) => isObj(x) && (typeof x.id === "string" || typeof x.name === "string"));
 const nameOnly = (x) => ({ ...(typeof x.id === "string" ? { id: x.id } : {}), ...(typeof x.name === "string" ? { name: x.name } : {}) });
