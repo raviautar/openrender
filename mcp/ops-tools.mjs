@@ -222,13 +222,15 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
           for (const k of ["w", "h"]) if (!(isCopy && op[k] == null) && !(typeof op[k] === "number" && op[k] > 0)) fail(`${k} is needed: a number of pixels`);
           const same = Object.keys(c.boards).find((f) => f.toLowerCase() === file.toLowerCase());
           if (same) fail(`board ${same} is already there: board.update or board.html changes it, or give yours another name`, false);
-          if ((await readBytes(a.id, dir + file))?.length) fail(`${dir + file} is already there, though not on the canvas; read it with read_file, or pick another name`, false);
+          // A file that is there but on no canvas (drafted, then written with write_file): without html the board takes it as it is.
+          const there = (await readBytes(a.id, dir + file))?.toString("utf8") || null;
+          if (there && (isCopy || op.html != null)) fail(`${dir + file} is already there, though not on the canvas: leave html out and the board shows that file, or pick another name`, false);
           const copy = isCopy ? await made.copier.board(a.id, op.copy_of, op.from, { a, c, dir }) : null;
           const page = op.page == null && copy?.entry.page ? copy.entry.page : op.page == null ? (c.pages.some((p) => p.id === c.launch?.page) ? c.launch.page : c.pages[0].id) : pageIn(c.pages, op.page, (m) => fail(m, false));
           const spot = made.spot(c, page), b = as(() => made.patch({ ...op, x: op.x ?? spot.x, y: op.y ?? spot.y }, { ...copy?.entry, page }));
           if (b.title == null) b.title = made.title(op.name ?? op.file);
-          const html = copy ? await copy.html(file) : boardHtml(op.html ?? comingHtml(b), b.w, b.h);
-          if (!copy && op.html == null) coming.push(file);
+          const html = copy ? await copy.html(file) : there ?? boardHtml(op.html ?? comingHtml(b), b.w, b.h);
+          if (!copy && !there && op.html == null) coming.push(file);
           if (copy?.notes.length) said.push(...copy.notes);
           if (!html.includes("support.js")) said.push(`${file} does not load ./support.js, so <helmet> and links between boards will not work in it`);
           htmls.set(file, html);

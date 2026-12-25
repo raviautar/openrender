@@ -12,9 +12,12 @@ const NO_RENDER = /^no artifact /;
 
 // Is that answer "later", not "no"? status: none when there was no answer. A render that isn't there may be one of an
 // account that isn't the one signed in now. broken: how often the server failed on this edit before. again: what the
-// server said itself, true when it is not the edit's doing, false when it is.
+// server said itself, true when it is not the edit's doing, false when it is. (A failure without a word of the app's
+// own is the server being down, whatever it was asked: down().)
 export const isLater = (status, message, broken = 0, again = null) => !status || again === true || (LATER.includes(status) && again !== false)
   || (status === 404 && NO_RENDER.test(message || "")) || (status >= 500 && broken < MAX_BROKEN);
+
+export const down = (status, data) => (status >= 500 && !data?.error ? true : data?.again);
 
 // Throws, with the status, when the answer to a file's address is not the file: signed out, the hosted site may send
 // that address on to its sign-in page, which is a page like any other to fetch.
@@ -25,24 +28,25 @@ export async function checkFile(res, what) {
   throw Object.assign(new Error(NO_RENDER.test(said || "") ? said : `${what} (${res.status})`), { status: res.status });
 }
 
-// A request to this server, its answer read as JSON. One that goes silent ends by itself, so nothing waits behind it for
-// good; that, and a connection that is gone, throws without a status. An answer that is long in coming down isn't
-// silent. limit: how long the server may take to start answering, in ms; 0 for as long as it takes. silent: how long it may say nothing in between.
+// A request to this server. One that goes silent ends by itself, so nothing waits behind it for good; that, and a
+// connection that is gone, throws without a status. An answer that is long in coming down isn't silent. limit: how long
+// the server may take to start answering, in ms; 0 for as long as it takes. silent: how long it may say nothing in
+// between. -> {res, text: null when it broke off}. check(res): throws when it isn't what was asked for.
 const SILENT = 30000;
-export async function jsonFrom(url, { limit, silent = SILENT, ...o } = {}) {
+export async function answerFrom(url, { limit, silent = SILENT, check = null, ...o } = {}) {
   const size = typeof o.body === "string" ? new Blob([o.body]).size : o.body?.size || o.body?.byteLength || 0;
   const ctl = new AbortController();
   let t, cut = false;
   const wait = (ms) => { clearTimeout(t); t = setTimeout(() => { cut = true; ctl.abort(); }, ms); };
-  const none = () => Object.assign(new Error("OpenRender didn't answer"), { status: 0 });
-  let res, data = null, read = true;
   try {
     if (limit !== 0) wait(limit ?? silent + size / 5);     // 5 KB a second is slow enough
-    try { res = await fetch(url, { ...o, signal: ctl.signal }); } catch (e) { throw cut || e?.name === "AbortError" ? none() : e; }
+    let res, text = null;
+    try { res = await fetch(url, { ...o, signal: ctl.signal }); } catch (e) { throw cut || e?.name === "AbortError" ? silence() : e; }
     clearTimeout(t);
+    await check?.(res);
     try {
       const from = res.body?.getReader?.(), parts = [];
-      if (!from) data = await res.json();
+      if (!from) text = await res.text();
       else {
         for (;;) {
           wait(silent);
@@ -50,17 +54,34 @@ export async function jsonFrom(url, { limit, silent = SILENT, ...o } = {}) {
           if (done) break;
           parts.push(value);
         }
-        data = JSON.parse(await new Blob(parts).text());
+        text = await new Blob(parts).text();
       }
-    } catch { read = false; }
+    } catch { /* it broke off */ }
+    return { res, text };
   } finally { clearTimeout(t); }
+}
+const silence = () => Object.assign(new Error("OpenRender didn't answer"), { status: 0 });
+
+// Its answer read as JSON.
+export async function jsonFrom(url, o) {
+  const { res, text } = await answerFrom(url, o);
+  let data = null, read = text != null;
+  try { data = JSON.parse(text); } catch { read = false; }
   if (!res.ok) { const e = new Error(data?.error || (res.status === 413 ? "that's more than the hosted site takes at once (4 MB)" : "OpenRender couldn't do that just now")); e.status = res.status; e.data = data; throw e; }
-  if (!read) throw none();
+  if (!read) throw silence();
   return data;
+}
+
+// A file's own words. what: said when the answer isn't the file (checkFile).
+export async function textFrom(url, what, o = {}) {
+  const { text } = await answerFrom(url, { cache: "no-store", ...o, check: (res) => checkFile(res, what) });
+  if (text == null) throw silence();
+  return text;
 }
 
 const held = new Set();      // what waits: one entry for each line
 const wakes = new Set();
+const goes = new Map();      // a line that sends itself again (holdBack) -> how
 let notice = null, said = null, bound = false;
 
 function bind() {
@@ -94,8 +115,17 @@ export function waitABit(line, tries, why = null) {
     wakes.add(go);
   });
 }
+// A line with a wait of its own (a design system's saves): it isn't saved, and why. go(): tries now. Until waitOver(line).
+export function holdBack(line, why, go) {
+  bind();
+  held.add(line);
+  if (!goes.has(line)) { goes.set(line, go); wakes.add(go); }
+  say(why);
+}
 // That line waits no longer.
 export function waitOver(line, saved = true) {
+  wakes.delete(goes.get(line));
+  goes.delete(line);
   if (!held.delete(line) || held.size) return;
   notice?.remove();
   notice = null;
@@ -105,12 +135,12 @@ export function waitOver(line, saved = true) {
 // once() again and again, until it answers something else than {later: why}: what was saved, or null for nothing.
 export async function keepTrying(once) {
   const line = {};
-  let out = null;
+  let saved = false;
   try {
     for (let tries = 1; ; tries++) {
-      out = await once();
-      if (!out || !("later" in out)) return out;
+      const out = await once();
+      if (!out || !("later" in out)) { saved = !!out; return out; }
       await waitABit(line, tries, out.later);
     }
-  } finally { waitOver(line, !!out); }
+  } finally { waitOver(line, saved); }
 }

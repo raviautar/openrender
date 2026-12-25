@@ -17,7 +17,7 @@ import { htmlHref } from "./links.js";
 import { touchKeyboard } from "./pinch.js";
 import * as E from "./board-edits.js";
 import { initInspectMore } from "./inspect-more.js";
-import { checkFile, isLater, keepTrying } from "./save-wait.js";
+import { answerFrom, textFrom, isLater, keepTrying } from "./save-wait.js";
 import { insideWords, elementAt as elementIn, elementBoxAt as elementBoxIn } from "./comment-area.js";
 import { firstLevel, placeOf, kidsOf, inRows } from "./walk.js";
 import { swatchesHtml, systemColour, colourCss, systemUsed, styleOn, stylePatch, styleWins, styleValues } from "./system-use.js";
@@ -126,9 +126,7 @@ export function initInspect(D, { readOnly = false } = {}) {
 
   async function fetchText(file, how) {
     if (D.boardText) return D.boardText(file, how);   // a deck's: words the server doesn't have yet are in it (slides.js)
-    const res = await fetch(D.boardUrl(file), { cache: "no-store" });
-    await checkFile(res, "Couldn't read the artboard just now");
-    return res.text();
+    return textFrom(D.boardUrl(file), "Couldn't read the artboard just now", { limit: 8000 });
   }
 
   // Once the file can be read again, or is known not to be there.
@@ -940,11 +938,14 @@ export function initInspect(D, { readOnly = false } = {}) {
       let res = null, j = null;
       try {
         // A design writes its board with a board.html op; a deck its slide with slide.html (D.writeBoard).
-        res = D.writeBoard ? await D.writeBoard(file, e.next, B.textHash(e.text), { undoing: !!at.why }) : await fetch(`/api/artifacts/${encodeURIComponent(D.id)}/canvas/ops`, {
-          method: "POST", headers: { "content-type": "application/json" },
-          body: JSON.stringify({ ops: [{ op: "board.html", file, html: e.next, base: B.textHash(e.text) }], batch: e.id, client: D.CLIENT }),
-        });
-        j = await res.json().catch(() => null);
+        if (D.writeBoard) { res = await D.writeBoard(file, e.next, B.textHash(e.text), { undoing: !!at.why }); j = await res.json().catch(() => null); } else {
+          const a = await answerFrom(`/api/artifacts/${encodeURIComponent(D.id)}/canvas/ops`, {
+            method: "POST", headers: { "content-type": "application/json" },
+            body: JSON.stringify({ ops: [{ op: "board.html", file, html: e.next, base: B.textHash(e.text) }], batch: e.id, client: D.CLIENT }),
+          });
+          res = a.res;
+          try { j = JSON.parse(a.text); } catch { /* no word of the app's */ }
+        }
       } catch { /* no answer */ }
       if (res?.ok && j) return written(file, e);
       at.sent = null;

@@ -109,6 +109,34 @@ for (const mode of ["hang", "broken", "lose the answer"]) test(`an edit is appli
   } finally { await p.stop(); await s.stop(); }
 });
 
+test("a try that went out on a dead line doesn't hold the edit once the server answers again", async () => {
+  const s = await flakyServer(), p = await proxyTo(s.url);
+  let q = null;
+  try {
+    const { body: a } = await post(`${s.url}/api/artifacts`, { type: "sheet", title: "T" });
+    q = createSaveQueue({ url: `${p.url}/api/artifacts/${a.id}/sheet/ops`, client: "me", wait: () => 20, timeout: (bytes, tries) => (tries ? 9000 : 100), aside: 60 });
+    p.mode = "hang";
+    q.add([{ op: "cells.set", at: "A1", values: [["typed"]] }]);
+    await until(() => q.state.state === "waiting" && p.seen > 1);      // the second try is out, and has a minute
+    p.mode = "pass";
+    await until(() => !q.size, 3000);
+    assert.deepEqual(await filled(`${s.url}/api/artifacts/${a.id}/sheet`), ["A1"]);
+  } finally { q?.stop(); await p.stop(); await s.stop(); }
+});
+
+test("a server that is only slow with an edit isn't asked again and again for it", async () => {
+  let edits = 0;
+  const q = createSaveQueue({ url: "/x", client: "me", wait: () => 5, timeout: () => 1000, aside: 30, fetch: async (_, o) => {
+    if (JSON.parse(o.body).batches) return new Response("{}");
+    if (++edits === 1) throw new Error("no connection");
+    await new Promise((r, no) => { const t = setTimeout(r, 200); o.signal.addEventListener("abort", () => { clearTimeout(t); no(Object.assign(new Error("x"), { name: "AbortError" })); }); });
+    return new Response('{"ok":true}');
+  } });
+  const b = q.add([{ op: "x" }]);
+  assert.deepEqual(await b.done, { ok: true });
+  assert.equal(edits, 3);          // no connection; given up once; then it has its time
+});
+
 test("a batch applied before the server stopped is known after it starts again", async () => {
   const s = await flakyServer();
   try {

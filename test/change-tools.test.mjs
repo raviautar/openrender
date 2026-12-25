@@ -12,8 +12,8 @@ let clock = Date.parse("2026-12-19T09:00:00Z");
 before(async () => {
   S = await startServer({ watch: false, versionClock: () => clock });
   client = {
-    async call(method, p, body, { raw = false } = {}) {
-      const res = await fetch(S.url + p, { method, headers: body == null ? {} : { "content-type": "application/json" }, body: body == null ? undefined : JSON.stringify(body) });
+    async call(method, p, body, { raw = false, type } = {}) {
+      const res = await fetch(S.url + p, { method, headers: body == null ? {} : { "content-type": type || "application/json" }, body: body == null ? undefined : Buffer.isBuffer(body) ? body : JSON.stringify(body) });
       if (raw && res.ok) return Buffer.from(await res.arrayBuffer());
       const j = await res.json();
       if (!res.ok) throw Object.assign(new ToolError(j?.error), { data: j });
@@ -366,4 +366,38 @@ test("a part of a change goes back whole or not at all: nothing hangs on what is
   assert.equal(undone.places.length, 1, "the answer names what went back");
   const texts = async () => Object.values((await http("GET", `/api/artifacts/${n}/canvas`)).canvas.notes).map((x) => x.text).sort();
   assert.deepEqual(await texts(), ["one", "three by PERSON", "two"]);
+});
+
+test("what changed says what looks different, once for all the artboards it is on; a shared stylesheet and what only moved too", async () => {
+  const { id } = await http("POST", "/api/artifacts", { type: "design", title: "Club app" });
+  const page = (w) => `<!doctype html><html><head><script src="./support.js"></script></head><body><x-dc><helmet><link rel="stylesheet" href="../assets/app.css"><style>.b{border-radius:999px;color:#111}</style></helmet><h1 style="font-size:44px">${w}</h1><a class="b" href="One.dc.html">Next</a></x-dc></body></html>`;
+  await tool("write_file", { id, path: "assets/app.css", content: `/* ${"long ".repeat(400)} */\n.btn{background:purple;min-height:56px}\n.row{padding:9px}` });
+  await tool("design_ops", { id, ops: [["One", "Joining"], ["Two", "Paying"], ["Three", "Leaving"]].map(([name, w]) => ({ op: "board.add", name, title: w, w: 390, h: 844, html: page(w) })).concat([{ op: "note.add", note: { kind: "sticky", x: 0, y: 900, text: "First you join" } }]) });
+  clock += 10 * 60000;
+  for (const n of ["One", "Two", "Three"]) await tool("edit_file", { id, path: `project/${n}.dc.html`, edits: [{ find: "border-radius:999px", replace: "border-radius:10px" }] });
+  await tool("edit_file", { id, path: "project/Three.dc.html", edits: [{ find: "font-size:44px", replace: "font-size:38px" }, { find: 'href="One.dc.html"', replace: 'href="Two.dc.html"' }] });
+  await tool("edit_file", { id, path: "assets/app.css", edits: [{ find: "background:purple;min-height:56px", replace: "background:green;min-height:64px" }] });
+  let [c] = await tool("list_changes", { id }), { parts } = await tool("list_changes", { id, change: c.change });
+  const of = (what) => parts.find((p) => p.what === what);
+  assert.deepEqual(of("2 artboards changed"), { what: "2 artboards changed", where: ["Joining (One)", "Paying (Two)"], look: [".b: border-radius 999px → 10px"] });
+  assert.deepEqual(of("artboard changed").look, [".b: border-radius 999px → 10px", "h1 “Leaving”: font-size 44px → 38px", "a “Next”: href One.dc.html → Two.dc.html"]);
+  assert.deepEqual(of("file changed").look, [".btn: background purple → green, min-height 56px → 64px"]);
+  // to another page: one line for the artboards, one for the notes, with the page's name
+  clock += 10 * 60000;
+  const p = JSON.parse(await T.call("add_page", { id, name: "Ready to build" })).page, note = Object.keys((await http("GET", `/api/artifacts/${id}/canvas`)).canvas.notes)[0];
+  await tool("design_ops", { id, ops: [{ op: "board.update", file: "One", set: { page: p.id ?? p } }, { op: "board.update", file: "Two", set: { page: p.id ?? p, x: 470 } }, { op: "note.update", id: note, set: { page: p.id ?? p } }] });
+  [c] = await tool("list_changes", { id }); ({ parts } = await tool("list_changes", { id, change: c.change }));
+  assert.deepEqual(of("2 artboards moved to the page Ready to build").where, ["Joining (One)", "Paying (Two)"]);
+  assert.equal(of("note moved to the page Ready to build").where, "First you join");
+});
+
+test("a comment is said on the page its artboard is on now", async () => {
+  const { id } = await http("POST", "/api/artifacts", { type: "design", title: "Moved" });
+  await tool("design_ops", { id, ops: [{ op: "board.add", name: "Home", w: 390, h: 844, html: "<h1>Home</h1>" }] });
+  const first = (await http("GET", `/api/artifacts/${id}/canvas`)).canvas.pages[0].id;
+  await http("POST", `/api/artifacts/${id}/comments`, { text: "bigger", anchor: { board: "Home.dc.html", x: 10, y: 10 }, page: first });
+  const p = JSON.parse(await T.call("add_page", { id, name: "Ready to build" })).page;
+  await tool("design_ops", { id, ops: [{ op: "board.update", file: "Home", set: { page: p.id ?? p } }] });
+  const list = await tool("list_comments", { id }), t = (list.threads || list.comments || list)[0];
+  assert.equal(t.page.name, "Ready to build");
 });

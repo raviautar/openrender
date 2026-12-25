@@ -31,7 +31,7 @@ import { applyEdits, followsOn, undoOp, withoutGone } from "./canvas-undo.js";
 import { rightPress } from "./pan.js";
 import { wheelZoom, zoomFor, recentred } from "./view.js";
 import { pinchGesture, noPageZoom } from "./pinch.js";
-import { checkFile, isLater } from "./save-wait.js";
+import { textFrom, isLater } from "./save-wait.js";
 import { initInspect } from "./inspect.js";
 import { pressed, guidesOn, setGuides, K } from "./keys.js";
 import { initKeyboard } from "./keyboard.js";
@@ -132,7 +132,7 @@ export async function startDesign(artifact, { hosted = false } = {}) {
     save = createDesignSave({
       S, id: S.a.id, client: CLIENT, toast, commit, dropped: (meta) => { dropBatch(meta); fire("undo"); }, onState: notice,
       reload: async () => { if (S.data) await reloadData(); },
-      read: async (file) => (await boardHtmls([file], { there: true }))[file] ?? null,
+      read: async (file, ms) => (await boardHtmls([file], { there: true, ms }))[file] ?? null,
       saved(files) { keepHistory(); for (const f of files) boardAsSaved(f); if (S.data) scheduleLive(); },
       wrote: ownBoards,
     });
@@ -1824,20 +1824,19 @@ function togglePages(open) { pageList().toggle(open); }
 
 // The board files, for undoing their removal.
 // there: as the server has them, without words this page wrote that are still on their way.
-async function boardHtmls(files, { there = false } = {}) {
+async function boardHtmls(files, { there = false, ms = 8000 } = {}) {
   const out = {};
-  // One that can't be read (the server away) stops it: undone, the artboard would come back empty.
+  // One that can't be read (the server away, or silent for ms) stops it: undone, the artboard would come back empty.
   const mine = (f) => (there ? null : save?.unsent(f) ?? null);
   const read = async (f, again = false) => {
-    let r;
-    try { r = await fetch(boardUrl(f), { cache: "no-store" }); } catch { if (mine(f) == null) throw new Error("OpenRender can't be reached"); out[f] = mine(f); return; }
-    try { await checkFile(r, "an artboard couldn't be read"); } catch (e) {
+    let text;
+    try { text = await textFrom(boardUrl(f), "an artboard couldn't be read", { limit: ms, silent: ms }); } catch (e) {
+      if (!e.status) { if (mine(f) == null) throw new Error("OpenRender can't be reached"); out[f] = mine(f); return; }
       if (e.status !== 404 || isLater(e.status, e.message)) throw e;
       // Added a moment ago: its save is still on its way, or got there since this was asked.
       if (mine(f) != null) out[f] = mine(f); else if (!there && !again && S.data?.boards[f]) await read(f, true);
       return;
     }
-    const text = await r.text();
     out[f] = mine(f) ?? text;
   };
   await Promise.all(files.map((f) => read(f)));

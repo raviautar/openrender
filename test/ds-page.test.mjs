@@ -173,7 +173,7 @@ test("after a save that failed the next ones go out, with what it held; it is sa
   p.net.fault = posting(OUT);
   p.enter(p.hex("ink"), "#CC0000");
   await until(() => p.toasts().length, "word that it isn't saved");
-  assert.match(p.toasts()[0], /^Not saved: You're signed out\. Sign in again to save your changes\. Your changes stay here/);
+  assert.match(p.toasts()[0], /^Not saved yet: You're signed out\. Sign in again to save your changes\. Your changes are kept here/);
   assert.equal(p.hex("ink").value, "#CC0000");
   p.net.fault = null;
   p.enter(p.hex("sea"), "#0000DD");
