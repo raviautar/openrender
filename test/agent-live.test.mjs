@@ -355,3 +355,23 @@ test("See what changed on a deck: each slide of a change has its own Undo, which
   for (let i = 0; i < 100 && (await words(s2)) !== "Two"; i++) await tick(30);
   assert.deepEqual([await words(s1), await words(s2)], ["One by the agent", "Two"]);
 });
+
+test("asked and stopped by hand (no done comes): its card comes once it has been quiet two minutes; another agent's card isn't held for it", () => {
+  const X = live(), { L } = X, claude = { name: "Claude", kind: "agent" }, codex = { name: "Codex", kind: "agent" };
+  L.load({ now: at(0), writing: [], changes: [] });
+  L.event({ state: "asked", agent: claude });
+  X.go(5000);
+  L.event({ state: "wrote", agent: claude, change: change("c1", 5000), places: [{ label: "Title" }] });
+  X.go(WRITING_MS);
+  assert.equal(L.view().card, null, "at work: its card waits");
+  // meanwhile another agent finishes: its card comes as usual
+  L.event({ state: "wrote", agent: codex, change: { ...change("c2", X.t), agent: codex }, places: [{ label: "Body" }] });
+  X.go(WRITING_MS);
+  assert.equal(L.view().card?.id, "c2", "another agent's card isn't held");
+  // nothing more from Claude: by two minutes after it was last heard its card comes too, not ten minutes later
+  X.go(120000 - 2 * WRITING_MS - 2000);
+  assert.equal(L.view().more, 0, "a little under two minutes: Claude's still waits");
+  X.go(3000);
+  assert.equal(L.view().more, 1, "two minutes quiet: Claude's card is there too");
+  assert.equal(L.view().reading, null, "and it isn't said to be working any more");
+});
