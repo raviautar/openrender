@@ -247,7 +247,7 @@ async function addPicture(design, file) {
     const res = await fetch(`/api/artifacts/${enc(design.id)}/canvas/picture?file=${enc(file.name)}`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: file });
     const r = await res.json().catch(() => null);
     if (!res.ok || !r) return { error: lower(r?.error || (res.status === 413 ? "the file is too big" : "something went wrong on the server")) };
-    return { r: { ...design, id: design.id, url: `${design.url}#artboard-${enc(r.board)}`, skipped: [], notes: [], made: [] } };
+    return { r: { ...design, id: design.id, url: `${design.url}#artboard-${enc(r.board)}`, skipped: [], notes: r.notes || [], made: [] } };
   } catch { return { error: "OpenRender didn't answer. Bring it in again", again: true }; }
 }
 const lower = (s) => String(s).replace(/\.$/, "").replace(/^[A-Z](?=[a-z ])/, (c) => c.toLowerCase());

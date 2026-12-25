@@ -4,6 +4,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { startServer } from "./helpers.mjs";
 import { makeTools, ToolError } from "../mcp/tools.mjs";
+import { themeWith, cssPieces } from "../mcp/theme-css.mjs";
 
 let server, T;
 before(async () => {
@@ -72,4 +73,25 @@ test("deck.update takes the theme's changes alone and keeps the rest; the first 
   const own = await deck();
   await T.call("set_deck", { id: own, theme_css: ":root{--ink:#222}" });
   assert.equal(JSON.parse(await T.call("add_slide", { id: own, layout: "title" })).next, undefined);
+});
+
+test("what an agent gives for the dark or for print stays in its @media: the deck doesn't turn black", async () => {
+  const dark = "@media (prefers-color-scheme: dark) { :root { --slide-bg: #000000; --ink: #eeeeee; } }";
+  for (const how of [(id, theme_css) => T.call("set_deck", { id, theme_css }), (id, theme_css) => T.call("deck_ops", { id, ops: [{ op: "deck.update", theme_css }] })]) {
+    const id = await deck(), r = JSON.parse(await how(id, `:root { --ink: #1b2a41; }\n${dark}`)), css = await T.call("read_file", { id, path: "project/theme.css" });
+    assert.equal(r.background, undefined); assert.equal(await ground(id), "#ffffff");
+    assert.match(/:root \{[^}]*\}/.exec(css)[0], /--ink: #1b2a41;/);
+    assert.ok(css.includes(dark), "the dark part whole, where it only counts in the dark");
+  }
+});
+
+test("a theme's variables in their place: a picture's address with a semicolon, a comment, no ; at the end, a rule of the theme's own", () => {
+  const cur = '/* The theme; {its} colours */\n@import url("https://a.example/f.css?w=4;7");\n:root {\n  --ink: #111; /* the ; words */\n  --paper: url(data:image/png;base64,AAAA);\n  --last: 1px\n}\n@media print { :root { --ink: #000; } }\n.t-h1 { color: var(--ink); }\n';
+  const now = themeWith(cur, ':root { --paper: url(data:image/svg+xml;base64,BB/*=); --ink: #222; --new: "a;b}"; font-size: 12px }\n[data-theme="dark"], :root { --x: 1 }');
+  assert.equal(now, '/* The theme; {its} colours */\n@import url("https://a.example/f.css?w=4;7");\n:root {\n  --ink: #222; /* the ; words */\n  --paper: url(data:image/svg+xml;base64,BB/*=);\n  --last: 1px;\n  --new: "a;b}";\n}\n@media print { :root { --ink: #000; } }\n.t-h1 { color: var(--ink); }\n\n:root { font-size: 12px }\n[data-theme="dark"], :root { --x: 1 }\n');
+  assert.equal(cssPieces(now).join(""), now);
+  // no :root of its own there yet, only one for print: it gets one, after what must come first
+  assert.equal(themeWith('@import "a.css";\n@media print { :root { --ink: #000; } }\n', ":root{--ink:#333}"), '@import "a.css";\n:root {\n  --ink: #333;\n}\n@media print { :root { --ink: #000; } }\n');
+  assert.match(themeWith("", ":root{--ink:#333}"), /^:root \{\n {2}--ink: #333;\n\}\n$/);
+  assert.match(themeWith(":root { --ink: #111; ", ":root{--ink:#333}"), /^:root \{\n {2}--ink: #333;/, "one that was never closed");
 });

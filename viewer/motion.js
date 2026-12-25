@@ -17,6 +17,7 @@ import { createSound } from "./motion-sound.js";
 import { layoutOf, momentAt, timeOf, spanOf, windows, placed, anchorOf, soundsOf } from "./motion-time.js";
 import { findEl, placeOf, nameOf, saysOf, readCaptions, resolve, THEME_DEFAULT, LAYERS } from "./motion-ops.js";
 import { againSpan, splitSpan, setProps, moveOps, toggleKey, newElement, duplicateScene, duplicateElement, copyElements, pasteElements, splitScene, captionOps, saidOps, freshId, snapFrame, clock, readClock, recordedOps, voicesThere, screenPlaces, clearOf } from "./motion-edit.js";
+import { decodeText } from "./dash-page.js";
 import { storeMedia, ACCEPT_PICTURES, ACCEPT_SOUNDS, mimeOf } from "./motion-media.js";
 import { openExport, makeMp4, makeMov, makeGif, makePng, saveBlob, safeName } from "./motion-out.js";
 import { createRecorder } from "./motion-record.js";
@@ -743,13 +744,12 @@ export async function startMotion(A, ctx = {}) {
     const list = fitTo(now.map((c) => c.text), spans, { total: L.total }).map((c, i) => ({ ...c, id: now[i].id }));
     if (edit(saidOps(m(), list, L))) toast(`${list.length} caption${list.length === 1 ? "" : "s"}, timed to the voice`);
   }
-  function pickCaptions() {
-    pick(".srt,.vtt,text/vtt,application/x-subrip", async (f) => {
-      const list = f.size < 4e6 ? readCaptions(await f.text()) : [];
-      if (!list.length) return toast("There are no captions in that file. Use an SRT or a VTT file", { error: true });
-      const fits = list.filter((c) => c.from < L.total);
-      if (edit(captionOps(m(), fits))) toast(`${fits.length} caption${fits.length === 1 ? "" : "s"} in${fits.length < list.length ? `; ${list.length - fits.length} after the end left out` : ""}`);
-    });
+  const pickCaptions = () => pick(".srt,.vtt,text/vtt,application/x-subrip", captionsFrom);
+  // A file's captions in place of the ones there are, picked or dropped. One with none in it changes nothing.
+  async function captionsFrom(f) {
+    const list = f.size < 4e6 ? readCaptions(decodeText(await f.arrayBuffer())) : [], fits = list.filter((c) => c.from < L.total);
+    if (!fits.length) return toast(list.length ? `Every caption in ${f.name} is after the animation's end, so nothing changed` : `There are no captions in ${f.name}. Use an SRT or a VTT file`, { error: true });
+    if (edit(captionOps(m(), fits))) toast(`${fits.length} caption${fits.length === 1 ? "" : "s"} in${fits.length < list.length ? `; ${list.length - fits.length} after the end left out` : ""}`);
   }
   if (!ro()) {
     // anywhere on the page, the bar above included: a file let go there isn't opened by the browser in place of the page
@@ -760,7 +760,7 @@ export async function startMotion(A, ctx = {}) {
       if (!e.dataTransfer?.files.length) return; e.preventDefault(); root.classList.remove("drop");
       const p = view.contains(e.target) ? toFrame(e.clientX, e.clientY) : null, [W, H] = m().size, on = p && p.x >= 0 && p.y >= 0 && p.x <= W && p.y <= H, step = Math.round(Math.min(W, H) * 0.03);
       let n = 0;
-      for (const f of [...e.dataTransfer.files].slice(0, 10)) await (/\.(srt|vtt)$/i.test(f.name) ? f.text().then((t) => edit(captionOps(m(), readCaptions(t)))) : bring(f, { at: on ? { x: p.x + step * n, y: p.y + step * n++ } : null }));
+      for (const f of [...e.dataTransfer.files].slice(0, 10)) await (/\.(srt|vtt)$/i.test(f.name) ? captionsFrom(f) : bring(f, { at: on ? { x: p.x + step * n, y: p.y + step * n++ } : null }));
     });
     addEventListener("paste", (e) => {
       if (typingIn(e.target)) return;

@@ -1,12 +1,15 @@
 // The parts of the dashboard page (dash.js) that need no page, so a test runs them in Node: a file's bytes as text, the
 // id of a source added by hand, a look that stands on its own, and what went wrong on the page in a person's words.
 
+import { oldLetters } from "./old-letters.js";
+
 // ---------- a file's text, as Edit file shows it: read the way the server reads it for its rows
 
 const CP1252 = "€\x81‚ƒ„…†‡ˆ‰Š‹Œ\x8dŽ\x8f\x90‘’“”•–—˜™š›œ\x9džŸ";
 
 // UTF-16 goes by its mark, or by every other byte being zero; UTF-8 is what reads as UTF-8, a stray broken byte aside;
-// else it is what a spreadsheet saves as plain CSV: Mac Roman where lines end in CR alone, else Windows-1252.
+// else it is what a spreadsheet saves as plain CSV: Japanese, Chinese, Korean or Russian where it looks like it
+// (old-letters.js), Mac Roman where lines end in CR alone, else Windows-1252.
 export function decodeText(bytes) {
   const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   const head = Math.min(b.length, 4096), zeros = [0, 0];
@@ -19,6 +22,8 @@ export function decodeText(bytes) {
   let good = 0, bad = 0;
   for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); if (c === 0xfffd) bad++; else if (c > 127) good++; }
   if (good > bad) return t;
+  const old = oldLetters(b);
+  if (old) return new TextDecoder(old).decode(b);
   if (b.includes(13) && !b.includes(10)) return new TextDecoder("macintosh").decode(b);
   let out = "";
   for (let i = 0; i < b.length; i += 8192) out += String.fromCharCode(...b.subarray(i, i + 8192));

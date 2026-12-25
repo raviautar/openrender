@@ -37,9 +37,14 @@ export function createDesignSave({ S, id, client, toast, read, reload, commit, d
       const { files = [], undoing, kept = [] } = b.meta;
       for (const f of files) S.waiting.delete(f);
       S.ackSeq = Math.max(S.ackSeq, j.seq || 0);
-      S.rev = j.rev;
+      // Somebody else wrote right before this: read again below, and until then this page isn't up to date (S.rev).
+      const behind = S.rev != null && j.prev != null && j.prev !== S.rev;
+      if (!behind) S.rev = j.rev;
       try { S.server = applyEdits(S.server, b.ops, { defaultPage: S.pageId }).canvas; } catch {}
-      saved(files);
+      // Things went that this page hadn't seen yet: its Undo brings back those, not what it knew of them.
+      if (j.undo && b.meta.entry && !undoing) b.meta.entry.inverse = j.undo;
+      // (Written while the server was away: a frame loaded meanwhile shows the artboard without it.)
+      saved(b.meta.file && (b.meta.late || b.meta.recovered) ? [...files, b.meta.file] : files);
       if (Array.isArray(j.boards)) wrote(j.boards);
       // It went through before, and others may have gone on since; or the server left something as it is that this page
       // took for its own: an agent wrote it a moment before.
@@ -49,7 +54,7 @@ export function createDesignSave({ S, id, client, toast, read, reload, commit, d
       // someone else's (canvas-ops.js note.update was): said, and read again.
       const said = (j.results || []).map((r) => r?.note).filter(Boolean), merged = (j.results || []).some((r) => r?.merged);
       if (said.length) toast([...new Set(said)].join("; "), { ms: 10000 });
-      if (j.repeated || theirs || merged) await reload();
+      if (j.repeated || theirs || merged || behind) await reload();
     },
     async onRefused(message, [b], { status }) {
       const why = plain(message);
@@ -88,9 +93,9 @@ export function createDesignSave({ S, id, client, toast, read, reload, commit, d
   // After the first read and the editor is there: says what came of it.
   function say(back) {
     if (back.saved) toast("Saved what was left from your last visit");
-    const html = (ops) => ops.length === 1 && ops[0].op === "board.html" && ops[0].base != null;
+    const html = (ops) => ops.length && ops.every((o) => o.op === "board.html" && o.base != null);
     back.refusedOps.forEach((ops, i) => {
-      if (html(ops)) lose({ ops, meta: { file: ops[0].file, html: ops[0].html } });
+      if (html(ops)) for (const o of ops) lose({ ops: [o], meta: { file: o.file, html: o.html } });
       else toast(`A change from your last visit couldn't be saved (${named(ops)}): ${plain(back.refused[i])}`, { error: true, ms: 15000 });
     });
   }
@@ -136,7 +141,9 @@ export function createDesignSave({ S, id, client, toast, read, reload, commit, d
   }
 
   const lost = new Map();        // file -> {html: the newest, from: the text the first was made from, entry}
+  const unplaced = [];           // the design couldn't be read: nowhere to put them now, so they are kept for the next visit
   function lose(b) {
+    if (!S.data) { unplaced.push(...b.ops); Q.keep(unplaced); return; }
     const { file, html } = b.meta;
     lost.set(file, { html, from: lost.has(file) ? lost.get(file).from : b.meta.from ?? null });
     if (!Q.pending.some((x) => x !== b && x.meta.file === file)) rescue(file);
@@ -163,5 +170,7 @@ export function createDesignSave({ S, id, client, toast, read, reload, commit, d
     if (at) saved([file]);
   }
 
-  return { Q, start, say, writeBoard, boardText };
+  // The text this page wrote that the server may not have yet.
+  const unsent = (file) => onTheWay.get(file)?.meta.html ?? null;
+  return { Q, start, say, writeBoard, boardText, unsent };
 }
