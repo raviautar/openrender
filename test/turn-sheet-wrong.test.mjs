@@ -7,6 +7,7 @@ import { makeWindow } from "./fake-dom.mjs";
 import { loadFrame } from "./dash-ears.mjs";
 import { makeTurnInto } from "../lib/turn-into.mjs";
 import { placeRows } from "../lib/sheet-place.mjs";
+import { tidyColumn } from "../viewer/sheet-table.js";
 
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 let srv, T, app;
@@ -206,4 +207,11 @@ test("an answer “Average” that happens to be the average of the ones above i
   assert.equal(p.counted, "“Average” 20 is left out as a total. Count it as a row 3 rows counted.");
   assert.equal((await turned(data, { params: { other: ["Average"] } })).lede, "Votes comes to 75 in all. The highest is Good, with 30.");
   assert.equal((await turned("Rating|Votes / Good|30 / Bad|10 / Average|20")).counted, "2 rows counted; left out as total: “Average”.");
+});
+
+test("two codes of 17 digits stay two, also beside numbers; a number of 15 digits kept as text is still one", async () => {
+  assert.deepEqual(tidyColumn(["12345678901234567", "12345678901234568", 5, 6, 7], null, "en-US"), ["12345678901234567", "12345678901234568", 5, 6, 7]);
+  assert.deepEqual(tidyColumn(["123456789012345", "0.12345678901234567", "1,234.50"], null, "en-US"), [123456789012345, 0.12345678901234567, 1234.5]);
+  const p = await turned([["Campaign", "Clicks"], [{ v: "12345678901234567" }, 10], [{ v: "12345678901234568" }, 20], [{ v: "12345678901234567" }, 5]]);
+  assert.deepEqual(p.charts, ["Bar chart: Clicks by Campaign. 12345678901234568: 20; 12345678901234567: 15."]);
 });
