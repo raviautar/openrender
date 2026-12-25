@@ -64,7 +64,7 @@ export const SHEET_TOOLS = [
     description: "Format a range; null clears a style.",
     inputSchema: obj({
       id, sheet, range: str("A1:D1, B:B, 2:2"),
-      fmt: str("#,##0.00, 0%, yyyy-mm-dd, €#,##0, @ text"),
+      fmt: str("#,##0.00, 0%, yyyy-mm-dd, €#,##0, @"),
       bold: { type: "boolean" }, italic: { type: "boolean" }, underline: { type: "boolean" }, strike: { type: "boolean" },
       color: { type: "string" }, fill: { type: "string" },
       align: { enum: ["left", "center", "right"] }, valign: { enum: ["top", "middle", "bottom"] },
@@ -77,7 +77,7 @@ export const SHEET_TOOLS = [
   },
   {
     name: "fill_from_source",
-    description: "Fill cells from a web address or file, or refresh one. Cells it would overwrite come back: ask, then over: true.",
+    description: "Fill cells from a web address or file, or refresh. Cells it would overwrite come back: ask, then over: true.",
     inputSchema: obj({ id, sheet, url: { type: "string" }, path: { type: "string" }, at: str("Else A1"), source: str("Refresh: its id"), format: { enum: ["csv", "tsv", "json"] }, over: { type: "boolean" }, base }, ["id"]),
   },
   {
