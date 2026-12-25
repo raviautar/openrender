@@ -30,7 +30,7 @@ export const realFetch = fetch;
 export const net = { gate: null };
 let s = null;
 Object.assign(globalThis, {
-  document, window: globalThis, addEventListener: listen, removeEventListener() {}, innerWidth: 1200, innerHeight: 800, devicePixelRatio: 1,
+  document, window: globalThis, addEventListener: listen, removeEventListener(t, fn) { if (heard.has(t)) heard.set(t, heard.get(t).filter((x) => x !== fn)); }, innerWidth: 1200, innerHeight: 800, devicePixelRatio: 1,
   localStorage: memory(), sessionStorage: memory(), location: { search: "", hash: "", pathname: "/a/x", origin: "http://x" }, history: { pushState() {}, replaceState() {} },
   matchMedia: () => ({ matches: false, addEventListener() {} }), ResizeObserver: class { observe() {} disconnect() {} unobserve() {} }, MutationObserver: class { observe() {} disconnect() {} },
   requestAnimationFrame: (f) => setTimeout(f, 0), cancelAnimationFrame: clearTimeout, getComputedStyle: () => ({ getPropertyValue: () => "", overflowY: "visible" }),

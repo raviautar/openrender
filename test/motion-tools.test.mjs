@@ -140,7 +140,7 @@ test("the file isn't written as a file; what it names is", async () => {
     assert.match(await ok("export_artifact", { id, format: "png", time: "0:04", path: `${dir}/` }), /Launch\.png/);
     assert.deepEqual([asked.at(-1).get("format"), asked.at(-1).get("times")], ["png", "4"]);
     for (const format of ["mp4", "gif"]) await refused("export_artifact", { id, format }, /made in the user's own browser: they open its page and choose it under Export/);
-    await refused("export_artifact", { id, format: "pdf" }, /a motion exports as html, json, srt, vtt, png, not pdf/);
+    await refused("export_artifact", { id, format: "pdf" }, /an animation exports as html, json, srt, vtt, png, not pdf/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   assert.equal(exportUrl({ id: "a", type: "motion", title: "x" }, {}).url, "/api/artifacts/a/motion/export?format=html");
 });

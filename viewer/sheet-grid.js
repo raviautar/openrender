@@ -360,11 +360,17 @@ export function createGrid(G, stage) {
         ctx.fillStyle = fillOf(S, cells[addr(m.r1, m.c1)], m.r1, m.c1, cfs, tables) || theme.bg;
         ctx.fillRect(x, y, w - 1, h - 1);
         // Begun in a frozen part, or scrolled past: the piece of its words that lies here.
-        if (x < X(c1) || y < Y(p1)) drawCell(S, sid, m.r1, m.c1, x, y, w, h, cfs, tables, c2, P, true);
+        if (x < X(c1) || y < Y(p1)) drawCell(S, sid, m.r1, m.c1, x, y, w, h, cfs, tables, true);
       }
       // text and controls
       for (let p = p1; p <= p2; p++) {
         const h = heightAt(p), r = rowAt(p); if (!h) continue;
+        // words that begin left of what shows here (scrolled past, or in a frozen column) and run on into it
+        if (c1 > 0) {
+          let b = c1;
+          while (b > 0 && c1 - b < 50 && emptyAt(S, sid, r, b)) b--;
+          if (b < c1 && colW(b) && typeof G.engine.show(sid, r, b).value === "string" && !cells[addr(r, b)]?.type && cells[addr(r, b)]?.s?.al !== "right" && !mergeAt(S, r, b)) drawCell(S, sid, r, b, X(b), Y(p), colW(b), h, cfs, tables, false);
+        }
         for (let c = c1; c <= c2; c++) {
           const key = p * MAX_COLS + c;
           if (covered.has(key) && !mergesHere.some((m) => m.r1 === r && m.c1 === c)) continue;
@@ -372,13 +378,15 @@ export function createGrid(G, stage) {
           const w = m ? L.colX[m.c2 + 1] - L.colX[m.c1] : colW(c);
           const hh = m ? L.rowY[m.p2 + 1] - L.rowY[m.p1] : h;
           if (!w) continue;
-          drawCell(S, sid, r, c, X(c), Y(p), w, hh, cfs, tables, c2, P, !!m);
+          drawCell(S, sid, r, c, X(c), Y(p), w, hh, cfs, tables, !!m);
         }
       }
       // borders on top
       for (let p = p1; p <= p2; p++) for (let c = c1, r = rowAt(p); c <= c2; c++) {
         const s = cells[addr(r, c)]?.s;
         if (!s || !(s.bt || s.bb || s.bl || s.br)) continue;
+        // merged cells are one: only the lines around them show, each cell's own share of them
+        const m = covered.has(p * MAX_COLS + c) ? mergesHere.find((g) => r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2) : null;
         const x = X(c), y = Y(p), w = colW(c), h = heightAt(p);
         const line = (spec, x1, y1, x2, y2) => {
           if (!spec) return;
@@ -389,10 +397,10 @@ export function createGrid(G, stage) {
           ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
           ctx.setLineDash([]);
         };
-        line(s.bt, x - 0.5, y - 0.5, x + w - 0.5, y - 0.5);
-        line(s.bb, x - 0.5, y + h - 0.5, x + w - 0.5, y + h - 0.5);
-        line(s.bl, x - 0.5, y - 0.5, x - 0.5, y + h - 0.5);
-        line(s.br, x + w - 0.5, y - 0.5, x + w - 0.5, y + h - 0.5);
+        if (!m || r === m.r1) line(s.bt, x - 0.5, y - 0.5, x + w - 0.5, y - 0.5);
+        if (!m || r === m.r2) line(s.bb, x - 0.5, y + h - 0.5, x + w - 0.5, y + h - 0.5);
+        if (!m || c === m.c1) line(s.bl, x - 0.5, y - 0.5, x - 0.5, y + h - 0.5);
+        if (!m || c === m.c2) line(s.br, x + w - 0.5, y - 0.5, x + w - 0.5, y + h - 0.5);
       }
       // tables: an outline and a filter mark in each header cell
       for (const { t, g } of tables) {
@@ -405,8 +413,8 @@ export function createGrid(G, stage) {
           const own = S.mine?.tables?.[t.id], filters = own ? own.filters : null;
           for (let c = Math.max(g.c1, c1); c <= Math.min(g.c2, c2); c++) {
             if (!colW(c)) continue;
-            const on = own ? filters?.[colName(c)] : t.filters && t.filters[c - g.c1];
-            drawFilterMark(X(c) + colW(c) - 16, Y(g.r1) + heightAt(g.r1) / 2, on ? theme.accent : theme.faint, on);
+            const on = own ? filters?.[colName(c)] : t.filters && t.filters[c - g.c1], st = cells[addr(g.r1, c)]?.s;
+            drawFilterMark(X(c) + colW(c) - 16, Y(g.r1) + heightAt(g.r1) / 2, on ? st?.color || theme.accent : st?.color ? st.color + (st.color.length === 7 ? "a0" : "") : theme.faint, on);
           }
         }
       }
@@ -516,7 +524,9 @@ export function createGrid(G, stage) {
 
   // ---------- one cell
 
-  function drawCell(S, sid, r, c, x, y, w, h, cfs, tables, cLast, P, merged) {
+  // a cell the words beside it may run over
+  const emptyAt = (S, sid, r, c) => !G.engine.show(sid, r, c).text && !S.cells[addr(r, c)]?.type && !mergeAt(S, r, c);
+  function drawCell(S, sid, r, c, x, y, w, h, cfs, tables, merged) {
     const cell = S.cells[addr(r, c)];
     let st = cell?.s || {};
     const type = cell?.type;
@@ -577,9 +587,12 @@ export function createGrid(G, stage) {
     const va = st.va || "bottom";
     ctx.textBaseline = "alphabetic";
     const size = ((Number(st.size) || 10) * 4) / 3;
+    // a table's header: its words end where the filter mark begins
+    const mark = tables.some(({ t, g }) => t.header !== false && r === g.r1 && c >= g.c1 && c <= g.c2 && !quietTable(t, S)) && w > 40 ? 16 : 0;
     if (st.wrap === "wrap") {
-      const lines = wrapLines(text, w - 2 * pad);
       const lh = size * 1.3;
+      let lines = wrapLines(text, w - 2 * pad);
+      if (mark) { const beside = wrapLines(text, w - 2 * pad - mark); if (beside.length * lh <= h) { lines = beside; w -= mark; } }
       const total = lines.length * lh;
       let ty = va === "top" ? y + size + 3 : va === "middle" ? y + (h - total) / 2 + size : y + h - total + size - 4;
       ctx.save(); ctx.beginPath(); ctx.rect(x, y, w - 1, h - 1); ctx.clip();
@@ -590,16 +603,25 @@ export function createGrid(G, stage) {
     }
     const ty = va === "top" ? y + size + 3 : va === "middle" ? y + h / 2 + size * 0.36 : y + h - 6;
     let tw = ctx.measureText(text).width;
+    if (tw + 2 * pad + mark > w) w -= mark;
     let clipW = w - 1;
-    // run over empty neighbours (text to the right)
-    if (tw > w - 2 * pad && align === "left" && st.wrap !== "clip" && !isNum && !merged) {
-      let cc = c + 1;
-      while (cc <= Math.min(cLast + 10, L.nCols - 1) && clipW < tw + 2 * pad) {
-        if (G.engine.show(sid, r, cc).text || S.cells[addr(r, cc)]?.s?.fill || S.cells[addr(r, cc)]?.type || mergeAt(S, r, cc)) break;
-        clipW += colW(cc);
-        cc++;
-      }
-      if (clipW > w - 1) { ctx.fillStyle = theme.bg; ctx.fillRect(x + w, y + 1, clipW - w, h - 2); ctx.fillStyle = cf?.color || shown.color || st.color || theme.ink; }
+    // run over the empty cells beside it, as in any spreadsheet: to the right, a text put right to the left, one in the
+    // middle to both sides; the lines between those cells don't show through the words
+    let lw = 0;
+    if (tw > w - 2 * pad && st.wrap !== "clip" && typeof shown.value === "string" && !shown.error && !merged) {
+      const over = tw + 2 * pad - w;
+      const run = (d, need) => {
+        let got = 0;
+        for (let cc = c + d; got < need && cc >= 0 && cc < L.nCols && Math.abs(cc - c) <= 200 && emptyAt(S, sid, r, cc); cc += d) {
+          const x0 = d > 0 ? x + w + got : x - got, k = d > 0 ? cc - 1 : cc;
+          ctx.save(); ctx.fillStyle = fillOf(S, S.cells[addr(r, k)], r, k, cfs, tables) || theme.bg; ctx.fillRect(Math.round(x0) - 1, y, 1, h - 1); ctx.restore();
+          got += colW(cc);
+        }
+        return got;
+      };
+      if (align === "right") lw = run(-1, over);
+      else if (align === "center") { lw = run(-1, over / 2); clipW += run(1, over / 2); }
+      else clipW += run(1, over);
     }
     // in General format a long number loses decimals to fit, as in any spreadsheet
     if (isNum && tw > w - 2 * pad && (!shown.fmt || shown.fmt === "General") && !Number.isInteger(shown.value) && Math.abs(shown.value) < 1e15) {
@@ -613,7 +635,7 @@ export function createGrid(G, stage) {
       if (f.scale < 1) { scaled = ctx.font; ctx.font = ctx.font.replace(/([\d.]+)px/, (m, n) => `${(Number(n) * f.scale).toFixed(2)}px`); }
       tw = ctx.measureText(text).width;
     }
-    ctx.save(); ctx.beginPath(); ctx.rect(x, y, clipW, h - 1); ctx.clip();
+    ctx.save(); ctx.beginPath(); ctx.rect(x - lw, y, clipW + lw, h - 1); ctx.clip();
     ctx.textAlign = align;
     const tx = align === "left" ? x + pad : align === "right" ? x + w - pad : x + w / 2;
     ctx.fillText(text, tx, ty);
@@ -829,20 +851,55 @@ export function createGrid(G, stage) {
     }
     return Math.min(600, Math.ceil(w));
   }
-  function fitHeight(r) {
-    const S = G.sheet();
-    let h = DEFAULT_H;
-    for (const [a, cell] of Object.entries(S.cells)) {
-      if (!a.endsWith(String(r + 1)) || cell?.s?.wrap !== "wrap") continue;
-      const p = /^([A-Z]+)(\d+)$/.exec(a);
-      if (!p || Number(p[2]) !== r + 1) continue;
-      ctx.font = fontOf(cell.s);
-      const c = L.colX.length && colName ? (() => { let n = 0; for (const ch of p[1]) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; })() : 0;
-      const lines = wrapLines(G.engine.show(G.sid, r, c).text, colW(c) - 10).length;
-      // one line fits the row as it is (a bigger letter excepted)
-      if (lines > 1 || Number(cell.s.size) > 10) h = Math.max(h, Math.ceil(lines * ((Number(cell.s.size) || 10) * 4 / 3) * 1.3 + 8));
+  // Rows as high as the wrapped text in them needs: Map(row -> its height from now on, null: the default), only the rows
+  // that aren't already. rows: [[r1, r2], ...] the ones asked about; cols: the ones with wrapped text in these columns.
+  // A height someone set by hand stays, unless all. Text over several merged rows is left out, as nobody could say which
+  // of them grows; bigger letters count, so a row fitted to a title doesn't cut it.
+  function fitRows({ rows = [], cols = [], all = false } = {}) {
+    const S = G.sheet(), sizes = S.rows || {}, held = new Map(), hit = new Set(), out = new Map(), lines = new Map();
+    const list = rows.length > 8 && !rows.some(([a, b]) => b - a > 1e5) ? new Set(rows.flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, i) => a + i))) : null;
+    const asked = (r) => (list ? list.has(r) : rows.some(([a, b]) => r >= a && r <= b));
+    const take = (a, cell) => {
+      const wraps = cell?.s?.wrap === "wrap";
+      if ((!wraps && !(Number(cell?.s?.size) > 13)) || ["dropdown", "person", "checkbox"].includes(cell.type)) return;
+      const p = parseAddr(a), m = p && S.merges?.length ? mergeAt(S, p.r, p.c) : null;
+      if (!p || (m && (m.r1 !== m.r2 || m.c1 !== p.c))) return;
+      const c2 = m ? m.c2 : p.c;
+      if (wraps && (asked(p.r) || cols.some(([x, y]) => p.c <= y && c2 >= x))) hit.add(p.r);
+      if (held.has(p.r)) held.get(p.r).push([p.c, c2, cell]); else held.set(p.r, [[p.c, c2, cell]]);
+    };
+    const n = rows.reduce((k, [a, b]) => k + b - a + 1, 0), wide = G.engine.bounds(G.sid).cols;
+    if (!cols.length && n * wide < 5000) { for (const [a, b] of rows) for (let r = a; r <= b; r++) for (let c = 0; c < wide; c++) { const x = addr(r, c); take(x, S.cells[x]); } }
+    else for (const a in S.cells) take(a, S.cells[a]);
+    const count = (text, w) => {
+      const k = `${ctx.font} ${w} ${text}`;
+      if (!lines.has(k)) lines.set(k, !text.includes("\n") && ctx.measureText(text).width <= w ? 1 : wrapLines(text, w).length);
+      return lines.get(k);
+    };
+    const need = (r) => {
+      let h = DEFAULT_H;
+      for (const [c, c2, cell] of held.get(r) || []) {
+        const shown = G.engine.show(G.sid, r, c), st = cell.s, text = String(shown.text ?? "");
+        let w = 0;
+        for (let i = c; i <= c2; i++) w += colW(i);
+        if (!text || !w) continue;
+        ctx.font = fontOf(shown.bold && !st.b ? { ...st, b: true } : st);
+        const k = st.wrap === "wrap" ? count(text, w - 10) : 1;
+        // one line fits the row as it is, up to letters of 13 (as for an Excel file, lib/xlsx.mjs)
+        if (k > 1 || Number(st.size) > 13) h = Math.max(h, Math.ceil(k * ((Number(st.size) || 10) * 4 / 3) * 1.3 + 8));
+      }
+      return h > DEFAULT_H ? Math.min(2000, h) : null;
+    };
+    // (a row fitted before whose wrapped text is gone goes back down)
+    for (const k in sizes) if (sizes[k].h != null && (sizes[k].fit || all) && asked(Number(k) - 1)) hit.add(Number(k) - 1);
+    if (all) for (const r of held.keys()) if (asked(r)) hit.add(r);
+    for (const r of hit) {
+      const o = sizes[r + 1];
+      if (o?.h != null && !o.fit && !all) continue;
+      const h = need(r);
+      if (h !== (o?.h ?? null) || (h != null && !o.fit)) out.set(r, h);
     }
-    return h;
+    return out;
   }
 
   layout();
@@ -886,7 +943,7 @@ export function createGrid(G, stage) {
   for (const t of ["gesturestart", "gesturechange"]) scroller.addEventListener(t, (e) => e.preventDefault(), { passive: false });
 
   return {
-    canvas, scroller, over, layout, draw, schedule, hit, cellBox, boxOf, boxesOf, placeBox, rowAt, placeOf, reveal, visibleRows, viewSize, fitWidth, fitHeight,
+    canvas, scroller, over, layout, draw, schedule, hit, cellBox, boxOf, boxesOf, placeBox, rowAt, placeOf, reveal, visibleRows, viewSize, fitWidth, fitRows,
     zoom: () => Z, zoomTo,
     get L() { return L; }, rowH, colW, readTheme, tableAt: (r, c) => tableAt(G.sheet(), r, c),
   };

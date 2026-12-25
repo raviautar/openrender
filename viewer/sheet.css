@@ -89,6 +89,7 @@ body.sx-viewing .sx-grid { position: relative; inset: auto; flex: 1; min-height:
 .sx-version .v-key.del { background: rgba(214, 64, 64, 0.4); }
 .sx-tab.v-chg .nm::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 6px; vertical-align: middle; border-radius: 50%; background: #e8a614; }
 .sx-version .btn { height: 30px; }
+@media (pointer: coarse) { .sx-version .btn { height: 40px; } .sx-back-chip { height: 40px; } }     /* a thumb (a version's bar, an Excel file come back) */
 
 /* ---------- the sheet tabs */
 
@@ -331,7 +332,7 @@ dialog.oa-dialog .actions .grow { flex: 1; }
 .sx-errtip { position: fixed; z-index: 60; max-width: 280px; padding: 6px 9px; border-radius: 7px; background: var(--tip-bg); color: var(--tip-ink); font: 500 12px/1.4 var(--sans); pointer-events: none; box-shadow: 0 4px 14px rgb(0 0 0 / 0.14); }
 .sx-errtip b { font-weight: 700; margin-right: 4px; }
 /* A cell's note and link: what they say on hover, and where they are written. */
-.sx-card { position: fixed; z-index: 40; min-width: 180px; max-width: min(340px, calc(100vw - 16px)); padding: 6px; border-radius: 12px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow-menu); font-size: 13.5px; }
+.sx-ncard { position: fixed; z-index: 40; min-width: 180px; max-width: min(340px, calc(100vw - 16px)); padding: 6px; border-radius: 12px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow-menu); font-size: 13.5px; }
 .sx-lk { display: flex; align-items: center; gap: 2px; padding: 0 0 0 6px; color: var(--muted); }
 .sx-lk > svg { flex: none; margin-right: 4px; }
 .sx-lk .to { flex: 1; min-width: 0; margin-right: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--accent); font-size: 13px; text-decoration: none; }
@@ -345,9 +346,9 @@ dialog.oa-dialog .actions .grow { flex: 1; }
 .sx-ntform .actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; }
 .sx-lkform { display: flex; gap: 6px; }
 .sx-lkform input { width: 230px; min-width: 0; height: 30px; box-sizing: border-box; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--surface); color: var(--ink); font: 13.5px var(--sans); outline: 0; }
-.sx-card :is(input, textarea):focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.sx-card .btn { height: 30px; }
-@media (pointer: coarse) { .sx-card :is(input, textarea) { font-size: 16px; } .sx-card .icon-btn { width: 40px; height: 40px; } }
+.sx-ncard :is(input, textarea):focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.sx-ncard .btn { height: 30px; }
+@media (pointer: coarse) { .sx-ncard :is(input, textarea) { font-size: 16px; } .sx-ncard .icon-btn { width: 40px; height: 40px; } }
 
 /* A phone: a side panel (Version history, Chat) covers the sheet instead of leaving it a sliver, and an old version
    opened from it shows full width. */

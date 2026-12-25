@@ -48,7 +48,8 @@ test("an op with a field of the wrong type is refused in words, and nothing is w
       assert.match(r.data.error, /B2/, "it says which cell");
     }
     if (cell.s && !Array.isArray(cell.s) && typeof cell.s === "object") {
-      const r = await ops({ op: "cells.format", range: "B2", style: cell.s });
+      // (a style's wrap: true is wrap, there)
+      const r = await ops({ op: "cells.format", range: "B2", style: cell.s.wrap === true ? { wrap: "yes" } : cell.s });
       assert.equal(r.status, 400, JSON.stringify(cell));
       assert.match(r.data.error, re);
     }

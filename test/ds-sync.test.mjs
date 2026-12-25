@@ -152,7 +152,7 @@ test("from a shell: ds-sync, and again", async () => {
   assert.equal((await run(dir, "--mine")).code, 0);
   const bad = await run(path.join(dir, "none"));
   assert.notEqual(bad.code, 0);
-  assert.match(bad.err, /cannot read/);
+  assert.match(bad.err, /there is no folder/);
 });
 
 // ---------- nobody's work goes without a version to go back to

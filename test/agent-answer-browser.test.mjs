@@ -79,3 +79,50 @@ test("an agent's answer that comes in while the page is open is said, with Open"
     assert.equal(said, "Builder answered 3 comments; 1 asks youSee them", "one toast for the run of answers");
   } finally { b.close(); await s.stop(); fs.rm(dir, { recursive: true, force: true }, () => {}); }
 });
+
+// A comment left on an artboard an agent changed after it, not on words still there (a point on a picture, on nothing):
+// its card says so, and Before and after opens that change at that artboard. One on words still there says nothing.
+test("a comment whose artboard an agent changed after it says so, with Before and after", { skip, timeout: 90000 }, async () => {
+  const s = await startServer({ watch: false, browser: null });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-agent-since-"));
+  const b = openCdp(chrome, launchArgs(["--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", `--user-data-dir=${dir}`]));
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const client = {
+    async call(method, p, body, { raw = false, type } = {}) {
+      const r = await fetch(s.url + p, { method, headers: body == null ? {} : { "content-type": type || "application/json" }, body: body == null ? undefined : type ? body : JSON.stringify(body) });
+      if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || String(r.status));
+      return raw ? Buffer.from(await r.arrayBuffer()) : r.json();
+    },
+  };
+  const T = makeTools({ client, link: (p) => p, agent: () => "Builder" });
+  const ok = async (name, args) => { const r = await T.call(name, args); try { return JSON.parse(r); } catch { return r; } };
+  const person = async (id, body) => (await fetch(`${s.url}/api/artifacts/${id}/comments`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json();
+  const sun = `<div style="margin:200px 0 0 40px;width:300px;height:200px;background:#fc3" role="img" aria-label="Sun"></div>`;
+  try {
+    const { id } = await ok("create_artifact", { type: "design", title: "Weather" });
+    await ok("design_ops", { id, ops: [{ op: "board.add", name: "Home", html: `<h1 style="margin:40px">Today</h1>${sun}`, w: 800, h: 500 }] });
+    const pic = await person(id, { text: "Make the sun bigger", anchor: { board: "Home.dc.html", x: 600, y: 300 } });
+    const words = await person(id, { text: "Say the date", anchor: { board: "Home.dc.html", x: 60, y: 60, words: "Today", ex: 20, ey: 20 } });
+    await wait(1200);
+    await ok("get_artifact", { id }).catch(() => {});
+    await ok("design_ops", { id, ops: [{ op: "board.html", file: "Home.dc.html", html: `<h1 style="margin:40px">Today</h1><div style="margin:40px;width:600px;height:300px;background:#38f" role="img" aria-label="Rain"></div>` }] });
+    const { sessionId } = await b.page(1280, 800);
+    const run = async (expression) => (await b.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, sessionId)).result?.value;
+    await b.load(sessionId, `${s.url}/a/${id}`, { settle: 800 });
+    for (let i = 0; i < 100 && !(await run("document.querySelectorAll('.pin[data-thread]').length === 2")); i++) await wait(100);
+    const open = async (tid) => { await run(`document.querySelector('.pin[data-thread="${tid}"]').click()`); let c = ""; for (let i = 0; i < 50 && !c; i++) { c = await run(`document.querySelector(".c-thread")?.innerText || ""`); await wait(100); } return c; };
+    const status = async () => { let st = ""; for (let i = 0; i < 40 && !st; i++) { st = await run(`(() => { const s = document.querySelector(".c-thread .c-status"); return s && !s.hidden ? s.innerText : ""; })()`); await wait(100); } return st; };
+    assert.match(await open(pic.id), /Make the sun bigger/);
+    assert.match(await status(), /^An agent changed this artboard after the comment was left: what it is on may look different now\.\s*Before and after$/);
+    await run(`document.querySelector(".c-thread .c-see-since").click()`);
+    let focus = "";
+    for (let i = 0; i < 50 && !focus; i++) { focus = await run(`document.querySelector("dialog.al-look[open] .al-focus strong")?.textContent || ""`); await wait(100); }
+    assert.equal(focus, "Home", "the change opens at the comment's artboard");
+    await run(`document.querySelector("dialog.al-look")?.close()`);
+    await run(`document.querySelector(".c-thread .c-close")?.click()`);
+    await wait(300);
+    assert.match(await open(words.id), /Say the date/);
+    await wait(1500);
+    assert.equal(await run(`(() => { const s = document.querySelector(".c-thread .c-status"); return s && !s.hidden ? s.innerText : ""; })()`), "", "on words still there: nothing said");
+  } finally { b.close(); await s.stop(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
+});
