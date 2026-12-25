@@ -421,7 +421,7 @@ test("the page's words for kinds and filters, a new kind included", () => {
 });
 
 test("what the page kept last time: read back, and anything odd is the default", () => {
-  const c = { types: ["doc"], pinned: true, agent: true, asks: true, changed: "week", sort: "opened", view: "grid" };
+  const c = { types: ["doc"], pinned: true, agent: true, asks: true, maker: "Claude", changed: "week", sort: "opened", view: "grid" };
   assert.deepEqual(F.readChoice(JSON.stringify(c)), c);
   assert.deepEqual(F.readChoice(null), F.FRESH);
   assert.deepEqual(F.readChoice("{nope"), F.FRESH);
@@ -576,6 +576,48 @@ test("hosted: old cards get what an agent asks once; one the database refuses ne
   const before = reads();
   await ann.call("GET", "/api/artifacts");
   assert.equal(reads(), before, "the refused one is left alone for a while");
+});
+
+test("Made by: the person and each agent, as it was made; a maker none has any more narrows nothing", () => {
+  const at = "2026-12-20T10:00:00Z";
+  const items = [
+    { id: "a", type: "doc", title: "Ferry plan", updatedAt: at, card: { maker: "Claude" } },
+    { id: "b", type: "doc", title: "Kite notes", updatedAt: at, card: { maker: "" } },
+    { id: "c", type: "sheet", title: "Tram costs", updatedAt: at, card: { maker: "Claude", by: { name: "Codex", at } } },
+    { id: "d", type: "doc", title: "Old one", updatedAt: at, card: {} },
+    { id: "e", type: "doc", title: "Choir", updatedAt: at, card: { maker: "Codex" } },
+  ];
+  assert.deepEqual(F.makersOf(items), ["", "Claude", "Codex"], "him first, then by how many");
+  const only = (maker) => F.filterRenders(items, { choice: { ...F.FRESH, maker }, now: Date.parse(at) }).map((r) => r.id);
+  assert.deepEqual(only("Claude"), ["a", "c"], "made by Claude, though Codex changed it last");
+  assert.deepEqual(only(""), ["b"], "his own; a card that doesn't say yet isn't his");
+  assert.deepEqual(only("Gone agent"), ["a", "b", "c", "d", "e"]);
+  assert.deepEqual(F.makersOf(items.slice(0, 1)), [], "one maker: nothing to pick");
+  assert.equal(F.filtersOn({ ...F.FRESH, maker: "" }, ["doc"]), 1);
+  assert.match(F.inWords({ ...F.FRESH, maker: "" }, ["doc"]), /made by you/);
+  assert.match(F.inWords({ ...F.FRESH, maker: "Claude" }, ["doc"]), /made by Claude/);
+  assert.equal(F.readChoice(JSON.stringify({ maker: "Claude" })).maker, "Claude");
+  assert.equal(F.readChoice(JSON.stringify({ maker: 7 })).maker, null);
+  assert.equal(F.readChoice(JSON.stringify({ maker: "x".repeat(61) })).maker, null);
+});
+
+test("hosted: a card says who made it, at a save and, for an old card, once as the list is read; the comments aren't read for that", async (t) => {
+  const s = setup(t), ann = s.person("ann");
+  const mine = await ann.doc("Mine", "# Mine");
+  await ann.call("GET", "/api/artifacts");
+  assert.equal(s.row(mine).card?.maker, "", "his own, from the save");
+  const ids = [await ann.doc("A", "# A"), await ann.doc("B", "# B")];
+  const meta = (id) => JSON.parse(s.row(id).content.files["artifact.json"]);
+  const put = (id, m) => { const r = s.row(id); r.content = { ...r.content, files: { ...r.content.files, "artifact.json": JSON.stringify({ ...meta(id), ...m }) } }; r.card = { v: 5, preview: null, thumbnail: null }; };
+  put(ids[0], { session: "s0123456789ab", agent: "Claude Code" });
+  put(ids[1], { session: "s0123456789ab" });
+  const comments = () => s.db.calls.filter((c) => c.op === "select" && /comments\.json/.test(c.cols)).length;
+  const before = comments();
+  await ann.call("GET", "/api/artifacts");
+  assert.equal(s.row(ids[0]).card.maker, "Claude Code");
+  assert.equal(s.row(ids[1]).card.maker, "Agent", "an agent that gave no name");
+  assert.equal(s.row(ids[0]).card.v, 5, "its shape stays");
+  assert.equal(comments(), before, "only artifact.json is read for it");
 });
 
 test("Your renders: within the week a time says yesterday or the day's name, as the laptop's relTime", () => {

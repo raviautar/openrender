@@ -5,7 +5,7 @@ import { CardMenu, type MenuItem } from "./card-menu";
 import { CardPreview, type Card } from "./card-preview";
 import { TRASH_DAYS } from "@/lib/trash-days.mjs";
 import {
-  CHANGED, FRESH, SORTS, VIEWS, asksYou, byAgent, dayFirst, dayWord, filterRenders, filtersOn, headingsOf, hitLabel, inWords, kindLabel, kindsOf, readChoice, segments, sortRenders, titled, toggleType, typesOn,
+  CHANGED, FRESH, SORTS, VIEWS, asksYou, byAgent, makersOf, dayFirst, dayWord, filterRenders, filtersOn, headingsOf, hitLabel, inWords, kindLabel, kindsOf, readChoice, segments, sortRenders, titled, toggleType, typesOn,
   type Changed, type Choice, type Sort, type View,
 } from "./filter.mjs";
 import type { HostFound, HostSearch } from "@/lib/supabase/host.mjs";
@@ -162,7 +162,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     setClock(Date.now());
     try { localStorage.setItem(CHOICE_KEY, JSON.stringify(next)); } catch {}
   };
-  const clearFilters = () => pick({ types: [], pinned: false, agent: false, asks: false, changed: "any" });
+  const clearFilters = () => pick({ types: [], pinned: false, agent: false, asks: false, maker: null, changed: "any" });
 
   // On a phone everything but the search waits behind one button.
   const [opts, setOpts] = useState(false);
@@ -253,6 +253,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   }, []);
 
   const kinds = useMemo(() => kindsOf(items), [items]);
+  const makers = useMemo(() => makersOf(items), [items]);
   // Where an agent asks him something, the newest first.
   const waiting = useMemo(() => items.filter(asksYou).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)), [items]);
   const shown = useMemo(() => { const list = sortRenders(filterRenders(items, { choice, q: term, inside: found.hits, now: clock }), choice.sort); return found.day ? dayFirst(list, found.hits) : list; }, [items, choice, term, found, clock]);
@@ -521,6 +522,11 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
             {items.some(byAgent) && <button type="button" className="app-chip" aria-pressed={!!choice.agent} onClick={() => pick({ agent: !choice.agent })}>By an agent</button>}
             {items.some(asksYou) && <button type="button" className="app-chip" aria-pressed={!!choice.asks} onClick={() => pick({ asks: !choice.asks })}>Asks you</button>}
           </div>
+          {/* Who made it, as it was made: a later edit by him or another agent doesn't change it. */}
+          {makers.length > 0 && <div className="app-filter" role="group" aria-label="Made by">
+            <span className="app-filter-label">Made by</span>
+            {makers.map((m) => <button key={m || "me"} type="button" className="app-chip" aria-pressed={choice.maker === m} onClick={() => pick({ maker: choice.maker === m ? null : m })}>{m || "Me"}</button>)}
+          </div>}
           <label className="app-sort">
             <span>Changed</span>
             <select value={choice.changed} onChange={(e) => pick({ changed: e.target.value as Changed })}>

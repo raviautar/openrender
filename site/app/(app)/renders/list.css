@@ -82,6 +82,7 @@
 /* While the line shows, the list ends above it, so its last row can be reached (on a phone it covered it). */
 .app-sheet:has(.app-made) .app-renders { margin-bottom: 76px; }
 .app-filter { flex: 1; display: flex; flex-wrap: wrap; gap: 6px; }
+.app-filter-label { align-self: center; margin-right: 2px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .app-chip {
   height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--hair); background: var(--paper);
   font: inherit; font-size: 13px; font-weight: 600; color: var(--ink-2); cursor: pointer; transition: background-color 0.15s;

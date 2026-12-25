@@ -970,7 +970,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (error && !cardsOff && noCards(error)) { cardsOff = true; ({ data, error } = await read(cols)); }
     if (error) throw new HostError(502, error.message);
     if (user && !cardsOff) await fillCards(supabase, user, data.filter(staleCard));
-    if (user && !cardsOff) await fillAsks(supabase, data.filter((r) => r.card && !staleCard(r) && !(r.card.v >= 4)));
+    if (user && !cardsOff) await fillAsks(supabase, data.filter((r) => r.card && !staleCard(r) && (!(r.card.v >= 4) || typeof r.card.maker !== "string")));
     return data.map((r) => ({ id: r.id, type: r.kind, title: r.title, summary: r.summary || "", pinned: r.pinned, createdAt: r.created_at, updatedAt: r.updated_at, openedAt: r.opened_at, url: `/a/${encodeURIComponent(r.id)}`, card: r.card ?? null }));
   }
 
@@ -1339,7 +1339,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const last = t.messages.at(-1);
     return { n: asked.length, thread: t.id.slice(0, 64), by: String(last.author?.name || "Your agent").slice(0, 60), text: String(last.text || "").replace(/\s+/g, " ").trim().slice(0, 140) };
   }
-  // A card from before it said what an agent asks (CARD_V 4): only the comments of those rows are read, once, and put in,
+  // A card from before it said what an agent asks (CARD_V 4), or who made it (maker): only the comments and artifact.json
+  // of those rows are read, once, and put in,
   // a few at a time within CARD_BUDGET_MS (a row's comments may be megabytes); one that can't be read or written is left
   // alone for CARD_AGAIN_MS, as fillCards does, so it neither stops the others nor is read again on every look.
   async function fillAsks(supabase, rows) {
@@ -1348,19 +1349,32 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     rows = rows.filter((r) => !cardFailed.has(`asks/${r.id}`));
     for (let i = 0; i < rows.length && Date.now() < until; i += ASKS_AT_ONCE) {
       const some = rows.slice(i, i + ASKS_AT_ONCE);
-      const { data, error } = await supabase.from("renders").select('id, threads:content->files->>"comments.json"').in("id", some.map((r) => r.id));
+      // (the comments, which may be large, only when one of these has to say what is asked)
+      const cols = some.some((r) => !(r.card.v >= 4)) ? 'id, threads:content->files->>"comments.json", meta:content->files->>"artifact.json"' : 'id, meta:content->files->>"artifact.json"';
+      const { data, error } = await supabase.from("renders").select(cols).in("id", some.map((r) => r.id));
       if (error) { console.error("renders: asks", error.message); for (const r of some) cardFailed.set(`asks/${r.id}`, Date.now() + CARD_AGAIN_MS); continue; }
-      const of = new Map(data.map((d) => [d.id, d.threads]));
+      const of = new Map(data.map((d) => [d.id, d]));
       for (const r of some) {
         if (!of.has(r.id)) continue;
-        const asks = await asksOf(of.get(r.id));
-        const { asks: _, ...rest } = r.card;
-        const card = { ...rest, v: 4, ...(asks ? { asks } : {}) };   // what 4 brings, and only that: a later shape still works out the rest
+        const d = of.get(r.id);
+        let card = { ...r.card, maker: makerIn(d.meta) };
+        if (!(r.card.v >= 4)) {
+          const asks = await asksOf(d.threads);
+          const { asks: _, ...rest } = card;
+          card = { ...rest, v: 4, ...(asks ? { asks } : {}) };   // what 4 brings, and only that: a later shape still works out the rest
+        }
         const { error: e } = await supabase.from("renders").update({ card }).eq("id", r.id);
         if (e) { console.error("renders: asks", e.message); cardFailed.set(`asks/${r.id}`, Date.now() + CARD_AGAIN_MS); continue; }
         r.card = card;
       }
     }
+  }
+  // Who made a render, as its artifact.json says (lib/store.mjs madeBy: an agent's session, and its name if it gave one):
+  // the agent's name, "Agent" for one without, "" for the person.
+  function makerIn(meta) {
+    let m = null;
+    try { m = typeof meta === "string" ? JSON.parse(meta) : meta; } catch {}
+    return typeof m?.agent === "string" && m.agent.trim() ? m.agent.trim().slice(0, 60) : typeof m?.session === "string" ? "Agent" : "";
   }
   // A very busy drawing: every other mark until it fits, rather than no picture.
   function fitCard(card) {
@@ -1475,6 +1489,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     // on it, and can pick one job's renders together. Every save writes the card again, so a person's edit after the
     // agent's takes the name off. In the card, so no column is needed for it.
     if (typeof a.session === "string") card.job = a.session;
+    card.maker = makerIn(a);
     const by = savedBy.getStore();
     if (by) card.by = { name: by, at: new Date().toISOString() };
     let threads = null;
