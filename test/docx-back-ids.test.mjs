@@ -89,3 +89,15 @@ test("two lines alike but for a figure: she changes a word in the first, he anot
     assert.ok(got.includes(L2 + "\n"), `${was}: the second line stays: ${got}`);
   }
 });
+
+test("two lines read the same at the top, she changes the second, he moved one of them to the end: it waits, as without ids", async () => {
+  const MD = "To be agreed.\n\nTo be agreed.\n\nAsk Femke about the permit.\n\nDrills and paint in Gouda.\n";
+  const id = await doc(MD);
+  const file = edit(await out(id), (x) => tracked(x, "To be agreed.", "agreed", "signed", 1));
+  await put(id, "To be agreed.\n\nAsk Femke about the permit.\n\nDrills and paint in Gouda.\n\nTo be agreed.\n");
+  const r = await back(file);
+  assert.equal(r.suggestions, 1, JSON.stringify(r));
+  const all = await acceptAll(id);
+  assert.ok(all.every((s) => s.unsure), JSON.stringify(all));
+  assert.equal(await md(id), "To be agreed.\n\nAsk Femke about the permit.\n\nDrills and paint in Gouda.\n\nTo be agreed.\n");
+});
