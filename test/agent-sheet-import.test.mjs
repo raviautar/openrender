@@ -246,7 +246,7 @@ test("refused before anything is made: other files, hidden ones, arguments that 
   await refused("import_deck", { path: csv }, /use import_(sheet|file)/);
   await refused("import_design", { path: path.join(dir, "deck.pptx") }, /use import_(deck|file)/);
   await refused("import_sheet", { path: csv, sheet: "Sheet1" }, /id names/);
-  await refused("import_sheet", { path: x, text: true }, /brings its own tabs/);
+  await refused("import_sheet", { path: x, text: true }, /an Excel file brings each value as it is stored/);
   const { id } = JSON.parse(await ok("create_artifact", { type: "doc", title: "D" }));
   await refused("import_sheet", { path: csv, id }, /is not a sheet: id names the sheet the file.s tabs go into/);
   // a file that turns out not to be one: the new sheet goes again
@@ -308,4 +308,25 @@ test("next month's CSV into the list a tab holds: an agent hears it could, does 
   const seen = await client.call("POST", `/api/artifacts/${id}/sheet/import?format=csv&look=1`, Buffer.from(feb), { type: "text/csv" });
   assert.deepEqual(seen.tabs[0].rows[1], ["O-3", "Ada Brook", "Web", "130"]);
   assert.equal((await info(id)).sheets.length, 1);
+});
+
+test("next month's Excel file into the list a tab holds: heard, done with sheet, the file's other tabs named, one undo", async () => {
+  const jan = { Orders: { xml: rows(["Order", "Customer", "Total"], ["O-1", "Ada", 24], ["O-2", "Ben", 80], ["O-3", "Ada", 135]) } };
+  // (its names under a title, one new column, one row that was there)
+  const feb = { Notes: { xml: rows(["Made by the shop's till"], ["Second line"]) }, February: { xml: rows(["Orders of February"], ["Order", "Customer", "Channel", "Total"], ["O-3", "Ada", "Web", 135], ["O-4", "Cas", "Web", 12], ["O-5", "Ben", "Shop", 45.5]) } };
+  const id = idIn(await ok("import_sheet", { path: put("jan.xlsx", workbook(jan)), title: "Orders" })), s1 = (await info(id)).sheets[0];
+  await person(id, { op: "sheet.add", name: "Overview" }, { op: "cells.set", sheet: "Overview", at: "A1", values: [["=SUM(Orders!C2:C4)"]] });
+  const first = await ok("import_sheet", { path: put("feb.xlsx", workbook(feb)), id });
+  assert.match(first, new RegExp(`The columns of its “February” are those of the list on “Orders” \\(A1:C4\\)[^]*sheet "${s1.id}"`));
+  await ok("undo_change", { id });
+  assert.equal((await info(id)).sheets.length, 2);
+  const said = await ok("import_sheet", { path: put("feb.xlsx", workbook(feb)), id, sheet: "Orders" });
+  assert.match(said, /Added 2 rows of feb\.xlsx to the list on “Orders” of [^\n]+, rows 5 to 6/);
+  assert.match(said, /Only its tab “February” was read: “Notes” stayed out/);
+  assert.match(said, /1 row of it was in the list already/); assert.match(said, /“Channel” is a new column/); assert.match(said, /take the new rows in: Overview!A1/);
+  const m = await client.call("GET", `/api/artifacts/${id}/sheet`), c = m.sheets[s1.id].cells;
+  assert.deepEqual([c.A5.v, c.C6.v, c.D6.v, m.book.sheets.length, Object.values(m.sheets).find((x) => x.cells.A1?.f).cells.A1.f], ["O-4", 45.5, "Shop", 2, "=SUM(Orders!C2:C6)"]);
+  await ok("undo_change", { id });
+  assert.equal((await client.call("GET", `/api/artifacts/${id}/sheet`)).sheets[s1.id].cells.A5, undefined);
+  await refused("import_sheet", { path: put("other.xlsx", workbook(PLAIN)), id, sheet: "Orders" }, /no tab of the file has the columns of a list on “Orders”/);
 });
