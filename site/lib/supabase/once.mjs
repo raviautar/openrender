@@ -8,6 +8,8 @@
 //   one that starts within SOON_MS of the other's end: calls sent side by side or by a script. An agent that lost an
 //     answer has to hear of it first
 //   one that comes after the agent read that render, or used what the first made: it knows what is there
+//   one that comes after the agent changed something else in that render: a cell set to 5, to 6 and to 5 again, a second
+//     thing taken back. (Not when that came within SOON_MS too: calls sent together, the first one's answer lost)
 //   one whose first try failed, or wrote nothing
 // The same call still at work after SLOW_MS (the agent stopped waiting) is waited for.
 //
@@ -29,7 +31,7 @@ export function openOnce({ now = Date.now } = {}) {
   function knows(who, chat, name, id, at) {
     for (const [k, c] of kept) {
       if (c.who !== who || c.chat !== chat || !c.end || c.end > at) continue;
-      if (c.id === id ? READS.test(name) : id && c.words.includes(id)) kept.delete(k);
+      if (c.id === id ? READS.test(name) || (id && at - c.end >= SOON_MS) : id && c.words.includes(id)) kept.delete(k);
     }
   }
 
@@ -42,7 +44,7 @@ export function openOnce({ now = Date.now } = {}) {
     const was = kept.get(key);
     if (was && (was.end ? at - was.end >= SOON_MS && at - was.end < KEEP_MS : at - was.start >= SLOW_MS)) {
       const texts = await was.done;
-      if (texts) return [{ type: "text", text: `This same call came ${ago(at - was.start)} ago and was done then, so nothing was done now. What it answered:` }, ...texts, { type: "text", text: `If you do want it once more, send it with again: ${(Number(again) || 1) + 1}.` }];
+      if (texts) return [{ type: "text", text: `This same call came ${ago(at - was.start)} ago and was done then, so nothing was done now. What it answered:` }, ...texts, { type: "text", text: `If it was changed or taken back since, or you want it once more, send it with again: ${(Number(again) || 1) + 1}.` }];
     }
     knows(who, chat, name, id, at);
     const c = { who, chat, id, start: at, end: 0, words: "", done: null };
