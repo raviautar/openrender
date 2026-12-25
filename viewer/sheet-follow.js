@@ -126,8 +126,9 @@ const placeAs = (axis, i, was) => (axis === "cols" && typeof was === "string" &&
 // Edits an earlier visit left that are still to be sent (save-queue.js's batches), as they are on the sheet just read
 // ({seq, run, moves, book}): from here on they are this page's own, made on that. One that can't be told a place is {op:
 // "lost", why, ops}: the server says no to it, and the ones after it are as if it had never been.
-// -> also, for what this page does next (above), or null.
-export function rebase(batches, now, page) {
+// -> also, for what this page does next (above), or null. Cells whose words have no place any more are added to gone: the
+// server never hears of those, so the page has to say so.
+export function rebase(batches, now, page, gone = []) {
   const log = [...(now.moves || [])], also = {};
   // A page's edits go in one after the other: with a later one in the list of moves, the ones before it are in as well (or
   // were refused, as the server then says).
@@ -151,8 +152,8 @@ export function rebase(batches, now, page) {
       try {
         const moves = on.run === now.run && on.seq >= (now.from || 0) ? othersSince(log, on) : null;
         if (!moves) lost("too much was changed in this sheet since, so there is no telling where it belongs now");
-        ops = followOps(ops, moves, now.book).ops;
-        const list = shiftsOf(ops, now.book);
+        const r = followOps(ops, moves, now.book), list = shiftsOf(ops = r.ops, now.book);
+        gone.push(...r.gone);
         if (list.length) { also[p.id] = list; if (p.id !== b.id) also[b.id] = [...(also[b.id] || []), ...list]; }
         if (asked.length) log.push(...(list.length ? list : [{}]).map((m, i) => ({ ...own, ...m, mine: i ? [] : asked })));
       } catch (e) {

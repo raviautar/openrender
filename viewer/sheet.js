@@ -197,11 +197,12 @@ export async function startSheet(A, ctx) {
   bookHere(() => G.model.book);
   G.engine = createEngine(G.model);
   Object.assign(SY, { seq: first.seq || 0, run: first.run || null, base: first.seq || 0 });
-  if (back.waiting.length) { SY.also = rebase(back.waiting, first, CLIENT); Q.keep(); }
+  const nowhere = [];      // cells of what still waits, in rows or columns deleted since
+  if (back.waiting.length) { SY.also = rebase(back.waiting, first, CLIENT, nowhere); Q.keep(); }
   for (const ops of stillToSend(back.waiting)) try { applySheetOps(G.model, ops, { engine: G.engine, undo: false }); G.engine.rebuild(); } catch {}
   if (back.saved) toast("Saved what was left from your last visit");
   if (back.refused.length) toast(`Some changes from your last visit couldn't be saved (${back.refusedOps.map(editName).join("; ")}): ${back.refused[0]}`, { error: true, ms: 15000 });
-  for (const r of back.answers) sayGone(r);
+  for (const r of [...back.answers, { gone: nowhere }]) sayGone(r);
 
   const h0 = new URLSearchParams(location.hash.slice(1));
   let startSid = h0.get("sheet");

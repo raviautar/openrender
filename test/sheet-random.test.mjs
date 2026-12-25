@@ -350,10 +350,12 @@ export const SHEET = {
         model = { book: first.book, sheets: first.sheets };
         engine = createEngine(model);
         Object.assign(SY, { seq: first.seq || 0, run: first.run || null, base: first.seq || 0 });
-        if (back.waiting.length) { SY.also = rebase(back.waiting, first, p.client); Q.keep(); }
+        const nowhere = [], inThem = () => wordsOf(JSON.stringify(back.waiting.map((b) => b.ops))), had = inThem();
+        if (back.waiting.length) { SY.also = rebase(back.waiting, first, p.client, nowhere); Q.keep(); }
+        if (nowhere.length) { const now = new Set(inThem()); for (const x of had) if (!now.has(x)) (w.saidGone ||= new Set()).add(x); }
         for (const ops of stillToSend(back.waiting)) try { applySheetOps(model, ops, { engine, undo: false }); engine.rebuild(); } catch {}
         if (back.refused.length) p.toast(`Not saved (from your last visit): ${back.refused[0]}`);
-        for (const r of back.answers) sayGone(r);
+        for (const r of [...back.answers, { gone: nowhere }]) sayGone(r);
         sid = model.book.sheets[0].id;
         SY.ready = true;
         if (SY.stale && !Q.size) refetch();
