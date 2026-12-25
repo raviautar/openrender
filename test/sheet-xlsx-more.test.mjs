@@ -230,3 +230,12 @@ test("a colour by its name is the same on the screen, on paper and in Excel; wha
   for (const op of [{ op: "cells.format", range: "A1", fill: "brand/accent" }, { op: "cells.format", range: "A1", style: { color: "reddish" } }, { op: "cells.set", at: "A1", values: [[{ v: 1, s: { fill: "reddish" } }]] }, { op: "cells.borders", range: "A1", color: "reddish" }, { op: "cf.add", range: "A1", rule: { kind: "gt", value: 1, fill: "reddish" } }])
     assert.throws(() => applyOps(m, [op]), /is a colour like "#fde68a", or a name like yellow, not "(reddish|brand\/accent)"/, JSON.stringify(op));
 });
+
+test("a cell with a colour an older version took as it was (oklch, a variable) can be copied and put back; a new one is refused", () => {
+  const m = book({ op: "cells.set", at: "A1", values: [["Tea"]] });
+  for (const c of ["oklch(0.7 0.1 200)", "var(--accent)", "currentColor"]) {
+    applyOps(m, [{ op: "cells.set", at: "B2", values: [[{ v: "Tea", s: { fill: c, b: true } }]] }]);
+    assert.deepEqual(m.sheets.s1.cells.B2.s, { fill: c, b: true });
+    assert.throws(() => applyOps(m, [{ op: "cells.format", range: "A1", fill: c }]), /is a colour like/);
+  }
+});
