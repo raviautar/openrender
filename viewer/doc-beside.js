@@ -21,9 +21,13 @@ const copyOf = (b) => { const { id, raw, dirty, ...rest } = JSON.parse(JSON.stri
 
 // Its pictures and videos are files of the other doc (assets/x.png there): each is copied into this doc first, else
 // the address would point at this doc's own files, where it isn't. bring(otherId, src) -> this doc's src.
+// A file of the other doc by its place there: under assets/, never a way out of it (.. folded by the browser would GET
+// any address of the site and keep what it says as a picture here).
+// (each part is encoded when it is fetched, so only a bare . or .. part can lead out)
+const ownFile = (v) => /^assets\/./.test(v) && !v.split("/").some((x) => x === ".." || x === "." || x === "");
 async function withOwnFiles(b, otherId, bring) {
   const srcs = new Set();
-  const walk = (x) => { if (Array.isArray(x)) x.forEach(walk); else if (x && typeof x === "object") for (const [k, v] of Object.entries(x)) { if (k === "src" && typeof v === "string" && /^assets\//.test(v)) srcs.add(v); else walk(v); } };
+  const walk = (x) => { if (Array.isArray(x)) x.forEach(walk); else if (x && typeof x === "object") for (const [k, v] of Object.entries(x)) { if (k === "src" && typeof v === "string" && ownFile(v)) srcs.add(v); else walk(v); } };
   walk(b);
   if (!srcs.size || !bring) return b;
   const to = new Map();

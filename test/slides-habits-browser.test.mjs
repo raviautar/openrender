@@ -298,8 +298,11 @@ test("several slides picked and dragged move together; Move to…; find and repl
     await until(() => run(`!!document.querySelector("#find-bar input")`), "the find bar");
     await run(`(() => { const i = document.querySelector("#find-bar input"); i.value = "quarterly"; i.dispatchEvent(new Event("input", { bubbles: true })); })()`);
     await until(() => run(`/of ${N * 2 + 1}\\b/.test(document.querySelector("#find-bar .count").textContent)`), "a match for each one, the notes too");
+    // (Replace takes the words Find read, none read again before it saves: on the site 120 slides read again took 6 s)
+    await run(`(() => { window.__reads = 0; const f = window.fetch; window.fetch = function (u, o) { if (/deck\\/ops/.test(String(u))) window.__sent = true; else if (!window.__sent && /slide-[^/?]*\\.html/.test(String(u))) window.__reads++; return f.apply(this, arguments); }; })()`);
     await run(`(() => { document.querySelector('#find-bar [data-f="more"]').click(); const r = document.querySelector("#find-bar .rrow input"); r.value = "Yearly"; document.querySelector('#find-bar [data-f="all"]').click(); })()`);
     await until(() => run(`/Replaced ${N * 2 + 1}/.test(document.querySelector("#find-bar .count").textContent)`), "replaced, and said how many");
+    { const n = await run(`window.__reads`); assert.ok(n < 3, `the slides weren't all read again: ${n}`); }
     const now = await file("s7");
     assert.match(now, /The Yearly harvest &amp; the Yearly crates/);
     assert.match(now, /<style>\.Quarterly\{color:red\}<\/style><h2 class="t-h2 Quarterly">Slide 7<\/h2>/);
