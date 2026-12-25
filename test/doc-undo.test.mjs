@@ -883,7 +883,8 @@ test("page: words a save never got through for are there when the page is opened
 
 // ---------- the saves alone (viewer/doc-sync.js)
 
-const { createSync } = await import("../viewer/doc-sync.js");
+const { createSync, browserDrafts } = await import("../viewer/doc-sync.js");
+const storageOf = (m) => ({ get length() { return m.size; }, key: (i) => [...m.keys()][i] ?? null, getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, String(v)), removeItem: (k) => void m.delete(k) });
 const { createHistory } = await import("../viewer/doc-history.js");
 // An editor with no page: the words are set from outside.
 function plainEditor() {
@@ -896,16 +897,17 @@ function plainEditor() {
   return E;
 }
 function files(o) {
-  const F = { text: new Map(Object.entries(o)), puts: [] };
+  const F = { text: new Map(Object.entries(o)), puts: [], saved: [] };
   const none = () => Object.assign(new Error("no tab"), { status: 404 });
-  F.get = async (tab) => { if (!F.text.has(tab)) throw none(); return { tab, markdown: F.text.get(tab), hash: hashText(F.text.get(tab)) }; };
-  F.put = async (tab, md, base) => {
+  const had = (sent) => (sent?.length ? { had: F.saved.findLast((h) => sent.includes(h)) ?? null } : {});
+  F.get = async (tab, { sent } = {}) => { if (!F.text.has(tab)) throw none(); return { tab, markdown: F.text.get(tab), hash: hashText(F.text.get(tab)), ...had(sent) }; };
+  F.put = async (tab, md, base, sent) => {
     F.puts.push([tab, md]);
     if (F.down) throw new TypeError("Failed to fetch");
     if (!F.text.has(tab)) throw none();
     const now = F.text.get(tab);
-    if (base !== hashText(now)) throw Object.assign(new Error("changed"), { status: 409, data: { markdown: now, hash: hashText(now) } });
-    F.text.set(tab, md);
+    if (base !== hashText(now)) throw Object.assign(new Error("changed"), { status: 409, data: { markdown: now, hash: hashText(now), ...had(sent) } });
+    F.text.set(tab, md); F.saved.push(hashText(md));
     return { hash: hashText(md) };
   };
   return F;
@@ -931,15 +933,27 @@ test("saves: a tab the person deletes takes its unsaved words along; not deleted
   assert.deepEqual([made, sync.tab, sync.dirty], [0, "t2", false]);
 });
 
+test("saves: a tab is deleted while another one is on its way to the screen: the page still has what was typed in it, and it is saved when it isn't deleted after all", async () => {
+  const F = files({ t1: "One.\n", t2: "Two.\n" }), E = plainEditor(), sync = createSync({ E, withIds, get: F.get, put: F.put, delay: 1e6 });
+  await sync.open("t1");
+  E.blocks = change(E.blocks, 0, say("One, mine."));
+  sync.deleting("t1");
+  await sync.open("t2");
+  assert.deepEqual([F.text.get("t1"), sync.text("t1"), sync.text("t2"), sync.text("t3")], ["One.\n", "One, mine.\n", "Two.\n", null]);
+  sync.deleting("t1", false);                                          // (somebody wrote in it: it stays)
+  assert.equal(await sync.save(), true);
+  assert.equal(F.text.get("t1"), "One, mine.\n");
+  sync.deleting("t1");
+  await sync.keepTabs(["t2"], async () => assert.fail("no new tab"));
+  assert.deepEqual([sync.text("t1"), sync.dirty], [null, false]);
+});
+
 for (const first of ["the first window", "the second one"]) test(`saves: lines typed while the server was away, a second window takes them in and goes on in them, and ${first} saves first: every line is there once`, async () => {
   for (const [kept, on] of [["One.\n\nMilk\n\nEggs\n", "One.\n\nMilk\n\nEggs and ham\n"], ["One.\n\nMilk\n\nCall the printer Friday\n", "One.\n\nCall the printer before Friday noon\n"]]) {
     const F = files({ t1: "One.\n" }), store = new Map();
     const open = (name) => {
-      const E = plainEditor(), all = () => [...store].map(([key, raw]) => ({ tab: "t1", key, raw, d: JSON.parse(raw) })).filter((f) => f.d.md != null);
-      return { E, sync: createSync({ E, withIds, get: F.get, put: F.put, delay: 1e6, retries: [1e6], drafts: {
-        all, set(tab, d) { if (d) store.set(name, JSON.stringify(d)); else store.delete(name); },
-        drop(f, saved) { if (store.get(f.key) !== f.raw) return; store.delete(f.key); if (saved) store.set(f.key, JSON.stringify({ went: hashText(f.d.md) })); }, went: () => JSON.parse(store.get(name) || "{}").went ?? null,
-      } }) };
+      const E = plainEditor();
+      return { E, sync: createSync({ E, withIds, get: F.get, put: F.put, delay: 1e6, retries: [1e6], drafts: browserDrafts({ storage: () => storageOf(store), doc: "d", client: name }) }) };
     };
     const a = open("a"), b = open("b");
     await a.sync.open("t1");
@@ -953,8 +967,34 @@ for (const first of ["the first window", "the second one"]) test(`saves: lines t
     for (const w of first === "the first window" ? [a, b] : [b, a]) await w.sync.save();
     await a.sync.pull("t1"); await b.sync.pull("t1");
     assert.deepEqual([F.text.get("t1"), a.E.markdown(), b.E.markdown()], [on, on, on]);
-    assert.equal(store.size, 0);
+    assert.deepEqual([...store.keys()].filter((k) => k.startsWith("oa-doc-draft-")), []);
   }
+});
+
+for (const [what, answer] of [["comes after the other has sent too", async (go) => { await go; }], ["never comes", async (go) => { await go; throw new TypeError("Failed to fetch"); }]]) test(`saves: two windows of a browser that hold the same words send them at the same moment when the line is back, and the answer to the first ${what}: they are there once`, async () => {
+  const F = files({ t1: "One.\n\nTwo.\n" }), store = new Map();
+  let go, late = null;
+  const open = (name) => {
+    const E = plainEditor(), put = async (...x) => { const r = await F.put(...x); if (late === name) { late = null; await answer(new Promise((r) => { go = r; })); } return r; };
+    return { E, sync: createSync({ E, withIds, get: F.get, put, delay: 1e6, retries: [1e6], drafts: browserDrafts({ storage: () => storageOf(store), doc: "d", client: name }) }) };
+  };
+  const a = open("a"), b = open("b");
+  await a.sync.open("t1");
+  F.down = true;
+  a.E.blocks = withIds(parseDoc("One.\n\nTwo.\n\nCall the printer\n"));
+  await a.sync.save();
+  await b.sync.open("t1");                                             // takes the line in
+  a.E.blocks = withIds(parseDoc("Call the printer\n\nOne.\n\nTwo.\n"));          // moved to the top here
+  b.E.blocks = withIds(parseDoc("One.\n\nTwo.\n\nCall the printer\n\nPay the rent\n"));
+  await a.sync.save(); await b.sync.save();
+  F.down = false; late = "a";
+  const first = a.sync.save();
+  while (!go) await new Promise(setImmediate);
+  await b.sync.save();
+  go(); await first;
+  await a.sync.save(); await a.sync.pull("t1"); await b.sync.pull("t1");
+  const all = "Call the printer\n\nOne.\n\nTwo.\n\nPay the rent\n";
+  assert.deepEqual([F.text.get("t1"), a.E.markdown(), b.E.markdown()], [all, all, all]);
 });
 
 test("saves: no server at all: tabs already opened still open, a new one says so and leaves the page where it was", async () => {

@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### The hosted site
+
+- An agent that reads a design, a whiteboard or a deck no longer waits for all its old versions to come out of storage, only to say how many there are. With many versions of a big one that was several megabytes a time.
+
+### Docs
+
+- Words you typed while the line was away are there once when it is back, also when the doc was open in two windows. They could stand there twice, and an agent's words beside them too.
+- A tab you delete right after picking another one stays when your agent wrote in it in that moment, and so do words of yours in it that weren't saved yet. They went with it.
+
 ## 0.18.0, 25 December 2026
 
 ### In every render

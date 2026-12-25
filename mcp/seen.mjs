@@ -51,6 +51,13 @@ export function makeSeen() {
   };
 }
 
+// How many versions a render keeps (list_versions lists them), and when the newest was last written: {count, last}. (One
+// asked before a server knew ?count sends the list itself.)
+export async function versionsBrief(client, aid) {
+  try { const r = await client.call("GET", `/api/artifacts/${encodeURIComponent(aid)}/versions?count=1`); return Array.isArray(r) ? { count: r.length, last: r[0]?.at || null } : r; } catch { return { count: 0, last: null }; }
+}
+export const versionCount = async (client, aid) => (await versionsBrief(client, aid)).count;
+
 // Said once to every chat (mcp/server.mjs), and here with each base on the hosted site, where the opposite holds: mcp/tools.mjs.
 export const MEANT = "Your last read's when left out.";
 export const baseArg = (what, read) => ({ type: "string", description: `From ${read}. ${MEANT}` });
