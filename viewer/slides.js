@@ -13,7 +13,8 @@ import { initInspect } from "./inspect.js";
 import * as B from "./board-source.js";
 import { said as here } from "./said.js";
 import { applyDeckOps, undoOf, normalizeDeck, sectionRuns, MAX_NOTES } from "./deck-ops.js";
-import { withoutOwn } from "./system-use.js";
+import { withoutOwn, systemUsed } from "./system-use.js";
+import { systemLook } from "./chart-system.js";
 import { LAYOUTS, layoutOf, FIRST_LAYOUTS, SWITCH_LAYOUTS, TEXT_STYLES, styleOfClass, withStyleClass, SIZES, sizeOf, untouched, decorOf, themeCss } from "./slide-layouts.js";
 import { LOOKS, withLook, lookOf as deckLookOf, chartsInLook } from "./deck-looks.js";
 import { randomId } from "./canvas-ops.js";
@@ -1588,7 +1589,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   async function chartLook() {
     let css = "";
     try { const r = await fetch(fileUrl("theme.css")); if (r.ok) css = await r.text(); } catch {}
-    return { ...lookOf(css, S.deck.background), slideW: S.w };
+    return systemLook({ ...lookOf(css, S.deck.background), slideW: S.w }, { kit: systemUsed() });
   }
   // The selected chart, in the editor; Done draws it again in its place, the same size.
   // His sheets for a chart's From a sheet (slide-chart.js): the link is the one an agent's chart from a sheet has.

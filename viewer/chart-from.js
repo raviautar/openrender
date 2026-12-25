@@ -9,7 +9,8 @@
 // are now, as the sheet's formulas follow theirs (lib/sheet-track.mjs); when they are gone it says so and keeps its numbers.
 // The first row names the series, the first column labels the points, as in the chart editor's table.
 
-import { chartSvg, seriesColours } from "./chart-draw.js";
+import { chartSvg, seriesColours, PALETTE } from "./chart-draw.js";
+import { inSystem } from "./chart-system.js";
 import { keptKind } from "./chart-kinds.js";
 import { chartSpec } from "./slide-chart.js";
 import { valueCell } from "./doc-art.js";
@@ -78,6 +79,7 @@ export function specWith(spec, rows, to = null) {
 
 // The drawn <svg>, as big as the tag asked (width, height; else 1600 x 700), its other attributes kept.
 export function drawTag(attrs, spec, look = {}) {
+  spec = inSystem(spec, look, PALETTE);
   const num = (k) => Number(new RegExp(`(?:^|\\s)${k}\\s*=\\s*["']?(\\d+(?:\\.\\d+)?)`).exec(attrs)?.[1]) || Number(new RegExp(`${k}\\s*:\\s*(\\d+(?:\\.\\d+)?)px`).exec(/style\s*=\s*"([^"]*)"/.exec(attrs)?.[1] || "")?.[1]) || 0;
   const w = Math.round(Math.max(160, num("width") || 1600)), h = Math.round(Math.max(100, num("height") || 700));
   const k = Math.max(1, (look.slideW || 1920) / 720);

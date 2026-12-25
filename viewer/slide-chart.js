@@ -7,7 +7,8 @@
 // chartSpec(rows, {type, title}) -> what data-oa-chart holds; chartHtml(spec, box, look) -> the <svg>; specOf(attr) reads
 // it back. Runs in Node and in the browser; only openChartEditor needs a page.
 
-import { chartSvg, seriesColours } from "./chart-draw.js";
+import { chartSvg, seriesColours, PALETTE } from "./chart-draw.js";
+import { inSystem, withValues } from "./chart-system.js";
 import { chartNumbers } from "./doc-art.js";
 
 export const SLIDE_CHART_KINDS = [["bar", "Column"], ["column", "Bar"], ["stacked", "Stacked column"], ["line", "Line"], ["area", "Area"], ["pie", "Pie"]];
@@ -57,6 +58,7 @@ const alt = (spec) => `${spec.title || "Chart"}: ${spec.series.map((s) => `${s.n
 // The <svg> for a slide, at box {x, y, w, h} in the slide's pixels. It is drawn smaller and shown at the box's size (k),
 // so its words read on a slide as a sheet's do on a screen. look: {ink, muted, line, font}.
 export function chartHtml(spec, box, look = {}) {
+  spec = inSystem(spec, look, PALETTE);
   const k = Math.max(1, (look.slideW || 1920) / 720);
   const w = Math.round(Math.max(120, box.w)), h = Math.round(Math.max(80, box.h));
   const d = { labels: spec.labels, series: spec.series, unit: spec.unit || "" };
@@ -73,7 +75,7 @@ export function lookOf(css, bg) {
   // bg: what the chart sits on, for the editor's preview
   // (accent: a chart that follows the deck draws its first series in it)
   const acc = hex(v("accent")) ? { accent: hex(v("accent")) } : {};
-  return dark ? { ink: "#f4f6fb", muted: "#c9cfdc", line: "#555b66", font: v("font") || undefined, bg, ...acc }
+  return dark ? { ink: "#f4f6fb", muted: "#c9cfdc", line: "#555b66", font: v("font") || undefined, bg, dark: true, ...acc }
     : { ink: hex(v("ink")) || "#152038", muted: hex(v("ink-2")) || "#5b6886", line: hex(v("line")) || "#dbe4f3", font: v("font") || undefined, bg: hex(bg) || hex(v("bg")) || "#ffffff", ...acc };
 }
 
@@ -166,7 +168,7 @@ export function openChartEditor({ type = "bar", title = "", rows = START_ROWS, l
   function drawLook() {
     const spec = chartSpec(R, { type: kind, title: ti.value });
     say.textContent = spec ? "" : "Type a number in it to see the chart.";
-    look_.innerHTML = spec ? chartHtml({ ...spec, ...keep }, { x: 0, y: 0, w: 900, h: 520 }, { ...look, slideW: 1800 }).replace(/ style="[^"]*"/, ' style="width: 100%; height: auto"') : "";
+    look_.innerHTML = spec ? withValues(chartHtml({ ...spec, ...keep }, { x: 0, y: 0, w: 900, h: 520 }, { ...look, slideW: 1800 }), look).replace(/ style="[^"]*"/, ' style="width: 100%; height: auto"') : "";
     $('[data-a="done"]').disabled = !spec;
   }
   grid.addEventListener("input", (e) => { const t = e.target; R[+t.dataset.r][+t.dataset.c] = t.value; unlink("Unlinked: these numbers are yours now, not the sheet's."); drawLook(); });
