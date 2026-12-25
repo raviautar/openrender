@@ -100,7 +100,7 @@ export const DESIGN = {
       dropped(b) { S.undo = S.undo.filter((x) => x !== b.entry); S.redo = S.redo.filter((x) => x !== b.entry); },
       reload: async () => { if (S.data) await reloadData(); },
       saved(files) { for (const f of files) boardChanged(f); },
-      wrote(list) { ownSeq++; for (const b of list) if (hashes?.get(b.path) === b.was) hashes.set(b.path, b.hash); },
+      wrote(list) { ownSeq++; for (const b of list) if (hashes && (hashes.get(b.path) ?? null) === (b.was ?? null)) hashes.set(b.path, b.hash); },
     });
     Object.defineProperty(S, "pending", { get: () => save.Q.pending });
     p.noted(save.Q);
@@ -202,7 +202,8 @@ export const DESIGN = {
       // (What was typed away before that is typed away in them too.)
       const key = `${file}|${path}`, prev = unwritten.get(key), mine = { file, path, tag, text: t.text, edit: { ...t, adds: [...(prev?.edit.adds || []).filter((x) => t.text.includes(x)), ...t.adds], removes: [...(prev?.edit.removes || []).filter((x) => !t.text.includes(x)), ...t.removes], label: `types “${t.text}” in ${file} (was “${before}”), leaving` } };
       unwritten.set(key, mine);
-      return (editedChain = editedChain.then(() => shownWhile(file, async () => {          // (one typing after the other: inspect.js editedChain)
+      const turn = editedChain;
+      return (editedChain = shownWhile(file, () => turn.then(async () => {          // (one typing after the other: inspect.js editedChain)
       if (stopped) return;
       if (!unwritten.has(key)) unwritten.set(key, mine);
       let was = before;
@@ -385,12 +386,12 @@ export const DESIGN = {
     };
     async function written() {
       let list = null;
-      const seq = ownSeq;
+      const seq = ownSeq, there = new Set(asks.keys());
       try { list = await p.get("files?times=1"); } catch {}
       if (!list || seq !== ownSeq || S.pending.length) { notRead ||= !hashes; return false; }
       const was = hashes;
       hashes = new Map(list.filter((f) => f?.hash).map((f) => [f.path, f.hash]));
-      for (const [k, h] of hashes) if ((was ? was.has(k) && was.get(k) !== h : notRead || asks.has(k.slice(8))) && /\.dc\.html$/.test(k)) boardChanged(k.slice(8));
+      for (const [k, h] of hashes) if ((was?.has(k) ? was.get(k) !== h : was ? there.has(k.slice(8)) : notRead || asks.has(k.slice(8))) && /\.dc\.html$/.test(k)) boardChanged(k.slice(8));
       notRead = false;
     }
   },

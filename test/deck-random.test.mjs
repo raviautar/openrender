@@ -384,12 +384,13 @@ export const DECK = {
       // Each element typed in waits until it is written; one typed in again has the newest words (inspect.js unwritten).
       const key = `${file}|${path}`, prev = unwritten.get(key), mine = { file, path, tag, text: t.text, owed: [...(prev?.owed || []).filter((o) => t.text.includes(o.x)), ...owed], edit: { ...t, adds: [...(prev?.edit.adds || []).filter((x) => t.text.includes(x)), ...t.adds], label: `types “${t.text}” on ${file} (was “${before}”), leaving` } };
       unwritten.set(key, mine);
-      return (editedChain = editedChain.then(async () => {          // (one typing after the other: inspect.js editedChain)
+      const turn = editedChain;
+      return (editedChain = shownWhile(file, () => turn.then(async () => {          // (one typing after the other: inspect.js editedChain)
       if (stopped) return;
       if (!unwritten.has(key)) unwritten.set(key, mine);
       let was = before;
       try { was = B.inverseChange(models.get(file) ?? shown, { path, tag, text: "" }).text; } catch {}
-      const loads = asked.get(file), e = await write(file, Object.assign((text) => {
+      const e = await write(file, Object.assign((text) => {
         let at = path, as = tag, now = null;
         try { now = B.inverseChange(text, { path: at, tag: as, text: "" }).text; } catch {}
         if (now !== was) { const q = B.findByWords(text, as, was) || B.findByWords(text, null, was); if (q) { at = q; as = B.nodeAt(B.parse(text), q)?.tag || as; } }
@@ -397,11 +398,18 @@ export const DECK = {
       }, { typed: true }), { ...t, label: `types “${t.text}” on ${file} (was “${before}”)` });
       if (e) for (const o of owed) o.sent = true;
       if (unwritten.get(key) === mine) unwritten.delete(key);
-      if (!e && S.frames.has(file)) loadFrameNow(file); else if (asked.get(file) !== loads) reloadFrame(file);          // (inspect.js shownWhile)
+      if (!e && S.frames.has(file)) loadFrameNow(file);
       if (e?.before && e.next !== e.text) { S.undo.push({ file, undo: e.before, redo: e.checked, label: `types “${t.text}” on ${file}` }); S.redo = []; }
-      }));
+      })));
     }
     let editedChain = Promise.resolve();
+    // A slide loaded again while words typed in it are on their way is drawn once more when all of them are in (inspect.js).
+    const under = new Map();
+    async function shownWhile(file, fn) {
+      const u = under.get(file) || { n: 0, asked: asked.get(file) };
+      under.set(file, u); u.n++;
+      try { return await fn(); } finally { if (!--u.n) { under.delete(file); if (asked.get(file) !== u.asked) reloadFrame(file); } }
+    }
 
     // Words not written yet when the page goes (inspect.js saveDraftNow).
     function saveDraftNow() {

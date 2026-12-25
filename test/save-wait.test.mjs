@@ -56,7 +56,8 @@ async function open({ ready = () => true } = {}) {
   const page = (await (await real(`${srv.url}/api/artifacts/${id}/canvas`)).json()).canvas.pages[0].id;
   await post(`/api/artifacts/${id}/canvas/ops`, { ops: [{ op: "board.add", file: FILE, entry: { page, x: 0, y: 0, w: 400, h: 400, title: "Home" }, html: PAGE }] });
   const steps = [], undos = [], reloads = [], frames = [];
-  const heard = [];
+  const heard = [], drawn = [];
+  let asked = 0;
   const win = {
     postMessage(m) {
       heard.push(m.type === "type" ? m.keys.join("") : m.type);
@@ -73,11 +74,12 @@ async function open({ ready = () => true } = {}) {
     on: (t, fn) => { if (t === "frame") frames.push(fn); }, pinFrame() {}, frameReady: ready, frameWindow: () => win, boardUrl: (f) => `/a/${id}/files/project/${f}`,
     item: () => ({ el, frame: { focus() {} } }), toScreen: (x, y) => ({ x, y }), toWorld: (x, y) => ({ x, y }), pageOf: (b) => b.page,
     record: (s, label) => { steps.push(label); undos.push(s); }, reloadFrame: (f) => reloads.push(f),
+    frameAsks: () => asked, drawAgain: () => drawn.push([...steps]),
   };
   const insp = initInspect(D);
   await insp.select(FILE, [1]);
   return {
-    insp, steps, undos, reloads, heard,
+    insp, steps, undos, reloads, heard, drawn, loadsAgain: () => { asked++; },
     type: (path, text) => fire("message", { data: { source: "oa-board", type: "edited", board: FILE, path, text, changed: true }, source: win }),
     loaded: () => { for (const fn of frames) fn(FILE); },
     saved: async () => (await real(`${srv.url}/a/${id}/files/project/${FILE}`)).text(),
@@ -114,6 +116,20 @@ for (const [what, away, says] of [["nobody is signed in", signedOut, /^Not saved
     assert.deepEqual(p.reloads, []);
   });
 }
+
+test("a board loaded again while two typed words wait is drawn again once both are saved, not with the first alone", async () => {
+  const p = await open();
+  net = noAnswer;
+  p.type([1], "words one");
+  await isWaiting();
+  p.type([0], "words two");
+  p.loadsAgain();      // (he looked at another slide and came back)
+  net = null;
+  fire("online");
+  await until(() => p.steps.length === 2, "both are saved");
+  await p.insp.settled();
+  assert.deepEqual(p.drawn, [["Edit text", "Edit text"]]);
+});
 
 test("the sign-in page is never read as a board: what is written is the board with the words in it", async () => {
   const p = await open(), sent = [];

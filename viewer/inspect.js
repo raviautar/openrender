@@ -1106,7 +1106,9 @@ export function initInspect(D, { readOnly = false } = {}) {
   let editedChain = Promise.resolve();
   function onEdited(m) {
     m.ended = typingEnded(m);      // at once: an edit before it may be waiting for the server
-    editedChain = track(editedChain.then(() => edited(m)).catch((e) => console.error(e)));
+    // (shownWhile from now, not from its turn: one before it that is written doesn't draw the board again without it)
+    const before = editedChain;
+    editedChain = track(shownWhile(m.board, () => before.then(() => edited(m))).catch((e) => console.error(e)));
   }
   function typingEnded(m) {
     if (!Array.isArray(m.path) || !(I.active && I.editing && I.file === m.board && pathKey(I.run) === pathKey(m.path))) return false;
@@ -1119,7 +1121,7 @@ export function initInspect(D, { readOnly = false } = {}) {
   // Written, the board's reload held back meanwhile (an agent wrote it) can go, unless it is typing on (Tab in a
   // table: the next cell).
   async function edited(m) {
-    try { await shownWhile(m.board, () => editedNow(m)); } finally { if (!(I.editing && I.file === m.board)) D.editWritten?.(m.board); }
+    try { await editedNow(m); } finally { if (!(I.editing && I.file === m.board)) D.editWritten?.(m.board); }
   }
   async function editedNow(m) {
     const file = m.board;

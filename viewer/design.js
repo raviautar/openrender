@@ -1008,13 +1008,14 @@ export async function refreshIfChanged(at) {
 let boardHashes = null, ownSeq = 0, notRead = false;
 export async function boardsWritten() {
   let list = null;
-  const seq = ownSeq;
+  const seq = ownSeq, there = new Set(asks.keys());
   try { list = await fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/files?times=1`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)); } catch {}
   // A write of this page on its way, or answered while this was read: what was read may be from before it. The next check reads again.
   if (!Array.isArray(list) || seq !== ownSeq || S.pending.length) { notRead ||= !boardHashes; return false; }
   const was = boardHashes;
   boardHashes = new Map(list.filter((f) => f?.hash).map((f) => [f.path, f.hash]));
-  for (const [p, h] of boardHashes) if (was ? was.has(p) && was.get(p) !== h : notRead || asks.has(p.slice(S.boardDir.length))) boardFileChanged(p);
+  // (one that is new since the read before, but was asked for before this one, may have been written since)
+  for (const [p, h] of boardHashes) if (was?.has(p) ? was.get(p) !== h : was ? there.has(p.slice(S.boardDir.length)) : notRead || asks.has(p.slice(S.boardDir.length))) boardFileChanged(p);
   notRead = false;
   return true;
 }
@@ -1023,7 +1024,7 @@ export async function boardsWritten() {
 // hold is known as what it holds now. One someone else wrote meanwhile isn't, so the next check draws it again with both.
 function ownBoards(list) {
   ownSeq++;
-  for (const b of list) if (b?.path && b.hash && boardHashes?.get(b.path) === b.was) boardHashes.set(b.path, b.hash);
+  for (const b of list) if (b?.path && b.hash && boardHashes && (boardHashes.get(b.path) ?? null) === (b.was ?? null)) boardHashes.set(b.path, b.hash);
 }
 
 export async function refresh() {
