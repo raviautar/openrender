@@ -16,6 +16,10 @@
 - An agent's suggestion accepted after its line was changed stays on that line (its words there now, or it says what is there), never another line with the same words; lines put in above it since are followed.
 - A Word file that comes back: when a line was taken out and the one beside it reworded, and you changed one of the two meanwhile, both wait for your look. Your words could end up in the other line.
 
+### Designs
+
+- On an artboard that still shows its picture, the first double-click on its words opens them for typing, as on any other.
+
 ## 0.17.0, 25 December 2026
 
 What you made stays where it is and keeps its look. A few results in sheets follow Excel now, see Sheets. To update the plugin from GitHub: `claude plugin marketplace update openrender`, then `claude plugin update openrender@openrender`, then a new session. From a clone: `git pull` and start the server again.
