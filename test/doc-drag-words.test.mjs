@@ -159,3 +159,13 @@ test("a selection that ends inside code takes out what is selected; the rest of 
   d.input("deleteContentBackward");
   assert.equal(d.md(), "Alpha\n\n```\ntwo\n```\n");
 });
+
+test("a picture or a table put in while the caret is in a note goes in before the notes, which stay at the end", () => {
+  const d = openDoc("Words.[^a]\n\nMore words.\n\n[^a]: A note.\n");
+  const note = d.E.blocks.findIndex((b) => b.type === "footnote");
+  d.caret(note, 3);
+  d.E.insertBlocks?.([{ type: "divider", indent: 0, attrs: {} }]);
+  const types = d.E.blocks.map((b) => b.type);
+  assert.equal(types.at(-1), "footnote", types.join(","));
+  assert.ok(types.indexOf("divider") > -1 && types.indexOf("divider") < types.indexOf("footnote"), types.join(","));
+});
