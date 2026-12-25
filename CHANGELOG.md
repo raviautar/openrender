@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Designs: a comment on words that stand on an artboard more than once (Book now on three cards, a price on two) stays where you put it when those words are changed; it jumped to another card with the same words. Docs: when you undo an agent's change of one of two equal figures, only the comment on that one says "You undid this change".
 - Slides: Replace keeps a sign written as a code (€, —, é in a slide's file) as it was, and leaves the words drawn in a chart alone, as Find does. A slide number from PowerPoint says the number the slide has now: after a move, in a copy.
 - Slides from PowerPoint: a doughnut chart comes in as a doughnut (it was a pie) and a radar chart as a radar (it was a marked place with its numbers); an area chart's areas are filled as PowerPoint draws them; a link has the theme's link colour, not its first accent.
 - Sheets in Dutch, German and French: a sheet you already have gives the figures it gave. TEXT(A1,"ddd") stays Sat there, so a formula that compares it goes on working, and "#.###" stays up to three decimals; a sheet whose language is chosen from now on has Excel's names (za, Sa, sam.). A formula an agent, a file or the API writes keeps its arguments: =SUM(A1*2,10) isn't read as 2.10 there. What you type yourself still is.

@@ -893,6 +893,8 @@
   // The deepest element at a point, an svg as a whole.
   // The element whose words are these (a comment on them follows them, viewer/comments.js): the same words, else the
   // most like them (half their words or more in common), the one nearest x, y of those. {found: its rect or null}.
+  // Only like them, and other words stand right at x, y: they were rewritten there, and the ones found are another's.
+  // times: in how many places the same words stand.
   function findWords(want, x, y) {
     var norm = function (s) { return String(s || "").replace(/\s+/g, " ").trim().toLowerCase(); };
     var toks = function (s) { return s.split(/[^\p{L}\p{N}]+/u).filter(Boolean); };
@@ -905,18 +907,20 @@
       for (i = 0; i < tt.length; i++) if (have[tt[i]] > 0) { have[tt[i]]--; n++; }
       return tt.length + wt.length ? (2 * n) / (tt.length + wt.length) : 0;
     };
-    var best = null, all = document.body.querySelectorAll("*"), most = Math.min(all.length, MAX_NODES);
+    var best = null, times = 0, last = null, there = false, all = document.body.querySelectorAll("*"), most = Math.min(all.length, MAX_NODES);
     for (var i = 0; i < most; i++) {
       var el = all[i];
       if (SKIP[el.tagName.toUpperCase()] || el.ownerSVGElement || !(isLeaf(el) || /^(P|LI|H[1-6]|TD|TH|BLOCKQUOTE|FIGCAPTION)$/.test(el.tagName))) continue;
       var t = norm(el.tagName === "IMG" ? el.getAttribute("alt") || "" : words(el, 600)).slice(0, 400);      // a picture: what it shows, said
       if (!t) continue;
       var s = like(t);
-      if (s < 0.5) continue;
+      if (s === 1 && !(last && last.contains(el))) { times++; last = el; }
       var r = rectOf(el), d = Math.hypot(r.x - x, r.y - y);
+      if (s < 0.5) { if (d < 2) there = true; continue; }
       if (!best || s > best.s + 1e-9 || (Math.abs(s - best.s) <= 1e-9 && d < best.d)) best = { s: s, d: d, r: r };
     }
-    return { found: best ? best.r : null, same: !!best && best.s === 1 };
+    if (best && best.s < 1 && best.d >= 2 && there) best = null;
+    return { found: best ? best.r : null, same: !!best && best.s === 1, times: times };
   }
 
   function hit(x, y) {
